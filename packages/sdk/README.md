@@ -396,20 +396,20 @@ await s.answerQuestion(questions[0].id, [["Yes"]]); // null dismisses it
 await s.compact(); // only when health() lists `session.compact`
 ```
 
-### Bots
+### Agent directory
 
-Experimental, behind the workspace flag `kortix_bot` (and `chat`). A bot is an agent from `kortix.yaml` that a person messages in their own chat. It is not a new record. Every agent except `mode: subagent` ones is a bot, and My Kortix is one when the workspace runs it. A bot's chat is the person's DM space with the agent.
+Experimental, behind the workspace flag `channels`. The agent directory lists the agents from `kortix.yaml` that a person can message, each in their own chat. An entry is not a new record. Every agent except `mode: subagent` ones is listed, and My Kortix is one when the workspace runs it. An agent's chat is the person's DM space with the agent.
 
 ```ts
-const bots = kortix.workspace(workspaceId).bots;
-const list = await bots.list(); // [{ name, display_name, model, status, is_default, builtin, chat_space_id }]
-const chat = await kortix.workspace(workspaceId).spaces.dm(list[0].name); // the person's chat, created on first call
-const { bot, stopped_sessions } = await bots.setPaused('marketing', true);
+const directory = kortix.workspace(workspaceId).agentDirectory;
+const agents = await directory.list(); // [{ name, display_name, model, status, is_default, builtin, chat_space_id }]
+const chat = await kortix.workspace(workspaceId).spaces.dm(agents[0].name); // the person's chat, created on first call
+const { agent, stopped_sessions } = await directory.setPaused('marketing', true);
 ```
 
-`status` is `active`, `paused` or `off` (kortix.yaml disables the agent). A paused bot still gets messages. No schedule, webhook, event or monitor starts it, and pausing stops its running tasks for every person. A person firing a trigger by hand still runs it. Pausing needs the trigger-update permission. Both calls reject with 403 `feature_disabled` while `kortix_bot` is off.
+`status` is `active`, `paused` or `off` (kortix.yaml disables the agent). A paused agent still gets messages. No schedule, webhook, event or monitor starts it, and pausing stops its running tasks for every person. A person firing a trigger by hand still runs it. Pausing needs the trigger-update permission. Both calls reject with 403 `feature_disabled` while `channels` is off. The REST functions are `listWorkspaceAgentDirectory(workspaceId)` and `setWorkspaceAgentPaused(workspaceId, name, paused)`; the types are `WorkspaceAgentEntry` and `WorkspaceAgentPauseResult`.
 
-React: `useWorkspaceBots(workspaceId, { enabled })` and `useSetWorkspaceBotPaused(workspaceId)`. Opening a chat with `useOpenWorkspaceDm` refreshes the list's `chat_space_id`.
+React: `useWorkspaceAgentDirectory(workspaceId, { enabled })` and `useSetWorkspaceAgentPaused(workspaceId)`. Opening a chat with `useOpenWorkspaceDm` refreshes the list's `chat_space_id`.
 
 ### Apps
 

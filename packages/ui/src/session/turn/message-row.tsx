@@ -111,7 +111,8 @@ export function MessageRow({
  * so Tab reaches its buttons and their focus reveals it. `p-[2px]`: the group
  * is `rounded-lg` (10px), so 2px of inset gives the `rounded-md` (8px)
  * buttons concentric corners. Its buttons are `icon-sm` (h-7), so the group is
- * ~32px tall; `-top-3.5` sits it on the row's top edge, half above it.
+ * ~32px tall; `-top-3.5` sits it on the row's top edge, half above it. No
+ * shadow: the hairline and the popover fill lift it off the row.
  *
  * A thread's first message is the one row whose overhang is cut off (its turn
  * paints with `content-visibility: auto`, which clips to the turn): that row
@@ -121,7 +122,7 @@ export function RowToolbar({ children }: { children: ReactNode }) {
   return (
     <div
       data-slot="row-toolbar"
-      className="bg-popover pointer-events-none absolute -top-3.5 right-5 z-10 flex items-center rounded-lg border p-[2px] opacity-0 shadow-md group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100"
+      className="bg-popover pointer-events-none absolute -top-3.5 right-5 z-10 flex items-center gap-px rounded-lg border p-[2px] opacity-0 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100 group-hover/message:pointer-events-auto group-hover/message:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100"
     >
       {children}
     </div>

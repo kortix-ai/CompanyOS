@@ -259,13 +259,19 @@ describe("a person's message mentions", () => {
 
 describe('timelineEntries', () => {
   const thread = (id: string, created: string) => ({ session_id: id, created_at: created }) as ProjectSession;
-  const join = (userId: string, at: string) => ({ userId, name: `Member ${userId}`, avatarUrl: null, at });
+  const join = (userId: string, at: string) => ({
+    id: `member:${userId}`,
+    kind: 'member_joined' as const,
+    subject: { kind: 'person' as const, id: userId, name: `Member ${userId}` },
+    actor: null,
+    at,
+  });
 
   test('a day holds its threads and its joins in time order', () => {
     const days = buildSpaceTimeline([thread('s1', '2026-11-20T10:00:00'), thread('s2', '2026-11-20T12:00:00')]);
     const groups = timelineEntries(days, [join('u1', '2026-11-20T11:00:00')], true);
     expect(groups).toHaveLength(1);
-    expect(groups[0]!.entries.map((entry) => (entry.kind === 'thread' ? entry.session.session_id : entry.join.userId))).toEqual(['s1', 'u1', 's2']);
+    expect(groups[0]!.entries.map((entry) => (entry.kind === 'thread' ? entry.session.session_id : entry.join.subject.id))).toEqual(['s1', 'u1', 's2']);
   });
 
   test('a join on a day with no thread gets its own day', () => {

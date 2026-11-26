@@ -48,8 +48,8 @@ export async function writeProjectFeatureFlag(
   // Convergence work (connector materialization, sandbox env fan-out) runs
   // behind the response; runFeatureFlagToggleEffects retries once and logs
   // failures at error level. See ./toggle-effects.ts.
-  // `chat` is merged into `kortix_bot` (registry.ts): its effects (#general, filing sessions) run on that switch too.
-  for (const key of feature === 'kortix_bot' ? [feature, 'chat' as const] : [feature]) {
+  // `chat` is withdrawn into `channels` (registry.ts): its effects (#general, filing sessions) run on that switch too.
+  for (const key of feature === 'channels' ? [feature, 'chat' as const] : [feature]) {
     void runFeatureFlagToggleEffects({
       key,
       projectId,

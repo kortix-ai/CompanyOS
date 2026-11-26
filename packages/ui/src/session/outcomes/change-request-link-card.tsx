@@ -83,8 +83,9 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
     );
 
   const settled = cr.status === 'merged' || cr.status === 'closed';
-  const chipTone = cr.status === 'merged' ? 'info' : cr.status === 'closed' ? 'neutral' : hasConflicts ? 'warning' : 'success';
-  const chip = outcomeTint(chipTone);
+  const chipTone = cr.status === 'closed' ? 'neutral' : hasConflicts ? 'warning' : 'success';
+  // Merged reads purple, as a merged pull request does: the brand's purple at the tint strengths of `OUTCOME_TINT`.
+  const chip = cr.status === 'merged' ? { bg: 'bg-kortix-purple/15', fg: 'text-kortix-purple/85' } : outcomeTint(chipTone);
   const facts = [
     t('openedAgo', { time: relativeTime(cr.created_at, locale, undefined, { style: 'long' }) }),
     diff.data ? t('files', { count: diff.data.files_changed }) : null,
@@ -106,28 +107,31 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
       data-testid="change-request-link-card"
       data-cr-id={cr.cr_id}
       aria-busy={busy || undefined}
-      className="border-border bg-card mt-2 flex flex-col overflow-hidden rounded-lg border"
+      className="border-strong bg-card mt-2 flex flex-col overflow-hidden rounded-lg"
     >
-      {/* What it is: its state, its number, its title, and where it lands. */}
-      <div className="flex flex-col gap-2 p-4">
+      {/* What it is: its state and number, then the title with where it lands under it (one group, tight). */}
+      <div className="flex flex-col gap-2 px-3 py-2.5">
         <div className="flex items-center gap-2">
-          <span className={cn('inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-medium', chip.bg, chip.fg)}>
+          <span className={cn('inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-medium', chip.bg, chip.fg)}>
             {cr.status === 'merged' ? <GitMergeIcon weight="fill" className="size-3" /> : <GitPullRequestIcon weight="fill" className="size-3" />}
             {state}
           </span>
           <span className="text-muted-foreground text-xs tabular-nums">{t('number', { number: cr.number })}</span>
         </div>
-        {href ? (
-          <UiLink href={href} prefetch className="text-foreground text-base font-medium text-pretty hover:underline">
-            {cr.title}
-          </UiLink>
-        ) : (
-          <span className="text-foreground text-base font-medium text-pretty">{cr.title}</span>
-        )}
-        <p className="text-muted-foreground truncate text-xs">{facts.join(' · ')}</p>
+        {/* The reply's own `text-sm`: the card sits under it and reads as part of it, not as a second headline. */}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {href ? (
+            <UiLink href={href} prefetch className="text-foreground text-sm leading-snug font-medium text-pretty hover:underline">
+              {cr.title}
+            </UiLink>
+          ) : (
+            <span className="text-foreground text-sm leading-snug font-medium text-pretty">{cr.title}</span>
+          )}
+          <p className="text-muted-foreground truncate text-xs">{facts.join(' · ')}</p>
+        </div>
       </div>
       {/* The decision: what it changes on the left, the action on the right. */}
-      <div className="border-border bg-muted flex min-h-12 items-center justify-between gap-3 border-t px-4 py-2">
+      <div className="border-border-strong bg-muted flex items-center justify-between gap-3 border-t px-3 py-2">
         <p className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
           {diff.data ? (
             <>

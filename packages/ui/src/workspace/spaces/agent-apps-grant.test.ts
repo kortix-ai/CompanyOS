@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { toggleGrant } from './bot-apps-grant';
+import { toggleGrant } from './agent-apps-grant';
 
 const slugs = ['gmail', 'github', 'slack'];
 

@@ -26,7 +26,6 @@ import {
   CopyIcon,
   DotsThreeIcon,
   LinkSimpleIcon,
-  LockSimpleIcon,
   MagnifyingGlassIcon,
   MarkdownLogoIcon,
 } from '@phosphor-icons/react';
@@ -87,7 +86,7 @@ import { useSpaceMentionSource } from './space-mention-source';
 import { autoOpenThread } from './space-auto-open';
 import { useOtherPerson } from './space-people';
 import { SpaceMentionContext } from '../../session/composer/menus/space-mentions';
-import { isPrivateSpace, spaceDisplayName } from './space-identity';
+import { spaceDisplayName } from './space-identity';
 import { usePersonalSpaceName } from './use-personal-space-name';
 import { JoinChannelButton } from './space-members';
 import { SpaceRosterButton } from './space-roster';
@@ -123,14 +122,14 @@ export interface SpaceViewProps {
    * channels intro; the header and tabs are the same as any space's.
    */
   chat?: boolean;
-  /** Replaces the chat composer (a paused bot shows its Resume bar). Absent: the composer. */
+  /** Replaces the chat composer (a paused agent shows its Resume bar). Absent: the composer. */
   composer?: ReactNode;
   /**
-   * Extra buttons at the right of the header (a bot's settings gear). A
+   * Extra buttons at the right of the header (an agent's settings gear). A
    * function gets the details panel's state, so a button can open it.
    */
   headerActions?: ReactNode | ((details: { open: boolean; toggle: () => void }) => ReactNode);
-  /** Replaces the details panel's sections, under its name (a bot's settings tabs). */
+  /** Replaces the details panel's sections, under its name (an agent's settings tabs). */
   detailsBody?: (space: ProjectSpace) => ReactNode;
 }
 
@@ -507,7 +506,7 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
         <>
           {/* A 1px hairline with a 12px hit strip (`after:`), so the panels
               stay flush; hover and drag light the app's resize seam. */}
-          <ResizableHandle className="bg-border w-px after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
+          <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel id="space-thread" order={2} minSize={25} maxSize={65} defaultSize={40} className="flex min-w-0 flex-col">
             <ThreadPanel
               key={threadId}
@@ -526,14 +525,14 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
         </>
       ) : profile ? (
         <>
-          <ResizableHandle className="bg-border w-px after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
+          <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel id="space-profile" order={2} minSize={25} maxSize={50} defaultSize={30} className="flex min-w-0 flex-col">
             <ProfilePanel key={profileParam(profile)} projectId={projectId} principal={profile} onClose={closeProfile} />
           </ResizablePanel>
         </>
       ) : detailsOpen ? (
         <>
-          <ResizableHandle className="bg-border w-px after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
+          <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
           <ResizablePanel id="space-details" order={2} minSize={25} maxSize={50} defaultSize={30} className="flex min-w-0 flex-col">
             <SpaceDetailsPanel
               key={space.space_id}
@@ -606,7 +605,16 @@ function SpaceTabs({
         {state.tabs.map((stored, index) => (
           <StoredTabTrigger key={stored.id} tab={stored} index={index} active={stored.id === tab} state={state} />
         ))}
-        {state.canEdit ? <AddTabMenu projectId={projectId} space={space} state={state} onAdded={setTab} /> : null}
+        {state.canEdit ? (
+          // A quiet control, not a tab: muted, 14px, and pulled in to sit after the last tab's label rather than a full tab gap away.
+          <AddTabMenu
+            projectId={projectId}
+            space={space}
+            state={state}
+            onAdded={setTab}
+            triggerClassName="-ml-2 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+          />
+        ) : null}
       </TabsList>
       <TabsContent value={CHAT_TAB} className="flex min-h-0 flex-col">
         {space.is_default ? <GeneralChatHead projectId={projectId} /> : null}
@@ -729,9 +737,11 @@ function SpaceHeader({
             onClick={onToggleDetails}
           >
             <SpaceAvatar space={space ?? null} personal={target.kind === 'dm' && isMyKortixAgentName(target.agentName)} size="sm" label={title} projectId={projectId} />
-            <span className="truncate text-base font-semibold">{title}</span>
-            {space && isPrivateSpace(space) ? <LockSimpleIcon className="text-muted-foreground size-3.5 shrink-0" /> : null}
-            <CaretDownIcon weight="bold" className="text-muted-foreground size-3 shrink-0" />
+            {/* The page title's own size and weight (the titlebar's `text-sm font-medium`), and one trailing glyph: the caret that says it opens Details. Privacy shows in the sidebar row and in Details, not here. */}
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="truncate text-sm font-medium">{title}</span>
+              <CaretDownIcon weight="bold" className="text-muted-foreground size-3 shrink-0" />
+            </span>
           </Button>
         </h1>
         {channel?.description ? (

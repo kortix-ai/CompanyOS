@@ -61,6 +61,7 @@ export const FeatureFlagMapSchema = z.object({
   reminders: z.boolean(),
   us_region: z.boolean(),
   event_triggers: z.boolean(),
+  channels: z.boolean(),
   chat: z.boolean(),
   shared_drives: z.boolean(),
   goals: z.boolean(),
@@ -76,8 +77,9 @@ export const FeatureFlagMapSchema = z.object({
   desktop_tabs: z.boolean(),
   calendar: z.boolean(),
   review_swipe: z.boolean(),
-  kortix_bot: z.boolean(),
+  platinum_cache: z.boolean(),
   sidebar_rail: z.boolean(),
+  kortix_bot: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -1497,6 +1499,33 @@ export const SpaceMembersAddInputSchema = z
   .strict();
 export type SpaceMembersAddInput = z.infer<typeof SpaceMembersAddInputSchema>;
 
+/**
+ * One line of a channel's activity, drawn in its timeline between messages.
+ * - `member_joined`: a person joined (they added themself).
+ * - `member_added`: `actor` added a person.
+ * - `agent_added` / `agent_removed`: `actor` changed the channel's agents.
+ */
+export const SpaceActivitySchema = z
+  .object({
+    /** Stable across reads: `member:<user_id>` or the agent change's id. */
+    id: z.string(),
+    kind: z.enum(['member_joined', 'member_added', 'agent_added', 'agent_removed']),
+    /** Who it is about. A person: `id` is their user id, `name` their display name. An agent: `id` and `name` are its name in kortix.yaml. */
+    subject: z.object({ kind: z.enum(['person', 'agent']), id: z.string(), name: z.string() }).strict(),
+    /** Who did it; null for a join and when it is not known. */
+    actor: z.object({ user_id: z.string(), name: z.string() }).strict().nullable(),
+    at: z.string(),
+  })
+  .strict();
+export type SpaceActivity = z.infer<typeof SpaceActivitySchema>;
+
+/** `GET /projects/:id/spaces/:spaceId/activity`: newest first, at most {@link SPACE_ACTIVITY_LIMIT}. */
+export const SpaceActivityListSchema = z.object({ activity: z.array(SpaceActivitySchema) }).strict();
+export type SpaceActivityList = z.infer<typeof SpaceActivityListSchema>;
+
+/** At most this many lines in one activity read. */
+export const SPACE_ACTIVITY_LIMIT = 200;
+
 /** At most this many agents in one channel's agent list. */
 export const SPACE_AGENTS_MAX = 50;
 
@@ -1610,12 +1639,12 @@ export const SpaceDmInputSchema = z.object({ agent_name: z.string().trim().min(1
 export type SpaceDmInput = z.infer<typeof SpaceDmInputSchema>;
 
 /**
- * A bot (flag `kortix_bot`): an agent of the project a person can message.
- * A bot is an agent from kortix.yaml, not a new record. `chat_space_id` is the
+ * An agent directory entry (flag `channels`): an agent of the workspace a
+ * person can message. An entry is an agent from kortix.yaml, not a new record. `chat_space_id` is the
  * caller's own chat with it (their DM space), null until they first open it
  * (`POST /spaces/dm`).
  */
-export const BotSchema = z
+export const AgentDirectoryEntrySchema = z
   .object({
     /** The agent name in kortix.yaml. */
     name: z.string(),
@@ -1632,17 +1661,17 @@ export const BotSchema = z
     chat_space_id: z.string().nullable(),
   })
   .strict();
-export type Bot = z.infer<typeof BotSchema>;
+export type AgentDirectoryEntry = z.infer<typeof AgentDirectoryEntrySchema>;
 
-export const BotListSchema = z.object({ bots: z.array(BotSchema) }).strict();
+export const AgentDirectorySchema = z.object({ agents: z.array(AgentDirectoryEntrySchema) }).strict();
 
-export const BotPauseInputSchema = z.object({ paused: z.boolean() }).strict();
-export type BotPauseInput = z.infer<typeof BotPauseInputSchema>;
+export const AgentPauseInputSchema = z.object({ paused: z.boolean() }).strict();
+export type AgentPauseInput = z.infer<typeof AgentPauseInputSchema>;
 
-/** The bot after a pause or resume, and how many of its running tasks the pause stopped (0 on resume). */
-export const BotPauseResultSchema = z.object({ bot: BotSchema, stopped_sessions: z.number().int().nonnegative() }).strict();
-export type BotPauseResult = z.infer<typeof BotPauseResultSchema>;
-export type BotList = z.infer<typeof BotListSchema>;
+/** The agent after a pause or resume, and how many of its running tasks the pause stopped (0 on resume). */
+export const AgentPauseResultSchema = z.object({ agent: AgentDirectoryEntrySchema, stopped_sessions: z.number().int().nonnegative() }).strict();
+export type AgentPauseResult = z.infer<typeof AgentPauseResultSchema>;
+export type AgentDirectory = z.infer<typeof AgentDirectorySchema>;
 
 /** A link pinned to a channel: `/projects/:id/spaces/:spaceId/links`. */
 export const SpaceLinkSchema = z

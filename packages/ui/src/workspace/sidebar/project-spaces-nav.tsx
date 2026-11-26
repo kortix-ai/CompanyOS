@@ -15,7 +15,7 @@ import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useUiPathname } from '../../providers/ui-provider';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
-import { ChatSectionHeading, ProjectBotsRows } from './project-bots-nav';
+import { ChatSectionHeading, ProjectAgentsRows } from './project-agents-nav';
 import { CreateChannelDialog } from '../spaces/create-channel-dialog';
 import { PrivateChannelsNotInRow } from '../spaces/private-channels-not-in';
 import {
@@ -29,7 +29,7 @@ import { SpaceAvatar } from '../spaces/space-avatar';
 import { usePersonalSpaceName } from '../spaces/use-personal-space-name';
 import { useMentionNames, useOtherPerson } from '../spaces/space-people';
 
-/** ↑/↓ move between the rows (Review, the chats, the bots, the channels), as in a list. */
+/** ↑/↓ move between the rows (Review, the chats, the agents, the channels), as in a list. */
 function moveFocus(event: KeyboardEvent<HTMLUListElement>) {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-sidebar="menu-button"]'));
@@ -54,14 +54,7 @@ function isAt(pathname: string | null, href: string): boolean {
  * skeleton for navigation); the personal row renders at once, since `/chat`
  * creates that space on first open.
  */
-export function ProjectSpacesNav({
-  projectId,
-  review = true,
-}: {
-  projectId: string;
-  /** False: Review is a button on the panel's title row (the icon rail, `sidebar_rail`). */
-  review?: boolean;
-}) {
+export function ProjectSpacesNav({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const pathname = useUiPathname();
   const spaces = useProjectSpaces(projectId);
@@ -71,8 +64,8 @@ export function ProjectSpacesNav({
   const [createOpen, setCreateOpen] = useState(false);
   const { personal, others } = useMemo(() => orderSpaces(spaces.data ?? []), [spaces.data]);
   const chatHref = `${uiRoutes().project(projectId)}/chat`;
-  // Bots (`kortix_bot`): a section of the agents the person can message, then the spaces under their own heading.
-  const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
+  // Agents (`channels`): a section of the agents the person can message, then the channels under their own heading.
+  const agentsOn = useFeatureFlag(projectId, 'channels').enabled;
 
   const hrefOf = (space: ProjectSpace) =>
     space.kind === 'dm' ? uiRoutes().dm(projectId, space.dm_agent_name ?? '') : uiRoutes().channel(projectId, space.slug ?? '');
@@ -82,7 +75,7 @@ export function ProjectSpacesNav({
       <SidebarMenu className="gap-px" onKeyDown={moveFocus}>
         {/* The Review page, the same row the default sidebar shows first.
             Spacing, not a rule, sets Review apart from the spaces. */}
-        {review ? <ProjectReviewNavItem projectId={projectId} itemClassName="mb-2" /> : null}
+        <ProjectReviewNavItem projectId={projectId} itemClassName="mb-2" />
         <SpaceRow
           projectId={projectId}
           space={personal}
@@ -93,7 +86,7 @@ export function ProjectSpacesNav({
           isPrivate
           names={names}
         />
-        <ProjectBotsRows projectId={projectId} pathname={pathname} enabled={botsOn} names={names} />
+        <ProjectAgentsRows projectId={projectId} pathname={pathname} enabled={agentsOn} />
         <ChatSectionHeading label={t('spaces.title')} actionLabel={t('spaces.addChannel')} onAction={() => setCreateOpen(true)} />
         {spaces.isError && !spaces.data ? (
           <li className="space-y-1.5 px-2 py-2">

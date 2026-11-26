@@ -10,7 +10,7 @@ import { EmptyState } from '@kortix/ui/empty-state';
 import { RobotIcon } from '@phosphor-icons/react';
 
 /**
- * /workspaces/[id]/bot — Bots (flag `kortix_bot`): agents that work in the
+ * /workspaces/[id]/bot — Kortix Bot (flag `kortix_bot`): bots that work in the
  * background and bring back a result. Not built yet: the page says so.
  */
 export default function BotPage() {

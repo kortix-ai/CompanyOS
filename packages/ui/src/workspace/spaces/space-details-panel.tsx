@@ -49,7 +49,7 @@ import { agentLabel } from './space-timeline';
  * name in the header: its tile, name and description, then underline tabs.
  * Members: Agents (the default first) and People, each with its own "Add".
  * Routines: the routines that post here, and Proactive (flag
- * `spaces_proactive`). A bot's chat (a DM) passes its own tabs as `body`.
+ * `spaces_proactive`). An agent's chat (a DM) passes its own tabs as `body`.
  * The rarer settings (make private, leave, archive, member menus) stay in
  * the full settings dialog: the gear in the panel header opens it.
  */
@@ -74,13 +74,13 @@ export function SpaceDetailsPanel({
   onOpenSettings?: () => void;
   /** Open "Add members" at once: a space just created. */
   addOnOpen?: boolean;
-  /** Replaces the sections and the hint under the name (a bot's settings tabs). */
+  /** Replaces the sections and the hint under the name (an agent's settings tabs). */
   body?: ReactNode;
 }) {
   const t = useTranslations('spaces.panel');
   const channel = space.kind === 'channel' ? space : null;
   const dm = space.kind === 'dm';
-  // "View all members" opens on Members; a bot's chat has only Routines.
+  // "View all members" opens on Members; an agent's chat has only Routines.
   const [tab, setTab] = useState<'members' | 'routines'>(dm ? 'routines' : 'members');
   const editable = space.can_edit !== false;
   const members = useProjectSpaceMembers(projectId, channel?.space_id);
@@ -137,7 +137,7 @@ export function SpaceDetailsPanel({
 
         {body ?? (
           <Tabs value={tab} onValueChange={(value) => setTab(value as 'members' | 'routines')} className="gap-0">
-            {/* A bot's chat (a DM) has one agent and one person: no Members tab. */}
+            {/* An agent's chat (a DM) has one agent and one person: no Members tab. */}
             <TabsList type="underline" size="sm" className="border-border w-full shrink-0 justify-start gap-4 border-b px-5">
               {dm ? null : (
                 <TabsTrigger value="members" className="w-fit flex-none">
@@ -381,8 +381,8 @@ function PeopleSection({
 /**
  * The routines that post into this space (the project's triggers with this
  * `space_id`), and "Add routine". A private channel takes none: the API
- * refuses a trigger into it. The bot settings sheet shows the same list for
- * the bot's chat.
+ * refuses a trigger into it. The agent settings tabs show the same list for
+ * the agent's chat.
  */
 export function SpaceRoutines({
   projectId,

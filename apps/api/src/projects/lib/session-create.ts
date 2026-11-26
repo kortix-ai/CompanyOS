@@ -36,7 +36,12 @@ import { selectProvider } from '../../platform/services/provider-balancer';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { provisionSessionSandbox } from '../../platform/services/session-sandbox';
 import { resolveSessionPlacement } from '../../platform/services/sandbox-region';
-import { startWorkspaceVolume, WORKSPACE_VOLUME_SESSION_KEY, type WorkspaceVolume } from '../../platform/services/workspace-volume';
+import {
+  startWorkspaceVolume,
+  WORKSPACE_VOLUME_SESSION_KEY,
+  workspaceCacheNamespace,
+  type WorkspaceVolume,
+} from '../../platform/services/workspace-volume';
 
 
 import { db } from '../../shared/db';
@@ -92,7 +97,7 @@ import { projectSessionMetadataMerge } from './session-metadata-merge';
 import { transitionSession } from '../session-lifecycle/status-transitions';
 import { mergeSessionSandboxEnv, parseSessionRuntimeContext, reservedRuntimeContextRefusal } from './session-runtime-context';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { BOT_CHAT_CONTEXT_KEY, startsBotChat } from './bots';
+import { AGENT_CHAT_CONTEXT_KEY, startsAgentChat } from './agent-directory';
 import { FRONT_THREAD_CONTEXT_KEY, FRONT_THREAD_METADATA_KEY, sessionIsFrontThread, sessionSpaceAgents, spaceRosterAllows, startsFrontThread } from './front-thread';
 import { SPACE_WATCHER_SOURCE, WATCHER_CONTEXT_KEY } from './space-watch/keys';
 import { resolveMyKortixSandbox } from './my-kortix-agent';
@@ -704,7 +709,7 @@ async function resolveSessionAgent(params: {
         error: {
           status: 400,
           body: {
-            error: `"${agentName}" is not an agent of this space. Pick one of: ${check.roster.join(', ')}.`,
+            error: `"${agentName}" is not an agent of this channel. Pick one of: ${check.roster.join(', ')}.`,
             code: 'AGENT_NOT_IN_SPACE',
             roster: check.roster,
           },
@@ -1902,6 +1907,8 @@ export async function createProjectSession(input: {
   const workspaceVolume = startWorkspaceVolume({
     sessionId: identity.sessionId,
     location: sandboxRegion.location,
+    // Flag `platinum_cache`: the volume starts as the project's newest saved workspace.
+    cacheNamespace: resolveFeatureFlag(project.metadata, 'platinum_cache') ? workspaceCacheNamespace(projectId) : undefined,
   });
   const requestedSpace = await resolveRequestedSessionSpace(input);
   if (requestedSpace.error) return { error: requestedSpace.error };
@@ -2119,9 +2126,9 @@ export async function createProjectSession(input: {
   const sessionMetadata = front ? { ...metadata, [FRONT_THREAD_METADATA_KEY]: true } : metadata;
   // A space's watcher (flag `spaces_proactive`, space-watch/): only the API's own create sets this source.
   const watcher = (input.metadata as Record<string, unknown> | undefined)?.source === SPACE_WATCHER_SOURCE;
-  // A thread of a person's chat with a bot (`kortix_bot`): server-side state alone marks it.
-  const botChat = !front && !watcher
-    ? await startsBotChat({
+  // A thread of a person's chat with an agent (`channels`): server-side state alone marks it.
+  const agentChat = !front && !watcher
+    ? await startsAgentChat({
         projectMetadata: project.metadata,
         spaceId,
         agentName,
@@ -2133,8 +2140,8 @@ export async function createProjectSession(input: {
     ? { ...parsedRuntimeContext.context, [FRONT_THREAD_CONTEXT_KEY]: true }
     : watcher
       ? { ...parsedRuntimeContext.context, [WATCHER_CONTEXT_KEY]: true }
-      : botChat
-        ? { ...parsedRuntimeContext.context, [BOT_CHAT_CONTEXT_KEY]: true }
+      : agentChat
+        ? { ...parsedRuntimeContext.context, [AGENT_CHAT_CONTEXT_KEY]: true }
         : parsedRuntimeContext.context;
 
   let sessionRow: ProjectSessionRow | null = null;

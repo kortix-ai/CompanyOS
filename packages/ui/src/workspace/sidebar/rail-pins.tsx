@@ -5,7 +5,7 @@ import {
   AppWindowIcon,
   CalendarBlankIcon,
   CardsThreeIcon,
-  GitPullRequestIcon,
+  CheckIcon,
   FoldersIcon,
   HardDrivesIcon,
   PushPinIcon,
@@ -99,7 +99,7 @@ export function PinnableRow({
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const t = useTranslations('sidebar');
+  const t = useTranslations('sidebar.iconRail');
   return (
     <div className="group/pin relative [&:not(:has(li))]:hidden">
       {children}
@@ -132,7 +132,7 @@ function usePinnedReview(projectId: string): PinnedPage {
   const access = useCapabilityAccess(projectId);
   const href = reviewHref(projectId);
   if (!href || !access.settled || !access.tabs.includes('review')) return null;
-  return { href, label: t('spaces.review'), icon: <GitPullRequestIcon /> };
+  return { href, label: t('spaces.review'), icon: <CheckIcon /> };
 }
 
 function usePinnedFiles(projectId: string): PinnedPage {

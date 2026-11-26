@@ -1,4 +1,4 @@
-import { parseNoticeBatch, type ProjectSession } from '@kortix/sdk';
+import { parseNoticeBatch, type ProjectSession, type WorkspaceSpaceActivity } from '@kortix/sdk';
 import { agentDisplayName } from '@kortix/shared';
 
 import { relativeTime } from '../../internal/lib/relative-time';
@@ -45,20 +45,18 @@ export function buildSpaceTimeline(sessions: readonly ProjectSession[]): Timelin
   return days;
 }
 
-/** A member's arrival in a channel, as the timeline draws it ("Ana joined"). */
-export interface TimelineJoin {
-  userId: string;
-  name: string;
-  avatarUrl: string | null;
-  at: string;
-}
+/**
+ * A line of the channel's activity, as the timeline draws it: "Ana joined",
+ * "Ana was added by Jay", "Kortix was added by Jay" (`GET …/activity`).
+ */
+export type TimelineJoin = WorkspaceSpaceActivity;
 
-/** One row of a day: a thread, or a member who joined. */
+/** One row of a day: a thread, or an activity line. */
 export type TimelineEntry = { kind: 'thread'; session: ProjectSession } | { kind: 'join'; join: TimelineJoin };
 
 /**
- * A day's rows in time order: its threads, and the members who joined that
- * day. A join older than the oldest loaded thread is left out while older
+ * A day's rows in time order: its threads, and the activity lines of that
+ * day. A line older than the oldest loaded thread is left out while older
  * threads remain to load (`complete` false): it would sit above history that
  * is not on screen yet. Days with only joins get their own group.
  */

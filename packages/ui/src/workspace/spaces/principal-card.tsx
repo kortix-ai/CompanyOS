@@ -9,7 +9,7 @@ import {
   useProjectSpaceMembers,
   useProjectSpaces,
   useUpdateProjectSpace,
-  useWorkspaceBots,
+  useWorkspaceAgentDirectory,
 } from '@kortix/sdk/react';
 import { isMyKortixAgentName, spaceSlug } from '@kortix/shared';
 import { ChatCircleIcon, LinkSimpleIcon, PlusIcon } from '@phosphor-icons/react';
@@ -296,10 +296,10 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
   const add = useAddAgentToSpace(projectId, name);
   const router = useUiRouter();
   const { copied, copy } = useCopy({ toast: false });
-  // The bot's live record (`kortix_bot`): its model and whether it answers.
-  const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
-  const bot = useWorkspaceBots(projectId, { enabled: botsOn }).data?.find((item) => item.name === name) ?? null;
-  const model = bot?.model ?? agent?.model ?? null;
+  // The agent's directory entry (`channels`): its model and whether it answers.
+  const agentsOn = useFeatureFlag(projectId, 'channels').enabled;
+  const entry = useWorkspaceAgentDirectory(projectId, { enabled: agentsOn }).data?.find((item) => item.name === name) ?? null;
+  const model = entry?.model ?? agent?.model ?? null;
   const [provider, ...modelRest] = model ? model.split('/') : [];
   const modelName = modelRest.join('/') || model;
   const connectors = agent?.scope?.connectors;
@@ -309,9 +309,9 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
       : connectors.length === 0
         ? t('connectorsNone')
         : connectors.join(', ');
-  const paused = bot?.status === 'paused';
-  const off = bot?.status === 'off';
-  const role = [t('agent'), bot?.is_default || config?.default_agent === name ? t('default') : null, paused ? t('paused') : off ? t('off') : null]
+  const paused = entry?.status === 'paused';
+  const off = entry?.status === 'off';
+  const role = [t('agent'), entry?.is_default || config?.default_agent === name ? t('default') : null, paused ? t('paused') : off ? t('off') : null]
     .filter(Boolean)
     .join(' · ');
   const chatHref = uiRoutes().dm(projectId, name);
@@ -321,7 +321,7 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
       <div className="flex items-start gap-3">
         <span className="relative shrink-0">
           <AgentMark slug={name} size={28} tile={40} className="rounded-md" />
-          {/* Only a real state earns a dot: a paused or switched-off bot. */}
+          {/* Only a real state earns a dot: a paused or switched-off agent. */}
           {paused || off ? (
             <span
               aria-hidden
@@ -398,22 +398,19 @@ function PersonSummary({
   const roleTitle =
     person.role === 'owner' ? t('roleOwner') : person.role === 'admin' ? t('roleAdmin') : person.role === 'member' ? t('roleMember') : null;
   return (
-    <div>
-      {/* Who they are here first, on its own band: their place in the workspace. */}
-      {roleTitle ? (
-        <p className="border-border bg-muted text-foreground border-b px-4 py-2 text-xs font-medium">{roleTitle}</p>
-      ) : null}
-      <div className="space-y-3 p-4">
-        <div className="flex items-center gap-3">
-          <UserAvatar email={person.email ?? ''} name={person.name} avatarUrl={person.avatarUrl} colorKey={principal.userId} size="lg" />
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <p className="flex min-w-0 items-baseline gap-1.5 text-sm font-semibold">
-              <span className="truncate">{person.name}</span>
-              {person.isViewer ? <span className="text-muted-foreground shrink-0 text-xs font-normal">{t('you')}</span> : null}
-            </p>
-            {person.email ? <p className="text-muted-foreground truncate text-xs">{person.email}</p> : null}
-          </div>
+    <div className="space-y-3 p-3">
+      <div className="flex items-center gap-3">
+        <UserAvatar email={person.email ?? ''} name={person.name} avatarUrl={person.avatarUrl} colorKey={principal.userId} size="lg" />
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <p className="flex min-w-0 items-baseline gap-1.5 text-sm font-medium">
+            <span className="truncate">{person.name}</span>
+            {person.isViewer ? <span className="text-muted-foreground shrink-0 text-xs font-normal">{t('you')}</span> : null}
+          </p>
+          {/* Their place in the workspace, then how to reach them: quiet lines under the name, no band of its own. */}
+          {roleTitle ? <p className="text-muted-foreground truncate text-xs">{roleTitle}</p> : null}
+          {person.email ? <p className="text-muted-foreground truncate text-xs">{person.email}</p> : null}
         </div>
+      </div>
         {message || onOpenProfile ? (
           <div className="flex gap-2">
             {message ? (
@@ -429,7 +426,6 @@ function PersonSummary({
             ) : null}
           </div>
         ) : null}
-      </div>
     </div>
   );
 }

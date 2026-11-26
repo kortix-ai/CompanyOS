@@ -6,11 +6,11 @@ import {
   useFeatureFlag,
   useProjectSessions,
   useSessionNeedsYou,
-  useWorkspaceSpaceMembers,
+  useWorkspaceSpaceActivity,
 } from '@kortix/sdk/react';
 import {
+  ArrowBendUpLeftIcon,
   CaretRightIcon,
-  ChatTeardropTextIcon,
   CopyIcon,
   DotsThreeIcon,
   type Icon,
@@ -20,7 +20,8 @@ import {
   PulseIcon,
   TimerIcon,
   TrashIcon,
-  UserPlusIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   WebhooksLogoIcon,
 } from '@phosphor-icons/react';
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -46,6 +47,7 @@ import {
 } from '../../primitives/dropdown-menu';
 import { Calendar } from '../../primitives/calendar';
 import { Popover, PopoverAnchor, PopoverContent } from '../../primitives/popover';
+import { Separator } from '../../primitives/separator';
 import { successToast } from '../../primitives/toast';
 import { SessionDeleteModal } from '../../session/actions/session-delete-modal';
 import { useUiViewerId } from '../../providers/ui-provider';
@@ -186,15 +188,9 @@ export function SpaceTimeline({
   const t = useTranslations('spaces.view');
   const locale = useLocale();
   const days = useMemo(() => buildSpaceTimeline(threads.sessions), [threads.sessions]);
-  // A channel's members who joined: a row on the day they joined (none in #general, whose rows have no date).
-  const members = useWorkspaceSpaceMembers(projectId, space.kind === 'channel' ? space.space_id : undefined);
-  const joins = useMemo<TimelineJoin[]>(
-    () =>
-      (members.data?.members ?? [])
-        .filter((member) => member.added_at && !member.is_creator)
-        .map((member) => ({ userId: member.user_id, name: member.name, avatarUrl: member.avatar_url, at: member.added_at! })),
-    [members.data],
-  );
+  // The channel's activity: who joined or was added, and which agents were added or removed, on the day it happened.
+  const activity = useWorkspaceSpaceActivity(projectId, space.kind === 'channel' ? space.space_id : undefined);
+  const joins = useMemo<TimelineJoin[]>(() => activity.data ?? [], [activity.data]);
   const groups = useMemo(() => timelineEntries(days, joins, !threads.hasNextPage), [days, joins, threads.hasNextPage]);
   const loading = threads.isLoading || threads.isScanning;
 
@@ -265,7 +261,7 @@ export function SpaceTimeline({
                 <DayDivider label={dayLabel(day)} onJump={jumpTo} />
                 {day.entries.map((entry) =>
                   entry.kind === 'join' ? (
-                    <JoinRow key={`join:${entry.join.userId}`} join={entry.join} />
+                    <JoinRow key={`join:${entry.join.id}`} join={entry.join} />
                   ) : (
                     <ThreadRow
                       key={entry.session.session_id}
@@ -327,7 +323,8 @@ function DayDivider({ label, onJump }: { label: string; onJump: (target: Date | 
   const now = new Date();
   return (
     <div className="relative flex items-center justify-center py-2">
-      <div aria-hidden className="bg-border absolute inset-x-0 top-1/2 h-px" />
+      {/* The global border (0.8px `border-border`), not a 1px fill. */}
+      <div aria-hidden className="absolute inset-x-0 top-1/2 border-t" />
       <Popover open={picking} onOpenChange={setPicking}>
         <DropdownMenu>
           <PopoverAnchor asChild>
@@ -369,19 +366,50 @@ function DayDivider({ label, onJump }: { label: string; onJump: (target: Date | 
   );
 }
 
-/** "Ana joined": a member's arrival, quiet, on the day it happened. */
+/**
+ * One activity line, quiet, on the day it happened: "Ana joined", "Ana was
+ * added by Jay", "Kortix was added by Jay", "Kortix was removed by Jay". Its
+ * mark sits in the avatar column: an arrow for a person, the agent's own mark
+ * for an agent added, an arrow out for an agent removed.
+ */
 function JoinRow({ join }: { join: TimelineJoin }) {
-  const t = useTranslations('spaces.view');
+  const t = useTranslations('spaces.view.activity');
   const locale = useLocale();
   const at = new Date(join.at);
+  const agent = join.subject.kind === 'agent';
+  const name = agent ? agentLabel(join.subject.id) : join.subject.name;
+  const strong = (chunks: ReactNode) => <span className="text-foreground font-medium">{chunks}</span>;
+  const values = { name, actor: join.actor?.name ?? '', b: strong };
+  const key =
+    join.kind === 'member_joined'
+      ? 'joined'
+      : join.kind === 'member_added'
+        ? join.actor
+          ? 'added'
+          : 'addedUnknown'
+        : join.kind === 'agent_added'
+          ? join.actor
+            ? 'added'
+            : 'addedUnknown'
+          : join.actor
+            ? 'removed'
+            : 'removedUnknown';
   return (
     <div className="text-muted-foreground flex items-center gap-3 px-5 py-1.5 text-sm">
       <span className="flex w-10 shrink-0 justify-center">
-        <UserPlusIcon aria-hidden className="size-4" />
+        {join.kind === 'agent_added' ? (
+          <AgentMark slug={join.subject.id} size={21} tile={28} label={name} />
+        ) : (
+          <span aria-hidden className="bg-muted flex size-7 items-center justify-center rounded-md">
+            {join.kind === 'agent_removed' ? (
+              <ArrowLeftIcon className="size-4" />
+            ) : (
+              <ArrowRightIcon className="text-kortix-green size-4" />
+            )}
+          </span>
+        )}
       </span>
-      <span className="min-w-0 truncate">
-        <span className="text-foreground font-medium">{join.name}</span> {t('memberJoined')}
-      </span>
+      <span className="min-w-0 truncate">{t.rich(key, values)}</span>
       <time dateTime={join.at} className="shrink-0 text-xs tabular-nums">
         {at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
       </time>
@@ -589,12 +617,22 @@ function ThreadReplyLine({
     <TypingIndicator name={agent} className="h-5" detail={waitDetail} detailDelayMs={2000} />
   ) : null;
   return (
-    // An elbow from the avatar column into the reply chip, so the replies read as the message's own.
-    // The chip sits out by its own inset (`-ml-1.5` for its `pl-1.5`; its outline is a ring, which takes no
-    // room), so the agent's icon starts on the name's edge. The elbow is shorter by the same amount and
-    // still starts on the avatar's centre line (`w-8`, half the avatar column plus the row's `gap-3`, less 1.5).
-    <div className="relative mt-1.5 -ml-1.5 flex w-fit max-w-full min-w-0 items-center">
-      <span aria-hidden className="border-border pointer-events-none absolute right-full bottom-1/2 h-5 w-6.5 rounded-bl-sm border-b border-l" />
+    // An elbow from under the avatar into the reply chip, so the replies read as the message's own.
+    // The chip sits out by its own inset (`-ml-1.5` for its `pl-1.5`), so the agent's icon starts on the name's edge.
+    // This wrapper is not `relative`: the elbow is placed on the `MessageRow` (`relative`, `px-5 pt-2 pb-1.5`), so it
+    // runs from the avatar down to the chip however many lines the message takes. A fixed height left a gap under a
+    // long message. All of it is the row's own geometry:
+    //   left-10 = px-5 + half the w-10 avatar column (its centre line);
+    //   w-6.5   = to the chip's edge: half the avatar (5) + gap-3 (3) − the chip's -ml-1.5;
+    //   top     = pt-2 + the column's pt-0.5 + the size-10 avatar + 1 of air (13.5);
+    //   bottom  = pb-1.5 + the chip's py-1 (2.5) + half its 20px agent tile, the chip's centre.
+    // `border-strong`'s colour and width (`--border-strong-width`, 1px) on the two sides the elbow draws;
+    // the `border-strong` utility itself would draw all four.
+    <div className="mt-1.5 -ml-1.5 flex w-fit max-w-full min-w-0 items-center">
+      <span
+        aria-hidden
+        className="border-border-strong pointer-events-none absolute top-[calc(var(--spacing)*13.5)] bottom-[calc(var(--spacing)*2.5+10px)] left-10 w-6.5 rounded-bl-sm border-b-[length:var(--border-strong-width,1px)] border-l-[length:var(--border-strong-width,1px)]"
+      />
       {/* The agent's tile opens its card; the rest of the chip opens the thread (two controls, never one inside the other). */}
       <div className="ring-border hover:bg-hover flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1.5 ">
         <PrincipalHover projectId={projectId} principal={{ kind: 'agent', name: leadAgent }} className="shrink-0">
@@ -803,38 +841,53 @@ function ThreadSummary({
   );
 }
 
-/** The row's floating actions: reply in the thread (labelled), copy the thread's link, then More. */
+/**
+ * The row's floating actions, icon-only, in two groups split by a hairline:
+ * reply in the thread; then copy the message, copy the thread's link, More.
+ * Only actions the server serves today (no reactions, edit or forward yet).
+ * Every icon is 16px in a 28px (`icon-sm`) button, the toolbar's one size.
+ */
 function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
   const sessionId = session.session_id;
   const t = useTranslations('spaces.view');
-  const { copied, copy } = useCopy({ toast: false });
+  const link = useCopy({ toast: false });
+  const message = useCopy({ toast: false });
   const copyLink = () => {
     const url = new URL(window.location.href);
     url.search = '';
     url.searchParams.set('thread', sessionId);
-    void copy(url.toString());
+    void link.copy(url.toString());
   };
-  const linkLabel = copied ? t('linkCopied') : t('copyLink');
+  const copyMessage = async () => {
+    await message.copy(markdownToPlainText(threadMessageText(session)));
+    successToast(t('messageCopied'));
+  };
+  const linkLabel = link.copied ? t('linkCopied') : t('copyLink');
   return (
     <>
-      {/* The one action a reader came for, so it says its name: "Reply",
-          at the icon button's height. `size="xs"` (h-7, no `py-*`), not the
-          default size: the default's `py-2` and `has-[>svg]:px-3` survive a
-          className override (tailwind-merge keeps variant classes), which
-          left the icon a content box shorter than itself, off centre. */}
-      <Hint label={t('replyInThread')} side="top">
-        <Button variant="ghost" size="xs" aria-label={t('replyInThread')} onClick={onOpen} className="gap-1 rounded-md text-xs">
-          <ChatTeardropTextIcon className="size-3.5 shrink-0" />
-          {t('reply')}
-        </Button>
-      </Hint>
-      <Hint label={linkLabel} side="top">
-        <Button variant="ghost" size="icon-sm" aria-label={linkLabel} onClick={copyLink}>
-          {copied ? <SolidCheckIcon className="size-3.5 shrink-0" /> : <LinkSimpleIcon className="size-3.5 shrink-0" />}
-        </Button>
-      </Hint>
+      <ToolbarButton label={t('replyInThread')} onClick={onOpen}>
+        <ArrowBendUpLeftIcon />
+      </ToolbarButton>
+      <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+      <ToolbarButton label={t('copyMessage')} onClick={() => void copyMessage()}>
+        {message.copied ? <SolidCheckIcon /> : <CopyIcon />}
+      </ToolbarButton>
+      <ToolbarButton label={linkLabel} onClick={copyLink}>
+        {link.copied ? <SolidCheckIcon /> : <LinkSimpleIcon />}
+      </ToolbarButton>
       <MessageMoreMenu session={session} name={name} />
     </>
+  );
+}
+
+/** One icon-only toolbar action: its name in the hint and to a screen reader. */
+function ToolbarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <Hint label={label} side="top">
+      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} className="[&_svg]:size-4 [&_svg]:shrink-0">
+        {children}
+      </Button>
+    </Hint>
   );
 }
 
@@ -862,7 +915,7 @@ function MessageMoreMenu({ session, name }: { session: ProjectSession; name: str
         <Hint label={t('moreActions')} side="top">
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" aria-label={t('moreActions')}>
-              <DotsThreeIcon weight="bold" className="size-3.5 shrink-0" />
+              <DotsThreeIcon weight="bold" className="size-4 shrink-0" />
             </Button>
           </DropdownMenuTrigger>
         </Hint>

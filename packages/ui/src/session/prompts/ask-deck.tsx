@@ -430,7 +430,7 @@ function AskCard({
         ) : null}
         <div className={cn('text-muted-foreground flex items-center gap-2 px-3 pb-2 text-xs', !question && 'pt-2')}>
           {ask.agent_name ? (
-            // The bot that asks: its pixel mark and name, before the task it asks from.
+            // The agent that asks: its pixel mark and name, before the task it asks from.
             <span className="text-foreground flex shrink-0 items-center gap-1.5">
               <AgentMark slug={ask.agent_name} size={14} />
               {agentDisplayName(ask.agent_name)}

@@ -36,8 +36,9 @@ const RAIL_CONTROL = 'shrink-0 rounded-md [&_svg]:size-4.5!';
  * (`session_groups`), the pages pinned from More (each More row has a pin;
  * kept per workspace in this browser; right-click or double-click one to hide
  * it), then More (a menu of every other page: Review, Drive, Apps, Calendar,
- * Goals, Artifacts). Bottom: Help, Customize (workspace settings), and the
- * panel toggle. The toggle hides the panel, never the rail.
+ * Goals, Artifacts; with `chat` on, Review stays first in the Spaces list).
+ * Bottom: Help, Customize (workspace settings), and the panel toggle. The
+ * toggle hides the panel, never the rail.
  *
  * With the panel collapsed, hovering Home shows the panel on the sessions,
  * hovering Spaces on the spaces, and hovering Customize on the workspace
@@ -61,6 +62,7 @@ export function ProjectRail({
   settingsOpen: boolean;
 }) {
   const t = useTranslations('sidebar');
+  const tRail = useTranslations('sidebar.iconRail');
   const tGroups = useTranslations('sidebar.sessionGroups');
   const { state, toggleSidebar, peekEnter, peekLeave } = useSidebar();
   const pathname = useUiPathname();
@@ -71,10 +73,12 @@ export function ProjectRail({
   const groupsOn = useFeatureFlag(projectId, 'session_groups').enabled;
   const spacesHref = groupsOn ? (uiRoutes().sessionSpaces?.(projectId) ?? null) : null;
   const onSpaces = !!spacesHref && !!pathname && (pathname === spacesHref || pathname.startsWith(`${spacesHref}/`));
-  // Bots (`kortix_bot`): agents that work in the background and bring back a result. One page, under Home.
-  const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
-  const botHref = botsOn ? `${uiRoutes().project(projectId).replace(/\/$/, '')}/bot` : null;
+  // Kortix Bot (`kortix_bot`): bots work in the background and bring back a result. One page, under Home.
+  const botOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
+  const botHref = botOn ? `${uiRoutes().project(projectId).replace(/\/$/, '')}/bot` : null;
   const onBot = !!botHref && !!pathname && (pathname === botHref || pathname.startsWith(`${botHref}/`));
+  // `chat` on: Review is the first row of the panel's Spaces list, so More leaves it out.
+  const chat = useFeatureFlag(projectId, 'chat').enabled;
 
   const access = useCapabilityAccess(projectId);
   const customizeHref =
@@ -85,11 +89,11 @@ export function ProjectRail({
       : null;
 
   return (
-    <nav aria-label={t('rail')} className="flex h-full w-full flex-col items-center gap-1 py-2">
+    <nav aria-label={tRail('navigation')} className="flex h-full w-full flex-col items-center gap-1 py-2">
       {/* The desktop app's window controls sit in the top-left band (0 on the web): the rail starts below it. */}
       <div aria-hidden className="h-(--kx-titlebar-inset) shrink-0" />
       <RailButton
-        label={t('home')}
+        label={tRail('home')}
         href={uiRoutes().project(projectId)}
         current={!settingsOpen && !onSpaces && !onBot}
         onPointerEnter={collapsed ? () => { onPeek('home'); peekEnter(); } : undefined}
@@ -98,7 +102,7 @@ export function ProjectRail({
         <Home />
       </RailButton>
       {botHref ? (
-        <RailButton label={t('bot')} href={botHref} current={onBot}>
+        <RailButton label={tRail('bot')} href={botHref} current={onBot}>
           <RobotIcon />
         </RailButton>
       ) : null}
@@ -157,7 +161,7 @@ export function ProjectRail({
               <ContextMenuContent>
                 <ContextMenuItem onClick={() => railPins.toggle(id)}>
                   <PushPinSlashIcon />
-                  {t('unpinTab')}
+                  {tRail('unpinTab')}
                 </ContextMenuItem>
               </ContextMenuContent>
             </ContextMenu>
@@ -165,13 +169,13 @@ export function ProjectRail({
         />
       ))}
       <Popover open={moreOpen} onOpenChange={setMoreOpen}>
-        <Hint side="right" alignOffset={0} label={t('more')}>
+        <Hint side="right" alignOffset={0} label={tRail('more')}>
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="ghost"
               size="icon-base"
-              aria-label={t('more')}
+              aria-label={tRail('more')}
               className={cn(RAIL_CONTROL, 'text-muted-foreground hover:text-foreground', moreOpen && 'bg-sidebar-accent text-foreground')}
             >
               <DotsThreeIcon weight="bold" />
@@ -182,7 +186,7 @@ export function ProjectRail({
             No counts here. */}
         <PopoverContent side="right" align="start" className="w-56 p-1" onClick={() => setMoreOpen(false)}>
           <SidebarMenu>
-            <ProjectNavItems projectId={projectId} customize={false} pin={railPins} counts={false} />
+            <ProjectNavItems projectId={projectId} review={!chat} customize={false} pin={railPins} counts={false} />
           </SidebarMenu>
         </PopoverContent>
       </Popover>

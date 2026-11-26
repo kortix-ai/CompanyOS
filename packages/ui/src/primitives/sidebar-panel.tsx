@@ -17,6 +17,7 @@ import {
   SIDEBAR_WIDTH,
   SIDEBAR_WIDTH_ICON,
   SIDEBAR_WIDTH_MOBILE,
+  useOptionalSidebar,
   useSidebar,
 } from './sidebar-context';
 import {
@@ -473,16 +474,20 @@ function SidebarRail({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
+  // Outside a provider (a host without a sidebar) there is no rail.
+  const rail = useOptionalSidebar()?.rail ?? false;
   return (
     <main
       data-slot="sidebar-inset"
       className={cn(
-        // `isolate`: the page's own z-indexes (the composer, the session
-        // header and in-page menus are z-50) stay inside the page, so the
-        // sidebar panel (z-10 docked, z-40 collapsed or peeking) and the rail
-        // (z-50) always paint above it. Dialogs, sheets, popovers and
-        // tooltips portal to <body> on their own scale (`lib/z-stack`), above all three.
-        'bg-background relative isolate flex w-full flex-1 flex-col overflow-hidden',
+        'bg-background relative flex w-full flex-1 flex-col overflow-hidden',
+        // With the icon rail only (`Sidebar`'s `rail`): `isolate` keeps the
+        // page's own z-indexes (the composer, the session header and in-page
+        // menus are z-50) inside the page, so the panel (z-40 while collapsed
+        // or peeking) and the rail (z-50) paint above it. Dialogs, sheets,
+        // popovers and tooltips portal to <body> on their own scale
+        // (`lib/z-stack`), above all three. No rail: the page stacks as before.
+        rail && 'isolate',
         'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
         className,
       )}

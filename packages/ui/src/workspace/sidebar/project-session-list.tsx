@@ -934,7 +934,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
  *  filter facets) is already read by `ProjectSessionList`; hoisting it up meant
  *  a second `qk.project.sessions(projectId)` query and two files owning the
  *  same horizontal padding. The label is the trigger of the list's disclosure
- *  (a caret on hover, no hover fill, like the Pinned heading); the full sessions
+ *  (a caret on hover, the sidebar row's rounded hover fill); the full sessions
  *  page is the first item of the `⋯` menu (`SessionFilterMenu`), which appears
  *  whenever there is at least one session. */
 function SessionListHeader({
@@ -991,8 +991,7 @@ function SessionListHeader({
   return (
     <div
       className={cn(
-        // No hover fill: a section heading, like Pinned.
-        'group/sessions-header flex w-full shrink-0 flex-row items-center gap-1 rounded-md px-2 transition-colors',
+        'group/sessions-header hover:bg-sidebar-row flex w-full shrink-0 flex-row items-center gap-1 rounded-md px-2 transition-colors',
         SESSION_ROW_HEIGHT_CLASS,
       )}
     >

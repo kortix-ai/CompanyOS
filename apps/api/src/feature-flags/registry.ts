@@ -158,10 +158,10 @@ export interface FeatureFlagDef {
   /**
    * Removed from the product as a switch: the catalog never lists it and no
    * project can turn it on. `off`: it always resolves false (its code stays
-   * dormant). `kortix_bot`: it resolves with the `kortix_bot` flag (merged
-   * into it).
+   * dormant). `channels`: it resolves exactly as the `channels` flag (merged
+   * into it); its own stored override is ignored.
    */
-  withdrawn?: 'off' | 'kortix_bot';
+  withdrawn?: 'off' | 'channels';
   /**
    * IAM actions that exist only with this flag. The account permission catalog
    * (`GET /accounts/:id/iam/permissions`) leaves them out until a project of the
@@ -355,11 +355,32 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // account are the only connectors path. A stored override is inert; the
   // serializer keeps sending `true` for older clients.
   {
+    key: 'channels',
+    name: 'Channels',
+    description:
+      "Slack-style channels and a chat with each of the workspace's agents, in one sidebar: Agents and Channels. Every message in a channel starts a thread. Replaces the session list; existing sessions move into #general.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'The one switch for channels, DMs and agent chats (product owner, 2026-11-26). `chat` is withdrawn into it: `chat` resolves exactly as `channels`, ' +
+      'so every `chat` gate below (spaces routes, chat threads, session filing, thread files, memory) follows this flag. A stored `experimental.chat` ' +
+      'override no longer counts: a project that had `chat` on turns `channels` on. PATCH /features with `chat` or `project_channels` writes `channels` ' +
+      '(released clients). Turning it on runs `chat`\'s toggle effects too: #general, and every session without a space filed into it ' +
+      '(feature-flags/write.ts, toggle-effects.ts). API: GET /agent-directory and POST /agent-directory/:name/pause answer 403 feature_disabled ' +
+      'while off (routes/agent-directory.ts); a paused agent starts no automatic trigger run only while on (lib/agent-directory.ts agentPauseReason). ' +
+      'BOX: a person\'s thread in their chat with an agent gets `kortix.agent_chat` in runtime_context (lib/session-create.ts), and pi adds the ' +
+      'reply note (harness/pi/agent-chat.ts). WEB: the chat sidebar shows Agents and Channels; /dm/:agent is the agent chat and is 404 while off. ' +
+      'The flag adds no table of its own (project_space_activity belongs to channels); turning it off loses no data.',
+  },
+  {
     key: 'chat',
-    // Merged into `kortix_bot` (Jay, 2026-11-25): one switch. `chat` stays the code's name for the
-    // channels and DMs; it resolves on with `kortix_bot`, or with a stored `chat` override from before.
-    withdrawn: 'kortix_bot',
-    name: 'Slack-style Spaces',
+    // Withdrawn into `channels` (product owner, 2026-11-26): one switch. `chat` stays the code's name
+    // for the channels and DMs and resolves exactly as `channels`. Its stored override no longer counts.
+    withdrawn: 'channels',
+    name: 'Slack-style Channels',
     description:
       "Use Slack-style channels and direct messages, where every message starts a thread. Switches the sidebar to the chat layout. Separate from Spaces, which groups sessions, files and tabs.",
     stability: 'experimental',
@@ -375,7 +396,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(drives/service.ts sessionSpaceFolder; a private channel\'s as before). The conversation is never copied into files: ' +
       'each turn\'s system text names the thread\'s root session (read with `kortix sessions log <id>`), the thread folder ' +
       '(<space folder>/threads/<slug>-<id>/ with work/ and results/) and context.md. ' +
-      'STORED OVERRIDE: experimental.chat, else the legacy experimental.project_channels, else experimental.infinichat (explicitOverride). ' +
+      'RESOLUTION: exactly `channels` (withdrawn); experimental.chat, experimental.project_channels and experimental.infinichat are inert. ' +
       'BOX: absent from KORTIX_FEATURE_FLAGS (projects/lib/feature-flag-env.ts), so kortixd withholds the kortix-channel-memory skill; a change reaches the next new box. ' +
       'WEB: a Chat row (/projects/:id/chat) and the spaces list replace New session and the session list; /projects/:id/chat renders FeatureGateScreen while off. ' +
       'PRIVATE CHANNELS (shared/space-access.ts) are enforced whatever this flag says, and created only with KORTIX_PRIVATE_CHANNELS_ENABLED. ' +
@@ -473,9 +494,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'chat_input',
-    // Withdrawn (Jay, 2026-11-25): not needed with Kortix bot. Always off, not listed; its code stays dormant.
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
     withdrawn: 'off',
-    name: 'Spaces-ChatInput',
+    name: 'Channels-ChatInput',
     description:
       'One control under the composer for who answers and how: pick the agent, and every other setting stays on Auto, inherited from that agent. Open a row to override the model, thinking effort, secrets, provider keys or sandbox for this session, and reset it to Auto in one click.',
     stability: 'experimental',
@@ -491,11 +512,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'chat_front',
-    // Withdrawn (Jay, 2026-11-25): not needed with Kortix bot. Always off, not listed; its code stays dormant.
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
     withdrawn: 'off',
-    name: 'Spaces-Router',
+    name: 'Channels-Router',
     description:
-      'With Slack-style Spaces on, the agent you chat with in a thread is a router: it does quick work itself (an answer, a short text, a look at the thread files) and hands longer work to the Space\'s agents. It writes back like a person, in short messages. An agent saves its full result as a file in the thread, and the router links that file instead of retyping it. Show work under a message opens the work behind it. Needs My Kortix on in kortix.yaml.',
+      'With Slack-style Channels on, the agent you chat with in a thread is a router: it does quick work itself (an answer, a short text, a look at the thread files) and hands longer work to the channel\'s agents. It writes back like a person, in short messages. An agent saves its full result as a file in the thread, and the router links that file instead of retyping it. Show work under a message opens the work behind it. Needs My Kortix on in kortix.yaml.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -517,11 +538,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'spaces_proactive',
-    // Withdrawn (Jay, 2026-11-25): not needed with Kortix bot. Always off, not listed; its code stays dormant.
+    // Withdrawn (product owner, 2026-11-25): not part of Channels. Always off, not listed; its code stays dormant.
     withdrawn: 'off',
-    name: 'Spaces-Proactive',
+    name: 'Channels-Proactive',
     description:
-      'With Slack-style Spaces on, a space can watch itself: turn on Proactive in its details, and an agent reads what happens there (finished threads, questions left open, people who join) and writes in the chat only when it matters: a result worth sharing, a decision you need to make, or something overdue. It can also start a thread that does the work. Optional daily brief at 9:00.',
+      'With Slack-style Channels on, a channel can watch itself: turn on Proactive in its details, and an agent reads what happens there (finished threads, questions left open, people who join) and writes in the chat only when it matters: a result worth sharing, a decision you need to make, or something overdue. It can also start a thread that does the work. Optional daily brief at 9:00.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -615,25 +636,28 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'The calendar_items and calendar_comments rows stay.',
   },
   {
-    key: 'kortix_bot',
-    name: 'Kortix bot',
+    key: 'platinum_cache',
+    name: 'Workspace cache',
     description:
-      "A person messages each of the workspace's agents as a bot, in one chat per person. The bot answers in plain text, starts work as tasks, and posts each result as a reply under the message that asked for it.",
+      'New sessions start with /workspace restored from this project\'s saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace.',
     stability: 'experimental',
-    wip: true,
-    available: () => true,
+    // The cache is a Platinum volume feature: no Platinum, no cache.
+    available: () => Boolean(config.PLATINUM_API_KEY),
     platformDefault: () => false,
     enforcement: 'behavioral',
     enforcementNote:
-      'Off => every surface is unchanged. API: GET /bots answers 403 feature_disabled unless the flag is on (routes/bots.ts). The bot chat is the DM space: `chat` (channels and DMs) is merged into this flag and resolves on with it. ' +
-      'WEB and MOBILE: no Bots section, bot chat or bot settings render. A bot is an agent from kortix.yaml; ' +
-      'the flag adds no table, so turning it off loses no data.',
+      'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session\'s kws-<session_id> volume is restored from ' +
+      'the Platinum cache namespace `proj:<project_id>:ws` (newest key starting `ws-`) instead of created empty, and the session record keeps ' +
+      '`workspace_volume.cache`. A failed restore falls back to an empty volume, so the flag can never fail a session. BOX: a recorded cache gives ' +
+      'the box KORTIX_WORKSPACE_CACHE and npm_config_store_dir=/workspace/.pnpm-store (platform/services/workspace-volume.ts). API: ' +
+      'POST and GET /v1/projects/:id/workspace-cache (project admins) answer 403 feature_disabled while it is off. Turning it off changes the next ' +
+      'new session only; saved entries stay in Platinum until their idle TTL.',
   },
   {
     key: 'sidebar_rail',
     name: 'Sidebar rail',
     description:
-      "On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help and the panel toggle at the bottom. More lists every other page. With the panel collapsed, hovering Home or More shows the panel on that section.",
+      'On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on a row puts that page on the rail. With the panel collapsed, hovering Home, Spaces or Customize shows the panel on that list.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -641,7 +665,22 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcement: 'ui-only',
     enforcementNote:
       'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
-      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it.',
+      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'kortix_bot',
+    name: 'Kortix Bot',
+    description:
+      'A Bot page under Home in the sidebar rail. A bot works in the background and brings you the result. The page is a placeholder: bots are not built yet.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: the icon rail (packages/ui/src/workspace/sidebar/project-rail.tsx) shows a Bots button under Home, and /workspaces/:id/bot renders a ' +
+      'placeholder, while this is on. Off, neither renders. No route reads it, and no table exists for it. BOX: listed in KORTIX_FEATURE_FLAGS like every ' +
+      'enabled flag; nothing in the box reads it.',
   },
 ];
 
@@ -671,10 +710,8 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
 /** Read a single project's explicit override for a flag. Non-boolean garbage
  *  in the stored map is treated as "no override". */
 function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
-  const map = overridesOf(metadata);
-  // `chat` merged Channels (`project_channels`) and One chat (`infinichat`), 2026-11: a project keeps its old choice.
-  const stored = key === 'chat' ? [map.chat, map.project_channels, map.infinichat] : [map[key]];
-  return stored.find((value): value is boolean => typeof value === 'boolean');
+  const value = overridesOf(metadata)[key];
+  return typeof value === 'boolean' ? value : undefined;
 }
 
 /**
@@ -686,8 +723,8 @@ export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): bool
   const def = FLAG_BY_KEY[key];
   if (!def || !def.available()) return false;
   if (def.withdrawn === 'off') return false;
-  // Merged into `kortix_bot`: on with it, or with the project's own stored choice from before the merge.
-  if (def.withdrawn === 'kortix_bot') return resolveFeatureFlag(metadata, 'kortix_bot') || explicitOverride(metadata, key) === true;
+  // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
+  if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
 

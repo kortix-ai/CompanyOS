@@ -1,17 +1,17 @@
 /**
- * A bot's chat (flag `kortix_bot`): a person messages one agent in its own
+ * An agent's chat (flag `channels`): a person messages one agent in its own
  * chat, and each message is a thread whose reply is this session's answer.
- * The API marks such a session with `kortix.bot_chat` in its runtime_context
- * (apps/api `lib/bots.ts`, `startsBotChat`) from server-side state only; a
+ * The API marks such a session with `kortix.agent_chat` in its runtime_context
+ * (apps/api `lib/agent-directory.ts`, `startsAgentChat`) from server-side state only; a
  * person cannot set a `kortix.` key. The runtime then adds
- * `BOT_CHAT_NOTE` to the system prompt.
+ * `AGENT_CHAT_NOTE` to the system prompt.
  */
 
-/** `runtime_context` key: this session is a thread of a person's chat with a bot. */
-export const BOT_CHAT_CONTEXT_KEY = 'kortix.bot_chat'
+/** `runtime_context` key: this session is a thread of a person's chat with an agent. */
+export const AGENT_CHAT_CONTEXT_KEY = 'kortix.agent_chat'
 
-/** In the system prompt of a bot chat thread: how the reply reads. */
-export const BOT_CHAT_NOTE =
+/** In the system prompt of an agent chat thread: how the reply reads. */
+export const AGENT_CHAT_NOTE =
   '## Your reply\n' +
   'A person messages you in their chat with you. Each message is a thread, and your final answer is the reply under it.\n' +
   '- Start with what you did and the result, in two or three plain sentences.\n' +

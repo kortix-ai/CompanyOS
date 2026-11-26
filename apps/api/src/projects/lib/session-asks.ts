@@ -49,7 +49,7 @@ export interface SessionAsk {
   session_id: string;
   /** The session a person opens for it. */
   surface_session_id: string;
-  /** The agent of that session: the bot that asks (flag `kortix_bot`). Null when the session row is gone. */
+  /** The agent of that session: the agent that asks (flag `channels`). Null when the session row is gone. */
   agent_name: string | null;
   /** The runtime's request id (question, permission); the execution id (approval); the ask's own id (access). */
   request_id: string;
@@ -284,7 +284,7 @@ export async function listOpenAsks(input: {
   ].filter((ask) => !input.surfaceSessionId || ask.surface_session_id === input.surfaceSessionId);
   asks.sort((a, b) => (a.asked_at < b.asked_at ? 1 : a.asked_at > b.asked_at ? -1 : 0));
   const shown = asks.slice(0, limit);
-  // The bot that asks: the agent of the session a person opens. One read for the page.
+  // The agent that asks: the agent of the session a person opens. One read for the page.
   const surfaces = [...new Set(shown.map((ask) => ask.surface_session_id))];
   if (surfaces.length > 0) {
     const rows = await db

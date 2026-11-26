@@ -7,7 +7,7 @@ import {
   getWorkspaceDetail,
   listConnectors,
   setAgentScope,
-  type WorkspaceBot,
+  type WorkspaceAgentEntry,
 } from '@kortix/sdk';
 import {
   contract,
@@ -16,7 +16,7 @@ import {
   qk,
   useModelDefaults,
   useRuntimeProviders,
-  useSetWorkspaceBotPaused,
+  useSetWorkspaceAgentPaused,
 } from '@kortix/sdk/react';
 import { ArrowUpRightIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,24 +37,24 @@ import { Textarea } from '../../primitives/textarea';
 import { errorToast } from '../../primitives/toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { ModelSelector } from '../../session/models/model-selector';
-import { toggleGrant } from './bot-apps-grant';
+import { toggleGrant } from './agent-apps-grant';
 import { SpaceRoutines } from './space-details-panel';
 
-type BotSettingsTab = 'general' | 'apps' | 'routines';
+type AgentSettingsTab = 'general' | 'apps' | 'routines';
 
 /**
- * A bot's settings (flag `kortix_bot`), in the details panel of its chat, in
+ * An agent's settings (flag `channels`), in the details panel of its chat, in
  * three tabs. General: status, model and description. Apps: one switch per
  * workspace connector, the agent's connector grant. Routines: the routines
- * that post into the bot's chat. Every field is the agent's own config,
+ * that post into the agent's chat. Every field is the agent's own config,
  * written where the agent page writes it.
  */
-export function BotSettingsTabs({ projectId, bot, spaceId }: { projectId: string; bot: WorkspaceBot; spaceId: string }) {
-  const t = useTranslations('spaces.bot.settings');
-  const [tab, setTab] = useState<BotSettingsTab>('general');
-  const adminPath = uiRoutes().admin(projectId, `agents/${encodeURIComponent(bot.name)}`);
+export function AgentSettingsTabs({ projectId, agent, spaceId }: { projectId: string; agent: WorkspaceAgentEntry; spaceId: string }) {
+  const t = useTranslations('spaces.agentChat.settings');
+  const [tab, setTab] = useState<AgentSettingsTab>('general');
+  const adminPath = uiRoutes().admin(projectId, `agents/${encodeURIComponent(agent.name)}`);
   return (
-    <Tabs value={tab} onValueChange={(value) => setTab(value as BotSettingsTab)} className="gap-0">
+    <Tabs value={tab} onValueChange={(value) => setTab(value as AgentSettingsTab)} className="gap-0">
       <TabsList type="underline" size="sm" className="border-border w-full shrink-0 justify-start gap-4 border-b px-5">
         <TabsTrigger value="general" className="w-fit flex-none">
           {t('general')}
@@ -67,41 +67,41 @@ export function BotSettingsTabs({ projectId, bot, spaceId }: { projectId: string
         </TabsTrigger>
       </TabsList>
       <TabsContent value="general" className="px-5 py-5">
-        <BotGeneral projectId={projectId} bot={bot} adminPath={adminPath} />
+        <AgentChatGeneral projectId={projectId} agent={agent} adminPath={adminPath} />
       </TabsContent>
       <TabsContent value="apps">
-        <BotApps projectId={projectId} name={bot.name} />
+        <AgentChatApps projectId={projectId} name={agent.name} />
       </TabsContent>
       <TabsContent value="routines" className="px-3 py-4">
-        <SpaceRoutines projectId={projectId} space={{ space_id: spaceId, kind: 'dm', dm_agent_name: bot.name }} />
+        <SpaceRoutines projectId={projectId} space={{ space_id: spaceId, kind: 'dm', dm_agent_name: agent.name }} />
       </TabsContent>
     </Tabs>
   );
 }
 
-/** Status, model and description, then the full agent page. The panel above already shows who the bot is. */
-function BotGeneral({ projectId, bot, adminPath }: { projectId: string; bot: WorkspaceBot; adminPath: string | null }) {
-  const t = useTranslations('spaces.bot.settings');
-  const pause = useSetWorkspaceBotPaused(projectId);
-  const paused = bot.status === 'paused';
+/** Status, model and description, then the full agent page. The panel above already shows who the agent is. */
+function AgentChatGeneral({ projectId, agent, adminPath }: { projectId: string; agent: WorkspaceAgentEntry; adminPath: string | null }) {
+  const t = useTranslations('spaces.agentChat.settings');
+  const pause = useSetWorkspaceAgentPaused(projectId);
+  const paused = agent.status === 'paused';
   return (
     <div className="flex flex-col gap-6">
       <dl className="flex flex-col gap-3 text-sm">
         <div className="flex min-h-8 items-center justify-between gap-3">
           <dt className="text-muted-foreground">{t('status')}</dt>
           <dd className="flex items-center gap-2">
-            <span>{bot.status === 'off' ? t('off') : paused ? t('paused') : t('active')}</span>
+            <span>{agent.status === 'off' ? t('off') : paused ? t('paused') : t('active')}</span>
             <Switch
-              checked={bot.status === 'active'}
-              disabled={pause.isPending || bot.status === 'off'}
+              checked={agent.status === 'active'}
+              disabled={pause.isPending || agent.status === 'off'}
               aria-label={t('active')}
               onCheckedChange={(on) =>
-                pause.mutate({ name: bot.name, paused: !on }, { onError: () => errorToast(t('pauseFailed')) })
+                pause.mutate({ name: agent.name, paused: !on }, { onError: () => errorToast(t('pauseFailed')) })
               }
             />
           </dd>
         </div>
-        {bot.is_default ? (
+        {agent.is_default ? (
           <div className="flex min-h-8 items-center justify-between gap-3">
             <dt className="text-muted-foreground">{t('role')}</dt>
             <dd>{t('workspaceDefault')}</dd>
@@ -110,12 +110,12 @@ function BotGeneral({ projectId, bot, adminPath }: { projectId: string; bot: Wor
         <div className="flex min-h-8 items-center justify-between gap-3">
           <dt className="text-muted-foreground shrink-0">{t('model')}</dt>
           <dd className="min-w-0">
-            <BotModel projectId={projectId} name={bot.name} />
+            <AgentChatModel projectId={projectId} name={agent.name} />
           </dd>
         </div>
       </dl>
 
-      <BotDescription projectId={projectId} name={bot.name} />
+      <AgentChatDescription projectId={projectId} name={agent.name} />
 
       {adminPath ? (
         <Button asChild variant="outline" size="sm" className="self-start">
@@ -130,12 +130,12 @@ function BotGeneral({ projectId, bot, adminPath }: { projectId: string; bot: Wor
 }
 
 /**
- * The model the bot runs on: the per-agent gateway default (no commit). Unset,
+ * The model the agent runs on: the per-agent gateway default (no commit). Unset,
  * it follows the workspace default, which the picker names. Without
  * `project.model.write` the resolved model shows as text.
  */
-function BotModel({ projectId, name }: { projectId: string; name: string }) {
-  const t = useTranslations('spaces.bot.settings');
+function AgentChatModel({ projectId, name }: { projectId: string; name: string }) {
+  const t = useTranslations('spaces.agentChat.settings');
   const canManage = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MODEL_WRITE).allowed === true;
   const { data: providers } = useRuntimeProviders();
   const models = useMemo(() => flattenModels(providers, { providerMode: modelProviderMode(providers) }), [providers]);
@@ -158,16 +158,16 @@ function BotModel({ projectId, name }: { projectId: string; name: string }) {
   );
 }
 
-/** The agent's description: what the bot is for. Saved to its block in kortix.yaml. */
-function BotDescription({ projectId, name }: { projectId: string; name: string }) {
+/** The agent's description: what the agent is for. Saved to its block in kortix.yaml. */
+function AgentChatDescription({ projectId, name }: { projectId: string; name: string }) {
   const config = useAgentConfig(projectId, name);
   const block = config.data?.block ?? null;
   const saved = block?.behavior?.description ?? '';
   // Keyed on the saved text: a save that lands, or a change from elsewhere, starts a fresh draft.
-  return <BotDescriptionForm key={saved} projectId={projectId} name={name} saved={saved} block={config.data?.editable ? block : null} />;
+  return <AgentChatDescriptionForm key={saved} projectId={projectId} name={name} saved={saved} block={config.data?.editable ? block : null} />;
 }
 
-function BotDescriptionForm({
+function AgentChatDescriptionForm({
   projectId,
   name,
   saved,
@@ -179,16 +179,16 @@ function BotDescriptionForm({
   /** Null: the description is read-only (no block, or the server says not editable). */
   block: AgentConfigBlock | null;
 }) {
-  const t = useTranslations('spaces.bot.settings');
+  const t = useTranslations('spaces.agentChat.settings');
   const save = useUpdateAgentConfig(projectId, name);
   const [draft, setDraft] = useState(saved);
   return (
     <section className="flex flex-col gap-2">
-      <label htmlFor="bot-description" className="text-muted-foreground text-sm">
+      <label htmlFor="agent-description" className="text-muted-foreground text-sm">
         {t('description')}
       </label>
       <Textarea
-        id="bot-description"
+        id="agent-description"
         value={draft}
         disabled={!block || save.isPending}
         rows={4}
@@ -218,13 +218,13 @@ function BotDescriptionForm({
 }
 
 /**
- * Which workspace connectors the bot may use: a search, then one row per
+ * Which workspace connectors the agent may use: a search, then one row per
  * connector (logo, name, switch). A switch saves at once
  * (`PUT /agents/:name/scope`). Without `project.agent.write` the switches are
  * read-only.
  */
-function BotApps({ projectId, name }: { projectId: string; name: string }) {
-  const t = useTranslations('spaces.bot.settings');
+function AgentChatApps({ projectId, name }: { projectId: string; name: string }) {
+  const t = useTranslations('spaces.agentChat.settings');
   const queryClient = useQueryClient();
   const canManage = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
   const [query, setQuery] = useState('');

@@ -59,6 +59,7 @@ mock.module('@kortix/ui/internal/hooks/projects/use-new-project-session', () => 
 }));
 // The `chat` flag, read by the sidebar through the SDK hook.
 let channelsOn = false;
+// The `sidebar_rail` flag: the desktop icon rail.
 let railOn = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
@@ -253,10 +254,11 @@ test('with chat on, the sidebar is Spaces only (Cmd+J still opens the new-sessio
   expect(general).toBeGreaterThan(personal);
   // The My Kortix DM is that personal row, never a second row of its own.
   expect(html).not.toContain('href="/workspaces/synthetic-project/dm/kortix"');
-  // Live channels only. New channel is the + on the Channels heading, above them.
+  // Live channels only, under the Channels heading and its + (New channel).
   expect(html).not.toContain('/c/old');
-  expect(html).toContain('aria-label="spaces.addChannel"');
-  expect(html.indexOf('aria-label="spaces.addChannel"')).toBeLessThan(general);
+  const addChannel = html.indexOf('spaces.addChannel');
+  expect(addChannel).toBeGreaterThan(personal);
+  expect(addChannel).toBeLessThan(general);
   // The session list is the secondary list, below the spaces.
   expect(html).toContain('data-testid="session-list" data-secondary="true"');
   expect(html.indexOf('data-testid="session-list"')).toBeGreaterThan(general);
@@ -327,7 +329,8 @@ const reviewLinks = () => [...document.querySelectorAll(`a[href="${REVIEW_HREF}"
 
 test('the desktop sidebar shows Review first under New session, with what waits on the viewer', async () => {
   await mountSidebar(1280);
-  expect((container as unknown as HTMLElement).querySelector('nav[aria-label="rail"]')).toBeNull();
+  // `sidebar_rail` off: no rail, the sidebar as it was.
+  expect((container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')).toBeNull();
   const links = reviewLinks();
   expect(links).toHaveLength(1);
   // 2 from the review summary + 1 open question; the approval is already in the summary.
@@ -341,7 +344,7 @@ test('the desktop sidebar shows Review first under New session, with what waits 
 test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a search handler); Review moves from the sessions panel to the More menu', async () => {
   railOn = true;
   await mountSidebar(1280);
-  const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="rail"]');
+  const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
   expect(rail!.querySelector('a[aria-label="home"]')).not.toBeNull();
   expect(rail!.querySelector('button[aria-label="more"]')).not.toBeNull();
@@ -360,7 +363,7 @@ test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a
 test('sidebar_rail on: the pin on a More row puts that page on the rail above More, and the pin again takes it off', async () => {
   railOn = true;
   await mountSidebar(1280);
-  const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="rail"]')!;
+  const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;
   // The More menu is portaled out of the rail: a Review link inside the rail is the pinned icon.
   const pinnedReview = () => rail.querySelectorAll(`a[href="${REVIEW_HREF}"]`);
   expect(pinnedReview()).toHaveLength(0);
@@ -376,6 +379,13 @@ test('sidebar_rail on: the pin on a More row puts that page on the rail above Mo
   expect(unpin).not.toBeNull();
   await act(async () => unpin.click());
   expect(pinnedReview()).toHaveLength(0);
+});
+
+test('sidebar_rail on, phone: no rail, the mobile sheet is unchanged', async () => {
+  railOn = true;
+  await mountSidebar(390);
+  expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
+  expect(reviewLinks()).toHaveLength(1);
 });
 
 test('the mobile sheet shows the Review row', async () => {

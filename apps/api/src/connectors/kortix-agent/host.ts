@@ -14,7 +14,14 @@
 
 export const KORTIX_AGENT_MCP_ORIGIN = 'https://agent.mcp.kortix.com';
 
-export const KORTIX_AGENT_SERVICES = ['vault', 'payments', 'browser'] as const;
+/**
+ * The calling session, as the gateway knows it. The gateway sets it on every
+ * request to these servers, after any header a connector declares, so a
+ * caller can never name another session. Empty outside a session.
+ */
+export const KORTIX_CALLER_SESSION_HEADER = 'x-kortix-caller-session';
+
+export const KORTIX_AGENT_SERVICES = ['vault', 'payments', 'browser', 'kortix'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
 
 const SERVICE_SET: ReadonlySet<string> = new Set(KORTIX_AGENT_SERVICES);
@@ -27,6 +34,7 @@ export const KORTIX_AGENT_SLUGS: Record<KortixAgentService, string> = {
   vault: 'kortix_vault',
   payments: 'kortix_payments',
   browser: 'kortix_browser',
+  kortix: 'kortix',
 };
 
 /** Each service's name, as people read it. */
@@ -34,10 +42,24 @@ export const KORTIX_AGENT_TITLES: Record<KortixAgentService, string> = {
   vault: 'Kortix Vault',
   payments: 'Kortix Agentic Payments',
   browser: 'Browser',
+  kortix: 'Kortix',
 };
 
 export function kortixAgentMcpUrl(service: KortixAgentService): string {
   return `${KORTIX_AGENT_MCP_ORIGIN}/${service}`;
+}
+
+/** The platform connectors in every project (sync.ts `withPlatformConnectors`), by slug. */
+const PLATFORM_CONNECTOR_SERVICES: Readonly<Record<string, KortixAgentService>> = { kortix: 'kortix' };
+
+/**
+ * The kortix.yaml entry a platform connector gets when a person first saves a
+ * rule on it: the slug, provider and server sync uses anyway. Null for any
+ * other slug.
+ */
+export function platformConnectorEntry(slug: string): Record<string, unknown> | null {
+  const service = PLATFORM_CONNECTOR_SERVICES[slug];
+  return service ? { slug, provider: 'mcp', url: kortixAgentMcpUrl(service) } : null;
 }
 
 /** The service a Kortix agent MCP URL names, or `null` for any other URL. */

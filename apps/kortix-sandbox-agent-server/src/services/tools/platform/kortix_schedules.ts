@@ -19,6 +19,7 @@
  */
 import { KORTIX_INCOMPLETE_CALL_TITLE, type KortixCardRow, type KortixToolError } from '@kortix/api-contract/kortix-tool-card'
 import { adminHref, capRows, cliArgProblem, cliError, cliJson, cliRun, fail, ok, parseJson, runKortix, type PlatformToolContext } from './platform'
+import { lastAnswer } from './kortix_sessions'
 
 const TOOL = 'kortix_schedules' as const
 /**
@@ -811,6 +812,9 @@ async function runNowOutcome(id: string, ranAt: number, context: PlatformToolCon
   return null
 }
 
+/** How many of the newest runs `runs` reads the session answer of. */
+const RUN_ANSWERS = 3
+
 /** `runs`: an automation's recent runs, newest first: what it started, skipped or failed. */
 async function automationRuns(args: Record<string, any>, context: PlatformToolContext) {
   const name = typeof args.name === 'string' ? args.name.trim() : typeof args.id === 'string' ? args.id.trim() : ''
@@ -823,15 +827,24 @@ async function automationRuns(args: Record<string, any>, context: PlatformToolCo
   if ('error' in read) return fail(TOOL, 'runs', `Could not read the runs of ${name}`, read.error, context)
   const runs = read.value.runs ?? []
   const tally = runs.reduce<Record<string, number>>((acc, run) => ({ ...acc, [run.status ?? 'unknown']: (acc[run.status ?? 'unknown'] ?? 0) + 1 }), {})
+  // A run's status says its session ended, not that the work worked (Agent Evals on dev: a sync with no
+  // key read "fired" after its test run): what the session answered is the outcome. The newest three only.
+  const answers = await Promise.all(
+    runs.map(async (run, i) => {
+      if (i >= RUN_ANSWERS || !run.session_id) return ''
+      const log = await runJson<unknown>(['sessions', 'log', run.session_id, '--limit', '20', '--json'], context)
+      return 'error' in log ? '' : lastAnswer(log.value)
+    }),
+  )
   return ok(
     TOOL,
     'runs',
     {
       title: runs.length ? `${name}: ${runs.length} recent runs` : `${name} has not run yet`,
       ...(runs.length ? { subtitle: Object.entries(tally).map(([status, n]) => `${n} ${status}`).join(' · ') } : {}),
-      rows: capRows(runs.map((run) => ({ title: `${instant(run.started_at) || run.started_at || ''} · ${run.status ?? ''}${run.run_status ? ` (${run.run_status})` : ''}`, detail: short(run.error || run.run_error || (run.session_id ? `session ${run.session_id}` : ''), 120) }))),
+      rows: capRows(runs.map((run, i) => ({ title: `${instant(run.started_at) || run.started_at || ''} · ${run.status ?? ''}${run.run_status ? ` (${run.run_status})` : ''}`, detail: short(run.error || run.run_error || (answers[i] ? `It said: ${answers[i]}` : run.session_id ? `session ${run.session_id}` : ''), 200) }))),
     },
-    { name, tally, runs: runs.map((run) => ({ status: run.status, run_status: run.run_status ?? null, error: run.error || run.run_error || null, session_id: run.session_id ?? null, started_at: run.started_at })) },
+    { name, tally, runs: runs.map((run, i) => ({ status: run.status, run_status: run.run_status ?? null, error: run.error || run.run_error || null, session_id: run.session_id ?? null, started_at: run.started_at, ...(answers[i] ? { answer: answers[i]!.slice(0, 2000) } : {}) })) },
   )
 }
 
@@ -896,7 +909,7 @@ async function change(action: string, verb: keyof typeof VERB, id: string, conte
     {
       title: cli.title,
       // run_now only starts the run: say where its outcome is, so a reply does not call it passed.
-      subtitle: verb === 'run_now' && !id.startsWith('reminder.') ? `${id}: started. Read runs for its outcome; it goes live only after the run succeeded.` : id,
+      subtitle: verb === 'run_now' && !id.startsWith('reminder.') ? `${id}: started. Read runs for its outcome (what its session answered, not only its status); it goes live only after the work succeeded.` : id,
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
     { id },

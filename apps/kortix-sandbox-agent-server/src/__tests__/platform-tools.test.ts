@@ -1217,6 +1217,18 @@ test('kortix_schedules runs: an agent schedule is read by its runtime id, as cre
   expect(result.card.title).toBe('trigger.d2ef47e4b15e: 1 recent runs')
 })
 
+// Agent Evals on dev: a nightly sync with no key read "fired" after its test run; its session said it failed.
+test('kortix_schedules runs: a run shows what its session answered, so a fired run that failed reads as failed', async () => {
+  fakeKortix(`'triggers runs trigger.d2ef47e4b15e --limit=20 --json') echo '{"runs":[{"status":"fired","run_status":"completed","session_id":"s_1","started_at":"2026-11-27T01:53:00.000Z"},{"status":"skipped","run_status":null,"error":"throttled","session_id":null,"started_at":"2026-11-26T01:53:00.000Z"}]}' ;;
+  'sessions log s_1 --limit 20 --json') echo '{"threads":[{"messages":[{"role":"user","blocks":[{"type":"text","text":"Nightly invoice sync"}]},{"role":"assistant","blocks":[{"type":"text","text":"The sync failed: BILLING_API_KEY is not set."}]}]}]}' ;;`)
+  const result = await run('kortix_schedules', { action: 'runs', id: 'trigger.d2ef47e4b15e' })
+  expect(result.card.rows?.[0]?.detail).toBe('It said: The sync failed: BILLING_API_KEY is not set.')
+  expect(result.card.rows?.[1]?.detail).toBe('throttled')
+  const runs = (result.data as { runs: Array<{ answer?: string }> }).runs
+  expect(runs[0]?.answer).toBe('The sync failed: BILLING_API_KEY is not set.')
+  expect(runs[1]?.answer).toBeUndefined()
+})
+
 // QualiLoop e2e on dev: automations went live after one matching sample, or after a change with no new test.
 test('kortix_schedules resume: a filtered automation goes live only after a sample that runs and one that is skipped', async () => {
   fakeKortix(`'triggers show mail-triage --json') echo '{"type":"event","filter":{"event.data.subject":{"prefix":"Invoice"}}}' ;;

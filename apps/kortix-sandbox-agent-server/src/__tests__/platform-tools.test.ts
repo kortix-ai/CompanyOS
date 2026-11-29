@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { KortixToolResult } from '@kortix/api-contract/kortix-tool-card'
 import { PLATFORM_TOOLS, loadTools, runTool } from '@/services/tools/host'
 import { adminHref, runKortix } from '@/services/tools/platform/platform'
+import { RUN_NOW_WAIT } from '@/services/tools/platform/kortix_schedules'
 import { isWorkspaceSettingsSection, workspaceSettingsPath } from '@kortix/shared/workspace-settings'
 
 /**
@@ -31,6 +32,8 @@ esac
 }
 
 const env = () => ({ PATH: `${bin}:/usr/bin:/bin`, KORTIX_PROJECT_ID: 'proj_1' })
+RUN_NOW_WAIT.pollMs = 1
+
 const run = async (name: string, args: Record<string, unknown>) =>
   JSON.parse(await runTool({ ...PLATFORM_TOOLS[name]!, name }, args, { sessionId: 'ses_1', agent: 'meta', directory: bin, env: env(), signal: new AbortController().signal })) as KortixToolResult
 const argvs = () => readFileSync(calls, 'utf8').trim().split('\n')
@@ -344,7 +347,7 @@ describe('kortix_schedules', () => {
     expect((await run('kortix_schedules', { action: 'remove', id: 'reminder.aaaaaaaaaaaa' })).ok).toBe(true)
     expect((await run('kortix_schedules', { action: 'run_now', id: 'automation.bbbbbbbbbbbb' })).ok).toBe(true)
     expect((await run('kortix_schedules', { action: 'remove', id: 'automation.bbbbbbbbbbbb' })).ok).toBe(true)
-    expect(argvs()).toEqual(['loops rm reminder.aaaaaaaaaaaa', 'triggers run automation.bbbbbbbbbbbb', 'triggers rm automation.bbbbbbbbbbbb'])
+    expect(argvs()).toEqual(['loops rm reminder.aaaaaaaaaaaa', 'triggers run automation.bbbbbbbbbbbb', 'triggers runs automation.bbbbbbbbbbbb --limit=5 --json', 'triggers rm automation.bbbbbbbbbbbb'])
   })
 
   test('read: the latest answer is the newest text block of the root thread (kortix.session/2)', async () => {
@@ -1071,13 +1074,13 @@ describe('kortix_schedules automate: an App as the event source', () => {
 })
 
 describe('kortix_schedules run_now on an automation', () => {
-  test('run_now on a kortix.yaml automation returns once the fire is accepted (--wait=0), and a failure reads "Could not run it now"', async () => {
+  test('run_now on a kortix.yaml automation fires with --wait=0, then reads its runs; a failed fire reads "Could not run it now"', async () => {
     fakeKortix(`'triggers run hn-watch-tick --wait=0') echo 'fired' ;;
   'triggers run broken --wait=0') echo '{"kortix_error":{"kind":"failed","message":"boom"}}' >&2; exit 1 ;;`)
     expect((await run('kortix_schedules', { action: 'run_now', id: 'hn-watch-tick' })).ok).toBe(true)
     const failed = await run('kortix_schedules', { action: 'run_now', id: 'broken' })
     expect(failed.card.title).toBe('Could not run it now')
-    expect(argvs()).toEqual(['triggers run hn-watch-tick --wait=0', 'triggers run broken --wait=0'])
+    expect(argvs()).toEqual(['triggers run hn-watch-tick --wait=0', 'triggers runs hn-watch-tick --limit=5 --json', 'triggers run broken --wait=0'])
   })
 })
 
@@ -1272,8 +1275,28 @@ describe('kortix_schedules resume after run_now', () => {
     schedule('{"runs":[{"status":"fired","run_status":"succeeded","started_at":"2026-11-27T13:00:04.000Z"}]}')
     expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).error?.message).toContain('run_now')
     const started = await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
-    expect(started.card.subtitle).toContain('Read runs for its outcome')
+    expect(started.card.title).toBe('The test run finished')
     expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(true)
+  })
+
+  // Agent Evals on dev: replies ended with "the test is running, I'll check in 5 minutes" and no outcome.
+  test('run_now waits for its test run and returns the outcome with what its session said', async () => {
+    const log = '{"threads":[{"messages":[{"role":"assistant","blocks":[{"type":"text","text":"The sync failed: BILLING_API_KEY is not set."}]}]}]}'
+    for (const [runs, title, says] of [
+      ['{"runs":[{"status":"fired","run_status":"completed","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run finished', 'It said: The sync failed: BILLING_API_KEY is not set.'],
+      ['{"runs":[{"status":"fired","run_status":"failed","run_error":"model refused","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run failed', 'model refused'],
+      ['{"runs":[{"status":"fired","run_status":"running","started_at":"2026-11-27T13:00:04.000Z"}]}', 'The test run is still running', 'read runs for its outcome'],
+    ] as const) {
+      fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
+  'triggers runs trigger.dddddddddddd --limit=5 --json') echo '${runs}' ;;
+  'sessions log s_7 --limit 20 --json') echo '${log}' ;;`)
+      const result = await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
+      expect(result.ok).toBe(true)
+      expect(result.card.title).toBe(title)
+      expect(result.card.subtitle).toContain(says)
+    }
+    // A settled run is read once; the run that never settles once per poll, RUN_NOW_WAIT.polls times.
+    expect(argvs().filter((a) => a.startsWith('triggers runs')).length).toBe(2 + RUN_NOW_WAIT.polls)
   })
 
   // QualiLoop journeys on dev: schedules were resumed while the test ran, and after it failed.

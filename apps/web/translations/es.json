@@ -26397,10 +26397,12 @@
       "notAllowed": "Solo quien inició este hilo o un administrador del workspace puede responder",
       "answerFailed": "La respuesta no se envió. Responde en el hilo.",
       "answeredBy": "{name} respondió {option}",
-      "goodResponse": "Buena respuesta",
-      "badResponse": "Mala respuesta",
       "feedbackLabel": "Reacciones",
-      "feedbackValue": "{up} positivas · {down} negativas, últimos {days} días"
+      "feedbackValue": "{up} positivas · {down} negativas, últimos {days} días",
+      "answerWith": "Responder {answer}",
+      "confirmed": "Se envió {answer}",
+      "yes": "Sí",
+      "no": "No"
     }
   },
   "imageGen": {

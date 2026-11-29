@@ -13,10 +13,11 @@ describe('isMessageKey', () => {
   test('accepts root, reply:<id> and question:<uuid>', () => {
     expect(isMessageKey('root')).toBe(true);
     expect(isMessageKey('reply:msg_01JX-4')).toBe(true);
+    expect(isMessageKey('message:msg_01JX-4')).toBe(true);
     expect(isMessageKey('question:2b7f3c4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f')).toBe(true);
   });
   test('refuses anything else', () => {
-    for (const key of ['', 'Root', 'reply:', 'reply:a b', `reply:${'x'.repeat(65)}`, 'question:not-a-uuid', 'thread', 42, null]) {
+    for (const key of ['', 'Root', 'reply:', 'reply:a b', 'message:', 'msg:abc', `reply:${'x'.repeat(65)}`, 'question:not-a-uuid', 'thread', 42, null]) {
       expect(isMessageKey(key)).toBe(false);
     }
   });

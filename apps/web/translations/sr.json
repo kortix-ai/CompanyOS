@@ -26397,10 +26397,12 @@
       "notAllowed": "Само особа која је покренула ову нит или менаџер радног простора може да одговори",
       "answerFailed": "Одговор није послат. Одговори у нити.",
       "answeredBy": "{name} је одговорио {option}",
-      "goodResponse": "Добар одговор",
-      "badResponse": "Лош одговор",
       "feedbackLabel": "Реакције",
-      "feedbackValue": "{up} позитивних · {down} негативних, последњих {days} дана"
+      "feedbackValue": "{up} позитивних · {down} негативних, последњих {days} дана",
+      "answerWith": "Odgovori {answer}",
+      "confirmed": "Poslato: {answer}",
+      "yes": "Da",
+      "no": "Ne"
     }
   },
   "imageGen": {

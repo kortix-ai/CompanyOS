@@ -11,7 +11,7 @@
 
 
 import { STALE_RUNTIME_DELIVERY_ERROR } from '@kortix/shared';
-import { isQuestionTool } from '@kortix/sdk';
+import { isQuestionTool, replyMessageKey, threadMessageKey } from '@kortix/sdk';
 
 import { UnifiedMarkdown } from '../../markdown/unified-markdown';
 import { detectCommandFromText } from './detect-command';
@@ -61,7 +61,6 @@ import { messageWorkerIds, WorkerStatusRows } from './show-work';
 import { TypingIndicator } from './typing-indicator';
 import { AgentBusyRow } from './thread-boot-rows';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
-import { ReplyFeedback } from '../turn/reply-feedback';
 import { agentDisplayLabel } from '../composer/agent-selector';
 import { participantLabel } from '../participants/session-participants';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -1700,6 +1699,8 @@ function TurnUserBubble(
   props: Pick<SessionTurnProps, 'turn' | 'author' | 'showAuthor' | 'pending' | 'interruptedBeforeRun' | 'pendingPrompt' | 'onRetryQueued' | 'onRemoveQueued' | 'queuedPromptViewer' | 'pendingAttachments' | 'uploadStatus' | 'pendingText' | 'agentNames' | 'commandMessages' | 'commands' | 'sessionId' | 'projectId' | 'ownsPlan' | 'onRewind' | 'rewindDisabled' | 'editingText' | 'editPending' | 'onEditCancel' | 'onEditSend' | 'onOpenPastedContent'> & {
     queueTone: TurnQueueTone;
     userContent: TurnUserContentState;
+    /** The host's toolbar actions for this message (`TranscriptRows.messageActions`), given its text. */
+    rowActions?: (text: string) => { lead?: ReactNode; trail?: ReactNode } | undefined;
   },
 ) {
   const { hasVisibleUserContent } = props.userContent;
@@ -1747,6 +1748,7 @@ function TurnUserBubble(
           onEditCancel={onEditCancel}
           onEditSend={onEditSend}
           onOpenPastedContent={onOpenPastedContent}
+          rowActions={props.rowActions}
           deliveryStatus={
             pendingPrompt?.last_error === STALE_RUNTIME_DELIVERY_ERROR ? (
               <QueuedPromptRecovery projectId={projectId} onRemove={onRemoveQueued && promptActions.removable ? () => onRemoveQueued(pendingPrompt.prompt_id) : undefined} />
@@ -2408,8 +2410,6 @@ function TurnFooter(
       {!working && !props.hideActionBar && hasCopyableResponse(response, answered.inlineContentParts) && (
         <TurnActionBar
           turnId={turn.id}
-          projectId={projectId}
-          projectSessionId={projectSessionId}
           sources={props.sources}
           response={response}
           inlineContentParts={answered.inlineContentParts}
@@ -2577,14 +2577,15 @@ function TurnActionBar({
   inToolbar = false,
   turnId,
   sources,
-  projectId,
-  projectSessionId,
+  lead,
+  trail,
 }: {
   /** Inside a message row's toolbar, which owns the hover reveal. */
   inToolbar?: boolean;
-  /** The reply's thread, for its 👍 / 👎 (`channels`). */
-  projectId?: string;
-  projectSessionId?: string;
+  /** The host's actions before the bar's own (a channel thread's quick reactions, `TranscriptRows.messageActions`). */
+  lead?: ReactNode;
+  /** The host's actions after the bar's own, before the details (copy the thread's link, More). */
+  trail?: ReactNode;
   turnId: string;
   /** The web pages this response read: the bar's Sources button. */
   sources: TurnSource[];
@@ -2630,6 +2631,7 @@ const handleCopy = async () => {
           'duration-normal opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 max-md:opacity-100',
       )}
     >
+      {lead}
       {response ? (
           <Button
             variant="ghost"
@@ -2649,18 +2651,20 @@ const handleCopy = async () => {
                   className="absolute inset-0 inline-flex items-center justify-center"
                 >
                   {copied ? (
-                    <CheckIcon className={cn('text-muted-foreground', inToolbar ? 'size-3.5' : 'size-[1.05rem]')} />
+                    <CheckIcon className={cn(inToolbar ? 'size-4' : 'text-muted-foreground size-[1.05rem]')} />
                   ) : (
-                    <Copy className={cn('text-muted-foreground', inToolbar ? 'size-3.5' : 'size-[1.05rem]')} />
+                    <Copy className={cn(inToolbar ? 'size-4' : 'text-muted-foreground size-[1.05rem]')} />
                   )}
                 </m.span>
               </AnimatePresence>
             </span>
           </Button>
       ) : null}
-        <ReplyFeedback projectId={projectId} sessionId={projectSessionId} turnId={turnId} inToolbar={inToolbar} />
         <TurnSourcesButton turnId={turnId} sources={sources} />
+        {trail}
         <SessionTurnMeta
+          // Beside the host's More (⋯), the turn's details take the info glyph.
+          icon={trail ? 'info' : 'dots'}
           endedAt={turnEndedAt}
           durationMs={turnDurationMs}
           cost={costInfo}
@@ -2910,6 +2914,19 @@ function SessionTurnImpl(props: SessionTurnProps) {
     const wrap = (who: TranscriptAuthor | null, node: ReactNode, part: 'avatar' | 'name' = 'name') =>
       who && rows.author ? rows.author(who, node, part) : node;
     const agentAuthor: TranscriptAuthor = { kind: 'agent', name: rows.agentSlug ?? DEFAULT_AGENT_SLUG };
+    // A channel thread's reactions: the thread's first message is `root`, the
+    // channel row's own key; a later prompt and each reply keep their own.
+    const userKey = props.isFirstTurn ? 'root' : threadMessageKey(turn.user.message_id);
+    const replyKey = replyMessageKey(turn.id);
+    // ✅ / ❌ answer yes or no only on the reply the thread is waiting on.
+    const replyActions = rows.messageActions?.({
+      key: replyKey,
+      text: model.response,
+      confirm: props.isLast && !sessionWorking && !model.working,
+    });
+    const userActions = rows.messageActions
+      ? (text: string) => rows.messageActions?.({ key: userKey, text, confirm: false })
+      : undefined;
     return (
       <div className="text-factor-[2]">
         {showUser ? (
@@ -2945,10 +2962,11 @@ function SessionTurnImpl(props: SessionTurnProps) {
               // The agent's post as its own words, without the "Message from" frame.
               <p className={cn(MESSAGE_TEXT_CLASS, 'text-pretty whitespace-pre-wrap wrap-anywhere')}>{userContent.peerMessage!.text}</p>
             ) : messagesOnly ? (
-              <TurnUserBubble {...props} queueTone={queueTone} userContent={userContent} />
+              <TurnUserBubble {...props} queueTone={queueTone} userContent={userContent} rowActions={userActions} />
             ) : (
               <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} />
             )}
+            {rows.messageReactions?.(userKey)}
           </MessageRow>
         ) : null}
         {props.isFirstTurn ? afterFirstPrompt : null}
@@ -2963,8 +2981,8 @@ function SessionTurnImpl(props: SessionTurnProps) {
                 <TurnActionBar
                   inToolbar
                   turnId={turn.id}
-                  projectId={props.projectId}
-                  projectSessionId={props.projectSessionId}
+                  lead={replyActions?.lead}
+                  trail={replyActions?.trail}
                   sources={sources}
                   response={model.response}
                   inlineContentParts={answered.inlineContentParts}
@@ -3008,6 +3026,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
               {messagesOnly && !model.working ? (
                 <TurnMessageWork turn={props.turn} front={rows.front === true} />
               ) : null}
+              {rows.messageReactions?.(replyKey)}
             </div>
           </MessageRow>
         ) : null}

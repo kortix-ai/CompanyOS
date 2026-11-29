@@ -21,6 +21,8 @@ export interface MessageReactionToggle {
   emoji: string;
   viewerId: string;
   add: boolean;
+  /** Send ✅/👍 or ❌/👎 on the agent's latest reply as "Yes" or "No" (`MessageReactionInput.confirm`). */
+  confirm?: boolean;
 }
 
 /**
@@ -78,7 +80,7 @@ export function useReactToMessage(projectId: string, viewerId: string | null) {
   return useMutation({
     mutationFn: async (toggle: Omit<MessageReactionToggle, 'viewerId'>): Promise<MessageReactionResult | null> => {
       const input = { message_key: toggle.messageKey, emoji: toggle.emoji };
-      if (toggle.add) return addMessageReaction(projectId, toggle.sessionId, input);
+      if (toggle.add) return addMessageReaction(projectId, toggle.sessionId, toggle.confirm ? { ...input, confirm: true } : input);
       await removeMessageReaction(projectId, toggle.sessionId, input);
       return null;
     },

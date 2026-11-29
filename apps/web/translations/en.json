@@ -26352,10 +26352,12 @@
       "notAllowed": "Only the person who started this thread or a workspace manager can answer",
       "answerFailed": "The answer was not sent. Answer in the thread.",
       "answeredBy": "{name} answered {option}",
-      "goodResponse": "Good response",
-      "badResponse": "Bad response",
       "feedbackLabel": "Reactions",
-      "feedbackValue": "{up} positive · {down} negative, last {days} days"
+      "feedbackValue": "{up} positive · {down} negative, last {days} days",
+      "answerWith": "Answer {answer}",
+      "confirmed": "Sent {answer}",
+      "yes": "Yes",
+      "no": "No"
     }
   },
   "imageGen": {

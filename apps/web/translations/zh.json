@@ -26397,10 +26397,12 @@
       "notAllowed": "只有发起此话题的人或工作区管理员可以回答",
       "answerFailed": "回答未发送。请在话题中回答。",
       "answeredBy": "{name} 回答了 {option}",
-      "goodResponse": "好的回复",
-      "badResponse": "不好的回复",
       "feedbackLabel": "回应",
-      "feedbackValue": "正面 {up} · 负面 {down}，过去 {days} 天"
+      "feedbackValue": "正面 {up} · 负面 {down}，过去 {days} 天",
+      "answerWith": "回答 {answer}",
+      "confirmed": "已发送 {answer}",
+      "yes": "是",
+      "no": "否"
     }
   },
   "imageGen": {

@@ -7,6 +7,7 @@ import {
   reactionsOn,
   removeMessageReaction,
   replyMessageKey,
+  threadMessageKey,
   tappableAskOptions,
 } from './reactions';
 
@@ -52,6 +53,16 @@ test('addMessageReaction PUTs the message key and emoji and returns the answer i
   expect(out.answer).toEqual({ status: 'answered', question_id: 'q1', option: 'Yes', delivery: 'delivered' });
 });
 
+test('addMessageReaction sends confirm, and the answer says the reply was confirmed', async () => {
+  nextResponse = {
+    status: 200,
+    body: { ok: true, message_key: 'reply:m1', emoji: '✅', answer: { status: 'confirmed', intent: 'yes', delivery: 'queued' } },
+  };
+  const out = await addMessageReaction('P1', 's1', { message_key: 'reply:m1', emoji: '✅', confirm: true });
+  expect(last().body).toEqual({ message_key: 'reply:m1', emoji: '✅', confirm: true });
+  expect(out.answer).toEqual({ status: 'confirmed', intent: 'yes', delivery: 'queued' });
+});
+
 test('removeMessageReaction DELETEs with the key and emoji in the query', async () => {
   nextResponse = { status: 200, body: { removed: true, answered: false } };
   expect(await removeMessageReaction('P1', 's1', { message_key: 'root', emoji: '👍' })).toEqual({ removed: true, answered: false });
@@ -78,6 +89,12 @@ test('replyMessageKey keys a reply by its message id, in the characters a key al
   expect(replyMessageKey('msg:01/JX')).toBe('reply:msg01JX');
   expect(replyMessageKey('x'.repeat(80))).toBe(`reply:${'x'.repeat(64)}`);
   expect(replyMessageKey('::')).toBe('reply:unknown');
+});
+
+test('threadMessageKey keys a person\'s later message by its id, in the characters a key allows', () => {
+  expect(threadMessageKey('msg_01JX4Z9Q')).toBe('message:msg_01JX4Z9Q');
+  expect(threadMessageKey('msg:01/JX')).toBe('message:msg01JX');
+  expect(threadMessageKey('::')).toBe('message:unknown');
 });
 
 test('tappableAskOptions lists the options of a single single-choice question, else null', () => {

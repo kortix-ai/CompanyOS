@@ -26397,10 +26397,12 @@
       "notAllowed": "Seule la personne qui a lancé ce fil ou un gestionnaire du workspace peut répondre",
       "answerFailed": "La réponse n'a pas été envoyée. Répondez dans le fil.",
       "answeredBy": "{name} a répondu {option}",
-      "goodResponse": "Bonne réponse",
-      "badResponse": "Mauvaise réponse",
       "feedbackLabel": "Réactions",
-      "feedbackValue": "{up} positives · {down} négatives, {days} derniers jours"
+      "feedbackValue": "{up} positives · {down} négatives, {days} derniers jours",
+      "answerWith": "Répondre {answer}",
+      "confirmed": "{answer} envoyé",
+      "yes": "Oui",
+      "no": "Non"
     }
   },
   "imageGen": {

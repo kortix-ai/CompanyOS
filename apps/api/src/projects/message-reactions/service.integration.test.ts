@@ -21,6 +21,14 @@ mock.module('../session-lifecycle/release-runtime-question', () => ({
   },
 }));
 
+const deliveries: Array<Record<string, unknown>> = [];
+mock.module('../session-lifecycle/follow-up-delivery', () => ({
+  deliverThroughQueue: async (command: Record<string, unknown>) => {
+    deliveries.push(command);
+    return 'queued' as const;
+  },
+}));
+
 const { addReaction, agentFeedback, chooseQuestionOption, listReactions, reactionsTurnContext, removeReaction } = await import('./service');
 
 const LAUNCHER = crypto.randomUUID();
@@ -72,6 +80,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   releases.length = 0;
+  deliveries.length = 0;
 });
 
 afterAll(async () => {
@@ -179,4 +188,28 @@ test('the feedback count reads 👍 and 👎 on the agent replies only', async (
   await addReaction({ ...target(MANAGER, 'reply:turn_1'), emoji: '👎', caller: caller(MANAGER, true) });
   expect(await agentFeedback(project.project_id, 'default')).toEqual({ up: 6, down: 1, days: 30 });
   expect(await agentFeedback(project.project_id, 'someone-else')).toEqual({ up: 0, down: 0, days: 30 });
+});
+
+test('✅ with confirm on the latest reply sends "✅ Yes" once; a second answer is only stored', async () => {
+  const key = 'reply:turn_confirm';
+  const first = await addReaction({ ...target(LAUNCHER, key), emoji: '✅', caller: caller(LAUNCHER), confirm: true });
+  expect(first.answer).toEqual({ status: 'confirmed', intent: 'yes', delivery: 'queued' });
+  expect(deliveries).toHaveLength(1);
+  expect(deliveries[0]).toMatchObject({ sessionId, text: '✅ Yes', userId: LAUNCHER, idempotencyKey: `reaction:${sessionId}:${key}` });
+
+  const second = await addReaction({ ...target(MANAGER, key), emoji: '❌', caller: caller(MANAGER, true), confirm: true });
+  expect(second.answer).toEqual({ status: 'already_confirmed' });
+  expect(deliveries).toHaveLength(1);
+  const groups = (await listReactions(project.project_id, [sessionId])).filter((g) => g.message_key === key);
+  expect(groups.map((g) => [g.emoji, g.option])).toEqual([['✅', 'Yes'], ['❌', null]]);
+  // The agent heard "✅ Yes" as a message: its next turn's context does not repeat it.
+  const context = await reactionsTurnContext(sessionId);
+  expect(context ?? '').not.toContain('✅');
+});
+
+test('without confirm, or with an emoji that is not yes or no, a reply reaction only stores', async () => {
+  expect((await addReaction({ ...target(LAUNCHER, 'reply:turn_plain'), emoji: '✅', caller: caller(LAUNCHER) })).answer).toBeNull();
+  expect((await addReaction({ ...target(LAUNCHER, 'reply:turn_plain'), emoji: '👀', caller: caller(LAUNCHER), confirm: true })).answer).toBeNull();
+  expect((await addReaction({ ...target(LAUNCHER, 'message:msg_1'), emoji: '✅', caller: caller(LAUNCHER), confirm: true })).answer).toBeNull();
+  expect(deliveries).toHaveLength(0);
 });

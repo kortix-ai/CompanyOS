@@ -10,6 +10,11 @@
  *   signal   On an agent's message (`root` of an agent-started thread,
  *            `reply:<message id>`): stored, and told to the agent on its next turn
  *            (`reactionsTurnContext`). Never starts a turn.
+ *   confirm  ✅/👍 or ❌/👎 on the agent's latest reply, sent with `confirm`:
+ *            sends "✅ Yes" or "❌ No" into the thread as the person's
+ *            message, once per reply, so a yes/no question in the agent's own
+ *            words needs no typed answer. The client sends `confirm` only for
+ *            the latest reply of an idle thread.
  *   social   On a person's message: stored and shown. Never starts a turn.
  *
  * A question with a quorum (`RuntimeQuestion.quorum`) takes each person's
@@ -22,12 +27,25 @@ import type { ApprovalCaller } from '../lib/approval-authority';
 import { getPendingQuestion } from '../lib/pending-questions';
 import { answerPendingQuestion, mayDecideAsk, questionQuorum } from '../lib/question-answer';
 import { readAskSessions } from '../lib/session-ask-sessions';
-import { answerIntent, optionForIntent, PICK_EMOJI, questionIdOfKey, REACTIONS_TURN_MAX_LINES, tappableQuestion } from './reaction-rules';
+import { deliverThroughQueue } from '../session-lifecycle';
+import {
+  answerIntent,
+  confirmText,
+  isReplyKey,
+  optionForIntent,
+  PICK_EMOJI,
+  questionIdOfKey,
+  REACTIONS_TURN_MAX_LINES,
+  tappableQuestion,
+  type AnswerIntent,
+} from './reaction-rules';
 
 export {
   answerIntent,
+  confirmText,
   isMessageKey,
   isReactionEmoji,
+  isReplyKey,
   optionForIntent,
   PICK_EMOJI,
   questionIdOfKey,
@@ -43,7 +61,9 @@ export type ReactionAnswer =
   | { status: 'voted'; question_id: string; option: string; votes: number; quorum: number }
   | { status: 'already_answered'; question_id: string }
   | { status: 'not_allowed'; question_id: string }
-  | { status: 'not_found'; question_id: string };
+  | { status: 'not_found'; question_id: string }
+  | { status: 'confirmed'; intent: AnswerIntent; delivery: string }
+  | { status: 'already_confirmed' };
 
 export interface ReactionTarget {
   projectId: string;
@@ -128,9 +148,14 @@ export async function chooseQuestionOption(input: ReactionTarget & {
  * option (`chooseQuestionOption`); any other reaction is only stored. A second
  * add of the same reaction is a no-op.
  */
-export async function addReaction(input: ReactionTarget & { emoji: string; caller: ApprovalCaller }): Promise<{ answer: ReactionAnswer | null }> {
+export async function addReaction(
+  input: ReactionTarget & { emoji: string; caller: ApprovalCaller; confirm?: boolean },
+): Promise<{ answer: ReactionAnswer | null }> {
   const questionId = questionIdOfKey(input.messageKey);
   const intent = answerIntent(input.emoji);
+  if (input.confirm && intent && isReplyKey(input.messageKey)) {
+    return { answer: await confirmReply({ ...input, intent }) };
+  }
   if (questionId && intent) {
     const question = await getPendingQuestion(input.projectId, questionId);
     // An answered question still maps: the reaction then hears "already answered", not silence.
@@ -152,6 +177,55 @@ export async function addReaction(input: ReactionTarget & { emoji: string; calle
     })
     .onConflictDoNothing();
   return { answer: null };
+}
+
+/**
+ * A yes/no reaction on the agent's latest reply: record it as the reply's
+ * answer and send it into the thread as the person's message. One answer per
+ * reply: a second yes or no, from anyone, is only stored. The agent hears the
+ * message, so the reaction is not repeated in its next turn's context.
+ */
+async function confirmReply(input: ReactionTarget & { emoji: string; intent: AnswerIntent }): Promise<ReactionAnswer> {
+  const [earlier] = await db
+    .select({ reactionId: sessionMessageReactions.reactionId })
+    .from(sessionMessageReactions)
+    .where(and(
+      eq(sessionMessageReactions.sessionId, input.sessionId),
+      eq(sessionMessageReactions.messageKey, input.messageKey),
+      isNotNull(sessionMessageReactions.optionLabel),
+    ))
+    .limit(1);
+  const option = input.intent === 'yes' ? 'Yes' : 'No';
+  const [row] = await db
+    .insert(sessionMessageReactions)
+    .values({
+      accountId: input.accountId,
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+      messageKey: input.messageKey,
+      userId: input.userId,
+      emoji: input.emoji,
+      // An earlier answer wins: this one is a plain reaction.
+      optionLabel: earlier ? null : option,
+      contextDeliveredAt: earlier ? null : sql`now()`,
+    })
+    .onConflictDoNothing()
+    .returning({ reactionId: sessionMessageReactions.reactionId });
+  if (earlier || !row) return { status: 'already_confirmed' };
+  const text = confirmText(input.emoji, input.intent);
+  const delivery = await deliverThroughQueue(
+    {
+      source: 'ui',
+      // One answer per reply: a retried request finds the same row.
+      idempotencyKey: `reaction:${input.sessionId}:${input.messageKey}`,
+      sessionId: input.sessionId,
+      projectId: input.projectId,
+      text,
+      userId: input.userId,
+    },
+    { wait: false },
+  );
+  return { status: 'confirmed', intent: input.intent, delivery };
 }
 
 /** True when the question shows in the thread `threadSessionId`: it asked there, or a hidden worker of it asked. */
@@ -256,7 +330,7 @@ export async function reactionsTurnContext(sessionId: string): Promise<string | 
   const entries = [...byMessage].flatMap(([messageKey, emojis]) => [...emojis].map(([emoji, who]) => ({ messageKey, emoji, who })));
   entries.sort((a, b) => b.who.length - a.who.length);
   const lines = entries.slice(0, REACTIONS_TURN_MAX_LINES).map(({ messageKey, emoji, who }) => {
-    const where = messageKey === 'root' ? 'the thread’s first message' : 'your earlier reply';
+    const where = messageKey === 'root' ? 'the thread’s first message' : messageKey.startsWith('message:') ? 'a message in the thread' : 'your earlier reply';
     const list = who.length > 3 ? `${who.slice(0, 3).join(', ')} and ${who.length - 3} more` : who.join(', ');
     return `- ${list} reacted ${emoji} to ${where}.`;
   });

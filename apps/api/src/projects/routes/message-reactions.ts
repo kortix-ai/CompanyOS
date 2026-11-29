@@ -72,7 +72,7 @@ function reactionInput(source: Record<string, unknown>): { messageKey: string; e
 }
 
 const INVALID_REACTION = {
-  error: 'message_key must be root, reply:<id> or question:<uuid>, and emoji one emoji of at most 32 characters',
+  error: 'message_key must be root, reply:<id>, message:<id> or question:<uuid>, and emoji one emoji of at most 32 characters',
   code: 'INVALID_REACTION',
 } as const;
 
@@ -111,9 +111,11 @@ export function registerMessageReactionRoutes(): void {
       tags: ['sessions'],
       summary: 'React to a thread message',
       description:
-        'Body `{ message_key, emoji }`. `message_key` is `root`, `reply:<id>` or `question:<pending question id>`. ' +
+        'Body `{ message_key, emoji, confirm? }`. `message_key` is `root`, `reply:<id>`, `message:<id>` or `question:<pending question id>`. ' +
         'On an open single-choice question, ✅/👍 or ❌/👎 picks the one option whose label reads as yes or no; ' +
         '`answer` then says whether it answered the question, counted a vote toward its quorum, or was refused. ' +
+        'With `confirm: true` on a `reply:` key (the agent\'s latest reply), ✅/👍 or ❌/👎 also sends "Yes" or "No" into the thread ' +
+        'as the caller\'s message, once per reply (`answer.status` `confirmed` or `already_confirmed`). ' +
         'Any other reaction is stored and never starts a turn. Adding the same reaction twice is a no-op.',
       ...auth,
       request: { params: SessionParams, body: { content: { 'application/json': { schema: AnyObject } } } },
@@ -122,7 +124,8 @@ export function registerMessageReactionRoutes(): void {
     async (c) => {
       const thread = await loadReactionThread(c);
       if (thread instanceof Response) return thread;
-      const input = reactionInput(await readJsonObject(c));
+      const body = await readJsonObject(c);
+      const input = reactionInput(body);
       if (!input) return c.json(INVALID_REACTION, 400);
       const { loaded } = thread;
       const caller = await approvalCallerOf(c, loaded, loaded.row.projectId);
@@ -134,6 +137,7 @@ export function registerMessageReactionRoutes(): void {
         userId: loaded.userId,
         emoji: input.emoji,
         caller,
+        confirm: body.confirm === true,
       });
       return c.json({ ok: true, message_key: input.messageKey, emoji: input.emoji, answer: result.answer }, 200);
     },

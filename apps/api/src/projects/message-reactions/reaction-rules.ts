@@ -11,7 +11,7 @@ export const YES_EMOJI: ReadonlySet<string> = new Set(['✅', '👍', '✔️', 
 export const NO_EMOJI: ReadonlySet<string> = new Set(['❌', '👎', '✖️', '🚫']);
 const YES_LABEL = /^(yes|yep|yeah|approve|approved|confirm|continue|proceed|go|go ahead|ok|okay|sure|do it|ship it|accept|allow|send|send it|merge|open it|looks good|lgtm)\b/i;
 const NO_LABEL = /^(no|nope|reject|decline|cancel|stop|skip|don'?t|do not|deny|not now|hold|wait|abort)\b/i;
-const MESSAGE_KEY = /^(root|reply:[A-Za-z0-9_-]{1,64}|question:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const MESSAGE_KEY = /^(root|(?:reply|message):[A-Za-z0-9_-]{1,64}|question:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const PICTOGRAPH = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 
 /** How many lines of reactions one turn's context carries at most. */
@@ -19,7 +19,11 @@ export const REACTIONS_TURN_MAX_LINES = 5;
 
 export type AnswerIntent = 'yes' | 'no';
 
-/** A key that names a message inside a thread: `root`, `reply:<message id>` or `question:<uuid>`. */
+/**
+ * A key that names a message inside a thread: `root` (its first message),
+ * `reply:<message id>` (an agent reply), `message:<message id>` (a person's
+ * later message) or `question:<uuid>` (an agent question).
+ */
 export function isMessageKey(value: unknown): value is string {
   return typeof value === 'string' && MESSAGE_KEY.test(value);
 }
@@ -32,6 +36,16 @@ export function isReactionEmoji(value: unknown): value is string {
 /** The pending question id a `question:<uuid>` key names. Null: another key. */
 export function questionIdOfKey(messageKey: string): string | null {
   return messageKey.startsWith('question:') ? messageKey.slice('question:'.length) : null;
+}
+
+/** True for the key of an agent reply (`reply:<message id>`). */
+export function isReplyKey(messageKey: string): boolean {
+  return messageKey.startsWith('reply:');
+}
+
+/** The message a yes/no reaction on an agent's latest reply sends as the person: the emoji and the word. */
+export function confirmText(emoji: string, intent: AnswerIntent): string {
+  return `${emoji} ${intent === 'yes' ? 'Yes' : 'No'}`;
 }
 
 /** What an emoji says as an answer: yes, no, or nothing. */

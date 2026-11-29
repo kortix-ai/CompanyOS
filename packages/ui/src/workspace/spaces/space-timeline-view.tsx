@@ -1,6 +1,6 @@
 'use client';
 
-import { type ProjectSession, type ProjectSpace, reactionsOn } from '@kortix/sdk';
+import { type ProjectSession, type ProjectSpace } from '@kortix/sdk';
 import {
   type UseProjectSessionsOptions,
   useFeatureFlag,
@@ -59,7 +59,8 @@ import { MentionChip } from '../../session/thread/mention-chip';
 import { TypingIndicator, useElapsedLabel } from '../../session/thread/typing-indicator';
 import { formatDuration } from '../../internal/session-types';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../../session/turn/message-row';
-import { MessageReactions, QuestionChips, ReactionPicker, ReactionsProvider, useThreadReactions } from './message-reactions';
+import { MessageReactions, QuestionChips, QuickReactions, ReactionsProvider } from './message-reactions';
+import { CopyThreadLinkButton, MessageCopyMenu, ToolbarButton } from './message-toolbar';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import {
@@ -861,22 +862,14 @@ function ThreadSummary({
 function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
   const sessionId = session.session_id;
   const t = useTranslations('spaces.view');
-  const link = useCopy({ toast: false });
   const message = useCopy({ toast: false });
-  const copyLink = () => {
-    const url = new URL(window.location.href);
-    url.search = '';
-    url.searchParams.set('thread', sessionId);
-    void link.copy(url.toString());
-  };
   const copyMessage = async () => {
     await message.copy(markdownToPlainText(threadMessageText(session)));
     successToast(t('messageCopied'));
   };
-  const linkLabel = link.copied ? t('linkCopied') : t('copyLink');
   return (
     <>
-      <QuickReactions sessionId={sessionId} />
+      <QuickReactions sessionId={sessionId} messageKey="root" />
       <ToolbarButton label={t('replyInThread')} onClick={onOpen}>
         <ArrowBendUpLeftIcon />
       </ToolbarButton>
@@ -884,56 +877,9 @@ function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onO
       <ToolbarButton label={t('copyMessage')} onClick={() => void copyMessage()}>
         {message.copied ? <SolidCheckIcon /> : <CopyIcon />}
       </ToolbarButton>
-      <ToolbarButton label={linkLabel} onClick={copyLink}>
-        {link.copied ? <SolidCheckIcon /> : <LinkSimpleIcon />}
-      </ToolbarButton>
+      <CopyThreadLinkButton sessionId={sessionId} />
       <MessageMoreMenu session={session} name={name} />
     </>
-  );
-}
-
-/** The toolbar's quick reactions, the first three of the picker's row. */
-const TOOLBAR_REACTIONS = ['✅', '👀', '👍'] as const;
-
-/**
- * Reactions (`channels`): three emoji one click away, the picker, and a
- * hairline before the thread's own actions. Nothing while the flag is off.
- */
-function QuickReactions({ sessionId }: { sessionId: string }) {
-  const ctx = useThreadReactions();
-  const t = useTranslations('spaces.reactions');
-  if (!ctx) return null;
-  const mine = new Set(reactionsOn(ctx.groups, sessionId, 'root', ctx.viewerId).reactions.filter((r) => r.mine).map((r) => r.emoji));
-  return (
-    <>
-      {TOOLBAR_REACTIONS.map((emoji) => (
-        <Hint key={emoji} label={t('reactWith', { emoji })} side="top">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t('reactWith', { emoji })}
-            aria-pressed={mine.has(emoji)}
-            onClick={() => ctx.toggle(sessionId, 'root', emoji, !mine.has(emoji))}
-            className={cn('text-base leading-none', mine.has(emoji) && 'bg-foreground/8')}
-          >
-            {emoji}
-          </Button>
-        </Hint>
-      ))}
-      <ReactionPicker sessionId={sessionId} messageKey="root" />
-      <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
-    </>
-  );
-}
-
-/** One icon-only toolbar action: its name in the hint and to a screen reader. */
-function ToolbarButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <Hint label={label} side="top">
-      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} className="[&_svg]:size-4 [&_svg]:shrink-0">
-        {children}
-      </Button>
-    </Hint>
   );
 }
 
@@ -947,44 +893,22 @@ function MessageMoreMenu({ session, name }: { session: ProjectSession; name: str
   const projectId = session.project_id;
   const viewerId = useUiViewerId();
   const [deleting, setDeleting] = useState(false);
-  const { copy } = useCopy({ toast: false });
   const text = threadMessageText(session);
   // The author deletes their own message; anyone else asks the author.
   const own = !!viewerId && session.created_by === viewerId;
-  const copyText = async (value: string) => {
-    await copy(value);
-    successToast(t('messageCopied'));
-  };
   return (
     <>
-      <DropdownMenu>
-        <Hint label={t('moreActions')} side="top">
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={t('moreActions')}>
-              <DotsThreeIcon weight="bold" className="size-4 shrink-0" />
-            </Button>
-          </DropdownMenuTrigger>
-        </Hint>
-        <DropdownMenuContent align="end" className="min-w-48">
-          <DropdownMenuItem onSelect={() => void copyText(markdownToPlainText(text))}>
-            <CopyIcon />
-            {t('copyMessage')}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyText(text)}>
-            <MarkdownLogoIcon />
-            {t('copyMarkdown')}
-          </DropdownMenuItem>
-          {own ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
-                <TrashIcon />
-                {t('deleteMessage')}
-              </DropdownMenuItem>
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <MessageCopyMenu text={text}>
+        {own ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+              <TrashIcon />
+              {t('deleteMessage')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </MessageCopyMenu>
       {own ? (
         <SessionDeleteModal
           projectId={projectId}

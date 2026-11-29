@@ -25,7 +25,8 @@ import { Button } from '../../primitives/button';
 import { EmojiPicker } from '../../primitives/emoji-picker';
 import Hint from '../../primitives/hint';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
-import { errorToast, infoToast } from '../../primitives/toast';
+import { Separator } from '../../primitives/separator';
+import { errorToast, infoToast, successToast } from '../../primitives/toast';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { useMemberNames } from './principal-card';
 
@@ -39,7 +40,8 @@ interface ReactionsValue {
   projectId: string;
   groups: readonly MessageReactionGroup[];
   viewerId: string | null;
-  toggle: (sessionId: string, messageKey: string, emoji: string, add: boolean) => void;
+  /** `confirm`: on the agent's latest reply, ✅/👍 or ❌/👎 also sends "Yes" or "No". */
+  toggle: (sessionId: string, messageKey: string, emoji: string, add: boolean, confirm?: boolean) => void;
 }
 
 const ReactionsContext = createContext<ReactionsValue | null>(null);
@@ -52,9 +54,9 @@ export function ReactionsProvider({ projectId, sessionIds, children }: { project
   const react = useReactToMessage(projectId, viewerId);
   const t = useTranslations('spaces.reactions');
   const toggle = useCallback(
-    (sessionId: string, messageKey: string, emoji: string, add: boolean) => {
+    (sessionId: string, messageKey: string, emoji: string, add: boolean, confirm?: boolean) => {
       react.mutate(
-        { sessionId, messageKey, emoji, add },
+        { sessionId, messageKey, emoji, add, ...(add && confirm ? { confirm: true } : {}) },
         {
           onSuccess: (result) => {
             const answer = result?.answer;
@@ -62,6 +64,8 @@ export function ReactionsProvider({ projectId, sessionIds, children }: { project
             if (answer.status === 'voted') infoToast(t('voted', { votes: answer.votes, quorum: answer.quorum }));
             else if (answer.status === 'already_answered') infoToast(t('alreadyAnswered'));
             else if (answer.status === 'not_allowed') errorToast(t('notAllowed'));
+            else if (answer.status === 'confirmed') successToast(t('confirmed', { answer: `${emoji} ${t(answer.intent)}` }));
+            else if (answer.status === 'already_confirmed') infoToast(t('alreadyAnswered'));
           },
           onError: () => errorToast(t('reactFailed')),
         },
@@ -74,6 +78,16 @@ export function ReactionsProvider({ projectId, sessionIds, children }: { project
     [enabled, projectId, list.data, viewerId, toggle],
   );
   return <ReactionsContext.Provider value={value}>{children}</ReactionsContext.Provider>;
+}
+
+/** `ReactionsProvider` for one thread: the thread panel's rows. */
+export function SessionReactionsProvider({ projectId, sessionId, children }: { projectId: string; sessionId: string; children: ReactNode }) {
+  const ids = useMemo(() => [sessionId], [sessionId]);
+  return (
+    <ReactionsProvider projectId={projectId} sessionIds={ids}>
+      {children}
+    </ReactionsProvider>
+  );
 }
 
 /** The reactions of the rows' threads. Null while the flag is off or outside a provider. */
@@ -128,7 +142,18 @@ export function MessageReactions({ sessionId, messageKey, className }: { session
  * `compact`: the small round button after a message's chips; otherwise the
  * toolbar's icon button.
  */
-export function ReactionPicker({ sessionId, messageKey, compact = false }: { sessionId: string; messageKey: string; compact?: boolean }) {
+export function ReactionPicker({
+  sessionId,
+  messageKey,
+  compact = false,
+  confirm = false,
+}: {
+  sessionId: string;
+  messageKey: string;
+  compact?: boolean;
+  /** The agent's latest reply: a yes/no emoji also answers (`ReactionsValue.toggle`). */
+  confirm?: boolean;
+}) {
   const ctx = useThreadReactions();
   const t = useTranslations('spaces.reactions');
   const [open, setOpen] = useState(false);
@@ -136,7 +161,7 @@ export function ReactionPicker({ sessionId, messageKey, compact = false }: { ses
   if (!ctx) return null;
   const mine = new Set(reactionsOn(ctx.groups, sessionId, messageKey, ctx.viewerId).reactions.filter((r) => r.mine).map((r) => r.emoji));
   const pick = (emoji: string) => {
-    ctx.toggle(sessionId, messageKey, emoji, !mine.has(emoji));
+    ctx.toggle(sessionId, messageKey, emoji, !mine.has(emoji), confirm);
     setOpen(false);
     setMore(false);
   };
@@ -165,9 +190,10 @@ export function ReactionPicker({ sessionId, messageKey, compact = false }: { ses
           )}
         </PopoverTrigger>
       </Hint>
-      <PopoverContent align="start" className={cn('p-1', more ? 'w-[420px] p-0' : 'w-auto')}>
+      {/* The full picker sizes to its own 12 columns: no panel wider than the grid. */}
+      <PopoverContent align="start" className={cn('w-auto', more ? 'p-0' : 'p-1')}>
         {more ? (
-          <EmojiPicker onEmojiSelect={(selection) => pick(selection.emoji)} />
+          <EmojiPicker className="w-fit" onEmojiSelect={(selection) => pick(selection.emoji)} />
         ) : (
           <div className="flex items-center gap-0.5" role="group" aria-label={t('add')}>
             {QUICK_REACTIONS.map((emoji) => (
@@ -193,6 +219,51 @@ export function ReactionPicker({ sessionId, messageKey, compact = false }: { ses
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** The toolbar's quick reactions, the first three of the picker's row. */
+export const TOOLBAR_REACTIONS = ['✅', '👀', '👍'] as const;
+
+/** The quick reactions on the agent's latest reply: yes, no, and "seen". */
+export const ANSWER_REACTIONS = ['✅', '❌', '👀'] as const;
+
+/**
+ * A message toolbar's reactions (`channels`): three emoji one click away, the
+ * picker, and a hairline before the message's own actions. On the agent's
+ * latest reply (`confirm`) the set is ✅ ❌ 👀: ✅ answers "Yes" and ❌ "No"
+ * (the picker's 👍 and 👎 too).
+ * Nothing outside a provider or while the flag is off.
+ */
+export function QuickReactions({ sessionId, messageKey, confirm = false }: { sessionId: string; messageKey: string; confirm?: boolean }) {
+  const ctx = useThreadReactions();
+  const t = useTranslations('spaces.reactions');
+  if (!ctx) return null;
+  const mine = new Set(reactionsOn(ctx.groups, sessionId, messageKey, ctx.viewerId).reactions.filter((r) => r.mine).map((r) => r.emoji));
+  const answerOf = (emoji: string) => (emoji === '✅' ? t('yes') : emoji === '❌' ? t('no') : null);
+  return (
+    <>
+      {(confirm ? ANSWER_REACTIONS : TOOLBAR_REACTIONS).map((emoji) => {
+        const answer = confirm ? answerOf(emoji) : null;
+        const label = answer ? t('answerWith', { answer: `${emoji} ${answer}` }) : t('reactWith', { emoji });
+        return (
+          <Hint key={emoji} label={label} side="top">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={label}
+              aria-pressed={mine.has(emoji)}
+              onClick={() => ctx.toggle(sessionId, messageKey, emoji, !mine.has(emoji), confirm)}
+              className={cn('text-base leading-none', mine.has(emoji) && 'bg-foreground/8')}
+            >
+              {emoji}
+            </Button>
+          </Hint>
+        );
+      })}
+      <ReactionPicker sessionId={sessionId} messageKey={messageKey} confirm={confirm} />
+      <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+    </>
   );
 }
 

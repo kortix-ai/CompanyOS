@@ -7,10 +7,13 @@ import { unwrap } from './shared';
  * Emoji reactions on channel thread messages (flag `channels`).
  *
  * A message inside a thread is named by its key: `root` (the thread's first
- * message), `reply:<message id>` (an agent reply, `replyMessageKey`) or
+ * message), `reply:<message id>` (an agent reply, `replyMessageKey`),
+ * `message:<message id>` (a person's later message, `threadMessageKey`) or
  * `question:<id>` (an agent question; the same id as its ask, `SessionAsk.id`).
  * ✅/👍 or ❌/👎 on an open question answers it when one option reads as yes
- * or no. Every other reaction is stored, shown and never starts a turn.
+ * or no. On the agent's latest reply, sent with `confirm`, they send "Yes" or
+ * "No" into the thread. Every other reaction is stored, shown and never starts
+ * a turn.
  */
 
 /** One group of reactions: one thread, one message, one emoji. */
@@ -28,19 +31,29 @@ export interface MessageReactionGroup {
 export interface MessageReactionInput {
   message_key: string;
   emoji: string;
+  /**
+   * On the agent's latest reply of an idle thread: ✅/👍 or ❌/👎 also sends
+   * "Yes" or "No" into the thread as the caller's message, once per reply.
+   */
+  confirm?: boolean;
 }
 
 /**
  * What a reaction did to a question: answered it, counted as a vote toward its
  * quorum, came too late, was refused (the caller may not decide it), or named
- * no open question of the thread.
+ * no open question of the thread. With `confirm` on a reply: whether it sent
+ * the answer.
  */
 export type MessageReactionAnswer =
   | { status: 'answered'; question_id: string; option: string; delivery: string }
   | { status: 'voted'; question_id: string; option: string; votes: number; quorum: number }
   | { status: 'already_answered'; question_id: string }
   | { status: 'not_allowed'; question_id: string }
-  | { status: 'not_found'; question_id: string };
+  | { status: 'not_found'; question_id: string }
+  /** `confirm` on a reply: "Yes" or "No" went into the thread as the caller's message. */
+  | { status: 'confirmed'; intent: 'yes' | 'no'; delivery: string }
+  /** `confirm` on a reply someone already answered: the reaction is only stored. */
+  | { status: 'already_confirmed' };
 
 export interface MessageReactionResult {
   ok: boolean;
@@ -97,6 +110,15 @@ export async function getAgentFeedback(projectId: string, agentName: string): Pr
 export function replyMessageKey(messageId: string): string {
   const id = messageId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
   return `reply:${id || 'unknown'}`;
+}
+
+/**
+ * The key of a person's message after the thread's first (`root`):
+ * `message:` and its transcript message id, as `replyMessageKey` cleans it.
+ */
+export function threadMessageKey(messageId: string): string {
+  const id = messageId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  return `message:${id || 'unknown'}`;
 }
 
 /**

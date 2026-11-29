@@ -26397,10 +26397,12 @@
       "notAllowed": "Só quem iniciou esta conversa ou um gestor do workspace pode responder",
       "answerFailed": "A resposta não foi enviada. Responda na conversa.",
       "answeredBy": "{name} respondeu {option}",
-      "goodResponse": "Boa resposta",
-      "badResponse": "Resposta ruim",
       "feedbackLabel": "Reações",
-      "feedbackValue": "{up} positivas · {down} negativas, últimos {days} dias"
+      "feedbackValue": "{up} positivas · {down} negativas, últimos {days} dias",
+      "answerWith": "Responder {answer}",
+      "confirmed": "{answer} enviado",
+      "yes": "Sim",
+      "no": "Não"
     }
   },
   "imageGen": {

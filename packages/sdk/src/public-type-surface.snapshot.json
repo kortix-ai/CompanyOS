@@ -3692,6 +3692,7 @@
     "syncSubscription",
     "systemReload",
     "tappableAskOptions",
+    "threadMessageKey",
     "toDaemonPath",
     "toInstanceAwarePath",
     "toInternalUrl",

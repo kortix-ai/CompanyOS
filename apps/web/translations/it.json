@@ -26397,10 +26397,12 @@
       "notAllowed": "Solo chi ha avviato questo thread o un gestore del workspace può rispondere",
       "answerFailed": "La risposta non è stata inviata. Rispondi nel thread.",
       "answeredBy": "{name} ha risposto {option}",
-      "goodResponse": "Buona risposta",
-      "badResponse": "Risposta scarsa",
       "feedbackLabel": "Reazioni",
-      "feedbackValue": "{up} positive · {down} negative, ultimi {days} giorni"
+      "feedbackValue": "{up} positive · {down} negative, ultimi {days} giorni",
+      "answerWith": "Rispondi {answer}",
+      "confirmed": "{answer} inviato",
+      "yes": "Sì",
+      "no": "No"
     }
   },
   "imageGen": {

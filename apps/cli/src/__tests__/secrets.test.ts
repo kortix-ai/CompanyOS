@@ -1463,6 +1463,20 @@ describe('kortix secrets — who can use a value', () => {
     expect(stripAnsi(stdout)).toContain('every session of the agent');
   });
 
+  // Agent Evals on dev: `share KEY --agent worker` dropped the person from their own key without a word.
+  test('share warns on stderr when the new list drops the caller, and not when it keeps them', async () => {
+    secretItems = [{ identifier: 'NIGHTLY_REPORT_KEY', name: 'NIGHTLY_REPORT_KEY' }];
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--agent', 'reporter'])).toBe(0);
+    expect(stripAnsi(stderr)).toContain('You are no longer in the list: you cannot use NIGHTLY_REPORT_KEY yourself');
+    expect(stripAnsi(stderr)).toContain('add --user me to keep it');
+    stderr = '';
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--user', 'me', '--agent', 'reporter'])).toBe(0);
+    expect(stripAnsi(stderr)).not.toContain('no longer in the list');
+    stderr = '';
+    expect(await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--everyone'])).toBe(0);
+    expect(stripAnsi(stderr)).not.toContain('no longer in the list');
+  });
+
   test('share --agent with an unknown agent fails without a write', async () => {
     secretItems = [{ identifier: 'NIGHTLY_REPORT_KEY', name: 'NIGHTLY_REPORT_KEY' }];
     const code = await runSecrets(['share', 'NIGHTLY_REPORT_KEY', '--agent', 'nobody']);

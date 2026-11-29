@@ -184,13 +184,11 @@ export async function startConnectionOAuth2SignIn(
   const plan = oauth2AutoConnectPlan(discovery);
   if (plan.kind === 'no_authorization') return { kind: 'none' };
   if (plan.kind !== 'register') {
+    // A plan that knows why (no metadata, a refused registration) says so.
+    const reason = plan.kind === 'manual' || plan.kind === 'client_id_required' ? plan.reason : undefined;
     return {
       kind: 'unavailable',
-      reason:
-        plan.kind === 'manual'
-          ? plan.reason
-          : (plan.kind === 'client_id_required' ? plan.reason : undefined) ??
-            'This server has no one-click sign-in. Enter a credential instead.',
+      reason: reason ?? 'This server has no one-click sign-in. Enter a credential instead.',
     };
   }
   await deps.register(projectId, connectionId, buildOAuth2ClientRegistrationInput(discovery));

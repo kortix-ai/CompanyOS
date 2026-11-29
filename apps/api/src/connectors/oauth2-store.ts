@@ -320,6 +320,49 @@ async function kortixClientApplicationForConnection(
   return typeof url === 'string' ? kortixClientApplication(url) : null;
 }
 
+/** RFC 7591: register Kortix at the discovered endpoint; the issued client as an application. */
+async function registeredApplication(
+  registration: OAuth2ClientRegistrationInput,
+  registrationEndpoint: string,
+  callbackUrl: string,
+  runtime: OAuth2LifecycleRuntime,
+): Promise<OAuth2ApplicationInput> {
+  const issued = await registerOAuth2Client(
+    {
+      registrationEndpoint,
+      redirectUri: callbackUrl,
+      scopes: registration.scopes,
+      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
+      clientName: registration.client_name,
+    },
+    runtime,
+  );
+  return {
+    ...(registration.issuer ? { issuer: registration.issuer } : {}),
+    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
+    ...(registration.authorization_url
+      ? { authorization_url: registration.authorization_url }
+      : {}),
+    ...(registration.token_url ? { token_url: registration.token_url } : {}),
+    ...(registration.device_authorization_url
+      ? { device_authorization_url: registration.device_authorization_url }
+      : {}),
+    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
+    client_id: issued.client_id,
+    token_endpoint_auth_method: issued.token_endpoint_auth_method,
+    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
+    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
+    ...(registration.resource ? { resource: registration.resource } : {}),
+    ...(registration.audience ? { audience: registration.audience } : {}),
+    ...(issued.registration_client_uri
+      ? { registration_client_uri: issued.registration_client_uri }
+      : {}),
+    ...(issued.registration_access_token
+      ? { registration_access_token: issued.registration_access_token }
+      : {}),
+  };
+}
+
 /**
  * Register Kortix as an OAuth2 client (RFC 7591) at the discovered
  * registration endpoint and save the issued client as the connection's
@@ -347,52 +390,17 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  let issued: Awaited<ReturnType<typeof registerOAuth2Client>>;
-  try {
-    issued = await registerOAuth2Client(
-      {
-        registrationEndpoint: registration.registration_endpoint,
-        redirectUri: input.callbackUrl,
-        scopes: registration.scopes,
-        tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-        clientName: registration.client_name,
-      },
-      runtime,
-    );
-  } catch (error) {
-    // The server refused the registration (Vercel registers only clients it
-    // reviewed). One that reads Kortix's Client ID Metadata Document needs
-    // no registration: sign in with that document as the client.
-    if (!(error instanceof OAuth2RegistrationRefusedError)) throw error;
-    const application = await clientMetadataDocumentApplication(registration, input.callbackUrl, runtime);
-    if (!application) throw error;
-    await saveOAuth2Application(input.identity, application, input.createdBy);
-    return application;
-  }
-  const application: OAuth2ApplicationInput = {
-    ...(registration.issuer ? { issuer: registration.issuer } : {}),
-    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
-    ...(registration.authorization_url
-      ? { authorization_url: registration.authorization_url }
-      : {}),
-    ...(registration.token_url ? { token_url: registration.token_url } : {}),
-    ...(registration.device_authorization_url
-      ? { device_authorization_url: registration.device_authorization_url }
-      : {}),
-    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
-    client_id: issued.client_id,
-    token_endpoint_auth_method: issued.token_endpoint_auth_method,
-    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
-    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
-    ...(registration.resource ? { resource: registration.resource } : {}),
-    ...(registration.audience ? { audience: registration.audience } : {}),
-    ...(issued.registration_client_uri
-      ? { registration_client_uri: issued.registration_client_uri }
-      : {}),
-    ...(issued.registration_access_token
-      ? { registration_access_token: issued.registration_access_token }
-      : {}),
-  };
+  const application = await registeredApplication(registration, registration.registration_endpoint, input.callbackUrl, runtime).catch(
+    async (error: unknown) => {
+      // The server refused the registration (Vercel registers only clients it
+      // reviewed). One that reads Kortix's Client ID Metadata Document needs
+      // no registration: sign in with that document as the client.
+      if (!(error instanceof OAuth2RegistrationRefusedError)) throw error;
+      const document = await clientMetadataDocumentApplication(registration, input.callbackUrl, runtime);
+      if (!document) throw error;
+      return document;
+    },
+  );
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;
 }

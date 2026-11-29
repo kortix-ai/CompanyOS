@@ -96,6 +96,7 @@ export class Shim {
     if (!cl) return;
     this.clients.delete(c);
     for (const [sid, tabId] of cl.sessions) if (!this.pending.delete(sid)) this.unuse(tabId);
+    cl.sessions.clear(); // a command still awaiting must see its session gone
     if (!this.clients.size) void this.interact(undefined);
   }
 
@@ -203,7 +204,10 @@ export class Shim {
     if (this.pending.has(sessionId)) {
       const reason = await this.use(tabId); // the page may have changed since Chrome refused it
       if (reason) throw new CdpError(-32000, reason);
-      if (!this.pending.delete(sessionId)) this.unuse(tabId); // a concurrent command, or a detach, got there first
+      if (!this.pending.delete(sessionId)) {
+        this.unuse(tabId); // a concurrent command, a detach or Stop got there first
+        if (cl.sessions.get(sessionId) !== tabId) throw new CdpError(-32001, 'Session with given id not found.');
+      }
     }
     if (method.startsWith('Input.') && this.host.paused()) throw new CdpError(-32000, PAUSED_MSG);
     if (method.startsWith('Input.') || INTERACTION.has(method)) await this.interact(tabId);

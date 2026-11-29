@@ -11,6 +11,8 @@ function fake() {
   const hang = new Set<string>();
   /** Tabs Chrome refuses to debug, with Chrome's own message. */
   const deny = new Map<number, string>();
+  /** When set, attach waits for this promise (Stop or a detach can land meanwhile). */
+  let attachGate: Promise<void> | undefined;
   let paused = false;
   let onPointer: ((p: { type?: string }) => void) | undefined;
   const add =(url: string, groupId = 7): TabInfo => {
@@ -30,6 +32,7 @@ function fake() {
     getWindow: async (windowId) => ({ windowId, bounds: { width: 800 } }),
     targets: async () => [...tabs.values()].map((t) => ({ id: `T${t.id}`, tabId: t.id, type: 'page', url: t.url, title: t.title })),
     attach: async (id) => {
+      await attachGate;
       if (deny.has(id)) throw new Error(deny.get(id));
       log.attached.push(id);
     },
@@ -57,6 +60,9 @@ function fake() {
     shim, add, tabs, sends, log, out, call, hang, deny,
     setScope: (s: 'own' | 'all') => (scope = s), setPaused: (p: boolean) => (paused = p),
     onPointer: (fn: (p: { type?: string }) => void) => (onPointer = fn),
+    gateAttach: (g: Promise<void> | undefined) => {
+      attachGate = g;
+    },
   };
 }
 
@@ -464,6 +470,27 @@ describe('a tab Chrome refuses to debug', () => {
     await Promise.all([f.call('1', 'Page.enable', {}, sid), f.call('1', 'Runtime.enable', {}, sid)]);
     await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
     expect(f.log.detached).toEqual([1]); // the last session is gone: the debugger is released
+  });
+
+  test.each(['Stop', 'detach'])('%s while a refused session re-attaches: the command never reaches the tab and the debugger is released', async (how) => {
+    const t = f.add('https://a.test');
+    f.deny.set(t.id, FOREIGN);
+    const sid = await attach('T1');
+    f.deny.delete(t.id);
+    let open!: () => void;
+    f.gateAttach(
+      new Promise<void>((r) => {
+        open = r;
+      }),
+    );
+    const cmd = f.call('1', 'Runtime.evaluate', { expression: '1' }, sid);
+    if (how === 'Stop') f.shim.closeAll();
+    else await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+    open();
+    expect((await cmd).error?.code).toBe(-32001);
+    expect(f.sends).toEqual([]);
+    expect(f.log.attached).toEqual([1]);
+    expect(f.log.detached).toEqual([1]);
   });
 
   test('a denied session never detaches a debugger it does not hold', async () => {

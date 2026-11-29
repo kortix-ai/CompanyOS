@@ -11,10 +11,11 @@
  *            `reply:<message id>`): stored, and told to the agent on its next turn
  *            (`reactionsTurnContext`). Never starts a turn.
  *   confirm  ✅/👍 or ❌/👎 on the agent's latest reply, sent with `confirm`:
- *            sends "✅ Yes" or "❌ No" into the thread as the person's
- *            message, once per reply, so a yes/no question in the agent's own
- *            words needs no typed answer. The client sends `confirm` only for
- *            the latest reply of an idle thread.
+ *            the reaction shows under the reply as any other, and the agent
+ *            gets it at once as hidden context ("Jay reacted ✅ to your last
+ *            reply: yes"), once per reply. No message shows in the thread: the
+ *            reaction is the answer. The client sends `confirm` only for the
+ *            latest reply of an idle thread.
  *   social   On a person's message: stored and shown. Never starts a turn.
  *
  * A question with a quorum (`RuntimeQuestion.quorum`) takes each person's
@@ -181,9 +182,9 @@ export async function addReaction(
 
 /**
  * A yes/no reaction on the agent's latest reply: record it as the reply's
- * answer and send it into the thread as the person's message. One answer per
- * reply: a second yes or no, from anyone, is only stored. The agent hears the
- * message, so the reaction is not repeated in its next turn's context.
+ * answer and hand it to the agent as hidden context, which starts its turn.
+ * One answer per reply: a second yes or no, from anyone, is only stored. The
+ * agent heard it, so its next turn's context does not repeat it.
  */
 async function confirmReply(input: ReactionTarget & { emoji: string; intent: AnswerIntent }): Promise<ReactionAnswer> {
   const [earlier] = await db
@@ -212,7 +213,8 @@ async function confirmReply(input: ReactionTarget & { emoji: string; intent: Ans
     .onConflictDoNothing()
     .returning({ reactionId: sessionMessageReactions.reactionId });
   if (earlier || !row) return { status: 'already_confirmed' };
-  const text = confirmText(input.emoji, input.intent);
+  const name = (await reactorNames([input.userId])).get(input.userId) ?? 'The person';
+  const text = confirmText(name, input.emoji, input.intent);
   const delivery = await deliverThroughQueue(
     {
       source: 'ui',
@@ -221,6 +223,8 @@ async function confirmReply(input: ReactionTarget & { emoji: string; intent: Ans
       sessionId: input.sessionId,
       projectId: input.projectId,
       text,
+      // Context for the agent, not words to draw: the thread shows the reaction under the reply.
+      parts: [{ type: 'text', text, synthetic: true }],
       userId: input.userId,
     },
     { wait: false },
@@ -279,14 +283,16 @@ export async function listReactions(projectId: string, sessionIds: readonly stri
     .orderBy(sessionMessageReactions.createdAt);
   const groups = new Map<string, ReactionGroup>();
   for (const row of rows) {
-    const id = `${row.sessionId}\u0000${row.messageKey}\u0000${row.emoji}\u0000${row.optionLabel ?? ''}`;
+    const option = questionIdOfKey(row.messageKey) ? (row.optionLabel ?? '') : '';
+    const id = `${row.sessionId}\u0000${row.messageKey}\u0000${row.emoji}\u0000${option}`;
     const group = groups.get(id) ?? {
       session_id: row.sessionId,
       message_key: row.messageKey,
       emoji: row.emoji,
       count: 0,
       user_ids: [],
-      option: row.optionLabel ?? null,
+      // A reply's yes/no answer is a reaction like any other to the people who see it.
+      option: questionIdOfKey(row.messageKey) ? (row.optionLabel ?? null) : null,
     };
     group.count += 1;
     group.user_ids.push(row.userId);

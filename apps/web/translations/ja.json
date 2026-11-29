@@ -26400,7 +26400,6 @@
       "feedbackLabel": "リアクション",
       "feedbackValue": "良い {up} · 悪い {down}（過去 {days} 日）",
       "answerWith": "{answer} と回答",
-      "confirmed": "{answer} を送信しました",
       "yes": "はい",
       "no": "いいえ"
     }

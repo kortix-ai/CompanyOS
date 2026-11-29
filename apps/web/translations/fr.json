@@ -26400,7 +26400,6 @@
       "feedbackLabel": "Réactions",
       "feedbackValue": "{up} positives · {down} négatives, {days} derniers jours",
       "answerWith": "Répondre {answer}",
-      "confirmed": "{answer} envoyé",
       "yes": "Oui",
       "no": "Non"
     }

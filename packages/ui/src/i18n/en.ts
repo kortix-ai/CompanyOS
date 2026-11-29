@@ -9719,7 +9719,6 @@ const catalog = {
       "feedbackLabel": "Reactions",
       "feedbackValue": "{up} positive · {down} negative, last {days} days",
       "answerWith": "Answer {answer}",
-      "confirmed": "Sent {answer}",
       "yes": "Yes",
       "no": "No"
     }

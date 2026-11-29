@@ -114,8 +114,8 @@ export function registerMessageReactionRoutes(): void {
         'Body `{ message_key, emoji, confirm? }`. `message_key` is `root`, `reply:<id>`, `message:<id>` or `question:<pending question id>`. ' +
         'On an open single-choice question, ✅/👍 or ❌/👎 picks the one option whose label reads as yes or no; ' +
         '`answer` then says whether it answered the question, counted a vote toward its quorum, or was refused. ' +
-        'With `confirm: true` on a `reply:` key (the agent\'s latest reply), ✅/👍 or ❌/👎 also sends "Yes" or "No" into the thread ' +
-        'as the caller\'s message, once per reply (`answer.status` `confirmed` or `already_confirmed`). ' +
+        'With `confirm: true` on a `reply:` key (the agent\'s latest reply), ✅/👍 or ❌/👎 also tells the agent "yes" or "no" ' +
+        'as hidden context and starts its turn, once per reply (`answer.status` `confirmed` or `already_confirmed`). ' +
         'Any other reaction is stored and never starts a turn. Adding the same reaction twice is a no-op.',
       ...auth,
       request: { params: SessionParams, body: { content: { 'application/json': { schema: AnyObject } } } },

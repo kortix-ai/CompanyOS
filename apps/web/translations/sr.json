@@ -26400,7 +26400,6 @@
       "feedbackLabel": "Реакције",
       "feedbackValue": "{up} позитивних · {down} негативних, последњих {days} дана",
       "answerWith": "Odgovori {answer}",
-      "confirmed": "Poslato: {answer}",
       "yes": "Da",
       "no": "Ne"
     }

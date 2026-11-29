@@ -11,9 +11,9 @@ import { unwrap } from './shared';
  * `message:<message id>` (a person's later message, `threadMessageKey`) or
  * `question:<id>` (an agent question; the same id as its ask, `SessionAsk.id`).
  * ✅/👍 or ❌/👎 on an open question answers it when one option reads as yes
- * or no. On the agent's latest reply, sent with `confirm`, they send "Yes" or
- * "No" into the thread. Every other reaction is stored, shown and never starts
- * a turn.
+ * or no. On the agent's latest reply, sent with `confirm`, they also tell the
+ * agent "yes" or "no" at once; the thread shows only the reaction. Every other
+ * reaction is stored, shown and never starts a turn.
  */
 
 /** One group of reactions: one thread, one message, one emoji. */
@@ -32,8 +32,9 @@ export interface MessageReactionInput {
   message_key: string;
   emoji: string;
   /**
-   * On the agent's latest reply of an idle thread: ✅/👍 or ❌/👎 also sends
-   * "Yes" or "No" into the thread as the caller's message, once per reply.
+   * On the agent's latest reply of an idle thread: ✅/👍 or ❌/👎 also tells
+   * the agent "yes" or "no" and starts its turn, once per reply. The thread
+   * shows only the reaction under the reply, never a message.
    */
   confirm?: boolean;
 }
@@ -50,7 +51,7 @@ export type MessageReactionAnswer =
   | { status: 'already_answered'; question_id: string }
   | { status: 'not_allowed'; question_id: string }
   | { status: 'not_found'; question_id: string }
-  /** `confirm` on a reply: "Yes" or "No" went into the thread as the caller's message. */
+  /** `confirm` on a reply: the agent was told "yes" or "no" and its turn started. */
   | { status: 'confirmed'; intent: 'yes' | 'no'; delivery: string }
   /** `confirm` on a reply someone already answered: the reaction is only stored. */
   | { status: 'already_confirmed' };

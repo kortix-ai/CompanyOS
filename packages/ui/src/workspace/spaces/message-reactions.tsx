@@ -26,7 +26,7 @@ import { EmojiPicker } from '../../primitives/emoji-picker';
 import Hint from '../../primitives/hint';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { Separator } from '../../primitives/separator';
-import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { errorToast, infoToast } from '../../primitives/toast';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { useMemberNames } from './principal-card';
 
@@ -64,7 +64,6 @@ export function ReactionsProvider({ projectId, sessionIds, children }: { project
             if (answer.status === 'voted') infoToast(t('voted', { votes: answer.votes, quorum: answer.quorum }));
             else if (answer.status === 'already_answered') infoToast(t('alreadyAnswered'));
             else if (answer.status === 'not_allowed') errorToast(t('notAllowed'));
-            else if (answer.status === 'confirmed') successToast(t('confirmed', { answer: `${emoji} ${t(answer.intent)}` }));
             else if (answer.status === 'already_confirmed') infoToast(t('alreadyAnswered'));
           },
           onError: () => errorToast(t('reactFailed')),

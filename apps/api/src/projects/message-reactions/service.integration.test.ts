@@ -190,18 +190,22 @@ test('the feedback count reads 👍 and 👎 on the agent replies only', async (
   expect(await agentFeedback(project.project_id, 'someone-else')).toEqual({ up: 0, down: 0, days: 30 });
 });
 
-test('✅ with confirm on the latest reply sends "✅ Yes" once; a second answer is only stored', async () => {
+test('✅ with confirm on the latest reply tells the agent "yes" once, as hidden context; a second answer is only stored', async () => {
   const key = 'reply:turn_confirm';
   const first = await addReaction({ ...target(LAUNCHER, key), emoji: '✅', caller: caller(LAUNCHER), confirm: true });
   expect(first.answer).toEqual({ status: 'confirmed', intent: 'yes', delivery: 'queued' });
   expect(deliveries).toHaveLength(1);
-  expect(deliveries[0]).toMatchObject({ sessionId, text: '✅ Yes', userId: LAUNCHER, idempotencyKey: `reaction:${sessionId}:${key}` });
+  const text = (deliveries[0] as { text: string }).text;
+  expect(text).toMatch(/reacted ✅ to your last reply\. Read it as their answer: yes\.$/);
+  // Hidden context: the thread shows the reaction under the reply, not a message.
+  expect(deliveries[0]).toMatchObject({ sessionId, userId: LAUNCHER, idempotencyKey: `reaction:${sessionId}:${key}`, parts: [{ type: 'text', text, synthetic: true }] });
 
   const second = await addReaction({ ...target(MANAGER, key), emoji: '❌', caller: caller(MANAGER, true), confirm: true });
   expect(second.answer).toEqual({ status: 'already_confirmed' });
   expect(deliveries).toHaveLength(1);
   const groups = (await listReactions(project.project_id, [sessionId])).filter((g) => g.message_key === key);
-  expect(groups.map((g) => [g.emoji, g.option])).toEqual([['✅', 'Yes'], ['❌', null]]);
+  // Both show as plain chips under the reply; only the first answered.
+  expect(groups.map((g) => [g.emoji, g.option, g.count])).toEqual([['✅', null, 1], ['❌', null, 1]]);
   // The agent heard "✅ Yes" as a message: its next turn's context does not repeat it.
   const context = await reactionsTurnContext(sessionId);
   expect(context ?? '').not.toContain('✅');

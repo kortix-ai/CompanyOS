@@ -26400,7 +26400,6 @@
       "feedbackLabel": "回应",
       "feedbackValue": "正面 {up} · 负面 {down}，过去 {days} 天",
       "answerWith": "回答 {answer}",
-      "confirmed": "已发送 {answer}",
       "yes": "是",
       "no": "否"
     }

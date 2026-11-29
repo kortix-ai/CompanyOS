@@ -21,7 +21,7 @@ export interface MessageReactionToggle {
   emoji: string;
   viewerId: string;
   add: boolean;
-  /** Send ✅/👍 or ❌/👎 on the agent's latest reply as "Yes" or "No" (`MessageReactionInput.confirm`). */
+  /** On the agent's latest reply, ✅/👍 or ❌/👎 also answers the agent "yes" or "no" (`MessageReactionInput.confirm`). */
   confirm?: boolean;
 }
 

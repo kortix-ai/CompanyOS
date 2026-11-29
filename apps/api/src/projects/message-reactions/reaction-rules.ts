@@ -43,9 +43,12 @@ export function isReplyKey(messageKey: string): boolean {
   return messageKey.startsWith('reply:');
 }
 
-/** The message a yes/no reaction on an agent's latest reply sends as the person: the emoji and the word. */
-export function confirmText(emoji: string, intent: AnswerIntent): string {
-  return `${emoji} ${intent === 'yes' ? 'Yes' : 'No'}`;
+/**
+ * What the agent hears when a person answers its latest reply with a yes/no
+ * reaction: who, the emoji, and how to read it. Hidden context, never drawn.
+ */
+export function confirmText(name: string, emoji: string, intent: AnswerIntent): string {
+  return `${name} reacted ${emoji} to your last reply. Read it as their answer: ${intent === 'yes' ? 'yes' : 'no'}.`;
 }
 
 /** What an emoji says as an answer: yes, no, or nothing. */

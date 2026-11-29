@@ -867,6 +867,9 @@ export const OAuth2ResourceDiscoverySchema = z
     /** Kortix signs in with its own OAuth client: a catalogue app whose server
      *  has no dynamic registration. Register without `registration_endpoint`. */
     kortix_client: z.boolean().optional(),
+    /** The server publishes a registration endpoint but registers only
+     *  clients its vendor approved (Figma): why Kortix cannot sign in there. */
+    registration_refused: z.string().optional(),
     token_endpoint_auth_methods_supported: z.array(z.string()).optional(),
     code_challenge_methods_supported: z.array(z.string()).optional(),
     scopes: z.array(z.string()),

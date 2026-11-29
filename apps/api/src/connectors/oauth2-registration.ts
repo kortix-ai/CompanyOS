@@ -7,6 +7,7 @@
  */
 import type { OAuth2TokenEndpointAuthMethod } from '@kortix/api-contract';
 import { HTTPException } from 'hono/http-exception';
+import { closedRegistrationMessage, closedRegistrationVendor } from './oauth2-closed-registration';
 import { oauth2ApplicationTypeFor } from './oauth2-issuer';
 import {
   type OAuth2LifecycleRuntime,
@@ -56,6 +57,10 @@ export async function registerOAuth2Client(
   },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<RegisteredOAuth2Client> {
+  // A vendor that registers only clients it approved refuses Kortix with a
+  // 403. Say why before the request, not with the server's bare error code.
+  const closedVendor = closedRegistrationVendor(input.registrationEndpoint);
+  if (closedVendor) throw new HTTPException(400, { message: closedRegistrationMessage(closedVendor) });
   const requested = selectTokenEndpointAuthMethod(input.tokenEndpointAuthMethodsSupported);
   const body = {
     client_name: input.clientName?.trim() || KORTIX_OAUTH2_CLIENT_NAME,
@@ -88,8 +93,14 @@ export async function registerOAuth2Client(
     // Error that 500s the connect flow and pages (handleHttpException captures
     // every HTTPException ≥ 500 to Sentry, so the status stays 4xx here; the
     // discovery path answers the same class of failure with a 400).
+    // 401/403: the server registers only clients it already knows. Retrying
+    // cannot help, so the message names the cause instead of the status.
+    const reason =
+      response.status === 401 || response.status === 403
+        ? `${safeError(payload)}. It registers only clients it approved, and Kortix is not one of them`
+        : safeError(payload);
     throw new HTTPException(400, {
-      message: `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`,
+      message: `The authorization server refused the OAuth2 client registration (${response.status}): ${reason}`,
     });
   }
   if (typeof payload.client_id !== 'string' || !payload.client_id.trim()) {

@@ -9,10 +9,13 @@ import {
 import { logger } from '../lib/logger';
 import oneClickMcp from './one-click-mcp.json';
 import verifiedMcpUrls from './mcp-urls.json';
+import { closedRegistrationVendorForMcpUrl } from './oauth2-closed-registration';
 
 /** MCP endpoints a client connects to with the URL alone, from the last
  *  `scripts/probe-one-click-mcp.ts` run. */
-const ONE_CLICK_MCP: ReadonlySet<string> = new Set(Object.keys(oneClickMcp.servers));
+const ONE_CLICK_MCP: ReadonlySet<string> = new Set(
+  Object.keys(oneClickMcp.servers).filter((url) => !closedRegistrationVendorForMcpUrl(url)),
+);
 
 /** A client connects to this MCP server with its URL alone. */
 export const isOneClickMcpUrl = (url: string | null | undefined): boolean =>
@@ -221,6 +224,8 @@ function normalizeItem(value: unknown): ConnectorCatalogItem | null {
   const domain = nullableString(raw.domain);
   if (!id || !slug || !name || !domain) return null;
   const connectUrl = kind === 'mcp' ? (httpsUrl(raw.connectUrl) ?? VERIFIED_MCP_URLS[domain] ?? null) : null;
+  // Its vendor refuses Kortix's sign-in (oauth2-closed-registration.ts): not installable.
+  if (closedRegistrationVendorForMcpUrl(connectUrl)) return null;
   return {
     id,
     kind,
@@ -548,7 +553,8 @@ export function createConnectorCatalog(options: CatalogOptions = {}) {
         const variants = body.surfaces
           .map(normalizeSurface)
           .filter((variant): variant is ConnectorSurfaceVariant => variant !== null)
-          .map((variant) => withVerifiedMcpUrl(variant, domain));
+          .map((variant) => withVerifiedMcpUrl(variant, domain))
+          .filter((variant) => !(variant.kind === 'mcp' && closedRegistrationVendorForMcpUrl(variant.url)));
         surfaceCache.set(domain, { value: variants, at: now() });
         return variants;
       } catch (error) {

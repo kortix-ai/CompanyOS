@@ -755,6 +755,7 @@ flow(
     await ctx.step('setup: a Pipedream Linear connector, a Pipedream app with no Kortix app, and an MCP server', async () => {
       await create({ slug: 'issues', name: 'Issues', provider: 'pipedream', app: 'linear_app', allow_legacy_pipedream: true });
       await create({ slug: 'crm', name: 'CRM', provider: 'pipedream', app: 'pipedrive', allow_legacy_pipedream: true });
+      await create({ slug: 'design', name: 'Design', provider: 'pipedream', app: 'figma', allow_legacy_pipedream: true });
       await create({ slug: 'desk', provider: 'mcp', url: 'https://ke2e.kortix.test/mcp', auth: { type: 'none' } });
     });
 
@@ -766,6 +767,9 @@ flow(
         throw new Error(`issues entry is wrong: ${JSON.stringify(issues)}`);
       }
       if (crm?.to !== null) throw new Error(`a Pipedream app with no Kortix app must list to: null: ${JSON.stringify(crm)}`);
+      // Figma's MCP server registers only clients Figma approved: no move target.
+      const design = list.find((m) => m.slug === 'design');
+      if (design?.to !== null) throw new Error(`a Figma connector must list to: null: ${JSON.stringify(design)}`);
       if (list.some((m) => m.slug === 'desk')) throw new Error('an mcp connector is not a move');
     });
 
@@ -2337,6 +2341,25 @@ flow(
             { params: { projectId: p.id, connectionId } },
           );
         incompleteRegistration.status(400);
+        // Figma registers only MCP clients it approved: Kortix refuses before
+        // the request and names the way out, never a bare 403 provider_error.
+        const figmaRegistration = await ctx.client.as(ctx.P.OWNER).post(
+          '/v1/projects/:projectId/connections/:connectionId/oauth2/register',
+          {
+            registration_endpoint: 'https://api.figma.com/v1/oauth/mcp/register',
+            token_url: 'https://api.figma.com/v1/oauth/token',
+            authorization_url: 'https://www.figma.com/oauth/mcp',
+            scopes: ['mcp:connect'],
+          },
+          { params: { projectId: p.id, connectionId } },
+        );
+        figmaRegistration
+          .status(400)
+          .body()
+          .has(
+            '$.error',
+            'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
+          );
         // A non-member is stopped by the project gate before the connection
         // is ever looked up, so this is 403 — the same code every other
         // NONMEMBER step in this flow asserts — not the handler's 404.

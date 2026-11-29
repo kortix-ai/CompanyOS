@@ -32,6 +32,17 @@ const FULL: OAuth2ResourceDiscovery = {
 };
 
 describe('oauth2AutoConnectPlan', () => {
+  test('a server that registers only approved clients says why, in place of the create-an-app advice', () => {
+    const reason = 'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.';
+    const { registration_endpoint: _closed, ...figma } = FULL;
+    expect(oauth2AutoConnectPlan({ ...figma, registration_refused: reason, warnings: [reason] })).toEqual({
+      kind: 'client_id_required',
+      label: 'Connect Read AI MCP Server',
+      scopes: FULL.scopes,
+      reason,
+    });
+  });
+
   test('a fully compliant server is one click, no fields', () => {
     expect(oauth2AutoConnectPlan(FULL)).toEqual({
       kind: 'register',

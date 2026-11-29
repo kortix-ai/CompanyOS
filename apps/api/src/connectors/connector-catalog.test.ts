@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createConnectorCatalog } from './connector-catalog';
+import { createConnectorCatalog, isOneClickMcpUrl } from './connector-catalog';
 
 const item = (id: string, kind: string, name: string, domain: string, description = '') => ({
   id,
@@ -164,5 +164,24 @@ describe('the catalogue is an index, never a list of what may be connected', () 
       url: 'https://api.wisprflow.ai/connect/mcp',
       connector: { provider: 'mcp', url: 'https://api.wisprflow.ai/connect/mcp', transport: 'http' },
     });
+  });
+});
+
+describe('an MCP server whose vendor refuses Kortix sign-in (Figma)', () => {
+  test('is not one click, and its registry record is not listed; the API record is', async () => {
+    expect(isOneClickMcpUrl('https://mcp.figma.com/mcp')).toBe(false);
+    const page = await createConnectorCatalog({
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({
+            data: [
+              { ...item('figma-mcp', 'mcp', 'Figma', 'figma.com'), connectUrl: 'https://mcp.figma.com/mcp' },
+              item('figma-api', 'openapi', 'Figma', 'figma.com'),
+            ],
+          }),
+          { headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch,
+    }).list({ q: 'figma' });
+    expect(page.items.map((entry) => entry.id)).toEqual(['figma-api']);
   });
 });

@@ -350,7 +350,7 @@ describe('sign-in for an app on a Kortix client', () => {
   });
 
   test('a connector on a catalogue app shows the catalogue icon', () => {
-    expect(fallbackIconSource('mcp', { url: 'https://mcp.figma.com/mcp' })).toEqual({ kind: 'kortix', icon: '/connector-icons/figma.svg' });
+    expect(fallbackIconSource('mcp', { url: 'https://mcp.canva.com/mcp' })).toEqual({ kind: 'kortix', icon: '/connector-icons/canva.svg' });
     expect(fallbackIconSource('mcp', { url: 'https://mcp.granola.ai/mcp' })).toEqual({ kind: 'catalog', host: 'mcp.granola.ai' });
   });
 });

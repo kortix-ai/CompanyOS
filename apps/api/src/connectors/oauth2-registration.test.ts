@@ -190,3 +190,30 @@ describe('registerOAuth2Client — RFC 7591 dynamic client registration', () => 
     expect((error as Error).message).toContain('client_id');
   });
 });
+
+describe('registerOAuth2Client — a server that registers only approved clients', () => {
+  test('Figma is refused before any request, with the reason and the way out', async () => {
+    let requests = 0;
+    const error = await registerOAuth2Client(
+      { registrationEndpoint: 'https://api.figma.com/v1/oauth/mcp/register', redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback' },
+      { fetchImpl: async () => { requests += 1; return new Response('{}', { status: 201 }); } },
+    ).catch((e: unknown) => e);
+    expect(requests).toBe(0);
+    expect(error).toBeInstanceOf(HTTPException);
+    expect((error as HTTPException).status).toBe(400);
+    expect((error as HTTPException).message).toBe(
+      'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
+    );
+  });
+
+  test('any other 403 names the cause, not only the status', async () => {
+    const error = await registerOAuth2Client(
+      { registrationEndpoint: 'https://auth.example.test/register', redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback' },
+      { fetchImpl: async () => new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } }) },
+    ).catch((e: unknown) => e);
+    expect((error as HTTPException).status).toBe(400);
+    expect((error as HTTPException).message).toBe(
+      'The authorization server refused the OAuth2 client registration (403): provider_error. It registers only clients it approved, and Kortix is not one of them',
+    );
+  });
+});

@@ -464,16 +464,6 @@ describe('a tab Chrome refuses to debug', () => {
     expect(f.log.detached).toEqual([1]);
   });
 
-  test('two commands that race on a refused session, once Chrome allows it, hold the debugger once', async () => {
-    const t = f.add('https://a.test');
-    f.deny.set(t.id, FOREIGN);
-    const sid = await attach('T1');
-    f.deny.delete(t.id);
-    await Promise.all([f.call('1', 'Page.enable', {}, sid), f.call('1', 'Runtime.enable', {}, sid)]);
-    await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
-    expect(f.log.detached).toEqual([1]); // the last session is gone: the debugger is released
-  });
-
   test('with the real pool: racing commands on a refused session release the Chrome debugger after the last session', async () => {
     const chromeCalls: string[] = [];
     const g = globalThis as { chrome?: unknown };

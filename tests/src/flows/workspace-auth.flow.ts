@@ -1399,7 +1399,7 @@ flow(
     domain: 'workspaces',
     requires: ['database'],
     timeoutMs: 180_000,
-    routes: ['POST /v1/workspaces/:workspaceId/keys', 'GET /v1/workspaces/:workspaceId/keys'],
+    routes: ['POST /v1/workspaces/:workspaceId/keys', 'GET /v1/workspaces/:workspaceId/keys', 'GET /v1/connectors/projects/:projectId/connectors/:slug/policies'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -1425,6 +1425,16 @@ flow(
       await ctx.step('the owner still mints a key acting as steward → 201', async () => {
         (await owner.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-owner', acts_as: 'agent', agent: 'steward' })).status([200, 201]);
         if (!(await keyNamed('wsa20-owner'))) throw new Error('the owner could not mint a key');
+      });
+
+      await ctx.step("the kortix connector's rules read what the gate decides: workspaces.delete always asks (Allow is no choice), keys.list runs", async () => {
+        type Effective = { path: string; action: string; source: string; always_asks?: boolean };
+        const r = (await owner.get(`/v1/connectors/projects/${w}/connectors/kortix/policies`)).status(200);
+        const effective = r.json<{ effective: Effective[] }>().effective;
+        const del = effective.find((e) => e.path === 'workspaces.delete');
+        const list = effective.find((e) => e.path === 'keys.list');
+        if (del?.action !== 'require_approval' || del.source !== 'always_ask' || del.always_asks !== true) throw new Error(`workspaces.delete: ${JSON.stringify(del)}`);
+        if (list?.action !== 'always_run' || list.always_asks) throw new Error(`keys.list: ${JSON.stringify(list)}`);
       });
     } finally {
       await world.close();

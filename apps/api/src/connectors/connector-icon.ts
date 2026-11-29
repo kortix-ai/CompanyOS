@@ -19,8 +19,10 @@
  *   mcp on a Kortix catalogue app → its icon, served by the web app
  *                                  (`connectors/mcp-apps.ts`). No lookup.
  *
- * A connector the catalogue cannot place gets no icon. The host is never sent
- * to an icon service, so a private hostname does not leave the deployment.
+ * A connector the catalogue cannot place (a custom MCP URL) gets the icon its
+ * own site publishes (`connector-site-icon.ts`): the API asks that site, never
+ * a third-party icon service, and a host that resolves to a private address
+ * gets no icon. So a private hostname does not leave the deployment.
  */
 import { mcpAppForUrl, mcpAppIcon } from './mcp-apps';
 
@@ -104,6 +106,8 @@ export async function resolveFallbackIcons(
   deps: {
     composioLogo: (app: string) => Promise<string | null>;
     catalogIcons: () => Promise<CatalogIcons>;
+    /** The icon the site that owns a host publishes. Omitted: no site lookup. */
+    siteIcon?: (host: string) => Promise<string | null>;
     capMs?: number;
   },
 ): Promise<Map<string, string>> {
@@ -123,7 +127,7 @@ export async function resolveFallbackIcons(
   if (pending.length === 0) return new Map();
 
   const needsCatalog = pending.some((item) => item.source.kind === 'catalog');
-  const [catalog, logos] = await Promise.all([
+  const [catalog, logos, siteIcons] = await Promise.all([
     needsCatalog ? capped(Promise.resolve().then(deps.catalogIcons)) : null,
     // Every app asks Composio first: the managed catalogue grid shows its
     // logos, so a connector reads the same on its page as on the grid card.
@@ -136,6 +140,14 @@ export async function resolveFallbackIcons(
                 item.source.kind === 'composio' ? item.source.app : composioToolkitKey(item.name),
               ).then(deps.composioLogo),
             ),
+      ),
+    ),
+    // Last resort, asked in parallel so a cold site does not add to the wait.
+    Promise.all(
+      pending.map((item) =>
+        item.source.kind === 'catalog' && item.source.host && deps.siteIcon
+          ? capped(Promise.resolve(item.source.host).then(deps.siteIcon))
+          : null,
       ),
     ),
   ]);
@@ -151,7 +163,8 @@ export async function resolveFallbackIcons(
           (catalog
             ? ((item.source.host ? iconForHost(item.source.host, catalog.byDomain) : null) ??
               iconForName(item.name, catalog.byName))
-            : null));
+            : null) ??
+          siteIcons[index]);
     if (icon) icons.set(item.slug, icon);
   });
   return icons;

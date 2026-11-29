@@ -164,12 +164,40 @@ describe('resolveFallbackIcons', () => {
     });
   });
 
+  test('a host the catalogue cannot place takes its own site icon, never over a catalogue icon', async () => {
+    const asked: string[] = [];
+    const icons = await resolveFallbackIcons(rows, {
+      composioLogo: async () => null,
+      catalogIcons: async () => CATALOG,
+      siteIcon: async (host) => {
+        asked.push(host);
+        return host === 'mcp.internal.test' ? null : `https://${host}/site.png`;
+      },
+    });
+    expect(Object.fromEntries(icons)).toEqual({
+      resend: 'https://icons.example.test/resend.png',
+      todoist: 'https://icons.example.test/todoist.png',
+    });
+    const custom = await resolveFallbackIcons(
+      [{ slug: 'snaps', name: 'snaps-design', provider: 'mcp', config: { url: 'https://mcp.snaps.test/mcp' } }],
+      {
+        composioLogo: async () => null,
+        catalogIcons: async () => CATALOG,
+        siteIcon: async (host) => `https://${host}/site.png`,
+      },
+    );
+    expect(custom.get('snaps')).toBe('https://mcp.snaps.test/site.png');
+    // Only the hosts the connectors call are asked; never a composio app.
+    expect(asked.sort()).toEqual(['ai.todoist.test', 'mcp.internal.test', 'mcp.resend.com']);
+  });
+
   test('a failing or slow source yields no icon and never rejects', async () => {
     const icons = await resolveFallbackIcons(rows, {
       composioLogo: async () => {
         throw new Error('provider down');
       },
       catalogIcons: () => new Promise(() => {}),
+      siteIcon: () => new Promise(() => {}),
       capMs: 10,
     });
     expect(icons.size).toBe(0);

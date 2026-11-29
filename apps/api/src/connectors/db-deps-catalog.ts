@@ -527,6 +527,7 @@ export async function listConnectors(
       composioLogo: async (app) =>
         config.COMPOSIO_API_KEY ? (await import('./composio')).composioToolkitLogo(app) : null,
       catalogIcons: connectorCatalogIcons,
+      siteIcon: async (host) => (await import('./connector-site-icon')).siteIconForHost(host),
     },
   );
   const candidates = conns.map((row) => {

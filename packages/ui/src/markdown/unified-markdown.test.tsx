@@ -933,18 +933,11 @@ test('Slack labels stay literal and destination parentheses remain in the href',
   expect(html).not.toContain('<em>');
 });
 
-test('complete Slack links render while streaming and incomplete prefixes retain their label', () => {
+test('complete Slack links convert while streaming and incomplete prefixes retain their label', () => {
+  // The streaming renderer paints after mount, so SSR cannot observe it; both modes share this source step.
   const prefix = '<https://example.com/report|Engineering report';
-  for (const content of [prefix, `${prefix}>`]) {
-    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} isStreaming />));
-    if (content.endsWith('>')) {
-      expect(html).toContain('href="https://example.com/report"');
-      expect(html).toContain('Engineering');
-      expect(html).not.toContain('|Engineering');
-    } else {
-      expect(html).toContain('|Engineering');
-    }
-  }
+  expect(prepareMarkdownSource(`${prefix}>`, true)).toBe('[Engineering report](https://example.com/report)');
+  expect(prepareMarkdownSource(prefix, true)).toContain('|Engineering');
 });
 
 test('Slack single-word labels are not protected as CommonMark autolinks', () => {
@@ -965,8 +958,9 @@ test('PR and long demo labels render inside prose without leaking Slack delimite
   const pr = 'https://github.com/example/project/pull/13265';
   const demo = 'https://github.com/user-attachments/assets/00000000-0000-4000-8000-000000000000';
   const content = `Ready: <${pr}|PR #13265> with a <${demo}|demo video>. Normal prose stays readable.`;
-  for (const isStreaming of [false, true]) {
-    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} isStreaming={isStreaming} />));
+  expect(prepareMarkdownSource(content, true)).toBe(prepareMarkdownSource(content, false));
+  {
+    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} />));
     expect(html).toContain(`href="${pr}"`);
     const prAnchor = html.match(/<a\b[^>]*href="https:\/\/github\.com\/example\/project\/pull\/13265"[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? '';
     expect(prAnchor.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]*>/g, '')).toBe('GitHub: PR #13265');
@@ -982,8 +976,10 @@ test('PR and long demo labels render inside prose without leaking Slack delimite
 
 test('internal Kortix session Slack labels preserve curly apostrophe and all label words', () => {
   const href = 'https://kortix.com/workspaces/00000000-0000-4000-8000-000000000000/sessions/11111111-1111-4111-8111-111111111111';
-  for (const isStreaming of [false, true]) {
-    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={`<${href}|Engineering’s report and evidence>`} isStreaming={isStreaming} />));
+  const content = `<${href}|Engineering’s report and evidence>`;
+  expect(prepareMarkdownSource(content, true)).toBe(prepareMarkdownSource(content, false));
+  {
+    const html = renderToStaticMarkup(withIntl(<UnifiedMarkdown trust="agent" content={content} />));
     expect(html).toContain(`href="${href}"`);
     expect(html.replace(/<[^>]*>/g, '')).toContain('Engineering’s report and evidence');
     expect(html).not.toContain('|Engineering');

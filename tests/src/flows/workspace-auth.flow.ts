@@ -1422,6 +1422,15 @@ flow(
         if (await keyNamed('wsa20-own')) throw new Error('an agent minted a key');
       });
 
+      await ctx.step('steward asks to delete the workspace → 202 pending_approval, always ask; in a session the agent gets no approval link, only the card', async () => {
+        const r = (await steward.client.del(`/v1/workspaces/${w}`)).status(202);
+        r.body().has('$.status', 'pending_approval').has('$.operation', 'workspaces.delete');
+        const held = r.json<{ approval_url: string | null; approval_instructions: string | null }>();
+        if (held.approval_url !== null) throw new Error(`an agent in a session got an approval link: ${held.approval_url}`);
+        if (!held.approval_instructions?.includes('approval card in this session')) throw new Error(`instructions: ${held.approval_instructions}`);
+        (await owner.get(`/v1/workspaces/${w}`)).status(200);
+      });
+
       await ctx.step('the owner still mints a key acting as steward → 201', async () => {
         (await owner.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-owner', acts_as: 'agent', agent: 'steward' })).status([200, 201]);
         if (!(await keyNamed('wsa20-owner'))) throw new Error('the owner could not mint a key');

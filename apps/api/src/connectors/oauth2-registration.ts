@@ -35,6 +35,13 @@ export function selectTokenEndpointAuthMethod(
   return AUTH_METHOD_PREFERENCE.find((method) => supported.includes(method)) ?? 'none';
 }
 
+/** The authorization server refused the registration with a 4xx. */
+export class OAuth2RegistrationRefusedError extends HTTPException {
+  constructor(message: string) {
+    super(400, { message });
+  }
+}
+
 export interface RegisteredOAuth2Client {
   client_id: string;
   client_secret?: string;
@@ -93,15 +100,12 @@ export async function registerOAuth2Client(
     // Error that 500s the connect flow and pages (handleHttpException captures
     // every HTTPException ≥ 500 to Sentry, so the status stays 4xx here; the
     // discovery path answers the same class of failure with a 400).
-    // 401/403: the server registers only clients it already knows. Retrying
-    // cannot help, so the message names the cause instead of the status.
-    const reason =
-      response.status === 401 || response.status === 403
-        ? `${safeError(payload)}. It registers only clients it approved, and Kortix is not one of them`
-        : safeError(payload);
-    throw new HTTPException(400, {
-      message: `The authorization server refused the OAuth2 client registration (${response.status}): ${reason}`,
-    });
+    const message = `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`;
+    // A 4xx is the server saying no to Kortix (Vercel registers only clients
+    // it reviewed). A caller may then try a way in that needs no registration.
+    throw response.status >= 400 && response.status < 500
+      ? new OAuth2RegistrationRefusedError(message)
+      : new HTTPException(400, { message });
   }
   if (typeof payload.client_id !== 'string' || !payload.client_id.trim()) {
     throw new HTTPException(400, {

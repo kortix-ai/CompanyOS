@@ -48,7 +48,7 @@ import { oauthCompletionRematerializeInput } from './oauth2-rematerialize';
 import { kortixClientApplication, kortixClientHasOneGrantPerAccount, kortixClientIdentity, mcpAppForUrl } from './mcp-apps';
 import { CONNECTED_AS_KEY, connectedAsOf, relabelToIdentity } from './connection-identity';
 import { safeEgressFetch } from '../shared/ssrf-guard';
-import { registerOAuth2Client } from './oauth2-registration';
+import { OAuth2RegistrationRefusedError, registerOAuth2Client } from './oauth2-registration';
 import {
   type ProtectedResourceProvider,
   discoverProtectedResourceOAuth2,
@@ -363,7 +363,7 @@ export async function registerConnectionOAuth2Client(
     // The server refused the registration (Vercel registers only clients it
     // reviewed). One that reads Kortix's Client ID Metadata Document needs
     // no registration: sign in with that document as the client.
-    if (!(error instanceof HTTPException)) throw error;
+    if (!(error instanceof OAuth2RegistrationRefusedError)) throw error;
     const application = await clientMetadataDocumentApplication(registration, input.callbackUrl, runtime);
     if (!application) throw error;
     await saveOAuth2Application(input.identity, application, input.createdBy);

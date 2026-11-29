@@ -61,6 +61,8 @@ export async function clientMetadataDocumentApplication(
   if (!clientId || !registration.discovery_url) return null;
   const metadata = await fetchAuthorizationServerMetadata(registration.discovery_url, runtime).catch(() => null);
   if (!metadata?.client_id_metadata_document_supported || !metadata.application.token_url) return null;
+  // The same server that refused the registration, not another one's metadata.
+  if (metadata.registration_endpoint !== registration.registration_endpoint) return null;
   return {
     ...(metadata.issuer ? { issuer: metadata.issuer } : {}),
     discovery_url: registration.discovery_url,

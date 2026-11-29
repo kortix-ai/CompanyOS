@@ -68,13 +68,17 @@ describe('Kortix Client ID Metadata Document (CIMD)', () => {
     });
   });
 
-  test("the server's own metadata decides: no CIMD flag, no discovery URL, or a loopback API → null", async () => {
+  test("the server's own metadata decides: no CIMD flag, no discovery URL, a loopback API, or another server's metadata → null", async () => {
     const { client_id_metadata_document_supported: _flag, ...noCimd } = VERCEL;
     expect(await clientMetadataDocumentApplication(registration, CALLBACK, serve(noCimd))).toBeNull();
     const { discovery_url: _url, ...noDiscovery } = registration;
     expect(await clientMetadataDocumentApplication(noDiscovery, CALLBACK, serve(VERCEL))).toBeNull();
     expect(
       await clientMetadataDocumentApplication(registration, 'http://localhost:8008/v1/connectors/oauth2/callback', serve(VERCEL)),
+    ).toBeNull();
+    // Another server's metadata never stands in for the one that refused.
+    expect(
+      await clientMetadataDocumentApplication({ ...registration, registration_endpoint: 'https://other.example.test/register' }, CALLBACK, serve(VERCEL)),
     ).toBeNull();
   });
 });

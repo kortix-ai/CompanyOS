@@ -112,6 +112,28 @@ describe('kortix_agents', () => {
     expect(JSON.parse(readFileSync(join(bin, 'promote.json'), 'utf8'))).toEqual({ behavior: { prompt: 'Never send anything.', mode: 'primary', model: 'kortix/glm-5.3-flash' } })
   })
 
+  // Agent Evals on dev: the card said "Changed support-replies" while its pin kept it on DeepSeek.
+  test('update: a model change moves the agent\'s pin too, and get shows the pin', async () => {
+    fakeKortix(`'agents config support-replies --json') echo '{"block":{"behavior":{"prompt":"Draft replies."}}}' ;;
+  'agents config support-replies --file '*' --json') echo '{"ok":true,"agent":"support-replies","block":{"behavior":{"prompt":"Draft replies.","model":"kortix/glm-5.3-flash"}}}' ;;
+  'agents ls --json') echo '{"agentDefaults":{"support-replies":"deepseek-v4.1-flash"},"agents":[]}' ;;
+  'agents model support-replies glm-5.3-flash') echo 'pinned' ;;`)
+    const result = await run('kortix_agents', { action: 'update', name: 'support-replies', model: 'kortix/glm-5.3-flash' })
+    expect(result.ok).toBe(true)
+    expect(result.card.changes).toContainEqual({ field: 'model (pinned)', before: 'deepseek-v4.1-flash', after: 'glm-5.3-flash' })
+    expect(argvs()).toContain('agents model support-replies glm-5.3-flash')
+    const got = await run('kortix_agents', { action: 'get', name: 'support-replies' })
+    expect(got.card.rows).toContainEqual({ title: 'model (pinned)', detail: 'deepseek-v4.1-flash' })
+  })
+
+  test('update: an agent with no pin gets no pin call', async () => {
+    fakeKortix(`'agents config writer --json') echo '{"block":{"behavior":{"prompt":"Write."}}}' ;;
+  'agents config writer --file '*' --json') echo '{"ok":true,"agent":"writer","block":{"behavior":{"prompt":"Write.","model":"kortix/glm-5.3-flash"}}}' ;;
+  'agents ls --json') echo '{"agentDefaults":{},"agents":[]}' ;;`)
+    expect((await run('kortix_agents', { action: 'update', name: 'writer', model: 'kortix/glm-5.3-flash' })).ok).toBe(true)
+    expect(argvs().some((a) => a.startsWith('agents model'))).toBe(false)
+  })
+
   test('create: the person asked for a primary agent — no subagent default, nothing hidden', async () => {
     fakeKortix(`'agents config primary-writer --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"No agent primary-writer"}}' >&2; exit 1 ;;
   'agents config primary-writer --file '*' --json') cp "$5" ${JSON.stringify(join('$BIN', 'primary.json'))}; echo '{"ok":true,"agent":"primary-writer","block":{}}' ;;`.replaceAll('$BIN', bin))

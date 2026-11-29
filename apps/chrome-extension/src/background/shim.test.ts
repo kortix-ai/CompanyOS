@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { acquire, release } from './pool';
 import { DIALOG_GRACE_MS, Shim, type ShimHost, type TabInfo } from './shim';
 
 type Out = Record<string, any>;
@@ -63,6 +64,7 @@ function fake() {
     gateAttach: (g: Promise<void> | undefined) => {
       attachGate = g;
     },
+    useHost: (h: Partial<ShimHost>) => Object.assign(host, h),
   };
 }
 
@@ -470,6 +472,31 @@ describe('a tab Chrome refuses to debug', () => {
     await Promise.all([f.call('1', 'Page.enable', {}, sid), f.call('1', 'Runtime.enable', {}, sid)]);
     await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
     expect(f.log.detached).toEqual([1]); // the last session is gone: the debugger is released
+  });
+
+  test('with the real pool: racing commands on a refused session release the Chrome debugger after the last session', async () => {
+    const chromeCalls: string[] = [];
+    const g = globalThis as { chrome?: unknown };
+    const old = g.chrome;
+    g.chrome = {
+      debugger: {
+        attach: async ({ tabId }: { tabId: number }) => void chromeCalls.push(`attach ${tabId}`),
+        detach: async ({ tabId }: { tabId: number }) => void chromeCalls.push(`detach ${tabId}`),
+      },
+    };
+    try {
+      const t = f.add('https://a.test');
+      f.deny.set(t.id, FOREIGN);
+      const sid = await attach('T1');
+      f.deny.delete(t.id);
+      f.useHost({ attach: acquire, detach: release }); // what attachment.ts wires in
+      await Promise.all([f.call('1', 'Page.enable', {}, sid), f.call('1', 'Runtime.enable', {}, sid)]);
+      await f.call('1', 'Target.detachFromTarget', { sessionId: sid });
+      await Bun.sleep(0);
+      expect(chromeCalls).toEqual(['attach 1', 'detach 1']);
+    } finally {
+      g.chrome = old;
+    }
   });
 
   test.each(['Stop', 'detach'])('%s while a refused session re-attaches: the command never reaches the tab and the debugger is released', async (how) => {

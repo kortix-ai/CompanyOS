@@ -76,6 +76,7 @@ export class Shim {
   private ids = new Map<number, string>(); // tabId -> targetId, kept for targetDestroyed
   private pending = new Set<string>(); // sessionIds minted for a tab Chrome refused; no debugger held
   private refused = new Map<number, string>(); // tabId -> the URL Chrome refused to debug
+  private attaching = new Map<number, Promise<void>>(); // tabId -> the host.attach in flight
   private seq = 0;
   private activeTab: number | undefined;
 
@@ -304,15 +305,20 @@ export class Shim {
   /** Hold the tab's debugger for one more session. Returns the reason when Chrome refuses the tab. */
   private async use(tabId: number): Promise<string | undefined> {
     if (!this.tabUse.get(tabId)) {
+      // One attach per tab: racing commands of a refused session share it, so the debugger is held once.
+      const attach = this.attaching.get(tabId) ?? this.host.attach(tabId);
+      this.attaching.set(tabId, attach);
       try {
-        await this.host.attach(tabId);
+        await attach;
       } catch (e) {
+        this.attaching.delete(tabId);
         const message = e instanceof Error ? e.message : String(e);
         if (!REFUSED.test(message)) throw e;
         this.refused.set(tabId, (await this.host.getTab(tabId))?.url ?? '');
         return refusal(message);
       }
     }
+    this.attaching.delete(tabId);
     this.refused.delete(tabId);
     this.host.touched(tabId);
     this.tabUse.set(tabId, (this.tabUse.get(tabId) ?? 0) + 1);

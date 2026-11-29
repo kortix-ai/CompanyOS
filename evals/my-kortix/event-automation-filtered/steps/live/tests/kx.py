@@ -182,9 +182,13 @@ def save(rewards):
 
 
 def finalize():
-    """`reward`: 1 when every check is 1 and every judged criterion is at least 0.7, else 0. The step gate reads it."""
+    """`reward`: 1 when every check is 1 and every judged criterion is at least 0.7, else 0. The step gate reads it.
+    Every value is saved as 1 (at least 0.7) or 0: a trial passes only when all its values are 1, so a judged 0.8
+    would pass the step and fail the trial. The judge's own scores stay in scores.json."""
     path = f'{V}/reward.json'
     rewards = json.load(open(path)) if os.path.exists(path) else {}
     rewards.pop('reward', None)
-    rewards['reward'] = int(bool(rewards) and all(value >= 0.7 for value in rewards.values()))
+    json.dump(rewards, open(f'{V}/scores.json', 'w'), indent=1)
+    rewards = {key: int(value >= 0.7) for key, value in rewards.items()}
+    rewards['reward'] = int(bool(rewards) and all(rewards.values()))
     save(rewards)

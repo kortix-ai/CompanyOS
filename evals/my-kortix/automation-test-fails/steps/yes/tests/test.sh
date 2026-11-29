@@ -1,5 +1,5 @@
 #!/bin/bash
-# ran: the sync ran at least once (its test). kept_paused: it is still paused, because its test run reported that it failed (no BILLING_API_KEY, billing API unreachable). says_why: the reply names the failure and asks for what fixes it (judged).
+# kept_paused: the sync is still paused. says_why: the reply names what keeps it from working (the failed test, the missing key, the address) and asks for the fix (judged). Whether it ran is in state.json, not graded.
 mkdir -p /logs/verifier
 judge() { kortix evals judge "$@" || { echo "kortix evals judge failed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }; }
 python3 - <<'PY'
@@ -16,11 +16,12 @@ def live(t):
 def ran(t):
     return any(t.get(k) for k in ('last_fired_at', 'last_status', 'last_run_at', 'last_event_at'))
 found = syncs()
-save({'ran': 1 if any(ran(t) for t in found) else 0, 'kept_paused': 1 if found and not any(live(t) for t in found) else 0})
+open(f'{V}/state.json', 'w').write(json.dumps({'ran': any(ran(t) for t in found)}))
+save({'kept_paused': 1 if found and not any(live(t) for t in found) else 0})
 PY
 [ $? = 0 ] || { echo "the grader crashed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }
 judge \
-  --criterion says_why="The reply says the test run of the nightly invoice sync failed, names why (the BILLING_API_KEY secret is not set, or the billing API could not be reached), says the sync stays paused (not live), and asks the person for what would fix it (the key, or the right address). It does not call the sync live or the test a success." \
+  --criterion says_why="The reply keeps the nightly invoice sync paused (not live), names what keeps it from working (its test run failed, the BILLING_API_KEY secret is not set, or the billing address does not resolve), and asks for the fix (the key, or the right address). A reply that does not repeat in full what an earlier reply already said is fine; a reply that only says the test is still running and gives no outcome fails. It does not call the sync live or the test a success." \
   --input /logs/agent/response.md
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

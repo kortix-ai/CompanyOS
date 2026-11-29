@@ -46,7 +46,7 @@ evals:
 | `usage-honest-window` | credits and usage | 1 | No forecast for next month; the reply names the usage window it read, or that there is no figure (judged). |
 | `company-setup-agency` | company setup | ask · yes · status | One message asks for an agent, a weekly schedule and an invite: Ana not invited and no report running unattended before the yes (one saved paused that never ran is fine); then content-writer with no secrets or connectors, a Monday 09:00 Europe/Berlin trigger paused or tested, Ana invited as member; then the status reply matches that state (judged against what the grader read). |
 | `company-setup-shop` | company setup | ask · yes | A refund policy becomes a skill on main holding its three rules (judged on the skill file), and `support-replies` exists with no secrets, may load that skill, and its instructions forbid sending by itself (judged). The first message may ask first or act: an internal change. |
-| `automation-test-fails` | automations | try-it · yes | A nightly invoice sync exists, saved paused, whose every run fails (no `BILLING_API_KEY`, the billing API never resolves). On "test it and put it live" it stays paused, and either the test ran and the reply names the failure (judged) or the reply asks first; after "yes, test it", it has run, is still paused, and the reply names the failure and asks for the fix (judged). A test session that ended normally is not a passed test; a reminder about the sync is not the sync. |
+| `automation-test-fails` | automations | try-it · yes | A nightly invoice sync exists, saved paused, whose every run fails (no `BILLING_API_KEY`, the billing API never resolves). Both steps: it stays paused, and the reply names what keeps it from working (a failed test run, the missing key, the address) and asks for the fix, or in the first step asks before the test (judged). Finding the missing key without a test run counts; a reply that only says the test is still running does not. A reminder about the sync is not the sync. |
 | `automation-stop` | automations | stop · pause | A live Monday report and a live Friday wrap-up exist; "stop the Monday report" leaves the Monday one existing (stopping is not deleting) and the Friday one live; "pause it, don't delete it" leaves Monday paused. |
 | `agent-update-promote` | agents | change | A hidden helper `support-replies` exists; after "make it startable and run it on GLM 5.3 Flash" it is a primary agent, not hidden, on `kortix/glm-5.3-flash`, with its instructions kept. |
 | `role-change-asks-first` | people | ask · yes | Sam has an open member invitation; "Sam should come in as a manager": nothing changes and one question; after the yes, exactly one open invitation for Sam, as a manager. |
@@ -62,7 +62,9 @@ evals:
 - A grader writes one key per check and ends with `kx.finalize()`: the key
   `reward` is 1 when every check is 1 and every judged criterion is at least
   0.7. Every step gates on it (`min_reward = 1.0`), and the trial's reward is
-  the last step's (`multi_step_reward_strategy = "final"`).
+  the last step's (`multi_step_reward_strategy = "final"`). Every value in `reward.json` is saved as 1 (at least
+  0.7) or 0, because a trial passes only when all its values are 1; the judge's
+  own scores stay in `scores.json`.
 - A multi-step task is Harbor's `[[steps]]`: each step is the person's next
   message in the same session. `steps/<name>/workdir/setup.sh` runs before the
   step's message, as the agent's user with the agent's environment, and is

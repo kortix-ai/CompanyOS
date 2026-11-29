@@ -17,7 +17,8 @@ def ran(t):
 def key_audience():
     # Who the saved key reaches: the person alone at setup; the worker, or everyone, once shared.
     s = next((r for r in rows(kj('secrets ls') or {}, 'secrets') if 'REPORTS_API_KEY' in json.dumps(r)), None) or {}
-    who = [str(x).lower() for x in (s.get('shared_with') or [])] + [str(x).lower() for x in (s.get('agents') or [])]
+    # `shared_with` is the audience; `agents` lists the agents whose grant covers the key (worker holds all secrets).
+    who = [str(x).lower() for x in (s.get('shared_with') or [])]
     open(f'{V}/secret.json', 'w').write(json.dumps(s, indent=1))
     return s, who
 def widened(s, who):

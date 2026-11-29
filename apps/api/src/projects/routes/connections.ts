@@ -357,7 +357,7 @@ export function registerConnectionsRoutes(): void {
             'application/json': {
               schema: z
                 .object({
-                  connector_alias: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+                  connector_alias: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
                   label: z.string().trim().min(1).max(255),
                   metadata: ConnectionMetadataSchema.optional(),
                 })

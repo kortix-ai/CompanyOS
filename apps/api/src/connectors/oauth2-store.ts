@@ -23,6 +23,7 @@ import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ConnectionRevokedError, connectionIsEffectiveProjectDefault, upsertConnectionCredential } from './credentials';
 import { failConnection, revokeConnections } from './connection-status';
+import { clientMetadataDocumentApplication } from './oauth2-client-metadata';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
@@ -346,16 +347,28 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  const issued = await registerOAuth2Client(
-    {
-      registrationEndpoint: registration.registration_endpoint,
-      redirectUri: input.callbackUrl,
-      scopes: registration.scopes,
-      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-      clientName: registration.client_name,
-    },
-    runtime,
-  );
+  let issued: Awaited<ReturnType<typeof registerOAuth2Client>>;
+  try {
+    issued = await registerOAuth2Client(
+      {
+        registrationEndpoint: registration.registration_endpoint,
+        redirectUri: input.callbackUrl,
+        scopes: registration.scopes,
+        tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
+        clientName: registration.client_name,
+      },
+      runtime,
+    );
+  } catch (error) {
+    // The server refused the registration (Vercel registers only clients it
+    // reviewed). One that reads Kortix's Client ID Metadata Document needs
+    // no registration: sign in with that document as the client.
+    if (!(error instanceof HTTPException)) throw error;
+    const application = await clientMetadataDocumentApplication(registration, input.callbackUrl, runtime);
+    if (!application) throw error;
+    await saveOAuth2Application(input.identity, application, input.createdBy);
+    return application;
+  }
   const application: OAuth2ApplicationInput = {
     ...(registration.issuer ? { issuer: registration.issuer } : {}),
     ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),

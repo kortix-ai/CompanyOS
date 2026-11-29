@@ -320,7 +320,7 @@ export const SESSION_CONNECTOR_BINDINGS_MAX_KEYS = 64;
 const SessionConnectorBindingAliasSchema = z
   .string()
   .regex(
-    /^[a-z][a-z0-9_-]{0,127}$/,
+    /^[a-z0-9][a-z0-9_-]{0,127}$/,
     'connector binding aliases must be lower-case connector slugs',
   );
 
@@ -498,7 +498,7 @@ export type SessionScope = z.infer<typeof SessionScopeSchema>;
 export const RequiredConnectorConnectionSchema = z
   .object({
     id: z.string().uuid(),
-    slug: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+    slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
     name: z.string().min(1),
     authorization_strategy: ConnectorAuthorizationStrategySchema,
   })
@@ -645,7 +645,7 @@ export type RenameConnectionInput = z.infer<typeof RenameConnectionInputSchema>;
 
 export const ReconcileConnectionInputSchema = z
   .object({
-    connector_alias: z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/),
+    connector_alias: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
     // `project` = a project-shared connection (several are allowed per connector,
     // distinguished by label); it takes no owner_id. Every other owner type
     // requires one. Creating a project connection needs the connections-manage

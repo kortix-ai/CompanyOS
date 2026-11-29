@@ -2184,6 +2184,8 @@ flow(
       'POST /v1/projects/:projectId/connections/:connectionId/oauth2/device/:sessionId',
       'GET /v1/projects/:projectId/connections/:connectionId/oauth2/status',
       'GET /v1/connectors/oauth2/callback',
+      'GET /v1/connectors/oauth2/client-metadata.json',
+      'POST /v1/projects/:projectId/connections/me',
     ],
   },
   async (ctx) => {
@@ -2222,6 +2224,39 @@ flow(
     );
     created.status(201);
     const connectionId = created.json<any>().connection_id;
+
+    await ctx.step('the public Client ID Metadata Document names itself and the one callback', async () => {
+      // A server that reads CIMD (Vercel) takes this URL as Kortix's client_id.
+      const doc = await ctx.client.as(ctx.P.ANON).get('/v1/connectors/oauth2/client-metadata.json');
+      doc.status(200);
+      const body = doc.json<{ client_id: string; redirect_uris: string[]; token_endpoint_auth_method: string; client_name: string }>();
+      if (!body.client_id.endsWith('/v1/connectors/oauth2/client-metadata.json')) throw new Error(`client_id is not the document URL: ${body.client_id}`);
+      if (body.redirect_uris.length !== 1 || !body.redirect_uris[0]!.endsWith('/v1/connectors/oauth2/callback')) {
+        throw new Error(`redirect_uris is not the one callback: ${JSON.stringify(body.redirect_uris)}`);
+      }
+      if (body.token_endpoint_auth_method !== 'none' || body.client_name !== 'Kortix') throw new Error(`unexpected client: ${JSON.stringify(body)}`);
+    });
+
+    await ctx.step('a connector whose slug starts with a digit (an app named 21st) takes a project and a member account', async () => {
+      // The web names a connector after its app; the manifest allows a
+      // leading digit, so every route that takes the slug must too.
+      const digitSlug = `21st-ke2e-${Date.now().toString(36)}`;
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/connectors/projects/:projectId/connectors',
+        { slug: digitSlug, provider: 'mcp', url: 'https://ke2e.kortix.test/21st/mcp', auth: { type: 'none' } },
+        { params: { projectId: p.id } },
+      )).status(200);
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/projects/:projectId/connections',
+        { connector_alias: digitSlug, owner_type: 'project', label: '21st' },
+        { params: { projectId: p.id } },
+      )).status(201).body().exists('$.connection_id');
+      (await ctx.client.as(ctx.P.OWNER).post(
+        '/v1/projects/:projectId/connections/me',
+        { connector_alias: digitSlug, label: '21st mine' },
+        { params: { projectId: p.id } },
+      )).status([200, 201]).body().exists('$.connection_id');
+    });
 
     await ctx.step('save and read a redacted generic OAuth2 application', async () => {
       const saved = await ctx.client.as(ctx.P.OWNER).put(

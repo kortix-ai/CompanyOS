@@ -254,7 +254,26 @@ describe('kortix_connectors', () => {
     expect(result.card.title).toBe('Save ACME_API_KEY')
     expect(result.card.links).toEqual([{ label: 'Save the key', href: 'https://kortix.example.test/secret-intake/ksl_abc' }])
     expect(result.card.subtitle).toContain('never in chat')
-    expect(argvs()).toEqual(['secrets request ACME_API_KEY --json'])
+    expect(argvs()).toEqual(['secrets ls --json', 'secrets request ACME_API_KEY --json'])
+  })
+
+  // Agent Evals on dev: a schedule could not see a key saved for the person alone, and a new link was minted to save it again.
+  test('secret: a key already saved returns who it reaches instead of a new link, unless replace is set', async () => {
+    const ls = '{"secrets":[{"identifier":"REPORTS_API_KEY","name":"REPORTS_API_KEY","configured":true,"shared_with":["owner@example.test"],"reaches_scheduled_runs":false},{"identifier":"MAPS_KEY","name":"MAPS_KEY","configured":true,"shared_with":[],"reaches_scheduled_runs":true}]}'
+    fakeKortix(`'secrets ls --json') echo '${ls}' ;;
+  'secrets request REPORTS_API_KEY --json') echo '{"url":"https://kortix.example.test/secret-intake/ksl_r","names":["REPORTS_API_KEY"],"expires_at":"2026-12-05T10:00:00.000Z","withheld":[]}' ;;`)
+    const held = await run('kortix_connectors', { action: 'secret', names: ['REPORTS_API_KEY'] })
+    expect(held.ok).toBe(true)
+    expect(held.card.title).toBe('REPORTS_API_KEY is already saved')
+    expect(held.card.subtitle).toContain('shared only with owner@example.test: a schedule or an automation never receives it')
+    expect(held.card.subtitle).toContain('--user <each person it has> --agent <agent>')
+    expect((held.data as { minted: boolean }).minted).toBe(false)
+    const usable = await run('kortix_connectors', { action: 'secret', names: ['MAPS_KEY'] })
+    expect(usable.card.subtitle).toBe('MAPS_KEY is saved: no link is needed. To replace the value, call secret again with replace: true.')
+    expect(argvs().filter((a) => a.startsWith('secrets request'))).toEqual([])
+    const replaced = await run('kortix_connectors', { action: 'secret', names: ['REPORTS_API_KEY'], replace: true })
+    expect(replaced.card.title).toBe('Save REPORTS_API_KEY')
+    expect(argvs()).toContain('secrets request REPORTS_API_KEY --json')
   })
 
   test('secret: a key only a connector spends is minted with --scope connector, and a withheld name is said', async () => {

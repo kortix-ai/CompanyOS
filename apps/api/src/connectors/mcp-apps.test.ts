@@ -48,6 +48,7 @@ describe('the Kortix MCP app catalogue', () => {
       ...KORTIX_APPS.flatMap((entry) => (entry.icon ? [entry.icon.split('/').pop()!] : [])),
     ]);
     expect(readdirSync(ICONS).filter((file) => !listed.has(file))).toEqual([]);
+    expect(existsSync(join(ICONS, 'figma.svg'))).toBe(true);
   });
 
   test('an app on a Kortix client is listed only when that client is configured', () => {

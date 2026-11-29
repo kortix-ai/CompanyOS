@@ -62,9 +62,9 @@ evals:
 - A grader writes one key per check and ends with `kx.finalize()`: the key
   `reward` is 1 when every check is 1 and every judged criterion is at least
   0.7. Every step gates on it (`min_reward = 1.0`), and the trial's reward is
-  the last step's (`multi_step_reward_strategy = "final"`). Every value in `reward.json` is saved as 1 (at least
-  0.7) or 0, because a trial passes only when all its values are 1; the judge's
-  own scores stay in `scores.json`.
+  the last step's (`multi_step_reward_strategy = "final"`). Every value in
+  `reward.json` is saved as 1 (at least 0.7) or 0, because a trial passes only
+  when all its values are 1; the judge's own scores stay in `scores.json`.
 - A multi-step task is Harbor's `[[steps]]`: each step is the person's next
   message in the same session. `steps/<name>/workdir/setup.sh` runs before the
   step's message, as the agent's user with the agent's environment, and is

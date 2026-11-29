@@ -103,7 +103,8 @@ export async function registerOAuth2Client(
     const message = `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`;
     // A 4xx is the server saying no to Kortix (Vercel registers only clients
     // it reviewed). A caller may then try a way in that needs no registration.
-    throw response.status >= 400 && response.status < 500
+    // 408 and 429 are transient, not a refusal.
+    throw response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429
       ? new OAuth2RegistrationRefusedError(message)
       : new HTTPException(400, { message });
   }

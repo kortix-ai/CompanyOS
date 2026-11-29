@@ -207,7 +207,7 @@ describe('registerOAuth2Client — a server that registers only approved clients
     );
   });
 
-  test('a 4xx refusal is typed so a caller can try CIMD; a 5xx is not', async () => {
+  test('a 4xx refusal is typed so a caller can try CIMD; a 5xx, 408 or 429 is not', async () => {
     const refusal = (status: number) =>
       registerOAuth2Client(
         { registrationEndpoint: 'https://auth.example.test/register', redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback' },
@@ -218,8 +218,10 @@ describe('registerOAuth2Client — a server that registers only approved clients
     expect((refused as HTTPException).message).toBe(
       'The authorization server refused the OAuth2 client registration (400): invalid_redirect_uri',
     );
-    const failing = await refusal(503);
-    expect(failing).toBeInstanceOf(HTTPException);
-    expect(failing).not.toBeInstanceOf(OAuth2RegistrationRefusedError);
+    for (const status of [503, 429, 408]) {
+      const failing = await refusal(status);
+      expect(failing).toBeInstanceOf(HTTPException);
+      expect(failing).not.toBeInstanceOf(OAuth2RegistrationRefusedError);
+    }
   });
 });

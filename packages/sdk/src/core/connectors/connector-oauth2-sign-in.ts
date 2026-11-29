@@ -189,7 +189,8 @@ export async function startConnectionOAuth2SignIn(
       reason:
         plan.kind === 'manual'
           ? plan.reason
-          : 'This server has no one-click sign-in. Enter a credential instead.',
+          : (plan.kind === 'client_id_required' ? plan.reason : undefined) ??
+            'This server has no one-click sign-in. Enter a credential instead.',
     };
   }
   await deps.register(projectId, connectionId, buildOAuth2ClientRegistrationInput(discovery));

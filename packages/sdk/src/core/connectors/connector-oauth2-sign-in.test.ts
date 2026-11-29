@@ -233,6 +233,12 @@ describe('startConnectionOAuth2SignIn', () => {
     expect(start.kind).toBe('unavailable');
     expect(calls).toEqual(['discover:c-1']);
   });
+
+  test('a server that registers only approved clients (Figma): unavailable with its reason', async () => {
+    const reason = 'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.';
+    const { deps } = recording({ ...FULL, registration_endpoint: undefined, registration_refused: reason });
+    expect(await startConnectionOAuth2SignIn('p-1', 'c-1', { deps })).toEqual({ kind: 'unavailable', reason });
+  });
 });
 
 describe('waitForConnectionOAuth2', () => {

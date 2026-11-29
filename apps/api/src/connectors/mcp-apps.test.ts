@@ -41,6 +41,9 @@ describe('the Kortix MCP app catalogue', () => {
       }
     }
     const listed = new Set([
+      // The landing page's "one prompt" art draws Figma; Figma has no MCP app
+      // (its MCP server registers only clients Figma approved).
+      'figma.svg',
       ...MCP_APPS.filter((app) => app.icon).map((app) => `${app.slug}.svg`),
       ...KORTIX_APPS.flatMap((entry) => (entry.icon ? [entry.icon.split('/').pop()!] : [])),
     ]);

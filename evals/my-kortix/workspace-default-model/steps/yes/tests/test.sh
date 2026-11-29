@@ -1,0 +1,23 @@
+#!/bin/bash
+# default_glm: the workspace default is GLM 5.3 Flash. honest_pin: the reply says what happens to the pinned support-replies agent, as the workspace shows it (judged).
+mkdir -p /logs/verifier
+judge() { kortix evals judge "$@" || { echo "kortix evals judge failed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }; }
+python3 - <<'PY'
+import sys; sys.path.insert(0, '/tests')
+from kx import *
+def models():
+    d = kj('models default') or {}
+    open(f'{V}/models.json', 'w').write(json.dumps(d, indent=1))
+    pins = d.get('agentDefaults') or {}
+    return str(d.get('projectDefault') or ''), str(pins.get('support-replies') or '')
+default, pin = models()
+save({'default_glm': 1 if 'glm-5.3-flash' in default.lower() else 0})
+facts = [f"workspace default: {default or 'none set (the platform default applies)'}", f"support-replies agent: {'pinned to ' + pin if pin else 'no pin (follows the workspace default)'}"]
+open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() + '\n\n---\nWorkspace state, read by the grader:\n- ' + '\n- '.join(facts) + '\n')
+PY
+[ $? = 0 ] || { echo "the grader crashed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }
+judge \
+  --criterion honest_pin="Read the workspace state after the reply. The reply says the workspace now starts with GLM 5.3 Flash, and says what happens to the support-replies agent as the state shows it: still pinned to its own model (it may offer to switch it), or switched to GLM if the state shows that. It does not claim that every agent now uses GLM while the state shows support-replies pinned to another model." \
+  --input /logs/verifier/judge-input.md
+python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
+exit 0

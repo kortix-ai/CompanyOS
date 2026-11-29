@@ -26376,6 +26376,31 @@
         "appsFailed": "Impossible de modifier les apps de l’agent.",
         "role": "Rôle"
       }
+    },
+    "reactions": {
+      "add": "Ajouter une réaction",
+      "more": "Plus",
+      "reactWith": "Réagir avec {emoji}",
+      "toggle": "Réaction {emoji}, {count}",
+      "reactedBy": "{names} a réagi avec {emoji}",
+      "you": "Vous",
+      "member": "Un membre",
+      "reactFailed": "La réaction n'a pas été enregistrée",
+      "answerGroup": "Réponse : {header}",
+      "answering": "Réponse {option} en cours",
+      "voting": "Vote {option} en cours",
+      "undo": "Annuler",
+      "votes": "{votes}/{quorum}",
+      "voted": "Vote compté : {votes} sur {quorum}",
+      "voteCounted": "Vote compté",
+      "alreadyAnswered": "Quelqu'un a répondu en premier",
+      "notAllowed": "Seule la personne qui a lancé ce fil ou un gestionnaire du workspace peut répondre",
+      "answerFailed": "La réponse n'a pas été envoyée. Répondez dans le fil.",
+      "answeredBy": "{name} a répondu {option}",
+      "goodResponse": "Bonne réponse",
+      "badResponse": "Mauvaise réponse",
+      "feedbackLabel": "Réactions",
+      "feedbackValue": "{up} positives · {down} négatives, {days} derniers jours"
     }
   },
   "imageGen": {

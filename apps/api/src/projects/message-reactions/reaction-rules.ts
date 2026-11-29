@@ -1,0 +1,56 @@
+/**
+ * The pure rules of message reactions: which keys and emoji are valid, and
+ * which emoji answers which option of a question. No I/O: unit-tested alone.
+ */
+import type { RuntimeQuestion } from '@kortix/api-contract/transcript';
+
+/** The emoji a chip or the Review card records when it picks an option. */
+export const PICK_EMOJI = '☑️';
+
+export const YES_EMOJI: ReadonlySet<string> = new Set(['✅', '👍', '✔️', '☑️', '👌']);
+export const NO_EMOJI: ReadonlySet<string> = new Set(['❌', '👎', '✖️', '🚫']);
+const YES_LABEL = /^(yes|yep|yeah|approve|approved|confirm|continue|proceed|go|go ahead|ok|okay|sure|do it|ship it|accept|allow|send|send it|merge|open it|looks good|lgtm)\b/i;
+const NO_LABEL = /^(no|nope|reject|decline|cancel|stop|skip|don'?t|do not|deny|not now|hold|wait|abort)\b/i;
+const MESSAGE_KEY = /^(root|reply:[A-Za-z0-9_-]{1,64}|question:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const PICTOGRAPH = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+
+/** How many lines of reactions one turn's context carries at most. */
+export const REACTIONS_TURN_MAX_LINES = 5;
+
+export type AnswerIntent = 'yes' | 'no';
+
+/** A key that names a message inside a thread: `root`, `reply:<message id>` or `question:<uuid>`. */
+export function isMessageKey(value: unknown): value is string {
+  return typeof value === 'string' && MESSAGE_KEY.test(value);
+}
+
+/** One emoji (a sequence counts as one): 1-32 characters, at least one pictograph, no whitespace or markup. */
+export function isReactionEmoji(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 32 && PICTOGRAPH.test(value) && !/[\s<>:@#]/.test(value);
+}
+
+/** The pending question id a `question:<uuid>` key names. Null: another key. */
+export function questionIdOfKey(messageKey: string): string | null {
+  return messageKey.startsWith('question:') ? messageKey.slice('question:'.length) : null;
+}
+
+/** What an emoji says as an answer: yes, no, or nothing. */
+export function answerIntent(emoji: string): AnswerIntent | null {
+  if (YES_EMOJI.has(emoji)) return 'yes';
+  if (NO_EMOJI.has(emoji)) return 'no';
+  return null;
+}
+
+/** The one question a tap can answer: a single single-choice question. Null: it needs the full card. */
+export function tappableQuestion(questions: readonly RuntimeQuestion[]): RuntimeQuestion | null {
+  const [question] = questions;
+  if (questions.length !== 1 || !question || question.multiple || question.options.length === 0) return null;
+  return question;
+}
+
+/** The option whose label reads as `intent`, when exactly one does. Never a guess. */
+export function optionForIntent(question: RuntimeQuestion, intent: AnswerIntent): string | null {
+  const pattern = intent === 'yes' ? YES_LABEL : NO_LABEL;
+  const matches = question.options.filter((option) => pattern.test(option.label.trim()));
+  return matches.length === 1 ? matches[0]!.label : null;
+}

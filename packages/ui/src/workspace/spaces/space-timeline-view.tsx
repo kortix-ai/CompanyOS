@@ -1,6 +1,6 @@
 'use client';
 
-import type { ProjectSession, ProjectSpace } from '@kortix/sdk';
+import { type ProjectSession, type ProjectSpace, reactionsOn } from '@kortix/sdk';
 import {
   type UseProjectSessionsOptions,
   useFeatureFlag,
@@ -59,6 +59,7 @@ import { MentionChip } from '../../session/thread/mention-chip';
 import { TypingIndicator, useElapsedLabel } from '../../session/thread/typing-indicator';
 import { formatDuration } from '../../internal/session-types';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../../session/turn/message-row';
+import { MessageReactions, QuestionChips, ReactionPicker, ReactionsProvider, useThreadReactions } from './message-reactions';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
 import { SessionStatusMark } from '../../session/list/session-status-mark';
 import {
@@ -220,6 +221,8 @@ export function SpaceTimeline({
     section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [jumpTick, threads]);
   const needsYou = useThreadNeedsYou(projectId);
+  // Reactions (`channels`): one read for every thread on screen, the newest 100.
+  const threadIds = useMemo(() => threads.sessions.slice(-100).map((session) => session.session_id), [threads.sessions]);
   // Chat (`chat`): Kortix's newest reply shows under each message.
   const oneChat = useFeatureFlag(projectId, 'chat').enabled;
   const now = new Date();
@@ -243,6 +246,7 @@ export function SpaceTimeline({
   }
 
   return (
+    <ReactionsProvider projectId={projectId} sessionIds={threadIds}>
     <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
       <div className="pt-4 pb-3">
         {threads.isError && !threads.data ? (
@@ -281,6 +285,7 @@ export function SpaceTimeline({
         )}
       </div>
     </div>
+    </ReactionsProvider>
   );
 }
 
@@ -534,6 +539,7 @@ function ThreadRow({
       toolbar={<ThreadToolbar session={session} onOpen={onOpen} name={name} />}
     >
       <ThreadPrompt projectId={projectId} session={session} onOpen={onOpen} />
+      <MessageReactions sessionId={session.session_id} messageKey="root" className="mt-1.5" />
       {latestReply ? (
         <ThreadReplyLine projectId={projectId} session={session} space={space} needsYou={needsYou} showReply={!byKortix} onOpen={onOpen} />
       ) : (
@@ -628,6 +634,7 @@ function ThreadReplyLine({
     //   bottom  = pb-1.5 + the chip's py-1 (2.5) + half its 20px agent tile, the chip's centre.
     // `border-strong`'s colour and width (`--border-strong-width`, 1px) on the two sides the elbow draws;
     // the `border-strong` utility itself would draw all four.
+    <>
     <div className="mt-1.5 -ml-1.5 flex w-fit max-w-full min-w-0 items-center">
       <span
         aria-hidden
@@ -649,6 +656,9 @@ function ThreadReplyLine({
         </button>
       </div>
     </div>
+    {/* Reactions (`channels`): the question's options, one tap each, when one tap can answer it. */}
+    {firstAsk?.kind === 'question' ? <QuestionChips projectId={projectId} sessionId={session.session_id} ask={firstAsk} className="mt-1.5" /> : null}
+    </>
   );
 }
 
@@ -844,7 +854,8 @@ function ThreadSummary({
 /**
  * The row's floating actions, icon-only, in two groups split by a hairline:
  * reply in the thread; then copy the message, copy the thread's link, More.
- * Only actions the server serves today (no reactions, edit or forward yet).
+ * With the flag `channels`, reactions lead: three quick emoji and the picker.
+ * Only actions the server serves today (no edit or forward yet).
  * Every icon is 16px in a 28px (`icon-sm`) button, the toolbar's one size.
  */
 function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
@@ -865,6 +876,7 @@ function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onO
   const linkLabel = link.copied ? t('linkCopied') : t('copyLink');
   return (
     <>
+      <QuickReactions sessionId={sessionId} />
       <ToolbarButton label={t('replyInThread')} onClick={onOpen}>
         <ArrowBendUpLeftIcon />
       </ToolbarButton>
@@ -876,6 +888,40 @@ function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onO
         {link.copied ? <SolidCheckIcon /> : <LinkSimpleIcon />}
       </ToolbarButton>
       <MessageMoreMenu session={session} name={name} />
+    </>
+  );
+}
+
+/** The toolbar's quick reactions, the first three of the picker's row. */
+const TOOLBAR_REACTIONS = ['✅', '👀', '👍'] as const;
+
+/**
+ * Reactions (`channels`): three emoji one click away, the picker, and a
+ * hairline before the thread's own actions. Nothing while the flag is off.
+ */
+function QuickReactions({ sessionId }: { sessionId: string }) {
+  const ctx = useThreadReactions();
+  const t = useTranslations('spaces.reactions');
+  if (!ctx) return null;
+  const mine = new Set(reactionsOn(ctx.groups, sessionId, 'root', ctx.viewerId).reactions.filter((r) => r.mine).map((r) => r.emoji));
+  return (
+    <>
+      {TOOLBAR_REACTIONS.map((emoji) => (
+        <Hint key={emoji} label={t('reactWith', { emoji })} side="top">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('reactWith', { emoji })}
+            aria-pressed={mine.has(emoji)}
+            onClick={() => ctx.toggle(sessionId, 'root', emoji, !mine.has(emoji))}
+            className={cn('text-base leading-none', mine.has(emoji) && 'bg-foreground/8')}
+          >
+            {emoji}
+          </Button>
+        </Hint>
+      ))}
+      <ReactionPicker sessionId={sessionId} messageKey="root" />
+      <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
     </>
   );
 }
@@ -977,6 +1023,7 @@ export function SpaceThreadList({
     () => [...sessions].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
     [sessions],
   );
+  const listIds = useMemo(() => sorted.slice(0, 100).map((session) => session.session_id), [sorted]);
 
   if (threads.isError && !threads.data) {
     return (
@@ -996,6 +1043,7 @@ export function SpaceThreadList({
     );
   }
   return (
+    <ReactionsProvider projectId={projectId} sessionIds={listIds}>
     <div className="py-2">
       <ul>
         {sorted.map((session) => (
@@ -1017,10 +1065,24 @@ export function SpaceThreadList({
                 {relativeTime(session.updated_at, locale)}
               </time>
             </button>
+            <ThreadListAsk projectId={projectId} sessionId={session.session_id} />
           </li>
         ))}
       </ul>
       {threads.hasNextPage ? <LoadEarlier threads={threads} /> : null}
     </div>
+    </ReactionsProvider>
   );
+}
+
+/**
+ * Reactions (`channels`): a thread that waits on the viewer's answer shows its
+ * options under its row, one tap each, so a list of threads clears without
+ * opening one. The chips start on the label's edge: px-5 + the status mark + gap-3.
+ */
+function ThreadListAsk({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const asks = useSessionNeedsYou(projectId, sessionId);
+  const first = asks.asks[0];
+  if (first?.kind !== 'question') return null;
+  return <QuestionChips projectId={projectId} sessionId={sessionId} ask={first} className="pr-5 pb-2 pl-12" />;
 }

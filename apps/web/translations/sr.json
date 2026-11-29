@@ -26376,6 +26376,31 @@
         "appsFailed": "Није могуће променити апликације агента.",
         "role": "Улога"
       }
+    },
+    "reactions": {
+      "add": "Додај реакцију",
+      "more": "Још",
+      "reactWith": "Реагуј са {emoji}",
+      "toggle": "Реакција {emoji}, {count}",
+      "reactedBy": "{names} је реаговао са {emoji}",
+      "you": "Ти",
+      "member": "Члан",
+      "reactFailed": "Реакција није сачувана",
+      "answerGroup": "Одговор: {header}",
+      "answering": "Шаље се одговор {option}",
+      "voting": "Гласање за {option}",
+      "undo": "Опозови",
+      "votes": "{votes}/{quorum}",
+      "voted": "Глас је урачунат: {votes} од {quorum}",
+      "voteCounted": "Глас је урачунат",
+      "alreadyAnswered": "Неко је први одговорио",
+      "notAllowed": "Само особа која је покренула ову нит или менаџер радног простора може да одговори",
+      "answerFailed": "Одговор није послат. Одговори у нити.",
+      "answeredBy": "{name} је одговорио {option}",
+      "goodResponse": "Добар одговор",
+      "badResponse": "Лош одговор",
+      "feedbackLabel": "Реакције",
+      "feedbackValue": "{up} позитивних · {down} негативних, последњих {days} дана"
     }
   },
   "imageGen": {

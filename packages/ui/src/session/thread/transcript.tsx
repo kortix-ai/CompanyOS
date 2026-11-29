@@ -61,6 +61,7 @@ import { messageWorkerIds, WorkerStatusRows } from './show-work';
 import { TypingIndicator } from './typing-indicator';
 import { AgentBusyRow } from './thread-boot-rows';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
+import { ReplyFeedback } from '../turn/reply-feedback';
 import { agentDisplayLabel } from '../composer/agent-selector';
 import { participantLabel } from '../participants/session-participants';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -2407,6 +2408,8 @@ function TurnFooter(
       {!working && !props.hideActionBar && hasCopyableResponse(response, answered.inlineContentParts) && (
         <TurnActionBar
           turnId={turn.id}
+          projectId={projectId}
+          projectSessionId={projectSessionId}
           sources={props.sources}
           response={response}
           inlineContentParts={answered.inlineContentParts}
@@ -2574,9 +2577,14 @@ function TurnActionBar({
   inToolbar = false,
   turnId,
   sources,
+  projectId,
+  projectSessionId,
 }: {
   /** Inside a message row's toolbar, which owns the hover reveal. */
   inToolbar?: boolean;
+  /** The reply's thread, for its 👍 / 👎 (`channels`). */
+  projectId?: string;
+  projectSessionId?: string;
   turnId: string;
   /** The web pages this response read: the bar's Sources button. */
   sources: TurnSource[];
@@ -2650,6 +2658,7 @@ const handleCopy = async () => {
             </span>
           </Button>
       ) : null}
+        <ReplyFeedback projectId={projectId} sessionId={projectSessionId} turnId={turnId} inToolbar={inToolbar} />
         <TurnSourcesButton turnId={turnId} sources={sources} />
         <SessionTurnMeta
           endedAt={turnEndedAt}
@@ -2954,6 +2963,8 @@ function SessionTurnImpl(props: SessionTurnProps) {
                 <TurnActionBar
                   inToolbar
                   turnId={turn.id}
+                  projectId={props.projectId}
+                  projectSessionId={props.projectSessionId}
                   sources={sources}
                   response={model.response}
                   inlineContentParts={answered.inlineContentParts}

@@ -8,6 +8,7 @@ import { resolveTokenPrincipal } from '../../connectors/db-deps-principal';
 import { bearerToken } from '../../shared/bearer-token';
 import { channelOfSessionMetadata, isUnattendedSessionMetadata, releaseChannelQuestion, unattendedQuestionSentinel } from '../../channels/question-release';
 import { releaseRuntimeQuestion } from '../session-lifecycle/release-runtime-question';
+import { questionQuorum } from '../lib/question-answer';
 import { PROJECT_ACTIONS } from '../../iam';
 import { logger } from '../../lib/logger';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
@@ -171,12 +172,14 @@ export function registerTurnQuestionsRoutes(): void {
             label: String(o.label ?? o.value),
             description: typeof o.description === 'string' ? o.description : '',
           }));
+        const quorum = questionQuorum(obj.quorum, !!obj.multiple);
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',
           options,
           multiple: !!obj.multiple,
           custom: obj.custom === false ? false : true,
+          ...(quorum ? { quorum } : {}),
         });
       }
       if (questions.length === 0) {
@@ -280,6 +283,9 @@ export function registerTurnQuestionsRoutes(): void {
             sessionId,
             projectId,
             question: questions[0]?.question,
+            // Yes/No buttons on the phone: only a question the runtime named (`buttonsFor`) can be answered from them.
+            questions,
+            askId: buttonsFor ? `question:${buttonsFor}` : null,
             requestId: pendingRequestId,
             threadCarriesAsk: channel !== null && result.ok,
           },

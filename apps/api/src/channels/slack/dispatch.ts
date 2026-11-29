@@ -338,6 +338,12 @@ export async function dispatchSlackEvent(
   }
 
   if (isOwnBotEvent(event, botUserId, botId)) return;
+  // A reaction answers a posted question or does nothing. A removed one does
+  // nothing: an answer stays answered.
+  if (event.type === 'reaction_added') {
+    await answerSlackReaction(projectId, teamId, event, opts);
+    return;
+  }
 
   let eventClass = await classifyEvent(teamId, event, botUserId);
   if (eventClass === 'ignore' && (await isStarterReplyInOwnThread(projectId, teamId, event))) eventClass = 'mention';
@@ -599,6 +605,41 @@ async function answerSlackQuestion(
     throw err;
   });
   if (settled === 'gone') await showQuestionEarlier(projectId, event, press, answer.questions);
+}
+
+/**
+ * A ✅/👍 or ❌/👎 reaction on a question message the agent posted
+ * (`postQuestion` keeps it): the press of the one option whose label reads the
+ * same way (`reactionAnswerOption`). It takes the button's path from there
+ * (`spawnAgentTurn` → `answerSlackQuestion`): the same sender checks, the same
+ * edit of the message, the same answer. Any other reaction, or one on another
+ * message, does nothing.
+ */
+async function answerSlackReaction(
+  projectId: string,
+  teamId: string,
+  event: SlackEvent,
+  opts: { ownThreadsOnly?: boolean },
+): Promise<void> {
+  const { item, reaction, user } = event;
+  if (!teamId || !user || !reaction || item?.type !== 'message' || !item.channel || !item.ts) return;
+  const { reactionAnswerOption } = await import('./reactions');
+  const { getPendingQuestion } = await import('../../projects/surface');
+  const { rememberedQuestionAt } = await import('../core/questions');
+  const kept = await rememberedQuestionAt({ platform: 'slack', projectId, workspaceId: teamId }, `${item.channel}:${item.ts}`);
+  if (!kept) return;
+  const asked = await getPendingQuestion(projectId, kept.pendingId);
+  if (!asked || asked.answeredAt) return;
+  const index = reactionAnswerOption(reaction, asked.questions);
+  if (index === null) return;
+  const pressed: SlackEvent = { type: 'message', user, channel: item.channel, text: '', ts: item.ts, thread_ts: kept.threadId, team: teamId };
+  await spawnAgentTurn(projectId, { type: 'event_callback', team_id: teamId, event: pressed }, pressed, {
+    ...(opts.ownThreadsOnly ? { ownThreadsOnly: true } : {}),
+    press: {
+      key: `slack:react:${teamId}:${item.channel}:${item.ts}:${user}:${reaction}`,
+      button: { pendingId: kept.pendingId, question: 0, index },
+    },
+  });
 }
 
 /**

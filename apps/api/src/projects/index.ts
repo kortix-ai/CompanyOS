@@ -92,6 +92,7 @@ import { registerPeerMessagesRoutes } from './routes/peer-messages';
 import { registerTeamTasksRoutes } from './routes/team-tasks';
 import { registerArtifactRoutes } from './routes/artifacts';
 import { registerLinkPreviewRoutes } from './routes/link-preview';
+import { registerMessageReactionRoutes } from './routes/message-reactions';
 import { registerSessionRemindersRoutes } from './routes/session-reminders';
 import { registerGoalRoutes } from './routes/goals';
 import { registerEvalRoutes } from './routes/evals';
@@ -202,6 +203,7 @@ export function registerAllProjectRoutes(): void {
   registerTeamTasksRoutes();
   registerArtifactRoutes();
   registerLinkPreviewRoutes();
+  registerMessageReactionRoutes();
   registerSessionRemindersRoutes();
   registerGoalRoutes();
   registerEvalRoutes();

@@ -59,7 +59,8 @@ evals:
 
 - Each `tests/` folder holds a copy of `_shared/kx.py`: run `kortix … --json`,
   read the session's tool calls (inputs only), list Drive, save the rewards.
-  Change `_shared/kx.py`, then copy it into every `tests/` folder.
+  Change `_shared/kx.py`, then copy it into every `tests/` folder (`<task>/tests/` and
+  `<task>/steps/<step>/tests/`); `tests/unit/evals-kx-shared.test.ts` fails on a stale copy.
 - A grader writes one key per check and ends with `kx.finalize()`: the key
   `reward` is 1 when every check is 1 and every judged criterion is at least
   0.7. Every step gates on it (`min_reward = 1.0`), and the trial's reward is

@@ -1,7 +1,7 @@
 import type { OAuth2ApplicationInput } from '@kortix/api-contract';
 import { describe, expect, test } from 'bun:test';
 import { HTTPException } from 'hono/http-exception';
-import { nativeOAuth2CallbackUrl, nativeOAuth2ClientMetadataUrl } from './oauth2-callback-url';
+import { nativeOAuth2ClientUrls } from './oauth2-callback-url';
 import { clientMetadataDocumentApplication, dynamicClientApplication } from './oauth2-client-application';
 import { clientMetadataDocument, clientMetadataDocumentIsFetchable } from './oauth2-client-metadata';
 import { OAuth2RegistrationRefusedError } from './oauth2-registration';
@@ -63,8 +63,7 @@ function network(registrationStatus: number, metadata: Record<string, unknown> =
 
 describe("Kortix's Client ID Metadata Document (CIMD)", () => {
   test('both URLs are built from the public API origin; the document names itself and the one callback', () => {
-    expect(nativeOAuth2CallbackUrl('http://10.0.0.5:8008/x', 'https://api.kortix.com/v1')).toBe(CALLBACK);
-    expect(nativeOAuth2ClientMetadataUrl('http://10.0.0.5:8008/x', 'https://api.kortix.com/v1')).toBe(DOCUMENT);
+    expect(nativeOAuth2ClientUrls('http://10.0.0.5:8008/x', 'https://api.kortix.com/v1')).toEqual(URLS);
     expect(clientMetadataDocument(DOCUMENT, CALLBACK)).toEqual({
       client_id: DOCUMENT,
       client_name: 'Kortix',

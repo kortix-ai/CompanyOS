@@ -12,22 +12,16 @@
  */
 import type { OAuth2ApplicationInput, OAuth2ClientRegistrationInput } from '@kortix/api-contract';
 import { HTTPException } from 'hono/http-exception';
+import type { NativeOAuth2ClientUrls } from './oauth2-callback-url';
 import { clientMetadataDocumentIsFetchable } from './oauth2-client-metadata';
 import { closedRegistrationMessage, closedRegistrationVendor } from './oauth2-closed-registration';
 import { type OAuth2LifecycleRuntime, fetchAuthorizationServerMetadata } from './oauth2-lifecycle';
 import { OAuth2RegistrationRefusedError, registerOAuth2Client } from './oauth2-registration';
 
-export interface ClientApplicationUrls {
-  /** The one redirect URI Kortix owns. */
-  callbackUrl: string;
-  /** Kortix's Client ID Metadata Document (the CIMD client_id). */
-  clientMetadataUrl: string;
-}
-
 export async function dynamicClientApplication(
   registration: OAuth2ClientRegistrationInput,
   registrationEndpoint: string,
-  urls: ClientApplicationUrls,
+  urls: NativeOAuth2ClientUrls,
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<OAuth2ApplicationInput> {
   const closedVendor = closedRegistrationVendor(registrationEndpoint);

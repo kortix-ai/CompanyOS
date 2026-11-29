@@ -27,7 +27,7 @@ import { dynamicClientApplication } from './oauth2-client-application';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
-  nativeOAuth2ClientMetadataUrl,
+  nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
 import { takeRequestingSession } from './db-deps-connect';
@@ -395,9 +395,10 @@ export async function startConnectionSignIn(input: {
     },
   );
   if (!mcpSignInCheck(discovery).one_click) return null;
-  const publicApiUrl = config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL;
-  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', publicApiUrl);
-  const clientMetadataUrl = nativeOAuth2ClientMetadataUrl('http://localhost:8008/', publicApiUrl);
+  const { callbackUrl, clientMetadataUrl } = nativeOAuth2ClientUrls(
+    'http://localhost:8008/',
+    config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL,
+  );
   const metadata = discovery.metadata ?? {};
   await registerConnectionOAuth2Client({
     identity: input.identity,

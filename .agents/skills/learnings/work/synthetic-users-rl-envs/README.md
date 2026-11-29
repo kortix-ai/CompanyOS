@@ -39,6 +39,25 @@ workspace state. Example: "pasted the private save link" came from our test endp
 5. **The loop.** Failures cluster, a change is proposed (prompt, tool, product), and it ships only when
    the eval set improves and nothing regresses. Overlaps `work/continual-learning/`.
 
+## The missing world (Marko, 2026-11-29: "I feel like the full ENVS & emulation is missing")
+
+Today both systems test configuration, not a company running:
+
+- No connected app is real in any test. `drafts-only-agent` installs the Gmail profile and never signs in; every app task ends at the sign-in boundary. QualiLoop's simulated user cannot open a browser, so it ends there too.
+- No other people: no customer replies, no colleague answers, no invite is accepted.
+- No time: "every Monday" is tested once with `run_now`.
+- The only stand-in is a loopback MCP server in `apps/api/src/projects/trigger-events/mcp-poll.integration.test.ts`.
+
+A full environment would add:
+
+1. **Emulated apps** as stateful MCP servers with the real apps' tool names and schemas, connected as ordinary MCP connectors (a header key, no OAuth).
+2. **A seeded world** per trial, generated from a company spec: inbox, CRM, customers, invoices, Slack history.
+3. **Emulated people** (customers, colleagues) driven by the simulated-user model; their replies fire the agent's connector triggers.
+4. **A virtual clock** that fires a schedule at "next Monday 08:00". This needs a product hook: schedules run on real time today.
+5. **World graders** that read the emulators' state: who got which email, what is still a draft, what reached which channel.
+
+The block inside it is emulator fidelity: an agent tuned on a fake Gmail learns the fake. Generate each emulator's tool surface from the real catalog schemas (Composio, Pipedream), and keep a small real-app smoke run to catch drift.
+
 ## Risks to settle first
 
 - **Reward hacking and Goodhart:** a prompt tuned to generated graders can pass them without helping a

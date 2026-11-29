@@ -16,7 +16,7 @@ import { connectors } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { config } from '../../config';
 import { ensureDefaultConnection } from '../../connectors/credentials';
-import { nativeOAuth2CallbackUrl } from '../../connectors/oauth2-callback-url';
+import { nativeOAuth2CallbackUrl, nativeOAuth2ClientMetadataUrl } from '../../connectors/oauth2-callback-url';
 import {
   createAuthorizationCodeSession,
   createDeviceAuthorizationSession,
@@ -283,6 +283,7 @@ export function registerOauth2ConnectorsRoutes(): void {
         identity: mutable.connection,
         registration: parsed.data,
         callbackUrl: callbackUrl(c.req.url),
+        clientMetadataUrl: nativeOAuth2ClientMetadataUrl(c.req.url, config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL),
         createdBy: mutable.loaded.userId,
       });
       return c.json({ application: redactOAuth2Application(application) });

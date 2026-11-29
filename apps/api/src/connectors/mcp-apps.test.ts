@@ -9,6 +9,7 @@ import {
   mcpAppCatalogItem,
   MCP_APPS,
   availableMcpApps,
+  mcpAppAvailable,
   kortixClientApplication,
   catalogDegraded,
   composioCatalogItem,
@@ -41,14 +42,16 @@ describe('the Kortix MCP app catalogue', () => {
       }
     }
     const listed = new Set([
-      // The landing page's "one prompt" art draws Figma; Figma has no MCP app
-      // (its MCP server registers only clients Figma approved).
-      'figma.svg',
       ...MCP_APPS.filter((app) => app.icon).map((app) => `${app.slug}.svg`),
       ...KORTIX_APPS.flatMap((entry) => (entry.icon ? [entry.icon.split('/').pop()!] : [])),
     ]);
     expect(readdirSync(ICONS).filter((file) => !listed.has(file))).toEqual([]);
-    expect(existsSync(join(ICONS, 'figma.svg'))).toBe(true);
+  });
+
+  test('an app whose vendor refuses Kortix sign-in (Figma) is not available, so it is neither listed nor a move target', () => {
+    const figma = MCP_APPS.find((app) => app.slug === 'figma')!;
+    expect(mcpAppAvailable(figma)).toBe(false);
+    expect(availableMcpApps().some((app) => app.slug === 'figma')).toBe(false);
   });
 
   test('an app on a Kortix client is listed only when that client is configured', () => {
@@ -354,7 +357,7 @@ describe('sign-in for an app on a Kortix client', () => {
   });
 
   test('a connector on a catalogue app shows the catalogue icon', () => {
-    expect(fallbackIconSource('mcp', { url: 'https://mcp.canva.com/mcp' })).toEqual({ kind: 'kortix', icon: '/connector-icons/canva.svg' });
+    expect(fallbackIconSource('mcp', { url: 'https://mcp.figma.com/mcp' })).toEqual({ kind: 'kortix', icon: '/connector-icons/figma.svg' });
     expect(fallbackIconSource('mcp', { url: 'https://mcp.granola.ai/mcp' })).toEqual({ kind: 'catalog', host: 'mcp.granola.ai' });
   });
 });

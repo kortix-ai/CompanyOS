@@ -23,10 +23,11 @@ import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ConnectionRevokedError, connectionIsEffectiveProjectDefault, upsertConnectionCredential } from './credentials';
 import { failConnection, revokeConnections } from './connection-status';
-import { clientMetadataDocumentApplication } from './oauth2-client-metadata';
+import { dynamicClientApplication } from './oauth2-client-application';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
+  nativeOAuth2ClientMetadataUrl,
   type SignInConnector,
 } from './oauth2-callback-url';
 import { takeRequestingSession } from './db-deps-connect';
@@ -48,7 +49,6 @@ import { oauthCompletionRematerializeInput } from './oauth2-rematerialize';
 import { kortixClientApplication, kortixClientHasOneGrantPerAccount, kortixClientIdentity, mcpAppForUrl } from './mcp-apps';
 import { CONNECTED_AS_KEY, connectedAsOf, relabelToIdentity } from './connection-identity';
 import { safeEgressFetch } from '../shared/ssrf-guard';
-import { OAuth2RegistrationRefusedError, registerOAuth2Client } from './oauth2-registration';
 import {
   type ProtectedResourceProvider,
   discoverProtectedResourceOAuth2,
@@ -320,49 +320,6 @@ async function kortixClientApplicationForConnection(
   return typeof url === 'string' ? kortixClientApplication(url) : null;
 }
 
-/** RFC 7591: register Kortix at the discovered endpoint; the issued client as an application. */
-async function registeredApplication(
-  registration: OAuth2ClientRegistrationInput,
-  registrationEndpoint: string,
-  callbackUrl: string,
-  runtime: OAuth2LifecycleRuntime,
-): Promise<OAuth2ApplicationInput> {
-  const issued = await registerOAuth2Client(
-    {
-      registrationEndpoint,
-      redirectUri: callbackUrl,
-      scopes: registration.scopes,
-      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-      clientName: registration.client_name,
-    },
-    runtime,
-  );
-  return {
-    ...(registration.issuer ? { issuer: registration.issuer } : {}),
-    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
-    ...(registration.authorization_url
-      ? { authorization_url: registration.authorization_url }
-      : {}),
-    ...(registration.token_url ? { token_url: registration.token_url } : {}),
-    ...(registration.device_authorization_url
-      ? { device_authorization_url: registration.device_authorization_url }
-      : {}),
-    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
-    client_id: issued.client_id,
-    token_endpoint_auth_method: issued.token_endpoint_auth_method,
-    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
-    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
-    ...(registration.resource ? { resource: registration.resource } : {}),
-    ...(registration.audience ? { audience: registration.audience } : {}),
-    ...(issued.registration_client_uri
-      ? { registration_client_uri: issued.registration_client_uri }
-      : {}),
-    ...(issued.registration_access_token
-      ? { registration_access_token: issued.registration_access_token }
-      : {}),
-  };
-}
-
 /**
  * Register Kortix as an OAuth2 client (RFC 7591) at the discovered
  * registration endpoint and save the issued client as the connection's
@@ -373,6 +330,7 @@ export async function registerConnectionOAuth2Client(
     identity: ConnectionIdentity;
     registration: OAuth2ClientRegistrationInput;
     callbackUrl: string;
+    clientMetadataUrl: string;
     createdBy: string;
   },
   runtime: OAuth2LifecycleRuntime = {},
@@ -390,16 +348,11 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  const application = await registeredApplication(registration, registration.registration_endpoint, input.callbackUrl, runtime).catch(
-    async (error: unknown) => {
-      // The server refused the registration (Vercel registers only clients it
-      // reviewed). One that reads Kortix's Client ID Metadata Document needs
-      // no registration: sign in with that document as the client.
-      if (!(error instanceof OAuth2RegistrationRefusedError)) throw error;
-      const document = await clientMetadataDocumentApplication(registration, input.callbackUrl, runtime);
-      if (!document) throw error;
-      return document;
-    },
+  const application = await dynamicClientApplication(
+    registration,
+    registration.registration_endpoint,
+    { callbackUrl: input.callbackUrl, clientMetadataUrl: input.clientMetadataUrl },
+    runtime,
   );
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;
@@ -442,7 +395,9 @@ export async function startConnectionSignIn(input: {
     },
   );
   if (!mcpSignInCheck(discovery).one_click) return null;
-  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
+  const publicApiUrl = config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL;
+  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', publicApiUrl);
+  const clientMetadataUrl = nativeOAuth2ClientMetadataUrl('http://localhost:8008/', publicApiUrl);
   const metadata = discovery.metadata ?? {};
   await registerConnectionOAuth2Client({
     identity: input.identity,
@@ -461,6 +416,7 @@ export async function startConnectionSignIn(input: {
       ...(discovery.resource ? { resource: discovery.resource } : {}),
     },
     callbackUrl,
+    clientMetadataUrl,
     createdBy: input.initiatedBy,
   });
   const started = await createAuthorizationCodeSession({

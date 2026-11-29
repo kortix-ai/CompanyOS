@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createConnectorCatalog, isOneClickMcpUrl } from './connector-catalog';
+import { createConnectorCatalog } from './connector-catalog';
 
 const item = (id: string, kind: string, name: string, domain: string, description = '') => ({
   id,
@@ -168,8 +168,7 @@ describe('the catalogue is an index, never a list of what may be connected', () 
 });
 
 describe('an MCP server whose vendor refuses Kortix sign-in (Figma)', () => {
-  test('is not one click, and its registry record is not listed; the API record is', async () => {
-    expect(isOneClickMcpUrl('https://mcp.figma.com/mcp')).toBe(false);
+  test('its registry MCP record is not listed; the API record is', async () => {
     const page = await createConnectorCatalog({
       fetch: (async () =>
         new Response(

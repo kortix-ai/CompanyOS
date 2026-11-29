@@ -42,8 +42,7 @@ import { MCP_APPS, type McpApp, mcpAppAvailable, mcpAppForUrl, mcpAppIcon } from
  * provider's live app list on 2026-10-19 (Pipedream `/v1/apps`, Composio
  * `/api/v3/toolkits`). Not mapped: data-center and bot editions
  * (`jira_data_center`, `slack_bot`, `slackbot`), database logins
- * (`neon_postgres`), Figma (its MCP server registers only approved
- * clients, `oauth2-closed-registration.ts`), multi-app bundles (`googlesuper`), a read-only edition
+ * (`neon_postgres`), multi-app bundles (`googlesuper`), a read-only edition
  * that would widen access (`supabase_read_mcp`), and Slack, which the Slack
  * channel replaces.
  */
@@ -59,6 +58,7 @@ const MOVE_APPS = {
     cloudflare_api_key: 'cloudflare',
     confluence: 'atlassian',
     dropbox: 'dropbox',
+    figma: 'figma',
     github: 'github',
     gmail: 'gmail',
     google_calendar: 'google_calendar',
@@ -105,6 +105,7 @@ const MOVE_APPS = {
     cloudflare_mcp: 'cloudflare',
     confluence: 'atlassian',
     dropbox: 'dropbox',
+    figma: 'figma',
     github: 'github',
     github_mcp: 'github',
     gmail: 'gmail',

@@ -7,7 +7,6 @@
  */
 import type { OAuth2TokenEndpointAuthMethod } from '@kortix/api-contract';
 import { HTTPException } from 'hono/http-exception';
-import { closedRegistrationMessage, closedRegistrationVendor } from './oauth2-closed-registration';
 import { oauth2ApplicationTypeFor } from './oauth2-issuer';
 import {
   type OAuth2LifecycleRuntime,
@@ -35,7 +34,16 @@ export function selectTokenEndpointAuthMethod(
   return AUTH_METHOD_PREFERENCE.find((method) => supported.includes(method)) ?? 'none';
 }
 
-/** The authorization server refused the registration with a 4xx. */
+/**
+ * The server said no to Kortix (Vercel registers only clients it reviewed),
+ * so a caller may try a way in that needs no registration. 408 and 429 are
+ * transient, and a 5xx is the server failing: neither is a refusal.
+ */
+export function isRegistrationRefusal(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** The authorization server refused the registration (`isRegistrationRefusal`). */
 export class OAuth2RegistrationRefusedError extends HTTPException {
   constructor(message: string) {
     super(400, { message });
@@ -64,10 +72,6 @@ export async function registerOAuth2Client(
   },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<RegisteredOAuth2Client> {
-  // A vendor that registers only clients it approved refuses Kortix with a
-  // 403. Say why before the request, not with the server's bare error code.
-  const closedVendor = closedRegistrationVendor(input.registrationEndpoint);
-  if (closedVendor) throw new HTTPException(400, { message: closedRegistrationMessage(closedVendor) });
   const requested = selectTokenEndpointAuthMethod(input.tokenEndpointAuthMethodsSupported);
   const body = {
     client_name: input.clientName?.trim() || KORTIX_OAUTH2_CLIENT_NAME,
@@ -101,10 +105,7 @@ export async function registerOAuth2Client(
     // every HTTPException ≥ 500 to Sentry, so the status stays 4xx here; the
     // discovery path answers the same class of failure with a 400).
     const message = `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`;
-    // A 4xx is the server saying no to Kortix (Vercel registers only clients
-    // it reviewed). A caller may then try a way in that needs no registration.
-    // 408 and 429 are transient, not a refusal.
-    throw response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429
+    throw isRegistrationRefusal(response.status)
       ? new OAuth2RegistrationRefusedError(message)
       : new HTTPException(400, { message });
   }

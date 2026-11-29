@@ -13,9 +13,7 @@ import { closedRegistrationVendorForMcpUrl } from './oauth2-closed-registration'
 
 /** MCP endpoints a client connects to with the URL alone, from the last
  *  `scripts/probe-one-click-mcp.ts` run. */
-const ONE_CLICK_MCP: ReadonlySet<string> = new Set(
-  Object.keys(oneClickMcp.servers).filter((url) => !closedRegistrationVendorForMcpUrl(url)),
-);
+const ONE_CLICK_MCP: ReadonlySet<string> = new Set(Object.keys(oneClickMcp.servers));
 
 /** A client connects to this MCP server with its URL alone. */
 export const isOneClickMcpUrl = (url: string | null | undefined): boolean =>

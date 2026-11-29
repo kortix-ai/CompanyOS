@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { config } from '../config';
-import { nativeOAuth2CallbackUrl } from './oauth2-callback-url';
+import { nativeOAuth2CallbackUrl, nativeOAuth2ClientMetadataUrl } from './oauth2-callback-url';
 import { clientMetadataDocument } from './oauth2-client-metadata';
 import { handleNativeOAuth2Callback } from './oauth2-store';
 
@@ -14,7 +14,12 @@ nativeOAuth2CallbackApp.get('/callback', async (c) => {
 
 /** Kortix's OAuth Client ID Metadata Document (CIMD): public, no secrets. */
 nativeOAuth2CallbackApp.get('/client-metadata.json', (c) => {
-  const callback = nativeOAuth2CallbackUrl(c.req.url, config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
+  const publicApiUrl = config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL;
   c.header('cache-control', 'public, max-age=300');
-  return c.json(clientMetadataDocument(callback));
+  return c.json(
+    clientMetadataDocument(
+      nativeOAuth2ClientMetadataUrl(c.req.url, publicApiUrl),
+      nativeOAuth2CallbackUrl(c.req.url, publicApiUrl),
+    ),
+  );
 });

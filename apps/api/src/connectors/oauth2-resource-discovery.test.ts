@@ -261,9 +261,7 @@ describe('a vendor that registers only clients it approved (Figma)', () => {
     expect(result.registration_refused).toBe(
       'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
     );
-    expect(result.warnings).toEqual([
-      'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
-    ]);
+    expect(result.warnings).toEqual([]);
     expect(mcpSignInCheck(result)).toEqual({ requires_sign_in: true, one_click: false });
   });
 });

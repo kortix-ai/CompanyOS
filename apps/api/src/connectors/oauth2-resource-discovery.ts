@@ -285,9 +285,7 @@ export async function discoverProtectedResourceOAuth2(
   // one-click: its endpoint would refuse Kortix (oauth2-closed-registration.ts).
   const closedVendor = closedRegistrationVendor(authorizationServer.registration_endpoint);
   const registrationEndpoint = closedVendor ? undefined : authorizationServer.registration_endpoint;
-  if (closedVendor) {
-    warnings.push(closedRegistrationMessage(closedVendor));
-  } else if (!registrationEndpoint) {
+  if (!authorizationServer.registration_endpoint) {
     warnings.push(
       'The authorization server does not advertise dynamic client registration (RFC 7591); a pre-registered client_id is required.',
     );

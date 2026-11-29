@@ -316,11 +316,18 @@ export const SessionRuntimeContextSchema = z
   });
 export type SessionRuntimeContext = z.infer<typeof SessionRuntimeContextSchema>;
 
+/**
+ * A connector slug: the manifest's rule (`SLUG_RE` in @kortix/manifest-schema).
+ * The web names a connector after its app, so a slug may start with a digit
+ * (`21st-mcp-…`); every schema that takes a connector slug uses this.
+ */
+export const CONNECTOR_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,127}$/;
+
 export const SESSION_CONNECTOR_BINDINGS_MAX_KEYS = 64;
 const SessionConnectorBindingAliasSchema = z
   .string()
   .regex(
-    /^[a-z0-9][a-z0-9_-]{0,127}$/,
+    CONNECTOR_SLUG_RE,
     'connector binding aliases must be lower-case connector slugs',
   );
 
@@ -498,7 +505,7 @@ export type SessionScope = z.infer<typeof SessionScopeSchema>;
 export const RequiredConnectorConnectionSchema = z
   .object({
     id: z.string().uuid(),
-    slug: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
+    slug: z.string().regex(CONNECTOR_SLUG_RE),
     name: z.string().min(1),
     authorization_strategy: ConnectorAuthorizationStrategySchema,
   })
@@ -645,7 +652,7 @@ export type RenameConnectionInput = z.infer<typeof RenameConnectionInputSchema>;
 
 export const ReconcileConnectionInputSchema = z
   .object({
-    connector_alias: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
+    connector_alias: z.string().regex(CONNECTOR_SLUG_RE),
     // `project` = a project-shared connection (several are allowed per connector,
     // distinguished by label); it takes no owner_id. Every other owner type
     // requires one. Creating a project connection needs the connections-manage

@@ -31,6 +31,7 @@ import { connectorIdentity } from './catalog-install';
 import { appNameKey } from './connect-direct-twins';
 import { googleMcpUrl } from './google/host';
 import { kortixOAuthClients } from './kortix-oauth-clients';
+import { closedRegistrationVendorForMcpUrl } from './oauth2-closed-registration';
 import {
   type ComposioCatalogCard,
   type ConnectorCatalogItem,
@@ -123,6 +124,7 @@ export const MCP_APPS: readonly McpApp[] = [
   { slug: 'airtable', name: 'Airtable', description: 'Bases, tables and records.', domain: 'airtable.com', categories: ['productivity', 'data'], url: 'https://mcp.airtable.com/mcp', icon: true, auth: DCR },
   { slug: 'dropbox', name: 'Dropbox', description: 'Files and folders.', domain: 'dropbox.com', categories: ['productivity'], url: 'https://mcp.dropbox.com/mcp', icon: true, auth: DCR },
   { slug: 'granola', name: 'Granola', description: 'Meeting notes and transcripts.', domain: 'granola.ai', categories: ['meetings', 'productivity'], url: 'https://mcp.granola.ai/mcp', icon: false, auth: DCR },
+  { slug: 'figma', name: 'Figma', description: 'Design files, frames and components.', domain: 'figma.com', categories: ['design'], url: 'https://mcp.figma.com/mcp', icon: true, auth: DCR },
   { slug: 'canva', name: 'Canva', description: 'Designs, folders and exports.', domain: 'canva.com', categories: ['design'], url: 'https://mcp.canva.com/mcp', icon: true, auth: DCR },
   { slug: 'miro', name: 'Miro', description: 'Boards and diagrams.', domain: 'miro.com', categories: ['design', 'productivity'], url: 'https://mcp.miro.com/', icon: true, auth: DCR },
   { slug: 'webflow', name: 'Webflow', description: 'Sites, pages and CMS collections.', domain: 'webflow.com', categories: ['website-builders'], url: 'https://mcp.webflow.com/mcp', icon: true, auth: DCR },
@@ -204,8 +206,13 @@ export const MCP_APPS: readonly McpApp[] = [
 
 export { kortixOAuthClients };
 
-/** An app is usable when it needs no client of Kortix's, or that client is configured. */
+/**
+ * An app is usable when it needs no client of Kortix's, or that client is
+ * configured, and its vendor lets Kortix sign in (Figma registers only MCP
+ * clients it approved: oauth2-closed-registration.ts).
+ */
 export function mcpAppAvailable(app: McpApp, clients = kortixOAuthClients()): boolean {
+  if (closedRegistrationVendorForMcpUrl(app.url)) return false;
   return app.auth.kind !== 'kortix_client' || clients.has(app.auth.client);
 }
 
@@ -299,7 +306,7 @@ export function kortixClientIdentity(
 }
 
 /** The Popular section, in this order. */
-const POPULAR = ['gmail', 'google_calendar', 'slack', 'github', 'notion', 'linear', 'google_drive', 'hubspot', 'atlassian', 'airtable', 'stripe'];
+const POPULAR = ['gmail', 'google_calendar', 'slack', 'github', 'notion', 'linear', 'google_drive', 'hubspot', 'atlassian', 'figma', 'airtable', 'stripe'];
 
 export function mcpAppIcon(app: McpApp): string | null {
   return app.icon ? `/connector-icons/${app.slug}.svg` : null;

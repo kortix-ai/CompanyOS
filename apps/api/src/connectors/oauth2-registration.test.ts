@@ -192,21 +192,7 @@ describe('registerOAuth2Client — RFC 7591 dynamic client registration', () => 
   });
 });
 
-describe('registerOAuth2Client — a server that registers only approved clients', () => {
-  test('Figma is refused before any request, with the reason and the way out', async () => {
-    let requests = 0;
-    const error = await registerOAuth2Client(
-      { registrationEndpoint: 'https://api.figma.com/v1/oauth/mcp/register', redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback' },
-      { fetchImpl: async () => { requests += 1; return new Response('{}', { status: 201 }); } },
-    ).catch((e: unknown) => e);
-    expect(requests).toBe(0);
-    expect(error).toBeInstanceOf(HTTPException);
-    expect((error as HTTPException).status).toBe(400);
-    expect((error as HTTPException).message).toBe(
-      'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.',
-    );
-  });
-
+describe('registerOAuth2Client — a refused registration', () => {
   test('a 4xx refusal is typed so a caller can try CIMD; a 5xx, 408 or 429 is not', async () => {
     const refusal = (status: number) =>
       registerOAuth2Client(

@@ -22,12 +22,55 @@ const MAX_HTML_BYTES = 512 * 1024;
 /** Second-level labels under a two-letter country code (`example.co.uk`). */
 const COUNTRY_SLDS = new Set(['co', 'com', 'net', 'org', 'ac', 'gov', 'edu', 'or', 'ne', 'go']);
 
+/**
+ * Platforms that give each customer a subdomain. There the customer's own
+ * name is the site: `my-mcp.vercel.app` is not Vercel. Public Suffix List
+ * private entries, the ones MCP servers are commonly deployed on.
+ */
+const SHARED_HOSTING_SUFFIXES = [
+  'vercel.app',
+  'netlify.app',
+  'workers.dev',
+  'pages.dev',
+  'github.io',
+  'gitlab.io',
+  'herokuapp.com',
+  'onrender.com',
+  'fly.dev',
+  'up.railway.app',
+  'railway.app',
+  'deno.dev',
+  'deno.net',
+  'replit.app',
+  'repl.co',
+  'modal.run',
+  'run.app',
+  'appspot.com',
+  'cloudfunctions.net',
+  'azurewebsites.net',
+  'azurecontainerapps.io',
+  'amazonaws.com',
+  'on.aws',
+  'supabase.co',
+  'ngrok.app',
+  'ngrok-free.app',
+  'ngrok.io',
+  'trycloudflare.com',
+  'smithery.ai',
+  'glitch.me',
+  'web.app',
+  'firebaseapp.com',
+  'koyeb.app',
+  'northflank.app',
+];
+
 /** Names that never resolve on the public internet. */
 const LOCAL_SUFFIXES = ['.localhost', '.local', '.internal', '.lan', '.home.arpa', '.intranet', '.corp'];
 
 /**
  * The site that owns `host`: its registrable domain, best effort
- * (`api.mobbin.com` → `mobbin.com`, `mcp.example.co.uk` → `example.co.uk`).
+ * (`api.mobbin.com` → `mobbin.com`, `mcp.example.co.uk` → `example.co.uk`,
+ * `mcp.acme.vercel.app` → `acme.vercel.app`).
  * `null` for an IP address, a single-label name, or a local-only name.
  */
 export function siteDomainForHost(host: string): string | null {
@@ -36,6 +79,12 @@ export function siteDomainForHost(host: string): string | null {
   if (name === 'localhost' || LOCAL_SUFFIXES.some((suffix) => name.endsWith(suffix))) return null;
   const labels = name.split('.');
   if (labels.length < 2 || labels.some((label) => !/^[a-z0-9-]+$/.test(label))) return null;
+  const shared = SHARED_HOSTING_SUFFIXES.find((suffix) => name.endsWith(`.${suffix}`));
+  if (shared) {
+    // The customer's label plus the platform suffix, never the platform itself.
+    const keep = shared.split('.').length + 1;
+    return labels.slice(-keep).join('.');
+  }
   const tld = labels[labels.length - 1]!;
   const sld = labels[labels.length - 2]!;
   const keep = tld.length === 2 && COUNTRY_SLDS.has(sld) && labels.length >= 3 ? 3 : 2;
@@ -59,17 +108,26 @@ function largestSize(sizes: string | null): number {
   return Math.max(0, ...[...sizes.matchAll(/(\d+)x\d+/gi)].map((m) => Number(m[1])));
 }
 
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&#x2f;|&#0*47;/gi, '/');
+}
+
 /**
- * The best icon a page links, as an absolute http(s) URL: an
- * `apple-touch-icon` (a 180 px square tile) first, then the largest `icon`,
- * an SVG counting as large. `null` when the page links none.
+ * Every icon a page links, best first, as absolute http(s) URLs: an
+ * `apple-touch-icon` (a 180 px square tile), then SVG, then the largest
+ * `icon`.
  */
-export function pickSiteIcon(html: string, pageUrl: string): string | null {
+export function siteIconCandidates(html: string, pageUrl: string): string[] {
   const links: IconLink[] = [];
   for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
     const rel = attribute(tag, 'rel')?.toLowerCase().split(/\s+/) ?? [];
-    const href = attribute(tag, 'href');
-    if (!href || href.startsWith('data:')) continue;
+    const raw = attribute(tag, 'href');
+    if (!raw || raw.startsWith('data:')) continue;
+    const href = decodeEntities(raw);
     const touch = rel.includes('apple-touch-icon') || rel.includes('apple-touch-icon-precomposed');
     if (!touch && !rel.includes('icon')) continue;
     const svg = /\.svg(?:$|[?#])/i.test(href) || attribute(tag, 'type') === 'image/svg+xml';
@@ -80,15 +138,21 @@ export function pickSiteIcon(html: string, pageUrl: string): string | null {
     });
   }
   links.sort((a, b) => b.rank - a.rank || b.size - a.size);
+  const urls: string[] = [];
   for (const link of links) {
     try {
       const url = new URL(link.href, pageUrl);
-      if (url.protocol === 'https:' || url.protocol === 'http:') return url.toString();
+      if ((url.protocol === 'https:' || url.protocol === 'http:') && !urls.includes(url.href)) urls.push(url.href);
     } catch {
-      // A malformed href: try the next one.
+      // A malformed href: skip it.
     }
   }
-  return null;
+  return urls;
+}
+
+/** The best icon a page links, or `null`. */
+export function pickSiteIcon(html: string, pageUrl: string): string | null {
+  return siteIconCandidates(html, pageUrl)[0] ?? null;
 }
 
 async function readCapped(res: Response): Promise<string> {
@@ -111,27 +175,67 @@ export type SiteFetch = (
   init: RequestInit & { checkUrl?: (url: URL, from: URL | null) => void },
 ) => Promise<Response>;
 
-async function loadSiteIcon(domain: string, fetchImpl: SiteFetch): Promise<string | null> {
+/**
+ * Many sites refuse a request that does not look like a browser, and the icon
+ * is loaded by the viewer's browser in the end. The token names Kortix.
+ */
+const USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Kortix-Connector-Icon/1.0';
+
+/** At most this many candidates are checked per site. */
+const MAX_CANDIDATES = 5;
+
+async function readPage(domain: string, fetchImpl: SiteFetch): Promise<{ html: string; url: string }> {
   // The guard pins the resolved address, so `res.url` is not the page's URL:
   // the last URL it checked is (a redirect to `www.` included).
-  let finalUrl = `https://${domain}/`;
-  const res = await fetchImpl(finalUrl, {
-    method: 'GET',
-    headers: { accept: 'text/html' },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    checkUrl: (url) => {
-      finalUrl = url.href;
-    },
-  });
-  if (!res.ok) {
+  let url = `https://${domain}/`;
+  try {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: { accept: 'text/html', 'user-agent': USER_AGENT },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      checkUrl: (next) => {
+        url = next.href;
+      },
+    });
+    const type = res.headers.get('content-type') ?? '';
+    if (res.ok && type.includes('html')) return { html: await readCapped(res), url };
     await res.body?.cancel().catch(() => undefined);
-    return null;
+  } catch {
+    // Unreachable or refused: the favicon guesses below may still answer.
   }
-  const type = res.headers.get('content-type') ?? '';
-  const html = type.includes('html') ? await readCapped(res) : '';
-  if (!html) await res.body?.cancel().catch(() => undefined);
-  // A site that links no icon still serves the browser default.
-  return pickSiteIcon(html, finalUrl) ?? new URL('/favicon.ico', finalUrl).toString();
+  return { html: '', url };
+}
+
+/** True when `url` answers 200 with an image, so a viewer sees a logo, not a broken one. */
+async function isImage(url: string, fetchImpl: SiteFetch): Promise<boolean> {
+  try {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: { accept: 'image/*', 'user-agent': USER_AGENT },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    const type = (res.headers.get('content-type') ?? '').toLowerCase();
+    await res.body?.cancel().catch(() => undefined);
+    // Some servers send an `.ico` as a generic binary.
+    return res.ok && (type.startsWith('image/') || (/\.ico(?:$|\?)/i.test(url) && type.includes('octet-stream')));
+  } catch {
+    return false;
+  }
+}
+
+async function loadSiteIcon(domain: string, fetchImpl: SiteFetch): Promise<string | null> {
+  const page = await readPage(domain, fetchImpl);
+  const candidates = [
+    ...siteIconCandidates(page.html, page.url),
+    // A site that links no icon, or that refused the page, still serves the browser default.
+    new URL('/favicon.ico', page.url).href,
+    `https://${domain}/favicon.ico`,
+  ].filter((url, index, all) => all.indexOf(url) === index);
+  for (const url of candidates.slice(0, MAX_CANDIDATES)) {
+    if (await isImage(url, fetchImpl)) return url;
+  }
+  return null;
 }
 
 // replica-local: a per-process cache of public site icons; a cold replica refetches.

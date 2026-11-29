@@ -87,6 +87,7 @@ export function iconForHost(host: string, icons: ReadonlyMap<string, string>): s
 }
 
 const FALLBACK_ICON_CAP_MS = 1500;
+const SITE_ICON_CONCURRENCY = 4;
 
 /**
  * Slug → icon for every row that stores no `icon_url`.
@@ -127,7 +128,7 @@ export async function resolveFallbackIcons(
   if (pending.length === 0) return new Map();
 
   const needsCatalog = pending.some((item) => item.source.kind === 'catalog');
-  const [catalog, logos, siteIcons] = await Promise.all([
+  const [catalog, logos] = await Promise.all([
     needsCatalog ? capped(Promise.resolve().then(deps.catalogIcons)) : null,
     // Every app asks Composio first: the managed catalogue grid shows its
     // logos, so a connector reads the same on its page as on the grid card.
@@ -142,17 +143,10 @@ export async function resolveFallbackIcons(
             ),
       ),
     ),
-    // Last resort, asked in parallel so a cold site does not add to the wait.
-    Promise.all(
-      pending.map((item) =>
-        item.source.kind === 'catalog' && item.source.host && deps.siteIcon
-          ? capped(Promise.resolve(item.source.host).then(deps.siteIcon))
-          : null,
-      ),
-    ),
   ]);
 
   const icons = new Map<string, string>();
+  const misses: Array<{ slug: string; host: string }> = [];
   pending.forEach((item, index) => {
     const icon =
       item.source.kind === 'kortix'
@@ -163,10 +157,31 @@ export async function resolveFallbackIcons(
           (catalog
             ? ((item.source.host ? iconForHost(item.source.host, catalog.byDomain) : null) ??
               iconForName(item.name, catalog.byName))
-            : null) ??
-          siteIcons[index]);
+            : null));
     if (icon) icons.set(item.slug, icon);
+    else if (item.source.kind === 'catalog' && item.source.host) misses.push({ slug: item.slug, host: item.source.host });
   });
+
+  // Last resort, only for rows no cheaper source placed, and at most
+  // SITE_ICON_CONCURRENCY at a time: a project with many custom hosts must not
+  // turn one list request into that many outbound lookups. One cap bounds the
+  // whole step, so the list never waits longer than it did before.
+  const siteIcon = deps.siteIcon;
+  if (siteIcon && misses.length > 0) {
+    let next = 0;
+    let open = true;
+    const worker = async () => {
+      while (next < misses.length) {
+        const miss = misses[next++]!;
+        const icon = await Promise.resolve(miss.host).then(siteIcon).catch(() => null);
+        // Past the cap the lookups still finish and warm the cache, but the
+        // answer has gone: the next read picks them up.
+        if (icon && open) icons.set(miss.slug, icon);
+      }
+    };
+    await capped(Promise.all(Array.from({ length: Math.min(SITE_ICON_CONCURRENCY, misses.length) }, worker)));
+    open = false;
+  }
   return icons;
 }
 

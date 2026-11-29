@@ -17,7 +17,9 @@ const HIT_TTL_MS = 24 * 60 * 60_000;
 const MISS_TTL_MS = 60 * 60_000;
 const CACHE_MAX = 500;
 const FETCH_TIMEOUT_MS = 4000;
-const MAX_HTML_BYTES = 512 * 1024;
+const MAX_HTML_BYTES = 256 * 1024;
+/** At most this many `<link>` tags are read per page. */
+const MAX_LINK_TAGS = 200;
 
 /** Second-level labels under a two-letter country code (`example.co.uk`). */
 const COUNTRY_SLDS = new Set(['co', 'com', 'net', 'org', 'ac', 'gov', 'edu', 'or', 'ne', 'go']);
@@ -123,7 +125,11 @@ function decodeEntities(value: string): string {
  */
 export function siteIconCandidates(html: string, pageUrl: string): string[] {
   const links: IconLink[] = [];
-  for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
+  // `[^<>]{0,2048}` stops a tag at the next `<` or after 2 KB, so a hostile
+  // page of unclosed `<link` tokens costs linear time, not quadratic.
+  let seen = 0;
+  for (const [tag] of html.matchAll(/<link\b[^<>]{0,2048}>/gi)) {
+    if (++seen > MAX_LINK_TAGS) break;
     const rel = attribute(tag, 'rel')?.toLowerCase().split(/\s+/) ?? [];
     const raw = attribute(tag, 'href');
     if (!raw || raw.startsWith('data:')) continue;
@@ -142,7 +148,9 @@ export function siteIconCandidates(html: string, pageUrl: string): string[] {
   for (const link of links) {
     try {
       const url = new URL(link.href, pageUrl);
-      if ((url.protocol === 'https:' || url.protocol === 'http:') && !urls.includes(url.href)) urls.push(url.href);
+      // https only: a viewer's browser loads this URL, and an http icon on an
+      // https page is blocked anyway.
+      if (url.protocol === 'https:' && !urls.includes(url.href)) urls.push(url.href);
     } catch {
       // A malformed href: skip it.
     }
@@ -207,7 +215,12 @@ async function readPage(domain: string, fetchImpl: SiteFetch): Promise<{ html: s
   return { html: '', url };
 }
 
-/** True when `url` answers 200 with an image, so a viewer sees a logo, not a broken one. */
+/**
+ * True when `url` answers 200 with an image, so a viewer sees a logo, not a
+ * broken one. The fetch goes through the SSRF guard, so an icon URL on a
+ * private or local address is refused here and never reaches a viewer's
+ * browser.
+ */
 async function isImage(url: string, fetchImpl: SiteFetch): Promise<boolean> {
   try {
     const res = await fetchImpl(url, {

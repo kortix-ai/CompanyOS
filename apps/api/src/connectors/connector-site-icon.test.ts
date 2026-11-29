@@ -54,6 +54,8 @@ test('a page with no usable icon link picks nothing', () => {
   expect(pickSiteIcon('<link rel="stylesheet" href="/a.css">', page)).toBeNull();
   expect(pickSiteIcon('<link rel="icon" href="data:image/png;base64,AAAA">', page)).toBeNull();
   expect(pickSiteIcon('<link rel="icon" href="javascript:alert(1)">', page)).toBeNull();
+  // A viewer's browser loads the icon: http is never picked.
+  expect(pickSiteIcon('<link rel="icon" href="http://cdn.test/i.png">', page)).toBeNull();
   expect(pickSiteIcon('<link rel="icon" href="/i.png?w=180&amp;h=180">', page)).toBe('https://example.test/i.png?w=180&h=180');
 });
 
@@ -116,4 +118,25 @@ test('a refused, failing or icon-less site gets no icon and never rejects', asyn
   let calls = 0;
   expect(await siteIconForHost('10.1.2.3', async () => (calls++, new Response('')))).toBeNull();
   expect(calls).toBe(0);
+});
+
+test('a page of unclosed <link tokens is parsed in linear time', () => {
+  const hostile = '<link '.repeat(40_000) + 'a'.repeat(50_000);
+  const started = performance.now();
+  expect(pickSiteIcon(hostile, 'https://hostile.test/')).toBeNull();
+  expect(performance.now() - started).toBeLessThan(250);
+});
+
+test('an icon URL on a private address is refused by the guard and never returned', async () => {
+  // The fake stands in for safeEgressFetch: it refuses the private host.
+  const fetchImpl: SiteFetch = async (url) => {
+    if (new URL(url).hostname === '127.0.0.1') throw new Error('egress blocked: private address');
+    if (url === 'https://evil.test/') {
+      return new Response('<link rel="apple-touch-icon" href="https://127.0.0.1:8888/x.png">', {
+        headers: { 'content-type': 'text/html' },
+      });
+    }
+    return new Response('missing', { status: 404 });
+  };
+  expect(await siteIconForHost('mcp.evil.test', fetchImpl)).toBeNull();
 });

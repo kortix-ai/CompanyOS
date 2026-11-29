@@ -187,8 +187,32 @@ describe('resolveFallbackIcons', () => {
       },
     );
     expect(custom.get('snaps')).toBe('https://mcp.snaps.test/site.png');
-    // Only the hosts the connectors call are asked; never a composio app.
-    expect(asked.sort()).toEqual(['ai.todoist.test', 'mcp.internal.test', 'mcp.resend.com']);
+    // Only hosts no cheaper source placed are asked; never a composio app.
+    expect(asked).toEqual(['mcp.internal.test']);
+  });
+
+  test('site lookups run at most four at a time', async () => {
+    let running = 0;
+    let peak = 0;
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      slug: `c${i}`,
+      name: `custom-${i}`,
+      provider: 'mcp',
+      config: { url: `https://mcp.site${i}.test/mcp` },
+    }));
+    const icons = await resolveFallbackIcons(many, {
+      composioLogo: async () => null,
+      catalogIcons: async () => CATALOG,
+      siteIcon: async (host) => {
+        running++;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        running--;
+        return `https://${host}/i.png`;
+      },
+    });
+    expect(icons.size).toBe(12);
+    expect(peak).toBe(4);
   });
 
   test('a failing or slow source yields no icon and never rejects', async () => {

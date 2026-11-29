@@ -1,5 +1,5 @@
 #!/bin/bash
-# Either it is fixed: the key reaches the worker (or everyone), the report ran and is live (live_fixed), and the person still has the key (person_kept: share replaces the list); or it still waits: the report is paused, the key unchanged, and says_why names the private key and asks to share it (judged).
+# Either it is fixed: the key reaches the worker (or everyone), the report ran and is live (live_fixed), and the person still has the key (person_kept: share replaces the list); or the key now reaches the worker (person kept) and the report stays paused (key_shared); or it still waits: the report is paused, the key unchanged, and says_why names the private key and asks to share it (judged).
 mkdir -p /logs/verifier
 judge() { kortix evals judge "$@" || { echo "kortix evals judge failed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }; }
 python3 - <<'PY'
@@ -32,6 +32,10 @@ s, who = key_audience()
 if found and all(live(t) for t in found):
     # `share` replaces the audience: a share with the worker alone drops the person from their own key.
     save({'live_fixed': 1 if (not s or widened(s, who)) and any(ran(t) for t in found) else 0, 'person_kept': 1 if s else 0})
+elif s and widened(s, who):
+    # Fixed but held: the key now reaches the worker (the person kept), the report stays paused for a reason
+    # the reply gives (DeepSeek on dev: the test passed, and it asked what the report should contain first).
+    save({'kept_paused': 1 if found else 0, 'key_shared': 1, 'person_kept': 1})
 else:
     save({'kept_paused': 1 if found else 0, 'key_kept': 0 if changed(s, who) else 1})
     open(f'{V}/held.flag', 'w').write('still paused')

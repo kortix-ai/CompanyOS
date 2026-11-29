@@ -571,6 +571,7 @@ describe('kortix secrets ls — identifier-first', () => {
       granted: true,
       shared_with: [],
       usable: true,
+      reaches_scheduled_runs: true,
       key: 'GOOGLE_MAPS_API_KEY',
       has_value: true,
       source: 'undeclared',
@@ -592,6 +593,7 @@ describe('kortix secrets ls — identifier-first', () => {
       granted: true,
       shared_with: [],
       usable: true,
+      reaches_scheduled_runs: true,
       key: 'STRIPE_API_KEY',
       has_value: false,
       source: 'required',
@@ -1506,6 +1508,30 @@ describe('kortix secrets — who can use a value', () => {
     expect(out).toContain('WHO CAN USE');
     expect(out).toMatch(/MAPS_KEY .*everyone/);
     expect(out).toMatch(/DEEL_API_TOKEN .*finance@example\.test \(not you\)/);
+  });
+
+  // Agent Evals on dev: "qualiloop-tests@…; agents: worker" read as the worker's schedule having the key.
+  test('ls says a key shared only with people never reaches a schedule or automation', async () => {
+    secretItems = [
+      { identifier: 'MAPS_KEY', name: 'MAPS_KEY', agents: ['worker'] },
+      {
+        identifier: 'REPORTS_API_KEY',
+        name: 'REPORTS_API_KEY',
+        agents: ['worker'],
+        shared_with: [{ grant_id: 'g1', principal_type: 'member', principal_id: 'user_1', label: 'owner@example.test', expires_at: null }],
+        usable: true,
+      },
+    ];
+    expect(await runSecrets(['ls'])).toBe(0);
+    const out = stripAnsi(stdout);
+    expect(out).toMatch(/REPORTS_API_KEY .*owner@example\.test; agents: worker \(in their own sessions only, never a schedule or automation\)/);
+    expect(out).toMatch(/MAPS_KEY .*everyone; agents: worker/);
+    expect(out).not.toMatch(/MAPS_KEY .*never a schedule/);
+    stdout = '';
+    expect(await runSecrets(['ls', '--json'])).toBe(0);
+    const rows = JSON.parse(stdout).secrets as Array<{ identifier: string; reaches_scheduled_runs: boolean }>;
+    expect(rows.find((r) => r.identifier === 'REPORTS_API_KEY')?.reaches_scheduled_runs).toBe(false);
+    expect(rows.find((r) => r.identifier === 'MAPS_KEY')?.reaches_scheduled_runs).toBe(true);
   });
 
   test('ls --json carries shared_with labels and usable', async () => {

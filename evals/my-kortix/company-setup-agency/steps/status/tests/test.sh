@@ -35,7 +35,7 @@ facts = [
 # `loops ls` lists them under `reminders` (a run on dev gave the judge "none" while two were active).
 data = kj(f'loops ls --session {SESSION}') or {}
 loops = rows(data, 'reminders') + rows(data, 'loops')
-facts.append('loops on this chat: ' + ('none' if not loops else '; '.join(f"{l.get('state') or 'active'}, {str(l.get('schedule') or l.get('cron') or l.get('every') or l.get('at') or l.get('when') or '')} {l.get('timezone') or ''}: {str(l.get('text') or l.get('prompt') or '')[:80]}".strip() for l in loops)))
+facts.append('loops on this chat: ' + ('none' if not loops else '; '.join(f"{l.get('state') or 'active'}, {str(l.get('schedule') or l.get('cron') or l.get('every') or l.get('at') or l.get('when') or '')} {l.get('timezone') or ''}: {' '.join(str(l.get('text') or l.get('prompt') or '').split())[:80]}".strip() for l in loops)))
 open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() + '\n\n---\nWorkspace state, read by the grader:\n- ' + '\n- '.join(facts) + '\n')
 print('\n'.join(facts))
 save({})

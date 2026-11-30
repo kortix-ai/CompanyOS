@@ -145,3 +145,20 @@ test('a deleted session refuses once; later picks show the restore hint and send
   expect(modelChanges).toBe(1);
   client.clear();
 });
+
+test('a session restored after a refusal takes model changes again once the thread leaves and comes back', async () => {
+  mockApi();
+  deletedSession = true;
+  const client = await mount();
+  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
+  expect(writes).toHaveLength(1);
+  // The session is restored elsewhere; the person opens another thread, then this one again.
+  deletedSession = false;
+  await act(async () => { await client.invalidateQueries(); });
+  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
+  await navigate(client, 'ses_synthetic_runtime', 'synthetic-project-session');
+  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
+  expect(writes).toHaveLength(2);
+  expect(modelChanges).toBe(1);
+  client.clear();
+});

@@ -9,7 +9,7 @@ import {
   useModelDefaults,
   type UseModelDefaults,
 } from './use-model-defaults';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformConfig } from '../core/http/config';
 import { ApiError } from '../core/http/api/errors';
@@ -40,7 +40,9 @@ export function useSessionModelSelection(
   const queryClient = useQueryClient();
   // A deleted session refuses every model change until it is restored. After the
   // first refusal a pick repeats its restore hint instead of a failing request.
-  const deleted = useRef(new Map<string, string>());
+  // Leaving the thread forgets it, so a restored session takes picks again.
+  const deleted = useRef<{ sessionId: string; message: string } | null>(null);
+  useEffect(() => { deleted.current = null; }, [options.projectSessionId]);
   const base = useRuntimeLocal({
     ...options,
     freeTier: options.freeTier ?? defaults.freeTier,
@@ -62,7 +64,7 @@ export function useSessionModelSelection(
       void queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) });
     },
     onError: (error, pick) => {
-      if (error instanceof ApiError && error.code === 'SESSION_DELETED') deleted.current.set(pick.projectSessionId, error.message);
+      if (error instanceof ApiError && error.code === 'SESSION_DELETED') deleted.current = { sessionId: pick.projectSessionId, message: error.message };
       platformConfig().onToast?.('error', error.message);
     },
   });
@@ -73,7 +75,7 @@ export function useSessionModelSelection(
       ...base.model,
       set: (model, pickOptions) => {
         if (model && projectId && options.projectSessionId && pickOptions?.recent && !pickOptions.autoSeed) {
-          const refusal = deleted.current.get(options.projectSessionId);
+          const refusal = deleted.current?.sessionId === options.projectSessionId ? deleted.current.message : null;
           if (refusal) platformConfig().onToast?.('error', refusal);
           else persist.mutate({ projectId, projectSessionId: options.projectSessionId, model, apply: base.model.set, onChanged: options.onModelChanged, pickedAtMs: Date.now() });
         } else {

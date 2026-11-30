@@ -29,7 +29,7 @@ import {
   resolveSessionNetwork,
   type SessionNetworkOption,
 } from '../../platform/services/session-network';
-import { type LoadedAgents, loadProjectAgents, networkFromLoadedAgents } from '../agents';
+import { agentSpecFromLoadedAgents, type LoadedAgents, loadProjectAgents, networkFromLoadedAgents } from '../agents';
 
 export type SessionNetworkApplyOutcome = 'applied' | 'stored' | 'unchanged' | 'not-running' | 'no-sandbox' | 'unsupported' | 'failed';
 
@@ -66,6 +66,9 @@ export async function applySessionNetworkPolicy(
         { projectId: row.projectId, repoUrl: row.repoUrl, defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, gitAuthToken: null },
         { rethrowReadErrors: true },
       ));
+    // An agent the manifest no longer declares keeps the policy its box has: removing an agent
+    // must not open its running sandboxes (an environment change needs project.sandbox.write).
+    if (!agentSpecFromLoadedAgents(row.agentName, loaded)) return 'unchanged';
     const network = networkFromLoadedAgents(row.agentName, loaded);
     let desired: SessionNetworkOption | null;
     try {

@@ -2,7 +2,8 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../../openapi';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
-import { loadProjectForUser } from '../lib/access';
+import { PROJECT_ACTIONS } from '../../iam/actions';
+import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession, sessionAccessDenied } from '../lib/http-session-access';
 import { readSessionNetwork } from '../lib/session-network-apply';
@@ -52,6 +53,7 @@ export function registerSessionNetworkRoutes(): void {
       if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
       const guard = await guardSession(c, loaded, sessionId, 'read');
       if (!guard.ok) return sessionAccessDenied(c, guard) as never;
       const view = await readSessionNetwork(sessionId);

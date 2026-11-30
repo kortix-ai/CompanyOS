@@ -4,7 +4,7 @@
  * that wakes the session that created it.
  *
  *   source  schedule (cron, every, at, in) · webhook · connector event ·
- *           App event · change request merged
+ *           App event · change request merged · workspace event log
  *   target  agent    start a new session of that agent (a kortix.yaml trigger)
  *           session  wake one existing session (a loop)
  *           app      call an App (`target: { app }`, unchanged)
@@ -32,8 +32,8 @@ export const RUNTIME_TRIGGER_ID_PREFIX = 'trigger.';
 /** The prefix `POST /automations` used before the rename. Still read, never written. */
 const LEGACY_RUNTIME_TRIGGER_ID_PREFIX = 'automation.';
 
-export type TriggerSource = 'schedule' | 'webhook' | 'event' | 'app' | 'change_request';
-export const TRIGGER_SOURCES: readonly TriggerSource[] = ['schedule', 'webhook', 'event', 'app', 'change_request'];
+export type TriggerSource = 'schedule' | 'webhook' | 'event' | 'app' | 'change_request' | 'log';
+export const TRIGGER_SOURCES: readonly TriggerSource[] = ['schedule', 'webhook', 'event', 'app', 'change_request', 'log'];
 
 export type TriggerTarget =
   | { kind: 'agent'; agent: string }
@@ -157,7 +157,17 @@ export function parseRuntimeTriggerBody(body: Record<string, unknown>, now: Date
         triggerBody: { type: 'app', app: source.app, ...(source.expect_event_within != null ? { expect_event_within: source.expect_event_within } : {}) },
       };
     case 'change_request':
-      return { ...common, triggerBody: { type: 'change_request', cr_id: normalizeString(source.cr_id) ?? null, base: normalizeString(source.base) ?? null } };
+      return { ...common, triggerBody: { type: 'change_request', cr_id: normalizeString(source.cr_id) ?? null, base: normalizeString(source.base) ?? null } };    case 'log':
+      // A handler on the workspace event log: `{ type: 'log', events | event, source?, subject? }`.
+      return {
+        ...common,
+        triggerBody: {
+          type: 'log',
+          events: source.events ?? source.event,
+          event_source: source.source ?? null,
+          event_subject: source.subject ?? null,
+        },
+      };
   }
 }
 

@@ -666,6 +666,24 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcementNote:
       'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
       'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },  {
+    key: 'event_log',
+    name: 'Event log',
+    description:
+      'Every occurrence in the workspace is recorded in one log, in order and forever: messages from Slack, Teams, Telegram, Discord and email, ' +
+      'webhooks, schedules, connector and App events, sessions, goals, reviews, and the custom events your agents and Apps emit. ' +
+      'A trigger with `on: { event: "<type>" }` reacts to any of them: it starts or continues an agent session, runs a program, or calls an App. ' +
+      'Read it with `kortix events` and on the Events page.',
+    stability: 'beta',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'Mixed, all on the server. ROUTES: every /v1/workspaces/:id/events* route answers 403 `feature_disabled` when off (projects/routes/events.ts). ' +
+      'BEHAVIORAL: off, `appendEvents` records nothing (events/log.ts, a 30 s memo per replica), so no producer writes and no `on: { event }` ' +
+      'trigger fires; the router also refuses a queued event of a project whose flag went off (projects/events/dispatch.ts). ' +
+      'BOX: off, the CLI hides `kortix events` and the box has no kortix-events skill (KORTIX_FEATURE_FLAGS). The rows already written stay.',
   },
 ];
 

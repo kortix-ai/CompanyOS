@@ -1,0 +1,335 @@
+/**
+ * The workspace event log over HTTP (flag `event_log`, projects/events/).
+ *
+ *   GET  /{ws}/events                 a page of the log: newest first, or a tail with `after`
+ *   GET  /{ws}/events/types           the types seen in the last 30 days, with counts
+ *   GET  /{ws}/events/stream          a live tail (text/event-stream) from `after`
+ *   GET  /{ws}/events/{eventId}       one event, its causes, its effects, the sessions it started
+ *   POST /{ws}/events                 emit custom events (one, or `{ events: [...] }`)
+ *
+ * Reading takes `project.trigger.read`: the log is what triggers react to.
+ * Emitting takes `project.trigger.fire`: an event can fire every trigger that
+ * names its type. An agent session's credential reads and emits as itself.
+ */
+import type { Context } from 'hono';
+import { createRoute, z } from '@hono/zod-openapi';
+import type { AppEnv } from '../../types';
+import { requireFeatureFlag } from '../../feature-flags/gate';
+import { PROJECT_ACTIONS } from '../../iam';
+import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { callerKortixSessionId } from '../../middleware/caller-session';
+import { auth, errors, json, lenientBody } from '../../openapi';
+import { readJsonObject } from '../../shared/http-body';
+import { isUuid } from '../../shared/validate';
+import { workspaceIdParam } from '../../shared/route-params';
+import { onWorkspaceEvent } from '../../shared/pg-broadcast';
+import { eventTypeCounts, headPosition, listEvents, type EventQuery } from '../../events/log';
+import { assertProjectCapability, loadProjectForUser } from '../lib/access';
+import { projectsApp } from '../lib/app';
+import { emitEvents, eventDetail, type EventEmitter } from '../events/service';
+
+const EventSchema = z.object({
+  id: z.string(),
+  position: z.number(),
+  type: z.string(),
+  source: z.string(),
+  subject: z.string().nullable(),
+  time: z.string(),
+  recorded_at: z.string(),
+  data: z.record(z.string(), z.unknown()),
+  actor: z.object({ type: z.string(), id: z.string().nullable() }).nullable(),
+  session_id: z.string().nullable(),
+  caused_by: z.string().nullable(),
+  root_id: z.string(),
+  depth: z.number(),
+});
+
+const listQuery = z.object({
+  after: z.string().optional().openapi({ description: 'Events after this position, oldest first (a tail).' }),
+  before: z.string().optional().openapi({ description: 'Events before this position, newest first.' }),
+  limit: z.string().optional().openapi({ description: 'At most this many events (1–500, default 50).' }),
+  type: z.string().optional().openapi({ description: 'Type globs, comma-separated: `slack.*,*.message.received`.' }),
+  source: z.string().optional().openapi({ description: 'Source globs, comma-separated: `app:shop,session:*`.' }),
+  subject: z.string().optional().openapi({ description: 'One subject: a thread, a session, a goal.' }),
+  session_id: z.string().optional().openapi({ description: 'Events about or from this session.' }),
+  root: z.string().optional().openapi({ description: 'Every event of the chain that starts at this event id.' }),
+});
+
+type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
+
+/** The project, the flag and the capability, or the error response. */
+async function authorize(c: Context<AppEnv>, action: string): Promise<{ loaded: Loaded } | { response: Response }> {
+  const projectId = workspaceIdParam(c) ?? '';
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
+  const disabled = requireFeatureFlag(c, loaded.row.metadata, 'event_log');
+  if (disabled) return { response: disabled };
+  assertAgentScope(c, action);
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, action);
+  return { loaded };
+}
+
+/** The audiences a caller sees besides the whole workspace: their own, and their session's. */
+function readerAudiences(c: Context<AppEnv>, loaded: Loaded): string[] {
+  const session = callerKortixSessionId(c);
+  return [`user:${loaded.userId}`, ...(session ? [`session:${session}`] : [])];
+}
+
+function csv(value: string | undefined): string[] | undefined {
+  const list = value?.split(',').map((part) => part.trim()).filter(Boolean);
+  return list && list.length > 0 ? list.slice(0, 20) : undefined;
+}
+
+function position(value: string | undefined): number | null {
+  if (value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+function parseListQuery(c: Context<AppEnv>, loaded: Loaded): EventQuery | { error: string } {
+  const q = c.req.query();
+  const after = position(q.after);
+  const before = position(q.before);
+  if (q.after !== undefined && after === null) return { error: 'after must be a position (a whole number)' };
+  if (q.before !== undefined && before === null) return { error: 'before must be a position (a whole number)' };
+  if (q.root !== undefined && !isUuid(q.root)) return { error: 'root must be an event id' };
+  return {
+    after,
+    before,
+    limit: q.limit ? Number(q.limit) || 50 : 50,
+    types: csv(q.type),
+    sources: csv(q.source),
+    subject: q.subject || null,
+    sessionId: q.session_id || null,
+    rootId: q.root || null,
+    audiences: readerAudiences(c, loaded),
+  };
+}
+
+const STREAM_POLL_MS = 5_000;
+const STREAM_HEARTBEAT_MS = 15_000;
+
+/** A live tail: `data: <event json>` frames from `after`, a comment heartbeat every 15 s. */
+function tailResponse(c: Context<AppEnv>, projectId: string, query: EventQuery): Response {
+  const encoder = new TextEncoder();
+  let cursor = query.after ?? 0;
+  let closed = false;
+  let wake: (() => void) | null = null;
+  const unsubscribe = onWorkspaceEvent((changed) => {
+    if (changed === projectId) wake?.();
+  });
+  const signal = c.req.raw.signal;
+  return new Response(
+    new ReadableStream({
+      async start(controller) {
+        const close = () => {
+          if (closed) return;
+          closed = true;
+          unsubscribe();
+          wake?.();
+          try {
+            controller.close();
+          } catch {
+            // Already closed by the client.
+          }
+        };
+        signal.addEventListener('abort', close, { once: true });
+        let lastWrite = Date.now();
+        controller.enqueue(encoder.encode(`: tail from position ${cursor}\n\n`));
+        while (!closed) {
+          const events = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
+          for (const event of events) {
+            controller.enqueue(encoder.encode(`id: ${event.position}\ndata: ${JSON.stringify(event)}\n\n`));
+            cursor = Math.max(cursor, event.position);
+            lastWrite = Date.now();
+          }
+          if (events.length === 200) continue;
+          if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS) {
+            controller.enqueue(encoder.encode(': heartbeat\n\n'));
+            lastWrite = Date.now();
+          }
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, STREAM_POLL_MS);
+            wake = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+          wake = null;
+        }
+      },
+      cancel() {
+        closed = true;
+        unsubscribe();
+        wake?.();
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } },
+  );
+}
+
+export function registerEventsRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/events',
+      tags: ['events'],
+      summary: 'Read the workspace event log',
+      description:
+        'Every occurrence in the workspace, in order: messages, webhooks, schedules, connector and App events, sessions, and custom events. ' +
+        'Newest first by default; with `after`, oldest first from that position (a tail). `position` is gapless per workspace.',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }), query: listQuery },
+      responses: {
+        200: json(z.object({ events: z.array(EventSchema), head: z.number() }), 'A page of the log and the last position'),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      if ('response' in auth) return auth.response as never;
+      const query = parseListQuery(c, auth.loaded);
+      if ('error' in query) return c.json({ error: query.error }, 400);
+      const projectId = auth.loaded.row.projectId;
+      const [events, head] = await Promise.all([listEvents(projectId, query), headPosition(projectId)]);
+      return c.json({ events, head }, 200);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/events/types',
+      tags: ['events'],
+      summary: 'The event types of the workspace',
+      description: 'Every type recorded in the last `days` days (default 30, at most 90), with its count and when it was last seen, most frequent first.',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        query: z.object({ days: z.string().optional(), prefix: z.string().optional() }),
+      },
+      responses: {
+        200: json(z.object({ types: z.array(z.object({ type: z.string(), count: z.number(), last_at: z.string() })) }), 'Types with counts'),
+        ...errors(403, 404),
+      },
+    }),
+    async (c) => {
+      const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      if ('response' in auth) return auth.response as never;
+      const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 90);
+      const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined);
+      return c.json({ types }, 200);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/events/stream',
+      tags: ['events'],
+      summary: 'Tail the workspace event log',
+      description:
+        'A text/event-stream of events after `after` (default: the current head), with the same filters as the list. ' +
+        'Each frame is `id: <position>` and `data: <event json>`; a comment line every 15 s keeps the connection open.',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }), query: listQuery },
+      responses: {
+        200: { description: 'The live tail', content: { 'text/event-stream': { schema: z.any() } } },
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      if ('response' in auth) return auth.response as never;
+      const query = parseListQuery(c, auth.loaded);
+      if ('error' in query) return c.json({ error: query.error }, 400);
+      const projectId = auth.loaded.row.projectId;
+      const after = query.after ?? (await headPosition(projectId));
+      return tailResponse(c, projectId, { ...query, after }) as never;
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/events/{eventId}',
+      tags: ['events'],
+      summary: 'One event and its place in the graph',
+      description: 'The event, the chain of events that caused it (nearest first), the events it caused, and the sessions it started.',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string(), eventId: z.string() }) },
+      responses: {
+        200: json(
+          z.object({
+            event: EventSchema,
+            causes: z.array(EventSchema),
+            effects: z.array(EventSchema),
+            sessions: z.array(z.object({ session_id: z.string(), agent: z.string(), trigger_slug: z.string().nullable(), created_at: z.string() })),
+          }),
+          'The event with its causes, effects and sessions',
+        ),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      if ('response' in auth) return auth.response as never;
+      const eventId = c.req.param('eventId');
+      if (!isUuid(eventId)) return c.json({ error: 'Invalid event id' }, 400);
+      const detail = await eventDetail(auth.loaded.row.projectId, eventId, readerAudiences(c, auth.loaded));
+      if (!detail) return c.json({ error: 'Not found' }, 404);
+      return c.json(detail, 200);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/events',
+      tags: ['events'],
+      summary: 'Emit custom events',
+      description:
+        'Record one event (`{ type, subject?, data?, time?, id?, caused_by? }`) or up to 100 (`{ events: [...] }`). ' +
+        'A type is lower case `<domain>.<object>.<verb>`, outside the domains Kortix emits (`session`, `slack`, `email`, `app`, …). ' +
+        '`id` is your own id: a retry with the same id returns the stored event. Every trigger with `on: { event }` that names the type fires.',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        body: {
+          content: {
+            'application/json': {
+              schema: lenientBody({
+                type: z.string().optional(),
+                subject: z.string().optional(),
+                data: z.record(z.string(), z.unknown()).optional(),
+                time: z.string().optional(),
+                id: z.string().optional(),
+                caused_by: z.string().optional(),
+                events: z.array(z.record(z.string(), z.unknown())).optional(),
+              }),
+            },
+          },
+        },
+      },
+      responses: {
+        201: json(
+          z.object({ events: z.array(z.object({ id: z.string(), position: z.number(), type: z.string(), depth: z.number(), deduped: z.boolean() })) }),
+          'The recorded events; `deduped` when the id named a stored event',
+        ),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+      if ('response' in auth) return auth.response as never;
+      const body = await readJsonObject(c);
+      const session = isProjectSessionPrincipal(c) ? callerKortixSessionId(c) : null;
+      const emitter: EventEmitter = session
+        ? { source: `session:${session}`, actorType: 'session', actorId: session, sessionId: session }
+        : { source: `person:${auth.loaded.userId}`, actorType: 'person', actorId: auth.loaded.userId, sessionId: null };
+      const result = await emitEvents(auth.loaded.row.projectId, emitter, body);
+      if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
+      return c.json({ events: result.events }, 201);
+    },
+  );
+}

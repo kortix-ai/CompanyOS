@@ -152,6 +152,8 @@ export type FeatureFlagKey =
   | 'platinum_cache'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  /** Event log: every occurrence in the workspace is recorded in one log, and `on: { event }` triggers react to any event type. Beta, off by default. */
+  | 'event_log'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -220,6 +222,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'review_swipe',
   'platinum_cache',
   'sidebar_rail',
+  'event_log',
 ] as const;
 
 /**

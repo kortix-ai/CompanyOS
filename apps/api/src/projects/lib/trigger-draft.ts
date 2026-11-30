@@ -15,7 +15,7 @@ import { MCP_SOURCE_ID, connectorEventApp } from '../trigger-events/mcp-source';
 import { streamSchedules } from '../trigger-events/poll-store';
 import { ensureProjectTriggerRuntime } from '../trigger-runtime-catalog';
 import { nextTriggerScheduleSlot, validateTriggerCron, validateTriggerTimezone } from '../trigger-schedule';
-import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseEvery, parseTargetField, readManifest, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
+import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerLogFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseLogFields, parseEvery, parseTargetField, readManifest, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
 import { PRIVATE_TRIGGER_SESSION_ACCESS, loadTriggerSessionAccessMap } from '../trigger-session-access';
 import { withProjectGitAuth } from './git';
 import { type ProjectRow, deriveKortixApiRoot, normalizeBoolean, normalizeString } from './serializers';
@@ -172,6 +172,7 @@ export async function loadTriggersForResponse(
         ? (runtimeBySlug.get(spec.slug)?.alertFailingSince?.toISOString() ?? null)
         : null,
       app: spec.app ?? null,
+      log: spec.type === 'log' && spec.log ? spec.log : null,
       target: spec.target ?? null,
       event: spec.event
         ? {
@@ -322,6 +323,8 @@ export interface TriggerDraft {
   event?: GitTriggerEventFields | null;
   /** For type=app only — the slug of the App whose events fire the trigger. */
   app?: string | null;
+  /** For type=log only — the events of the workspace event log that fire it. */
+  log?: GitTriggerLogFields | null;
   /** For type=change_request only — the branch a merge must land on (GitTriggerSpec.changeRequest). */
   changeRequest?: GitTriggerSpec['changeRequest'];
   /** A fire calls this App instead of running an agent (GitTriggerSpec.target). */
@@ -359,14 +362,18 @@ export function parseTriggerDraft(
 
   const typeRaw = normalizeString(body.type);
   const type: GitTriggerType | null =
-    typeRaw === 'webhook' || typeRaw === 'cron' || typeRaw === 'event' || typeRaw === 'app' || typeRaw === 'change_request'
+    typeRaw === 'webhook' || typeRaw === 'cron' || typeRaw === 'event' || typeRaw === 'app' || typeRaw === 'change_request' || typeRaw === 'log'
       ? typeRaw
       : null;
   if (typeRaw === 'monitor') return { error: MONITOR_REMOVED };
-  if (!type) return { error: 'type must be "cron", "webhook", "event", "app", or "change_request"' };
+  if (!type) return { error: 'type must be "cron", "webhook", "event", "app", "change_request", or "log"' };
+  // A log trigger names its source glob `event_source`, the one event key it shares.
   if (type !== 'event') {
-    const bad = eventOnlyKeyError(body, 'event_config', type);
+    const bad = eventOnlyKeyError(type === 'log' ? { ...body, event_source: undefined } : body, 'event_config', type);
     if (bad) return { error: bad };
+  }
+  if (type !== 'log' && (body.events != null || body.event_subject != null)) {
+    return { error: `events and event_subject are only valid on an event-log trigger (type is "${type}")` };
   }
   if (type !== 'app' && body.app !== undefined && body.app !== null) {
     return { error: `app is only valid on an app trigger (type is "${type}")` };
@@ -420,7 +427,9 @@ export function parseTriggerDraft(
           ? parseCronDraft(body, common)
           : type === 'change_request'
             ? { ...common, type, cron: null, runAt: null, timezone: 'UTC', secretEnv: null, changeRequest: { crId: null, base: 'base' in parsedFilter ? (parsedFilter.base as string | null) : null } }
-            : parseWebhookDraft(body, common);
+            : type === 'log'
+              ? parseLogDraft(body, common)
+              : parseWebhookDraft(body, common);
   if ('error' in draft) return draft;
   return { ...draft, ...(type === 'cron' ? lateness : {}), ...(type === 'app' ? silence : {}), ...caps, ...overlap, ...parsedTarget };
 }
@@ -478,6 +487,12 @@ function parseEventDraft(body: Record<string, unknown>, common: DraftCommon): Tr
     secretEnv: null,
     event,
   };
+}
+
+function parseLogDraft(body: Record<string, unknown>, common: DraftCommon): TriggerDraft | { error: string } {
+  const log = parseLogFields(body);
+  if ('error' in log) return log;
+  return { ...common, type: 'log', cron: null, runAt: null, timezone: 'UTC', secretEnv: null, log };
 }
 
 function parseAppDraft(body: Record<string, unknown>, common: DraftCommon): TriggerDraft | { error: string } {
@@ -559,7 +574,7 @@ function parseWebhookDraft(body: Record<string, unknown>, common: DraftCommon): 
 
 export function specToBody(spec: GitTriggerSpec): Record<string, unknown> {
   // Event and app triggers reject cron wiring outright.
-  const noCronWiring = spec.type === 'event' || spec.type === 'app';
+  const noCronWiring = spec.type === 'event' || spec.type === 'app' || spec.type === 'log';
   return {
     slug: spec.slug,
     session_readers: spec.sessionReaders ?? null,
@@ -598,6 +613,9 @@ export function specToBody(spec: GitTriggerSpec): Record<string, unknown> {
       ? { connector: spec.event.connector, event_account: spec.event.account ?? null, event_source: spec.event.source ?? null, event: spec.event.type, event_config: spec.event.config }
       : {}),
     ...(spec.type === 'app' ? { app: spec.app ?? null } : {}),
+    ...(spec.type === 'log' && spec.log
+      ? { events: spec.log.types, event_source: spec.log.source, event_subject: spec.log.subject }
+      : {}),
     // Kept on PATCH like the caps; `target: null` in a PATCH body clears it.
     target: spec.target ?? null,
   };
@@ -642,6 +660,7 @@ export function draftToSpec(
     ...(draft.overlap ? { overlap: draft.overlap } : {}),
     event: draft.event,
     ...(draft.type === 'app' ? { app: draft.app ?? null } : {}),
+    ...(draft.type === 'log' && draft.log ? { log: draft.log } : {}),
     ...(draft.changeRequest ? { changeRequest: draft.changeRequest } : {}),
     ...(draft.target ? { target: draft.target } : {}),
     ...(draft.everySeconds ? { everySeconds: draft.everySeconds } : {}),

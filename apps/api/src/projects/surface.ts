@@ -187,6 +187,11 @@ export const runDueEventPolls = async (onSlotFree?: () => void): Promise<number>
 export const loadEventPoller = async (): Promise<void> => {
   await import('./trigger-events/mcp-poll');
 };
+// The workspace event log's router and delivery job handlers (consumed by replica/job-queue.ts).
+// Loading the module registers them. Lazy for the same cycle as above.
+export const loadEventDispatch = async (): Promise<void> => {
+  await import('./events/dispatch');
+};
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';

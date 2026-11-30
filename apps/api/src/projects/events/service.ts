@@ -1,0 +1,157 @@
+/**
+ * The workspace event log's public operations (flag `event_log`): emit a
+ * custom event, read one event with its place in the graph. The routes
+ * (projects/routes/events.ts) authorize the caller and hand plain values here.
+ */
+import { projectSessions } from '@kortix/db';
+import { and, eq, sql } from 'drizzle-orm';
+import {
+  EVENT_EMIT_MAX_BATCH,
+  checkCustomEventType,
+  type EventActorType,
+  type EventInput,
+  type WorkspaceEvent,
+} from '../../events/envelope';
+import { appendEvents, eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
+import { db } from '../../shared/db';
+
+/** Who emits: the server derives it from the credential, never from the body. */
+export interface EventEmitter {
+  /** `person:<user id>` or `session:<session id>`. */
+  source: string;
+  actorType: EventActorType;
+  actorId: string;
+  /** The emitting session, when a session credential emits. */
+  sessionId: string | null;
+}
+
+export type EmitResult =
+  | { ok: true; events: AppendedEvent[] }
+  | { ok: false; status: 400 | 403; error: string; code: string };
+
+const SUBJECT_MAX = 512;
+const DEDUP_KEY_MAX = 200;
+
+/** One body entry → an append input, or the reason it is refused. */
+function parseEmitEntry(raw: unknown, index: number): { input: Omit<EventInput, 'source' | 'actor' | 'sessionId'> } | { error: string } {
+  const where = (field: string) => (index < 0 ? field : `events[${index}].${field}`);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `${where('event')} must be an object` };
+  const entry = raw as Record<string, unknown>;
+  const typeCheck = checkCustomEventType(entry.type);
+  if (!typeCheck.ok) return { error: `${where('type')}: ${typeCheck.error}` };
+  const subject = entry.subject;
+  if (subject != null && (typeof subject !== 'string' || subject.length > SUBJECT_MAX)) {
+    return { error: `${where('subject')} must be a string of at most ${SUBJECT_MAX} characters` };
+  }
+  const data = entry.data;
+  if (data != null && (typeof data !== 'object' || Array.isArray(data))) return { error: `${where('data')} must be an object` };
+  const time = entry.time;
+  if (time != null && (typeof time !== 'string' || Number.isNaN(Date.parse(time)))) return { error: `${where('time')} must be an ISO-8601 time` };
+  const id = entry.id;
+  if (id != null && (typeof id !== 'string' || id.length === 0 || id.length > DEDUP_KEY_MAX)) {
+    return { error: `${where('id')} must be a string of at most ${DEDUP_KEY_MAX} characters: your own id, so a retry does not record the event twice` };
+  }
+  const causedBy = entry.caused_by;
+  if (causedBy != null && (typeof causedBy !== 'string' || !/^[0-9a-f-]{36}$/i.test(causedBy))) {
+    return { error: `${where('caused_by')} must be an event id` };
+  }
+  return {
+    input: {
+      type: entry.type as string,
+      subject: (subject as string | null | undefined) ?? null,
+      data: (data as Record<string, unknown> | null | undefined) ?? {},
+      time: (time as string | null | undefined) ?? null,
+      causedBy: (causedBy as string | null | undefined) ?? null,
+      dedupKey: id ? `emit:${id}` : null,
+    },
+  };
+}
+
+/** The event that started a session (`caused_by_event_id` in its metadata), or null. */
+export async function sessionCauseEvent(projectId: string, sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ cause: sql<string | null>`${projectSessions.metadata} ->> 'caused_by_event_id'` })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)))
+    .limit(1);
+  return row?.cause ?? null;
+}
+
+/**
+ * Emit custom events. A body is one event or `{ events: [...] }` (at most
+ * EVENT_EMIT_MAX_BATCH). An event emitted from a session without `caused_by`
+ * is caused by the event that started that session, so the chain stays whole.
+ */
+export async function emitEvents(projectId: string, emitter: EventEmitter, body: Record<string, unknown>): Promise<EmitResult> {
+  const rawList = Array.isArray(body.events) ? body.events : null;
+  if (rawList && rawList.length === 0) return { ok: false, status: 400, error: 'events is empty', code: 'invalid_event' };
+  if (rawList && rawList.length > EVENT_EMIT_MAX_BATCH) {
+    return { ok: false, status: 400, error: `at most ${EVENT_EMIT_MAX_BATCH} events in one call`, code: 'invalid_event' };
+  }
+  const entries = rawList ?? [body];
+  const parsed: Array<Omit<EventInput, 'source' | 'actor' | 'sessionId'>> = [];
+  for (const [i, raw] of entries.entries()) {
+    const result = parseEmitEntry(raw, rawList ? i : -1);
+    if ('error' in result) return { ok: false, status: 400, error: result.error, code: 'invalid_event' };
+    parsed.push(result.input);
+  }
+  const sessionCause = emitter.sessionId ? await sessionCauseEvent(projectId, emitter.sessionId) : null;
+  const inputs: EventInput[] = parsed.map((input) => ({
+    ...input,
+    // A key names the emitter's own id space: two emitters never collide.
+    dedupKey: input.dedupKey ? `${emitter.source}:${input.dedupKey}` : null,
+    causedBy: input.causedBy ?? sessionCause,
+    source: emitter.source,
+    actor: { type: emitter.actorType, id: emitter.actorId },
+    sessionId: emitter.sessionId,
+  }));
+  const appended = await appendEvents(projectId, inputs);
+  if (!appended) return { ok: false, status: 403, error: 'The Event log is off for this workspace', code: 'feature_disabled' };
+  return { ok: true, events: appended };
+}
+
+export interface EventDetail {
+  event: WorkspaceEvent;
+  /** The chain from the parent to the root, nearest first. */
+  causes: WorkspaceEvent[];
+  /** The events this one caused. */
+  effects: WorkspaceEvent[];
+  /** The sessions this event started. Ids only: opening one takes the session's own access check. */
+  sessions: Array<{ session_id: string; agent: string; trigger_slug: string | null; created_at: string }>;
+}
+
+/** One event with its causes, its effects and the sessions it started. Null when absent or not visible. */
+export async function eventDetail(projectId: string, eventId: string, audiences: EventAudiences): Promise<EventDetail | null> {
+  const event = await getEvent(projectId, eventId, audiences);
+  if (!event) return null;
+  const [causes, effects, sessions] = await Promise.all([
+    eventCauses(projectId, event, audiences),
+    eventEffects(projectId, eventId, audiences),
+    db
+      .select({
+        sessionId: projectSessions.sessionId,
+        agent: projectSessions.agentName,
+        triggerSlug: sql<string | null>`${projectSessions.metadata} ->> 'trigger_slug'`,
+        createdAt: projectSessions.createdAt,
+      })
+      .from(projectSessions)
+      .where(
+        and(
+          eq(projectSessions.projectId, projectId),
+          sql`${projectSessions.metadata} ->> 'caused_by_event_id' = ${eventId}`,
+        ),
+      )
+      .limit(50),
+  ]);
+  return {
+    event,
+    causes,
+    effects,
+    sessions: sessions.map((row) => ({
+      session_id: row.sessionId,
+      agent: row.agent,
+      trigger_slug: row.triggerSlug ?? null,
+      created_at: row.createdAt.toISOString(),
+    })),
+  };
+}

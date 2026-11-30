@@ -145,11 +145,14 @@ describe('agent runs (KRTX-4732)', () => {
     const replies = ['Three colleagues are on it.', 'Got the numbers, waiting on the review.', 'The launch post is ready.'].map((text) => out.indexOf(text));
     expect(replies.every((at) => at > -1)).toBe(true);
     expect(replies).toEqual([...replies].sort((a, b) => a - b));
-    // The teammate's report reads before the reply it led to, and the agent rows stay in view.
+    // The teammate's report reads before the reply it led to.
     const report = out.indexOf('metrics-checker');
     expect(report).toBeGreaterThan(replies[0]!);
     expect(report).toBeLessThan(replies[1]!);
-    expect(out).toContain('Draft the launch post');
+    // The three launches are one closed run of steps, before the reply that announced them (Kortix grouping).
+    const launches = out.indexOf('Worked with 3 helper agents');
+    expect(launches).toBeGreaterThan(-1);
+    expect(launches).toBeLessThan(replies[0]!);
     // Each reply draws once.
     expect(out.split('Got the numbers, waiting on the review.')).toHaveLength(2);
   });

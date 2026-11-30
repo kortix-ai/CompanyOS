@@ -31,6 +31,7 @@ import {
   type SessionLogBlock,
 } from '@kortix/sdk';
 import { createContext, memo, useContext, useMemo, useState } from 'react';
+import { getChildSessionId } from '../../internal/session-types';
 import { StepBody } from './burst-step-body';
 import { burstSummaryLabel } from '@kortix/sdk';
 import { BurstSummaryTrigger } from './burst-summary-trigger';
@@ -46,6 +47,9 @@ export { ActivityGroupStep, sameActivityGroupStepProps } from './activity-group-
  * shows it: the dots, the current step and its time, over the steps it opens to (KRTX-5238).
  */
 export const LiveStepsContext = createContext<{ sessionId: string; label: string; elapsed?: string } | null>(null);
+
+/** The agents that still work, by session id (the agents list): a run that started them says so. */
+export const AgentsWorkingContext = createContext<ReadonlySet<string>>(new Set());
 
 /** The burst draws a row at all: a run made only of plumbing merges to no steps (`ActivityBurst`). */
 export function burstDrawsRow(blocks: SessionLogBlock[]): boolean {
@@ -132,17 +136,29 @@ function ActivityBurstImpl({
   // per-call rows stay one click down. Elsewhere the summary goes through
   // unchanged: `burstSummaryLabel` already ignores failures while running.
   const inFold = useContext(WorkFoldContext);
-  const title = useMemo(
-    () => (inFold ? sessionLogBurstWorkLabel(blocks) : burstSummaryLabel(summary, running)),
-    [inFold, blocks, summary, running],
+  // A run that started agents says while they still work: "Worked with 3 helper agents · 2 working".
+  const agentsWorking = useContext(AgentsWorkingContext);
+  const agentsOut = useMemo(
+    () =>
+      blocks.filter((block) => {
+        if (block.type !== 'tool_call') return false;
+        const child = getChildSessionId(block);
+        return !!child && agentsWorking.has(child);
+      }).length,
+    [blocks, agentsWorking],
   );
+  const title = useMemo(() => {
+    const label = inFold ? sessionLogBurstWorkLabel(blocks) : burstSummaryLabel(summary, running);
+    return agentsOut ? `${label} · ${agentsOut} working` : label;
+  }, [inFold, blocks, summary, running, agentsOut]);
 
   // The live run is the turn's live line, one step or many: its summary line stands, with the
   // dots, the current step and its time. It settles into the bare row of its one step, the same
   // one line high.
   const liveSteps = useContext(LiveStepsContext);
   const live = running && isTrailing && liveSteps?.label ? liveSteps : undefined;
-  const bare = !live && steps.length === 1 && summary.total === 1;
+  // A run whose agents still work keeps its summary line: it is how the person sees them working.
+  const bare = !live && !agentsOut && steps.length === 1 && summary.total === 1;
   if (steps.length === 0) return null;
 
   return (
@@ -152,7 +168,7 @@ function ActivityBurstImpl({
       onOpenChange={setOpen}
       className="group/burst flex-row"
     >
-      <BurstSummaryTrigger bare={bare} running={running} title={title} live={live} />
+      <BurstSummaryTrigger bare={bare} running={running || agentsOut > 0} title={title} live={live} />
 
       <DisclosureContent>
         {/*

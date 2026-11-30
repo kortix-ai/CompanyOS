@@ -43,6 +43,7 @@ import {
   toolCallMetadata,
   toolCallConnectorSignIns,
   toolKind,
+  normalizeActivityToolName,
 } from '@kortix/sdk';
 import {
   WarningIcon as AlertTriangle,
@@ -581,6 +582,43 @@ function withoutRelayCalls(segments: TurnSegments): TurnSegments {
     return [segment];
   });
   return changed ? kept : segments;
+}
+
+/** Agent orchestration besides the `task` / `delegate` kinds: messaging, listing and stopping agents. */
+const AGENT_STEP_TOOLS: ReadonlySet<string> = new Set(['send_message', 'list_agents', 'task_stop']);
+
+/** A call that starts, messages, checks or stops an agent. */
+function isAgentStepCall(block: ToolCallBlock): boolean {
+  const kind = toolKind(block.name);
+  return kind === 'task' || kind === 'delegate' || AGENT_STEP_TOOLS.has(normalizeActivityToolName(block.name));
+}
+
+/**
+ * Kortix grouping (KRTX-5238): a turn's agent orchestration is work like any other step. Each
+ * call that starts, messages, checks or stops an agent joins the run of steps around it, so a
+ * turn that starts four agents and runs six commands reads as one row, the way Claude Code
+ * groups a turn. The run's row says while its agents still work (`AgentsWorkingContext`). A
+ * call waiting on the person keeps its own row. Web only: the SDK's segments stay as they are
+ * for the other hosts.
+ */
+function groupAgentSteps(segments: TurnSegments, permissions: PermissionRequest[]): TurnSegments {
+  let changed = false;
+  const out: TurnSegments = [];
+  for (const segment of segments) {
+    let next = segment;
+    if (segment.kind === 'standalone' && isAgentStepCall(segment.block) && !getPermissionForTool(permissions, segment.block.call_id)) {
+      next = { kind: 'burst', blocks: [segment.block] };
+      changed = true;
+    }
+    const prev = out.at(-1);
+    if (next.kind === 'burst' && prev?.kind === 'burst') {
+      out[out.length - 1] = { kind: 'burst', blocks: [...prev.blocks, ...next.blocks] };
+      changed = true;
+    } else {
+      out.push(next);
+    }
+  }
+  return changed ? out : segments;
 }
 
 /**
@@ -1792,7 +1830,12 @@ function TurnToolBlocks(
   // A turn whose only work started agents has no steps, but its agent rows are what the
   // person tracks: they draw.
   const startedWork = useMemo(
-    () => segments.some((segment) => segment.kind === 'standalone' && toolKind(segment.block.name) === 'task'),
+    () =>
+      segments.some((segment) =>
+        segment.kind === 'standalone'
+          ? toolKind(segment.block.name) === 'task'
+          : segment.kind === 'burst' && segment.blocks.some((block) => block.type === 'tool_call' && toolKind(block.name) === 'task'),
+      ),
     [segments],
   );
   // Settled turns only: while the turn runs, the next step has not happened yet.
@@ -2665,7 +2708,10 @@ function SessionTurnImpl(props: SessionTurnProps) {
   // Inside an agent run, the agent's relays between colleagues (`send_message`) are noise:
   // the reports say what happened (KRTX-4732).
   const inRun = !!props.agentRun || !!props.runMember;
-  const turnSegments = useMemo(() => (inRun ? withoutRelayCalls(segments) : segments), [inRun, segments]);
+  const turnSegments = useMemo(
+    () => groupAgentSteps(inRun ? withoutRelayCalls(segments) : segments, permissions),
+    [inRun, segments, permissions],
+  );
   // While a run of steps is the turn's last segment and the agent works, that run's row is the
   // turn's one live line (`LiveStepsContext`): the busy row under it stands down (KRTX-5238).
   const lastSegment = turnSegments.at(-1);

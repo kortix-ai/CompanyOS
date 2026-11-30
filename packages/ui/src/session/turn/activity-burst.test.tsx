@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ActivityBurst, ActivityGroupStep, sameActivityGroupStepProps } from './activity-burst';
+import { ActivityBurst, ActivityGroupStep, AgentsWorkingContext, sameActivityGroupStepProps } from './activity-burst';
 import { ActivityStep, iconFor } from './activity-step';
 import { isAnsweredQuestionCall } from './answered-question-step';
 import { WorkFoldContext } from './turn-work-accordion';
@@ -699,6 +699,26 @@ describe('ActivityBurst', () => {
       done('3', 'read', { filePath: '/c.ts' }),
     ]);
     expect(markup).toContain('Completed 3 steps');
+  });
+
+  test('a run that started agents says while they work, and keeps its line for a lone agent (KRTX-5238)', () => {
+    const agent = (id: string, child: string) =>
+      ({ ...done(id, 'agent', { description: `Job ${id}` }), state: { status: 'completed', input: { description: `Job ${id}` }, output: 'started', metadata: { sessionId: child } } }) as unknown as Part;
+    const parts = [agent('1', 'ses_child_1'), agent('2', 'ses_child_2'), done('3', 'bash', { command: 'date' })];
+    const render = (working: ReadonlySet<string>, input: Part[] = parts) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider locale="en" onError={() => {}}>
+            <AgentsWorkingContext.Provider value={working}>
+              <ActivityBurst blocks={blocksOf(input, { live: false })} sessionId="session-1" working={false} disableNavigation />
+            </AgentsWorkingContext.Provider>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      );
+    expect(render(new Set(['ses_child_2']))).toContain('· 1 working');
+    expect(render(new Set())).not.toContain('working');
+    // One agent still out: its run keeps the summary line that says so, never only the bare row.
+    expect(render(new Set(['ses_child_1']), [agent('1', 'ses_child_1')])).toContain('· 1 working');
   });
 
   test('a lone thought is bare too — the thought row labels itself', () => {

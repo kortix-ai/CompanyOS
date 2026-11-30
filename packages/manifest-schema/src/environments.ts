@@ -199,18 +199,30 @@ export function validateEnvironments(parsed: Record<string, unknown>, issues: Ma
   validateEnvironmentReference(parsed.default_environment, 'default_environment', declaredEnvironments(parsed), issues);
 }
 
-/** An `environment` value: a declared environment, or `default` (the Kortix image, open network). */
-export function validateEnvironmentReference(value: unknown, path: string, declared: Set<string>, issues: ManifestIssue[]): void {
+/**
+ * An `environment` value: a declared environment, `default` (the Kortix image,
+ * open network), or the slug of a sandbox template made in the dashboard (it is
+ * not in this file, so the validator cannot see it: a warning, and a session
+ * whose template does not exist fails to start with that name).
+ */
+export function validateEnvironmentReference(
+  value: unknown,
+  path: string,
+  declared: Set<string>,
+  issues: ManifestIssue[],
+  options: { dashboardTemplate?: boolean } = {},
+): void {
   if (value === undefined) return;
   const name = typeof value === 'string' ? value.trim() : '';
-  if (!name) return void issues.push({ path, message: 'must be the name of an environment.', severity: 'error' });
+  if (!name || !SLUG_RE.test(name)) return void issues.push({ path, message: 'must be the name of an environment.', severity: 'error' });
   if (name === RESERVED_SANDBOX_SLUG || declared.has(name)) return;
   const known = [...declared];
-  issues.push({
-    path,
-    message: `\`${name}\` is not declared under \`environments\`.${didYouMean(name, known)}${known.length ? ` Declared: ${known.join(', ')}.` : ''}`,
-    severity: 'error',
-  });
+  const head = `\`${name}\` is not declared under \`environments\`.${didYouMean(name, known)}${known.length ? ` Declared: ${known.join(', ')}.` : ''}`;
+  issues.push(
+    options.dashboardTemplate
+      ? { path, message: `${head} It works only as the name of a sandbox template made in the dashboard, with open internet.`, severity: 'warning' }
+      : { path, message: head, severity: 'error' },
+  );
 }
 
 /** The environment block an agent runs in: its own `environment`, else `default_environment`, else none (the Kortix image, open network). */

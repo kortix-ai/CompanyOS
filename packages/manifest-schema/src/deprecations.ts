@@ -227,7 +227,12 @@ function rewriteToEnvironments(doc: Document): string[] {
     if (Object.keys(ws).some((key) => !['sandbox', 'repos', 'setup'].includes(key))) return [];
     const own = typeof ws.sandbox === 'string' ? ws.sandbox.trim() : typeof json.sandbox === 'string' ? json.sandbox.trim() : '';
     if (typeof ws.sandbox === 'string' && typeof json.sandbox === 'string' && ws.sandbox.trim() !== json.sandbox.trim()) return []; // a conflict stays an error
-    if (json.environment !== undefined) return [];
+    // An agent that already names its environment: a second machine key is a conflict (an error),
+    // but a declared-only `network_egress` beside it still goes.
+    if (json.environment !== undefined) {
+      if (json.sandbox !== undefined || workspace !== undefined) return [];
+      return [{ name, block, base: String(json.environment), named: '', extras: {} }];
+    }
     const extras: Record<string, unknown> = {};
     if (ws.repos !== undefined) extras.repos = ws.repos;
     if (ws.setup !== undefined) extras.setup = ws.setup;

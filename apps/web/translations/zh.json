@@ -25113,7 +25113,7 @@
       "networkNone": "无互联网。Kortix 仍可访问。",
       "networkExcept": "除 {ranges} 以外的互联网。",
       "networkHelp": "在 kortix.yaml 的 environments.{name}.network 中设置。在沙箱外部强制执行。",
-      "environmentStale": "指向 kortix.yaml 已不再声明的环境。",
+      "environmentStale": "未在 kortix.yaml 中声明：在控制台创建的模板，或已删除的环境。",
       "environmentKortixImage": "Kortix 镜像",
       "environmentKortixImageHelp": "开放互联网，无仓库，无设置步骤。",
       "environmentOwnImage": "独立镜像",

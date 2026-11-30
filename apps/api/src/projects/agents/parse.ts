@@ -206,7 +206,9 @@ function parseAgentEntry(name: string, block: unknown, filename: string, environ
   // image, else the platform image (`default`), which an environment of only network/repos/setup
   // runs on. No `environment`: null, so `default_environment`'s image (the project default) applies.
   const environment = typeof row.environment === 'string' && row.environment.trim() ? row.environment.trim() : null;
-  const sandbox = environment === null ? null : environmentBuildsImage(environments?.[environment]) ? environment : DEFAULT_SANDBOX_SLUG;
+  // A name `environments` does not declare is a template made in the dashboard (the validator warns).
+  const declared = environment !== null && environments !== undefined && environment in environments;
+  const sandbox = environment === null ? null : !declared || environmentBuildsImage(environments?.[environment]) ? environment : DEFAULT_SANDBOX_SLUG;
   // The outbound network of the environment the agent runs in: its own, else `default_environment`'s.
   // Null: open internet. The validator turned off an agent whose environment it dropped.
   const runsIn = environment ?? (defaultEnvironment || null);

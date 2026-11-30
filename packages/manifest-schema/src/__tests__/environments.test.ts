@@ -100,10 +100,12 @@ describe('environments: the shape', () => {
     expect(result.errors.find((e) => e.startsWith('environments.x.netwrk'))).toContain('Did you mean "network"?');
   });
 
-  test('a reference names an environment that exists', () => {
-    expect(check(`environments:\n  research: {}\n${agent('    environment: reserch\n')}`).errors).toEqual([
-      'agents.a.environment: `reserch` is not declared under `environments`. Did you mean "research"? Declared: research.',
-    ]);
+  test('an agent may name a dashboard template (a warning); default_environment must name a declared one', () => {
+    const agentRef = check(`environments:\n  research: {}\n${agent('    environment: reserch\n')}`);
+    expect(agentRef.errors).toEqual([]);
+    expect(agentRef.issues.find((i) => i.path === 'agents.a.environment')?.message).toBe(
+      '`reserch` is not declared under `environments`. Did you mean "research"? Declared: research. It works only as the name of a sandbox template made in the dashboard, with open internet.',
+    );
     expect(check('default_environment: nope\n').errors).toEqual(['default_environment: `nope` is not declared under `environments`.']);
   });
 

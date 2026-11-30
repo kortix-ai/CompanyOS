@@ -25113,7 +25113,7 @@
       "networkNone": "Sem internet. O Kortix continua acessível.",
       "networkExcept": "A internet exceto {ranges}.",
       "networkHelp": "Definido no kortix.yaml em environments.{name}.network. Aplicado fora do sandbox.",
-      "environmentStale": "Indica um ambiente que o kortix.yaml já não declara.",
+      "environmentStale": "Não declarado no kortix.yaml: um modelo criado no painel ou um ambiente removido.",
       "environmentKortixImage": "Imagem Kortix",
       "environmentKortixImageHelp": "Internet aberta, sem repositórios e sem configuração.",
       "environmentOwnImage": "Imagem própria",

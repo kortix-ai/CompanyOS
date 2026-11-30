@@ -820,7 +820,8 @@ function validateAgentBlockV3(
   if (entry.context !== undefined && !(CONTEXT_VALUES as readonly unknown[]).includes(entry.context)) {
     issues.push({ path: `${where}.context`, message: `must be one of: ${CONTEXT_VALUES.join(', ')}.`, severity: 'error' });
   }
-  validateEnvironmentReference(entry.environment, `${where}.environment`, registry.environments, issues);
+  // An agent may name a dashboard-made template, as its `sandbox` key could; `default_environment` may not.
+  validateEnvironmentReference(entry.environment, `${where}.environment`, registry.environments, issues, { dashboardTemplate: true });
   if (entry.space !== undefined && !(typeof entry.space === 'string' && SPACE_SLUG_RE.test(entry.space.trim()))) {
     issues.push({ path: `${where}.space`, message: 'must be a space slug (lowercase letters, digits, "-" or "_", at most 63 characters).', severity: 'error' });
   }

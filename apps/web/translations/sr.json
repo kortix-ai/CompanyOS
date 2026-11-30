@@ -25113,7 +25113,7 @@
       "networkNone": "Bez interneta. Kortix ostaje dostupan.",
       "networkExcept": "Internet osim {ranges}.",
       "networkHelp": "Podešava se u kortix.yaml pod environments.{name}.network. Primenjuje se izvan sandboxa.",
-      "environmentStale": "Navodi okruženje koje kortix.yaml više ne deklariše.",
+      "environmentStale": "Nije deklarisano u kortix.yaml: šablon napravljen u kontrolnoj tabli ili uklonjeno okruženje.",
       "environmentKortixImage": "Kortix slika",
       "environmentKortixImageHelp": "Otvoren internet, bez repozitorijuma i bez podešavanja.",
       "environmentOwnImage": "Sopstvena slika",

@@ -25113,7 +25113,7 @@
       "networkNone": "インターネット接続なし。Kortix には引き続き接続できます。",
       "networkExcept": "{ranges} 以外のインターネット。",
       "networkHelp": "kortix.yaml の environments.{name}.network で設定します。サンドボックスの外側で適用されます。",
-      "environmentStale": "kortix.yaml で宣言されなくなった環境を指しています。",
+      "environmentStale": "kortix.yaml で宣言されていません。ダッシュボードで作成したテンプレート、または削除された環境です。",
       "environmentKortixImage": "Kortix イメージ",
       "environmentKortixImageHelp": "インターネットに自由に接続、リポジトリとセットアップなし。",
       "environmentOwnImage": "専用イメージ",

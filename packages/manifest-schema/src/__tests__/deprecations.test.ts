@@ -229,6 +229,11 @@ describe('environments rewrite: repos and setup land where they keep their meani
     expect(result.issues.find((i) => i.path === 'agents.a.sandbox')).toMatchObject({ severity: 'error' });
   });
 
+  test('network_egress beside an environment is deleted; the environment stays', () => {
+    const parsed = read('agents:\n  a:\n    prompt: x\n    environment: default\n    network_egress: { version: 1, default: deny, rules: [] }\n');
+    expect(parsed.agents.a).toEqual({ prompt: 'x', tools: '*', environment: 'default' });
+  });
+
   test('network_egress alone is deleted: it never took effect', () => {
     const parsed = read('agents:\n  a:\n    prompt: x\n    network_egress: { version: 1, default: deny, rules: [] }\n');
     expect(parsed.agents.a).toEqual({ prompt: 'x', tools: '*' });

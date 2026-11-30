@@ -471,7 +471,12 @@ export function registerAgentConfigRoutes(): void {
 
       if (typeof governanceBlock.environment === 'string') {
         const declared = manifest.raw.environments as Record<string, unknown> | undefined;
-        if (governanceBlock.environment !== 'default' && !(declared && governanceBlock.environment in declared)) {
+        // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.
+        const known =
+          governanceBlock.environment === 'default' ||
+          Boolean(declared && governanceBlock.environment in declared) ||
+          (await resolveTemplateBySlug(await withProjectGitAuth(loaded.row), governanceBlock.environment).then(() => true, () => false));
+        if (!known) {
           return c.json(
             {
               error: `Unknown environment "${governanceBlock.environment}"`,
@@ -479,7 +484,7 @@ export function registerAgentConfigRoutes(): void {
               ...boundedIssues([
                 {
                   path: `agents.${agentName}.environment`,
-                  message: `must name an environment declared under \`environments\`, or "default" (the Kortix image).`,
+                  message: `must name an environment declared under \`environments\`, a sandbox template of this workspace, or "default" (the Kortix image).`,
                   severity: 'error',
                 },
               ]),

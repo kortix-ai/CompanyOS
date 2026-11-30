@@ -8508,7 +8508,7 @@ const catalog = {
       "networkNone": "No internet. Kortix stays reachable.",
       "networkExcept": "The internet except {ranges}.",
       "networkHelp": "Set in kortix.yaml under environments.{name}.network. Enforced outside the sandbox.",
-      "environmentStale": "Names an environment kortix.yaml no longer declares.",
+      "environmentStale": "Not declared in kortix.yaml: a template made in the dashboard, or an environment that was removed.",
       "environmentKortixImage": "Kortix image",
       "environmentKortixImageHelp": "Open internet, no repos and no setup.",
       "environmentOwnImage": "Own image",

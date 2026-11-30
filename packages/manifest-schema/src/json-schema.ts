@@ -958,7 +958,8 @@ function connectorSchema(): JsonSchemaFragment {
       authorization_strategy: {
         ...normalizedEnumSchema(CONNECTOR_AUTHORIZATION_STRATEGIES),
         default: 'project',
-        description: "`project`: the connector's accounts belong to the project. `user`: each person connects their own account.",
+        description:
+          'Deprecated: Kortix ignores this key. Each account has its own owner: `kortix connectors connect <slug> --owner me` connects a private account, `--owner workspace` a shared one. `kortix connectors ls` reports `user` only when every account of the connector is private.',
       },
       sensitive: { default: false, description: '`true`: a call that no rule matches needs approval, reads included.' },
       agent_scope: agentScopeSchema,

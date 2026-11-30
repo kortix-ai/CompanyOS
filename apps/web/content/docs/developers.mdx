@@ -1338,7 +1338,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `base_url` | string | — | `http`: the base URL. Required. |
 | `transport` | `http`, `sse` | `http` | `mcp` only. |
 | `spec` | string | — | `openapi` and `postman`: the spec URL or repository path. Without it the connector does not load. |
-| `authorization_strategy` | `project`, `user` | `project` | `project`: the connector's accounts belong to the project. `user`: each person connects their own account. |
+| `authorization_strategy` | `project`, `user` | `project` | Deprecated: Kortix ignores this key. Each account has its own owner: `kortix connectors connect <slug> --owner me` connects a private account, `--owner workspace` a shared one. `kortix connectors ls` reports `user` only when every account of the connector is private. |
 | `sensitive` | boolean | `false` | `true`: a call that no rule matches needs approval, reads included. |
 | `auth` | map | — | How Kortix sends the credential. The credential lives in Kortix, never in this file. |
 | `auth.type` | `bearer`, `basic`, `custom`, `api_key`, `oauth1`, `hmac`, `aws_sigv4`, `mtls`, `none` | required | `oauth1` works on `openapi`, `postman` and `http` only. |

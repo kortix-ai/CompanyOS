@@ -29,7 +29,7 @@ mock.module('../projects/lib/sessions', () => ({
   },
 }));
 
-const { appendEvent, appendEvents, getEventAt, headPosition, listEvents, EVENT_ROUTE_QUEUE } = await import('./log');
+const { appendEvent, appendEvents, eventTypeCounts, getEventAt, headPosition, listEvents, EVENT_ROUTE_QUEUE } = await import('./log');
 const { routeEvent, deliverEvent, EVENT_DELIVER_QUEUE } = await import('../projects/events/dispatch');
 const { emitEvents } = await import('../projects/events/service');
 
@@ -132,6 +132,14 @@ describe('read', () => {
     const back = await listEvents(on.project_id, { before: 3, limit: 5 });
     expect(back.map((event) => event.position)).toEqual([2, 1]);
     expect((await listEvents(on.project_id, { subject: 'lead-1' })).length).toBe(2);
+  });
+
+  test('type counts cover the window and a prefix', async () => {
+    const counts = await eventTypeCounts(on.project_id, new Date(Date.now() - 3_600_000));
+    expect(counts.find((row) => row.type === 'load.ping.sent')?.count).toBe(50);
+    const sales = await eventTypeCounts(on.project_id, new Date(Date.now() - 3_600_000), 'sales.');
+    expect(sales.every((row) => row.type.startsWith('sales.'))).toBe(true);
+    expect(await eventTypeCounts(on.project_id, new Date(Date.now() + 3_600_000))).toEqual([]);
   });
 
   test('an audience hides an event from everyone outside it', async () => {

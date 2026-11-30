@@ -358,7 +358,7 @@ export async function eventTypeCounts(
     .where(
       and(
         eq(workspaceEvents.projectId, projectId),
-        sql`${workspaceEvents.recordedAt} >= ${since}`,
+        sql`${workspaceEvents.recordedAt} >= ${since.toISOString()}::timestamptz`,
         prefix ? sql`${workspaceEvents.type} LIKE ${globToLike(globPrefix(prefix))} || '%'` : undefined,
       ),
     )

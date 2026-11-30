@@ -1,0 +1,145 @@
+/**
+ * The workspace event log over HTTP and the real CLI. Spec: tests/spec/end-to-end.md § 38.
+ * Source of truth: apps/api/src/projects/routes/events.ts, apps/api/src/events/log.ts.
+ * The append, the router and the producers are proved in
+ * apps/api/src/events/integration-event-log.test.ts; this flow pins the contract.
+ */
+import { flow } from '../core/flow';
+import { AgentPrincipalsWorld, manifest } from '../fixtures/agent-principals';
+import { CliSandbox } from '../fixtures/cli';
+
+const EVENTS = '/v1/workspaces/:projectId/events';
+const ONE = '/v1/workspaces/:projectId/events/:eventId';
+const TYPES = '/v1/workspaces/:projectId/events/types';
+
+type Emitted = { id: string; position: number; type: string; depth: number; deduped: boolean };
+type Event = { id: string; position: number; type: string; source: string; subject: string | null; actor: { type: string } | null; data: Record<string, unknown> };
+
+flow(
+  'EVT-1',
+  {
+    domain: 'triggers',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      `GET ${EVENTS}`,
+      `POST ${EVENTS}`,
+      `GET ${ONE}`,
+      `GET ${TYPES}`,
+      'GET /v1/workspaces/:projectId/events/stream',
+      'POST /v1/workspaces/:projectId/triggers/runtime',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const sandbox = new CliSandbox('evt1');
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const params = { projectId: project.id };
+    try {
+      await ctx.step('with the flag off the log answers 403 feature_disabled', async () => {
+        (await owner.get(EVENTS, { params })).status(403).body().has('$.code', 'feature_disabled');
+      });
+      await world.setFeature('event_log', true);
+      await world.writeManifest(manifest('runtime-triggers'), 'ke2e: events agent');
+      const session = await world.mintAgentSession({ agent: 'kortix', launcher: ctx.P.OWNER });
+      let first: Emitted | undefined;
+
+      await ctx.step('a custom event is recorded once; its own id makes a retry a no-op', async () => {
+        const body = { type: 'deal.stage.changed', subject: 'deal-7', data: { stage: 'won' }, id: 'crm-1' };
+        const created = (await owner.post(EVENTS, body, { params })).status(201).json<{ events: Emitted[] }>().events;
+        first = created[0];
+        if (!first || first.deduped || first.position < 1) throw new Error(`emit wrong: ${JSON.stringify(created)}`);
+        const again = (await owner.post(EVENTS, body, { params })).status(201).json<{ events: Emitted[] }>().events[0];
+        if (!again?.deduped || again.id !== first.id || again.position !== first.position) throw new Error(`retry not deduped: ${JSON.stringify(again)}`);
+      });
+
+      await ctx.step('a reserved or malformed type is refused with 400 invalid_event', async () => {
+        (await owner.post(EVENTS, { type: 'email.message.received' }, { params })).status(400).body().has('$.code', 'invalid_event');
+        (await owner.post(EVENTS, { type: 'NoDots' }, { params })).status(400);
+      });
+
+      await ctx.step('the log lists it by type glob and from a position; the head covers it', async () => {
+        const page = (await owner.get(`${EVENTS}?type=deal.*`, { params })).status(200).json<{ events: Event[]; head: number }>();
+        const listed = page.events.find((e) => e.id === first!.id);
+        if (!listed || !listed.source.startsWith('person:') || listed.actor?.type !== 'person' || page.head < first!.position) {
+          throw new Error(`list wrong: ${JSON.stringify(page).slice(0, 600)}`);
+        }
+        const tail = (await owner.get(`${EVENTS}?after=${first!.position - 1}`, { params })).status(200).json<{ events: Event[] }>().events;
+        if (tail[0]?.id !== first!.id) throw new Error(`tail does not start at the event: ${JSON.stringify(tail[0])}`);
+      });
+
+      await ctx.step('one event reads with its causes and effects; an unknown id is 404', async () => {
+        (await owner.get(ONE, { params: { ...params, eventId: first!.id } })).status(200)
+          .body().has('$.event.id', first!.id).has('$.causes.length', 0).has('$.effects.length', 0);
+        (await owner.get(ONE, { params: { ...params, eventId: crypto.randomUUID() } })).status(404);
+      });
+
+      await ctx.step('the types list counts it', async () => {
+        const types = (await owner.get(TYPES, { params })).status(200).json<{ types: Array<{ type: string; count: number }> }>().types;
+        if (!types.some((t) => t.type === 'deal.stage.changed' && t.count >= 1)) throw new Error(`types: ${JSON.stringify(types)}`);
+      });
+
+      await ctx.step('an agent session wires its own handler: a runtime trigger on the log', async () => {
+        const agent = ctx.client.as({ ...ctx.P.OWNER, label: 'EVT1_AGENT_SESSION', auth: { mode: 'bearer', token: session.secret } });
+        const created = (await agent.post('/v1/workspaces/:projectId/triggers/runtime', {
+          prompt: 'A deal moved: {{ event.data.stage }}', source: { type: 'log', event: 'deal.*' }, target: { session_id: session.sessionId },
+        }, { params })).status(201).json<{ source: { type: string; events?: string[] } }>();
+        if (created.source.type !== 'log' || created.source.events?.[0] !== 'deal.*') throw new Error(`runtime trigger source: ${JSON.stringify(created.source)}`);
+      });
+
+      await ctx.step('the real CLI emits as the session and reads the log back', async () => {
+        const env = { KORTIX_TOKEN: session.secret, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id, KORTIX_SESSION_ID: session.sessionId };
+        const emitted = await sandbox.run(['events', 'emit', 'deal.stage.changed', '--subject', 'deal-8', '--data', '{"stage":"lost"}', '--json'], { env });
+        if (emitted.exitCode !== 0) throw new Error(`emit exit ${emitted.exitCode}: ${emitted.all.slice(0, 600)}`);
+        const event = JSON.parse(emitted.stdout) as Emitted;
+        const listed = await sandbox.run(['events', 'ls', '--type', 'deal.*', '--json'], { env });
+        if (listed.exitCode !== 0) throw new Error(`ls exit ${listed.exitCode}: ${listed.all.slice(0, 600)}`);
+        const row = (JSON.parse(listed.stdout) as { events: Event[] }).events.find((e) => e.id === event.id);
+        if (row?.source !== `session:${session.sessionId}` || row.subject !== 'deal-8') throw new Error(`ls row: ${JSON.stringify(row)}`);
+        const shown = await sandbox.run(['events', 'show', event.id, '--json'], { env });
+        if (shown.exitCode !== 0 || (JSON.parse(shown.stdout) as { event: Event }).event.id !== event.id) throw new Error(`show: ${shown.all.slice(0, 600)}`);
+      });
+
+      await ctx.step('the live tail streams an event emitted after it opened', async () => {
+        const auth = ctx.P.OWNER.auth;
+        if (auth.mode !== 'bearer') throw new Error('the owner has no bearer token');
+        await auth.ensureFresh?.();
+        const controller = new AbortController();
+        const response = await fetch(`${ctx.env.apiUrl}/workspaces/${project.id}/events/stream?type=tail.check.*`, {
+          headers: { authorization: `Bearer ${auth.token}` },
+          signal: controller.signal,
+        });
+        if (response.status !== 200 || !response.headers.get('content-type')?.includes('text/event-stream')) {
+          throw new Error(`stream answered ${response.status} ${response.headers.get('content-type')}: ${(await response.text()).slice(0, 300)}`);
+        }
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        const emitted = (await owner.post(EVENTS, { type: 'tail.check.sent', data: { n: 1 } }, { params })).status(201)
+          .json<{ events: Emitted[] }>().events[0]!;
+        let text = '';
+        const deadline = Date.now() + 15_000;
+        try {
+          while (!text.includes(emitted.id) && Date.now() < deadline) {
+            const chunk = await Promise.race([
+              reader.read(),
+              new Promise<{ done: true; value: undefined }>((resolve) => setTimeout(() => resolve({ done: true, value: undefined }), deadline - Date.now())),
+            ]);
+            if (chunk.done) break;
+            text += decoder.decode(chunk.value, { stream: true });
+          }
+        } finally {
+          controller.abort();
+        }
+        if (!text.includes(`id: ${emitted.position}`) || !text.includes(emitted.id)) throw new Error(`the tail did not deliver the event: ${text.slice(0, 400)}`);
+      });
+
+      await ctx.step('ANON → 401', async () => {
+        (await ctx.client.as(ctx.P.ANON).get(EVENTS, { params })).status(401);
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);

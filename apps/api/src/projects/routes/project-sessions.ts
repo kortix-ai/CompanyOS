@@ -77,6 +77,7 @@ import { readSessionReplyCounts } from '../lib/session-reply-counts';
 import { readActiveChildAgents } from '../lib/session-active-child';
 import { turnPublishVerdict } from '../lib/http-session-access';
 import { workspaceIdParam } from '../../shared/route-params';
+import { analyticsSource } from '../../middleware/analytics-source';
 
 const NO_USER_STATE = { pinnedAt: null, archivedAt: null };
 
@@ -365,6 +366,7 @@ export function registerProjectSessionsRoutes(): void {
     const result = await createSession({
       // The surface it came through: ui, cli or mobile (KRTX-2914).
       source: sessionCreateSurface(c.req.header('x-kortix-client-version')),
+      analyticsSource: analyticsSource(c),
       project: loaded.row,
       userId: loaded.userId,
       requestingPrincipalType:

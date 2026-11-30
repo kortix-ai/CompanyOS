@@ -138,34 +138,37 @@ function renderTurn(working: boolean) {
     </QueryClientProvider>
   );
 }
-const peerRow = () => mounted!.root.find((node) => node.props['data-testid'] === 'peer-message-turn');
-/** A hidden ancestor of the node, or null: a row in view has none. */
-const hiddenAncestor = (node: ReturnType<typeof peerRow>) => {
-  let current = node.parent;
-  while (current && !(current.type === 'div' && current.props.hidden)) current = current.parent;
-  return current;
+const peerRows = () => mounted!.root.findAll((node) => node.props['data-testid'] === 'peer-message-turn');
+const reportRow = () => mounted!.root.find((node) => node.props['data-testid'] === 'turn-report');
+/** Open the report's quiet line, the way a reader clicks it. */
+const openReport = async () => {
+  const trigger = reportRow().findAll((node) => node.props.role === 'button')[0]!;
+  await act(async () => trigger.props.onClick());
 };
+const LINE = 'reviewer · Review done, 2 comments';
 
-describe('a notice turn draws its notice row in the turn, in call order (KRTX-4732)', () => {
-  test('a settled report turn shows the peer message first, then its steps and the answer, with no row over the turn', () => {
+describe('a notice turn draws its report as one quiet line in the turn, in call order (KRTX-4732, KRTX-5238)', () => {
+  test('a settled report turn reads its report line first, then the answer, with no row over the turn', () => {
     const html = renderRow(reportTurn);
     expect(html).not.toContain('Worked for');
-    const row = html.indexOf('data-testid="peer-message-turn"');
+    const line = html.indexOf(`data-report-line="${LINE}"`);
     const answer = html.indexOf('Run is done: 2 of 3 checks passed.');
-    expect(row).toBeGreaterThan(-1);
-    expect(answer).toBeGreaterThan(row);
-    expect(html.slice(Math.max(0, row - 300), row)).not.toContain('hidden=""');
-    // One notice row, never a second copy as a user bubble.
-    expect(html.split('data-testid="peer-message-turn"')).toHaveLength(2);
+    expect(line).toBeGreaterThan(-1);
+    expect(answer).toBeGreaterThan(line);
+    // One report, closed: the full row and the raw message wait behind the line, never a user bubble.
+    expect(html.split('data-testid="turn-report"')).toHaveLength(2);
+    expect(html).not.toContain('data-testid="peer-message-turn"');
+    expect(html).not.toContain('Rebased and reviewed');
   });
 
-  test('a report turn that mounted live keeps its notice row in view at settle, without a remount', async () => {
+  test('opening the line shows the full report row once; it keeps its identity at settle, without a remount', async () => {
     await act(async () => { mounted = create(renderTurn(true)); });
-    const row = peerRow();
-    expect(hiddenAncestor(row)).toBeNull();
+    const line = reportRow();
+    expect(peerRows()).toHaveLength(0);
     await act(async () => mounted?.update(renderTurn(false)));
-    expect(peerRow()).toBe(row);
-    expect(hiddenAncestor(row)).toBeNull();
+    expect(reportRow()).toBe(line);
+    await openReport();
+    expect(peerRows()).toHaveLength(1);
   });
 
   test('a report turn with no answer keeps the row at the top level', () => {
@@ -184,13 +187,12 @@ describe('a notice turn draws its notice row in the turn, in call order (KRTX-47
     expect(html).not.toContain('Worked for');
   });
 
-  test('a settled notice turn answered inline keeps the row visible above the answer', () => {
-    // Inline mode (text + an answered question, no tool steps): the notice row still renders,
-    // visible above the inline answer.
+  test('a settled notice turn answered inline keeps its report line above the answer', () => {
+    // Inline mode (text + an answered question, no tool steps): the report's line still renders,
+    // in view, above the inline answer.
     const html = renderRow(inlineAnswerTurn);
-    const row = html.indexOf('data-testid="peer-message-turn"');
-    expect(row).toBeGreaterThan(-1);
-    expect(html.slice(Math.max(0, row - 300), row)).not.toContain('hidden=""');
-    expect(html).toContain('Going with the plan-based quote.');
+    const line = html.indexOf(`data-report-line="${LINE}"`);
+    expect(line).toBeGreaterThan(-1);
+    expect(html.indexOf('Going with the plan-based quote.')).toBeGreaterThan(line);
   });
 });

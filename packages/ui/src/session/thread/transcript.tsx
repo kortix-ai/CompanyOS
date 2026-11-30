@@ -71,6 +71,7 @@ import {
   stripSystemPtyText,
 } from './message-parsing';
 import { ActivityBurst, LiveStepsContext, burstDrawsRow } from '../turn/activity-burst';
+import { useReportLine } from '../turn/subagent-notice-row';
 import { WorkFoldContext } from '../turn/turn-work-accordion';
 import { CompactionFailedRow, CompactionMarker, compactionReset } from '../turn/compaction-card';
 import { ExpandableOutput } from '../turn/expandable-output';
@@ -114,6 +115,7 @@ import {
 
 import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
+import { BurstSummaryTrigger } from '../turn/burst-summary-trigger';
 import { useUserPreferencesStore, type ConversationDensity } from '../../internal/stores/user-preferences-store';
 import { SubagentDialog } from '../agents/subagent-view';
 import { parseNoticeBatch, parseSubagentNotice, type NoticeBatchItem, type SubagentNotice } from '../turn/subagent-notice';
@@ -1820,9 +1822,11 @@ function TurnToolBlocks(
     conversationDensity: ConversationDensity;
     /** The turn's notice row (a sub-agent's report, a teammate's update), first, before the work it led to (KRTX-4732). */
     workNotice?: ReactNode;
+    /** The report as one quiet line (`useReportLine`): the notice and the steps that lead its turn fold under it. */
+    reportLine?: string;
   },
 ) {
-  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice } = props;
+  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice, reportLine } = props;
   const { working, hasSteps, hasReasoning } = model;
   // The turn reads in call order, the way Claude.ai draws one: the agent's words in full, and
   // each run of steps between them as one closed row that only the reader opens. No row over
@@ -1859,6 +1863,17 @@ function TurnToolBlocks(
     () => sessionLogImageGenRuns(segments, { paths: imageGenPaths, digests: imageGenDigests }),
     [segments, imageGenPaths, imageGenDigests],
   );
+  // The runs of steps that lead a report's turn, before its first words: they fold under the report's line.
+  const reportLead = useMemo(() => {
+    if (!workNotice || !reportLine) return NO_SEGMENTS;
+    const lead: TurnSegments = [];
+    for (const segment of segments) {
+      if (segment.kind !== 'burst') break;
+      lead.push(segment);
+    }
+    return lead;
+  }, [workNotice, reportLine, segments]);
+  const reportLeadSet = useMemo(() => new Set(reportLead), [reportLead]);
   const renderSegment = (segment: TurnSegments[number]) => {
     const key = turnSegmentKey(segment);
     if (key === null) return null;
@@ -1915,12 +1930,31 @@ function TurnToolBlocks(
           {/* One keyed list in both states: each segment keeps its wrapper and its position, so
               nothing remounts when the turn ends, a `show` iframe does not reload, and a row the
               reader opened stays open. The notice row the turn's prompt carried reads first. */}
-          {workNotice && (
+          {workNotice && reportLine ? (
+            // A report reads as one quiet line, like a run of steps: the report row and the steps
+            // that lead its turn open under it (KRTX-5238). Live until the turn's first words.
+            <TurnReportRow
+              key="turn-notice"
+              line={reportLine}
+              live={working && reportLead.length === segments.length}
+            >
+              <WorkFoldContext.Provider value={!working}>{workNotice}</WorkFoldContext.Provider>
+              {reportLead.map((segment) => {
+                const node = renderSegment(segment);
+                return node ? (
+                  <div key={node.key} className="min-w-0">
+                    <WorkFoldContext.Provider value>{node}</WorkFoldContext.Provider>
+                  </div>
+                ) : null;
+              })}
+            </TurnReportRow>
+          ) : workNotice ? (
             <div key="turn-notice" className="min-w-0">
               <WorkFoldContext.Provider value={!working}>{workNotice}</WorkFoldContext.Provider>
             </div>
-          )}
+          ) : null}
           {segments.map((segment) => {
+            if (reportLeadSet.has(segment)) return null;
             const node = renderSegment(segment);
             if (!node) return null;
             return (
@@ -1939,6 +1973,28 @@ function TurnToolBlocks(
       </TurnLiveContext.Provider>
     )}
     </>
+  );
+}
+
+const NO_SEGMENTS: TurnSegments = [];
+
+/**
+ * A report as one quiet line ("agent-p · P done ›"), closed until the reader opens it: the report
+ * row and the steps that lead its turn sit under it (KRTX-5238). While the turn works on the
+ * report and has said nothing yet, the line is the turn's live line (`LiveStepsContext`).
+ */
+function TurnReportRow({ line, live, children }: { line: string; live: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const liveSteps = useContext(LiveStepsContext);
+  return (
+    <div data-testid="turn-report" data-report-line={line} className="min-w-0">
+      <Disclosure open={open} onOpenChange={setOpen} className="group/burst flex-row">
+        <BurstSummaryTrigger bare={false} running={live} title={line} live={live && liveSteps?.label ? liveSteps : undefined} />
+        <DisclosureContent>
+          <div className="mt-3 flex min-w-0 flex-col gap-3">{children}</div>
+        </DisclosureContent>
+      </Disclosure>
+    </div>
   );
 }
 
@@ -2686,6 +2742,8 @@ function SessionTurnImpl(props: SessionTurnProps) {
     : isAgentNoticeTurn(turn) && (model.working || turn.assistant.length > 0 || !!props.agentRun)
       ? noticeRow
       : undefined;
+  // A report reads as one quiet line in the transcript (`TurnReportRow`).
+  const reportLine = useReportLine(userContent);
   const status = useTurnLiveStatus({ turn, blocks: model.blocks, agentWorking: model.agentWorking });
   const retry = useTurnRetryState({ sessionStatus, isWorkingTurn });
   const meta = useTurnSettledMeta({ working: model.working, turn });
@@ -2762,10 +2820,9 @@ function SessionTurnImpl(props: SessionTurnProps) {
   if (props.runMember) {
     return (
       <div data-testid="agent-run-member" className="flex min-w-0 flex-col gap-3">
-        {noticeRow}
         <GenuiTelemetryContext.Provider value={genuiTelemetry}>
           <LiveStepsContext.Provider value={liveSteps}>
-            <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} />
+            <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={noticeRow} reportLine={reportLine} />
           </LiveStepsContext.Provider>
           <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
         </GenuiTelemetryContext.Provider>
@@ -2964,7 +3021,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
       <GenuiTelemetryContext.Provider value={genuiTelemetry}>
         <LiveStepsContext.Provider value={liveSteps}>
-          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} />
+          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} reportLine={reportLine} />
         </LiveStepsContext.Provider>
         <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
         {/* The run's report turns, after this turn's answer and in order (KRTX-4732, KRTX-5238).

@@ -1,29 +1,23 @@
 # Credentials and setup links
-
 How to get an API key or a connected app without sending the user to a
 settings page.
-
 ## The rule
-
 1. **You have the value** (pasted in chat, in a file, "use this key"):
    store it in the same turn. Do not mint a link, do not ask again, never
    echo the value. A `403` means your agent may not write secrets: use rule 2.
 2. **You lack the value:** mint a setup link and put its URL in your reply,
    in the same turn. Never ask for a key in chat. Never say "open Customize →
    Connectors".
-
 | You need | Mint | The user gets |
 | --- | --- | --- |
 | A key, token or other secret value | A secret link: `kortix secrets request` | A fill-in form |
 | A website's username and password, to sign in with the browser | A login link: `kortix secrets request NAME --login --site HOST` | A sign-in form |
 | An app account (Gmail, GitHub, …) | A connect link: `kortix connectors connect` | A sign-in |
-
 Slack is neither: `kortix channels connect` prints its install link. Never
 request `SLACK_BOT_TOKEN` and never add a connector for Slack: the channel
 is `kortix_slack`, which Kortix builds. Both links open a dialog in the web
 app and a tappable link in Slack or Teams. A value entered through a link
 never passes through you.
-
 ## Store a value you have
 
 ```sh
@@ -144,16 +138,7 @@ login), tell them once: "Everyone in the workspace can use it now. To keep it
 to you, run `kortix secrets share <NAME> --user me`." For a value only one
 agent's trigger needs, suggest `kortix secrets share <NAME> --agent <agent>`.
 
-## Create a Kortix service-account credential without seeing it
-
-```bash
-kortix secrets create-service-account BOT_TOKEN --name automation-bot --role member --description "Workspace automation" --json
-```
-
-The server creates the member service account and stores its bearer directly in
-`BOT_TOKEN`. The CLI sends metadata only and returns only `service_account_id`
-and `secret_name`, never the bearer. Do not ask for or print the token. Grant
-and configure delivery of the stored secret through the existing secret commands.
-Creation requires permission on the target workspace; `--workspace <id>` selects it.
-
-The new credential is App-only and is not injected into the requesting sandbox or available through connector secret reads. Map its identifier with the existing server-side App secret binding. This protects the provisioning API/CLI path, not against malicious App code: code you deploy controls its runtime environment and could print or expose its secrets. Never log or return those values. Scheduled/headless callers cannot use this operation.
+## Service account directly into a project secret
+`kortix secrets create-service-account BOT_TOKEN --name backend --role member --json` requires a live interactive session and the person's token-create rights; headless callers remain blocked. `--workspace <id>` selects the target; `--description` is optional.
+The server stores the bearer directly and returns only `service_account_id` and `secret_name`. Never request or print the token. This App-only secret is not injected into the requesting sandbox or available through connector reads; bind its identifier through the existing server-side App secret mapping.
+This protects the provisioning path, not against malicious App code: deployed code controls its environment and could expose secrets. Never log or return them. Delivery is locked; delete and recreate to rotate.

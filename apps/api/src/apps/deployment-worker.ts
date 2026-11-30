@@ -48,6 +48,7 @@ import {
   teardownAppRuntimes,
 } from './images';
 import { exponentialBackoffMs } from '../shared/backoff';
+import { diagnosisOf } from './runtime-diagnosis';
 
 export const APP_RUNTIME_VERSION =
   process.env.KORTIX_APP_RUNTIME_VERSION
@@ -907,8 +908,11 @@ async function recordDeploymentFailure(input: {
 }): Promise<void> {
   const { claimed, owner, hosting, state, error } = input;
   const { auditRef } = state;
-  const message = error instanceof Error ? error.message : String(error);
-  const disposition = appDeploymentFailureDisposition(message);
+  const reason = error instanceof Error ? error.message : String(error);
+  const disposition = appDeploymentFailureDisposition(reason);
+  // Classified on the readiness error alone: app output in a diagnosis must not change the code.
+  const diagnosis = diagnosisOf(error);
+  const message = diagnosis ? `${reason} ${diagnosis}` : reason;
   const permanent = error instanceof PermanentAppDeploymentError || disposition.permanent;
   const errorCode = error instanceof PermanentAppDeploymentError
     ? error.code

@@ -11,6 +11,7 @@ import {
   markerActive,
 } from './api/config.ts';
 import { ApiError, clientFromAuth, type ApiClient } from './api/client.ts';
+import { sandboxEnvValue } from './api/sandbox-env.ts';
 import { LINK_LOCATION, loadLink, resolveProjectId, resolveProjectRef } from './project-link.ts';
 import { ensureDefaultProjectBinding } from './project-bind.ts';
 import { NO_WORKSPACE_CODE, NO_WORKSPACE_LINE } from './api/no-workspace.ts';
@@ -388,6 +389,22 @@ interface LocatedSession {
 }
 
 /**
+ * The box's own session (`KORTIX_SESSION_ID`) lives in the box's own workspace
+ * (`KORTIX_PROJECT_ID`) and answers to the injected token, whatever checkout
+ * the command runs in. A clone linked to another workspace would otherwise
+ * send the session token there, and the API refuses it as cross-project: an
+ * agent could not queue a prompt into its own session from that clone.
+ * `--project`, `--host` and an in-sandbox `hosts use` keep their meaning.
+ */
+function ownSessionContext(sessionId: string, opts: ProjectContextOpts): ProjectContextOpts {
+  if (opts.projectArg || opts.hostArg || !hasEnvTokenHost() || markerActive()) return opts;
+  const ownSession = process.env.KORTIX_SESSION_ID?.trim();
+  const ownProject = sandboxEnvValue('KORTIX_PROJECT_ID');
+  if (!ownSession || !ownProject || sessionId !== ownSession) return opts;
+  return { ...opts, projectArg: ownProject, envPin: true };
+}
+
+/**
  * Resolve which project (and host) a session id lives in, and return the
  * already-fetched session row (no redundant re-fetch by the caller). Tries
  * the caller's normally-resolved context (--host/--project, link, or
@@ -405,6 +422,7 @@ export async function locateSessionAnywhere(
   opts: ProjectContextOpts,
   retryCommand: (hostName: string) => string,
 ): Promise<{ located: LocatedSession; switched: boolean } | null> {
+  opts = ownSessionContext(sessionId, opts);
   const projectPinned = Boolean(opts.projectArg);
   // A pinned host with literally no stored credentials can't be scanned
   // either — resolveProjectContext already explained that below.

@@ -182,6 +182,30 @@ Gaps before cells carry managed agents:
    celld node microVM when all its cells hibernate; just-bash and unkernel
    inside a cell's memory limits.
 
+### How cells scale and isolate (read from `../platinum`, 2026-11-30)
+
+Two meanings of "cell": a Platinum `runtime: cell` sandbox is one microVM
+running one celld node. celld's own "cell" is one Durable Object instance
+inside that node.
+
+| | Fact | Source |
+|---|---|---|
+| Per node | 4 GiB microVM (tier t1+), ~1,024 resident objects (fd limit 8,192), ~30 MB RSS idle | `infra/celld/README.md` "A cell needs tier t1" |
+| Per object | 128 MB V8 heap, 30 s CPU per request (max 300 s), memory guard at 85 % of the node incl. WASM memory | `infra/celld/fork/README.md` pt.2–pt.9 |
+| Hibernated object | 0 CPU, 0 RAM; wake 69.8 ms p50 | `infra/celld/README.md` "Measured behaviour" |
+| Scale-out ceiling | **All live nodes of one Worker run on ONE host.** A full host refuses a new node. Peer groups cap at 8 nodes. | `apps/api/src/workerFleetHost.ts`, `PEERING.md` |
+| Durability | Lose one microVM of a peered pair: 0 of 200 acked writes lost. Lose the host: 1.5–16 % lost (5 runs). | `PEERING.md` failure table |
+| Tenant boundary | The microVM, one Worker per fleet; celld is "not safe for hostile multi-tenant use" | `infra/celld/README.md` |
+| Storage fence | The host S3 gateway scopes every key to `orgs/<org>/workers/<worker>/`; env that moves the endpoint is refused | `CREDENTIALS.md`, `RUNBOOK.md` |
+| Network fence | nftables allows guest-to-guest only for same org + Worker + host; the unauthenticated `:8090` is closed by the allowlist and an operator-token patch | `PEERING.md`, `fork/README.md` |
+| Inside a node | Objects of one Worker share isolates and threads (one per CPU). Not a security boundary. A 30 s CPU request holds its thread. | `docs/runtimes.md` |
+| Agent trap | An object holds its input gate across storage calls only. `read → await model → write` interleaves: 30 concurrent writes ended at 1. | `infra/celld/README.md` "The application-side trap" |
+
+For agents this means: one org's active agents fit on one host (nodes × ~1,024
+resident objects), hibernated agents cost nothing, and host loss can drop the
+last seconds of a turn. Cross-host fleets need routable guest addresses, a
+Platinum change, not a celld setting.
+
 The managed agents product is then a Platinum-owned Worker (pi-durable) that
 Platinum deploys into each org's fleet: one Durable Object per agent session,
 tools over the sandbox API.

@@ -664,7 +664,6 @@ const LOGO_COVERS: Record<string, ComponentType<UseCaseCoverProps>> = {
       <FileSearch weight="fill" className={cn(big, 'text-blue-500')} />
     </FeatureCover>
   ),
-
 };
 
 // ── product scenes ──────────────────────────────────────────────────────────

@@ -829,6 +829,7 @@ function EditableAgentPage({
           <AgentTabBody>
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={draft}
@@ -1078,6 +1079,7 @@ function ReadOnlyAgentPage({
             {banner}
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={block}

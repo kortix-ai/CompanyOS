@@ -26392,6 +26392,32 @@
         "appsFailed": "Impossibile modificare le app dell'agente.",
         "role": "Ruolo"
       }
+    },
+    "reactions": {
+      "add": "Aggiungi reazione",
+      "more": "Altro",
+      "reactWith": "Reagisci con {emoji}",
+      "toggle": "Reazione {emoji}, {count}",
+      "reactedBy": "{names} ha reagito con {emoji}",
+      "you": "Tu",
+      "member": "Un membro",
+      "reactFailed": "La reazione non è stata salvata",
+      "answerGroup": "Risposta: {header}",
+      "answering": "Invio risposta {option}",
+      "voting": "Voto {option}",
+      "undo": "Annulla",
+      "votes": "{votes}/{quorum}",
+      "voted": "Voto contato: {votes} su {quorum}",
+      "voteCounted": "Voto contato",
+      "alreadyAnswered": "Qualcuno ha risposto per primo",
+      "notAllowed": "Solo chi ha avviato questo thread o un gestore del workspace può rispondere",
+      "answerFailed": "La risposta non è stata inviata. Rispondi nel thread.",
+      "answeredBy": "{name} ha risposto {option}",
+      "feedbackLabel": "Reazioni",
+      "feedbackValue": "{up} positive · {down} negative, ultimi {days} giorni",
+      "answerWith": "Rispondi {answer}",
+      "yes": "Sì",
+      "no": "No"
     }
   },
   "imageGen": {

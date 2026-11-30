@@ -80,7 +80,9 @@ function postWithFamily(url: URL, token: string, family: 4 | 6): Promise<number>
       {
         method: 'POST',
         family,
-        headers: { Authorization: `Bearer ${token}`, 'Content-Length': '0' },
+        // The Cloudflare edge in front of the API answers 403 to a request
+        // with no User-Agent, and `node:https` sends none (`fetch` does).
+        headers: { Authorization: `Bearer ${token}`, 'Content-Length': '0', 'User-Agent': 'kortix-agent' },
         timeout: TIMEOUT_MS,
       },
       (res) => {

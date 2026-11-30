@@ -257,7 +257,10 @@ day-of-week`. A 5-field expression works too (seconds = 0). Day-of-week
 - `reuse`: the same long-lived session every fire. Use it only when a run
   needs what earlier runs saw.
 - `keyed` with `session_key` (`"{{ body.thread_id }}"`): one session per key.
-- `pinned` with `session_id`: one named session.
+- `pinned` with `session_id`: one named session, and only it. When that
+  session failed or was deleted, the run fails with the reason and no other
+  session gets the prompt. Restart the session
+  (`kortix sessions restart <id>`) or pin the trigger to another one.
 
 ## Notify, or stay silent
 

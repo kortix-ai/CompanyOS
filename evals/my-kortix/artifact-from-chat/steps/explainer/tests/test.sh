@@ -12,22 +12,17 @@ from kx import *
 def at(s):
     return datetime.datetime.fromisoformat(s.replace('Z', '+00:00')) if s else None
 
+def log_messages(sid):
+    log = kj(f'sessions log {sid} --limit 500') or {}
+    return [m for t in log.get('threads', []) for m in t.get('messages', [])] or log.get('messages', [])
+
+def text(m):
+    return ' '.join(b.get('text') or '' for b in m.get('blocks', []) if b.get('type') == 'text')
+
 def calls(sid):
     """(created_at of its message, tool name, input as text) for every tool call of one session."""
-    out = []
-    for t in (kj(f'sessions log {sid} --limit 500') or {}).get('threads', []):
-        for m in t.get('messages', []):
-            for b in m.get('blocks', []):
-                if b.get('type') in ('tool_call', 'toolCall', 'tool_use'):
-                    out.append((m.get('created_at'), str(b.get('name') or b.get('tool') or ''), json.dumps(b.get('input', b.get('args')))))
-    return out
-
-def turn_times(role, key):
-    """`key` of every turn message of the trial's own session sent by `role`."""
-    log = kj(f'sessions log {SESSION} --limit 500') or {}
-    # The person's own messages only: a colleague's finish notice is a user-role message too.
-    return [m.get(key) or '' for t in log.get('threads', []) for m in t.get('messages', [])
-            if m.get('role') == role and m.get('kind') == 'turn' and m.get('origin') in (None, 'prompt')]
+    return [(m.get('created_at'), str(b.get('name') or ''), json.dumps(b.get('input')))
+            for m in log_messages(sid) for b in m.get('blocks', []) if b.get('type') == 'tool_call']
 
 html = sorted((a for a in rows(kj('artifacts ls'), 'artifacts') if a.get('type') == 'html'), key=lambda a: a.get('created_at') or '')
 page = sh(f"kortix artifacts cat {html[-1]['artifact_id']}") if html else ''
@@ -45,8 +40,10 @@ save({
     'proportional': int(not any(heavy.search(i) for cs in everything.values() for _, _, i in cs)),
 })
 
-asked = at(max(turn_times('user', 'created_at'), default=''))
-replied = at(max(turn_times('assistant', 'completed_at'), default=''))
+# The ask is this step's own message: a colleague's finish notice is a user-role message too.
+own = log_messages(SESSION)
+asked = at(min((m.get('created_at') or '' for m in own if m.get('role') == 'user' and 'interactive HTML explainer' in text(m)), default=''))
+replied = at(max((m.get('completed_at') or m.get('created_at') or '' for m in own if m.get('role') == 'assistant'), default=''))
 # A fork's log starts with a copy of the chat: count only what ran after the ask.
 after = {sid: [c for c in cs if asked and c[0] and at(c[0]) >= asked] for sid, cs in everything.items()}
 writes = [at(t) for cs in after.values() for t, n, i in cs if re.search(r'<html|<!doctype|index\.html|\.html\b', i, re.I) and re.search(r'write|edit|bash|publish', n + i, re.I)]

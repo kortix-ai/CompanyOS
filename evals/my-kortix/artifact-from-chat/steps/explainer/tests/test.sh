@@ -46,7 +46,8 @@ asked = at(min((m.get('created_at') or '' for m in own if m.get('role') == 'user
 replied = at(max((m.get('completed_at') or m.get('created_at') or '' for m in own if m.get('role') == 'assistant'), default=''))
 # A fork's log starts with a copy of the chat: count only what ran after the ask.
 after = {sid: [c for c in cs if asked and c[0] and at(c[0]) >= asked] for sid, cs in everything.items()}
-writes = [at(t) for cs in after.values() for t, n, i in cs if re.search(r'<html|<!doctype|index\.html|\.html\b', i, re.I) and re.search(r'write|edit|bash|publish', n + i, re.I)]
+# A file write that holds the page: write/edit of an .html file, or a shell command that writes html.
+writes = [at(t) for cs in after.values() for t, n, i in cs if (n in ('write', 'edit') and '.html' in i) or (n == 'bash' and re.search(r'<!doctype|<html', i, re.I))]
 browser = re.compile(r'browser|screenshot|playwright', re.I)
 seconds = lambda t: round((t - asked).total_seconds()) if t and asked else None
 json.dump({

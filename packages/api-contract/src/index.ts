@@ -2416,6 +2416,11 @@ export const TriggerRunListSchema = z.object({
   runs: z.array(TriggerRunSchema),
   /** Pass as `cursor` for the next page; null on the last page. A page can hold fewer than `limit` runs. */
   next_cursor: z.string().nullable(),
+  /**
+   * Runs this page read and left out because their session is not one the
+   * caller may open. An empty `runs` with `hidden_count > 0` means runs exist.
+   */
+  hidden_count: z.number().int().optional(),
 });
 export type TriggerRunList = z.infer<typeof TriggerRunListSchema>;
 

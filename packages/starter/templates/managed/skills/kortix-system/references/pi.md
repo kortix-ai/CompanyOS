@@ -150,6 +150,10 @@ export default function (pi) {
 - `pi.registerTool` adds a tool, `pi.on('<event>', handler)` a hook
   (`tool_call`, `before_agent_start`, `input`, …), `pi.registerCommand` a
   command. pi supplies `typebox` and the `@earendil-works/pi-*` packages.
+- A prompt `/<command> <args>` runs the command's handler, not a model turn.
+  A command sent while the agent works (`kortix sessions chat --queue`, a
+  message to your own session) runs as the next turn, after the running one
+  ends. End your turn to let it run.
 - The agent's permission rules run before any extension `tool_call` hook.
 - The session has no pi terminal UI: `ctx.ui` calls do nothing. Use the
   `question` tool.

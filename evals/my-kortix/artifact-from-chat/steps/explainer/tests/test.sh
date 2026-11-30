@@ -2,7 +2,8 @@
 # artifact: an html artifact exists. content: it holds the notes (Owl 15, Hawk 30, Eagle 60, Tuesday 10:00).
 # interactive: a control shows a role's rules. proportional: no session of the trial ran code tests,
 # browser test suites or repository research for one page. metrics.json (not graded): seconds from the
-# ask to the first html write, to the artifact and to the last reply, and the tool calls per session.
+# ask to the first html write, to the artifact and to the last reply, and the tool calls per session;
+# calls.json lists those calls.
 mkdir -p /logs/verifier
 python3 - <<'PY'
 import sys, datetime; sys.path.insert(0, '/tests')
@@ -24,7 +25,9 @@ def calls(sid):
 def turn_times(role, key):
     """`key` of every turn message of the trial's own session sent by `role`."""
     log = kj(f'sessions log {SESSION} --limit 500') or {}
-    return [m.get(key) or '' for t in log.get('threads', []) for m in t.get('messages', []) if m.get('role') == role and m.get('kind') == 'turn']
+    # The person's own messages only: a colleague's finish notice is a user-role message too.
+    return [m.get(key) or '' for t in log.get('threads', []) for m in t.get('messages', [])
+            if m.get('role') == role and m.get('kind') == 'turn' and m.get('origin') in (None, 'prompt')]
 
 html = sorted((a for a in rows(kj('artifacts ls'), 'artifacts') if a.get('type') == 'html'), key=lambda a: a.get('created_at') or '')
 page = sh(f"kortix artifacts cat {html[-1]['artifact_id']}") if html else ''
@@ -59,6 +62,7 @@ json.dump({
     'browser_calls': sum(1 for cs in after.values() for _, n, i in cs if browser.search(n) or browser.search(i)),
 }, open(f'{V}/metrics.json', 'w'), indent=1)
 print(open(f'{V}/metrics.json').read())
+json.dump({sid: [{'at': t, 'tool': n, 'input': i[:200]} for t, n, i in cs] for sid, cs in after.items()}, open(f'{V}/calls.json', 'w'), indent=1)
 PY
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

@@ -11,7 +11,6 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { projectSessions, projectSessionConnectorBindings } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { loadProjectForUser, loadVisibleSession, assertProjectCapability } from '../lib/access';
-import { sessionIsTombstoned } from '../lib/session-visibility';
 import { projectsApp } from '../lib/app';
 import { isUuid } from '../../shared/validate';
 import { readJsonObject } from '../../shared/http-body';
@@ -22,7 +21,7 @@ import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { resolveSessionAgentGrant } from '../lib/secret-grant';
 import { assertAgentScope } from '../../iam/agent-scope';
 import { accountMayUseManagedModels } from '../../billing/services/entitlements';
-import { mayChangeSessionModel, modelChangeResult, validateModelChangeShape } from '../lib/session-model-change';
+import { canChangeSessionModel, mayChangeSessionModel, modelChangeResult, validateModelChangeShape } from '../lib/session-model-change';
 import { pushSessionModelToSandbox, pushSessionScopeToSandbox } from '../lib/sandbox-env-sync';
 import { toSessionModelRef } from '../../llm-gateway/resolution/effective';
 import { admitSessionModelChange } from '../lib/session-model-keys';
@@ -405,11 +404,10 @@ export function registerSessionScopeRoutes(): void {
       if (shapeError) {
         return c.json({ error: shapeError.message, code: shapeError.code }, 400);
       }
-      // Every lifecycle status takes a model: a stopped, completed or failed
-      // session boots its next turn from this row. Only a deleted one refuses,
-      // as the prompt route does (`deleteSession()` leaves it 'stopped').
-      if (sessionIsTombstoned(visible.row)) {
-        return c.json({ error: 'session is deleted — restore it to change its model', code: 'SESSION_DELETED' }, 409);
+      // Refused before admission stores pooled keys; the store re-checks under its row lock.
+      const stateError = canChangeSessionModel(visible.row);
+      if (stateError) {
+        return c.json({ error: stateError.message, code: stateError.code }, 409);
       }
 
       // Same gate as create — otherwise this endpoint becomes the very back
@@ -485,6 +483,7 @@ export function registerSessionScopeRoutes(): void {
         key: switchInput.kind === 'switch' ? switchInput.key : crypto.randomUUID(),
         push: (model) => pushSessionModelToSandbox({ projectId, sessionId, model }),
       });
+      if (stored.kind === 'rejected') return c.json({ error: stored.rejection.message, code: stored.rejection.code }, 409);
       if (stored.kind === 'conflict') return c.json({ error: 'Retry key belongs to a different model switch' }, 409);
       if (stored.kind === 'limited') return c.json({ error: 'At most three self model switches per hour' }, 409);
       if (switchInput.kind === 'switch') {

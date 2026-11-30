@@ -1,5 +1,5 @@
 /**
- * Changing the model a RUNNING session uses.
+ * Changing the model a resumable session uses.
  *
  * `model` was create-only: the sandbox read `KORTIX_MODEL`
  * when it built OpenCode's config at spawn, and nothing re-pushed it, so a live
@@ -12,8 +12,11 @@
  */
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
+import { sessionIsTombstoned } from './session-visibility';
 
-export type ModelChangeRejection = { code: 'INVALID_SESSION_MODEL'; message: string };
+export type ModelChangeRejection =
+  | { code: 'INVALID_SESSION_MODEL'; message: string }
+  | { code: 'SESSION_DELETED'; message: string };
 
 /**
  * Shape-check a requested model id. Deliberately NOT an allow-list — that is
@@ -37,6 +40,19 @@ export function validateModelChangeShape(requested: string): ModelChangeRejectio
   const claudeAgent = checkClaudeAgentRef(trimmed);
   if (claudeAgent.kind === 'invalid') return { code: 'INVALID_SESSION_MODEL', message: claudeAgent.message };
   return null;
+}
+
+/**
+ * May this session's model change right now?
+ *
+ * Every lifecycle status may: a queued, stopped, completed or parked-failed
+ * session boots its next turn from this row, and a prompt resumes it. Only a
+ * deleted session is refused: `deleteSession()` stamps `metadata.deletedAt` and
+ * leaves the row 'stopped', and the prompt route refuses it the same way.
+ */
+export function canChangeSessionModel(row: { metadata: unknown }): ModelChangeRejection | null {
+  if (!sessionIsTombstoned(row)) return null;
+  return { code: 'SESSION_DELETED', message: 'session is deleted — restore it to change its model' };
 }
 
 /**

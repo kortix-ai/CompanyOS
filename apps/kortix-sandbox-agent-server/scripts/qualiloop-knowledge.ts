@@ -20,6 +20,7 @@ import { KORTIX_TOOLS, PLATFORM_TOOLS } from '../src/services/tools/host'
 import { messaging } from '../src/harness/pi/extensions/messaging'
 import { subagents } from '../src/harness/pi/extensions/subagents'
 import { workflow } from '../src/harness/pi/extensions/workflow'
+import { teamTasks } from '../src/harness/pi/extensions/team-tasks'
 
 const ROOT = resolve(import.meta.dir, '../../..')
 const file = process.argv[2]
@@ -49,7 +50,7 @@ const host: any = new Proxy({}, { get: (_t, key) => (key === 'then' ? undefined 
 for (const tool of createWorkspaceTools('/workspace')) add(tool)
 for (const [name, tool] of Object.entries({ ...KORTIX_TOOLS, ...PLATFORM_TOOLS })) add({ name, ...tool })
 add(createQuestionTool(host, () => undefined))
-for (const extension of [subagents(host), workflow(host), messaging(host)]) {
+for (const extension of [subagents(host), workflow(host), messaging(host), teamTasks({ ...host, isTeammate: () => false } as any)]) {
   const starts: Array<() => void> = []
   const pi: any = new Proxy({}, {
     get: (_t, key) =>

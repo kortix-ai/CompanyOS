@@ -1820,9 +1820,11 @@ function TurnToolBlocks(
     conversationDensity: ConversationDensity;
     /** The turn's notice row (a sub-agent's report, a teammate's update), first, before the work it led to (KRTX-4732). */
     workNotice?: ReactNode;
+    /** The error rows, before the segment at `index` (`turnErrorSegmentIndex`): the turn failed and went on. */
+    errorRow?: { index: number; node: ReactNode };
   },
 ) {
-  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice } = props;
+  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice, errorRow } = props;
   const { working, hasSteps, hasReasoning } = model;
   // The turn reads in call order, the way Claude.ai draws one: the agent's words in full, and
   // each run of steps between them as one closed row that only the reader opens. No row over
@@ -1907,7 +1909,7 @@ function TurnToolBlocks(
 			      questions are dropped entirely. Additionally, answered
 			      questions are dropped when rendering inline content (below),
 			      since that mode shows them already, in natural order. */}
-    {(working || hasSteps || hasReasoning || startedWork || !!workNotice) && (turn.assistant.length > 0 || !!workNotice) && (
+    {(working || hasSteps || hasReasoning || startedWork || !!workNotice) && (turn.assistant.length > 0 || !!workNotice) ? (
       // Every tool row below — the bursts' rows and the standalone ones —
       // reads this to tell a call that has not spoken YET from one that never
       // will. Provided here rather than per-row because `working` is a fact
@@ -1929,12 +1931,14 @@ function TurnToolBlocks(
               <WorkFoldContext.Provider value={!working}>{workNotice}</WorkFoldContext.Provider>
             </div>
           )}
-          {segments.map((segment) => {
+          {segments.map((segment, index) => {
             const node = renderSegment(segment);
-            if (!node) return null;
+            const failedHere = errorRow?.index === index ? <Fragment key="turn-error">{errorRow.node}</Fragment> : null;
+            if (!node) return failedHere;
             const isWork = folded.has(segment);
             return (
               <Fragment key={node.key}>
+                {failedHere}
                 {segment === workSplit?.work[0] && (
                   <TurnWorkFold
                     durationMs={sessionTurnDurationMs(turn)}
@@ -1957,6 +1961,9 @@ function TurnToolBlocks(
        </ImageGenPathsContext.Provider>
        </RecoveredCallsContext.Provider>
       </TurnLiveContext.Provider>
+    ) : (
+      // No steps section (a text-only turn): the error still sits before the later reply's words.
+      errorRow?.node ?? null
     )}
     </>
   );
@@ -2298,6 +2305,65 @@ function TurnAutoRetryNote({ count }: { count: number }) {
   );
 }
 
+/**
+ * Where a turn's error row goes among its steps: before the first segment a LATER reply drew, or
+ * after it when that segment is a run of steps that also holds the failed attempt's steps.
+ * A turn that failed and then went on (another attempt, a follow-up reply) shows the failure
+ * where it happened, not under the work that came after it. Null: the failed reply is the last
+ * one, or nothing after it drew, so the row goes after the turn's steps and answer.
+ */
+export function turnErrorSegmentIndex(
+  turn: Pick<SessionLogTurn, 'assistant'>,
+  segments: ReadonlyArray<SessionLogSegment>,
+): number | null {
+  const failed = turn.assistant.findIndex((message) => message.error);
+  if (failed < 0 || failed === turn.assistant.length - 1) return null;
+  const later = new Set<SessionLogBlock>(turn.assistant.slice(failed + 1).flatMap((message) => message.blocks));
+  const blocksOf = (segment: SessionLogSegment) => (segment.kind === 'burst' || segment.kind === 'show-group' ? segment.blocks : [segment.block]);
+  const index = segments.findIndex((segment) => blocksOf(segment).some((block) => later.has(block)));
+  if (index < 0) return null;
+  // A run of steps that spans the failure (the failed attempt's steps and the next one's) reads
+  // as one row: the error goes after it, before the words that followed.
+  const spans = blocksOf(segments[index]!).some((block) => !later.has(block));
+  if (!spans) return index;
+  return index + 1 < segments.length ? index + 1 : null;
+}
+
+/** The turn's error rows: the failure (or a space thread's calm line) and the auto-retry note.
+ *  An automatic provider-error recovery chain (KRTX-2597) renders ONE terminal row: a turn whose
+ *  failure the harness already continued (`turn.autoRetry?.continued`) yields its row to the
+ *  continuation's outcome, and the chain's end annotates how many automatic retries ran. */
+function TurnErrorRows({
+  turn,
+  errors,
+  quietBusy,
+  modelOptions,
+  projectId,
+  projectSessionId,
+}: Pick<SessionTurnProps, 'turn' | 'modelOptions' | 'projectId' | 'projectSessionId'> & { errors: TurnErrorState; quietBusy?: boolean }) {
+  const { turnErrorRow, turnErrorRowDetails, turnErrorRaw } = errors;
+  if (!turnErrorRow.text || turn.autoRetry?.continued) return null;
+  return (
+    <>
+      {quietBusy ? (
+        // A space's thread (messages only): one calm line with Retry; a stop has its own "Stopped" line.
+        turnErrorRow.isAbort ? null : (
+          <TurnFailedLine projectId={projectId} projectSessionId={projectSessionId} turn={turn} errorText={turnErrorRow.text} />
+        )
+      ) : (
+        <TurnErrorDisplay
+          errorText={turnErrorRow.text}
+          errorDetails={turnErrorRowDetails}
+          errorRaw={turnErrorRaw}
+          isAbort={turnErrorRow.isAbort}
+          modelOptions={modelOptions}
+        />
+      )}
+      {!turnErrorRow.isAbort && !!turn.autoRetry?.retries && <TurnAutoRetryNote count={turn.autoRetry.retries} />}
+    </>
+  );
+}
+
 /** The turn's footer: the working row, the error banner, the outcomes, the
  *  action bar, the connect-provider dialog, and who stopped the turn. */
 function TurnFooter(
@@ -2310,6 +2376,8 @@ function TurnFooter(
     liveInSteps?: boolean;
     /** The web pages this response read (`deriveTurnSources`). */
     sources: TurnSource[];
+    /** The caller drew the error rows where the turn failed (`TurnErrorRows`). */
+    errorPlaced?: boolean;
     model: TurnModelState;
     errors: TurnErrorState;
     answered: TurnAnsweredState;
@@ -2327,7 +2395,7 @@ function TurnFooter(
     projectId, projectSessionId,
   } = props;
   const { working, response } = model;
-  const { turnError, turnErrorRow, turnErrorRowDetails, turnErrorRaw } = errors;
+  const { turnError } = errors;
   const { statusPhrase, statusElapsedLabel } = status;
   const { retryInfo, retryMessage, retrySecondsLeft } = retry;
   const { turnEndedAt, turnDurationMs, costInfo } = meta;
@@ -2341,30 +2409,9 @@ function TurnFooter(
         hasText={model.response.trim() !== ''}
         openText={model.openText?.block.text}
       />
-    {/* ── Error (abort / failure banner) ──
-        An automatic provider-error recovery chain (KRTX-2597) renders ONE
-        terminal row: a turn whose failure the harness already continued
-        (`turn.autoRetry?.continued`) yields its row to the continuation's
-        outcome, and the chain's end annotates how many automatic retries
-        already ran. */}
-    {turnErrorRow.text && !turn.autoRetry?.continued && (
-      // A space's thread (messages only): one calm line with Retry; a stop has its own "Stopped" line.
-      props.quietBusy ? (
-        turnErrorRow.isAbort ? null : (
-          <TurnFailedLine projectId={projectId} projectSessionId={projectSessionId} turn={turn} errorText={turnErrorRow.text} />
-        )
-      ) : (
-        <TurnErrorDisplay
-          errorText={turnErrorRow.text}
-          errorDetails={turnErrorRowDetails}
-          errorRaw={turnErrorRaw}
-          isAbort={turnErrorRow.isAbort}
-          modelOptions={modelOptions}
-        />
-      )
-    )}
-    {turnErrorRow.text && !turnErrorRow.isAbort && !turn.autoRetry?.continued && !!turn.autoRetry?.retries && (
-      <TurnAutoRetryNote count={turn.autoRetry.retries} />
+    {/* The error sits where the turn failed (`TurnErrorRows`), unless the caller placed it. */}
+    {!props.errorPlaced && (
+      <TurnErrorRows turn={turn} errors={errors} quietBusy={props.quietBusy} modelOptions={modelOptions} projectId={projectId} projectSessionId={projectSessionId} />
     )}
     {/* A stopped turn remains distinct from a completed answer, including an own stop. */}
     {!working && !turn.autoRetry?.continued && (stoppedBy || errors.turnErrorIsAbort) && <TurnStoppedBy name={stoppedBy ?? undefined} />}
@@ -2777,6 +2824,13 @@ function SessionTurnImpl(props: SessionTurnProps) {
     [genuiScope, genuiModel],
   );
 
+  // The error sits where the turn failed: among its steps when a later reply went on, else after
+  // its answer and before its agents' reports (KRTX-5238). Never under work that came after it.
+  const errorIndex = useMemo(() => turnErrorSegmentIndex(turn, turnSegments), [turn, turnSegments]);
+  const errorNode = (
+    <TurnErrorRows turn={turn} errors={errors} modelOptions={props.modelOptions} projectId={props.projectId} projectSessionId={props.projectSessionId} />
+  );
+  const errorRow = errorIndex === null ? undefined : { index: errorIndex, node: errorNode };
   // A run member (KRTX-4732): its report, the work it led to and its words, under the turn that
   // started the agents.
   if (props.runMember) {
@@ -2785,12 +2839,13 @@ function SessionTurnImpl(props: SessionTurnProps) {
         {noticeRow}
         <GenuiTelemetryContext.Provider value={genuiTelemetry}>
           <LiveStepsContext.Provider value={liveSteps}>
-            <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} />
+            <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} errorRow={errorRow} />
           </LiveStepsContext.Provider>
           <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
         </GenuiTelemetryContext.Provider>
+        {!errorRow && errorNode}
         {/* One action bar per run: the host's, under the last reply (KRTX-5238). */}
-        <TurnFooter {...props} sources={sources} hideActionBar liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+        <TurnFooter {...props} sources={sources} errorPlaced hideActionBar liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
       </div>
     );
   }
@@ -2984,9 +3039,10 @@ function SessionTurnImpl(props: SessionTurnProps) {
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
       <GenuiTelemetryContext.Provider value={genuiTelemetry}>
         <LiveStepsContext.Provider value={liveSteps}>
-          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} />
+          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} errorRow={errorRow} />
         </LiveStepsContext.Provider>
         <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
+        {!errorRow && errorNode}
         {/* The run's report turns, after this turn's answer and in order (KRTX-4732, KRTX-5238).
             Content only ever appends under the turn. */}
         {runContent?.map((member) => (
@@ -2995,7 +3051,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       </GenuiTelemetryContext.Provider>
       {/* The busy row says the agent itself works. While only its agents work, their rows say so:
           a busy row under a finished answer read as the agent still working. */}
-      <TurnFooter {...props} sources={sources} liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+      <TurnFooter {...props} sources={sources} errorPlaced liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
     </div>
   );
 }

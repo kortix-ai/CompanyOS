@@ -1,7 +1,7 @@
 /** Session runtime: start (the unified open), restart, stop, and the current turn. */
 import { assertRepositoryConnected } from '../lib/git';
 import { checkBillingAdmission } from '../../billing/services/billing-gate';
-import { loadLifecycleSession, resolveSessionBinding } from './lib/route-bindings';
+import { loadLifecycleSession, readOnlySessionResponse, resolveSessionBinding } from './lib/route-bindings';
 import { auth, errors, json } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import {
@@ -81,7 +81,7 @@ export function registerSessionRuntimeRoutes(): void {
       assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
       stl.mark('session-loaded');
-      if (!visible) return c.json({ error: 'Not found' }, 404);
+      if (!visible) return (await readOnlySessionResponse(c, loaded, sessionId, 'start')) ?? c.json({ error: 'Not found' }, 404);
       // A deleted session must not answer `stage: "stopped"` — that reads as
       // restartable and the UI offers a Restart that can never work. 404, the
       // same answer the read-by-id gives (see sessionIsTombstoned).
@@ -202,7 +202,7 @@ export function registerSessionRuntimeRoutes(): void {
         loaded,
         sessionId,
         'Only the session owner or an account owner/admin can restart this session',
-        { rejectTombstoned: true },
+        { rejectTombstoned: true, action: 'restart' },
       );
       if (gate.kind === 'error') return gate.response;
       const { visible } = gate;
@@ -259,7 +259,7 @@ export function registerSessionRuntimeRoutes(): void {
         loaded,
         sessionId,
         'Only the session owner or an account owner/admin can continue this session',
-        { rejectTombstoned: true },
+        { rejectTombstoned: true, action: 'recover' },
       );
       if (gate.kind === 'error') return gate.response;
       const result = await recoverLostSession({ projectId, sessionId, accountId: loaded.row.accountId });
@@ -314,7 +314,7 @@ export function registerSessionRuntimeRoutes(): void {
         loaded,
         sessionId,
         'Only the session owner or an account owner/admin can stop this session',
-        { rejectTombstoned: false },
+        { rejectTombstoned: false, action: 'stop' },
       );
       if (gate.kind === 'error') return gate.response;
 

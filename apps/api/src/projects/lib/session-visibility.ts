@@ -15,7 +15,7 @@ import {
 // Straight from the engine, not the barrel (see project-access.ts): the barrel
 // is replaced wholesale by `mock.module` in several route tests.
 import { authorize } from '../../iam/authorize';
-import { credentialAgentGrant, isAgentPrincipalActor, type Actor } from '../../iam/actor';
+import { actorForUser, credentialAgentGrant, isAgentPrincipalActor, type Actor } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { agentMayPerform } from '../../iam/agent-scope';
@@ -126,21 +126,81 @@ export async function isSpawnAncestor(projectId: string, boundCredentialSessionI
   return (await loadSpawnAncestors(projectId, boundCredentialSessionId)).includes(sessionId);
 }
 
+type TokenTargetRow = {
+  sessionId: string;
+  accountId: string;
+  projectId: string;
+  createdBy: string | null;
+  visibility: string;
+  metadata: unknown;
+  origin: string | null;
+  initiatorType: string | null;
+  spaceId: string | null;
+};
+
 /**
- * May a session token message `sessionId`? The rule of `peer-messages`
- * (`projects/peer-messages/service.ts`): the person the token acts for may
- * prompt the session (`mayPromptSessions`), and the agent's grant holds
- * `project.session.start`. A token reads what it may message, so the read
- * gates ask this same question (`peerRead`, the proxy's file and log reads).
+ * How one session looks to a session token, with no human-only power.
+ *
+ * `token`: the ordinary visibility rules judged for the bound credential:
+ * another end user's backend session refused, the token's hidden channels
+ * refused, and neither account oversight nor the trigger-run manager override
+ * (both are a person's powers, never a token's). `person`: the same rules for
+ * the person the token acts for, with the manager override and without
+ * oversight. Null when the row is gone, deleted or in another workspace.
+ */
+async function tokenTargetVerdict(input: {
+  userId: string;
+  accountId: string;
+  projectId: string;
+  sessionId: string;
+  boundCredentialSessionId: string;
+}): Promise<{ row: TokenTargetRow; token: boolean; person: boolean } | null> {
+  // Loaded here, off the hot read path: only a refused token read asks it.
+  const { loadSessionAccessRows } = await import('../../notifications/access');
+  const row = (await loadSessionAccessRows([input.sessionId])).get(input.sessionId) as TokenTargetRow | undefined;
+  if (!row || row.projectId !== input.projectId || row.accountId !== input.accountId || sessionIsTombstoned(row)) return null;
+  const [subject, grants, hidden] = await Promise.all([
+    resolveShareSubject(input.userId),
+    loadSessionGrants([input.sessionId]),
+    hiddenSpaceIds(input.projectId, input.userId, input.boundCredentialSessionId),
+  ]);
+  const visibility = row.visibility as 'private' | 'project' | 'restricted';
+  const rowGrants = grants.get(input.sessionId) ?? [];
+  const spaceVisible = spaceVisibleFor(hidden, row.spaceId);
+  const context = { metadata: row.metadata, initiatorType: row.initiatorType, spaceVisible };
+  const bound = input.boundCredentialSessionId;
+  const token = isProjectSessionVisibleTo(visibility, row.createdBy, rowGrants, subject,
+    { origin: row.origin, sessionId: input.sessionId, callerSessionId: bound, boundCredentialSessionId: bound },
+    { ...context, canManageProject: false });
+  const triggerManager = !token && isTriggerRunSession(row) && isSessionTargetVisibleToCaller({
+    origin: row.origin, sessionId: input.sessionId, callerSessionId: bound, boundCredentialSessionId: bound,
+  }) && (await authorize(actorForUser(input.userId, input.accountId), 'project.trigger.update', { type: 'project', id: input.projectId })).allowed;
+  const person = token || (triggerManager && spaceVisible && isProjectSessionVisibleTo(visibility, row.createdBy, rowGrants, subject,
+    { origin: row.origin, sessionId: input.sessionId, callerSessionId: null, boundCredentialSessionId: null },
+    { ...context, canManageProject: true }));
+  return { row, token, person };
+}
+
+/**
+ * May a session token read `sessionId` as a session it may message (`peerRead`,
+ * the proxy's file and log reads)? Three things at once: the `peer-messages`
+ * rule (the person the token acts for may prompt the session, and the agent's
+ * grant holds `project.session.start`), and the session's own visibility judged
+ * for the token itself (`tokenTargetVerdict`): never another end user's backend
+ * session, never a hidden channel, never through oversight or the trigger-run
+ * manager override.
  */
 export async function sessionTokenMayMessage(input: {
   userId: string;
   accountId: string;
+  projectId: string;
   sessionId: string;
   agentMayPrompt: boolean;
+  boundCredentialSessionId: string | null;
 }): Promise<boolean> {
-  if (!input.agentMayPrompt) return false;
-  // Loaded here, off the hot read path: only a refused token read asks it.
+  if (!input.agentMayPrompt || !input.boundCredentialSessionId) return false;
+  const verdict = await tokenTargetVerdict({ ...input, boundCredentialSessionId: input.boundCredentialSessionId });
+  if (!verdict?.token) return false;
   const { mayPromptSessions } = await import('../../notifications/access');
   return (await mayPromptSessions(input.userId, input.accountId, [input.sessionId])).has(input.sessionId);
 }
@@ -528,8 +588,10 @@ async function sessionReadAccess(
     (await sessionTokenMayMessage({
       userId: loaded.userId,
       accountId: loaded.row.accountId,
+      projectId: loaded.row.projectId,
       sessionId,
       agentMayPrompt: agentGrantMayPrompt(loaded.actor),
+      boundCredentialSessionId,
     }));
   if (peer) visible = true;
   const reader = opts.triggerReaderRead === true &&
@@ -647,25 +709,22 @@ export async function agentSessionReadRefusal(
   boundCredentialSessionId: string | null,
 ): Promise<{ error: string; code: 'session_not_readable_by_agent' } | null> {
   if (!loaded.actor || !isAgentPrincipalActor(loaded.actor) || !boundCredentialSessionId) return null;
-  // Loaded here, off the hot read path: only a refused agent read asks it.
-  const { loadSessionAccessRows, maySeeSessions } = await import('../../notifications/access');
-  const row = (await loadSessionAccessRows([sessionId])).get(sessionId);
-  if (!row || row.projectId !== loaded.row.projectId || row.accountId !== loaded.row.accountId) return null;
-  if (!isSessionTargetVisibleToCaller({
-    origin: row.origin ?? null,
+  const verdict = await tokenTargetVerdict({
+    userId: loaded.userId,
+    accountId: loaded.row.accountId,
+    projectId: loaded.row.projectId,
     sessionId,
-    callerSessionId: boundCredentialSessionId,
     boundCredentialSessionId,
-  })) return null;
-  const hidden = await hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
-  if (!spaceVisibleFor(hidden, row.spaceId ?? null)) return null;
-  if (!(await maySeeSessions(loaded.userId, [row])).has(sessionId)) return null;
+  });
+  if (!verdict?.person) return null;
   const agent = credentialAgentGrant(loaded.actor)?.agent ?? 'this agent';
   const short = sessionId.slice(0, 8);
   const reads = 'its own session, the sessions it started, the sessions that started it, sessions shared with the workspace, and sessions it may message';
-  const why = agentGrantMayPrompt(loaded.actor)
-    ? `the person it acts for may see session ${short} but may not prompt it`
-    : `it may not message other sessions: its kortix_permissions lack ${toWorkspaceAction(PROJECT_ACTIONS.PROJECT_SESSION_START)}`;
+  const why = !agentGrantMayPrompt(loaded.actor)
+    ? `it may not message other sessions: its kortix_permissions lack ${toWorkspaceAction(PROJECT_ACTIONS.PROJECT_SESSION_START)}`
+    : !verdict.token
+      ? `its person sees that trigger run with a manager's standing, which an agent token never carries. Message it: kortix sessions message ${short} "…"`
+      : `the person it acts for may see session ${short} but may not prompt it`;
   return {
     code: 'session_not_readable_by_agent',
     error: `Agent "${agent}" reads ${reads}. It may not read session ${short}: ${why}.`,

@@ -1449,6 +1449,7 @@ flow(
       'GET /v1/workspaces/:projectId/sessions/:sessionId',
       'GET /v1/workspaces/:projectId/sessions/:sessionId/reachable',
       'POST /v1/workspaces/:projectId/sessions/:sessionId/prompts',
+      'PATCH /v1/accounts/:accountId/iam/session-oversight',
     ],
   },
   async (ctx) => {
@@ -1487,8 +1488,15 @@ flow(
         if (!row?.can_receive) throw new Error(`sibling not messageable: ${reach.text().slice(0, 400)}`);
         (await read(child, sibling.sessionId)).status(200).body().has('$.session_id', sibling.sessionId);
       });
-      await ctx.step('the child reads a private trigger run its person may prompt (200)', async () => {
-        (await read(child, triggerRun.sessionId)).status(200).body().has('$.session_id', triggerRun.sessionId);
+      await ctx.step("a private trigger run its person reads only with a manager's standing stays closed: 403 naming that standing", async () => {
+        const r = await read(child, triggerRun.sessionId);
+        r.status(403).body().has('$.code', 'session_not_readable_by_agent');
+        if (!r.json<{ error: string }>().error.includes("manager's standing")) throw new Error(`reason: ${r.text().slice(0, 400)}`);
+      });
+      await ctx.step("another end user's backend session of the same person stays 404, though the person may prompt it", async () => {
+        const backend = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+        await world.db.query(`UPDATE kortix.project_sessions SET origin = 'backend' WHERE session_id = $1`, [backend]);
+        (await read(child, backend)).status(404);
       });
       await ctx.step('a read is not a prompt: the child prompting its sibling directly answers 403 session_read_only', async () => {
         const r = await child.client.post('/v1/workspaces/:projectId/sessions/:sessionId/prompts',
@@ -1507,6 +1515,13 @@ flow(
       });
       await ctx.step("another member's private session, which the person may not see, stays 404", async () => {
         (await read(child, othersPrivate)).status(404);
+      });
+      await ctx.step("with account session oversight on, the owner opens that session, and the owner's agent token still answers 404", async () => {
+        (await world.owner.patch('/v1/accounts/:accountId/iam/session-oversight', { enabled: true }, { params: { accountId: team.id } }))
+          .status(200).body().has('$.enabled', true);
+        (await world.owner.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId: othersPrivate } })).status(200);
+        (await read(child, othersPrivate)).status(404);
+        (await world.owner.patch('/v1/accounts/:accountId/iam/session-oversight', { enabled: false }, { params: { accountId: team.id } })).status(200);
       });
       await ctx.step('real CLI: `kortix sessions info <sibling>` from the child exits 0 and names the sibling', async () => {
         const r = await sandbox.run(['sessions', 'info', sibling.sessionId, '--json'], { env: env(child) });

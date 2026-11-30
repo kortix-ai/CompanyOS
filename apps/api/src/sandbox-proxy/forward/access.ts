@@ -148,8 +148,10 @@ export async function refuseSessionOrControlAccess(input: {
           return surface.sessionTokenMayMessage({
             userId,
             accountId: record.accountId,
+            projectId: record.projectId,
             sessionId: record.sessionId,
             agentMayPrompt: access.kind === 'principal' && access.agentMayMessage === true,
+            boundCredentialSessionId,
           });
         }
       : undefined;

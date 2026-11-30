@@ -14,6 +14,7 @@
  * `resolveGrantedSecretEnv` and `secret-grant.ts`.
  */
 
+import { isMyKortixAgentName } from '@kortix/shared';
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 
 /**
@@ -487,6 +488,18 @@ export interface SecretDeliveryInput {
    * widened.
    */
   unscopedGrantDeliversHandles?: boolean;
+}
+
+/**
+ * Does My Kortix's `'all'` grant deliver egress and broker handles here?
+ * Both agents must be My Kortix: the session's own agent (`project_sessions.agent_name`,
+ * set by the server at create) AND the agent running now (the token's
+ * `AgentGrant.agent`, or the turn's requested agent). A turn body or a token
+ * alone cannot claim it: a worker session that asks for `agent: mykortix`, or
+ * a session that switched away from My Kortix, gets the ordinary rule.
+ */
+export function myKortixDeliversHandles(sessionAgent: string | null | undefined, runningAgent: string | null | undefined): boolean {
+  return isMyKortixAgentName(sessionAgent ?? '') && isMyKortixAgentName(runningAgent ?? '');
 }
 
 /** Grant/allowlist membership. Case-insensitive, matching `agentMayUseEnv` and

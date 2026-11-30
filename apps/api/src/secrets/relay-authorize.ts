@@ -23,7 +23,6 @@
  * upgrade receives their verdict through a signed ticket rather than redoing
  * them.
  */
-import { isMyKortixAgentName } from '@kortix/shared';
 import { createHash } from 'node:crypto';
 import {
   projectSecrets,
@@ -44,6 +43,7 @@ import { networkBoundaryPolicyError } from './network-boundary';
 import {
   matchRule,
   mintHandle,
+  myKortixDeliversHandles,
   parseHandle,
   resolveSecretDelivery,
   type OutboundRequestShape,
@@ -263,6 +263,7 @@ export async function authorizeSecretRelay(
     .select({
       sessionId: projectSessions.sessionId,
       secretsAllowlist: projectSessions.secretsAllowlist,
+      agentName: projectSessions.agentName,
     })
     .from(projectSessions)
     .where(
@@ -342,7 +343,7 @@ export async function authorizeSecretRelay(
 
   const effectiveGrantEnv = intersectSecretGrants(input.agentGrantEnv, session.secretsAllowlist);
   // The same decision the session's env sync made when it minted the handle.
-  const unscopedGrantDeliversHandles = isMyKortixAgentName(input.agentName ?? '');
+  const unscopedGrantDeliversHandles = myKortixDeliversHandles(session.agentName, input.agentName);
   const delivery = resolveSecretDelivery({
     identifier: input.identifier,
     strategy: shared.strategy,

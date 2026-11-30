@@ -12,6 +12,7 @@ import {
   matchRule,
   maxStrategy,
   mintHandle,
+  myKortixDeliversHandles,
   newLookupId,
   parseEgressPolicy,
   parseHandle,
@@ -508,6 +509,15 @@ describe('resolveSecretDelivery — the agent grant', () => {
         strategy,
       });
     }
+  });
+
+  test('only a My Kortix session running My Kortix gets the flag', () => {
+    expect(myKortixDeliversHandles('mykortix', 'mykortix')).toBe(true);
+    // A worker session whose turn body asks for My Kortix.
+    expect(myKortixDeliversHandles('worker', 'mykortix')).toBe(false);
+    // A My Kortix session that switched to another agent.
+    expect(myKortixDeliversHandles('mykortix', 'worker')).toBe(false);
+    expect(myKortixDeliversHandles(null, 'mykortix')).toBe(false);
   });
 
   test('the flag widens nothing else: a null grant, a denied row, no session and the allowlist still withhold', () => {

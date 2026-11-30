@@ -12,7 +12,7 @@ import { connectorConnections, connectorActions, connectorPolicies, connectorPol
  */
 import { and, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { getImpersonationContext } from '../shared/impersonation';
-import { parse as parseYaml } from 'yaml';
+import { parseYamlText } from '@kortix/manifest-schema';
 import { hasEmailInboxes, loadSlackInstall, purgeLegacyEmailState } from '../channels/install-store';
 import { assertAllowedEndpointUrl, assertAllowedSourceAddress } from '../shared/source-address-guard';
 import { safeEgressFetch, UnsafeEgressError } from '../shared/ssrf-guard';
@@ -1710,7 +1710,7 @@ async function loadHttpRoutes(
       throw err;
     }
   }
-  const parsed = /\.ya?ml$/i.test(spec) ? parseYaml(raw) : JSON.parse(raw);
+  const parsed = /\.ya?ml$/i.test(spec) ? parseYamlText(raw) : JSON.parse(raw);
   const routes = Array.isArray(parsed?.routes) ? parsed.routes : [];
   return routes as HttpRouteSpec[];
 }

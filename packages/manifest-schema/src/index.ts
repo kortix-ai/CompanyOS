@@ -24,7 +24,8 @@ import { Cron } from 'croner';
 import { parseTriggerReaders } from './trigger-readers';
 export { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { normalizeTriggerList } from './trigger-shape';
-import { Document, isMap, LineCounter, parseDocument } from 'yaml';
+import { Document, isMap, isSeq, LineCounter, type Pair, type YAMLMap } from 'yaml';
+import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
 import { type AppliedFix, applyDeprecations, DEPRECATIONS } from './deprecations';
 import { MANIFEST_SYNTAX_ISSUE_PATH, yamlErrorSummary } from './format';
 import { legacyFormatMessage, legacyFormatOf } from './legacy';
@@ -34,7 +35,7 @@ import { normalizeImportPath } from './imports';
 import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } from '@kortix/shared/app-config';
 import { appReleaseInputFromBlock } from './app-config';
 import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
-import { validateManifestBody } from './index.v3';
+import { collectionLimitIssues, validateManifestBody } from './index.v3';
 export { normalizeEvalConfig, readEvalSuites, validateEvals, type EvalConfigIssue, type EvalSuiteDeclaration } from './evals';
 import { validateAgentPolicySetRefs, validateConnectorPolicySets } from './policy-sets';
 import {
@@ -149,8 +150,10 @@ export {
   parseJsonc,
   parseLegacyToml,
   renderManifest,
+  frontmatterBody,
   splitFrontmatter,
 } from './legacy';
+export { parseYamlDocument, parseYamlText, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
 export {
   declaredEnvironments,
@@ -310,6 +313,7 @@ export {
   excludedNamesV3,
   type ExtensionV3,
   grantedNamesV3,
+  MANIFEST_COLLECTION_LIMITS,
   type ManifestV3,
   SPACE_HEADER_ITEMS,
   SPACE_TAB_TYPES,
@@ -458,26 +462,86 @@ export interface ManifestValidationResult {
 }
 
 /**
+ * The most issues, warnings included, one validation collects. Past it,
+ * validation stops and adds `MANIFEST_TOO_MANY_ISSUES_PATH`: the file is not
+ * applied (`usableManifest`). Each issue carries a message, so a file of
+ * 100,000 unknown keys took 1.2 s to validate without it. A file within
+ * `MANIFEST_COLLECTION_LIMITS` with a few deprecated shapes per entry stays
+ * far below it.
+ */
+export const MANIFEST_VALIDATION_ISSUE_MAX = 5000;
+/** The `path` of the issue a validation past `MANIFEST_VALIDATION_ISSUE_MAX` ends with. */
+export const MANIFEST_TOO_MANY_ISSUES_PATH = '<issues>';
+
+class TooManyIssues extends Error {}
+
+/** An issue list whose `push` throws `TooManyIssues` past `MANIFEST_VALIDATION_ISSUE_MAX`. */
+function boundedIssueList(): ManifestIssue[] {
+  const issues: ManifestIssue[] = [];
+  const push = issues.push.bind(issues);
+  issues.push = (...items: ManifestIssue[]) => {
+    if (issues.length + items.length > MANIFEST_VALIDATION_ISSUE_MAX) throw new TooManyIssues();
+    return push(...items);
+  };
+  return issues;
+}
+
+/**
  * Validate a manifest: the raw kortix.yaml text (CLI, git pushes) or an
  * already-parsed object.
  */
 export function validateManifest(input: string | Record<string, unknown>): ManifestValidationResult {
-  const issues: ManifestIssue[] = [];
+  const issues = boundedIssueList();
+  try {
+    return validateManifestInto(input, issues);
+  } catch (error) {
+    if (!(error instanceof TooManyIssues)) throw error;
+    const listed = [...issues];
+    if (typeof input === 'string') locateIssues(input, listed);
+    listed.push({
+      path: MANIFEST_TOO_MANY_ISSUES_PATH,
+      message: `kortix.yaml has more than ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} problems; the first ${MANIFEST_VALIDATION_ISSUE_MAX.toLocaleString('en-US')} are listed. Nothing in the file runs until it has fewer.`,
+      severity: 'error',
+    });
+    return { valid: false, parsed: null, issues: listed };
+  }
+}
+
+function validateManifestInto(input: string | Record<string, unknown>, issues: ManifestIssue[]): ManifestValidationResult {
   let doc: Document;
   if (typeof input === 'string') {
-    doc = parseDocument(input);
+    doc = parseYamlDocument(input);
     const error = doc.errors[0];
     if (error) {
       const pos = error.linePos?.[0];
       issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlErrorSummary(error.message)}.`, severity: 'error', line: pos?.line, column: pos?.col });
-      return { valid: false, parsed: null, issues };
+      return { valid: false, parsed: null, issues: [...issues] };
     }
   } else {
     doc = new Document(input);
   }
   const asObject = (value: unknown): Record<string, unknown> =>
     value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  let parsed = typeof input === 'string' ? asObject(doc.toJS()) : input;
+  let parsed: Record<string, unknown>;
+  if (typeof input === 'string') {
+    // An alias repeats what its anchor names: the value can be far larger than the text.
+    const value = yamlTextValue(doc);
+    if (value === TOO_LARGE) {
+      issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+      return { valid: false, parsed: null, issues: [...issues] };
+    }
+    parsed = asObject(value);
+  } else {
+    parsed = input;
+  }
+
+  // A collection past its limit: nothing else is checked, and the file is not applied.
+  const overLimit = collectionLimitIssues(parsed);
+  if (overLimit.length > 0) {
+    issues.push(...overLimit);
+    if (typeof input === 'string') locateIssues(input, issues);
+    return { valid: false, parsed, issues: [...issues] };
+  }
 
   if (validateVersionKey(parsed.kortix_version, issues)) {
     // Deprecated shapes are rewritten in memory: the body is checked, and `parsed` returned, in the latest shape.
@@ -493,7 +557,8 @@ export function validateManifest(input: string | Record<string, unknown>): Manif
   return {
     valid: !issues.some((i) => i.severity === 'error'),
     parsed,
-    issues,
+    // A plain array: a caller may add its own issues.
+    issues: [...issues],
   };
 }
 
@@ -660,15 +725,35 @@ function issuePathKeys(path: string): Array<string | number> {
 export function locateIssues(text: string, issues: ManifestIssue[]): void {
   if (!issues.some((issue) => issue.line === undefined)) return;
   const lineCounter = new LineCounter();
-  const doc = parseDocument(text, { lineCounter });
-  const start = (keys: Array<string | number>): number | undefined => {
-    const parent = keys.length > 1 ? doc.getIn(keys.slice(0, -1), true) : doc.contents;
-    const last = keys[keys.length - 1];
-    if (isMap(parent)) {
-      const pair = parent.items.find((item) => (item.key as { value?: unknown } | null)?.value === last);
-      return (pair?.key as { range?: [number, number, number] } | null)?.range?.[0];
+  const doc = parseYamlDocument(text, { lineCounter });
+  // Each map's keys are indexed once, on first use: a file with thousands of
+  // agents, and an issue on each, looks each one up instead of scanning the map.
+  const indexed = new Map<YAMLMap, Map<unknown, Pair>>();
+  const pairOf = (map: YAMLMap, key: string | number): Pair | undefined => {
+    let index = indexed.get(map);
+    if (!index) {
+      index = new Map();
+      for (const item of map.items) {
+        const value = (item.key as { value?: unknown } | null)?.value;
+        if (!index.has(value)) index.set(value, item);
+      }
+      indexed.set(map, index);
     }
-    return (doc.getIn(keys, true) as { range?: [number, number, number] } | undefined)?.range?.[0];
+    return index.get(key);
+  };
+  const nodeAt = (keys: Array<string | number>): unknown => {
+    let node: unknown = doc.contents;
+    for (const key of keys) {
+      if (isMap(node)) node = pairOf(node, key)?.value;
+      else if (isSeq(node) && typeof key === 'number') node = node.items[key];
+      else return undefined;
+    }
+    return node;
+  };
+  const start = (keys: Array<string | number>): number | undefined => {
+    const parent = keys.length > 1 ? nodeAt(keys.slice(0, -1)) : doc.contents;
+    if (isMap(parent)) return (pairOf(parent, keys[keys.length - 1]!)?.key as { range?: [number, number, number] } | null)?.range?.[0];
+    return (nodeAt(keys) as { range?: [number, number, number] } | undefined)?.range?.[0];
   };
   for (const issue of issues) {
     if (issue.line !== undefined) continue;
@@ -764,7 +849,7 @@ function deprecationIssue({ id, path }: AppliedFix): ManifestIssue {
  * the merged document is already in the latest shape.
  */
 export function deprecationIssues(text: string): ManifestIssue[] {
-  const doc = parseDocument(text);
+  const doc = parseYamlDocument(text);
   if (doc.errors.length > 0) return [];
   const issues = applyDeprecations(doc).map(deprecationIssue);
   locateIssues(text, issues);

@@ -3,7 +3,7 @@
  * fetch from a URL or read from the repo). Kept dependency-free (only the `yaml`
  * parser) so it's unit-testable in isolation from the sync sweep + DB.
  */
-import { parse as parseYaml } from 'yaml';
+import { parseYamlText } from '@kortix/manifest-schema';
 
 /**
  * Typed error for a spec source that could not be loaded: the fetch failed (a
@@ -57,8 +57,10 @@ export function parseSpecDocument(raw: string, source: string): any {
   } catch {
     try {
       // maxAliasCount (yaml's default of 100) guards against billion-laughs
-      // alias expansion from a hostile remote spec.
-      doc = parseYaml(text);
+      // alias expansion from a hostile remote spec. The callers bound the
+      // text (20 MB for a fetched spec); this parse only drops the library's
+      // duplicate-key check, whose time grows with the square of a map's keys.
+      doc = parseYamlText(text, { maxChars: Number.POSITIVE_INFINITY });
     } catch (e) {
       parseErr = e as Error;
     }

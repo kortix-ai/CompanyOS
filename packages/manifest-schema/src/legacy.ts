@@ -14,7 +14,7 @@
  */
 
 import { parse as parseToml } from 'smol-toml';
-import { parse as parseYaml } from 'yaml';
+import { parseYamlText } from './yaml-text';
 import { EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, KORTIX_TOOL_NAMES, kortixToolRef, REGISTRY_NAME_RE, selectedKortixTools } from './constants';
 import { fixManifestText } from './deprecations';
 import { parseManifestText, serializeManifestObject } from './format';
@@ -79,17 +79,30 @@ export function parseLegacyToml(text: string): Table {
   return table(parseToml(text)) ?? {};
 }
 
+/** A Markdown file's frontmatter block (`---` lines) and the text after it. */
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/;
+
+/**
+ * The text after a Markdown file's frontmatter, without parsing the
+ * frontmatter: the body `splitFrontmatter` returns. A file without
+ * frontmatter is all body.
+ */
+export function frontmatterBody(text: string): string {
+  const match = FRONTMATTER_RE.exec(text);
+  return match ? match[2]!.replace(/^\s*\n/, '') : text;
+}
+
 /**
  * `---` frontmatter and the body after it. Frontmatter that is not strict YAML
  * (OpenCode read it leniently) falls back to its top-level `key: value` lines;
  * `loose` says so.
  */
 export function splitFrontmatter(text: string): { frontmatter: Table; body: string; loose?: true } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text);
+  const match = FRONTMATTER_RE.exec(text);
   if (!match) return { frontmatter: {}, body: text };
   const body = match[2]!.replace(/^\s*\n/, '');
   try {
-    return { frontmatter: table(parseYaml(match[1]!)) ?? {}, body };
+    return { frontmatter: table(parseYamlText(match[1]!)) ?? {}, body };
   } catch {
     const frontmatter: Table = {};
     for (const line of match[1]!.split(/\r?\n/)) {

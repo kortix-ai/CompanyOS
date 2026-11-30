@@ -2,8 +2,9 @@
  * The manifest file: `kortix.yaml` (or `kortix.yml`), read and written as YAML.
  */
 
-import { parseDocument, stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml } from 'yaml';
 import { applyDeprecations } from './deprecations';
+import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
 
 export const MANIFEST_FILENAME = 'kortix.yaml';
 
@@ -74,20 +75,59 @@ export function isManifestSyntaxError(err: unknown): err is ManifestSyntaxError 
 /**
  * Parse manifest text into the object a reader uses: the LATEST shape, with
  * every deprecated shape rewritten (`./deprecations.ts`). Throws
- * `ManifestSyntaxError` for text that is not YAML.
+ * `ManifestSyntaxError` for text that is not YAML. Each call returns an object
+ * of its own: the caller may change it.
  */
 export function parseManifestText(raw: string): Record<string, unknown> {
-  const doc = parseDocument(raw);
+  const hit = parsedTexts.get(raw);
+  if (hit) {
+    // Re-insert: the Map's insertion order is the eviction order.
+    parsedTexts.delete(raw);
+    parsedTexts.set(raw, hit);
+  }
+  const parsed = hit ?? rememberParse(raw, parseManifestTextOnce(raw));
+  if ('error' in parsed) throw new ManifestSyntaxError(parsed.error.message, parsed.error.line, parsed.error.column);
+  // A copy costs ~1/45 of a parse (252 KB: 0.4 ms against 18 ms).
+  return structuredClone(parsed.value);
+}
+
+type ParsedText = { value: Record<string, unknown> } | { error: ManifestSyntaxError };
+
+/**
+ * The last manifest texts `parseManifestText` read, with their result. A parse
+ * is a function of the text alone, and the API reads one project's file on many
+ * requests (grants, triggers, agent lists). Bounded by the characters of the
+ * texts kept: a hit is a lookup and a copy, a miss a parse.
+ */
+const parsedTexts = new Map<string, ParsedText>();
+let parsedChars = 0;
+const PARSED_TEXTS_MAX_CHARS = 4 * 1024 * 1024;
+
+function rememberParse(raw: string, parsed: ParsedText): ParsedText {
+  if (raw.length > PARSED_TEXTS_MAX_CHARS) return parsed;
+  parsedTexts.set(raw, parsed);
+  parsedChars += raw.length;
+  while (parsedChars > PARSED_TEXTS_MAX_CHARS) {
+    const oldest = parsedTexts.keys().next().value!;
+    parsedChars -= oldest.length;
+    parsedTexts.delete(oldest);
+  }
+  return parsed;
+}
+
+function parseManifestTextOnce(raw: string): ParsedText {
+  const doc = parseYamlDocument(raw);
   const error = doc.errors[0];
   if (error) {
     const pos = error.linePos?.[0];
-    throw new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col);
+    return { error: new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col) };
   }
   applyDeprecations(doc);
-  const value = doc.toJS() as unknown;
+  const value = yamlTextValue(doc);
+  if (value === TOO_LARGE) return { error: new ManifestSyntaxError(yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)) };
   // An empty document parses to null; a scalar or list top level is not a manifest.
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return {};
-  return value as Record<string, unknown>;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { value: {} };
+  return { value: value as Record<string, unknown> };
 }
 
 /** Serialize a manifest object to YAML. */

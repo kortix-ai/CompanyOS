@@ -1544,6 +1544,7 @@
     "SessionLog",
     "SessionLogAgentRun",
     "SessionLogAgentRuns",
+    "SessionLogAgentRunsOptions",
     "SessionLogBlock",
     "SessionLogBurstStep",
     "SessionLogCallStatus",

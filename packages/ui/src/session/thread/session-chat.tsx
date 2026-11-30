@@ -288,7 +288,9 @@ import {
   useAnswerSessionAsk,
   useSessionNeedsYou,
   useNetworkOnline,
+  useSessionChildren,
 } from '@kortix/sdk/react';
+import { boardStateOf, isActive } from '../agents/agent-model';
 import { useStableCallback } from '../../internal/hooks/use-stable-callback';
 import { useReloadForensics } from '../status/reload-forensics';
 import {
@@ -315,6 +317,7 @@ import { downloadBlob } from '../../internal/lib/utils/download';
 import { RestoreNotice, hasOutOfContext, type FullTextState } from './session-history';
 
 import { useAgentRunLayout } from './agent-run-props';
+import { AgentsWorkingContext } from '../turn/activity-burst';
 import {
   TranscriptTurnRow,
   isAgentNoticeTurn,
@@ -2164,7 +2167,12 @@ export function SessionChat({
     [turnThread, turnOptions, working.turnId],
   );
   const freshSendTurnId = useMemo(() => {
-    if (working.turnId || !freshSend || freshSend.sessionId !== sessionId) return null;
+    if (!freshSend || freshSend.sessionId !== sessionId) return null;
+    // The projection's turn wins once the transcript holds it. Right after a send it names the
+    // prompt by the id the server minted, which no turn carries yet: the turn before then read
+    // live and the sent bubble queued, and the run above flipped "Worked for" to "Working" and
+    // back (KRTX-5238).
+    if (working.turnId && projectedTurns.some((turn) => turn.id === working.turnId)) return null;
     return freshSendHint(
       projectedTurns,
       (id) =>
@@ -2531,7 +2539,27 @@ export function SessionChat({
   // A person's agents report back as one unit: the reports and work of a run fold into one row
   // on its last turn, and every answer stays in view under it (KRTX-4732). The main transcript
   // only: a messages-only thread already hides notices.
-  const agentRunLayout = useAgentRunLayout(turns, transcriptRows);
+  // The agents whose sessions ended (done, failed, stopped, idle), read from the list the agents
+  // line polls. An agent can end with no notice in the transcript, and its run then read
+  // "Working" under a finished answer for good (KRTX-5238).
+  const { sessions: childSessions } = useSessionChildren(projectId ?? '', projectSessionId ?? '', {
+    enabled: !!projectId && !!projectSessionId,
+    limit: 50,
+  });
+  const endedAgentsKey = childSessions
+    .filter((child) => !isActive(boardStateOf(child)))
+    .map((child) => child.session_id)
+    .sort()
+    .join(',');
+  const endedAgents = useMemo(() => new Set(endedAgentsKey ? endedAgentsKey.split(',') : []), [endedAgentsKey]);
+  // The agents that still work: a run of steps that started them says so (`AgentsWorkingContext`).
+  const workingAgentsKey = childSessions
+    .filter((child) => isActive(boardStateOf(child)))
+    .map((child) => child.session_id)
+    .sort()
+    .join(',');
+  const workingAgents = useMemo(() => new Set(workingAgentsKey ? workingAgentsKey.split(',') : []), [workingAgentsKey]);
+  const agentRunLayout = useAgentRunLayout(turns, transcriptRows, endedAgents);
   // Each turn reads only its own ending (`turnEndNotice` matches by message id): a row gets its
   // slice of the control plane's reading, and every other row one empty object that never
   // changes. The whole reading on every row re-rendered the whole transcript at every refetch.
@@ -4922,6 +4950,7 @@ export function SessionChat({
                               busy={turns.length === 0 && (lastTurnWorking || promptInbox.prompts.some(isFirstPromptRow))}
                             />
                           )}
+                        <AgentsWorkingContext.Provider value={workingAgents}>
                         {turns.map((turn, turnIndex) => {
                           // Check if this turn is a compaction summary — and
                           // whether it actually PRODUCED one. A failed/aborted
@@ -5160,6 +5189,7 @@ export function SessionChat({
                             />
                           );
                         })}
+                        </AgentsWorkingContext.Provider>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -5284,6 +5314,7 @@ export function SessionChat({
                 <Button
                   variant="outline"
                   size="icon-md"
+                  aria-label={tQueue('scrollToBottom')}
                   aria-hidden={!showScrollButton}
                   tabIndex={showScrollButton ? undefined : -1}
                   className={cn(

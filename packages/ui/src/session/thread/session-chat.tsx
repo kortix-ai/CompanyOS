@@ -5304,6 +5304,7 @@ export function SessionChat({
                 <Button
                   variant="outline"
                   size="icon-md"
+                  aria-label={tQueue('scrollToBottom')}
                   aria-hidden={!showScrollButton}
                   tabIndex={showScrollButton ? undefined : -1}
                   className={cn(

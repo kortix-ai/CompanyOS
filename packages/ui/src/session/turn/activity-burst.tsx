@@ -30,7 +30,7 @@ import {
   sessionLogBurstWorkLabel,
   type SessionLogBlock,
 } from '@kortix/sdk';
-import { memo, useContext, useMemo, useState } from 'react';
+import { createContext, memo, useContext, useMemo, useState } from 'react';
 import { StepBody } from './burst-step-body';
 import { burstSummaryLabel } from '@kortix/sdk';
 import { BurstSummaryTrigger } from './burst-summary-trigger';
@@ -38,6 +38,19 @@ import { samePartsList } from './same-parts';
 import { ThoughtChainStep } from './thought-chain-step';
 import { WorkFoldContext } from './turn-work-accordion';
 export { ActivityGroupStep, sameActivityGroupStepProps } from './activity-group-step';
+
+/**
+ * What the working turn does right now, for its live run of steps: the step's words ("Searching
+ * the web") and, past a stall, how long it has taken. While a run of steps is the turn's last
+ * segment and the agent works, that run's row is the turn's one live line, the way Claude.ai
+ * shows it: the dots, the current step and its time, over the steps it opens to (KRTX-5238).
+ */
+export const LiveStepsContext = createContext<{ sessionId: string; label: string; elapsed?: string } | null>(null);
+
+/** The burst draws a row at all: a run made only of plumbing merges to no steps (`ActivityBurst`). */
+export function burstDrawsRow(blocks: SessionLogBlock[]): boolean {
+  return sessionLogBurstSteps(blocks).length > 0;
+}
 
 /**
  * A burst of ONE call has nothing to summarise, so it drops the summary line
@@ -124,7 +137,12 @@ function ActivityBurstImpl({
     [inFold, blocks, summary, running],
   );
 
-  const bare = steps.length === 1 && summary.total === 1;
+  // The live run is the turn's live line, one step or many: its summary line stands, with the
+  // dots, the current step and its time. It settles into the bare row of its one step, the same
+  // one line high.
+  const liveSteps = useContext(LiveStepsContext);
+  const live = running && isTrailing && liveSteps?.label ? liveSteps : undefined;
+  const bare = !live && steps.length === 1 && summary.total === 1;
   if (steps.length === 0) return null;
 
   return (
@@ -134,7 +152,7 @@ function ActivityBurstImpl({
       onOpenChange={setOpen}
       className="group/burst flex-row"
     >
-      <BurstSummaryTrigger bare={bare} running={running} title={title} />
+      <BurstSummaryTrigger bare={bare} running={running} title={title} live={live} />
 
       <DisclosureContent>
         {/*

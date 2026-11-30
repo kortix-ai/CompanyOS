@@ -798,6 +798,8 @@
       "conversationDensityDescription": "Legt fest, wie viele Details der Agent während seiner Arbeit im Gespräch zeigt.",
       "richAnswers": "Erweiterte Antworten",
       "richAnswersDescription": "Zeigt Vergleiche, Tabellen, Diagramme und Karten in Antworten als Grafiken. Wenn deaktiviert, zeigen Antworten denselben Inhalt als Text.",
+      "foldFinishedWork": "Erledigte Arbeit einklappen",
+      "foldFinishedWorkDescription": "Wenn eine Antwort fertig ist, werden ihre Schritte unter einer Zeile „Gearbeitet für“ eingeklappt. Die Antwort und alles, was sie erstellt hat, bleiben sichtbar.",
       "wallpaper": "Hintergrund",
       "wallpaperDescription": "Der Hintergrund Ihres Workspace.",
       "defaultWallpaper": "Standard",
@@ -2044,6 +2046,8 @@
     "uploadingFilesOne": "Lade {count} Datei hoch...",
     "uploadingFilesMany": "Lade {count} Dateien hoch...",
     "scrollToBottom": "Nach unten scrollen",
+    "workedFor": "Gearbeitet für {duration}",
+    "worked": "Gearbeitet",
     "tools": "Werkzeuge",
     "instructions": "Anweisungen",
     "triggers": "Trigger",
@@ -2258,6 +2262,10 @@
       "missingOther": "{count, plural, one {# weiteres Element} other {# weitere Elemente}}",
       "restoreNote": "Sitzung aus gespeichertem Verlauf wiederhergestellt",
       "harnessSwitch": "Weiter mit {harness}",
+      "modelSwitch": "Zu {to} gewechselt",
+      "modelSwitchFrom": "Von {from} zu {to} gewechselt",
+      "modelSwitchAgent": "Der Agent hat zu {to} gewechselt",
+      "modelSwitchAgentFrom": "Der Agent hat von {from} zu {to} gewechselt",
       "showOutOfContext": "Nachrichten außerhalb des Kontexts anzeigen",
       "fullTextPreview": "{count, plural, one {Ein langer Text zeigt hier seine ersten 16 kB.} other {# lange Texte zeigen hier ihre ersten 16 kB.}}",
       "fullTextShow": "Vollständigen Text anzeigen ({size})",
@@ -26924,8 +26932,7 @@
   },
   "sessionModelSwitch": {
     "agentSession": "Agent-Sitzung · {id}",
-    "human": "Mensch",
-    "listLabel": "Modellwechsel"
+    "human": "Mensch"
   },
   "workspaces": {
     "chooser": {

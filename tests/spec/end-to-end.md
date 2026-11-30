@@ -917,6 +917,8 @@ GitHub is **outbound only** (repo create, Contents API commits, installation-tok
 
 `SHIP-DEFAULT` unlinked folder after `projects use <id>` → ship targets the saved host default, reports its ID, and pushes twice; cloning that project reads back the second change. Explicit `--project` wins over the folder link, which wins over the saved host default. Injected session project/auth does not override this selection. Refused first-time creation names `kortix projects link <project_id>`.
 
+`CLONE-1` in a session sandbox (`KORTIX_TOKEN` + `KORTIX_API_URL`, CLI config active host `cloud` with no stored login), `kortix workspaces clone <workspace_id>` links host `cloud` and installs the repo-local `kortix git-credential` helper; `git push` through that helper succeeds as the session token and `ls-remote` reads the branch back. Without `KORTIX_TOKEN` the same push fails with `Kortix Git needs login. Run: kortix login --host cloud`; after `kortix login` it succeeds.
+
 The first-ship creation cases below apply only when no explicit project, folder link, or saved host default resolves.
 
 `SHIP-1` first ship, no `origin` → managed: `POST /projects/provision` → set `origin` to the managed GitHub URL, commit, header-injected token push, write `git config kortix.workspace`. Requires `PROJECT_CREATE`.

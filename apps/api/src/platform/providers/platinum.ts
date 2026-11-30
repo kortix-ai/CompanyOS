@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 /**
  * Platinum sandbox provider.
  *
@@ -1277,19 +1278,30 @@ export class PlatinumProvider implements SandboxProvider {
     }
   }
 
-  /** `GET /v1/sandboxes/:id/network/blocked`; null on a Platinum that predates it (404). */
+  /**
+   * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
+   * refused destinations, newest kept, never a path, header or body. Null on a
+   * Platinum that predates it (404) or a host that does not record it.
+   */
   async getBlockedConnections(externalId: string): Promise<BlockedConnection[] | null> {
     try {
-      const body = await platinumJson<{ blocked?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
-      return (body.blocked ?? []).map((entry) => ({
-        host: typeof entry.host === 'string' ? entry.host : null,
-        address: typeof entry.ip === 'string' ? entry.ip : typeof entry.address === 'string' ? entry.address : null,
-        port: typeof entry.port === 'number' ? entry.port : null,
-        protocol: typeof entry.proto === 'string' ? entry.proto : typeof entry.protocol === 'string' ? entry.protocol : 'tcp',
-        count: typeof entry.count === 'number' ? entry.count : 1,
-        firstSeen: String(entry.first_seen ?? entry.firstSeen ?? ''),
-        lastSeen: String(entry.last_seen ?? entry.lastSeen ?? ''),
-      }));
+      const body = await platinumJson<{ reason?: string; entries?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
+      if (body.reason === 'host_unsupported') return null;
+      return (body.entries ?? [])
+        .map((entry) => {
+          const destination = typeof entry.destination === 'string' ? entry.destination : '';
+          const isAddress = isIP(destination) !== 0;
+          return {
+            host: destination && !isAddress ? destination : null,
+            address: isAddress ? destination : null,
+            port: typeof entry.port === 'number' ? entry.port : null,
+            protocol: typeof entry.protocol === 'string' ? entry.protocol : typeof entry.via === 'string' ? entry.via : 'tcp',
+            count: typeof entry.count === 'number' ? entry.count : 1,
+            firstSeen: String(entry.first_seen ?? ''),
+            lastSeen: String(entry.last_seen ?? ''),
+          };
+        })
+        .sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0));
     } catch (err) {
       if ((err as PlatinumHttpError | undefined)?.status === 404) return null;
       throw err;

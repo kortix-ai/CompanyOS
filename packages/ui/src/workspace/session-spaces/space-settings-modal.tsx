@@ -216,7 +216,7 @@ export function SpaceSettingsModal({
                 <h2 ref={titleRef} tabIndex={-1} className="text-foreground min-w-0 flex-1 truncate text-sm font-medium outline-none">
                   {paneTitle}
                 </h2>
-                {shown === 'files' ? <span className="text-muted-foreground hidden font-mono text-xs sm:inline">/drives/space</span> : null}
+                {shown === 'files' ? <code className="text-muted-foreground hidden font-mono text-xs sm:inline">/drives/space</code> : null}
                 <Hint label={tSpaces('cancel')}>
                   <ModalClose asChild>
                     <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground -mr-2 shrink-0" aria-label={tSpaces('cancel')} disabled={pending}>

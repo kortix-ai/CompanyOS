@@ -157,7 +157,8 @@ export function parseRuntimeTriggerBody(body: Record<string, unknown>, now: Date
         triggerBody: { type: 'app', app: source.app, ...(source.expect_event_within != null ? { expect_event_within: source.expect_event_within } : {}) },
       };
     case 'change_request':
-      return { ...common, triggerBody: { type: 'change_request', cr_id: normalizeString(source.cr_id) ?? null, base: normalizeString(source.base) ?? null } };    case 'log':
+      return { ...common, triggerBody: { type: 'change_request', cr_id: normalizeString(source.cr_id) ?? null, base: normalizeString(source.base) ?? null } };
+    case 'log':
       // A handler on the workspace event log: `{ type: 'log', events | event, source?, subject? }`.
       return {
         ...common,
@@ -220,7 +221,7 @@ type RuntimeRow = typeof projectTriggerRuntime.$inferSelect;
 /** The source half of a list row: its type plus the fields that type uses. */
 function sourceFields(
   projectId: string,
-  spec: Pick<GitTriggerSpec, 'slug' | 'type' | 'cron' | 'runAt' | 'timezone' | 'everySeconds' | 'secretEnv' | 'event' | 'app' | 'changeRequest' | 'reminder'>,
+  spec: Pick<GitTriggerSpec, 'slug' | 'type' | 'cron' | 'runAt' | 'timezone' | 'everySeconds' | 'secretEnv' | 'event' | 'app' | 'changeRequest' | 'reminder' | 'log'>,
 ): Record<string, unknown> {
   const type = triggerSourceOf(spec.type);
   if (type === 'schedule') {
@@ -230,6 +231,7 @@ function sourceFields(
   if (type === 'webhook') return { type, secret_env: spec.secretEnv, webhook_url: buildPublicWebhookUrl(projectId, spec.slug) };
   if (type === 'event') return { type, connector: spec.event?.connector ?? null, event: spec.event?.type ?? null, account: spec.event?.account ?? null };
   if (type === 'app') return { type, app: spec.app ?? null };
+  if (type === 'log') return { type, events: spec.log?.types ?? [], source: spec.log?.source ?? null, subject: spec.log?.subject ?? null };
   return { type, cr_id: spec.changeRequest?.crId ?? null, base: spec.changeRequest?.base ?? null };
 }
 

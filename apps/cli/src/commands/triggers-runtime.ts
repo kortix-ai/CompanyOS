@@ -43,6 +43,11 @@ Runtime source (add):
   --on cr-merged [--cr <id>] [--base <branch>]
                            A merged change request: one (--cr), any into a
                            branch (--base), or any.
+  --on log --event <type>[,<type>…] [--source <glob>] [--subject <glob>]
+                           An event of the workspace event log (kortix events).
+                           Globs: \`*\` matches any characters, e.g. "sales.*",
+                           "*.message.received". With --session, the session
+                           waits for the event: it wakes when one is recorded.
 
 Runtime target (add):
   --session <id>           Wake this session (default: $KORTIX_SESSION_ID).
@@ -52,6 +57,8 @@ Runtime target (add):
 Examples:
   kortix triggers add "Did the deploy go green?" --runtime --every 1h
   kortix triggers add "CR merged: verify prod" --on cr-merged --cr 42
+  kortix triggers add "The export finished: {{ event.data }}" --on log --event build.export.finished
+  kortix triggers add "Qualify {{ event.data.text }}" --on log --event "*.message.received" --agent sales
   kortix triggers add "Triage {{ body.issue.title }}" --on webhook --secret-env ISSUE_SECRET --agent triage
   kortix triggers rm trigger.3f9a1c2e7b04`;
 
@@ -75,6 +82,8 @@ export function describeSource(source: TriggerSource): string {
       return `app ${source.app ?? ''}`.trim();
     case 'change_request':
       return source.cr_id ? `cr merged ${source.cr_id}` : source.base ? `cr merged into ${source.base}` : 'cr merged';
+    case 'log':
+      return `event ${(source.events ?? []).join(',')}${source.subject ? ` about ${source.subject}` : ''}`;
   }
 }
 
@@ -142,10 +151,20 @@ function sourceOf(flags: Record<string, string | undefined>): CreateRuntimeTrigg
     if (!flags.app) return '--app <slug> for --on app';
     return { type: 'app', app: flags.app, ...(flags.expectEventWithin ? { expect_event_within: flags.expectEventWithin } : {}) };
   }
+  if (on === 'log') {
+    if (!flags.event) return '--event <type> for --on log, e.g. --event "sales.*"';
+    const events = flags.event.split(',').map((type) => type.trim()).filter(Boolean);
+    return {
+      type: 'log',
+      event: events.length === 1 ? events[0]! : events,
+      ...(flags.source ? { source: flags.source } : {}),
+      ...(flags.subject ? { subject: flags.subject } : {}),
+    };
+  }
   if (on === 'cr-merged' || on === 'change_request') {
     return { type: 'change_request', ...(flags.cr ? { cr_id: flags.cr } : {}), ...(flags.base ? { base: flags.base } : {}) };
   }
-  return `--on schedule, webhook, event, app or cr-merged (got "${on}")`;
+  return `--on schedule, webhook, event, app, cr-merged or log (got "${on}")`;
 }
 
 /**
@@ -203,6 +222,8 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
       expectEventWithin: takeFlagValue(rest, ['--expect-event-within']),
       cr: takeFlagValue(rest, ['--cr']),
       base: takeFlagValue(rest, ['--base']),
+      source: takeFlagValue(rest, ['--source']),
+      subject: takeFlagValue(rest, ['--subject']),
       session: takeFlagValue(rest, ['--session']),
       agent: takeFlagValue(rest, ['--agent']),
       name: takeFlagValue(rest, ['--name']),

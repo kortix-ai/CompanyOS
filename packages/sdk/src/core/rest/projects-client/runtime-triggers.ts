@@ -9,7 +9,7 @@ import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 
 /** What fires a trigger. `schedule` covers cron, every, at and in. */
-export type TriggerSourceType = 'schedule' | 'webhook' | 'event' | 'app' | 'change_request';
+export type TriggerSourceType = 'schedule' | 'webhook' | 'event' | 'app' | 'change_request' | 'log';
 
 /** The source, with the fields its type uses (`cron`/`every`/`at`, `secret_env`, `connector`, `app`, `cr_id`/`base`). */
 export interface TriggerSource {
@@ -29,6 +29,12 @@ export interface TriggerSource {
   cr_id?: string | null;
   /** change_request: merges into this branch only, or null for any. */
   base?: string | null;
+  /** log: the event type globs of the workspace event log that fire it (`*` matches any characters). */
+  events?: string[] | null;
+  /** log: only events from this source glob, or null for any. */
+  source?: string | null;
+  /** log: only events about this subject glob, or null for any. */
+  subject?: string | null;
 }
 
 /** What one fire does: start a session of an agent, wake one session, or call an App. */
@@ -85,7 +91,14 @@ export interface CreateRuntimeTriggerInput {
      * that long alerts the trigger's owner once; the next event clears it.
      */
     | { type: 'app'; app: string; expect_event_within?: string }
-    | { type: 'change_request'; cr_id?: string; base?: string };
+    | { type: 'change_request'; cr_id?: string; base?: string }
+    /**
+     * An event of the workspace event log (flag `event_log`): `event` is one
+     * type glob or a list (`"sales.*"`, `"*.message.received"`); `source` and
+     * `subject` narrow it. A trigger that wakes its own session on an event is
+     * how an agent waits for something to happen.
+     */
+    | { type: 'log'; event: string | string[]; source?: string; subject?: string };
   target: { session_id: string } | { agent: string };
 }
 

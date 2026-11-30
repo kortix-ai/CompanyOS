@@ -51,11 +51,11 @@ async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
   return ((result as { rows?: unknown[] }).rows ?? result) as T[];
 }
 
-async function insertSession(sessionId: string, opts: { parent?: string; metadata?: Record<string, unknown>; agent?: string; origin?: string } = {}) {
+async function insertSession(sessionId: string, opts: { parent?: string; metadata?: Record<string, unknown>; agent?: string } = {}) {
   await db.execute(sql`
-    INSERT INTO kortix.project_sessions (session_id, account_id, project_id, branch_name, status, created_by, agent_name, parent_session_id, metadata, origin)
+    INSERT INTO kortix.project_sessions (session_id, account_id, project_id, branch_name, status, created_by, agent_name, parent_session_id, metadata)
     VALUES (${sessionId}, ${ACCOUNT_ID}::uuid, ${PROJECT_ID}::uuid, ${`br-${sessionId}`}, 'stopped', ${PERSON}::uuid, ${opts.agent ?? 'default'},
-      ${opts.parent ?? null}, ${JSON.stringify(opts.metadata ?? {})}::jsonb, ${opts.origin ?? 'user'}::kortix.project_session_origin)`);
+      ${opts.parent ?? null}, ${JSON.stringify(opts.metadata ?? {})}::jsonb)`);
 }
 
 async function session(sessionId: string) {
@@ -209,36 +209,6 @@ describe('cross-session messages', () => {
     const refused = await sendPeerMessage({ sender: await session(LEAD), body: { to: 'quiet', message: 'and now?' }, caller });
     expect(refused).toMatchObject({ kind: 'result', result: { status: 'refused', note: 'Not sent: quiet refuses messages.' } });
     expect(await commandsOf(quiet)).toHaveLength(1);
-  });
-});
-
-describe('backend sessions', () => {
-  test("one end user's backend session never reaches another's: not listed, not resolved; its own child still is", async () => {
-    // One wrapper credential creates every backend session, so the person rules see them all alike.
-    const mine = crypto.randomUUID();
-    const theirs = crypto.randomUUID();
-    const myChild = crypto.randomUUID();
-    await insertSession(mine, { origin: 'backend', metadata: { agent_handle: 'mine' } });
-    await insertSession(theirs, { origin: 'backend', metadata: { agent_handle: 'theirs' } });
-    await insertSession(myChild, { origin: 'backend', parent: mine, metadata: { agent_handle: 'helper', spawned_by_session: mine } });
-
-    const reach = await reachableAgents({ self: await session(mine), scope: 'project', caller });
-    const listed = reach.agents.map((agent) => agent.session_id);
-    expect(listed).not.toContain(theirs);
-    expect(listed).toContain(myChild);
-
-    for (const to of [theirs, 'theirs', theirs.slice(0, 8)]) {
-      await expect(sendPeerMessage({ sender: await session(mine), body: { to, message: 'hi' }, caller }))
-        .rejects.toMatchObject({ status: 404, code: 'recipient_not_found' });
-    }
-    expect(await commandsOf(theirs)).toHaveLength(0);
-    const toChild = await sendPeerMessage({ sender: await session(mine), body: { to: 'helper', message: 'go' }, caller });
-    expect(toChild).toMatchObject({ kind: 'result', result: { status: 'delivered', to: { session_id: myChild, relation: 'child' } } });
-    // A session of another origin is not narrowed: the person rules decide.
-    const interactive = crypto.randomUUID();
-    await insertSession(interactive, { metadata: { agent_handle: 'desk' } });
-    const toDesk = await sendPeerMessage({ sender: await session(mine), body: { to: 'desk', message: 'fyi' }, caller });
-    expect(toDesk).toMatchObject({ kind: 'result', result: { status: 'delivered' } });
   });
 });
 

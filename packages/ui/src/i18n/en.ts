@@ -9754,6 +9754,32 @@ const catalog = {
         "appsFailed": "Could not change the agent's apps.",
         "role": "Role"
       }
+    },
+    "reactions": {
+      "add": "Add reaction",
+      "more": "More",
+      "reactWith": "React with {emoji}",
+      "toggle": "{emoji} reaction, {count}",
+      "reactedBy": "{names} reacted {emoji}",
+      "you": "You",
+      "member": "A member",
+      "reactFailed": "The reaction was not saved",
+      "answerGroup": "Answer: {header}",
+      "answering": "Answering {option}",
+      "voting": "Voting {option}",
+      "undo": "Undo",
+      "votes": "{votes}/{quorum}",
+      "voted": "Vote counted: {votes} of {quorum}",
+      "voteCounted": "Vote counted",
+      "alreadyAnswered": "Someone answered this first",
+      "notAllowed": "Only the person who started this thread or a workspace manager can answer",
+      "answerFailed": "The answer was not sent. Answer in the thread.",
+      "answeredBy": "{name} answered {option}",
+      "feedbackLabel": "Reactions",
+      "feedbackValue": "{up} positive · {down} negative, last {days} days",
+      "answerWith": "Answer {answer}",
+      "yes": "Yes",
+      "no": "No"
     }
   },
   "imageGen": {

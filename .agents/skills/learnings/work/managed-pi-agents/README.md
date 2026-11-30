@@ -1,6 +1,6 @@
 ---
 title: Managed pi agents in Platinum; Kortix wraps them (the agent loop leaves the sandbox)
-status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 5 decisions open
+status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 6 decisions open
 owner: Marko Kraemer (decisions), agent sessions (build)
 updated: 2026-11-30
 ---
@@ -219,6 +219,7 @@ tools over the sandbox API.
 | D3 | Model endpoint | The Kortix LLM gateway stays the endpoint (billing, budgets). Platinum agents accept any OpenAI- or Anthropic-compatible base URL. |
 | D4 | Public Platinum product or internal substrate first | Internal first. Public after Kortix runs on it. |
 | D5 | Computer per agent | No declaration. Tiers escalate on demand over one set of files on the agent's volume: just-bash first, then a Platinum micro-VM on the first command just-bash cannot run. unkernel is a later middle tier, after a probe. |
+| D6 | Fleet layout: one celld microVM per org, or shared platform fleets | Shared fleets, sharded by org (one fleet per host, orgs assigned by hash). The loop host runs only Platinum's own pi-durable code, so it needs the isolation of a multi-tenant SaaS process, not a VM per tenant. Every object is keyed by org and session. Customer code (extensions, custom tools) runs in the sandbox, never in the loop host. A dedicated fleet per org stays an enterprise option. |
 
 ## How to pick it up
 

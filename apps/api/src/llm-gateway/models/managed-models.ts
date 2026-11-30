@@ -1,6 +1,7 @@
 import type { CatalogReasoningOption } from '@kortix/llm-catalog';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
+import { isExplicitOnlyManagedModelId } from './explicit-only';
 
 /**
  * A Kortix managed model: one model Platinum Inference offers, paid from
@@ -227,20 +228,8 @@ function bareManagedId(ref: string): string {
   return ref.startsWith('kortix/') ? ref.slice('kortix/'.length) : ref;
 }
 
-/**
- * Managed models the platform never picks by itself. A person, an agent's
- * `model`, a workspace default or `LLM_GATEWAY_DEFAULT_MODEL` must name one.
- * Kimi is the most expensive managed model, and as Platinum's first-listed
- * model it was every workspace's default until 2026-11-30.
- */
-const EXPLICIT_ONLY_MANAGED = /^kimi-/;
-
 /** The automatic choice when no model is configured: these first, in order, then any other served model. */
 const AUTOMATIC_MANAGED_ORDER = ['deepseek-v4.1-flash', 'glm-5.3-flash'];
-
-export function isExplicitOnlyManagedModelId(id: string): boolean {
-  return EXPLICIT_ONLY_MANAGED.test(bareManagedId(id));
-}
 
 /** The served model the platform picks by itself, or undefined when only explicit-only models are served. */
 export function automaticManagedModel(

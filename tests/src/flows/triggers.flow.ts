@@ -3585,7 +3585,7 @@ flow('TRG-48', {
     'POST /v1/workspaces/:projectId/triggers/:slug/fire',
     'GET /v1/workspaces/:projectId/triggers/:slug/runs',
     'GET /v1/workspaces/:projectId/triggers',
-    'POST /v1/workspaces/:projectId/cli-token',
+    'POST /v1/accounts/tokens',
   ],
 }, async (ctx) => {
   if (ctx.env.target !== 'local') return;
@@ -3670,8 +3670,9 @@ flow('TRG-48', {
     if (runs.hidden_count !== 1 || runs.runs.some((r) => r.session_id === pinned) || runs.runs.length !== 2) {
       throw new Error(`member runs page wrong: ${JSON.stringify(runs)}`);
     }
-    const minted = await ctx.client.as(member).post('/v1/workspaces/:projectId/cli-token', { name: ctx.fixtures.name('trg48') }, { params: { projectId: p.id } });
-    minted.status(201);
+    // The member's own personal token: the CLI then reads exactly what this member may read.
+    const minted = await ctx.client.as(member).post('/v1/accounts/tokens', { name: ctx.fixtures.name('trg48') });
+    if (minted.statusCode >= 300) throw new Error(`member token mint: ${minted.statusCode} ${minted.text().slice(0, 300)}`);
     const cli = new CliSandbox('trg48');
     try {
       const result = await cli.run(['triggers', 'runs', 'pinned-core'], {

@@ -357,7 +357,7 @@ export function WorkspaceSection({
               <EnvironmentItem
                 key={env.name}
                 title={env.display_name}
-                subtitle={`${env.name} · ${env.builds_image ? tTabs('environmentOwnImage') : tTabs('environmentKortixImage')}`}
+                subtitle={`${env.display_name !== env.name ? `${env.name} · ` : ''}${env.builds_image ? tTabs('environmentOwnImage') : tTabs('environmentKortixImage')}`}
                 detail={networkSummary(env.network, tTabs)}
                 selected={chosen === env.name}
                 onSelect={() => pick(env.name)}

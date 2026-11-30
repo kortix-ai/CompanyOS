@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { gatewayBudgets, gatewayRequestLogs, gatewaySpendDaily } from '@kortix/db';
+import { gatewayBudgetRules, gatewayBudgets, gatewayRequestLogs, gatewaySpendDaily } from '@kortix/db';
 import type { AuthedPrincipal } from '@kortix/llm-gateway';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -46,7 +46,8 @@ mock.module('../shared/db', () => ({
         // The real SQL of both paths runs against PostgreSQL in
         // llm-gateway/gateway-spend-daily.integration.test.ts.
         where: async () => {
-          if (table === gatewayBudgets) return budgetRows;
+          if (table === gatewayBudgets) return budgetRows.map((row, i) => ({ budgetId: row.budgetId ?? `budget-${i}`, createdAt: new Date(i), ...row }));
+          if (table === gatewayBudgetRules) return [];
           if (table !== gatewaySpendDaily && table !== gatewayRequestLogs) {
             throw new Error('unexpected table in mocked db.select().from()');
           }
@@ -66,7 +67,8 @@ mock.module('../shared/db', () => ({
   },
 }));
 
-const { checkBudget, releaseBudgetReservation, __resetBudgetReservationsForTests } = await import(
+const { withRequestMemo } = await import('../shared/request-memo');
+const { checkBudget, releaseBudgetReservation, releaseRequestReservations, __resetBudgetReservationsForTests } = await import(
   '../llm-gateway/budgets'
 );
 
@@ -137,7 +139,7 @@ describe('checkBudget', () => {
       const result = await checkBudget(principal());
       expect(result.exceeded).toBe(true);
       expect(result.message).toContain('5,000 credits/day');
-      expect(result.message).toContain("project's");
+      expect(result.message).toContain('Workspace budget');
     });
 
     test('member-scope budget only applies to the matching member', async () => {
@@ -412,7 +414,7 @@ describe('checkBudget spend measurement', () => {
     const result = await checkBudget(principal());
 
     expect(result.exceeded).toBe(true);
-    expect(result.message).toContain('1,260 credits used this month');
+    expect(result.message).toStartWith('Workspace budget (500 credits/month) is used up. It resets on ');
   });
 });
 
@@ -440,8 +442,7 @@ describe('checkBudget on the running total', () => {
     const result = await checkBudget(principal());
     expect(spendStatements).toEqual(['daily']);
     expect(result.exceeded).toBe(true);
-    expect(result.message).toContain('Your gateway budget (500 credits/day)');
-    expect(result.message).toContain('600 credits used this day');
+    expect(result.message).toBe('Your budget (500 credits/day) is used up. It resets at 00:00 UTC.');
   });
 
   test('under every limit → admitted, still one statement', async () => {
@@ -461,5 +462,47 @@ describe('checkBudget on the running total', () => {
     const result = await checkBudget(principal());
     expect(spendStatements).toEqual(['daily', 'logs']);
     expect(result.exceeded).toBe(true);
+  });
+});
+
+describe('a request refused after admission returns only its own reservations', () => {
+  beforeEach(() => {
+    spendQueue = [];
+    spendStatements = [];
+    pendingDay = false;
+    __resetBudgetReservationsForTests();
+  });
+
+  test('releaseRequestReservations drops this request\'s reservation and keeps a concurrent one', async () => {
+    budgetRows = [{ budgetId: 'b-1', scope: 'project', subjectUserId: null, limitUsd: '1', period: 'day', action: 'block' }];
+    // Spend 0; each admission holds 0.5 until it settles.
+    const admit = () => withRequestMemo(async () => (await checkBudget(principal())).exceeded);
+    let releaseA: () => Promise<void> = async () => {};
+    await withRequestMemo(async () => {
+      expect((await checkBudget(principal())).exceeded).toBe(false); // A holds 0.5
+      releaseA = () => releaseRequestReservations();
+    });
+    expect(await admit()).toBe(false); // B holds 0.5: 1.0 in flight
+    expect(await admit()).toBe(true); // C sees 1.0
+    // A's own memo is gone, so the release must run inside a request that took it.
+    await withRequestMemo(async () => {
+      expect((await checkBudget(principal())).exceeded).toBe(true);
+      await releaseRequestReservations(); // this request took nothing: no change
+    });
+    expect(await admit()).toBe(true);
+    await releaseA(); // outside its memo: a no-op, never another request's reservation
+    expect(await admit()).toBe(true);
+  });
+
+  test('inside its own request, the release frees exactly what that request took', async () => {
+    budgetRows = [{ budgetId: 'b-1', scope: 'project', subjectUserId: null, limitUsd: '1', period: 'day', action: 'block' }];
+    expect(await withRequestMemo(async () => (await checkBudget(principal())).exceeded)).toBe(false); // B: 0.5
+    await withRequestMemo(async () => {
+      expect((await checkBudget(principal())).exceeded).toBe(false); // A: 1.0 in flight
+      await releaseRequestReservations(); // A refused at the route step
+    });
+    // B's 0.5 still counts, A's is gone: one more admission fits, the next does not.
+    expect(await withRequestMemo(async () => (await checkBudget(principal())).exceeded)).toBe(false);
+    expect(await withRequestMemo(async () => (await checkBudget(principal())).exceeded)).toBe(true);
   });
 });

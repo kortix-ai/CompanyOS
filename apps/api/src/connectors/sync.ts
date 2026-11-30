@@ -1,3 +1,4 @@
+import { reconcileDeclaredGatewayControls } from '../llm-gateway/declared-controls';
 import { customMcpIconForSync } from './connector-icons-live';
 import { createHash } from 'node:crypto';
 import { connectorConnections, connectorActions, connectorPolicies, connectorPolicySets, connectors, connectorProjectPolicies, connectorProjectSettings, connectorSyncFences, projectSessionConnectorBindings, tunnelConnections } from '@kortix/db';
@@ -540,13 +541,16 @@ async function syncProjectConnectorsFenced(
   }
 
   let manifest: Awaited<ReturnType<typeof readManifest>> = null;
+  // True only when the read FAILED; null with false means the file is absent.
+  let manifestReadFailed = errors.length > 0;
   try {
     manifest = await withTimeout(
-      readManifest(gitProject, { reuseAtTip: opts.reuseManifestAtTip }),
+      readManifest(gitProject, { reuseAtTip: opts.reuseManifestAtTip, rethrowReadErrors: true }),
       connectorManifestTimeoutMs(),
       `read manifest ${projectId}`,
     );
   } catch (error) {
+    manifestReadFailed = true;
     errors.push({
       slug: '(manifest)',
       error: error instanceof Error ? error.message : String(error),
@@ -580,6 +584,23 @@ async function syncProjectConnectorsFenced(
       errors.push({ slug: '(policies)', error: e.error });
     }
     await reconcileProjectPolicies(projectId, projectPoliciesParsed, fence);
+
+    // Gateway spend controls: `budgets`, agent/trigger `budget:`, `models.allowed`.
+    try {
+      const usable = runtimeManifest(manifest);
+      errors.push(...(await reconcileDeclaredGatewayControls(projectId, accountId, usable.raw, usable.issues)));
+    } catch (error) {
+      errors.push({ slug: '(budgets)', error: error instanceof Error ? error.message : String(error) });
+    }
+  } else if (!manifestReadFailed) {
+    // kortix.yaml is confirmed absent (the read succeeded and found no file):
+    // it declares nothing, so its budgets and allowed models go. A failed read
+    // never gets here and changes nothing.
+    try {
+      errors.push(...(await reconcileDeclaredGatewayControls(projectId, accountId, {})));
+    } catch (error) {
+      errors.push({ slug: '(budgets)', error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   // Channel connectors (e.g. Slack) are INSTALL-driven, not manifest-driven:

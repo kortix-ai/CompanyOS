@@ -10,6 +10,7 @@ import { z } from '@hono/zod-openapi';
 import { logger } from '../lib/logger';
 import { admitGatewayRequest, billingVerdict, resolutionErrorBody } from './admit';
 import { checkBudget } from './budgets';
+import { applyModelBudgets } from './route-budgets';
 import {
   authenticatePrincipal,
   authorizeRequest,
@@ -267,7 +268,19 @@ export function createInternalGatewayRoutes() {
   app.post('/resolve-route', async (c) => {
     const { principal, input } = await c.req.json();
     try {
-      const route = await resolveGatewayRoute(principal as AuthedPrincipal, input as ModelRouteInput);
+      const routed = await resolveGatewayRoute(principal as AuthedPrincipal, input as ModelRouteInput);
+      // The budgets that name a model, as /admit decides them (route-budgets.ts).
+      // No reservation: the gateway retries this call, and nothing would
+      // release a retry's reservation. On this legacy path (a gateway without
+      // /admit) the overshoot of a model budget is bounded by the requests in
+      // flight at once, each by its own cost.
+      const { route, refusal } = await applyModelBudgets(principal as AuthedPrincipal, routed, { reserve: false });
+      if (refusal) {
+        return c.json({
+          route: null,
+          resolutionError: { code: 'budget_exceeded', message: refusal, suggestion: 'Raise the budget, choose another model, or wait until it resets.' },
+        });
+      }
       return c.json({ route });
     } catch (err) {
       // An image route refuses with a typed reason (image_model_unavailable,

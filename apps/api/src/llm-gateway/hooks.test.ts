@@ -109,6 +109,8 @@ mock.module('./budgets', () => ({
     return { exceeded: false };
   },
   releaseBudgetReservation: () => { budgetReleases += 1; },
+  projectHasModelBudgets: async () => false,
+  releaseRequestReservations: async () => {},
 }));
 
 // A minimal stand-in for the real `BillingGateError` (HTTPException + `.reason`)

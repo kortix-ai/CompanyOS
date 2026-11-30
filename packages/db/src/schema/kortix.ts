@@ -2464,6 +2464,14 @@ export const projectLlmRoutingPolicies = kortixSchema.table(
      * gateway's hot path; the contract migration drops it.
      */
     disabledModels: jsonb('disabled_models').default([]).$type<string[]>().notNull(),
+    /**
+     * The only models the gateway serves for this project, as wire ids. null =
+     * every model. Unlike `modelOverrides` this is ENFORCED: the gateway
+     * refuses any other model and drops it from fallback chains.
+     */
+    allowedModels: jsonb('allowed_models').$type<string[] | null>(),
+    /** True while kortix.yaml `models.allowed` owns `allowedModels` (read-only through the API). */
+    allowedModelsDeclared: boolean('allowed_models_declared').default(false).notNull(),
     updatedBy: uuid('updated_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -5398,6 +5406,64 @@ export const gatewayBudgets = kortixSchema.table(
 );
 
 /**
+ * Gateway budgets that code before spend controls (2026-11-30) cannot
+ * evaluate: a budget with a target (model, agent, trigger, source, session,
+ * gateway key), an "each" budget (`per`), an `hour` or `total` period, or one
+ * declared in kortix.yaml. Those older API versions read only gateway_budgets
+ * and would count such a row as a whole-workspace budget, so during a rolling
+ * deploy or after a rollback they never see these rows. A plain workspace or
+ * member budget per day, week or month stays in gateway_budgets. The rules are
+ * in apps/api/src/llm-gateway/budget-rules.ts; budget-store.ts picks the table.
+ */
+export const gatewayBudgetRules = kortixSchema.table(
+  'gateway_budget_rules',
+  {
+    budgetId: uuid('budget_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    scope: text('scope').default('project').notNull(),
+    subjectUserId: uuid('subject_user_id'),
+    limitUsd: numeric('limit_usd', { precision: 12, scale: 4 }).notNull(),
+    period: text('period').default('month').notNull(),
+    action: text('action').default('block').notNull(),
+    /** The served model as a wire id (`kortix/` stripped). */
+    targetModel: text('target_model'),
+    /** The session's `agent_name`. */
+    targetAgent: text('target_agent'),
+    /** The trigger slug that started the session, or its parent session. */
+    targetTrigger: text('target_trigger'),
+    /** member | trigger | channel | api | system | unattributed (kortix.gateway_session_source). */
+    targetSource: text('target_source'),
+    targetSessionId: text('target_session_id'),
+    targetKeyId: uuid('target_key_id'),
+    /** "Each" budget: the limit applies to each member/session/agent/trigger/model separately. */
+    per: text('per'),
+    /** `declared`: synced from kortix.yaml, read-only through the API. */
+    origin: text('origin').default('runtime').notNull(),
+    /** A declared budget's identity in kortix.yaml, stable across syncs. */
+    declaredKey: text('declared_key'),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_gateway_budget_rules_project').on(table.projectId),
+    uniqueIndex('idx_gateway_budget_rules_declared')
+      .on(table.projectId, table.declaredKey)
+      .where(sql`${table.declaredKey} is not null`),
+    check('gateway_budget_rules_scope_check', sql`${table.scope} IN ('project', 'member')`),
+    check('gateway_budget_rules_period_check', sql`${table.period} IN ('hour', 'day', 'week', 'month', 'total')`),
+    check('gateway_budget_rules_action_check', sql`${table.action} IN ('block', 'warn')`),
+    check(
+      'gateway_budget_rules_per_check',
+      sql`${table.per} IS NULL OR ${table.per} IN ('member', 'session', 'agent', 'trigger', 'model')`,
+    ),
+    check('gateway_budget_rules_origin_check', sql`${table.origin} IN ('runtime', 'declared')`),
+  ],
+);
+
+/**
  * Running spend per project, UTC day and actor: the gateway budgets read this
  * instead of summing month-to-date gateway_request_logs (1.18M rows, ~1-4 s on
  * the largest project). The AFTER INSERT trigger
@@ -5427,6 +5493,54 @@ export const gatewaySpendDaily = kortixSchema.table(
  * gateway-spend-backfill worker recomputes each closed day and deletes it here.
  */
 export const gatewaySpendPendingDays = kortixSchema.table('gateway_spend_pending_days', {
+  day: date('day', { mode: 'string' }).primaryKey(),
+});
+
+/**
+ * Running spend per project, UTC day and the request attributes a targeted
+ * budget filters on: the served model (wire id), the session's agent, trigger
+ * and source (kortix.gateway_session_source), the actor and the gateway key.
+ * No session column: rows per day stay bounded by distinct attribute sets,
+ * not by sessions, so a month of an agent's spend is a few hundred rows. A
+ * session budget reads gateway_request_logs by idx_gateway_logs_session.
+ * Kept by the AFTER INSERT trigger `kortix.gateway_spend_rollup_add`, as
+ * gateway_spend_daily is. '' = no value; the all-zero uuid = no actor/key.
+ */
+export const gatewaySpendRollup = kortixSchema.table(
+  'gateway_spend_rollup',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    day: date('day', { mode: 'string' }).notNull(),
+    model: text('model').notNull(),
+    agentName: text('agent_name').notNull(),
+    triggerSlug: text('trigger_slug').notNull(),
+    source: text('source').notNull(),
+    actorUserId: uuid('actor_user_id').notNull(),
+    keyId: uuid('key_id').notNull(),
+    requests: integer('requests').default(0).notNull(),
+    totalCost: numeric('total_cost').default('0').notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'gateway_spend_rollup_pk',
+      columns: [
+        table.projectId,
+        table.day,
+        table.model,
+        table.agentName,
+        table.triggerSlug,
+        table.source,
+        table.actorUserId,
+        table.keyId,
+      ],
+    }),
+  ],
+);
+
+/** UTC days whose gateway_spend_rollup rows are not complete yet (as gateway_spend_pending_days). */
+export const gatewaySpendRollupPendingDays = kortixSchema.table('gateway_spend_rollup_pending_days', {
   day: date('day', { mode: 'string' }).primaryKey(),
 });
 

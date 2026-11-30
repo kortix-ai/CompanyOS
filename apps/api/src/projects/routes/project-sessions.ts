@@ -104,6 +104,7 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
   // A read: a subagent finds the session that spawned it (`kortix sessions log <parent>`).
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
     spawnAncestorRead: true,
+    peerRead: true,
     triggerReaderRead: true,
     personRead: true,
   });

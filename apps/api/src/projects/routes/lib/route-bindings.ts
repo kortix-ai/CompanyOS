@@ -43,8 +43,10 @@ export async function resolveSessionBinding(
 /**
  * The 403 for a run or lifecycle call on a session the caller may only read:
  * a trigger run it reads as a trigger reader, the session that spawned its
- * own, or a session My Kortix reads for its person. Those reads are
- * read-only, so start, restart, recover and prompt refuse them. The refusal
+ * own, a session it may message (`peerRead`: a message respects the
+ * receiver's inbound setting, a direct prompt would not), or a session My
+ * Kortix reads for its person. Those reads are read-only, so start, restart,
+ * recover and prompt refuse them (`/start` wakes a session it may message). The refusal
  * was a 404 "Not found" while `kortix sessions info` showed the session.
  * Null when the caller cannot read the session either: that stays 404.
  */
@@ -56,6 +58,7 @@ export async function readOnlySessionResponse(
 ): Promise<(Response & TypedResponse<{ error: string; code: string }, 403, 'json'>) | null> {
   const readable = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
     spawnAncestorRead: true,
+    peerRead: true,
     triggerReaderRead: true,
     personRead: true,
   });

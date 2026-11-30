@@ -155,6 +155,9 @@ export function registerTurnQuestionsRoutes(): void {
       }
 
       // Validate + coerce to RuntimeQuestion[]. A daemon built before W5 may send an option with only `value`.
+      // A quorum turns one person's answer into a single vote: only the
+      // session's own agent may ask for one, never a person's token.
+      const agentAsked = isProjectSessionPrincipal(c);
       const questions: QuestionInfo[] = [];
       for (const q of body.questions) {
         if (!q || typeof q !== 'object') continue;
@@ -172,7 +175,7 @@ export function registerTurnQuestionsRoutes(): void {
             label: String(o.label ?? o.value),
             description: typeof o.description === 'string' ? o.description : '',
           }));
-        const quorum = questionQuorum(obj.quorum, !!obj.multiple);
+        const quorum = agentAsked ? questionQuorum(obj.quorum, !!obj.multiple) : null;
         questions.push({
           question,
           header: obj.header ? String(obj.header) : '',

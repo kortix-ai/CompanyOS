@@ -17,6 +17,7 @@ import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
+import { hiddenSpaceIds } from '../../shared/space-access';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser, loadVisibleSession, loadVisibleSessionsForList, sessionIsTombstoned } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
@@ -54,13 +55,22 @@ async function loadReactionsProject(c: Context<AppEnv>) {
   return loaded;
 }
 
-/** The project and the thread `:sessionId`, when the caller can see it. */
+/**
+ * The project and the thread `:sessionId` a reaction writes to, when the
+ * caller can see it and is in its channel. Account oversight may read a
+ * private channel's thread (audited), but never write to it: a thread in a
+ * channel hidden from the caller is not found, as on the ask routes.
+ */
 async function loadReactionThread(c: Context<AppEnv>) {
   const loaded = await loadReactionsProject(c);
   if (loaded instanceof Response) return loaded;
   const sessionId = c.req.param('sessionId')!;
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
   if (!visible || sessionIsTombstoned(visible.row)) return c.json({ error: 'Session not found' }, 404);
+  const spaceId = visible.row.spaceId;
+  if (spaceId && (await hiddenSpaceIds(loaded.row.projectId, loaded.userId, callerKortixSessionId(c))).has(spaceId)) {
+    return c.json({ error: 'Session not found' }, 404);
+  }
   return { loaded, sessionId };
 }
 

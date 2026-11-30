@@ -6,6 +6,7 @@
  * thread reach the agent's next turn once; the feedback count reads replies.
  * The runtime release is a recorder, as in the question-press suite.
  */
+import type { RuntimeQuestion } from '@kortix/api-contract/transcript';
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from 'bun:test';
 import { sessionMessageReactions, sessionPendingQuestions } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
@@ -29,7 +30,7 @@ mock.module('../session-lifecycle/follow-up-delivery', () => ({
   },
 }));
 
-const { addReaction, agentFeedback, chooseQuestionOption, listReactions, reactionsTurnContext, removeReaction } = await import('./service');
+const { addReaction, agentFeedback, chatReactionMayAnswer, chooseQuestionOption, listReactions, reactionsTurnContext, removeReaction } = await import('./service');
 
 const LAUNCHER = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
@@ -216,4 +217,18 @@ test('without confirm, or with an emoji that is not yes or no, a reply reaction 
   expect((await addReaction({ ...target(LAUNCHER, 'reply:turn_plain'), emoji: '👀', caller: caller(LAUNCHER), confirm: true })).answer).toBeNull();
   expect((await addReaction({ ...target(LAUNCHER, 'message:msg_1'), emoji: '✅', caller: caller(LAUNCHER), confirm: true })).answer).toBeNull();
   expect(deliveries).toHaveLength(0);
+});
+
+test('a chat reaction may answer only as the launcher or a manager, and never a quorum question', async () => {
+  const id = await ask(['Yes', 'No']);
+  const question = await questionRow(id);
+  const input = { projectId: project.project_id, question: { sessionId, surfaceSessionId: sessionId, questions: question.questions as RuntimeQuestion[] } };
+  expect(await chatReactionMayAnswer({ ...input, userId: LAUNCHER, isManager: false })).toBe(true);
+  expect(await chatReactionMayAnswer({ ...input, userId: OTHER, isManager: false })).toBe(false);
+  expect(await chatReactionMayAnswer({ ...input, userId: MANAGER, isManager: true })).toBe(true);
+  const quorumId = await ask(['Yes', 'No'], { quorum: 2 });
+  const quorum = await questionRow(quorumId);
+  expect(
+    await chatReactionMayAnswer({ ...input, question: { sessionId, surfaceSessionId: sessionId, questions: quorum.questions as RuntimeQuestion[] }, userId: LAUNCHER, isManager: true }),
+  ).toBe(false);
 });

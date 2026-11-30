@@ -71,3 +71,13 @@ export function optionForIntent(question: RuntimeQuestion, intent: AnswerIntent)
   const matches = question.options.filter((option) => pattern.test(option.label.trim()));
   return matches.length === 1 ? matches[0]!.label : null;
 }
+
+/**
+ * A member-written name as an agent may read it: one quoted line of at most
+ * 60 characters, with no control or invisible characters, so it can never
+ * start a line of its own in a system prompt. Empty: nothing usable.
+ */
+export function contextName(raw: string | null | undefined): string {
+  const flat = (raw ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  return flat ? JSON.stringify(flat) : '';
+}

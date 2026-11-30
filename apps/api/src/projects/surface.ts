@@ -39,7 +39,7 @@ export { sessionSpaceAgents } from './lib/front-thread';
 // Reactions (`channels`): unseen reactions on a thread, for the agent's next turn.
 export { reactionsTurnContext } from './message-reactions/service';
 // Reactions as answers: the yes/no rule a Slack reaction applies to a posted question.
-export { answerIntent, optionForIntent, tappableQuestion } from './message-reactions/service';
+export { answerIntent, chatReactionMayAnswer, optionForIntent, tappableQuestion } from './message-reactions/service';
 
 // The eval runner's tick (consumed by worker/jobs/eval-runner). Loaded on the
 // first tick, not at import: the runner reaches provisioning and account

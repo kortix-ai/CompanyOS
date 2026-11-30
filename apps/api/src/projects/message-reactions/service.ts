@@ -21,10 +21,11 @@
  * A question with a quorum (`RuntimeQuestion.quorum`) takes each person's
  * pick as a vote and resolves when one option has `quorum` votes.
  */
+import type { RuntimeQuestion } from '@kortix/api-contract/transcript';
 import { projectSessions, sessionMessageReactions } from '@kortix/db';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
-import type { ApprovalCaller } from '../lib/approval-authority';
+import { humanMayResolveApproval, type ApprovalCaller } from '../lib/approval-authority';
 import { getPendingQuestion } from '../lib/pending-questions';
 import { answerPendingQuestion, mayDecideAsk, questionQuorum } from '../lib/question-answer';
 import { readAskSessions } from '../lib/session-ask-sessions';
@@ -32,6 +33,7 @@ import { deliverThroughQueue } from '../session-lifecycle';
 import {
   answerIntent,
   confirmText,
+  contextName,
   isReplyKey,
   optionForIntent,
   PICK_EMOJI,
@@ -44,6 +46,7 @@ import {
 export {
   answerIntent,
   confirmText,
+  contextName,
   isMessageKey,
   isReactionEmoji,
   isReplyKey,
@@ -145,6 +148,31 @@ export async function chooseQuestionOption(input: ReactionTarget & {
 }
 
 /**
+ * Whether a chat reaction (Slack) by `userId` may answer `question`: the
+ * web path's rule, a project manager or the session's launcher, and never a
+ * quorum question, whose votes are counted only where each voter is known
+ * (`chooseQuestionOption`).
+ */
+export async function chatReactionMayAnswer(input: {
+  projectId: string;
+  question: { sessionId: string; surfaceSessionId: string | null; questions: RuntimeQuestion[] };
+  userId: string;
+  isManager: boolean;
+}): Promise<boolean> {
+  const tappable = tappableQuestion(input.question.questions);
+  if (!tappable || questionQuorum(tappable.quorum, false)) return false;
+  const sessions = await readAskSessions(input.projectId, [input.question.sessionId]);
+  const row = sessions.get(input.question.sessionId);
+  if (!row) return false;
+  return humanMayResolveApproval({
+    isManager: input.isManager,
+    targetSessionOrigin: row.origin,
+    targetSessionCreatedBy: row.createdBy,
+    callerUserId: input.userId,
+  }).allowed;
+}
+
+/**
  * Add a person's reaction. On an open question an answering emoji picks an
  * option (`chooseQuestionOption`); any other reaction is only stored. A second
  * add of the same reaction is a no-op.
@@ -213,7 +241,7 @@ async function confirmReply(input: ReactionTarget & { emoji: string; intent: Ans
     .onConflictDoNothing()
     .returning({ reactionId: sessionMessageReactions.reactionId });
   if (earlier || !row) return { status: 'already_confirmed' };
-  const name = (await reactorNames([input.userId])).get(input.userId) ?? 'The person';
+  const name = (await reactorNames([input.userId])).get(input.userId) ?? 'A member';
   const text = confirmText(name, input.emoji, input.intent);
   const delivery = await deliverThroughQueue(
     {
@@ -328,7 +356,7 @@ export async function reactionsTurnContext(sessionId: string): Promise<string | 
   for (const row of rows) {
     const emojis = byMessage.get(row.messageKey) ?? new Map<string, string[]>();
     const who = emojis.get(row.emoji) ?? [];
-    who.push(people.get(row.userId) ?? 'A member');
+    who.push(people.get(row.userId) ?? 'a member');
     emojis.set(row.emoji, who);
     byMessage.set(row.messageKey, emojis);
   }
@@ -350,17 +378,24 @@ export async function reactionsTurnContext(sessionId: string): Promise<string | 
   ].join('\n');
 }
 
-/** Display names of the people who reacted (`memberDisplayName`), by user id. */
+/**
+ * Display names of the people who reacted, by user id, ready for an agent's
+ * context. A member writes their own name, so it is untrusted: one line, no
+ * control characters, at most 60 characters, and quoted, so it can never
+ * start a line of its own in a system prompt.
+ */
 async function reactorNames(userIds: string[]): Promise<Map<string, string>> {
   const identities = await resolveUserIdentities(userIds);
   const names = new Map<string, string>();
   for (const id of userIds) {
     const identity = identities.get(id);
-    const name = identity?.exists ? memberDisplayName({ displayName: identity.displayName, email: identity.email }) : '';
+    const raw = identity?.exists ? memberDisplayName({ displayName: identity.displayName, email: identity.email }) : '';
+    const name = contextName(raw);
     if (name) names.set(id, name);
   }
   return names;
 }
+
 
 const THUMBS_UP: readonly string[] = ['👍', '❤️', '🎉', '🙌', '🔥', '💯'];
 const THUMBS_DOWN: readonly string[] = ['👎'];

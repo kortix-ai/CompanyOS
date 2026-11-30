@@ -48,6 +48,7 @@ describe('diagnoseAppRuntime', () => {
     const files: Record<string, string> = {
       '/tmp/kortix-appd-bootstrap.log': [
         '2026/11/30 10:00:00 [app] FATAL: data directory "/data/pg" has wrong ownership',
+        '2026/11/30 10:00:00 [caddy] {"level":"error","logger":"http.log.error.log0","msg":"dial tcp 127.0.0.1:5173: connect: connection refused"}',
         '2026/11/30 10:00:01 app restart budget exhausted after 3 restarts: app exited: exit status 1',
       ].join('\n'),
       '/tmp/kortix-appd.pid': '41\n',
@@ -77,7 +78,11 @@ describe('diagnoseAppRuntime', () => {
     const diagnosis = await diagnoseAppRuntime(
       {
         status: async () => ({ status: 'restarting', ready: false, restarts: 2, last_exit: 'exit status 1' }),
-        logLines: async () => ['[app] Error: listen EADDRINUSE :::8080'],
+        // The app's line sits before a long run of Caddy per-request lines.
+        logLines: async () => [
+          '[app] Error: listen EADDRINUSE :::8080',
+          ...Array.from({ length: 200 }, () => '[caddy] {"level":"info","logger":"http.log.access.log0","status":502}'),
+        ],
         readFile: async (path) => ({
           '/tmp/kortix-appd.pid': '7',
           '/proc/7/status': 'State:\tS (sleeping)\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\n',

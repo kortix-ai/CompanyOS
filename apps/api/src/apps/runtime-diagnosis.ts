@@ -93,6 +93,15 @@ export function processIds(status: string): { uid: number | null; gid: number | 
   return { uid: id('Uid'), gid: id('Gid') };
 }
 
+/**
+ * Caddy's per-request lines (`http.log.access`, `http.log.error`): while the
+ * app is down every readiness probe adds two "connection refused" lines, and
+ * they push the app's own output out of the tail. The port summary says it.
+ */
+function caddyRequestLog(line: string): boolean {
+  return line.includes('[caddy]') && line.includes('"logger":"http.log.');
+}
+
 function errorText(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
@@ -187,7 +196,7 @@ export async function diagnoseAppRuntime(
     listening: data.listening === null ? null : data.listening.includes(port),
   }));
 
-  lines = lines.slice(-DIAGNOSIS_LOG_LINES).map(clip);
+  lines = lines.filter((line) => !caddyRequestLog(line)).slice(-DIAGNOSIS_LOG_LINES).map(clip);
   return { summary: summarize(data, lines), lines, data };
 }
 

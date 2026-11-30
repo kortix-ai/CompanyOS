@@ -14,7 +14,6 @@ import {
   type SandboxProviderAdapter,
 } from '../snapshots/providers';
 import {
-  DIAGNOSIS_LOG_LINES,
   diagnoseAppRuntime,
   type AppRuntimeDiagnosis,
   type DiagnosisTarget,
@@ -439,7 +438,8 @@ export class AppHostingProvider {
     return diagnoseAppRuntime({
       status: () => this.status(provider, externalId, runtimeId),
       logLines: async () => {
-        // The ring returns oldest first from a cursor; page to its end and keep the tail.
+        // The ring returns oldest first from a cursor; page to its end. The
+        // diagnosis drops Caddy's per-request lines before it keeps the tail.
         let cursor = 0;
         let tail: string[] = [];
         for (let page = 0; page < 12; page++) {
@@ -448,14 +448,25 @@ export class AppHostingProvider {
             next_cursor?: number;
           };
           const entries = body.entries ?? [];
-          tail = [...tail, ...entries.map((entry) => `[${entry.source ?? 'app'}] ${entry.line ?? ''}`)].slice(-DIAGNOSIS_LOG_LINES);
+          tail = [...tail, ...entries.map((entry) => `[${entry.source ?? 'app'}] ${entry.line ?? ''}`)].slice(-2_000);
           if (entries.length < 1000 || !body.next_cursor || body.next_cursor === cursor) break;
           cursor = body.next_cursor;
         }
         return tail;
       },
       ...(readGuestFile
-        ? { readFile: (path: string, tailBytes?: number) => readGuestFile(externalId, path, tailBytes ? { tailBytes } : {}) }
+        ? {
+            readFile: async (path: string, tailBytes?: number) => {
+              // A /proc file reads back empty through a file channel (its size
+              // is 0); it is read with `cat` through the provider's exec.
+              if (path.startsWith('/proc/') && runtimeProvider?.exec) {
+                const result = await runtimeProvider.exec(externalId, ['cat', path], { timeoutMs: 10_000 });
+                if (result.exitCode !== 0) throw new Error(`cat ${path} exited ${result.exitCode}: ${result.stderr.slice(0, 200)}`);
+                return result.stdout;
+              }
+              return readGuestFile(externalId, path, tailBytes ? { tailBytes } : {});
+            },
+          }
         : {}),
     }, target);
   }

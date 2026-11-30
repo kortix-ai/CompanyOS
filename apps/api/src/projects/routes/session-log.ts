@@ -178,6 +178,7 @@ async function sessionReadGate(
   // A read: a subagent reads the conversation of the sessions that spawned it.
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
     spawnAncestorRead: true,
+    peerRead: true,
     triggerReaderRead: true,
     personRead: true,
   });

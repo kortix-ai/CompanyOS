@@ -80,7 +80,8 @@ export function registerSessionRuntimeRoutes(): void {
       // Per-agent gate: resuming a session provisions compute. A scoped agent
       // token must hold project.session.start (no-op for human/PAT tokens).
       assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
-      const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
+      // A session token wakes what it may message, as a message to a stopped session does (`peerRead`).
+      const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), { peerRead: true });
       stl.mark('session-loaded');
       if (!visible) {
         const readOnly = await readOnlySessionResponse(c, loaded, sessionId, 'start');

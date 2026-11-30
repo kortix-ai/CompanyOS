@@ -1434,10 +1434,11 @@ flow(
   },
 );
 
-// ── AGP-15 — an agent token reads its own sessions; a refusal names its reason ──
+// ── AGP-15 — an agent token reads what it may message, and a refusal names why ──
 // Feedback: `sessions message` reached a sibling session while `sessions info`
-// of the same id answered "not found". A session the person may see is no
-// secret from the agent, so the refusal is a 403 that says why.
+// of the same id answered "not found". One rule now: a session token reads the
+// sessions it may message (the `peer-messages` rule), never owns them, and a
+// refusal of a session its person may see is a 403 that says why.
 flow(
   'AGP-15',
   {
@@ -1447,52 +1448,75 @@ flow(
     routes: [
       'GET /v1/workspaces/:projectId/sessions/:sessionId',
       'GET /v1/workspaces/:projectId/sessions/:sessionId/reachable',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/prompts',
     ],
   },
   async (ctx) => {
     const { team, project, world } = await governedWorld(ctx);
     const sandbox = new CliSandbox('agp15');
     try {
-      await ctx.step('commit `worker` with session read and start; mint a lead, its child and the child\'s private sibling, all `worker`', async () => {
-        await world.writeManifest(manifest({ worker: { kortix_permissions: ['project.session.read', 'project.session.start'] } }));
+      await ctx.step('commit `worker` (session read + start) and `reader` (session read only)', async () => {
+        await world.writeManifest(manifest({
+          worker: { kortix_permissions: ['project.session.read', 'project.session.start'] },
+          reader: { kortix_permissions: ['project.session.read'] },
+        }));
       });
       const lead = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER });
-      const child = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER, metadata: { spawned_by_session: lead.sessionId } });
-      const sibling = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER, metadata: { spawned_by_session: lead.sessionId } });
+      const spawned = { spawned_by_session: lead.sessionId };
+      const child = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER, metadata: spawned });
+      const sibling = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER, metadata: spawned });
+      const readerChild = await world.mintAgentSession({ agent: 'reader', launcher: ctx.P.OWNER, metadata: spawned });
+      const triggerRun = await world.mintAgentSession({ agent: 'worker', launcher: null, metadata: { source: 'trigger:agp-fixture' } });
       const other = await team.addMember('member');
       const othersPrivate = await insertSession(world, other.userId!, 'private');
       const read = (as: AgentSession, sessionId: string) =>
         as.client.get('/v1/workspaces/:projectId/sessions/:sessionId', { params: { projectId: project.id, sessionId } });
+      const env = (as: AgentSession) => ({ ...cliEnv(ctx, as, project.id), KORTIX_SESSION_ID: as.sessionId });
 
-      await ctx.step('the child reads its own session and the lead that started it (200)', async () => {
+      await ctx.step('the child reads itself and the lead that started it; the lead reads its child (200)', async () => {
         (await read(child, child.sessionId)).status(200).body().has('$.session_id', child.sessionId);
         (await read(child, lead.sessionId)).status(200).body().has('$.session_id', lead.sessionId);
-      });
-      await ctx.step('the lead reads the session it started (200)', async () => {
         (await read(lead, child.sessionId)).status(200).body().has('$.session_id', child.sessionId);
       });
-      await ctx.step('the child lists its private sibling as reachable, and reading it answers 403 session_not_readable_by_agent with the reason', async () => {
+      await ctx.step('the child may message its private sibling (reachable, can_receive) and so reads it (200)', async () => {
         const reach = await child.client.get('/v1/workspaces/:projectId/sessions/:sessionId/reachable',
           { params: { projectId: project.id, sessionId: child.sessionId }, query: { scope: 'project' } });
         reach.status(200);
-        if (!reach.json<{ agents: Array<{ session_id: string }> }>().agents.some((a) => a.session_id === sibling.sessionId)) {
-          throw new Error(`sibling not reachable: ${reach.text().slice(0, 400)}`);
-        }
-        const r = await read(child, sibling.sessionId);
+        const row = reach.json<{ agents: Array<{ session_id: string; can_receive: boolean }> }>().agents
+          .find((a) => a.session_id === sibling.sessionId);
+        if (!row?.can_receive) throw new Error(`sibling not messageable: ${reach.text().slice(0, 400)}`);
+        (await read(child, sibling.sessionId)).status(200).body().has('$.session_id', sibling.sessionId);
+      });
+      await ctx.step('the child reads a private trigger run its person may prompt (200)', async () => {
+        (await read(child, triggerRun.sessionId)).status(200).body().has('$.session_id', triggerRun.sessionId);
+      });
+      await ctx.step('a read is not a prompt: the child prompting its sibling directly answers 403 session_read_only', async () => {
+        const r = await child.client.post('/v1/workspaces/:projectId/sessions/:sessionId/prompts',
+          { client_message_id: `agp15-${sibling.sessionId.slice(0, 8)}`, parts: [{ type: 'text', text: 'Do not run.' }] },
+          { params: { projectId: project.id, sessionId: sibling.sessionId } });
+        r.status(403).body().has('$.code', 'session_read_only');
+      });
+      await ctx.step('`reader` may not message, so it may not read the sibling: 403 session_not_readable_by_agent naming workspace.session.start', async () => {
+        const r = await read(readerChild, sibling.sessionId);
         r.status(403).body().has('$.code', 'session_not_readable_by_agent');
         const error = r.json<{ error: string }>().error;
-        if (!error.includes('reads only its own session') || !error.includes(`kortix sessions message ${sibling.sessionId.slice(0, 8)}`)) {
+        if (!error.includes('workspace.session.start') || !error.includes(sibling.sessionId.slice(0, 8))) {
           throw new Error(`reason missing: ${error}`);
         }
+        (await read(readerChild, lead.sessionId)).status(200);
       });
       await ctx.step("another member's private session, which the person may not see, stays 404", async () => {
         (await read(child, othersPrivate)).status(404);
       });
-      await ctx.step('real CLI `kortix sessions info <sibling>` exits 1 and prints the reason, not "not found"', async () => {
-        const r = await sandbox.run(['sessions', 'info', sibling.sessionId],
-          { env: { ...cliEnv(ctx, child, project.id), KORTIX_SESSION_ID: child.sessionId } });
+      await ctx.step('real CLI: `kortix sessions info <sibling>` from the child exits 0 and names the sibling', async () => {
+        const r = await sandbox.run(['sessions', 'info', sibling.sessionId, '--json'], { env: env(child) });
+        if (r.exitCode !== 0) throw new Error(`exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+        if (!r.stdout.includes(sibling.sessionId)) throw new Error(`stdout: ${r.stdout.slice(0, 600)}`);
+      });
+      await ctx.step('real CLI: the same command from `reader` exits 1 and prints the reason, not "not found"', async () => {
+        const r = await sandbox.run(['sessions', 'info', sibling.sessionId], { env: env(readerChild) });
         if (r.exitCode !== 1) throw new Error(`exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
-        if (!r.stderr.includes('reads only its own session') || /not found/i.test(r.stderr)) {
+        if (!r.stderr.includes('workspace.session.start') || /not found/i.test(r.stderr)) {
           throw new Error(`stderr: ${r.stderr.slice(0, 600)}`);
         }
       });

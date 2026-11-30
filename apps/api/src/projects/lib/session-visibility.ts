@@ -16,6 +16,9 @@ import {
 // is replaced wholesale by `mock.module` in several route tests.
 import { authorize } from '../../iam/authorize';
 import { credentialAgentGrant, isAgentPrincipalActor, type Actor } from '../../iam/actor';
+import { PROJECT_ACTIONS } from '../../iam/actions';
+import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
+import { agentMayPerform } from '../../iam/agent-scope';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionSharedThroughGroup } from '../../shared/session-group-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -121,6 +124,30 @@ const loadSpawnAncestors = ttlMemo({
 export async function isSpawnAncestor(projectId: string, boundCredentialSessionId: string | null, sessionId: string): Promise<boolean> {
   if (!boundCredentialSessionId || boundCredentialSessionId === sessionId) return false;
   return (await loadSpawnAncestors(projectId, boundCredentialSessionId)).includes(sessionId);
+}
+
+/**
+ * May a session token message `sessionId`? The rule of `peer-messages`
+ * (`projects/peer-messages/service.ts`): the person the token acts for may
+ * prompt the session (`mayPromptSessions`), and the agent's grant holds
+ * `project.session.start`. A token reads what it may message, so the read
+ * gates ask this same question (`peerRead`, the proxy's file and log reads).
+ */
+export async function sessionTokenMayMessage(input: {
+  userId: string;
+  accountId: string;
+  sessionId: string;
+  agentMayPrompt: boolean;
+}): Promise<boolean> {
+  if (!input.agentMayPrompt) return false;
+  // Loaded here, off the hot read path: only a refused token read asks it.
+  const { mayPromptSessions } = await import('../../notifications/access');
+  return (await mayPromptSessions(input.userId, input.accountId, [input.sessionId])).has(input.sessionId);
+}
+
+/** Does the actor's agent grant hold `project.session.start`? No grant: yes, as for messages. */
+export function agentGrantMayPrompt(actor: Actor | null | undefined): boolean {
+  return agentMayPerform(actor ? credentialAgentGrant(actor) : null, PROJECT_ACTIONS.PROJECT_SESSION_START);
 }
 
 /**
@@ -379,6 +406,12 @@ export type SessionReadOptions = {
    * as one the caller may act on (prompt it, answer its permission requests).
    */
   spawnAncestorRead?: boolean;
+  /**
+   * A session token reads the sessions it may message (`sessionTokenMayMessage`): a read
+   * and a wake, never ownership. Set on the read routes and on `/start`, which messaging
+   * does too (a message to a stopped session wakes it).
+   */
+  peerRead?: boolean;
   /** Audited content read only. Never set on mutation or writable proxy paths. */
   triggerReaderRead?: boolean;
   /**
@@ -482,8 +515,25 @@ async function sessionReadAccess(
     spaceVisible &&
     (await isSpawnAncestor(loaded.row.projectId, boundCredentialSessionId, sessionId));
   if (ancestor) visible = true;
+  // A session token reads what it may message: the `peer-messages` rule, one predicate.
+  // Asked only when every rule above refused the row, never across a hidden channel
+  // or to another end user's backend session.
+  const peer =
+    opts.peerRead === true &&
+    !ancestor &&
+    boundCredentialSessionId !== null &&
+    (!visible || (agentPrincipal && !agentSessionStanding(boundCredentialSessionId, row, visible).visible)) &&
+    spaceVisible &&
+    isSessionTargetVisibleToCaller(ownership) &&
+    (await sessionTokenMayMessage({
+      userId: loaded.userId,
+      accountId: loaded.row.accountId,
+      sessionId,
+      agentMayPrompt: agentGrantMayPrompt(loaded.actor),
+    }));
+  if (peer) visible = true;
   const reader = opts.triggerReaderRead === true &&
-    (!visible || (agentPrincipal && !agentSessionStanding(boundCredentialSessionId, row, visible, ancestor).visible)) && spaceVisible && isSessionTargetVisibleToCaller(ownership) &&
+    (!visible || (agentPrincipal && !agentSessionStanding(boundCredentialSessionId, row, visible, ancestor || peer).visible)) && spaceVisible && isSessionTargetVisibleToCaller(ownership) &&
     await mayReadTriggerSession(row, opts.readerPrincipal ?? await triggerReaderPrincipal(loaded.actor, loaded.row.projectId, boundCredentialSessionId), opts.readerSpaceKinds);
   // My Kortix reads with its person's standing, on a read route only. Asked
   // only when every rule above refused, so no other caller pays for it.
@@ -496,7 +546,7 @@ async function sessionReadAccess(
   if (agentPrincipal) {
     // Spec §2: never the launcher's standing. Checked after the ordinary
     // rules so it can only narrow them.
-    const standing = agentSessionStanding(boundCredentialSessionId, row, visible, ancestor);
+    const standing = agentSessionStanding(boundCredentialSessionId, row, visible, ancestor || peer);
     if (!standing.visible && !reader) return null;
     isOwner = standing.isOwner;
   }
@@ -586,7 +636,8 @@ export async function loadVisibleSession(
  * token that hid the cause: `sessions message` reaches a session the person may
  * prompt, while `sessions info/log/cp` of the same id answered "not found".
  * When the person the token acts for may see the session, its existence is no
- * secret from this caller, so the route answers `403` with this reason. A
+ * secret from this caller, so the route answers `403` with this reason. A token
+ * reads what it may message (`peerRead`), so the reason is why it may not. A
  * session the person may not see, a deleted one, another end user's backend
  * session and a hidden channel's thread stay `404`.
  */
@@ -611,12 +662,13 @@ export async function agentSessionReadRefusal(
   if (!(await maySeeSessions(loaded.userId, [row])).has(sessionId)) return null;
   const agent = credentialAgentGrant(loaded.actor)?.agent ?? 'this agent';
   const short = sessionId.slice(0, 8);
+  const reads = 'its own session, the sessions it started, the sessions that started it, sessions shared with the workspace, and sessions it may message';
+  const why = agentGrantMayPrompt(loaded.actor)
+    ? `the person it acts for may see session ${short} but may not prompt it`
+    : `it may not message other sessions: its kortix_permissions lack ${toWorkspaceAction(PROJECT_ACTIONS.PROJECT_SESSION_START)}`;
   return {
     code: 'session_not_readable_by_agent',
-    error:
-      `Agent "${agent}" reads only its own session, the sessions it started, the sessions that started it, ` +
-      `and sessions shared with the whole workspace. Session ${short} is another private session of this workspace. ` +
-      `Ask it for what you need: kortix sessions message ${short} "…".`,
+    error: `Agent "${agent}" reads ${reads}. It may not read session ${short}: ${why}.`,
   };
 }
 

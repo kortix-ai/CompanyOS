@@ -1,11 +1,13 @@
 ---
 title: The event log as the core primitive (every source in, a handler per event type, lineage as the graph)
-status: parked, intent only (Marko, 2026-11-30); analysis done, nothing built; D1–D6 open
+status: building on branch `event-core` (Marko: "hardcore refactor … events first", 2026-11-30); phases 1–3 built, flag `event_log`; design.md is the design as built
 owner: Marko (decisions)
 updated: 2026-11-30
 ---
 
 # The event log as the core primitive
+
+The design as built, the decisions taken and what is left: [`design.md`](design.md).
 
 ## The intent (Marko, 2026-11-30)
 

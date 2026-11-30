@@ -6059,7 +6059,7 @@ const { applied_live, push_failed } = await s.changeModel('glm-5.3-flash');
 - `changeModel()` reconfigures pi without restarting. A running turn finishes on its current model.
 - `applied_live: true`: the running session took the model now. `false`: it applies at the next start.
 - `push_failed: true`: the model is stored, but the running runtime still uses the old one.
-- On a `stopped`, `failed` or `completed` session it returns `409` `SESSION_NOT_RUNNING`. Only the session owner or a workspace manager may call it; anyone else gets `403`.
+- A `stopped`, `failed` or `completed` session takes the model too: it applies at the next start. A deleted session returns `409` `SESSION_DELETED`; restore it first. Only the session owner or a workspace manager may call it; anyone else gets `403`.
 - The Kortix web and mobile apps open a session on its saved model. A model set at create or with `changeModel()` is the model their next message uses, unless the person picks another model in that session. `sessionModelCandidates()` from `@kortix/sdk` is the same ranking.
 
 A refused `restore()` throws an `ApiError` with `code` `session_not_deleted`, `session_sandbox_removal_pending` (retry in a minute) or `session_purged`. A refused `recover()` throws `session_not_lost`, `session_transcript_missing`, `session_sandbox_removal_pending` or `session_log_restore_off`.

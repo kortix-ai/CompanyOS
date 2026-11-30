@@ -155,3 +155,11 @@ test('human without token-create permission and removed membership deny even wit
     }
   }
 });
+
+test('failed secret insert rolls back the newly minted identity and role', async () => {
+  const before = [(await secrets()).length, (await identities()).length, (await assignments()).length];
+  // The service is internal and its route validates this name. An oversized
+  // stored name forces a real PostgreSQL failure AFTER identity/role writes.
+  await expect(create('X'.repeat(300))).rejects.toThrow();
+  expect([(await secrets()).length, (await identities()).length, (await assignments()).length]).toEqual(before);
+});

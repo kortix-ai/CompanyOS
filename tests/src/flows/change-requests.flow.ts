@@ -399,6 +399,7 @@ flow(
       "GET /v1/workspaces/:projectId/change-requests/:crId",
       "GET /v1/workspaces/:projectId/change-requests/:crId/diff",
       "POST /v1/workspaces/:projectId/change-requests/:crId/merge",
+      "POST /v1/workspaces/:projectId/cli-token",
     ],
   },
   async (ctx) => {
@@ -446,6 +447,26 @@ flow(
         (await read(crId)).status(200).body().has("$.change_request.head_commit_sha", second);
       });
 
+      await ctx.step("another push, then the real CLI `kortix cr show <number> --json` names the new head (both reporters read it this way)", async () => {
+        const pushed = commit("cli.txt");
+        git("push", "-q", "origin", "ke2e-cr17");
+        const minted = await owner.post("/v1/workspaces/:projectId/cli-token", { name: ctx.fixtures.name("cr17") }, { params });
+        minted.status(201);
+        const cli = new CliSandbox("cr17");
+        ctx.track("cli-sandbox", cli.cwd);
+        try {
+          const env = { KORTIX_TOKEN: minted.json<{ secret_key: string }>().secret_key, KORTIX_PROJECT_ID: project.id, KORTIX_API_URL: ctx.env.apiUrl };
+          const shown = await cli.run(["cr", "show", "1", "--json"], { env });
+          if (shown.exitCode !== 0) throw new Error(`kortix cr show exited ${shown.exitCode}: ${shown.all.slice(0, 300)}`);
+          const out = JSON.parse(shown.stdout) as { change_request: { head_commit_sha: string }; merge_preview: { head_sha: string } | null };
+          if (out.change_request.head_commit_sha !== pushed || out.merge_preview?.head_sha !== pushed) {
+            throw new Error(`kortix cr show: head_commit_sha ${out.change_request.head_commit_sha}, merge_preview.head_sha ${out.merge_preview?.head_sha}, pushed ${pushed}`);
+          }
+        } finally {
+          cli.dispose();
+        }
+      });
+
       await ctx.step("a third push and a moved base, merged with no read in between: the merged request names the head it landed, and its diff lists all three files", async () => {
         const third = commit("third.txt");
         git("push", "-q", "origin", "ke2e-cr17");
@@ -458,7 +479,7 @@ flow(
         const diff = await owner.get("/v1/workspaces/:projectId/change-requests/:crId/diff", { params: { ...params, crId } });
         diff.status(200).body().has("$.head_sha", third);
         const files = (diff.json<{ files: Array<{ path: string }> }>().files ?? []).map((f) => f.path).sort();
-        if (JSON.stringify(files) !== JSON.stringify(["first.txt", "second.txt", "third.txt"])) {
+        if (JSON.stringify(files) !== JSON.stringify(["cli.txt", "first.txt", "second.txt", "third.txt"])) {
           throw new Error(`merged diff lists ${JSON.stringify(files)}`);
         }
       });

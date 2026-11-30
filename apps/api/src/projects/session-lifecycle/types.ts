@@ -4,6 +4,7 @@ import type { ProjectRow, ProjectSessionRow, RequestAuditContext } from '../lib/
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import type { SessionCreateError } from '../lib/sessions';
 import type { SessionStartResult } from '../session-open';
+import type { AnalyticsSource } from '../../middleware/analytics-source';
 
 export type SessionInvocationSource =
   | 'ui'
@@ -123,6 +124,12 @@ export interface CreateSessionCommand {
    */
   createCommandId?: string;
   source: SessionInvocationSource;
+  /**
+   * The client that asked (`web`, `desktop`, `mobile`, `cli`, …), for the
+   * product events of the create. `source` has no `desktop`: it is a policy
+   * input, and the desktop app is the web app (`ui`).
+   */
+  analyticsSource?: AnalyticsSource;
   project: ProjectRow;
   userId: string;
   requestingPrincipalType: 'human' | 'service_account';
@@ -164,6 +171,7 @@ export interface QueuedCreateSessionPayload {
   inSession?: boolean | null;
   callerSessionId?: string | null;
   parentActor?: Actor;
+  analyticsSource?: AnalyticsSource;
 }
 
 export interface ContinueSessionCommand {

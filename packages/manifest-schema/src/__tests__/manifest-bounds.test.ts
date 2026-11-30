@@ -4,7 +4,7 @@
  * (KRTX-5222).
  */
 import { describe, expect, test } from 'bun:test';
-import { parseDocument } from 'yaml';
+import { Alias, parseDocument } from 'yaml';
 import {
   fixManifestText,
   isManifestSyntaxError,
@@ -14,7 +14,9 @@ import {
   ManifestImportError,
   parseManifestText,
   parseYamlDocument,
+  parseYamlText,
   resolveManifestImports,
+  serializeManifestObject,
   usableManifest,
   validateManifest,
   YAML_TEXT_MAX_CHARS,
@@ -67,17 +69,6 @@ describe('kortix.yaml larger than YAML_TEXT_MAX_CHARS is not read', () => {
     expect(() => parseManifestText(big)).toThrow(/more than 1,048,576 characters/);
   });
 
-  test('an alias may not grow the value past it either', () => {
-    const lines = ['agents:', `  a0:\n    prompt: &long "${'x'.repeat(100_000)}"`];
-    for (let i = 1; i < 99; i++) lines.push(`  a${i}:\n    prompt: *long`);
-    const text = `${lines.join('\n')}\n`;
-    expect(text.length).toBeLessThan(YAML_TEXT_MAX_CHARS);
-    expect(() => parseManifestText(text)).toThrow(/once its aliases \(\*name\) are written out/);
-    expect(validateManifest(text).issues[0]).toMatchObject({ path: '<yaml>', severity: 'error' });
-    // A short alias still reads.
-    expect((parseManifestText('agents:\n  a:\n    prompt: &p Hello\n  b:\n    prompt: *p\n').agents as Record<string, { prompt: string }>).b!.prompt).toBe('Hello');
-  });
-
   test('the root and its imports together hold at most YAML_TEXT_MAX_CHARS', async () => {
     const half = `agents:\n  big:\n    prompt: "${'z'.repeat(YAML_TEXT_MAX_CHARS / 2)}"\n`;
     const files: Record<string, string> = { 'one.yaml': half, 'two.yaml': half.replace('big', 'bigger') };
@@ -110,6 +101,17 @@ describe('kortix.yaml larger than YAML_TEXT_MAX_CHARS is not read', () => {
 describe('a collection past MANIFEST_COLLECTION_LIMITS', () => {
   const agents = (count: number) =>
     `agents:\n${Array.from({ length: count }, (_, i) => `  a${i}:\n    prompt: Agent ${i}.\n    tools: "*"\n`).join('')}`;
+
+  test('every reader refuses it: parseManifestText and the imports merge too', async () => {
+    expect(() => parseManifestText(agents(MANIFEST_COLLECTION_LIMITS.agents + 1))).toThrow(/`agents` declares 251 entries, more than the 250/);
+    expect(() => parseManifestText(`sandboxes:\n${Array.from({ length: 251 }, (_, i) => `  - slug: t${i}\n    image: ubuntu:24.04\n`).join('')}`)).toThrow(/`environments` declares 251 entries/);
+    const files: Record<string, string> = {
+      'a.yaml': agents(200),
+      'b.yaml': agents(60).replace(/ {2}a(\d+):/g, '  b$1:'),
+    };
+    const reader = { list: async (path: string) => (path in files ? [{ path }] : []), read: async (path: string) => files[path]! };
+    await expect(resolveManifestImports({ path: 'kortix.yaml', raw: { imports: ['a.yaml', 'b.yaml'] } }, reader)).rejects.toThrow(/kortix.yaml and its imports: `agents` declares 260 entries/);
+  });
 
   test('is one error at the collection, and the file is not applied', () => {
     const limit = MANIFEST_COLLECTION_LIMITS.agents;
@@ -147,18 +149,55 @@ describe('a collection past MANIFEST_COLLECTION_LIMITS', () => {
   });
 });
 
-describe('YAML aliases and merge keys', () => {
+describe('YAML aliases', () => {
+  test('kortix.yaml refuses an alias at its line; Kortix never writes one', () => {
+    const text = 'agents:\n  a:\n    prompt: &p Hello\n  b:\n    prompt: *p\n';
+    expect(() => parseManifestText(text)).toThrow(/does not read YAML aliases \(\*name\).* at line 5, column 13/);
+    expect(validateManifest(text).issues).toEqual([expect.objectContaining({ path: '<yaml>', line: 5, column: 13, severity: 'error' })]);
+    const shared = { prompt: 'Hello' };
+    expect(serializeManifestObject({ agents: { a: shared, b: shared } })).not.toContain('*');
+  });
+
   test('a value that holds itself is refused at once, not walked forever', () => {
-    const text = 'agents:\n  a:\n    prompt: x\n    options: &loop ["", *loop]\n';
+    const text = 'loop: &loop ["", *loop]\n';
     const started = performance.now();
-    expect(() => parseManifestText(text)).toThrow(/once its aliases \(\*name\) are written out/);
-    expect(validateManifest(text).issues[0]).toMatchObject({ path: '<yaml>', severity: 'error' });
+    expect(() => parseManifestText(text)).toThrow(/does not read YAML aliases/);
+    expect(() => parseYamlText(text)).toThrow(/once its aliases \(\*name\) are written out/);
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
+  test('other text: aliases nested under anchors convert without the library walking the document per alias', () => {
+    const filler = Array.from({ length: 80_000 }, (_, i) => `f${i}: 1`);
+    const pairs = Array.from({ length: 25 }, (_, i) => `y${i}: &y${i} 1\nx${i}: &x${i} [ *y${i} ]\nu${i}: *x${i}`);
+    // 25 pairs: 2 anchors and 2 aliases each, MAX_YAML_ANCHORS in all. The library's own conversion took ~0.8 s for this 770 KB text.
+    // The slow path: `Alias.resolve` called with no context walks the whole document to find the anchor.
+    const resolve = Alias.prototype.resolve;
+    let walks = 0;
+    Alias.prototype.resolve = function (this: Alias, ...args: Parameters<Alias['resolve']>) {
+      if (args[1] === undefined) walks += 1;
+      return resolve.apply(this, args);
+    };
+    let value: Record<string, unknown>;
+    const started = performance.now();
+    try {
+      value = parseYamlText(`${[...filler, ...pairs].join('\n')}\n`) as Record<string, unknown>;
+    } finally {
+      Alias.prototype.resolve = resolve;
+    }
+    expect(walks).toBe(0);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(value.u24).toEqual([1]);
+    // One more anchor: past MAX_YAML_ANCHORS.
+    expect(() => parseYamlText(`${[...filler, ...pairs, 'z: &z 1'].join('\n')}\n`)).toThrow(/more than 100 YAML anchors/);
+  });
+
+  test('aliases in other text write out to at most its length or YAML_TEXT_MAX_CHARS', () => {
+    const lines = [`big: &long "${'x'.repeat(100_000)}"`, ...Array.from({ length: 20 }, (_, i) => `c${i}: *long`)];
+    expect(() => parseYamlText(`${lines.join('\n')}\n`)).toThrow(/once its aliases \(\*name\) are written out/);
+  });
+
   test('`%YAML 1.1` does not turn on merge keys: `<<` is a key, nothing is copied', () => {
-    const value = parseManifestText('%YAML 1.1\n---\nshared: &s { model: m }\nother:\n  <<: *s\n');
-    expect(value.other).toEqual({ '<<': { model: 'm' } });
+    expect(parseYamlText('%YAML 1.1\n---\nshared: &s { model: m }\nother:\n  <<: *s\n')).toEqual({ shared: { model: 'm' }, other: { '<<': { model: 'm' } } });
   });
 });
 
@@ -197,6 +236,14 @@ describe('parseManifestText keeps its last results', () => {
 });
 
 describe('fixManifestText on a long file', () => {
+  test('a million blank lines are not a million rows of a table', () => {
+    const text = `agents:\n  a:\n    prompt: x\n    tools: all\n${'\n'.repeat(1_000_000)}`;
+    const started = performance.now();
+    const { text: fixed } = fixManifestText(text, { canonical: true });
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(fixed).toContain('tools: "*"');
+  });
+
   test('pairs the unchanged lines at both ends at once, keeping every comment', () => {
     const comments = (from: number) => Array.from({ length: 20_000 }, (_, i) => `# note ${from + i}`).join('\n');
     // 20,000 lines on each side: a table of every line pair would hold 1.6 billion cells.

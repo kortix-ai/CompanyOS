@@ -35,7 +35,8 @@ import { normalizeImportPath } from './imports';
 import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } from '@kortix/shared/app-config';
 import { appReleaseInputFromBlock } from './app-config';
 import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
-import { collectionLimitIssues, validateManifestBody } from './index.v3';
+import { validateManifestBody } from './index.v3';
+import { collectionLimitIssues } from './limits';
 export { normalizeEvalConfig, readEvalSuites, validateEvals, type EvalConfigIssue, type EvalSuiteDeclaration } from './evals';
 import { validateAgentPolicySetRefs, validateConnectorPolicySets } from './policy-sets';
 import {
@@ -153,7 +154,8 @@ export {
   frontmatterBody,
   splitFrontmatter,
 } from './legacy';
-export { parseYamlDocument, parseYamlText, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
+export { MAX_YAML_ANCHORS, parseYamlDocument, parseYamlText, YAML_ALIAS_MESSAGE, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
+export { collectionLimitIssues, MANIFEST_COLLECTION_LIMITS } from './limits';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
 export {
   declaredEnvironments,
@@ -313,7 +315,6 @@ export {
   excludedNamesV3,
   type ExtensionV3,
   grantedNamesV3,
-  MANIFEST_COLLECTION_LIMITS,
   type ManifestV3,
   SPACE_HEADER_ITEMS,
   SPACE_TAB_TYPES,
@@ -510,7 +511,7 @@ export function validateManifest(input: string | Record<string, unknown>): Manif
 function validateManifestInto(input: string | Record<string, unknown>, issues: ManifestIssue[]): ManifestValidationResult {
   let doc: Document;
   if (typeof input === 'string') {
-    doc = parseYamlDocument(input);
+    doc = parseYamlDocument(input, { aliases: false });
     const error = doc.errors[0];
     if (error) {
       const pos = error.linePos?.[0];
@@ -547,12 +548,17 @@ function validateManifestInto(input: string | Record<string, unknown>, issues: M
     // Deprecated shapes are rewritten in memory: the body is checked, and `parsed` returned, in the latest shape.
     const fixed = applyDeprecations(doc);
     if (fixed.length > 0) {
-      parsed = asObject(doc.toJS());
+      const rewritten = yamlTextValue(doc);
+      if (rewritten === TOO_LARGE) {
+        issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
+        return { valid: false, parsed: null, issues: [...issues] };
+      }
+      parsed = asObject(rewritten.value);
       issues.push(...fixed.map(deprecationIssue));
       // A rewrite builds collections from older keys: the limits hold for what it built too.
-      const rewritten = collectionLimitIssues(parsed);
-      if (rewritten.length > 0) {
-        issues.push(...rewritten);
+      const overAfter = collectionLimitIssues(parsed);
+      if (overAfter.length > 0) {
+        issues.push(...overAfter);
         if (typeof input === 'string') locateIssues(input, issues);
         return { valid: false, parsed, issues: [...issues] };
       }

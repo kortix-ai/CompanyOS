@@ -8,15 +8,20 @@
  * document then reports each duplicate key with the library's own error, and
  * text past `YAML_TEXT_MAX_CHARS` is not parsed at all.
  *
- * An alias (`*name`) repeats the node its anchor names, so a short file can
- * read as a much larger value: `yamlValueChars` measures that value, and
- * kortix.yaml's readers refuse one past `YAML_TEXT_MAX_CHARS`. Every text is
- * read as YAML 1.2 (`schema: 'core'`), also under a `%YAML 1.1` line: 1.1's
- * merge key (`<<: *name`) copies the map it names, so the parse itself would
- * grow with the copies.
+ * Aliases (`*name`) cost twice. The library's conversion looks for the
+ * anchor of each alias nested under another anchor by walking the whole
+ * document (~30 ms per alias in a 770 KB file), and an alias repeats the node
+ * it names, so a short file can read as a much larger value. kortix.yaml is
+ * read with `aliases: false`: no kortix.yaml on prod used one (2026-11-30),
+ * and Kortix never writes one (`serializeManifestObject`). Other text may hold
+ * `MAX_YAML_ANCHORS` anchors and aliases together; its conversion skips the
+ * library's alias accounting (`maxAliasCount: -1`), and `yamlValueChars`
+ * bounds what the aliases write out. Every text is read as YAML 1.2
+ * (`schema: 'core'`), also under a `%YAML 1.1` line: 1.1's merge key
+ * (`<<: *name`) copies the map it names.
  */
 
-import { isMap, isScalar, LineCounter, parseDocument, visit, YAMLParseError, type Document, type Pair } from 'yaml';
+import { isAlias, isMap, isScalar, LineCounter, parseDocument, visit, YAMLParseError, type Document, type Pair } from 'yaml';
 
 /**
  * The characters one YAML text from a repository may hold: kortix.yaml, and
@@ -25,6 +30,12 @@ import { isMap, isScalar, LineCounter, parseDocument, visit, YAMLParseError, typ
  * characters takes 60-270 ms on an Apple M-series core, by shape.
  */
 export const YAML_TEXT_MAX_CHARS = 1024 * 1024;
+
+/** The anchors (`&name`) and aliases (`*name`) together that one text may hold, where aliases are read at all. */
+export const MAX_YAML_ANCHORS = 100;
+
+/** The error of an alias in kortix.yaml. */
+export const YAML_ALIAS_MESSAGE = 'kortix.yaml does not read YAML aliases (*name): write the value out';
 
 /** The message of a text over `maxChars`. */
 export function yamlTextTooLargeMessage(maxChars: number): string {
@@ -35,10 +46,12 @@ export function yamlTextTooLargeMessage(maxChars: number): string {
  * `parseDocument` for repository text. The same document and errors as the
  * library's default, duplicate keys included, at a cost linear in the text.
  * Text longer than `maxChars` is not parsed: an empty document with one error.
+ * With `aliases: false` an alias is an error; otherwise more than
+ * `MAX_YAML_ANCHORS` anchors and aliases are.
  */
 export function parseYamlDocument(
   text: string,
-  options: { lineCounter?: LineCounter; maxChars?: number } = {},
+  options: { lineCounter?: LineCounter; maxChars?: number; aliases?: boolean } = {},
 ): Document.Parsed {
   const maxChars = options.maxChars ?? YAML_TEXT_MAX_CHARS;
   if (text.length > maxChars) {
@@ -50,30 +63,59 @@ export function parseYamlDocument(
   }
   const lineCounter = options.lineCounter ?? new LineCounter();
   const doc = parseDocument(text, { uniqueKeys: false, lineCounter, schema: 'core' });
-  const duplicates = duplicateKeyErrors(doc, lineCounter);
-  if (duplicates.length > 0) {
-    doc.errors.push(...duplicates);
+  const found = documentErrors(doc, lineCounter, options.aliases !== false);
+  if (found.length > 0) {
+    doc.errors.push(...found);
     // The library reports errors in text order; a duplicate takes its place among them.
     doc.errors.sort((a, b) => a.pos[0] - b.pos[0]);
   }
   return doc;
 }
 
-/** `yaml.parse` for repository text: the value, or the first error thrown. */
+/**
+ * `yaml.parse` for repository text: the value, or the first error thrown. Its
+ * aliases may write out to at most `YAML_TEXT_MAX_CHARS` characters, or the
+ * length of the text when that is more.
+ */
 export function parseYamlText(text: string, options: { maxChars?: number } = {}): unknown {
   const doc = parseYamlDocument(text, options);
   if (doc.errors.length > 0) throw doc.errors[0];
-  return doc.toJS();
+  const limit = Math.max(YAML_TEXT_MAX_CHARS, text.length);
+  const value = doc.toJS({ maxAliasCount: -1 });
+  if (yamlValueChars(value, limit) > limit) throw new YAMLParseError([0, 1], 'IMPOSSIBLE', yamlValueTooLargeMessage(limit));
+  return value;
 }
 
 /**
  * The library's `DUPLICATE_KEY` error for each key a map already holds: two
  * scalar keys of one value, compared with `===` as the library does. One Set
- * per map, so the pass is linear in the document.
+ * per map, so the pass is linear in the document. Without `aliases`, a
+ * `BAD_ALIAS` error at the first alias; with them, one past
+ * `MAX_YAML_ANCHORS` anchors and aliases.
  */
-function duplicateKeyErrors(doc: Document.Parsed, lineCounter: LineCounter): YAMLParseError[] {
+function documentErrors(doc: Document.Parsed, lineCounter: LineCounter, aliases: boolean): YAMLParseError[] {
   const errors: YAMLParseError[] = [];
+  const errorAt = (offset: number, code: 'DUPLICATE_KEY' | 'BAD_ALIAS', message: string) => {
+    const at = lineCounter.linePos(offset);
+    const error = new YAMLParseError([offset, offset + 1], code, `${message} at line ${at.line}, column ${at.col}`);
+    error.linePos = [at, lineCounter.linePos(offset + 1)];
+    errors.push(error);
+  };
+  let named = 0;
+  let refused = false;
   visit(doc, {
+    Node(_, node) {
+      const anchored = typeof (node as { anchor?: unknown }).anchor === 'string' && (node as { anchor: string }).anchor !== '';
+      if (refused || !(isAlias(node) || anchored)) return;
+      const offset = node.range?.[0] ?? 0;
+      if (isAlias(node) && !aliases) {
+        refused = true;
+        errorAt(offset, 'BAD_ALIAS', YAML_ALIAS_MESSAGE);
+      } else if (++named > MAX_YAML_ANCHORS) {
+        refused = true;
+        errorAt(offset, 'BAD_ALIAS', `the file holds more than ${MAX_YAML_ANCHORS} YAML anchors (&name) and aliases (*name), the most Kortix reads`);
+      }
+    },
     Map(_, map) {
       if (!isMap(map)) return;
       const seen = new Set<unknown>();
@@ -86,11 +128,7 @@ function duplicateKeyErrors(doc: Document.Parsed, lineCounter: LineCounter): YAM
           seen.add(value);
           continue;
         }
-        const offset = pair.key.range?.[0] ?? 0;
-        const at = lineCounter.linePos(offset);
-        const error = new YAMLParseError([offset, offset + 1], 'DUPLICATE_KEY', `Map keys must be unique at line ${at.line}, column ${at.col}`);
-        error.linePos = [at, lineCounter.linePos(offset + 1)];
-        errors.push(error);
+        errorAt(pair.key.range?.[0] ?? 0, 'DUPLICATE_KEY', 'Map keys must be unique');
       }
     },
   });
@@ -152,13 +190,15 @@ export const TOO_LARGE: unique symbol = Symbol('yaml value too large');
 
 /**
  * `doc.toJS()` and its size (`yamlValueChars`), or `TOO_LARGE` when the value
- * holds more than `YAML_TEXT_MAX_CHARS` once its aliases are written out. The
- * library's own alias bound throws a `ReferenceError`, and a value too deep
- * for the stack a `RangeError`: both are `TOO_LARGE`, not a crash of the reader.
+ * holds more than `YAML_TEXT_MAX_CHARS` once its aliases are written out. An
+ * alias the library cannot resolve throws a `ReferenceError`, and a value too
+ * deep for the stack a `RangeError`: both are `TOO_LARGE`, not a crash of the
+ * reader.
  */
 export function yamlTextValue(doc: Document): { value: unknown; chars: number } | typeof TOO_LARGE {
   try {
-    const value = doc.toJS();
+    // The aliases a document may still hold are bounded by `parseYamlDocument`; their size by `yamlValueChars`.
+    const value = doc.toJS({ maxAliasCount: -1 });
     const chars = yamlValueChars(value, YAML_TEXT_MAX_CHARS);
     return chars > YAML_TEXT_MAX_CHARS ? TOO_LARGE : { value, chars };
   } catch (error) {

@@ -941,7 +941,8 @@ Kortix reads `kortix.yaml` for every session, so the file has a size limit:
 
 | What | Limit |
 | --- | --- |
-| `kortix.yaml` and every file it imports, together | 1,048,576 characters. The same limit applies once each YAML alias (`*name`) is written out in full. |
+| `kortix.yaml` and every file it imports, together | 1,048,576 characters |
+| YAML anchors and aliases (`&name`, `*name`) | None: write each value out in full |
 | `agents`, `commands`, `environments` | 250 entries each. The older `sandboxes` and `sandbox.templates` count toward `environments`. |
 | `skills`, `connectors`, `apps` | 500 entries each |
 | `tools`, `triggers` | 1,000 entries each |

@@ -361,67 +361,6 @@ const TOP_LEVEL_KEYS_V3 = [
   'agents',
 ] as const;
 
-/**
- * The most entries a collection of kortix.yaml may declare, imports merged.
- * The compile writes each agent's grants out by name, so its output grows with
- * agents × (agents + skills + extensions + commands): at these limits, with
- * every grant `all`, 3.4 MB compiled in 41 ms (Bun 1.4.3, Apple M-series).
- * Prod's largest kortix.yaml (2026-11-30) declared 59 agents, 17 commands,
- * 144 skills, 3 extensions, 157 tools, 101 triggers, 54 connectors, 72 apps.
- */
-export const MANIFEST_COLLECTION_LIMITS = {
-  agents: 250,
-  commands: 250,
-  skills: 500,
-  extensions: 100,
-  tools: 1000,
-  triggers: 1000,
-  connectors: 500,
-  apps: 500,
-  // As many as agents: the rewrite of an older file can give each agent an environment of its own.
-  environments: 250,
-  spaces: 100,
-} as const;
-
-/**
- * Older keys a deprecation rewrite turns into a collection's entries
- * (`./deprecations.ts`): they count toward that collection's limit before the
- * rewrite runs.
- */
-const COLLECTION_SOURCES: Partial<Record<keyof typeof MANIFEST_COLLECTION_LIMITS, ReadonlyArray<readonly string[]>>> = {
-  environments: [['sandboxes'], ['sandbox', 'templates']],
-};
-
-/** The entries of a list or map; 0 for any other value. */
-function entryCount(value: unknown): number {
-  return Array.isArray(value) ? value.length : isTable(value) ? Object.keys(value).length : 0;
-}
-
-/**
- * An error for each collection past `MANIFEST_COLLECTION_LIMITS`, its older
- * keys (`COLLECTION_SOURCES`) counted in. One count per collection:
- * `validateManifest` checks it before anything else, and again after the
- * deprecation rewrite.
- */
-export function collectionLimitIssues(parsed: Record<string, unknown>): ManifestIssue[] {
-  const issues: ManifestIssue[] = [];
-  for (const [key, limit] of Object.entries(MANIFEST_COLLECTION_LIMITS)) {
-    let count = entryCount(parsed[key]);
-    for (const [first, ...rest] of COLLECTION_SOURCES[key as keyof typeof MANIFEST_COLLECTION_LIMITS] ?? []) {
-      let value: unknown = parsed[first!];
-      for (const step of rest) value = isTable(value) ? value[step] : undefined;
-      count += entryCount(value);
-    }
-    if (count <= limit) continue;
-    issues.push({
-      path: key,
-      message: `declares ${count.toLocaleString('en-US')} entries, more than the ${limit.toLocaleString('en-US')} kortix.yaml allows. Nothing in the file runs until it declares fewer.`,
-      severity: 'error',
-    });
-  }
-  return issues;
-}
-
 /** Top-level keys of earlier versions, with what replaces each in v3. */
 const RETIRED_TOP_LEVEL_KEYS_V3: Record<string, string> = {
   opencode: 'v3 reads no harness config folder. Declare agents, commands and permissions in kortix.yaml, and plugins under `extensions`.',

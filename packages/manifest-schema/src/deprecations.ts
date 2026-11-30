@@ -21,7 +21,7 @@
  */
 
 import { type Document, isMap, isScalar, isSeq, type Node, type Pair, Scalar, type YAMLMap, type YAMLSeq } from 'yaml';
-import { parseYamlDocument } from './yaml-text';
+import { parseYamlDocument, TOO_LARGE, yamlTextValue } from './yaml-text';
 import { DEPRECATED_KORTIX_PERMISSION_ALIASES, EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, LEGACY_SANDBOX_KEYS, RETIRED_KORTIX_TOOLS } from './constants';
 
 export interface Deprecation {
@@ -647,11 +647,14 @@ function keepUnchangedLines(original: string, rendered: string): string {
   while (tail < a.length - head && tail < b.length - head && as[a.length - 1 - tail] === bs[b.length - 1 - tail]) tail++;
   const n = a.length - head - tail;
   const m = b.length - head - tail;
-  if (n * m > MAX_LINE_PAIRS) return rendered;
-  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  // The table is one array of (n + 1) × (m + 1) cells: the bound is on what it allocates.
+  const width = m + 1;
+  if ((n + 1) * width > MAX_LINE_PAIRS) return rendered;
+  const lcs = new Uint32Array((n + 1) * width);
+  const cell = (i: number, j: number) => lcs[i * width + j]!;
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      lcs[i]![j] = as[head + i] === bs[head + j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+      lcs[i * width + j] = as[head + i] === bs[head + j] ? cell(i + 1, j + 1) + 1 : Math.max(cell(i + 1, j), cell(i, j + 1));
     }
   }
   const out = a.slice(0, head);
@@ -662,14 +665,16 @@ function keepUnchangedLines(original: string, rendered: string): string {
       out.push(a[head + i]!);
       i++;
       j++;
-    } else if (i < n && lcs[i + 1]![j]! >= lcs[i]![j + 1]!) i++;
+    } else if (i < n && cell(i + 1, j) >= cell(i, j + 1)) i++;
     else out.push(b[head + j++]!);
   }
   for (let k = a.length - tail; k < a.length; k++) out.push(a[k]!);
   const merged = out.join('\n');
   const read = (yaml: string) => {
     const parsed = parseYamlDocument(yaml);
-    return parsed.errors.length > 0 ? null : JSON.stringify(parsed.toJS());
+    if (parsed.errors.length > 0) return null;
+    const value = yamlTextValue(parsed);
+    return value === TOO_LARGE ? null : JSON.stringify(value.value);
   };
   return read(merged) !== null && read(merged) === read(rendered) ? merged : rendered;
 }

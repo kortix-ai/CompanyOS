@@ -2,7 +2,8 @@
  * The manifest file: `kortix.yaml` (or `kortix.yml`), read and written as YAML.
  */
 
-import { stringify as stringifyYaml } from 'yaml';
+import { stringify as stringifyYaml, type Document } from 'yaml';
+import { collectionLimitIssues } from './limits';
 import { applyDeprecations } from './deprecations';
 import { parseYamlDocument, TOO_LARGE, YAML_TEXT_MAX_CHARS, yamlTextValue, yamlValueTooLargeMessage } from './yaml-text';
 
@@ -121,22 +122,31 @@ function rememberParse(raw: string, parsed: ParsedText, valueChars: number): Par
 
 /** The parse of `raw`, and the size of the value it keeps (0 for an error). */
 function parseManifestTextOnce(raw: string): [ParsedText, number] {
-  const doc = parseYamlDocument(raw);
+  const doc = parseYamlDocument(raw, { aliases: false });
   const error = doc.errors[0];
   if (error) {
     const pos = error.linePos?.[0];
     return [{ error: new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col) }, 0];
   }
+  // A collection past its limit is not read: before the rewrite (it would run on every entry) and after it (it builds entries).
+  const over = (source: Record<string, unknown> | Document) => {
+    const [issue] = collectionLimitIssues(source);
+    return issue ? { error: new ManifestSyntaxError(`\`${issue.path}\` ${issue.message}`) } : null;
+  };
+  const before = over(doc);
+  if (before) return [before, 0];
   applyDeprecations(doc);
   const read = yamlTextValue(doc);
   if (read === TOO_LARGE) return [{ error: new ManifestSyntaxError(yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)) }, 0];
   // An empty document parses to null; a scalar or list top level is not a manifest.
   const { value, chars } = read;
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return [{ value: {} }, 0];
+  const after = over(value as Record<string, unknown>);
+  if (after) return [after, 0];
   return [{ value: value as Record<string, unknown> }, chars];
 }
 
-/** Serialize a manifest object to YAML. */
+/** Serialize a manifest object to YAML. Never with an alias: kortix.yaml's readers refuse one. */
 export function serializeManifestObject(obj: Record<string, unknown>): string {
-  return stringifyYaml(obj);
+  return stringifyYaml(obj, { aliasDuplicateObjects: false });
 }

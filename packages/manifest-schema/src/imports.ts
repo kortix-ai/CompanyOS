@@ -29,6 +29,7 @@
  */
 
 import { parseManifestText } from './format';
+import { collectionLimitIssues } from './limits';
 import { YAML_TEXT_MAX_CHARS, yamlValueChars, yamlValueTooLargeMessage } from './yaml-text';
 
 export const MANIFEST_IMPORTS_KEY = 'imports';
@@ -304,10 +305,12 @@ export function resolveManifestImportsSync(
     if (lists[key]) merged[key] = lists[key];
     else if (maps[key]) merged[key] = maps[key];
   }
-  // Each file's aliases are bounded on its own; the merged document is bounded too.
+  // Each file is bounded on its own; the merged document is bounded too.
   if (yamlValueChars(merged, YAML_TEXT_MAX_CHARS) > YAML_TEXT_MAX_CHARS) {
     throw new ManifestImportError(`${root.path} and its imports read as ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS).replace(/^the file reads as /, '')}`);
   }
+  const [over] = collectionLimitIssues(merged);
+  if (over) throw new ManifestImportError(`${root.path} and its imports: \`${over.path}\` ${over.message}`);
   return { raw: merged, files, origins };
 }
 

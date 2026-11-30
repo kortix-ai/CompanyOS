@@ -404,7 +404,8 @@ function triggersKeyLineStart(text: string, from: number): number | null {
  *  CLI's renderYamlSequenceItem emits. Continuation lines carry two extra
  *  spaces for the `- ` marker. Ends with a newline. */
 function renderTriggerEntry(entry: Record<string, unknown>, indent: string): string {
-  const lines = stringifyYaml(entry).trimEnd().split('\n');
+  // Never an alias: kortix.yaml's readers refuse one.
+  const lines = stringifyYaml(entry, { aliasDuplicateObjects: false }).trimEnd().split('\n');
   return lines.map((line, i) => `${indent}${i === 0 ? '- ' : '  '}${line}\n`).join('');
 }
 

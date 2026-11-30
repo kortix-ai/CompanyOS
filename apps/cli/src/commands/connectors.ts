@@ -932,12 +932,7 @@ export async function runConnectors(argv: string[]): Promise<number> {
         // A bare `-` reads the value from stdin. It starts with '-', so it's
         // not in `positional` — detect it on the raw arg list.
         const wantStdin = asStdin || rest.includes('-');
-        let value = positional[1];
-        if (wantStdin) {
-          value = (await readStdin()).replace(/\n$/, '');
-        } else if (!value) {
-          value = await promptSecret(`  value for ${C.bold}${slug}${C.reset}`);
-        }
+        const value = await resolveCredentialInput(positional[1], wantStdin, `  value for ${C.bold}${slug}${C.reset}`);
         if (!value) {
           process.stderr.write(`${status.err('No value provided.')}\n`);
           return 2;
@@ -1112,9 +1107,40 @@ export async function runConnectors(argv: string[]): Promise<number> {
           sessionId?: string;
           connectionId?: string;
           requestId?: string;
+          needsCredential?: boolean;
+          authType?: string;
         }>(`${ex}/connectors/${encodeURIComponent(slug)}/connect`, {
           ...(owner ? { owner } : {}),
         });
+        // A key-based connector (an `api_key` MCP server) has no sign-in: the
+        // person saves its key through a secret link, never in chat.
+        if (resp.needsCredential) {
+          const name = connectorKeyName(slug);
+          const next = [
+            `kortix secrets request ${name} --scope connector`,
+            `kortix connectors secret ${slug} ${name}`,
+          ];
+          if (json) {
+            emitJson({
+              provider: resp.provider,
+              slug,
+              app: resp.app ?? null,
+              url: null,
+              connected: false,
+              needs_credential: true,
+              auth_type: resp.authType ?? null,
+              next,
+            });
+            return 0;
+          }
+          process.stdout.write(
+            `\n  ${C.bold}${slug} takes a key, not a sign-in${C.reset}${resp.authType ? ` ${C.dim}(auth: ${resp.authType})${C.reset}` : ''}\n` +
+              `  ${C.dim}Ask the person for it with a secret link, then bind it:${C.reset}\n` +
+              next.map((line) => `  ${C.cyan}${line}${C.reset}\n`).join('') +
+              `  ${C.dim}Or add the key in Settings → Connectors → ${slug}.${C.reset}\n\n`,
+          );
+          return 0;
+        }
         const output = {
           provider: resp.provider,
           slug,
@@ -1203,12 +1229,13 @@ export async function runConnectors(argv: string[]): Promise<number> {
         const slug = positional[0];
         if (!slug) return missing('a connector slug');
 
+        const response = await ctx.client.get<{
+          connector: string;
+          accounts: ConnectorAccountRow[];
+        }>(`${ex}/connectors/${encodeURIComponent(slug)}/accounts`);
+        const accounts = response.accounts ?? [];
+
         if (f.default !== undefined) {
-          const response = await ctx.client.get<{
-            connector: string;
-            accounts: ConnectorAccountRow[];
-          }>(`${ex}/connectors/${encodeURIComponent(slug)}/accounts`);
-          const accounts = response.accounts ?? [];
           const wanted = f.default.trim().toLowerCase();
           const matches = accounts.filter(
             (a) =>
@@ -1247,16 +1274,11 @@ export async function runConnectors(argv: string[]): Promise<number> {
           return 0;
         }
 
-        const response = await ctx.client.get<{
-          connector: string;
-          accounts: ConnectorAccountRow[];
-        }>(`${ex}/connectors/${encodeURIComponent(slug)}/accounts`);
-        const accounts = response.accounts ?? [];
         // A computer is paired on the machine itself, never through `connect`.
         const isComputer = slug === 'computer';
         const note = isComputer
           ? 'No computer is connected. Connect one from the Kortix desktop app, or run `npx @kortix/agent-tunnel connect` on the computer.'
-          : `Nothing is connected to "${slug}" yet. Run 'kortix connectors connect ${slug} --owner me'.`;
+          : `No account on "${slug}" that you can use here. If 'kortix connectors ls' lists one, it is not shared with this session: ask its owner to share it. Otherwise run 'kortix connectors connect ${slug} --owner me'.`;
         if (json) {
           // Byte-identical to the gateway face agents already parse.
           emitJson({ connector: slug, accounts, ...(accounts.length === 0 ? { note } : {}) });
@@ -1267,8 +1289,12 @@ export async function runConnectors(argv: string[]): Promise<number> {
           return 0;
         }
         if (accounts.length === 0) {
+          // The listing is what THIS caller may run as. An account that exists
+          // but is not shared here is left out, and a second sign-in only adds a
+          // duplicate of it: say so before suggesting one.
           process.stdout.write(
-            `  ${C.dim}No connected accounts.${C.reset}\n` +
+            `  ${C.dim}No account you can use here.${C.reset}\n` +
+              `  ${C.dim}If ${C.reset}${C.cyan}kortix connectors ls${C.reset}${C.dim} lists an account on ${slug}, it is not shared with this session: ask its owner to share it, do not connect another.${C.reset}\n` +
               `  ${C.dim}Connect one: ${C.reset}${C.cyan}kortix connectors connect ${slug} --owner me${C.reset}\n` +
               `  ${C.dim}(shared with the whole workspace instead: ${C.reset}${C.cyan}kortix connectors connect ${slug} --owner workspace${C.reset}${C.dim})${C.reset}\n`,
           );
@@ -1778,16 +1804,7 @@ export async function runConnectors(argv: string[]): Promise<number> {
           const parsedConditions = parsePolicyConditions(conditions);
           if ('error' in parsedConditions) return fail(parsedConditions.error);
           const currentProject = await loadProject();
-          const next = [
-            ...currentProject.policies.filter((p) => p.match !== match),
-            {
-              match,
-              action,
-              ...(parsedConditions.conditions.length
-                ? { conditions: parsedConditions.conditions }
-                : {}),
-            },
-          ];
+          const next = replacePolicyRule(currentProject.policies, match, action, parsedConditions);
           await ctx.client.put(projectPolicies, {
             policies: next,
             defaultMode: currentProject.defaultMode,
@@ -1914,15 +1931,7 @@ export async function runConnectors(argv: string[]): Promise<number> {
           } catch (err) {
             return surfacePolicySetError(err, { slug });
           }
-          // Read-merge-write: every other rule goes back with its conditions.
-          const next = [
-            ...current.filter((p) => p.match !== match),
-            {
-              match,
-              action,
-              ...(parsedConditions.conditions.length ? { conditions: parsedConditions.conditions } : {}),
-            },
-          ];
+          const next = replacePolicyRule(current, match, action, parsedConditions);
           const failed = await write(next);
           if (failed !== null) return failed;
           if (json) {
@@ -2281,12 +2290,7 @@ async function runConnections(input: {
       const connectionId = positional[0];
       if (!connectionId) return missing('a connection id');
       const wantStdin = asStdin || rawArgs.includes('-');
-      let value = positional[1];
-      if (wantStdin) {
-        value = (await readStdin()).replace(/\n$/, '');
-      } else if (!value) {
-        value = await promptSecret(`  value for connection ${C.bold}${connectionId}${C.reset}`);
-      }
+      const value = await resolveCredentialInput(positional[1], wantStdin, `  value for connection ${C.bold}${connectionId}${C.reset}`);
       if (!value) return fail('No value provided.');
       const response = await ctx.client.put<{ ok: true }>(
         `${base}/${encodeURIComponent(connectionId)}/credential`,
@@ -2688,6 +2692,12 @@ export function oauth2AuthorizeSteps(
   };
 }
 
+/** The secret name a connector's key is saved under by default: `cekura` → `CEKURA_API_KEY`. */
+export function connectorKeyName(slug: string): string {
+  const base = slug.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return `${/^[A-Z]/.test(base) ? base : `CONNECTOR_${base}`}_API_KEY`;
+}
+
 export function connectorSecretBindingInput(
   positional: string[],
   clear: boolean,
@@ -3055,6 +3065,27 @@ function normalizePolicyAction(
     default:
       return null;
   }
+}
+
+function replacePolicyRule(current: PolicyRule[], match: string, action: string, parsedConditions: { conditions: PolicyCondition[] }): PolicyRule[] {
+  // Read-merge-write: every other rule goes back with its conditions.
+  return [
+    ...current.filter((p) => p.match !== match),
+    {
+      match,
+      action,
+      ...(parsedConditions.conditions.length ? { conditions: parsedConditions.conditions } : {}),
+    },
+  ];
+}
+
+async function resolveCredentialInput(value: string | undefined, wantStdin: boolean, label: string): Promise<string | undefined> {
+  if (wantStdin) {
+    value = (await readStdin()).replace(/\n$/, '');
+  } else if (!value) {
+    value = await promptSecret(label);
+  }
+  return value;
 }
 
 async function readStdin(): Promise<string> {

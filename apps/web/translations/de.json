@@ -798,6 +798,8 @@
       "conversationDensityDescription": "Legt fest, wie viele Details der Agent während seiner Arbeit im Gespräch zeigt.",
       "richAnswers": "Erweiterte Antworten",
       "richAnswersDescription": "Zeigt Vergleiche, Tabellen, Diagramme und Karten in Antworten als Grafiken. Wenn deaktiviert, zeigen Antworten denselben Inhalt als Text.",
+      "foldFinishedWork": "Erledigte Arbeit einklappen",
+      "foldFinishedWorkDescription": "Wenn eine Antwort fertig ist, werden ihre Schritte unter einer Zeile „Gearbeitet für“ eingeklappt. Die Antwort und alles, was sie erstellt hat, bleiben sichtbar.",
       "wallpaper": "Hintergrund",
       "wallpaperDescription": "Der Hintergrund Ihres Workspace.",
       "defaultWallpaper": "Standard",
@@ -1685,7 +1687,12 @@
       "home": "Startseite",
       "more": "Mehr",
       "pinTab": "Tab anzeigen",
-      "unpinTab": "Tab ausblenden"
+      "unpinTab": "Tab ausblenden",
+      "appsEmpty": "Noch keine Apps",
+      "artifactsEmpty": "Noch keine Artefakte",
+      "goalsEmpty": "Noch keine Ziele",
+      "searchGoals": "Ziele suchen",
+      "noMatches": "Keine Treffer"
     },
     "customize": "Anpassen",
     "sessions": "Sitzungen",
@@ -2039,6 +2046,8 @@
     "uploadingFilesOne": "Lade {count} Datei hoch...",
     "uploadingFilesMany": "Lade {count} Dateien hoch...",
     "scrollToBottom": "Nach unten scrollen",
+    "workedFor": "Gearbeitet für {duration}",
+    "worked": "Gearbeitet",
     "tools": "Werkzeuge",
     "instructions": "Anweisungen",
     "triggers": "Trigger",
@@ -2253,6 +2262,10 @@
       "missingOther": "{count, plural, one {# weiteres Element} other {# weitere Elemente}}",
       "restoreNote": "Sitzung aus gespeichertem Verlauf wiederhergestellt",
       "harnessSwitch": "Weiter mit {harness}",
+      "modelSwitch": "Zu {to} gewechselt",
+      "modelSwitchFrom": "Von {from} zu {to} gewechselt",
+      "modelSwitchAgent": "Der Agent hat zu {to} gewechselt",
+      "modelSwitchAgentFrom": "Der Agent hat von {from} zu {to} gewechselt",
       "showOutOfContext": "Nachrichten außerhalb des Kontexts anzeigen",
       "fullTextPreview": "{count, plural, one {Ein langer Text zeigt hier seine ersten 16 kB.} other {# lange Texte zeigen hier ihre ersten 16 kB.}}",
       "fullTextShow": "Vollständigen Text anzeigen ({size})",
@@ -2276,7 +2289,10 @@
       "retry": "Erneut versuchen",
       "resume": "Fortsetzen",
       "agentIsWorking": "{agent} arbeitet",
-      "needsYouOn": "Braucht dich: {header}"
+      "needsYouOn": "Braucht dich: {header}",
+      "seeAllSources": "Alle ansehen",
+      "sources": "{count, plural, one {# Quelle} other {# Quellen}}",
+      "sourcesTitle": "Quellen"
     },
     "panel": {
       "outputNew": "Neu",
@@ -2429,6 +2445,7 @@
   },
   "threads": {
     "title": "Konversationen",
+    "scrollToBottom": "Nach unten scrollen",
     "newThread": "Neuer Thread",
     "sendMessage": "Nachricht senden",
     "placeholder": "Gib deine Nachricht ein...",
@@ -11145,7 +11162,6 @@
       "text131a9516440b": "Füge in deinem SCIM-Client des Identity Providers die beiden oben angezeigten Werte ein: „Base / Tenant URL“ ist die Tenant URL (der IdP hängt /Users und /Groups an), und das Bearer token ist das Secret.",
       "text1327d65dc73c": "Eine Plattform, acht Teams mit völlig unterschiedlicher Arbeit. Was Sales, Marketing, Product, Engineering, Finance, People, IT und Data Science jeweils abgeben können — und was zurückkommt.",
       "text1329b0068f14": "Verwende die Komponenten <Button> und <IconButton>",
-      "text13324ae62b23": "Dadurch wird eine neue Sitzung gestartet, in der die Quelldatei von {value0} für Sie bearbeitet wird.",
       "text133e716aadbe": "Noch kein Workspace",
       "text1342ec89ae42": "Läuft nie ab",
       "text13447731697e": "Workspace-Symbol: {value0}. Ändere es",
@@ -12697,7 +12713,6 @@
       "text4118fb4fed0e": "Entfernt",
       "text41232780dc9c": "wenn du einen Connector verknüpfst,",
       "text412c9a761b4a": "Ihre App → SSO → Group Attributes",
-      "text412cc9a16edd": "'s zu bearbeiten.",
       "text41528be66c4c": "Es stoppt dort, wo Sie es angewiesen haben",
       "text415dcc179975": "Bezahlvorgang wurde nicht gestartet",
       "text416476d59f76": "Sitzungszugriff aktualisiert",
@@ -13778,7 +13793,6 @@
       "text60acc53f13a5": "Dunkel",
       "text60b5535b6518": "Zeitpläne Zeitplan Cron geplante Aufgaben Webhooks Webhook HTTP-Endpunkt eingehende Anfrage Trigger zeitgesteuert wiederkehrend",
       "text60c3907ec269": "Für wen es gedacht ist",
-      "text60c72685917f": "Dadurch wird ein neuer Chat gestartet, um die Quelle von",
       "text60ca7b35a944": "Einladung erneut senden",
       "text60cbc40cdfac": "An einen Workspace anhängen – jedes Mitglied erbt die Rolle.",
       "text60d3eb13fad7": "Alle Berechtigungsanfragen für diese Sitzung werden automatisch erlaubt",
@@ -18069,7 +18083,6 @@
       "textdbf788502aee": "Illustration. Die Zahlen sind fiktiv, aber intern konsistent und stammen nicht aus einem echten Hauptbuch.",
       "textdbf8335a82da": "Eine Feier sollte dem gefeierten Anlass gelten. Dieser Konfettistoß verwendet das eigene Symbol des Arbeitsbereichs — sein Glyph in der eigenen Farbe, sein Emoji unverändert oder die Kachel mit dem Anfangsbuchstaben, die es trägt, wenn keines von beidem vorhanden ist. Die Priorität liegt bei EntityAvatar und ist in src/lib/confetti-identity.ts ausgelagert, damit die Partikel niemals ein Gesicht zeigen können, das die Kachel nicht darstellt.",
       "textdc0451eb46ce": "Word-Dokument hochladen",
-      "textdc0a04e35f6e": "Möchtest du wirklich senden?",
       "textdc0badfb53b1": "always_run, require_approval, block. Eine Regel gleicht einen Glob über vollständig qualifizierte Toolpfade ab, sodass eine Zeile einen einzelnen Aufruf oder einen ganzen Connector abdecken kann.",
       "textdc1a581b7bf7": "Sandbox-Kapazität vorgewärmt",
       "textdc1af0dafb8f": "Entziehen — im Q1 zu Support gewechselt",
@@ -21597,6 +21610,9 @@
       "modalDescription": "Prüfe die Website, bevor du das Passwort eingibst.",
       "pageDescription": "Prüfe die Website, bevor du das Passwort eingibst. Der Login wird verschlüsselt gespeichert."
     },
+    "secretIntakeProvider": {
+      "delivery": "Zustellung: Modellanbieter-Schlüssel – gespeichert unter Models → Providers für diesen Workspace. Nur das Kortix-Modell-Gateway nutzt ihn; er gelangt nie in eine Sandbox."
+    },
     "sessionEmbed": {
       "sectionTitle": "Einbetten",
       "sectionDescription": "Nur für Seiten derselben Website. Betrachter müssen bereits angemeldet sein und Zugriff auf diese Sitzung haben; die Anmeldung innerhalb eines websiteübergreifenden iframes wird nicht unterstützt.",
@@ -24924,8 +24940,6 @@
       "actsAsYou": "Handelt als die Person, die die Sitzung startet",
       "askToEditAgent": "My Kortix um Bearbeitung bitten",
       "deleteAgent": "Delete {name}",
-      "deleteTitle": "Delete {name}?",
-      "deleteBody": "My Kortix öffnet einen Änderungsantrag, der diesen Agenten aus kortix.yaml entfernt. Bis du ihn zusammenführst, ändert sich nichts.",
       "deletePrompt": "Delete the \"{name}\" agent (its config lives at `{path}`): remove it from kortix.yaml and remove its triggers. Then open a change request so I can review and merge it.",
       "leaveTitle": "Mit ungespeicherten Änderungen verlassen?",
       "leaveBody": "Your changes to {tabs} are not saved.",
@@ -25093,15 +25107,20 @@
       "previewCopied": "Kopiert",
       "previewAccessScoped": "Nur was die Arbeit braucht",
       "previewAccessNone": "Keiner",
-      "editInstructionsConfirmTitle": "Bitte bestätigen",
-      "editInstructionsConfirmBody": "Möchtest du die Anweisungen wirklich bearbeiten? My Kortix startet dafür eine neue Sitzung.",
       "colorHelp": "Die Farbe des Agenten in Auswahllisten. In kortix.yaml gespeichert; die pi-Laufzeit nutzt sie noch nicht.",
       "providerOptions": "Provider-Optionen",
       "providerOptionsHelp": "Zusätzliche Einstellungen für den Modell-Provider als JSON. In kortix.yaml gespeichert; die pi-Laufzeit wendet sie noch nicht an.",
       "providerOptionsInvalid": "Kein gültiges JSON. Der gespeicherte Wert bleibt, bis es gültig ist.",
-      "networkEgress": "Netzwerkzugriff nach außen",
-      "networkEgressDeclared": "Alles verweigern, in kortix.yaml deklariert. Noch nicht durchgesetzt: Sitzungen erreichen das Netzwerk weiterhin.",
-      "networkEgressNone": "Nicht deklariert",
+      "network": "Netzwerk",
+      "networkOpen": "Offenes Internet.",
+      "networkOnly": "Nur {hosts}. Kortix bleibt erreichbar.",
+      "networkNone": "Kein Internet. Kortix bleibt erreichbar.",
+      "networkExcept": "Das Internet außer {ranges}.",
+      "networkHelp": "Festgelegt in kortix.yaml unter environments.{name}.network. Außerhalb der Sandbox durchgesetzt.",
+      "environmentStale": "Nicht in kortix.yaml deklariert: eine im Dashboard erstellte Vorlage oder eine entfernte Umgebung.",
+      "environmentKortixImage": "Kortix-Image",
+      "environmentKortixImageHelp": "Offenes Internet, keine Repos und kein Setup.",
+      "environmentOwnImage": "Eigenes Image",
       "requiredConnectors": "Erforderliche Konnektoren",
       "requiredConnectorsHelp": "In kortix.yaml aufgeführt (connectors_required). Nicht durchgesetzt: Sitzungen starten auch ohne sie.",
       "models": "Modelle",
@@ -26368,6 +26387,32 @@
         "appsFailed": "Die Apps des Agenten konnten nicht geändert werden.",
         "role": "Rolle"
       }
+    },
+    "reactions": {
+      "add": "Reaktion hinzufügen",
+      "more": "Mehr",
+      "reactWith": "Mit {emoji} reagieren",
+      "toggle": "Reaktion {emoji}, {count}",
+      "reactedBy": "{names} hat mit {emoji} reagiert",
+      "you": "Du",
+      "member": "Ein Mitglied",
+      "reactFailed": "Die Reaktion wurde nicht gespeichert",
+      "answerGroup": "Antwort: {header}",
+      "answering": "Antwort {option} wird gesendet",
+      "voting": "Stimme für {option}",
+      "undo": "Rückgängig",
+      "votes": "{votes}/{quorum}",
+      "voted": "Stimme gezählt: {votes} von {quorum}",
+      "voteCounted": "Stimme gezählt",
+      "alreadyAnswered": "Jemand hat zuerst geantwortet",
+      "notAllowed": "Nur die Person, die diesen Thread gestartet hat, oder ein Workspace-Manager kann antworten",
+      "answerFailed": "Die Antwort wurde nicht gesendet. Antworte im Thread.",
+      "answeredBy": "{name} hat {option} geantwortet",
+      "feedbackLabel": "Reaktionen",
+      "feedbackValue": "{up} positiv · {down} negativ, letzte {days} Tage",
+      "answerWith": "Mit {answer} antworten",
+      "yes": "Ja",
+      "no": "Nein"
     }
   },
   "imageGen": {
@@ -26915,8 +26960,7 @@
   },
   "sessionModelSwitch": {
     "agentSession": "Agent-Sitzung · {id}",
-    "human": "Mensch",
-    "listLabel": "Modellwechsel"
+    "human": "Mensch"
   },
   "workspaces": {
     "chooser": {
@@ -27712,7 +27756,50 @@
     "sortCreated": "Erstellungsdatum",
     "yourSpaces": "Deine Spaces",
     "sharedWithYou": "Mit dir geteilt",
-    "sharedShort": "Geteilt"
+    "sharedShort": "Geteilt",
+    "settings": {
+      "title": "Space-Einstellungen",
+      "open": "Space-Einstellungen",
+      "navGeneral": "Allgemein",
+      "navMembers": "Mitglieder",
+      "navFiles": "Dateien",
+      "navMemory": "Gedächtnis",
+      "membersDescription": "Personen, die diesen Space und jede Sitzung darin sehen.",
+      "memoryDescription": "Jede Sitzung in diesem Space liest diese Seiten. Agenten speichern hier, was die nächste Sitzung braucht.",
+      "nameLabel": "Name",
+      "nameRequired": "Ein Name ist erforderlich",
+      "descriptionLabel": "Beschreibung",
+      "descriptionHint": "Wofür der Space da ist. Es steht auf der Space-Seite, und jede Sitzung liest es.",
+      "instructionsLabel": "Anweisungen",
+      "instructionsHint": "Erkläre, wie Agenten in diesem Space arbeiten sollen. Jede Sitzung darin befolgt sie.",
+      "instructionsPlaceholder": "Antworte auf Deutsch. Speichere Entwürfe in /drives/space/drafts. Frag nach, bevor du einem Kunden schreibst.",
+      "characters": "{count} / {max}",
+      "clear": "Zurücksetzen",
+      "save": "Speichern",
+      "saved": "Einstellungen gespeichert",
+      "deleteLabel": "Space löschen",
+      "deleteAction": "Löschen…",
+      "discardTitle": "Ungespeicherte Änderungen verwerfen?",
+      "discardDescription": "Deine Änderungen an den Einstellungen dieses Space sind nicht gespeichert.",
+      "discard": "Verwerfen",
+      "instructionsReadOnly": "Nur die Person, die den Space erstellt hat, oder ein Workspace-Admin kann seine Anweisungen ändern.",
+      "instructionsEmpty": "Keine Anweisungen",
+      "memoryLabel": "Etwas, das jede Sitzung hier wissen soll",
+      "memoryPlaceholder": "Eine Entscheidung, eine Vorliebe oder ein Fakt, den jede Sitzung hier kennen soll…",
+      "memoryEmpty": "Noch keine Seiten. Agenten legen sie bei der Arbeit an.",
+      "unsaved": "Ungespeicherte Änderungen",
+      "deleteHint": "Seine Sitzungen bleiben erhalten und verlassen den Space.",
+      "descriptionPlaceholder": "Wofür dieser Space da ist",
+      "memoryAuto": "Automatisch aktualisieren",
+      "memoryUpdatedAgo": "Aktualisiert {time}",
+      "memoryNeverUpdated": "Noch nicht aktualisiert",
+      "memoryUpdateNow": "Jetzt aktualisieren",
+      "memoryUpdateHint": "Speichert, was neue Sitzungen in diesem Space entschieden und gelernt haben",
+      "memoryUpdated": "{count, plural, one {Gedächtnis aktualisiert: # Seite} other {Gedächtnis aktualisiert: # Seiten}}",
+      "memoryUpToDate": "Das Gedächtnis ist aktuell",
+      "memoryUpdateFailed": "Gedächtnis konnte nicht aktualisiert werden",
+      "memoryAutoFailed": "Automatische Aktualisierung konnte nicht geändert werden"
+    }
   },
   "sessionShare": {
     "addPlaceholder": "Personen oder Gruppen nach Name oder E-Mail hinzufügen…",
@@ -27733,7 +27820,33 @@
   },
   "appsList": {
     "search": "Apps suchen",
-    "noMatch": "Keine App gefunden"
+    "noMatch": "Keine App gefunden",
+    "create": "App erstellen",
+    "viewLabel": "Ansicht",
+    "viewGrid": "Raster",
+    "viewList": "Liste",
+    "columnName": "Name",
+    "columnStatus": "Status",
+    "columnUpdated": "Aktualisiert",
+    "tabsLabel": "Arten",
+    "tabs": {
+      "all": "Alle",
+      "app": "Apps",
+      "slides": "Folien",
+      "sheet": "Tabellen",
+      "doc": "Dokumente",
+      "pdf": "PDFs",
+      "page": "Seiten"
+    },
+    "kind": {
+      "app": "App",
+      "slides": "Folien",
+      "sheet": "Tabelle",
+      "doc": "Dokument",
+      "pdf": "PDF",
+      "page": "Seite"
+    },
+    "columnKind": "Art"
   },
   "helpMenu": {
     "trigger": "Hilfe",
@@ -27760,5 +27873,103 @@
     "clarificationFailed": "Nachfrage konnte nicht gesendet werden. Versuche es erneut.",
     "discussionLabel": "Die Frage besprechen, ohne sie zu beantworten",
     "sendClarification": "Nachfrage senden"
+  },
+  "appCreate": {
+    "title": "App erstellen",
+    "description": "Beschreibe sie, und ein Agent baut sie und stellt sie unter deinen Apps bereit. Er kann auch Folien, Tabellen und Dokumente erstellen.",
+    "placeholder": "Eine Seite, auf der sich das Team jeden Morgen eincheckt",
+    "templatesHeading": "Mit einer Vorlage beginnen",
+    "kindsLabel": "Vorlagenarten",
+    "kinds": {
+      "app": "Apps",
+      "slides": "Folien",
+      "sheet": "Tabellen",
+      "doc": "Dokumente"
+    },
+    "artifactsNote": "Der Agent veröffentlicht es unter <link>Artefakte</link>.",
+    "templates": {
+      "attendance": {
+        "title": "Anwesenheit",
+        "description": "Tägliches Einchecken für ein Team oder eine Klasse, mit Wochenübersicht",
+        "prompt": "Baue eine Kortix App für die Anwesenheit und stelle sie bereit. Jede Person checkt einmal am Tag mit einem Tippen ein. Zeige die heutige Liste, wer da ist und wer fehlt, und eine Wochenübersicht pro Person. Alle im Workspace können sie öffnen."
+      },
+      "requestForm": {
+        "title": "Anfrageformular",
+        "description": "Ein Formular für Anfragen und eine Liste, um sie zu prüfen und abzuschließen",
+        "prompt": "Baue eine Kortix App mit einem Anfrageformular und stelle sie bereit. Personen senden einen Titel, Details und eine Priorität. Prüfende sehen alle Anfragen in einer Liste, filtern nach Status und setzen jede auf offen, in Arbeit oder erledigt."
+      },
+      "metricsDashboard": {
+        "title": "Kennzahlen-Dashboard",
+        "description": "Diagramme deiner Zahlen aus einem verbundenen Tool oder einer CSV",
+        "prompt": "Baue eine Kortix App, die unsere wichtigsten Kennzahlen als Diagramme zeigt, und stelle sie bereit. Hole die Zahlen aus einem verbundenen Tool oder einer CSV in Files. Zeige den Verlauf der letzten 90 Tage und die Veränderung zum Vorzeitraum."
+      },
+      "projectBoard": {
+        "title": "Projektboard",
+        "description": "Aufgaben in Spalten nach Status, mit Verantwortlichen und Fälligkeiten",
+        "prompt": "Baue eine Kortix App mit einem Projektboard und stelle sie bereit. Aufgaben stehen in Spalten nach Status: Offen, In Arbeit, Erledigt. Jede Aufgabe hat eine verantwortliche Person und ein Fälligkeitsdatum, und Aufgaben lassen sich in eine andere Spalte ziehen."
+      },
+      "customerLookup": {
+        "title": "Kundensuche",
+        "description": "Ein Konto suchen und Tarif, Nutzung und offene Tickets sehen",
+        "prompt": "Baue eine Kortix App, um Kunden nachzuschlagen, und stelle sie bereit. Suche nach Name oder E-Mail und zeige dann Tarif, aktuelle Nutzung und offene Support-Tickets des Kontos aus unseren verbundenen Tools."
+      },
+      "teamDirectory": {
+        "title": "Teamverzeichnis",
+        "description": "Alle im Team mit Rolle, Team und Kontakt",
+        "prompt": "Baue eine Kortix App mit einem Teamverzeichnis und stelle sie bereit. Zeige Name, Rolle, Team und Kontaktdaten jeder Person, mit Suche und einem Filter nach Team."
+      },
+      "pitchDeck": {
+        "title": "Pitch-Deck",
+        "description": "Problem, Produkt, Traktion und das Ziel der Runde in zehn Folien",
+        "prompt": "Erstelle ein Foliendeck, das unser Unternehmen in zehn Folien vorstellt: das Problem, unser Produkt, wie es funktioniert, Traktion, der Markt, das Team und was wir brauchen. Nutze echte Fakten aus Files, wo es sie gibt. Veröffentliche es als Artefakt."
+      },
+      "quarterlyReview": {
+        "title": "Quartalsbericht",
+        "description": "Ergebnisse gegenüber den Zielen, mit Diagrammen und dem Plan fürs nächste Quartal",
+        "prompt": "Erstelle ein Foliendeck für unseren Quartalsbericht: Ergebnisse je Ziel mit einem Diagramm, was gut lief, was nicht, und der Plan für das nächste Quartal. Nutze echte Zahlen aus Files oder unseren verbundenen Tools. Veröffentliche es als Artefakt."
+      },
+      "productLaunch": {
+        "title": "Produktlaunch",
+        "description": "Was erscheint, für wen es ist und wie wir es ankündigen",
+        "prompt": "Erstelle ein Foliendeck für einen Produktlaunch: was erscheint, für wen es ist, welches Problem es löst, ein Demo-Ablauf, Preise und der Ankündigungsplan. Veröffentliche es als Artefakt."
+      },
+      "budget": {
+        "title": "Budget",
+        "description": "Geplante und tatsächliche Ausgaben nach Kategorie, mit Summen",
+        "prompt": "Erstelle eine Tabelle für unser Budget: eine Zeile pro Kategorie mit geplanten und tatsächlichen Ausgaben und der Differenz, Monatsspalten und eine Summenzeile. Veröffentliche sie als Artefakt."
+      },
+      "salesPipeline": {
+        "title": "Vertriebspipeline",
+        "description": "Deals nach Phase mit Wert, Verantwortlichen und nächstem Schritt",
+        "prompt": "Erstelle eine Tabelle für unsere Vertriebspipeline: eine Zeile pro Deal mit Firma, Phase, Wert, verantwortlicher Person, nächstem Schritt und Abschlussdatum, sortiert nach Phase. Nutze Deals aus unserem verbundenen CRM, falls es eines gibt. Veröffentliche sie als Artefakt."
+      },
+      "contentCalendar": {
+        "title": "Redaktionsplan",
+        "description": "Beiträge nach Datum, Kanal und Verantwortlichen für den Monat",
+        "prompt": "Erstelle eine Tabelle für den Redaktionsplan des nächsten Monats: eine Zeile pro Beitrag mit Datum, Kanal, Thema, verantwortlicher Person und Status. Veröffentliche sie als Artefakt."
+      },
+      "projectBrief": {
+        "title": "Projektsteckbrief",
+        "description": "Ziel, Umfang, Verantwortliche und Meilensteine auf einer Seite",
+        "prompt": "Schreibe einen Projektsteckbrief als Dokument: das Ziel, warum es wichtig ist, was dazugehört und was nicht, die Verantwortlichen, Meilensteine mit Daten und offene Fragen. Veröffentliche ihn als Artefakt."
+      },
+      "weeklyUpdate": {
+        "title": "Wochenupdate",
+        "description": "Was erschienen ist, was als Nächstes kommt und was blockiert ist",
+        "prompt": "Schreibe unser Wochenupdate als Dokument: was diese Woche erschienen ist, was als Nächstes kommt, was blockiert ist und wer es lösen kann. Nutze die Aktivität dieser Woche aus unseren verbundenen Tools. Veröffentliche es als Artefakt."
+      },
+      "productSpec": {
+        "title": "Produktspezifikation",
+        "description": "Das Problem, die Lösung, Anforderungen und wie wir den Erfolg messen",
+        "prompt": "Schreibe eine Produktspezifikation als Dokument: das Problem, wer es hat, die vorgeschlagene Lösung, Anforderungen, was nicht dazugehört und wie wir den Erfolg messen. Veröffentliche sie als Artefakt."
+      }
+    },
+    "newApp": "Neue App",
+    "noStart": "Du kannst hier keine Apps erstellen",
+    "noStartHint": "Bitte eine Person, die den Workspace verwaltet, dir das Starten von Sitzungen zu erlauben."
+  },
+  "configureComposer": {
+    "title": "Neuer Chat",
+    "description": "Bearbeite die Anfrage und sende sie dann. Erst wenn du auf Senden drückst, wird etwas gesendet oder geändert."
   }
 }

@@ -14,17 +14,6 @@ const ROUTE = { id: 'project-fixture', sessionId: 'project-session-fixture' };
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import type { SessionChatInputProps } from '../composer/composer';
 
-const realAutoScroll = await import('../../internal/hooks/use-auto-scroll');
-const useRealAutoScroll = realAutoScroll.useAutoScroll;
-let scrollRoom: boolean | undefined;
-mock.module('../../internal/hooks/use-auto-scroll', () => ({
-  ...realAutoScroll,
-  useAutoScroll: (options: Parameters<typeof realAutoScroll.useAutoScroll>[0]) => {
-    scrollRoom = options?.room;
-    return useRealAutoScroll(options);
-  },
-}));
-
 const realSdk = await import('@kortix/sdk/react');
 const { KortixWorkspaceProvider } = realSdk;
 const { configureKortix } = await import('@kortix/sdk');
@@ -343,22 +332,6 @@ describe('SessionChat transcript rows', () => {
     }
   });
 
-  test('only an active turn reserves room to pin the newest prompt at the top', () => {
-    try {
-      busy = false;
-      renderChat();
-      expect(scrollRoom).toBe(false);
-      busy = true;
-      renderChat();
-      expect(scrollRoom).toBe(true);
-      busy = false;
-      renderChat();
-      expect(scrollRoom).toBe(false);
-    } finally {
-      busy = false;
-    }
-  });
-
   test.each(['queued', 'failed', 'missing', 'delivered'] as const)('a lost queue ACK waits for the inbox verdict: %s', async (state) => {
     const { runComposerSend, captureAttachmentSubmission } = await import('../composer/attachment-submission');
     let releaseLookup!: (result: { prompts: SessionPrompt[]; sent?: SessionSentPrompt[] }) => void;
@@ -611,18 +584,15 @@ describe('SessionChat moved turn sections', () => {
     ];
     try {
       const markup = renderChat();
-      // The settled turn folds its burst behind the "Worked" row (KRTX-2113);
-      // the row renders only through the turn's segmented steps section.
-      expect(markup).toContain('group/work');
-      expect(markup).toContain('>Worked</span>');
-      expect(markup).not.toContain('group/burst');
+      // The one call is its own row, in view, with no row over the turn (KRTX-5238).
+      expect(markup).toContain('echo synthetic-tool-output');
+      expect(markup).not.toContain('Worked');
     } finally {
       fixtureMessages = baseFixtureMessages;
     }
   });
 
-  // KRTX-2113: a settled turn folds its work into one "Worked for" row; the
-  // `show` deliverable and the final message stay visible below it.
+  // A settled turn with steps, a `show` deliverable and a final message (KRTX-2113, KRTX-5238).
   const foldTurn = (userId: string) => [
     userFixture(userId, 'build the synthetic report'),
     {
@@ -666,20 +636,20 @@ describe('SessionChat moved turn sections', () => {
     },
   ];
 
-  test('a settled turn shows the Worked row, the hoisted show card and the final text', () => {
+  test('a settled turn reads in call order: the agent\'s words, its steps, the show card and the final text, nothing folded (KRTX-5238)', () => {
     fixtureMessages = foldTurn('user-fold');
     try {
       const markup = renderChat();
-      expect(markup).toContain('Worked for 2m 14s');
+      // No row over the whole turn: Claude.ai draws none.
+      expect(markup).not.toContain('Worked for');
       expect(markup).toContain('Synthetic Deliverable');
       expect(markup).toContain('Here is the synthetic final answer.');
-      expect(markup).not.toContain('Let me check the synthetic config.');
-      expect(markup).not.toContain('group/burst');
-      // Order: row → deliverable → final text.
-      const row = markup.indexOf('Worked for 2m 14s');
+      expect(markup).toContain('Let me check the synthetic config.');
+      // Order: words → deliverable → final text, as they were said.
+      const words = markup.indexOf('Let me check the synthetic config.');
       const card = markup.indexOf('Synthetic Deliverable');
       const final = markup.indexOf('Here is the synthetic final answer.');
-      expect(row).toBeLessThan(card);
+      expect(words).toBeLessThan(card);
       expect(card).toBeLessThan(final);
     } finally {
       fixtureMessages = baseFixtureMessages;
@@ -723,7 +693,6 @@ describe('SessionChat moved turn sections', () => {
       const markup = renderChat();
       // The trailing burst renders no row, so it cannot end the turn: the
       // text before it is still the final text.
-      expect(markup).toContain('Worked for 4s');
       expect(markup).toContain('Synthetic answer after plumbing.');
     } finally {
       fixtureMessages = baseFixtureMessages;

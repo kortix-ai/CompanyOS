@@ -1,6 +1,6 @@
 import type { SessionControlStreamOptions } from '../session/control-stream';
 import type { SavedCopyStore } from '../session-sync/saved-copy-store';
-import { readSessionLog, SESSION_LOG_FIRST_PAGE_LIMIT, SESSION_LOG_OLDER_PAGE_LIMIT, type LoadSessionLogPage, type SessionLogRead, type SessionLogPage } from './source';
+import { readSessionLog, SESSION_LOG_FIRST_PAGE_LIMIT, SESSION_LOG_OLDER_PAGE_LIMIT, type LoadSessionLogPage, type ScheduleSessionLogRead, type SessionLogRead, type SessionLogPage } from './source';
 import { isStaleSessionLogPage, type SessionLogState, type SessionLogEventInput } from './store';
 
 interface LogSyncStore {
@@ -11,14 +11,16 @@ interface LogSyncStore {
 }
 
 // Readers share a store entry; only its last reader may discard the transcript.
-const readers = new WeakMap<() => LogSyncStore, Map<string, { count: number; coveredThrough: Map<string, number>; pageRevision: number; appliedPageRevision: number }>>();
+const readers = new WeakMap<() => LogSyncStore, Map<string, { count: number; coveredThrough: Map<string, number>; firstSeen: Map<string, number>; pageRevision: number; appliedPageRevision: number }>>();
 
 /** Owns one session log's reads and stream until its host disposes it. */
-export function startSessionLogSync({ projectId, sessionId, loader, store, copies, joinStream, schedule, onTabVisible, boxReady, onRead, setMissing, reloadRef }: {
+export function startSessionLogSync({ projectId, sessionId, loader, store, copies, joinStream, schedule, readSchedule, onTabVisible, boxReady, onRead, setMissing, reloadRef }: {
   projectId: string; sessionId: string; loader: LoadSessionLogPage;
   store: () => LogSyncStore; copies: SavedCopyStore | null;
   joinStream: (options: SessionControlStreamOptions) => { close: () => void };
   schedule: (run: () => void, ms: number) => () => void;
+  /** Runs each read's deadline (`SESSION_LOG_READ_DEADLINE_MS`); a real timer by default. */
+  readSchedule?: ScheduleSessionLogRead;
   onTabVisible: (run: () => void) => () => void;
   boxReady: () => boolean;
   onRead: (outcome: 'page' | 'missing' | 'failed') => void;
@@ -32,7 +34,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
     }
     let ownership = owners.get(sessionId);
     if (!ownership) {
-      ownership = { count: 0, coveredThrough: new Map(), pageRevision: 0, appliedPageRevision: 0 };
+      ownership = { count: 0, coveredThrough: new Map(), firstSeen: new Map(), pageRevision: 0, appliedPageRevision: 0 };
       owners.set(sessionId, ownership);
     }
     ownership.count += 1;
@@ -64,7 +66,8 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
       if (stopped) return { answer: null, retryAfterMs: null };
       const revision = ++ownership.pageRevision;
       const query = live ? { limit: SESSION_LOG_FIRST_PAGE_LIMIT, live: true } : { limit: SESSION_LOG_FIRST_PAGE_LIMIT };
-      const read = await readSessionLog(loader, projectId, sessionId, query, controller.signal);
+      // Each read has a deadline: one that never answers would hold every later re-read.
+      const read = await readSessionLog(loader, projectId, sessionId, query, controller.signal, readSchedule);
       if (stopped) return { answer: null, retryAfterMs: null };
       const { answer } = read;
       const held = store().sessionLogs[sessionId];
@@ -73,11 +76,17 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
         // Only the box's page answers for the tail. A page with no `source` (an API from before
         // `live`) is the stored log.
         const box = answer.source === 'box';
+        // The reducer may discard a disjoint box window. Keep its recovery boundary
+        // until the journal can bridge it, without claiming durable coverage.
+        if (answer.thread_id) {
+          const first = held?.messages[answer.thread_id]?.[0]?.seq ?? answer.messages[0]?.seq;
+          if (first !== undefined && !ownership.firstSeen.has(answer.thread_id)) ownership.firstSeen.set(answer.thread_id, first);
+        }
         const bridge: { page: SessionLogPage; before: number }[] = [];
         // Bridge disjoint windows before the old cache can hide the missed interval from
         // pagination (which starts before its oldest record). Sequence numbers need not be contiguous.
         const previousLast = answer.thread_id
-          ? coveredThrough.get(answer.thread_id) ?? held?.messages[answer.thread_id]?.[0]?.seq
+          ? coveredThrough.get(answer.thread_id) ?? ownership.firstSeen.get(answer.thread_id)
           : undefined;
         let oldest = answer.messages[0]?.seq;
         let more = answer.has_more;
@@ -85,7 +94,7 @@ export function startSessionLogSync({ projectId, sessionId, loader, store, copie
           const before = oldest;
           const older = await readSessionLog(loader, projectId, sessionId, {
             thread: answer.thread_id, before_seq: before, limit: SESSION_LOG_OLDER_PAGE_LIMIT,
-          }, controller.signal);
+          }, controller.signal, readSchedule);
           if (stopped || revision < ownership.appliedPageRevision) return { answer: null, retryAfterMs: null };
           const page = older.answer;
           if (!page || page === 'missing' || page.thread_id !== answer.thread_id || page.generation !== answer.generation) return { answer: null, retryAfterMs: older.retryAfterMs };

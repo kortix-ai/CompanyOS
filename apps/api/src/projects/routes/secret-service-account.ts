@@ -4,16 +4,14 @@ import { auth, errors, json } from '../../openapi';
 import { actorOf } from '../../middleware/actor';
 import { loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { serviceAccountSecretInput } from '../secrets/service-account-input';
 import { createServiceAccountSecret } from '../secrets/service-account';
 
 export function registerSecretServiceAccountRoutes(): void {
   projectsApp.openapi(createRoute({
     method: 'post', path: '/{workspaceId}/secrets/service-account', tags: ['secrets'],
     summary: 'Create a member service account directly into an App-only secret', ...auth,
-    request: { params: z.object({ workspaceId: z.string() }), body: { content: { 'application/json': { schema: z.object({
-      secret_name: z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/).refine(name => !name.startsWith('KORTIX_')),
-      name: z.string().trim().min(1).max(128), role: z.literal('member'), description: z.string().max(4096).optional(),
-    }).strict() } } } },
+    request: { params: z.object({ workspaceId: z.string() }), body: { content: { 'application/json': { schema: serviceAccountSecretInput } } } },
     responses: { 201: json(z.object({ service_account_id: z.string(), secret_name: z.string() }), 'Credential stored without revealing its bearer'), ...errors(400, 403, 404, 409, 500) },
   }), async c => {
     const projectId = c.req.valid('param').workspaceId;

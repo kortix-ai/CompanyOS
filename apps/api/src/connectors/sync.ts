@@ -1700,7 +1700,8 @@ async function loadHttpRoutes(
   if (/^https?:\/\//i.test(spec)) assertAllowedSourceAddress(spec);
   let raw: string;
   if (/^https?:\/\//i.test(spec)) {
-    raw = await (await safeEgressFetch(spec)).text();
+    // Bounded as `loadSourceText` reads a spec: 20 MiB, 30 s.
+    raw = await readCapped(await safeEgressFetch(spec, { signal: AbortSignal.timeout(SPEC_FETCH_TIMEOUT_MS) }), SPEC_FETCH_MAX_BYTES);
   } else {
     // `readRepoFile` throws a typed `RepoFileNotFoundError` when the path isn't
     // in the repo (see #3537). A missing http-routes spec is a user config

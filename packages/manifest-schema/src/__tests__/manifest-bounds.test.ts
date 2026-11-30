@@ -12,6 +12,7 @@ import {
   MANIFEST_TOO_MANY_ISSUES_PATH,
   MANIFEST_VALIDATION_ISSUE_MAX,
   ManifestImportError,
+  parseLegacyToml,
   parseManifestText,
   parseYamlDocument,
   parseYamlText,
@@ -95,6 +96,16 @@ describe('kortix.yaml larger than YAML_TEXT_MAX_CHARS is not read', () => {
     };
     await expect(resolveManifestImports({ path: 'kortix.yaml', raw: { imports: ['teams'] } }, reader)).rejects.toThrow(/matches more than 200 .yaml or .yml files/);
     expect(reads).toBe(0);
+  });
+});
+
+describe('a legacy kortix.toml', () => {
+  test('past YAML_TEXT_MAX_CHARS is refused before it is parsed', () => {
+    const toml = `name = "x"\ndescription = "${'d'.repeat(YAML_TEXT_MAX_CHARS)}"\n`;
+    const started = performance.now();
+    expect(() => parseLegacyToml(toml)).toThrow(/more than 1,048,576 characters/);
+    expect(performance.now() - started).toBeLessThan(100);
+    expect(parseLegacyToml('name = "x"\n')).toEqual({ name: 'x' });
   });
 });
 

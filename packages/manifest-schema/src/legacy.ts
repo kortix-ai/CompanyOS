@@ -14,7 +14,7 @@
  */
 
 import { parse as parseToml } from 'smol-toml';
-import { parseYamlText } from './yaml-text';
+import { parseYamlText, YAML_TEXT_MAX_CHARS, yamlTextTooLargeMessage } from './yaml-text';
 import { EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, KORTIX_TOOL_NAMES, kortixToolRef, REGISTRY_NAME_RE, selectedKortixTools } from './constants';
 import { fixManifestText } from './deprecations';
 import { parseManifestText, serializeManifestObject } from './format';
@@ -74,8 +74,13 @@ export function legacyFormatOf(raw: unknown): 1 | 2 | null {
   return version === 1 || version === '1' ? 1 : version === 2 || version === '2' ? 2 : null;
 }
 
-/** Parse a `kortix.toml`. Throws the TOML syntax error. */
+/**
+ * Parse a `kortix.toml`. Throws the TOML syntax error, and for text past
+ * `YAML_TEXT_MAX_CHARS` (the bound of every manifest read) throws before it
+ * parses anything.
+ */
 export function parseLegacyToml(text: string): Table {
+  if (text.length > YAML_TEXT_MAX_CHARS) throw new Error(yamlTextTooLargeMessage(YAML_TEXT_MAX_CHARS));
   return table(parseToml(text)) ?? {};
 }
 

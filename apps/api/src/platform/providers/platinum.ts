@@ -60,7 +60,7 @@ import { SANDBOX_VERSION, config } from '../../config';
 import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
-import { isPlatinumSandboxNotRunningError, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
 import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
@@ -1273,7 +1273,9 @@ export class PlatinumProvider implements SandboxProvider {
       });
       return status === 202 || body.pending === true ? 'stored' : 'applied';
     } catch (err) {
-      if (isPlatinumSandboxNotRunningError(err)) return 'not-running';
+      // `PlatinumSandboxNotRunningError` (409 `sandbox_not_running`), matched by name: this module
+      // takes only the request helpers from shared/platinum.
+      if ((err as Error | undefined)?.name === 'PlatinumSandboxNotRunningError') return 'not-running';
       throw err;
     }
   }

@@ -147,6 +147,15 @@ describe('probeCustomModels', () => {
       m: { context: 64, output: 8, reasoning: true },
     });
   });
+  test('an endpoint cannot make the save read an unbounded list', async () => {
+    // More ids than a provider holds: the probe keeps one past the cap, so the route answers too_many_models.
+    modelsResponse = () => Response.json({ data: Array.from({ length: 5_000 }, (_, i) => ({ id: `m-${i}` })) });
+    expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(501);
+    // A body over 8 MB is not read at all.
+    modelsResponse = () => new Response(`{"data":[{"id":"${'x'.repeat(9 * 1024 * 1024)}"}]}`);
+    expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(0);
+  });
+
   test('a refused, failing or malformed endpoint yields no limits', async () => {
     modelsResponse = () => new Response('no', { status: 401 });
     expect((await probeCustomModels('https://h.example/v1', null)).size).toBe(0);

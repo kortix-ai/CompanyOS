@@ -1,0 +1,136 @@
+---
+title: Managed pi agents in Platinum; Kortix wraps them (the agent loop leaves the sandbox)
+status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 4 decisions open
+owner: Marko Kraemer (decisions), agent sessions (build)
+updated: 2026-11-30
+---
+
+# Managed pi agents in Platinum
+
+## The intent (Marko, 2026-11-30)
+
+Platinum gets a managed agents product built on pi. The agent loop runs as a
+durable object ("Pi Durable" / "pi cloud"), not inside the sandbox. Every
+sandbox interaction is a tool call into the sandbox. Kortix wraps the product:
+it keeps the company layer and stops running its own agent runtime.
+
+References he named:
+[Cloudflare Agents, Pi harness](https://developers.cloudflare.com/agents/harnesses/pi/),
+[Rivet, Pi Durable](https://rivet.dev/changelog/2026-10-07-introducing-pi-durable-for-rivet/),
+[pi.dev](https://pi.dev/).
+
+## Problem it solves
+
+Today the loop lives in the box. kortixd (`apps/kortix-sandbox-agent-server`)
+runs pi in-process next to the workspace. That costs:
+
+- **Size and churn.** kortixd is ~47.1k LOC (plus ~33.8k LOC of tests), with
+  314 commits from 2026-10-01 to 2026-11-30. apps/api adds ~52.7k LOC of
+  sandbox and runtime orchestration (`projects/session-lifecycle` 15.6k,
+  `sandbox-proxy` 9.4k, `platform` 9.1k, `snapshots` 8.0k, `projects/reaping`
+  4.6k, `projects/session-open` 3.7k).
+- **Two copies of every transcript.** pi's store sits on the box disk. The box
+  posts it to Postgres every 5 s and at each turn end
+  (`harness/shared/session-log-journal.ts`). Each new box restores it from
+  Postgres before pi starts (`session-log-boot.ts`). Restore is ~2.8 s at p99
+  (`stateless-sessions/`).
+- **The loop dies with the box.** Wake, edge hangs, sandbox capacity and
+  daemon version skew all stop a conversation. A daemon self-update path
+  (`services/runtime-assets`, 2.7k LOC) and a runtime floor exist only for this.
+- **A VM stays up while the agent only waits.** It waits on a person, a
+  trigger or a model stream, and the VM bills for that time.
+- **Credentials in the box.** `KORTIX_TOKEN`, an in-box LLM proxy and the
+  egress shim (`services/egress-shim`, 1.6k LOC) all exist because the loop and
+  its tools share one VM.
+
+## What exists (verified 2026-11-30)
+
+| Piece | Fact |
+|---|---|
+| pi | `@earendil-works/pi-*`, MIT. Kortix pins `1.4.0`. Latest is `1.7.0` (2026-11-27). Pi Durable (`@earendil-works/pi-durable`) shipped with pi 1.x. Cloudflare's `agents` SDK 0.34+ supports pi `~1.6.1`. |
+| Pi Durable | One agent per durable object or actor. Transcript, inbox and tasks live in the object's SQLite (`pi_*` tables). Each step is checkpointed before the next one starts. Tools are registered JS functions; `replay: "safe"` reruns a tool after a crash. A watch streams chord deltas (`applyImmutable`). Marked experimental. No built-in approval step. Cannot delete a conversation. A model stream over 15 min can be cut. Roll-forward only across pi minors. |
+| Rivet | Runs the loop in the backend actor. The sandbox is "just a set of tools": `read`, `write`, `edit` and `bash` go to a `SandboxProvider` (E2B, Daytona, Freestyle, Docker, custom). |
+| Platinum Workers (`runtime: cell`) | A cell is a V8 isolate with a private SQLite database replicated to object storage. A stopped cell holds no memory. Platinum's celld fork supports Durable Objects with SQL, RPC, alarms and hibernating WebSockets (`../platinum/infra/celld/README.md`). CPU per request defaults to 30 s, up to 300 s (`docs/runtimes.md`). Flag `flags.cell_runtime_enabled`, off by default. |
+| Platinum sandbox API | exec, files (incl. grep, watch SSE), processes with SSE logs, PTY, expose, snapshot, fork, volumes. The in-VM agent is Go, vsock RPC. |
+| Platinum secrets | The host egress proxy injects a secret into outbound HTTPS (header or placeholder mode). Kortix does not use it yet. |
+| Platinum compat | E2B and Daytona-compatible APIs (`apps/api/src/compat/`). Untested: Rivet's `e2bProvider` against them. |
+| Platinum agents | No agent product, no loop code, nothing on the roadmap. Product pattern to copy: Browsers (`browsers/service.ts` calls the sandbox handlers in-process; flag; 404 gate; SDK namespace; `sdk-parity.json`). |
+| Platinum Inference | OpenAI-compatible router only. No Anthropic `/v1/messages`. |
+
+## The shape
+
+```
+Kortix (wraps)                      Platinum (generic)
+─────────────────────────           ─────────────────────────────────────
+IAM, workspaces, members            /v1/agents  (flag agents_enabled)
+connectors + rules        ──tools─▶   agent  = one pi-durable object per session
+kortix.yaml → agent def   ──create─▶           (cell, SQLite transcript, alarms)
+triggers, channels        ──prompt─▶   tools  → sandbox API in-process
+LLM gateway (billing)     ◀─model──             (exec, files, procs, PTY, browser)
+UI / SDK / CLI / mobile   ◀─watch──   env    = template + volumes + egress + secrets
+                          ◀─webhook─  sandbox: created on the first tool call that
+                                       needs it, stopped when idle; the loop
+                                       does not need it alive to wait
+```
+
+- **Platinum stays generic.** It knows agents, environments, sessions, tools
+  and events. It never learns Kortix names (connectors, kortix.yaml, Drive).
+- **Kortix-specific behavior arrives as tools.** Connectors, memory, web search,
+  child sessions and the `kortix_*` platform tools become remote tools the
+  agent definition registers, served by apps/api. This is the K half of kortixd
+  today (`services/tools`, `pi/cloud-subagent.ts`, `extensions/*`).
+- **The client contract does not change.** apps/api maps the pi-durable watch
+  to `kortix.transcript.v1`. `@kortix/sdk`, web, desktop and mobile see the
+  same stream.
+- **Candidates to delete in Kortix:** the in-box daemon's runtime half, the
+  session-log journal and restore, runtime-assets self-update, the egress
+  shim, the in-box LLM proxy, most of session-open wake logic. Not counted
+  until the probe below gives a parity list.
+
+## What does not fit (must be answered before a spec)
+
+1. **Claude subscription models** run the `claude` binary per step
+   (`pi/claude/`). A V8 isolate cannot run it. That step must run in the
+   sandbox as a process the loop calls.
+2. **Parity.** Kortix uses pi-coding-agent's `AgentSession`: extensions,
+   compaction, codemode, subagents, workflows (~2.5k LOC), goal mode,
+   follow-through, permissions and questions. Pi Durable is a different
+   runtime (conversations, tasks, documents). Approvals must be built on a
+   parked signal.
+3. **Tool latency.** Every `bash`/`read` crosses cell → sandbox. A turn with 50
+   tool calls pays 50 round trips. Measure it.
+4. **Pi Durable maturity.** Experimental, minor-version API changes,
+   roll-forward only, no conversation delete.
+5. **Migration.** Live transcripts are in Postgres (`kortix.session/2`). They
+   need an importer into pi-durable SQLite. Old daemons keep the old path
+   until their sessions end.
+6. **Self-host.** A Kortix self-host then needs Platinum Workers, or a mode
+   that runs pi-durable in a Node process with SQLite (the Rivet shape).
+
+## Decisions open
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Where the loop runs: a Platinum cell (Durable Object) or a dedicated Node service in Platinum | Cell, if the probe passes: per-session isolate, SQLite, sleep and alarms already match. |
+| D2 | Claude subscription models | Keep. Run the Claude step as a sandbox process the loop calls. |
+| D3 | Model endpoint | The Kortix LLM gateway stays the endpoint (billing, budgets). Platinum agents accept any OpenAI- or Anthropic-compatible base URL. |
+| D4 | Public Platinum product or internal substrate first | Internal first. Public after Kortix runs on it. |
+
+## How to pick it up
+
+1. **Probe, 1–2 days, no product code.** Deploy Cloudflare's `PiHarness`
+   example to Platinum Workers through `pt worker deploy`, unmodified. Give
+   it `read`/`bash` tools that call a Platinum sandbox. Measure: cold wake,
+   tool round trip, crash recovery mid-turn, a 20-minute turn. Try Rivet's
+   `e2bProvider` against Platinum's E2B compat API.
+2. Upgrade Kortix pi `1.4.0` → current. This is needed on either path.
+3. Write the parity list: every kortixd module → pi-durable registration,
+   Kortix remote tool, Platinum API, or delete.
+4. Then a Platinum spec on a Platinum branch (`/v1/agents`, Browsers
+   pattern) and a Kortix spec (a new session kind behind a flag, the watch →
+   `kortix.transcript.v1` mapping).
+
+Related: [`stateless-sessions/`](../stateless-sessions/README.md) (this
+supersedes its transcript half: the transcript lives in the agent's SQLite),
+[`platinum-machines-apps/`](../platinum-machines-apps/README.md) (same
+direction: Kortix keeps the product layer, Platinum owns the runtime).

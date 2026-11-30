@@ -701,7 +701,7 @@ describe('ActivityBurst', () => {
     expect(markup).toContain('Completed 3 steps');
   });
 
-  test('a lone thought is bare too — the Thinking row labels itself', () => {
+  test('a lone thought is bare too — the thought row labels itself', () => {
     // It was excluded while a thought was unlabelled prose with no trigger of
     // its own. `ThoughtChainStep` gave it a label and a caret, so the burst no
     // longer has to be its door.
@@ -714,7 +714,7 @@ describe('ActivityBurst', () => {
       } as unknown as Part,
     ]);
     expect(markup).not.toContain('Completed 1 step');
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
   });
 
   test('a settled thought is a closed row, not a wall of prose', () => {
@@ -730,7 +730,7 @@ describe('ActivityBurst', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).not.toContain('Weighing two schemas');
   });
 
@@ -743,8 +743,8 @@ describe('ActivityBurst', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(rowNodes(triggerRow(markup, 'Thinking'))).toBe(
-      '<div class="select-none text-foreground/80 hover:text-foreground flex w-full cursor-pointer items-center gap-3 text-left text-sm leading-[1.5] transition-colors" role="button" aria-expanded="false" tabindex="0"><span class="font-medium tabular-nums">Thinking</span><svg class="text-muted-foreground size-3.5 flex-none transition-transform group-data-[state=open]/step:rotate-90"/></div>',
+    expect(rowNodes(triggerRow(markup, 'Thought'))).toBe(
+      '<div class="select-none text-foreground/80 hover:text-foreground flex w-full cursor-pointer items-center gap-3 text-left text-sm leading-[1.5] transition-colors" role="button" aria-expanded="false" tabindex="0"><span class="font-medium tabular-nums">Thought</span><svg class="text-muted-foreground size-3.5 flex-none transition-transform group-data-[state=open]/step:rotate-90"/></div>',
     );
   });
 
@@ -763,7 +763,7 @@ describe('ActivityBurst', () => {
     expect(markup).toContain('Thought for 12s');
   });
 
-  test('a thought under a second stays plain "Thinking"', () => {
+  test('a settled thought under a second, or with no timing, says plain "Thought" (KRTX-5238)', () => {
     // `formatDuration` returns '' below 1000ms on purpose. A row saying "0s" is
     // worse than one saying nothing, and the same fallback covers a provider
     // that sends no timing at all.
@@ -775,13 +775,13 @@ describe('ActivityBurst', () => {
         time: { start: 1_700_000_000_000, end: 1_700_000_000_400 },
       } as unknown as Part,
     ]);
-    expect(timed).toContain('>Thinking<');
+    expect(timed).toContain('>Thought<');
     expect(timed).not.toContain('Thought for');
 
     const untimed = renderBurst([
       { id: 'r', type: 'reasoning', text: 'Weighing two schemas' } as unknown as Part,
     ]);
-    expect(untimed).toContain('Thinking');
+    expect(untimed).toContain('>Thought<');
     expect(untimed).not.toContain('Thought for');
   });
 
@@ -827,7 +827,7 @@ describe('ActivityBurst', () => {
       ],
       { working: true, isTrailing: true, open: true },
     );
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).not.toContain('Weighing two schemas');
     expect(shimmeringThoughts(markup)).toBe(0);
   });
@@ -1254,7 +1254,7 @@ describe('bare row alignment', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).toContain(RAIL_SHOWS);
   });
 });

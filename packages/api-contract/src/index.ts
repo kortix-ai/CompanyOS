@@ -2862,6 +2862,19 @@ export const SecretDeliveryBlockedReasonSchema = z.enum(['no_agent_grant']);
 export type SecretDeliveryBlockedReason = z.infer<typeof SecretDeliveryBlockedReasonSchema>;
 
 /**
+ * Why the calling session does NOT receive this secret, on `GET /secrets` read
+ * by a session's agent token. The same decision the session's env sync makes
+ * (`resolveSecretDelivery`). Null or absent: delivered, or not read from a session.
+ *
+ *   'agent_grant_unscoped' — the agent's grant is `secrets: all`, and an
+ *     egress or broker secret reaches only an agent that names it.
+ *   'agent_grant_excludes' — the agent's grant list does not name it.
+ *   'denied'               — the secret's delivery is off.
+ */
+export const SecretWithheldReasonSchema = z.enum(['agent_grant_unscoped', 'agent_grant_excludes', 'denied']);
+export type SecretWithheldReason = z.infer<typeof SecretWithheldReasonSchema>;
+
+/**
  * Can the server decrypt the stored value? `undecryptable`: the server's
  * encryption key (`API_KEY_SECRET`) changed after the value was written, or the
  * stored row is damaged. The value is lost; a person must enter it again.
@@ -2966,6 +2979,8 @@ export const SecretSchema = z.object({
    *  any agent may actually receive the secret. See
    *  `SecretDeliveryBlockedReasonSchema` for the tri-state rule. */
   delivery_blocked_reason: SecretDeliveryBlockedReasonSchema.nullable().optional(),
+  /** Why the calling session does not receive this secret. See `SecretWithheldReasonSchema`. */
+  withheld_reason: SecretWithheldReasonSchema.nullable().optional(),
   /** Manifest agent grants; null means the roster could not be loaded. */
   agents: z.union([z.array(z.string()), z.literal('all')]).nullable().optional(),
   network_boundary_available: z.boolean().optional(),

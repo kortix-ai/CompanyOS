@@ -1,5 +1,5 @@
 /**
- * Changing the model a RUNNING session uses.
+ * Changing the model a resumable session uses.
  *
  * `model` was create-only: the sandbox read `KORTIX_MODEL`
  * when it built OpenCode's config at spawn, and nothing re-pushed it, so a live
@@ -13,9 +13,8 @@
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 
-/** Terminal states — there is no live agent to re-point, and a cold boot would
- *  re-read the row anyway, so a change here is meaningless rather than harmful. */
-const UNCHANGEABLE_STATUSES = new Set(['failed', 'completed', 'stopped']);
+/** Failed and completed sessions are terminal. Stopped sessions can resume. */
+const UNCHANGEABLE_STATUSES = new Set(['failed', 'completed']);
 
 export type ModelChangeRejection =
   | { code: 'INVALID_SESSION_MODEL'; message: string }
@@ -49,8 +48,9 @@ export function validateModelChangeShape(requested: string): ModelChangeRejectio
  * May this session's model change right now?
  *
  * A queued/provisioning session is allowed: the row is what a cold boot reads,
- * so writing it early is correct and needs no live push. A terminal session is
- * refused — nothing would consume the value.
+ * so writing it early is correct and needs no live push. A stopped session also
+ * accepts a saved pin without waking its computer; the next prompt carries it.
+ * Failed and completed sessions remain refused.
  */
 export function canChangeSessionModel(status: string): ModelChangeRejection | null {
   if (UNCHANGEABLE_STATUSES.has(status)) {

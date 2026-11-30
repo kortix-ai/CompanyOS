@@ -36,10 +36,18 @@ describe('canChangeSessionModel', () => {
   });
 
   test('terminal sessions are refused — nothing would consume the value', () => {
-    for (const status of ['failed', 'completed', 'stopped']) {
+    for (const status of ['failed', 'completed']) {
       expect(canChangeSessionModel(status)?.code).toBe('SESSION_NOT_RUNNING');
     }
   });
+});
+
+test('stopped sessions can repeatedly save a model without waking the computer', () => {
+  for (const model of ['kortix/synthetic-a', 'kortix/synthetic-b', 'kortix/synthetic-a']) {
+    expect(canChangeSessionModel('stopped')).toBeNull();
+    expect(modelChangeNeedsLivePush({ current: null, next: model, status: 'stopped' })).toBe(false);
+    expect(modelChangeResult({ model, needsPush: false }).push_failed).toBeUndefined();
+  }
 });
 
 describe('modelChangeNeedsLivePush', () => {

@@ -10,6 +10,7 @@
  * App posted and why nothing ran. Unmatched rows never fire, and they do not
  * spend the event's id: a trigger added later still fires on a retry.
  */
+import { appEvent, produce } from '../events/producers';
 import { apps, projectMonitorEvents, projectTriggerRuntime } from '@kortix/db';
 import { and, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
@@ -173,6 +174,14 @@ export async function ingestAppEvents(input: {
     }
     return { ...(rest ?? { accepted: 0, deduped: 0, suppressed: 0, triggers: slugs.length, unmatched: 0 }), heartbeats };
   }
+  // Write first: an App's events are in the workspace event log (`app.<app>.<event>`) before
+  // any trigger runs, so an `on: { event }` trigger reacts to them as to any other event.
+  // A test event reaches only the trigger under test, never the log.
+  if (input.test !== true) {
+    for (const event of input.events) {
+      await produce(input.projectId, appEvent({ appSlug: input.appSlug, appId: input.appId, name: event.name, id: event.id ?? null, data: event.data }));
+    }
+  }
   if (slugs.length === 0) {
     const reason = input.only
       ? `trigger "${input.only}" does not listen to App "${input.appSlug}", or it is disabled: kortix triggers ls`
@@ -256,6 +265,15 @@ export async function emitAppPlatformEvent(input: {
       .where(and(eq(apps.projectId, input.projectId), eq(apps.slug, input.appSlug), isNull(apps.deletedAt)))
       .limit(1);
     if (!app) return null;
+    // Kortix's word about an App (crashed, silent, recovered) is an event like the App's own:
+    // `app.<app>.crashed`, with Kortix as its source.
+    if (input.test !== true) {
+      await produce(input.projectId, {
+        ...appEvent({ appSlug: input.appSlug, appId: app.appId, name: input.name.replace(/^kortix\.app\./, ''), id: input.id, data: input.data }),
+        source: 'kortix',
+        actor: { type: 'system' },
+      });
+    }
     const rows = await db
       .select({ slug: projectTriggerRuntime.slug, enabled: projectTriggerRuntime.enabled, scheduleSpec: projectTriggerRuntime.scheduleSpec })
       .from(projectTriggerRuntime)

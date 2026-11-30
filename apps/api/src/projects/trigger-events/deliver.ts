@@ -24,6 +24,7 @@ import { connectorEventApp } from './mcp-source';
 import { reconcileEventSubscriptionsFromCatalog } from './subscriptions';
 import type { EventDelivery, ProviderNotice } from './types';
 import { projectsView } from '../../workspaces/rows';
+import { connectorEvent, produce } from '../events/producers';
 
 export interface DeliveryTally {
   fired: number;
@@ -173,6 +174,20 @@ async function deliverToRow(
     occurredAt: delivery.occurredAt,
     data: delivery.data,
   });
+  // Write first: the connector event is in the workspace event log once, however
+  // many triggers subscribe to it (its source key is the provider's event id).
+  const causedByEventId = await produce(
+    row.projectId,
+    connectorEvent({
+      app,
+      provider,
+      connector: spec.event.connector,
+      eventType: delivery.type || spec.event.type,
+      eventId: delivery.eventId,
+      occurredAt: delivery.occurredAt,
+      data: delivery.data,
+    }),
+  );
   if (!triggerFilterMatches(spec, payload)) return 'skipped';
 
   const idempotencyKey = eventIdempotencyKey(row.projectId, row.slug, delivery.eventId);
@@ -189,6 +204,7 @@ async function deliverToRow(
       renderedPrompt: `${triggerInputPreamble(spec, eventPromptPreamble(spec, provider))}${renderTriggerInput(spec, payload)}`,
       source: 'event',
       idempotencyKey,
+      causedByEventId,
     });
     // A fire a run cap held (KRTX-1721) writes one history row per 10 s.
     if (result.status !== 'skipped' || takeThrottledRunSlot(row.projectId, row.slug)) {

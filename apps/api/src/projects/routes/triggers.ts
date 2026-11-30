@@ -51,6 +51,7 @@ import { gateTriggerSetup } from '../lib/trigger-setup-pause';
 // its exports would otherwise lose this name.
 import { ACCOUNT_STATE_FIRE_CODES, PINNED_SESSION_UNAVAILABLE, markGitTriggerAttemptFailed } from '../lib/trigger-fire';
 import { raiseTriggerAlert } from '../lib/trigger-alerts';
+import { produce, triggerSourceEvent } from '../events/producers';
 import { recordTriggerRun, triggerRunFromFire } from '../trigger-execution-store';
 import {
   TRIGGER_RUN_STATUSES,
@@ -1120,6 +1121,18 @@ async function fireAndAnswer(
   const { payload, source, now } = input;
   const slug = spec.slug;
   const run = { projectId, slug, source, spec, payload, verified: input.verified ?? true, replayOf: input.replayOf ?? null, now };
+  // Write first: a manual fire or a replay is in the workspace event log before it runs.
+  const callerSession = callerKortixSessionId(c);
+  const causedByEventId = await produce(
+    projectId,
+    triggerSourceEvent({
+      kind: 'manual',
+      slug,
+      key: input.idempotencyKey ?? `${slug}:${now.getTime()}:${crypto.randomUUID()}`,
+      data: { message: payload.message ?? null, replay_of: input.replayOf ?? null },
+      actor: callerSession ? { type: 'session', id: callerSession } : { type: 'person', id: loaded.userId },
+    }),
+  );
   // Every fire is a run in the trigger's history (KRTX-1743), a fire that
   // throws included; the throw still answers as before.
   const result = await fireGitTrigger({
@@ -1134,6 +1147,7 @@ async function fireAndAnswer(
     deliberate: true,
     // Replays render stored input, not input supplied by this dispatcher.
     callerSessionId: input.replayOf ? null : callerKortixSessionId(c),
+    causedByEventId,
   }).catch(async (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     await recordTriggerRun({ ...run, status: 'failed', error: message });

@@ -1,4 +1,5 @@
 import { lt } from 'drizzle-orm';
+import { recordChannelMessage } from '../core/channel-event';
 import { chatEventDedup } from '@kortix/db';
 import { db } from '../../shared/db';
 import { config } from '../../config';
@@ -175,6 +176,15 @@ export async function handleTeamsActivity(
   }
   const projectId = resolution.projectId;
 
+  // Write first: a message that reaches the bot is in the workspace event log before any reply or session.
+  const record = () =>
+    recordChannelMessage(
+      { platform: 'teams', workspaceId: tenantId, threadId: conversationId, projectId, messageId: activity.id },
+      { sender: activity.from?.name ?? activity.from?.id ?? 'unknown', where: activity.conversation?.name ?? conversationScope(activity), text: activity.text ?? '' },
+      `teams:${tenantId}:${conversationId}:${activity.id}`,
+      { scope: conversationScope(activity), mentioned: isBotMentioned(activity) },
+    );
+
   // With `ChannelMessage.Read.Group` (RSC) Teams delivers every channel
   // message, not only @-mentions. An un-mentioned message is a follow-up in a
   // thread the bot already owns — or nothing to us. It never starts a session
@@ -183,11 +193,13 @@ export async function handleTeamsActivity(
   const ownThreadsOnly = inbound.kind === 'project';
   if (conversationScope(activity) !== 'personal' && !isBotMentioned(activity)) {
     if (!(await hasConversationSession(tenantId, conversationId, ownThreadsOnly ? projectId : undefined))) return;
+    await record();
     await createOrJoinTeamsConversationSession({ projectId, tenantId, conversationId, activity, ownThreadsOnly });
     await db.delete(chatEventDedup).where(lt(chatEventDedup.expiresAt, new Date())).catch(() => {});
     return;
   }
 
+  await record();
   const command = parseTeamsCommand(activity.text);
   if (command) {
     await handleTeamsCommand({ command, activity, tenantId, projectId, projectScoped: ownThreadsOnly });

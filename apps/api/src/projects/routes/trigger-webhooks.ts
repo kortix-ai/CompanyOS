@@ -3,6 +3,7 @@
  * (canonical, `webhookWorkspacesApp`) and `POST /v1/webhooks/projects/:workspaceId/:slug`
  * (permanent) fire a webhook trigger.
  */
+import { produce, triggerSourceEvent } from '../events/producers';
 import { db } from '../../shared/db';
 import { getProjectSecretValueForConsumer } from '../secrets';
 import { loadProjectTriggers } from '../triggers';
@@ -232,6 +233,18 @@ export function registerTriggerWebhooksRoutes(): void {
     });
     const idempotencyKey = delivery.key;
 
+    // Write first: the call is in the workspace event log before anything reacts to it.
+    // A sender-named delivery id dedups the event; a body-hash key holds only for its replay window.
+    const causedByEventId = await produce(
+      project.projectId,
+      triggerSourceEvent({
+        kind: 'webhook',
+        slug: spec.slug,
+        key: delivery.permanent ? idempotencyKey : `${idempotencyKey}:${firedAt.getTime()}`,
+        data: { body: payload.body ?? null, headers: payload.headers ?? null },
+      }),
+    );
+
     // Server-side per-project kill-switch: a paused project ignores inbound
     // webhooks (acknowledged, not fired) so a repo deployed to two control planes
     // doesn't double-fire. Manual `…/fire` is unaffected. See triggersPausedForProject.
@@ -265,6 +278,7 @@ export function registerTriggerWebhooksRoutes(): void {
       source: 'webhook',
       idempotencyKey,
       request: requestAuditContext(c),
+      causedByEventId,
     }).catch(async (error: unknown) => {
       // A fire that throws is a failed run; the throw still answers as before.
       await recordRun({ status: 'failed', error: error instanceof Error ? error.message : String(error) });

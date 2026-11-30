@@ -62,6 +62,7 @@ import {
 import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
 import { capturePersonEvent } from './product-events';
+import { produceIfWanted, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
 // ─── Prompt inbox ───────────────────────────────────────────────────────────
@@ -405,6 +406,17 @@ export function registerSessionPromptsRoutes(): void {
         overrides,
         authorSessionId,
       };
+      // Write first, when a trigger of the workspace listens to session messages (producers.ts).
+      await produceIfWanted(
+        projectId,
+        sessionMessageEvent({
+          sessionId,
+          text,
+          key: idempotencyKey,
+          author: authorSessionId ? { type: 'session', id: authorSessionId } : { type: 'person', id: loaded.userId },
+          audience: sessionAudience(visible.row),
+        }),
+      );
       const enqueued = await enqueueReleasingHold(
         sessionId,
         (hold) => enqueueContinueSessionCommand({ ...send, ...hold }),

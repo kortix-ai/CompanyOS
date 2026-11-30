@@ -198,3 +198,46 @@ describe('emit', () => {
     expect(await emitEvents(off.project_id, person(), { type: 'deal.stage.changed' })).toMatchObject({ ok: false, status: 403, code: 'feature_disabled' });
   });
 });
+
+describe('producers', () => {
+  test("an App's events land in the log as app.<app>.<event>, once per event id", async () => {
+    const { ingestAppEvents } = await import('../projects/lib/app-events');
+    const appId = crypto.randomUUID();
+    const event = { name: 'price.changed', id: 'tick-1', data: { sku: 'A1', price: 12 } };
+    await ingestAppEvents({ projectId: on.project_id, appId, appSlug: 'shop-watch', events: [event] });
+    await ingestAppEvents({ projectId: on.project_id, appId, appSlug: 'shop-watch', events: [event] });
+    const recorded = await listEvents(on.project_id, { types: ['app.shop-watch.*'] });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ type: 'app.shop-watch.price.changed', source: 'app:shop-watch', subject: 'shop-watch', data: { payload: { sku: 'A1', price: 12 } } });
+  });
+
+  test('a change request merge is in the log even with no change-request trigger', async () => {
+    const { fireChangeRequestMergedTriggers } = await import('../projects/lib/change-request-triggers');
+    const [project] = await db.select().from((await import('../workspaces/rows')).projectsView)
+      .where(eq((await import('../workspaces/rows')).projectsView.projectId, on.project_id)).limit(1);
+    const crId = crypto.randomUUID();
+    await fireChangeRequestMergedTriggers(project as never, [{ cr_id: crId, number: 7, title: 'Add pricing page', base_ref: 'main' }]);
+    const [merged] = await listEvents(on.project_id, { types: ['change_request.merged'] });
+    expect(merged).toMatchObject({ subject: 'cr:7', data: { cr_id: crId, title: 'Add pricing page', base_ref: 'main' } });
+  });
+
+  test('session events are recorded only while a trigger names their type', async () => {
+    const { eventTypeWanted, produceIfWanted, sessionTurnEndedEvent } = await import('../projects/events/producers');
+    const turn = (turnId: string) => sessionTurnEndedEvent({ sessionId: crypto.randomUUID(), turnId, failed: false, reason: 'done', error: null, audience: null, causedBy: null });
+    expect(await eventTypeWanted(on.project_id, 'session.turn.completed')).toBe(false);
+    expect(await produceIfWanted(on.project_id, turn('t-1'))).toBeNull();
+
+    const other = await seedProject('event-log-sessions', { metadata: ON });
+    try {
+      await db.insert(projectTriggerRuntime).values({
+        projectId: other.project_id, slug: 'follow-turns', triggerType: 'log', enabled: true,
+        scheduleRevision: 'b'.repeat(64), scheduleSpec: logSpec('follow-turns', ['session.turn.*']),
+      });
+      expect(await eventTypeWanted(other.project_id, 'session.turn.completed')).toBe(true);
+      expect(await eventTypeWanted(other.project_id, 'session.message.sent')).toBe(false);
+      expect(await produceIfWanted(other.project_id, turn('t-2'))).not.toBeNull();
+    } finally {
+      await removeSeeded([other]);
+    }
+  });
+});

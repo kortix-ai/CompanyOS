@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import { recordChannelMessage } from '../core/channel-event';
 import { db } from '../../shared/db';
 import {
   loadSlackBotIdForProject,
@@ -363,6 +364,17 @@ export async function dispatchSlackEvent(
   // intentionally NOT gated here, so re-clicking an option still works.)
   const msgKey = inboundMessageKey(projectId, teamId, event);
   if (msgKey && !(await claimInboundMessage(msgKey))) return;
+
+  // Write first: the message is in the workspace event log before any reply or session.
+  const slackThread = event.thread_ts ?? event.ts ?? '';
+  if (slackThread) {
+    await recordChannelMessage(
+      { platform: 'slack', workspaceId: teamId, threadId: `${event.channel ?? ''}:${slackThread}`, projectId, messageId: event.ts },
+      { sender: event.user ?? event.bot_id ?? 'unknown', where: event.channel ?? '', text: event.text ?? '' },
+      msgKey ?? `slack:${projectId}:${teamId}:${event.channel ?? ''}:${event.ts ?? ''}`,
+      { channel: event.channel ?? null, kind: eventClass, files: event.files?.length ?? 0 },
+    );
+  }
 
   // A bare @mention with no text is a "what now?" prompt — post help text.
   // But if the user attached files (e.g. an audio message), the files are the

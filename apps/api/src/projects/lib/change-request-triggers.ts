@@ -18,6 +18,7 @@ import { fireGitTrigger, markGitTriggerAttemptFailed, markGitTriggerFired } from
 import { renderTriggerInput } from './trigger-payload';
 import { automaticFirePauseReason } from './trigger-scheduler-state';
 import { errorMessage } from '../../shared/error-message';
+import { changeRequestMergedEvent, produce } from '../events/producers';
 
 /** Fire the triggers each merged request matches. Returns the fires that reached a session. Never throws. */
 export async function fireChangeRequestMergedTriggers(
@@ -26,6 +27,25 @@ export async function fireChangeRequestMergedTriggers(
 ): Promise<number> {
   try {
     if (merged.length === 0) return 0;
+    // Write first: every merge is in the workspace event log, whether or not a trigger names it.
+    const causes = new Map<string, string | null>();
+    for (const cr of merged) {
+      causes.set(
+        cr.cr_id,
+        await produce(
+          project.projectId,
+          changeRequestMergedEvent({
+            crId: cr.cr_id,
+            number: cr.number ?? null,
+            title: cr.title ?? null,
+            baseRef: cr.base_ref,
+            headRef: cr.head_ref ?? null,
+            mergeCommitSha: cr.merge_commit_sha ?? null,
+            mergedBy: null,
+          }),
+        ),
+      );
+    }
     const rows = await db
       .select({ slug: projectTriggerRuntime.slug, spec: projectTriggerRuntime.scheduleSpec })
       .from(projectTriggerRuntime)
@@ -44,7 +64,7 @@ export async function fireChangeRequestMergedTriggers(
       for (const row of rows) {
         const spec = row.spec as unknown as GitTriggerSpec;
         if (!spec || !changeRequestMatches(spec, cr)) continue;
-        if (await fireOne(project, spec, cr, paused)) reached += 1;
+        if (await fireOne(project, spec, cr, paused, causes.get(cr.cr_id) ?? null)) reached += 1;
       }
     }
     return reached;
@@ -57,7 +77,13 @@ export async function fireChangeRequestMergedTriggers(
   }
 }
 
-async function fireOne(project: ProjectRow, spec: GitTriggerSpec, cr: MergedChangeRequest, paused: string | null): Promise<boolean> {
+async function fireOne(
+  project: ProjectRow,
+  spec: GitTriggerSpec,
+  cr: MergedChangeRequest,
+  paused: string | null,
+  causedByEventId: string | null,
+): Promise<boolean> {
   const now = new Date();
   const payload = {
     change_request: cr,
@@ -79,6 +105,7 @@ async function fireOne(project: ProjectRow, spec: GitTriggerSpec, cr: MergedChan
     source: 'change_request',
     // One merge fires one trigger once, however often the hook is retried.
     idempotencyKey: `trigger:change_request:${project.projectId}:${spec.slug}:${cr.cr_id}`,
+    causedByEventId,
   }).catch((error: unknown) => ({ status: 'failed' as const, error: errorMessage(error) }));
   await recordTriggerRun({ ...run, ...triggerRunFromFire(result) });
   if (result.status === 'fired' || result.status === 'queued') {

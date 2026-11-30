@@ -1,4 +1,5 @@
 import { assertRepositoryConnected } from './git';
+import { produce, produceIfWanted, triggerSourceEvent } from '../events/producers';
 import { isRepositoryDisconnectedError } from '../../shared/repository-health';
 import { eq } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
@@ -164,6 +165,15 @@ async function executeTriggerExecution(
   const payload = row.payload as Record<string, unknown>;
   const renderedPrompt = renderTriggerInput(spec, payload);
   const idempotencyKey = `trigger:cron:${row.projectId}:${row.slug}:${row.scheduleRevision}:${row.scheduledFor.toISOString()}`;
+  // Write first: the slot is in the workspace event log before its trigger fires. A loop's
+  // slot is a session's own self-prompt: recorded only when a trigger listens (producers.ts).
+  const slotEvent = triggerSourceEvent({
+    kind: 'schedule',
+    slug: row.slug,
+    key: idempotencyKey,
+    data: { scheduled_for: row.scheduledFor.toISOString(), loop: row.source === 'reminder', session_id: spec.pinnedSessionId ?? null },
+  });
+  const causedByEventId = row.source === 'reminder' ? await produceIfWanted(row.projectId, slotEvent) : await produce(row.projectId, slotEvent);
   try {
     await markTriggerExecutionDispatched({ row, dispatchedAt: new Date() });
     const result = await withTimeout(
@@ -175,6 +185,7 @@ async function executeTriggerExecution(
         // The slot's own origin (`cron`, or `reminder` for a loop's slot).
         source: row.source === 'reminder' ? 'reminder' : 'cron',
         idempotencyKey,
+        causedByEventId,
       }),
       triggerFireTimeoutMs(),
       `execute scheduled trigger ${row.executionId}`,

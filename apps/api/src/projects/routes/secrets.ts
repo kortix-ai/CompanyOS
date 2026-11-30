@@ -261,6 +261,7 @@ export function registerSecretsRoutes(): void {
         agentGrantEnv: agentGrant.env ?? 'all',
         sessionAllowlist: null,
         sessionId: callerSessionId,
+        unscopedGrantDeliversHandles: isMyKortixAgentName(agentGrant.agent),
       });
       return delivery.emit === 'nothing' && delivery.reason !== 'no_session' && delivery.reason !== 'session_allowlist_excludes'
         ? delivery.reason

@@ -23,6 +23,7 @@
  * upgrade receives their verdict through a signed ticket rather than redoing
  * them.
  */
+import { isMyKortixAgentName } from '@kortix/shared';
 import { createHash } from 'node:crypto';
 import {
   projectSecrets,
@@ -84,6 +85,8 @@ export async function resolveSpendableHandles(input: {
   sessionId: string;
   handles: readonly LiveSessionHandle[];
   effectiveGrantEnv: string[] | 'all' | undefined;
+  /** My Kortix: its `'all'` grant spends egress and broker handles (`resolveSecretDelivery`). */
+  unscopedGrantDeliversHandles?: boolean;
   shape: OutboundRequestShape;
 }): Promise<{
   substitutions: SecretSubstitution[];
@@ -146,6 +149,7 @@ export async function resolveSpendableHandles(input: {
           agentGrantEnv: input.effectiveGrantEnv ?? null,
           sessionAllowlist: null,
           sessionId: input.sessionId,
+          unscopedGrantDeliversHandles: input.unscopedGrantDeliversHandles,
         })
       : null;
     const spendable =
@@ -238,6 +242,8 @@ export interface SecretRelayAuthzInput {
    * semantics — could drift.
    */
   agentGrantEnv: string[] | 'all';
+  /** The agent the token runs (`AgentGrant.agent`). My Kortix's `'all'` spends handles. */
+  agentName?: string | null;
   /** This hop's destination, for the per-handle policy match. */
   shape: OutboundRequestShape;
 }
@@ -335,12 +341,15 @@ export async function authorizeSecretRelay(
   };
 
   const effectiveGrantEnv = intersectSecretGrants(input.agentGrantEnv, session.secretsAllowlist);
+  // The same decision the session's env sync made when it minted the handle.
+  const unscopedGrantDeliversHandles = isMyKortixAgentName(input.agentName ?? '');
   const delivery = resolveSecretDelivery({
     identifier: input.identifier,
     strategy: shared.strategy,
     agentGrantEnv: effectiveGrantEnv,
     sessionAllowlist: null,
     sessionId: input.sessionId,
+    unscopedGrantDeliversHandles,
   });
   if (delivery.emit !== 'handle') {
     const reason = delivery.emit === 'nothing' ? delivery.reason : 'strategy_not_brokered';
@@ -452,6 +461,7 @@ export async function authorizeSecretRelay(
     sessionId: input.sessionId,
     handles: liveHandles,
     effectiveGrantEnv,
+    unscopedGrantDeliversHandles,
     shape: input.shape,
   });
 

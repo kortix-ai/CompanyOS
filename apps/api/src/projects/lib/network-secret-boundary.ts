@@ -58,6 +58,8 @@ export async function resolveSessionNetworkBoundary(
     sessionId,
     agentGrantEnv: loaded.agentGrantEnv ?? null,
     sessionAllowlist: loaded.session.secretsAllowlist ?? null,
+    // The same decision the env sync makes: My Kortix's `'all'` receives handles.
+    unscopedGrantDeliversHandles: isMyKortixAgentName(requestedAgent ?? loaded.session.agentName ?? ''),
   });
 }
 

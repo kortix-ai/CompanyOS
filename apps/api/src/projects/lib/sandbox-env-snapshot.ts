@@ -1,3 +1,4 @@
+import { isMyKortixAgentName } from '@kortix/shared';
 import { createHash } from 'node:crypto';
 import type { ProviderName } from '../../platform/providers';
 import {
@@ -252,6 +253,8 @@ async function resolveOwnerRawEnv(
     // Same session the boot path built for — boot and hot push must agree on
     // delivery or a prompt would re-push a value boot deliberately withheld.
     sessionId,
+    // The RUNNING agent, as for the grant above: My Kortix's `'all'` receives handles.
+    { unscopedGrantDeliversHandles: isMyKortixAgentName(requestedAgent ?? row.agentName ?? '') },
   );
   return {
     env: snapshot.env,

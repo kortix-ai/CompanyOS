@@ -478,6 +478,15 @@ export interface SecretDeliveryInput {
   /** The session a handle would be minted against. Absent on any path that
    *  resolves secrets without a live session. */
   sessionId?: string | null;
+  /**
+   * True only for My Kortix (`isMyKortixAgentName`). Its `'all'` grant is its
+   * person's exact reach (AGENT = HUMAN, `projects/lib/my-kortix-agent.ts`):
+   * the person's audience has already capped which rows reach the session, so
+   * an egress or broker row is delivered as a handle. Every other agent's
+   * `'all'` still withholds it (`agent_grant_unscoped`). A null grant is never
+   * widened.
+   */
+  unscopedGrantDeliversHandles?: boolean;
 }
 
 /** Grant/allowlist membership. Case-insensitive, matching `agentMayUseEnv` and
@@ -504,7 +513,8 @@ export function listAdmits(list: readonly unknown[], identifier: string): boolea
  *    back-compat for `runtime` and nothing legacy depends on it for the new
  *    classes, so it is closed exactly where it costs nothing: an ungoverned
  *    project cannot acquire a brokered credential by accident. Only an explicit
- *    identifier list carries a non-`runtime` secret.
+ *    identifier list carries a non-`runtime` secret, with one exception: My
+ *    Kortix's `'all'` (`unscopedGrantDeliversHandles`), which is its person's reach.
  *
  * 2. **No session id ⇒ every non-`runtime` row emits nothing.** A handle is
  *    minted per (session, secret); with no session there is nothing to mint and
@@ -532,7 +542,7 @@ export function resolveSecretDelivery(input: SecretDeliveryInput): SecretDeliver
   const grant = input.agentGrantEnv ?? null;
   if (Array.isArray(grant)) {
     if (!listAdmits(grant, input.identifier)) return withheld('agent_grant_excludes');
-  } else if (strategy !== 'runtime') {
+  } else if (strategy !== 'runtime' && !(grant === 'all' && input.unscopedGrantDeliversHandles === true)) {
     return withheld('agent_grant_unscoped');
   }
 

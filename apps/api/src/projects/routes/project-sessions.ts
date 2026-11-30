@@ -26,7 +26,7 @@ import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
 import { SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
-import { callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
+import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
 import {
   hasOwn,
@@ -106,7 +106,10 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
     triggerReaderRead: true,
     personRead: true,
   });
-  if (!visible) return c.json({ error: 'Not found' }, 404);
+  if (!visible) {
+    const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
+    return refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404);
+  }
   // A soft-deleted session is gone for a read-by-id, exactly as it is for the
   // default list. `deleteSession` only stamps `metadata.deletedAt`
   // (session-lifecycle/actions.ts), and this loader never looked at it, so a
@@ -735,7 +738,7 @@ export function registerProjectSessionsRoutes(): void {
         },
       responses: {
           200: json(SessionSchema, 'The session'),
-          ...errors(400, 404),
+          ...errors(400, 403, 404),
       },
     }),
     async (c) => {

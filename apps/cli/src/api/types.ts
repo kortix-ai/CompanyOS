@@ -430,6 +430,8 @@ export interface TriggerRun {
 export interface TriggerRunList {
   runs: TriggerRun[];
   next_cursor: string | null;
+  /** Runs left out because the caller may not open their session. An older API omits it. */
+  hidden_count?: number;
 }
 
 // ── Change Requests ───────────────────────────────────────────────────────

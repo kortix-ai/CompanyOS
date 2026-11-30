@@ -184,6 +184,9 @@ watch), set up this session's wake-up before you end the turn. Nobody asks.
   your `kortix_permissions`). Then `kortix triggers fire <slug>` once.
 - Nobody watches a scheduled run: push what matters, stay silent otherwise. It reaches only the Drive folders added to its agent: add them first (`kortix-drives` → scheduled runs).
 - Say "scheduled run" or "loop" to people, not "cron job".
+- With the `event_log` flag on, everything that happens in the workspace is an
+  event in one log: load `kortix-events` before you set up an automation, a
+  monitor, or a wait for something to happen.
 </scheduling>
 
 <evals>

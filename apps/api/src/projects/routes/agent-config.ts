@@ -526,6 +526,12 @@ export function registerAgentConfigRoutes(): void {
           PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
         );
       }
+      // Moving the agent onto another environment can change what its sandbox reaches: the
+      // permission an environment edit needs (`environments` in change-request-policy.ts).
+      const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
+      if ((writtenBlock?.environment ?? null) !== environmentBefore) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+      }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
       await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
 

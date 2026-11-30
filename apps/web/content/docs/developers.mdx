@@ -87,17 +87,11 @@ Run the next commands from inside the clone. Outside it, commands use your defau
 </Tab>
 <Tab title="Web app">
 
-Open **Create a workspace** in the web app (`/new`). Type a **Workspace name**. With more than one account, pick the **Account**. Choose the repository under **Git account**:
+Open **Create a workspace** in the web app (`/new`). Type a **Workspace name** and click **Create workspace**. Kortix creates and manages a private repository for the workspace.
 
-| Choice | Result |
-| --- | --- |
-| **Kortix managed** | Kortix creates and manages a private repository. |
-| A GitHub account, **Create a new repository** | Kortix creates a private repository in that GitHub account. |
-| A GitHub account, **Import an existing repository** | Kortix links a repository you already have. It keeps its own files. |
+To put a workspace on a GitHub repository, run `kortix ship` (the CLI tab), or move the workspace later: [Replace the repository](#replace-the-repository).
 
-Click **Create workspace**. To work on it from a terminal, run `kortix workspaces clone`.
-
-An imported repository with no `kortix.yaml` runs no agent yet. Its workspace page shows **Copy setup prompt**: see [Set up an existing repository](#set-up-an-existing-repository).
+To work on it from a terminal, run `kortix workspaces clone`.
 
 </Tab>
 </Tabs>
@@ -274,10 +268,10 @@ A workspace has one of two kinds of repository. Both work the same way after the
 
 | Kind | What it is | How you get it |
 | --- | --- | --- |
-| Managed | Kortix creates and manages a private repository. You need no GitHub account. | Pick **Kortix managed** under **Git account** when you create a workspace. Or run `kortix ship` in a folder with no `origin` remote, or `kortix ship --origin managed`. |
-| GitHub | A repository in your GitHub account or organization. Kortix reaches it through the Kortix GitHub App, which you install under **Workspace settings** → **Git**, or through a GitHub token. | Pick a GitHub account under **Git account**, then **Create a new repository** or **Import an existing repository**. Or run `kortix ship` in a folder whose `origin` is on GitHub. |
+| Managed | Kortix creates and manages a private repository. You need no GitHub account. | Create a workspace in the web app: every new workspace gets a managed repository. Or run `kortix ship` in a folder with no `origin` remote, or `kortix ship --origin managed`. |
+| GitHub | A repository in your GitHub account or organization. Kortix reaches it through the Kortix GitHub App, which you install under **Workspace settings** → **Git**, or through a GitHub token. | Run `kortix ship` in a folder whose `origin` is on GitHub. Or move a workspace to GitHub: [Replace the repository](#replace-the-repository). |
 
-On a self-hosted instance, a platform admin sets up managed repositories in the admin console. `GET /v1/workspaces/managed-git/status` returns `configured: false` until then, and the new-workspace form says "Kortix-managed repositories are not available on this instance." See [Self-hosting](/docs/developers#self-hosting).
+On a self-hosted instance, a platform admin sets up managed repositories in the admin console. `GET /v1/workspaces/managed-git/status` returns `configured: false` until then, and the new-workspace form says "Kortix-managed repositories are not available on this instance." and asks for a GitHub account under **Git account** instead. See [Self-hosting](/docs/developers#self-hosting).
 
 #### The git origin
 
@@ -1303,7 +1297,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `run` | map | required | What a fire runs: an agent turn, or a call to an App. `prompt` is required unless `app` is set or the agent is a program agent (`agents.<name>.run`), whose input defaults to the payload. |
 | `run.agent` | string | `default_agent`. A program agent (`agents.<name>.run`) runs its command with the prompt as input | A declared agent. |
 | `run.prompt` | string | — | The first message of the run, as a template over the fire payload. `{{ body.order.id }}` is one value (an object renders as JSON); `{{ payload }}` is the whole payload as JSON. Roots: `trigger` and `fired_at` always; `body` and `headers` for a webhook; `event` for an event or App trigger; `change_request` for a change request; `source`, `actor` and `message` for a manual fire. A program agent reads the rendered prompt on stdin; omitted, it reads the whole payload as JSON. Required unless `run.app` is set or the agent is a program agent. |
-| `run.session` | `fresh`, `reuse`, `pinned`, `keyed` | `fresh` | `fresh`: a new session for each fire. `reuse`: the last session this trigger created, or a new one when none can continue. `pinned`: the session `run.session_id`. `keyed`: one session for each value of `run.session_key`. |
+| `run.session` | `fresh`, `reuse`, `pinned`, `keyed` | `fresh` | `fresh`: a new session for each fire. `reuse`: the last session this trigger created, or a new one when none can continue. `pinned`: the session `run.session_id` only; when it failed or was deleted the run fails and no other session gets the prompt. `keyed`: one session for each value of `run.session_key`. |
 | `run.session_key` | string | — | With `keyed`: a template over the payload, such as `"{{ body.chat_id }}"`. A key that renders empty runs `fresh`. |
 | `run.session_id` | string | — | The session to run in. Required with `pinned`. |
 | `run.model` | string | the agent's model | `provider/model`. |

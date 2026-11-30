@@ -149,6 +149,43 @@ Open facts:
 - Neither project states support for a V8 isolate (Cloudflare Workers, a Platinum cell). Both run in Node. just-bash's core runs in browsers. unkernel's Debian demo allocated 2 GiB of guest memory.
 - just-bash runs "without VM isolation" (its README). unkernel's boundary is the WASM sandbox of its host process. Customer-controlled input reaches both, so the host process must hold nothing secret.
 
+## Substrate: Platinum cells (celld), not a new WASM runtime (2026-11-30)
+
+Platinum already has the isolate tier. A `cell` is a V8 isolate with a private
+SQLite database, run by [celld](https://github.com/denoland/celld) (Deno's
+self-hosted Durable Objects) inside one Platinum microVM per Worker
+(`../platinum/infra/celld/README.md`). V8 also runs WASM modules, so a second
+WASM runtime (wasmtime, WASI) adds a technology without a new capability.
+
+Measured by Platinum (celld v0.6.2, dev hosts, 2026-10-19):
+
+| | |
+|---|---|
+| hibernate → wake | 69.8 ms p50 |
+| durable write, fleet-acked | 5.96 ms p50 |
+| resident cell | ~1.25 MiB RAM, 0 KiB host disk |
+| failover after the owner node dies | 11.8 s |
+| Cloudflare Workers parity suite | 104 of 104 claims (new gateway, local MinIO) |
+
+Gaps before cells carry managed agents:
+1. **Billing.** A cell bills like a microVM (cpu, ram, storage). Per-request
+   or per-CPU-ms metering does not exist (README, "Billing").
+2. **Durability.** Two celld nodes on guest loopback lost 37.2 % of
+   acknowledged writes under `SIGKILL` of both. Peering across the VM
+   boundary fixes it and is proven end to end. It must be the default for
+   agent fleets.
+3. **Trust.** celld is "not safe for hostile multi-tenant use". The microVM
+   per Worker is the tenant boundary. One Worker per org or workspace.
+4. **Visibility.** The runtime is off by default (`flags.cell_runtime_enabled`)
+   and its docs page is not published.
+5. **Unverified:** Cloudflare's `PiHarness` on celld; the idle cost of a
+   celld node microVM when all its cells hibernate; just-bash and unkernel
+   inside a cell's memory limits.
+
+The managed agents product is then a Platinum-owned Worker (pi-durable) that
+Platinum deploys into each org's fleet: one Durable Object per agent session,
+tools over the sandbox API.
+
 ## Decisions open
 
 | # | Decision | Recommendation |

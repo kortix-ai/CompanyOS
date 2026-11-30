@@ -463,6 +463,54 @@
       "slack": {
         "status": "skipped"
       }
+    },
+    "2026-W48": {
+      "week": "2026-W48",
+      "start": "2026-11-23T00:00:00.000Z",
+      "end": "2026-11-30T00:00:00.000Z",
+      "releases": [
+        "v0.16.7",
+        "v0.16.6",
+        "v0.16.5"
+      ],
+      "highlights": [
+        {
+          "text": "Agents can sign in to websites using logins they never see, limited to the sites you choose.",
+          "tags": [
+            "v0.16.5"
+          ]
+        },
+        {
+          "text": "Dictate messages on web, desktop and mobile, and organize artifacts in nested folders.",
+          "tags": [
+            "v0.16.5"
+          ]
+        },
+        {
+          "text": "My Kortix asks before setting up unattended work, and schedules and automations start paused for testing.",
+          "tags": [
+            "v0.16.6",
+            "v0.16.7"
+          ]
+        },
+        {
+          "text": "Session chat stays steadier as agents work, and replies recover after stalled reads or reconnects.",
+          "tags": [
+            "v0.16.6",
+            "v0.16.7"
+          ]
+        },
+        {
+          "text": "Bigger credit plans offer up to 30% bonus credits, and session usage now shows the skills used.",
+          "tags": [
+            "v0.16.6"
+          ]
+        }
+      ],
+      "generated_at": "2026-11-30T06:05:53.177Z",
+      "slack": {
+        "status": "skipped"
+      }
     }
   }
 }

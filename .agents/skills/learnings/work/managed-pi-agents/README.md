@@ -118,7 +118,7 @@ Downsides, each with what would contain it:
 | # | Downside | Containment |
 |---|---|---|
 | 1 | Two or three capability worlds. Skills, the `kortix` CLI, git commit-push, Drive mounts, previews, Apps and presentations assume a real computer. An agent without one fails on them mid-task. | The agent declares `computer:`. Compile-time check: a skill or tool that needs a computer refuses on an agent without one. |
-| 2 | A fake shell lies. Models assume POSIX, python, npm and git. "command not found" from an emulator costs turns and reads as a broken product. | Never emulate bash. A virtual environment exposes honest tools (`read`, `write`, `edit`, `grep`, a JS `run`) and no `bash`. |
+| 2 | A partial shell fails on what it lacks. Models assume git, npm, node and real binaries. "command not found" costs turns. | Use a shell that is honest about its scope (just-bash, below), and escalate to a real computer on the first command it cannot run. |
 | 3 | Isolate limits. V8 memory per isolate, 30 s CPU per request by default (max 300 s), no native code, partial Node APIs. pi-coding-agent and kortixd's `runtime.ts` use Node APIs. Large-context work (compaction, big attachments) runs in that memory. | Probe pi-durable's real memory per session at p99 context size. Heavy steps become sandbox or service calls. |
 | 4 | Shared isolates. Durable objects of one Worker share isolates and threads: a busy one delays the others. Customer pi extensions are untrusted code, and a V8 isolate is a weaker boundary than Platinum's micro-VM. | One Worker per workspace (Platinum's isolation boundary). Customer extension code runs in the sandbox, not in the object. |
 | 5 | One code version per Worker. A deploy moves every object within 30 s, and pi upgrades are roll-forward only. Today each box pins its own daemon. | Versioned Workers per pi minor, and a canary group of workspaces. |
@@ -133,6 +133,22 @@ triage, scheduled reports) costs a few KB of memory while it waits, wakes in
 milliseconds, and never boots a VM. The share of prod sessions that never call
 `bash` or a file tool decides how much this is worth. Not measured yet.
 
+## Computer tiers (Marko asked about just-bash and unkernel, 2026-11-30)
+
+Verified from each project's README on 2026-11-30.
+
+| Tier | What it is | Runs | Does not run | Start | Fit |
+|---|---|---|---|---|---|
+| none | Connector and Kortix tools only | — | files, commands | 0 | Routing, triage, reports |
+| [just-bash](https://justbash.dev/) (`just-bash` 3.6.1, Vercel Labs, Apache-2.0, beta) | A bash interpreter in TypeScript over a virtual filesystem | Pipes, redirects, loops, functions, globs; `cat ls find grep rg sed awk sort jq yq tar gzip sqlite3`; `python3` (CPython in WASM) and `js-exec` (QuickJS) opt-in; `curl` through an allow-list | Real binaries, git, node, npm, ports, long-lived processes | in-process | File work, data transforms, scripts |
+| [unkernel](https://unkernel.dev/) (`pithings/unkernel`, created 2026-11-12, kernel GPL-2.0, SDK MIT) | Linux 7.3 compiled to WASM with a real MMU; aarch64 user binaries emulated with a JIT | Alpine and Debian packages unmodified: node, npm, python, git; ext4 disk; TCP/IP; save and restore a running machine | CPU-heavy work at native speed (`apk add python3` ~3.4 s) | Alpine prompt 0.3 s in Node, 48 MiB guest | A real Linux with no VM, if it matures |
+| Platinum micro-VM | Cloud Hypervisor VM | Everything: ports, previews, Apps, the `claude` binary, full CPU | — | cold start (~1.2 s volume mount, 2026-11-02) | Coding, builds, anything heavy |
+
+Open facts:
+- just-bash's `MountableFs` takes any filesystem instance, but the README documents no backend interface. A backend over the Platinum volume API is unverified.
+- Neither project states support for a V8 isolate (Cloudflare Workers, a Platinum cell). Both run in Node. just-bash's core runs in browsers. unkernel's Debian demo allocated 2 GiB of guest memory.
+- just-bash runs "without VM isolation" (its README). unkernel's boundary is the WASM sandbox of its host process. Customer-controlled input reaches both, so the host process must hold nothing secret.
+
 ## Decisions open
 
 | # | Decision | Recommendation |
@@ -141,7 +157,7 @@ milliseconds, and never boots a VM. The share of prod sessions that never call
 | D2 | Claude subscription models | Keep. Run the Claude step as a sandbox process the loop calls. |
 | D3 | Model endpoint | The Kortix LLM gateway stays the endpoint (billing, budgets). Platinum agents accept any OpenAI- or Anthropic-compatible base URL. |
 | D4 | Public Platinum product or internal substrate first | Internal first. Public after Kortix runs on it. |
-| D5 | Computer per agent: `sandbox`, `virtual` (honest file + JS tools, no bash), `none` | Default `sandbox`. `none` for connector-only agents. Build `virtual` only if the prod measurement shows demand. |
+| D5 | Computer per agent | No declaration. Tiers escalate on demand over one set of files on the agent's volume: just-bash first, then a Platinum micro-VM on the first command just-bash cannot run. unkernel is a later middle tier, after a probe. |
 
 ## How to pick it up
 

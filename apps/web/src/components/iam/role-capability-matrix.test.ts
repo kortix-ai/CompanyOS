@@ -351,9 +351,9 @@ describe('cell state', () => {
     const fold = foldSelection('project', CATALOG, new Set(PROJECT_MANAGER));
     expect(PROJECT_MANAGER).not.toContain('project.session.list');
     expect(fold.areas.filter((a) => a.partial).map((a) => a.area.key)).toEqual(['sessions']);
-    const sessions = fold.areas.find((a) => a.area.key === 'sessions')!;
-    expect(sessions.view.state).toBe('partial');
-    expect(sessions.edit.state).toBe('on');
+    const sessions = fold.areas.find((a) => a.area.key === 'sessions');
+    expect(sessions?.view.state).toBe('partial');
+    expect(sessions?.edit.state).toBe('on');
     expect(sorted(expandFold(fold))).toEqual(sorted(new Set(PROJECT_MANAGER)));
   });
 

@@ -7,6 +7,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import {
   assertProjectCapability,
   loadProjectForUser,
+  agentSessionReadRefusal,
   loadVisibleSession,
   sessionIsTombstoned,
 } from '../lib/access';
@@ -81,7 +82,10 @@ export function registerSessionRuntimeRoutes(): void {
       assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
       const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
       stl.mark('session-loaded');
-      if (!visible) return c.json({ error: 'Not found' }, 404);
+      if (!visible) {
+        const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
+        return refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404);
+      }
       // A deleted session must not answer `stage: "stopped"` — that reads as
       // restartable and the UI offers a Restart that can never work. 404, the
       // same answer the read-by-id gives (see sessionIsTombstoned).

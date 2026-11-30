@@ -15,7 +15,7 @@ import {
 // Straight from the engine, not the barrel (see project-access.ts): the barrel
 // is replaced wholesale by `mock.module` in several route tests.
 import { authorize } from '../../iam/authorize';
-import { isAgentPrincipalActor, type Actor } from '../../iam/actor';
+import { credentialAgentGrant, isAgentPrincipalActor, type Actor } from '../../iam/actor';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionSharedThroughGroup } from '../../shared/session-group-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -576,6 +576,48 @@ export async function loadVisibleSession(
   );
   if (!access) return null;
   return finalizeVisibleAccess(loaded, row, subject, grants, access);
+}
+
+/**
+ * Why an agent session's token may not read a session its person may read,
+ * or null when that is not the reason for the refusal.
+ *
+ * A read route answers `404` when `loadVisibleSession` refuses. For an agent
+ * token that hid the cause: `sessions message` reaches a session the person may
+ * prompt, while `sessions info/log/cp` of the same id answered "not found".
+ * When the person the token acts for may see the session, its existence is no
+ * secret from this caller, so the route answers `403` with this reason. A
+ * session the person may not see, a deleted one, another end user's backend
+ * session and a hidden channel's thread stay `404`.
+ */
+export async function agentSessionReadRefusal(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  boundCredentialSessionId: string | null,
+): Promise<{ error: string; code: 'session_not_readable_by_agent' } | null> {
+  if (!loaded.actor || !isAgentPrincipalActor(loaded.actor) || !boundCredentialSessionId) return null;
+  // Loaded here, off the hot read path: only a refused agent read asks it.
+  const { loadSessionAccessRows, maySeeSessions } = await import('../../notifications/access');
+  const row = (await loadSessionAccessRows([sessionId])).get(sessionId);
+  if (!row || row.projectId !== loaded.row.projectId || row.accountId !== loaded.row.accountId) return null;
+  if (!isSessionTargetVisibleToCaller({
+    origin: row.origin ?? null,
+    sessionId,
+    callerSessionId: boundCredentialSessionId,
+    boundCredentialSessionId,
+  })) return null;
+  const hidden = await hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId);
+  if (!spaceVisibleFor(hidden, row.spaceId ?? null)) return null;
+  if (!(await maySeeSessions(loaded.userId, [row])).has(sessionId)) return null;
+  const agent = credentialAgentGrant(loaded.actor)?.agent ?? 'this agent';
+  const short = sessionId.slice(0, 8);
+  return {
+    code: 'session_not_readable_by_agent',
+    error:
+      `Agent "${agent}" reads only its own session, the sessions it started, the sessions that started it, ` +
+      `and sessions shared with the whole workspace. Session ${short} is another private session of this workspace. ` +
+      `Ask it for what you need: kortix sessions message ${short} "…".`,
+  };
 }
 
 /**

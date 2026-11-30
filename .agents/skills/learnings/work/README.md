@@ -18,6 +18,7 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`event-core/`](event-core/README.md) | parked, intent only: the event log as the core primitive (every source in, a handler per event type, lineage as the graph); verdict: consolidate the 7+ per-source stores behind triggers, no rewrite; D1–D6 open (Marko, 2026-11-30) |
 | [`managed-pi-agents/`](managed-pi-agents/README.md) | parked, intent only: managed pi agents in Platinum (loop in a durable object, the sandbox is tools), Kortix wraps them; research done, D1–D7 open; D7: Platinum becomes the AI agent cloud, Kortix is the product layer and customer #1 (Marko, 2026-11-30) |
 | [`change-request-auto-merge/`](change-request-auto-merge/README.md) | parked, not built: change requests merge by themselves by default, gated by a Kortix permission (Marko, 2026-11-28) |
 | [`automation-test-gate/`](automation-test-gate/README.md) | planned, not built: an agent's automation goes live only after its test on every path (API-side rule); kortixd half shipped in #13195, #13210 |

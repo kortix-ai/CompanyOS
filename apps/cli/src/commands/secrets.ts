@@ -84,11 +84,16 @@ Subcommands:
                                     device for the same names, scope, host,
                                     workspace and credential. Never mints.
                                     Links minted elsewhere are not available.
-                                    --scope runtime|connector  --expires <min>
+                                    --scope runtime|connector|provider
+                                    --expires <min>
                                     runtime by default: the agent receives
                                     it as an env var. Pass connector for a
                                     key only a connector spends (server-side
-                                    only, never in the sandbox env).
+                                    only, never in the sandbox env). Pass
+                                    provider for a model provider key such
+                                    as DEEPSEEK_API_KEY: it is saved under
+                                    Models → Providers and the model
+                                    gateway uses it.
     --login --site <host>           Ask for a WEBSITE LOGIN (username and
                                     password) instead. The sandbox browser
                                     types it on <host>; you never see it.

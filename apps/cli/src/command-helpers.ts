@@ -762,12 +762,25 @@ export function tokenRejectedLine(
   return `Token rejected${why}. ${remedy}`;
 }
 
-/** Print an HTTP error in a consistent style + return exit code 1. */
-/** The `issues` a refusal lists (`app_config_invalid`, …), one indented `path: message` line each. */
+/**
+ * The `issues` a refusal lists (`app_config_invalid`, the typed-route
+ * "Validation failed" 400, …), one indented `path: message` line each. A zod
+ * path is an array (`["models"]`), a kortix.yaml path a dotted string. When the
+ * server kept fewer issues than it found, the last line says how many more.
+ */
 function issueLines(err: unknown): string {
-  const issues = (err as { details?: { issues?: unknown } } | null)?.details?.issues;
+  const details = (err as { details?: { issues?: unknown; issue_count?: unknown } } | null)?.details;
+  const issues = details?.issues;
   if (!Array.isArray(issues)) return '';
-  return issues.map((issue: { path?: string; message?: string }) => `    ${issue.path ? `${issue.path}: ` : ''}${issue.message ?? ''}\n`).join('');
+  const where = (path: unknown) =>
+    Array.isArray(path) ? path.join('.') : typeof path === 'string' ? path : '';
+  const lines = issues.map((issue: { path?: unknown; message?: string }) => {
+    const at = where(issue.path);
+    return `    ${at ? `${at}: ` : ''}${issue.message ?? ''}\n`;
+  });
+  const more = typeof details?.issue_count === 'number' ? details.issue_count - issues.length : 0;
+  if (more > 0) lines.push(`    … ${more} more\n`);
+  return lines.join('');
 }
 
 /** True when an API refusal carries `code`, from the CLI client (`.body`) or an SDK handle (`.code`). */
@@ -851,6 +864,9 @@ export function surfaceApiError(err: unknown): number {
       process.stderr.write(`${status.err(err.message)}\n  ${PICK_DEFAULT_LINE}\n`);
     } else {
       process.stderr.write(`${status.err(`HTTP ${err.status}: ${err.message}`)}\n`);
+      // A typed route's 400 says only "Validation failed": the issues name
+      // the field and the rule (`models: Too big: expected array to have <=50 items`).
+      process.stderr.write(issueLines(err));
       // A remediation-bearing body (the webhook-secret 409s, e.g.) names the
       // fix — print it, or the status line is all the reader gets and the
       // actual command hides in `--help` prose.

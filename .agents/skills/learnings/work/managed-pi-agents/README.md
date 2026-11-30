@@ -1,6 +1,6 @@
 ---
 title: Managed pi agents in Platinum; Kortix wraps them (the agent loop leaves the sandbox)
-status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 5 decisions open
+status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 7 decisions open
 owner: Marko Kraemer (decisions), agent sessions (build)
 updated: 2026-11-30
 ---
@@ -49,7 +49,7 @@ runs pi in-process next to the workspace. That costs:
 |---|---|
 | pi | `@earendil-works/pi-*`, MIT. Kortix pins `1.4.0`. Latest is `1.7.0` (2026-11-27). Pi Durable (`@earendil-works/pi-durable`) shipped with pi 1.x. Cloudflare's `agents` SDK 0.34+ supports pi `~1.6.1`. |
 | Pi Durable | One agent per durable object or actor. Transcript, inbox and tasks live in the object's SQLite (`pi_*` tables). Each step is checkpointed before the next one starts. Tools are registered JS functions; `replay: "safe"` reruns a tool after a crash. A watch streams chord deltas (`applyImmutable`). Marked experimental. No built-in approval step. Cannot delete a conversation. A model stream over 15 min can be cut. Roll-forward only across pi minors. |
-| Rivet | Runs the loop in the backend actor. The sandbox is "just a set of tools": `read`, `write`, `edit` and `bash` go to a `SandboxProvider` (E2B, Daytona, Freestyle, Docker, custom). |
+| Rivet | Runs the loop in the backend actor. The sandbox is "just a set of tools": `read`, `write`, `edit` and `bash` go to a `SandboxProvider` (E2B, Daytona, Docker, custom). |
 | Platinum Workers (`runtime: cell`) | A cell is a V8 isolate with a private SQLite database replicated to object storage. A stopped cell holds no memory. Platinum's celld fork supports Durable Objects with SQL, RPC, alarms and hibernating WebSockets (`../platinum/infra/celld/README.md`). CPU per request defaults to 30 s, up to 300 s (`docs/runtimes.md`). Flag `flags.cell_runtime_enabled`, off by default. |
 | Platinum sandbox API | exec, files (incl. grep, watch SSE), processes with SSE logs, PTY, expose, snapshot, fork, volumes. The in-VM agent is Go, vsock RPC. |
 | Platinum secrets | The host egress proxy injects a secret into outbound HTTPS (header or placeholder mode). Kortix does not use it yet. |
@@ -118,7 +118,7 @@ Downsides, each with what would contain it:
 | # | Downside | Containment |
 |---|---|---|
 | 1 | Two or three capability worlds. Skills, the `kortix` CLI, git commit-push, Drive mounts, previews, Apps and presentations assume a real computer. An agent without one fails on them mid-task. | The agent declares `computer:`. Compile-time check: a skill or tool that needs a computer refuses on an agent without one. |
-| 2 | A fake shell lies. Models assume POSIX, python, npm and git. "command not found" from an emulator costs turns and reads as a broken product. | Never emulate bash. A virtual environment exposes honest tools (`read`, `write`, `edit`, `grep`, a JS `run`) and no `bash`. |
+| 2 | A partial shell fails on what it lacks. Models assume git, npm, node and real binaries. "command not found" costs turns. | Use a shell that is honest about its scope (just-bash, below), and escalate to a real computer on the first command it cannot run. |
 | 3 | Isolate limits. V8 memory per isolate, 30 s CPU per request by default (max 300 s), no native code, partial Node APIs. pi-coding-agent and kortixd's `runtime.ts` use Node APIs. Large-context work (compaction, big attachments) runs in that memory. | Probe pi-durable's real memory per session at p99 context size. Heavy steps become sandbox or service calls. |
 | 4 | Shared isolates. Durable objects of one Worker share isolates and threads: a busy one delays the others. Customer pi extensions are untrusted code, and a V8 isolate is a weaker boundary than Platinum's micro-VM. | One Worker per workspace (Platinum's isolation boundary). Customer extension code runs in the sandbox, not in the object. |
 | 5 | One code version per Worker. A deploy moves every object within 30 s, and pi upgrades are roll-forward only. Today each box pins its own daemon. | Versioned Workers per pi minor, and a canary group of workspaces. |
@@ -133,6 +133,132 @@ triage, scheduled reports) costs a few KB of memory while it waits, wakes in
 milliseconds, and never boots a VM. The share of prod sessions that never call
 `bash` or a file tool decides how much this is worth. Not measured yet.
 
+## Computer tiers (Marko asked about just-bash and unkernel, 2026-11-30)
+
+Verified from each project's README on 2026-11-30.
+
+| Tier | What it is | Runs | Does not run | Start | Fit |
+|---|---|---|---|---|---|
+| none | Connector and Kortix tools only | — | files, commands | 0 | Routing, triage, reports |
+| [just-bash](https://justbash.dev/) (`just-bash` 3.6.1, Vercel Labs, Apache-2.0, beta) | A bash interpreter in TypeScript over a virtual filesystem | Pipes, redirects, loops, functions, globs; `cat ls find grep rg sed awk sort jq yq tar gzip sqlite3`; `python3` (CPython in WASM) and `js-exec` (QuickJS) opt-in; `curl` through an allow-list | Real binaries, git, node, npm, ports, long-lived processes | in-process | File work, data transforms, scripts |
+| [unkernel](https://unkernel.dev/) (`pithings/unkernel`, created 2026-11-12, kernel GPL-2.0, SDK MIT) | Linux 7.3 compiled to WASM with a real MMU; aarch64 user binaries emulated with a JIT | Alpine and Debian packages unmodified: node, npm, python, git; ext4 disk; TCP/IP; save and restore a running machine | CPU-heavy work at native speed (`apk add python3` ~3.4 s) | Alpine prompt 0.3 s in Node, 48 MiB guest | A real Linux with no VM, if it matures |
+| Platinum micro-VM | Cloud Hypervisor VM | Everything: ports, previews, Apps, the `claude` binary, full CPU | — | cold start (~1.2 s volume mount, 2026-11-02) | Coding, builds, anything heavy |
+
+Open facts:
+- just-bash's `MountableFs` takes any filesystem instance, but the README documents no backend interface. A backend over the Platinum volume API is unverified.
+- Neither project states support for a V8 isolate (Cloudflare Workers, a Platinum cell). Both run in Node. just-bash's core runs in browsers. unkernel's Debian demo allocated 2 GiB of guest memory.
+- just-bash runs "without VM isolation" (its README). unkernel's boundary is the WASM sandbox of its host process. Customer-controlled input reaches both, so the host process must hold nothing secret.
+
+## Substrate: Platinum cells (celld), not a new WASM runtime (2026-11-30)
+
+Platinum already has the isolate tier. A `cell` is a V8 isolate with a private
+SQLite database, run by [celld](https://github.com/denoland/celld) (Deno's
+self-hosted Durable Objects) inside one Platinum microVM per Worker
+(`../platinum/infra/celld/README.md`). V8 also runs WASM modules, so a second
+WASM runtime (wasmtime, WASI) adds a technology without a new capability.
+
+Measured by Platinum (celld v0.6.2, dev hosts, 2026-10-19):
+
+| | |
+|---|---|
+| hibernate → wake | 69.8 ms p50 |
+| durable write, fleet-acked | 5.96 ms p50 |
+| resident cell | ~1.25 MiB RAM, 0 KiB host disk |
+| failover after the owner node dies | 11.8 s |
+| Cloudflare Workers parity suite | 104 of 104 claims (new gateway, local MinIO) |
+
+Gaps before cells carry managed agents:
+1. **Billing.** A cell bills like a microVM (cpu, ram, storage). Per-request
+   or per-CPU-ms metering does not exist (README, "Billing").
+2. **Durability.** Two celld nodes on guest loopback lost 37.2 % of
+   acknowledged writes under `SIGKILL` of both. Peering across the VM
+   boundary fixes it and is proven end to end. It must be the default for
+   agent fleets.
+3. **Trust.** celld is "not safe for hostile multi-tenant use". The microVM
+   per Worker is the tenant boundary. One Worker per org or workspace.
+4. **Visibility.** The runtime is off by default (`flags.cell_runtime_enabled`)
+   and its docs page is not published.
+5. **Unverified:** Cloudflare's `PiHarness` on celld; the idle cost of a
+   celld node microVM when all its cells hibernate; just-bash and unkernel
+   inside a cell's memory limits.
+
+### How cells scale and isolate (read from `../platinum`, 2026-11-30)
+
+Two meanings of "cell": a Platinum `runtime: cell` sandbox is one microVM
+running one celld node. celld's own "cell" is one Durable Object instance
+inside that node.
+
+| | Fact | Source |
+|---|---|---|
+| Per node | 4 GiB microVM (tier t1+), ~1,024 resident objects (fd limit 8,192), ~30 MB RSS idle | `infra/celld/README.md` "A cell needs tier t1" |
+| Per object | 128 MB V8 heap, 30 s CPU per request (max 300 s), memory guard at 85 % of the node incl. WASM memory | `infra/celld/fork/README.md` pt.2–pt.9 |
+| Hibernated object | 0 CPU, 0 RAM; wake 69.8 ms p50 | `infra/celld/README.md` "Measured behaviour" |
+| Scale-out ceiling | **All live nodes of one Worker run on ONE host.** A full host refuses a new node. Peer groups cap at 8 nodes. | `apps/api/src/workerFleetHost.ts`, `PEERING.md` |
+| Durability | Lose one microVM of a peered pair: 0 of 200 acked writes lost. Lose the host: 1.5–16 % lost (5 runs). | `PEERING.md` failure table |
+| Tenant boundary | The microVM, one Worker per fleet; celld is "not safe for hostile multi-tenant use" | `infra/celld/README.md` |
+| Storage fence | The host S3 gateway scopes every key to `orgs/<org>/workers/<worker>/`; env that moves the endpoint is refused | `CREDENTIALS.md`, `RUNBOOK.md` |
+| Network fence | nftables allows guest-to-guest only for same org + Worker + host; the unauthenticated `:8090` is closed by the allowlist and an operator-token patch | `PEERING.md`, `fork/README.md` |
+| Inside a node | Objects of one Worker share isolates and threads (one per CPU). Not a security boundary. A 30 s CPU request holds its thread. | `docs/runtimes.md` |
+| Agent trap | An object holds its input gate across storage calls only. `read → await model → write` interleaves: 30 concurrent writes ended at 1. | `infra/celld/README.md` "The application-side trap" |
+
+For agents this means: one org's active agents fit on one host (nodes × ~1,024
+resident objects), hibernated agents cost nothing, and host loss can drop the
+last seconds of a turn. Cross-host fleets need routable guest addresses, a
+Platinum change, not a celld setting.
+
+The managed agents product is then a Platinum-owned Worker (pi-durable) that
+Platinum deploys into each org's fleet: one Durable Object per agent session,
+tools over the sandbox API.
+
+## Larger intent: Platinum is the AI agent cloud (Marko, 2026-11-30)
+
+Marko asked: make Platinum the AI agent cloud end to end, Kortix wraps pi
+agents, and every part of Kortix becomes a Platinum primitive that anyone can
+mix and match.
+
+Platinum's stated goal is already "one stop for every AI workload"
+(`../platinum/docs/POSITIONING.md`). The change is the unit: from workloads
+(sandboxes, runners, apps) to agents. Each Kortix part maps to a primitive:
+
+| Kortix part today | Platinum primitive | Platinum today |
+|---|---|---|
+| Computer: sandbox, snapshot, fork, network rules, secrets on egress | Sandboxes, volumes | Available |
+| Files, drive, memory | Volumes | Available |
+| Browser | Browsers | Early access (`flags.browsers_enabled`) |
+| Kortix Apps | Apps | Early access (`flags.apps_enabled`) |
+| Agent loop and transcript (pi in kortixd) | Agents (pi-durable in Workers) | Not built (this topic) |
+| LLM gateway: routing, billing, budgets, Claude passthrough | Inference | Routing only: no budgets, no Anthropic passthrough |
+| Connectors: OAuth, MCP, APIs, rules, approvals | Tools | Not built |
+| Triggers and schedules | Agents alarms, webhooks | Alarms in Workers only; no trigger product |
+| Channels, email inbox | Inbound | Not built |
+
+Kortix keeps the product layer: workspaces, IAM, members, `kortix.yaml`,
+templates, the web, desktop and mobile apps, and billing to its customers.
+The `@kortix/sdk` and `kortix.transcript.v1` stay the client contract.
+
+Conditions:
+
+1. Kortix is customer #1 through Platinum's public API and SDK only. No
+   internal route, no private flag. This proves each primitive.
+2. One primitive at a time. Each runs Kortix in production before the next
+   starts.
+3. Primitives stay generic. No Kortix concept (project, `kortix.yaml`,
+   workspace) enters Platinum (the same rule that keeps the gateway and SDK generic).
+4. Every primitive self-hosts. Platinum ships nothing that runs only on its
+   own infrastructure (`POSITIONING.md`, "What we're not").
+
+Risks:
+
+- Platinum runs one control plane and one Postgres; HA is on its roadmap
+  (`POSITIONING.md`, "The honest constraint list"). Every Kortix surface then
+  depends on it. This is already true for sandboxes.
+- Two products for one small team. The market is crowded: Cloudflare (Agents,
+  Sandbox, AI Gateway), Anthropic Managed Agents, Vercel, Rivet, E2B, Daytona.
+  Platinum's difference: self-hostable, a microVM per sandbox, open models,
+  an open agent loop (pi, MIT).
+- Moving the gateway into Platinum Inference reverses D3. D3 holds until
+  Inference has budgets and the Claude passthrough.
+
 ## Decisions open
 
 | # | Decision | Recommendation |
@@ -141,7 +267,9 @@ milliseconds, and never boots a VM. The share of prod sessions that never call
 | D2 | Claude subscription models | Keep. Run the Claude step as a sandbox process the loop calls. |
 | D3 | Model endpoint | The Kortix LLM gateway stays the endpoint (billing, budgets). Platinum agents accept any OpenAI- or Anthropic-compatible base URL. |
 | D4 | Public Platinum product or internal substrate first | Internal first. Public after Kortix runs on it. |
-| D5 | Computer per agent: `sandbox`, `virtual` (honest file + JS tools, no bash), `none` | Default `sandbox`. `none` for connector-only agents. Build `virtual` only if the prod measurement shows demand. |
+| D5 | Computer per agent | No declaration. Tiers escalate on demand over one set of files on the agent's volume: just-bash first, then a Platinum micro-VM on the first command just-bash cannot run. unkernel is a later middle tier, after a probe. |
+| D6 | Fleet layout: one celld microVM per org, or shared platform fleets | Shared fleets, sharded by org (one fleet per host, orgs assigned by hash). The loop host runs only Platinum's own pi-durable code, so it needs the isolation of a multi-tenant SaaS process, not a VM per tenant. Every object is keyed by org and session. Customer code (extensions, custom tools) runs in the sandbox, never in the loop host. A dedicated fleet per org stays an enterprise option. |
+| D7 | Platinum becomes the AI agent cloud: every Kortix part a generic Platinum primitive, Kortix the product layer and customer #1 | Yes, under the four conditions above. Order: Agents (after the probe; removes kortixd, ~47k LOC, and ~53k LOC of apps/api orchestration), then Inference with budgets (absorbs the gateway), then Tools (connectors), then triggers and Inbound. |
 
 ## How to pick it up
 

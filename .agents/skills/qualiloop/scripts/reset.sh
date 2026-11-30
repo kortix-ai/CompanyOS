@@ -111,6 +111,11 @@ for _ in $(seq 20); do # pages of 200
   for id in $ids; do api DELETE "/projects/$P/sessions/$id" >/dev/null; n=$((n + 1)); done
 done
 echo "$n deleted"
+# A session that stops writes My Kortix memory once more: its Memory folder came back after the
+# Drive step above (2026-11-30). With every session gone, nothing writes the home folder again.
+for f in $(api GET "/drives/$D/files?path=$(uri "$home")" | jq -r '.entries[] | .path | @uri'); do
+  api DELETE "/drives/$D/files?path=$f&recursive=true" >/dev/null
+done
 
 # Gateway budgets: a test that sets a spend limit (e.g. "set a monthly credit limit for me") leaves a
 # block in place that stops every later conversation (2026-11-30: a $150/month member block with $148

@@ -51,6 +51,7 @@ import { messaging, MESSAGING_TOOLS } from './extensions/messaging'
 import { TEAM_TASK_TOOLS, teamTasks } from './extensions/team-tasks'
 import { VOICE_CALL_FLAG, voice } from './extensions/voice'
 import { LOOPS_FLAG, followThrough } from './extensions/follow-through'
+import { replyGuard } from './extensions/reply-guard'
 import { GOAL_MODE_BOX_FLAG, goalMode, type ChatGoal } from './extensions/goal-mode'
 import { BUNDLED_WORKFLOWS } from './extensions/bundled-workflows'
 import { isWorkflowRunner, WORKFLOW_TOOL, WorkflowRuns, type WorkflowControlAnswer } from './extensions/workflow'
@@ -203,7 +204,7 @@ export function networkSection(network: CompiledAgent['network']): string {
   return [
     '## Network',
     `${scope} The environment \`${network.environment}\` in kortix.yaml sets this, and it is enforced outside the sandbox.`,
-    'A blocked HTTPS connection closes without a reply, and a blocked HTTP request returns `403` with `X-Platinum-Egress: blocked`. Do not retry it or look for a way around it.',
+    'A host outside the list does not resolve (`Could not resolve host`), and a blocked address closes without a reply or times out. Do not retry it or look for a way around it.',
     "If the task needs a host that is blocked, say which host and why, and propose a change request that adds it to `environments.<name>.network.allow`. `kortix sessions network` lists this session's blocked connections.",
   ].join('\n')
 }
@@ -969,7 +970,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), this.replyGuardExtension(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => skillGranted(this.policy, name),
         // Every provider a turn may switch to: the gateway, and Claude subscription models.
@@ -1143,7 +1144,8 @@ export class PiRuntime {
     const selected = modelId ? this.models!.select(modelId) : this.selected!
     this.publishUserMessage(this.rootId, messageId, input, { agent: agentName, selected })
     this.parkOpenAsks()
-    if (input.noReply) {
+    // A command, a skill or a template: a `noReply` append would hand the model its text, so it runs as a turn.
+    if (input.noReply && !this.promptPathOnly(input.text)) {
       // `noReply`: the next turn's model sees this message, and none
       // runs now. On the serial queue so it lands between turns, and persisted
       // so a box that sleeps before anyone answers still has it.
@@ -1184,6 +1186,25 @@ export class PiRuntime {
     return { messageId, done: outcome }
   }
 
+  /**
+   * A prompt pi acts on before any model call (`AgentSession.prompt`): an
+   * extension command (`pi.registerCommand`) runs its handler, and `/skill:<name>`
+   * and a prompt template expand. pi's steering queue and a `noReply` append hand
+   * the text to the model as it is, so such a prompt always runs as its own turn.
+   * The name rules are pi 1.4.0's (`_tryExecuteExtensionCommand`,
+   * `_expandSkillCommand`, `expandPromptTemplate`).
+   */
+  private promptPathOnly(text: string): boolean {
+    const session = this.pi?.session
+    if (!session || !text.startsWith('/')) return false
+    const space = text.indexOf(' ')
+    const word = space === -1 ? text.slice(1) : text.slice(1, space)
+    if (session.extensionRunner.getCommand(word)) return true
+    if (word.startsWith('skill:')) return session.resourceLoader.getSkills().skills.some((skill) => skill.name === word.slice('skill:'.length))
+    const template = /^\/(\S+)/.exec(text)?.[1]
+    return !!template && session.promptTemplates.some((t) => t.name === template)
+  }
+
   /** The id is on record: a message, a finished turn, the running turn or an unread steered message. */
   private knows(messageId: string): boolean {
     return (
@@ -1198,13 +1219,16 @@ export class PiRuntime {
    * Hand a message to the running turn. pi reads it at the next step boundary
    * (after the running tool batch), and the runtime publishes it on the wire
    * then (`onAgentEvent`). `no_turn` when no turn would read it: none runs, or
-   * the running one is being stopped. The turn's model, agent and variant apply.
+   * the running one is being stopped, or the message is a prompt only pi's
+   * prompt path can run (`promptPathOnly`): apps/api then sends it as the next
+   * turn. The turn's model, agent and variant apply.
    */
   async steer(input: PromptInput & { messageID: string }): Promise<'steered' | 'duplicate' | 'no_turn'> {
     if (!this.agent || this.state !== 'ok') throw new PromptRejected('pi runtime is not ready')
     const messageId = input.messageID
     if (this.knows(messageId) || this.loadingSteers.has(messageId)) return 'duplicate'
     if (!this.active || this.active.stopRequested) return 'no_turn'
+    if (this.promptPathOnly(input.text)) return 'no_turn'
     const slot: { retracted?: boolean } = {}
     this.loadingSteers.set(messageId, slot)
     const steered = this.steerChain.then(async () => {
@@ -2136,6 +2160,17 @@ export class PiRuntime {
         onNudge: (wait) => logger.info('[pi] follow-through nudge', { rootId: this.rootId, kind: wait.kind, actions: wait.kind === 'acted' ? wait.actions : undefined }),
       }),
     ]
+  }
+
+  /**
+   * Reply guard (`extensions/reply-guard.ts`): a run that settles with no text for the person goes
+   * back to the model once. Not for a peer message: an agent answers a peer with a tool, not text.
+   */
+  private replyGuardExtension(): InlineExtension {
+    return replyGuard({
+      applies: () => promptOrigin(this.active?.input.text ?? '') !== 'peer',
+      onNudge: () => logger.info('[pi] reply-guard nudge', { rootId: this.rootId }),
+    })
   }
 
   /** The lead whose task list this session uses: itself at depth 0, its lead as a teammate; null without agent teams. */

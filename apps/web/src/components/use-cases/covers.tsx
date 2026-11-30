@@ -46,8 +46,6 @@ import {
   ScrollIcon as ScrollText,
   PaperPlaneTiltIcon as Send,
   ShareNetworkIcon as Share2,
-  ShieldWarningIcon as ShieldAlert,
-  ShieldCheckIcon as ShieldCheck,
   SirenIcon as Siren,
   TagIcon as Tag,
   TargetIcon as Target,
@@ -394,11 +392,6 @@ const LOGO_COVERS: Record<string, ComponentType<UseCaseCoverProps>> = {
       <Radar weight="fill" className={cn(big, 'text-cyan-500')} />
     </FeatureCover>
   ),
-  'compliance-monitoring': () => (
-    <FeatureCover glow="bg-teal-500/15">
-      <ShieldCheck weight="fill" className={cn(big, 'text-teal-500')} />
-    </FeatureCover>
-  ),
   'contract-review': () => (
     <FeatureCover glow="bg-violet-500/15">
       <ScrollText weight="fill" className={cn(big, 'text-violet-500')} />
@@ -671,16 +664,7 @@ const LOGO_COVERS: Record<string, ComponentType<UseCaseCoverProps>> = {
       <FileSearch weight="fill" className={cn(big, 'text-blue-500')} />
     </FeatureCover>
   ),
-  'phishing-triage': () => (
-    <DuoCover
-      a={
-        <IconTile>
-          <ShieldAlert weight="fill" className={cn(ic, 'text-red-500')} />
-        </IconTile>
-      }
-      b={<Slack />}
-    />
-  ),
+
 };
 
 // ── product scenes ──────────────────────────────────────────────────────────

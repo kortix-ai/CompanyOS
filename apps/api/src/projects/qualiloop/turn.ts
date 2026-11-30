@@ -22,6 +22,7 @@ import {
   enqueueContinueSessionCommand,
   resolveProjectAutomationActor,
 } from '../session-lifecycle';
+import { getOpenQuestion, renderAnswerPrompt, resolvePendingQuestion } from '../lib/pending-questions';
 import { turnReply } from './reply';
 import { buildTurnTrace, kortixSessionIdFor, type LogMessage } from './spans';
 
@@ -170,13 +171,21 @@ export async function runQualiloopTurn(input: { conversationId: string; turnInde
       mark = earlier;
     } else {
       const idempotencyKey = `qualiloop-prompt:${sessionId}:${input.turnIndex}`;
+      // A question card the last turn left open is answered by this message, as a person's click on it
+      // answers it in the chat: the question closes and its answer arrives quoting it. QualiLoop on dev:
+      // 16 of 49 conversations asked through a card the simulated person could not answer.
+      const asked = await getOpenQuestion(sessionId);
+      const answers = asked ? asked.questions.map(() => [input.prompt]) : null;
+      const answered = asked && answers ? await resolvePendingQuestion({ sessionId, requestId: asked.request_id, answers }) : false;
+      const text = answered && asked && answers ? renderAnswerPrompt(asked.questions, answers) : input.prompt;
       await enqueueContinueSessionCommand({
         source: SOURCE,
         projectId: project.projectId,
         accountId: project.accountId,
         sessionId,
         actorUserId: userId,
-        text: input.prompt,
+        text,
+        ...(answered ? { parts: [{ type: 'text' as const, text, synthetic: true }] } : {}),
         idempotencyKey,
       });
       drainSessionLifecycleQueue({ idempotencyKey, burst: false }).catch(() => {});

@@ -230,8 +230,7 @@ IPv4 address or an IPv4 CIDR range. At most 56 entries.
 - A domain covers ports 80 and 443, matched by the TLS SNI or the HTTP Host.
   Any other port, SSH (`git@host:22`) included, needs an address or a range.
   Clone over HTTPS.
-- Names that no `allow` domain matches do not resolve. IPv6, UDP and QUIC are
-  refused under `allow` and `deny`.
+- IPv6, UDP and QUIC are refused under `allow` and `deny`.
 - A blocked HTTPS connection closes without a reply; a blocked HTTP request
   returns `403` with `X-Platinum-Egress: blocked`. `kortix sessions network`
   lists the session's policy and every blocked destination (host, port,

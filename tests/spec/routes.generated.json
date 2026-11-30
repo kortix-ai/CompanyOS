@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1848,
-  "aliases": 722,
+  "count": 1856,
+  "aliases": 726,
   "routes": [
     {
       "method": "GET",
@@ -2534,6 +2534,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/config"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/feedback",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
+    },
+    {
       "method": "PUT",
       "path": "/v1/projects/:workspaceId/agents/:agentName/scope",
       "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/scope"
@@ -4120,6 +4125,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/reactions",
+      "aliasOf": "/v1/workspaces/:workspaceId/reactions"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/reminders",
       "aliasOf": "/v1/workspaces/:workspaceId/reminders"
     },
@@ -4647,6 +4657,16 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/reachable",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reachable"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/reactions",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/reactions",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions"
     },
     {
       "method": "POST",
@@ -5580,6 +5600,10 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/agents/:agentName/config"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
     },
     {
       "method": "PUT",
@@ -7263,6 +7287,10 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/reactions"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/reminders"
     },
     {
@@ -7724,6 +7752,14 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reachable"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions"
     },
     {
       "method": "POST",

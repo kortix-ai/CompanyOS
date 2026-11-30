@@ -26392,6 +26392,32 @@
         "appsFailed": "エージェントのアプリを変更できませんでした。",
         "role": "役割"
       }
+    },
+    "reactions": {
+      "add": "リアクションを追加",
+      "more": "その他",
+      "reactWith": "{emoji} でリアクション",
+      "toggle": "{emoji} のリアクション、{count}",
+      "reactedBy": "{names} が {emoji} でリアクションしました",
+      "you": "あなた",
+      "member": "メンバー",
+      "reactFailed": "リアクションを保存できませんでした",
+      "answerGroup": "回答: {header}",
+      "answering": "{option} で回答しています",
+      "voting": "{option} に投票しています",
+      "undo": "元に戻す",
+      "votes": "{votes}/{quorum}",
+      "voted": "投票を集計しました: {quorum} 票中 {votes} 票",
+      "voteCounted": "投票を集計しました",
+      "alreadyAnswered": "先に別の人が回答しました",
+      "notAllowed": "このスレッドを開始した人またはワークスペース管理者のみが回答できます",
+      "answerFailed": "回答を送信できませんでした。スレッドで回答してください。",
+      "answeredBy": "{name} が {option} と回答しました",
+      "feedbackLabel": "リアクション",
+      "feedbackValue": "良い {up} · 悪い {down}（過去 {days} 日）",
+      "answerWith": "{answer} と回答",
+      "yes": "はい",
+      "no": "いいえ"
     }
   },
   "imageGen": {

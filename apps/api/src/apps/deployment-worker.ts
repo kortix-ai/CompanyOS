@@ -34,7 +34,7 @@ import {
 } from './machines';
 import { releaseConfigOf } from './release-config';
 import { chooseReleaseProvider } from './volumes';
-import { AppAccountUnfundedError, AppLimitError, assertAppComputeAllowed } from './limits';
+import { AppAccountUnfundedError, AppLimitError, assertAppAccountFunded, assertAppComputeAllowed } from './limits';
 import { appRuntimeArtifactDigest } from './runtime-artifacts';
 import { appDeploymentFailureDisposition } from './deployment-failures';
 import {
@@ -127,6 +127,11 @@ export function refreshHostingProvider(previous: string | null): string | null {
  * key: never after a deterministic failure, and not within
  * `REFRESH_RETRY_AFTER_MS` after any other. Before this, every cold start and
  * every keep-alive pass queued another doomed build.
+ *
+ * An account that cannot pay gets no sandbox refresh: the build would fail
+ * with `account_unfunded` at the compute gate. Funded again, the next pass queues
+ * it. Before this, an always-on App of an unfunded account queued one failed
+ * refresh every hour for as long as the account stayed unfunded.
  */
 export async function enqueueCurrentAppRuntime(
   app: typeof apps.$inferSelect,
@@ -142,6 +147,8 @@ export async function enqueueCurrentAppRuntime(
   if (!artifactId) return false;
   const imageKey = appRuntimeImageKey(APP_RUNTIME_VERSION);
   if (appRuntimeImageKey(deployment.runtimeVersion) === imageKey && !toStatic) return false;
+  // A move to static hosting runs no compute and skips that gate.
+  if (!toStatic && !(await appAccountFunded(app.accountId))) return false;
   const inserted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${app.appId}))`);
     const [existing] = await tx.select({ deploymentId: appDeployments.deploymentId })
@@ -200,6 +207,16 @@ export async function enqueueCurrentAppRuntime(
   });
   if (inserted) triggerAppDeploymentWorker();
   return inserted;
+}
+
+async function appAccountFunded(accountId: string): Promise<boolean> {
+  try {
+    await assertAppAccountFunded(accountId);
+    return true;
+  } catch (error) {
+    if (error instanceof AppAccountUnfundedError) return false;
+    throw error;
+  }
 }
 
 class PermanentAppDeploymentError extends Error {

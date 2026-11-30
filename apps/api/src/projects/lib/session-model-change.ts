@@ -8,7 +8,7 @@
  * a retired or account-forbidden model could be planted and would be booted by
  * the next cold provision.
  *
- * This module holds the pure parts so both paths agree on what a legal change is.
+ * This module holds the shared rules so both paths agree on what a legal change is.
  */
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';

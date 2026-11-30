@@ -78,6 +78,7 @@ import { registerSessionConfigRoutes } from './routes/session-config';
 import { registerConfigReleaseRoutes } from '../config-releases/routes';
 import { registerPublicSharesRoutes } from './routes/public-shares';
 import { registerSessionDrivesRoutes } from './routes/session-drives';
+import { registerSessionNetworkRoutes } from './routes/session-network';
 import { registerSessionDriveSyncRoutes } from './routes/session-drive-sync';
 import { registerSessionLogRoutes } from './routes/session-log';
 import { registerSessionRuntimeRoutes } from './routes/session-runtime';
@@ -189,6 +190,7 @@ export function registerAllProjectRoutes(): void {
   registerConfigReleaseRoutes();
   registerPublicSharesRoutes();
   registerSessionDrivesRoutes();
+  registerSessionNetworkRoutes();
   registerSessionDriveSyncRoutes();
   registerSessionLogRoutes();
   registerSessionRuntimeRoutes();

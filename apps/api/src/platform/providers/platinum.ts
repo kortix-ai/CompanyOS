@@ -59,7 +59,7 @@ import { SANDBOX_VERSION, config } from '../../config';
 import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
-import { platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { isPlatinumSandboxNotRunningError, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
 import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
@@ -73,6 +73,8 @@ import type {
   ResolvedEndpoint,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
+  BlockedConnection,
+  SandboxNetworkPolicy,
   SandboxProvider,
   SandboxStartOptions,
   SandboxStatus,
@@ -81,6 +83,7 @@ import {
   SandboxTemplateNotFoundError,
   SnapshotStillBuildingError,
   assertWorkloadCredential,
+  platinumNetworkBody,
   sandboxWorkloadType,
 } from './contract';
 import { providerAutoStopBackstopMinutes } from './contract';
@@ -688,7 +691,10 @@ export class PlatinumProvider implements SandboxProvider {
       // The sandbox template's `residential_proxy` (platform/services/residential-proxy.ts).
       // Platinum answers 400 residential_proxy_unavailable when it has no
       // residential provider; the session then does not start.
-      ...(opts.residentialProxy ? { network: { residential_proxy: opts.residentialProxy } } : {}),
+      // The agent environment's `network` (platform/services/session-network.ts): Platinum applies
+      // it on the host before the guest's first packet. `allow_out` beats `deny_out`, so an allow
+      // list goes with `deny_out: ["0.0.0.0/0"]`.
+      ...(opts.residentialProxy || opts.network ? { network: platinumNetworkBody(opts) } : {}),
       // Database + instance ownership. The versioned marker also excludes
       // these boxes from older clients' environment-wide orphan sweeps.
       metadata: {
@@ -1250,6 +1256,44 @@ export class PlatinumProvider implements SandboxProvider {
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? result.error ?? '',
     };
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/network` replaces the whole policy. A running box
+   * applies it on the host in under a second; a stopped box stores it for its
+   * next start (`202`/`pending`). A Platinum that predates stopped-box policies
+   * answers `409 sandbox_not_running`, reported as `not-running`.
+   */
+  async updateNetwork(externalId: string, policy: SandboxNetworkPolicy): Promise<'applied' | 'stored' | 'not-running'> {
+    try {
+      const { status, body } = await platinumJsonResponse<{ pending?: boolean; applied_at?: string | null }>(`/v1/sandboxes/${externalId}/network`, {
+        method: 'POST',
+        body: JSON.stringify(platinumNetworkBody(policy)),
+      });
+      return status === 202 || body.pending === true ? 'stored' : 'applied';
+    } catch (err) {
+      if (isPlatinumSandboxNotRunningError(err)) return 'not-running';
+      throw err;
+    }
+  }
+
+  /** `GET /v1/sandboxes/:id/network/blocked`; null on a Platinum that predates it (404). */
+  async getBlockedConnections(externalId: string): Promise<BlockedConnection[] | null> {
+    try {
+      const body = await platinumJson<{ blocked?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
+      return (body.blocked ?? []).map((entry) => ({
+        host: typeof entry.host === 'string' ? entry.host : null,
+        address: typeof entry.ip === 'string' ? entry.ip : typeof entry.address === 'string' ? entry.address : null,
+        port: typeof entry.port === 'number' ? entry.port : null,
+        protocol: typeof entry.proto === 'string' ? entry.proto : typeof entry.protocol === 'string' ? entry.protocol : 'tcp',
+        count: typeof entry.count === 'number' ? entry.count : 1,
+        firstSeen: String(entry.first_seen ?? entry.firstSeen ?? ''),
+        lastSeen: String(entry.last_seen ?? entry.lastSeen ?? ''),
+      }));
+    } catch (err) {
+      if ((err as PlatinumHttpError | undefined)?.status === 404) return null;
+      throw err;
+    }
   }
 
   async renewLifecycle(externalId: string): Promise<void> {

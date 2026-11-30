@@ -153,6 +153,14 @@ export {
 } from './legacy';
 export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
 export {
+  declaredEnvironments,
+  ENVIRONMENT_KEYS,
+  type EnvironmentRepoV3,
+  type EnvironmentStepV3,
+  type EnvironmentV3,
+  resolveAgentEnvironment,
+} from './environments';
+export {
   type PolicyArgCondition,
   FORBIDDEN_ARG_SEGMENTS,
   MAX_CONDITIONS_PER_POLICY,

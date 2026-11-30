@@ -41,6 +41,7 @@ export {
   resolveGovernedAgentGrant,
   agentGrantAllowsRepository,
   sandboxFromLoadedAgents,
+  networkFromLoadedAgents,
   type AgentNotDeclaredError,
   type GovernedAgentGrantResult,
 } from './agents/grants';

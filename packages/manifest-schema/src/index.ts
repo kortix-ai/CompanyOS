@@ -525,12 +525,12 @@ function validateManifestInto(input: string | Record<string, unknown>, issues: M
   let parsed: Record<string, unknown>;
   if (typeof input === 'string') {
     // An alias repeats what its anchor names: the value can be far larger than the text.
-    const value = yamlTextValue(doc);
-    if (value === TOO_LARGE) {
+    const read = yamlTextValue(doc);
+    if (read === TOO_LARGE) {
       issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)}.`, severity: 'error' });
       return { valid: false, parsed: null, issues: [...issues] };
     }
-    parsed = asObject(value);
+    parsed = asObject(read.value);
   } else {
     parsed = input;
   }
@@ -549,6 +549,13 @@ function validateManifestInto(input: string | Record<string, unknown>, issues: M
     if (fixed.length > 0) {
       parsed = asObject(doc.toJS());
       issues.push(...fixed.map(deprecationIssue));
+      // A rewrite builds collections from older keys: the limits hold for what it built too.
+      const rewritten = collectionLimitIssues(parsed);
+      if (rewritten.length > 0) {
+        issues.push(...rewritten);
+        if (typeof input === 'string') locateIssues(input, issues);
+        return { valid: false, parsed, issues: [...issues] };
+      }
     }
     validateManifestBody(parsed, issues);
   }

@@ -85,7 +85,7 @@ export function parseManifestText(raw: string): Record<string, unknown> {
     parsedTexts.delete(raw);
     parsedTexts.set(raw, hit);
   }
-  const parsed = hit ?? rememberParse(raw, parseManifestTextOnce(raw));
+  const parsed = hit?.parsed ?? rememberParse(raw, ...parseManifestTextOnce(raw));
   if ('error' in parsed) throw new ManifestSyntaxError(parsed.error.message, parsed.error.line, parsed.error.column);
   // A copy costs ~1/45 of a parse (252 KB: 0.4 ms against 18 ms).
   return structuredClone(parsed.value);
@@ -96,38 +96,44 @@ type ParsedText = { value: Record<string, unknown> } | { error: ManifestSyntaxEr
 /**
  * The last manifest texts `parseManifestText` read, with their result. A parse
  * is a function of the text alone, and the API reads one project's file on many
- * requests (grants, triggers, agent lists). Bounded by the characters of the
- * texts kept: a hit is a lookup and a copy, a miss a parse.
+ * requests (grants, triggers, agent lists). A hit is a lookup and a copy, a
+ * miss a parse. Each entry costs its text plus the size of the value it keeps
+ * (`yamlValueChars`: aliases written out), so the cache holds at most
+ * `PARSED_TEXTS_MAX_COST` of both: about 70 MB for values of tiny keys, the
+ * densest shape.
  */
-const parsedTexts = new Map<string, ParsedText>();
-let parsedChars = 0;
-const PARSED_TEXTS_MAX_CHARS = 4 * 1024 * 1024;
+const parsedTexts = new Map<string, { parsed: ParsedText; cost: number }>();
+let parsedCost = 0;
+const PARSED_TEXTS_MAX_COST = 2 * 1024 * 1024;
 
-function rememberParse(raw: string, parsed: ParsedText): ParsedText {
-  if (raw.length > PARSED_TEXTS_MAX_CHARS) return parsed;
-  parsedTexts.set(raw, parsed);
-  parsedChars += raw.length;
-  while (parsedChars > PARSED_TEXTS_MAX_CHARS) {
-    const oldest = parsedTexts.keys().next().value!;
-    parsedChars -= oldest.length;
+function rememberParse(raw: string, parsed: ParsedText, valueChars: number): ParsedText {
+  const cost = raw.length + valueChars;
+  if (cost > PARSED_TEXTS_MAX_COST) return parsed;
+  parsedTexts.set(raw, { parsed, cost });
+  parsedCost += cost;
+  while (parsedCost > PARSED_TEXTS_MAX_COST) {
+    const [oldest, entry] = parsedTexts.entries().next().value!;
+    parsedCost -= entry.cost;
     parsedTexts.delete(oldest);
   }
   return parsed;
 }
 
-function parseManifestTextOnce(raw: string): ParsedText {
+/** The parse of `raw`, and the size of the value it keeps (0 for an error). */
+function parseManifestTextOnce(raw: string): [ParsedText, number] {
   const doc = parseYamlDocument(raw);
   const error = doc.errors[0];
   if (error) {
     const pos = error.linePos?.[0];
-    return { error: new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col) };
+    return [{ error: new ManifestSyntaxError(yamlErrorSummary(error.message), pos?.line, pos?.col) }, 0];
   }
   applyDeprecations(doc);
-  const value = yamlTextValue(doc);
-  if (value === TOO_LARGE) return { error: new ManifestSyntaxError(yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)) };
+  const read = yamlTextValue(doc);
+  if (read === TOO_LARGE) return [{ error: new ManifestSyntaxError(yamlValueTooLargeMessage(YAML_TEXT_MAX_CHARS)) }, 0];
   // An empty document parses to null; a scalar or list top level is not a manifest.
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return { value: {} };
-  return { value: value as Record<string, unknown> };
+  const { value, chars } = read;
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return [{ value: {} }, 0];
+  return [{ value: value as Record<string, unknown> }, chars];
 }
 
 /** Serialize a manifest object to YAML. */

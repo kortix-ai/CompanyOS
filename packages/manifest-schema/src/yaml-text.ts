@@ -10,7 +10,10 @@
  *
  * An alias (`*name`) repeats the node its anchor names, so a short file can
  * read as a much larger value: `yamlValueChars` measures that value, and
- * kortix.yaml's readers refuse one past `YAML_TEXT_MAX_CHARS`.
+ * kortix.yaml's readers refuse one past `YAML_TEXT_MAX_CHARS`. Every text is
+ * read as YAML 1.2 (`schema: 'core'`), also under a `%YAML 1.1` line: 1.1's
+ * merge key (`<<: *name`) copies the map it names, so the parse itself would
+ * grow with the copies.
  */
 
 import { isMap, isScalar, LineCounter, parseDocument, visit, YAMLParseError, type Document, type Pair } from 'yaml';
@@ -46,7 +49,7 @@ export function parseYamlDocument(
     return doc;
   }
   const lineCounter = options.lineCounter ?? new LineCounter();
-  const doc = parseDocument(text, { uniqueKeys: false, lineCounter });
+  const doc = parseDocument(text, { uniqueKeys: false, lineCounter, schema: 'core' });
   const duplicates = duplicateKeyErrors(doc, lineCounter);
   if (duplicates.length > 0) {
     doc.errors.push(...duplicates);
@@ -95,26 +98,46 @@ function duplicateKeyErrors(doc: Document.Parsed, lineCounter: LineCounter): YAM
 }
 
 /**
- * The characters of `value` once every alias is written out: its strings and
- * keys, counted again at each place an alias repeats them, and 1 for each
- * other value. Stops once past `limit`: the walk costs at most that many steps.
+ * The size of `value` once every alias is written out: 1 for each value, plus
+ * the characters of each string and key. A value reached again through an
+ * alias counts again at each place; a value that holds itself never ends, so
+ * it is `Infinity`. Stops once past `limit`: each step adds at least 1, so the
+ * walk takes at most `limit` steps.
  */
 export function yamlValueChars(value: unknown, limit: number): number {
   let total = 0;
-  const stack: unknown[] = [value];
-  while (stack.length > 0 && total <= limit) {
-    const item = stack.pop();
-    if (typeof item === 'string') total += item.length;
-    else if (Array.isArray(item)) {
-      total += 1;
-      for (const entry of item) stack.push(entry);
-    } else if (item !== null && typeof item === 'object' && !(item instanceof Date)) {
-      total += 1;
-      for (const key of Object.keys(item)) {
-        total += key.length;
-        stack.push((item as Record<string, unknown>)[key]);
-      }
-    } else total += 1;
+  // The containers on the path from `value` to the one being walked: one met again holds itself.
+  const open = new Set<object>();
+  const frames: Array<{ node: object; children: unknown[]; next: number }> = [];
+  const enter = (item: unknown): void => {
+    total += 1;
+    if (typeof item === 'string') {
+      total += item.length;
+      return;
+    }
+    if (item === null || typeof item !== 'object' || item instanceof Date) return;
+    if (open.has(item)) {
+      total = Number.POSITIVE_INFINITY;
+      return;
+    }
+    let children: unknown[];
+    if (Array.isArray(item)) children = item;
+    else {
+      const keys = Object.keys(item);
+      for (const key of keys) total += key.length;
+      children = keys.map((key) => (item as Record<string, unknown>)[key]);
+    }
+    open.add(item);
+    frames.push({ node: item, children, next: 0 });
+  };
+  enter(value);
+  while (frames.length > 0 && total <= limit) {
+    const frame = frames[frames.length - 1]!;
+    if (frame.next < frame.children.length) enter(frame.children[frame.next++]);
+    else {
+      frames.pop();
+      open.delete(frame.node);
+    }
   }
   return total;
 }
@@ -128,18 +151,18 @@ export function yamlValueTooLargeMessage(maxChars: number): string {
 export const TOO_LARGE: unique symbol = Symbol('yaml value too large');
 
 /**
- * `doc.toJS()`, or `TOO_LARGE` when the value holds more than
- * `YAML_TEXT_MAX_CHARS` once its aliases are written out. The library's own
- * alias bound (`maxAliasCount`) throws a `ReferenceError`: that is
- * `TOO_LARGE` too, not a crash of the reader.
+ * `doc.toJS()` and its size (`yamlValueChars`), or `TOO_LARGE` when the value
+ * holds more than `YAML_TEXT_MAX_CHARS` once its aliases are written out. The
+ * library's own alias bound throws a `ReferenceError`, and a value too deep
+ * for the stack a `RangeError`: both are `TOO_LARGE`, not a crash of the reader.
  */
-export function yamlTextValue(doc: Document): unknown {
-  let value: unknown;
+export function yamlTextValue(doc: Document): { value: unknown; chars: number } | typeof TOO_LARGE {
   try {
-    value = doc.toJS();
+    const value = doc.toJS();
+    const chars = yamlValueChars(value, YAML_TEXT_MAX_CHARS);
+    return chars > YAML_TEXT_MAX_CHARS ? TOO_LARGE : { value, chars };
   } catch (error) {
-    if (error instanceof ReferenceError) return TOO_LARGE;
+    if (error instanceof ReferenceError || error instanceof RangeError) return TOO_LARGE;
     throw error;
   }
-  return yamlValueChars(value, YAML_TEXT_MAX_CHARS) > YAML_TEXT_MAX_CHARS ? TOO_LARGE : value;
 }

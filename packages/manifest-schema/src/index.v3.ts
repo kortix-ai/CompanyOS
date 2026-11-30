@@ -378,19 +378,40 @@ export const MANIFEST_COLLECTION_LIMITS = {
   triggers: 1000,
   connectors: 500,
   apps: 500,
-  environments: 100,
+  // As many as agents: the rewrite of an older file can give each agent an environment of its own.
+  environments: 250,
   spaces: 100,
 } as const;
 
 /**
- * An error for each collection past `MANIFEST_COLLECTION_LIMITS`. One count
- * per collection: `validateManifest` checks it before anything else.
+ * Older keys a deprecation rewrite turns into a collection's entries
+ * (`./deprecations.ts`): they count toward that collection's limit before the
+ * rewrite runs.
+ */
+const COLLECTION_SOURCES: Partial<Record<keyof typeof MANIFEST_COLLECTION_LIMITS, ReadonlyArray<readonly string[]>>> = {
+  environments: [['sandboxes'], ['sandbox', 'templates']],
+};
+
+/** The entries of a list or map; 0 for any other value. */
+function entryCount(value: unknown): number {
+  return Array.isArray(value) ? value.length : isTable(value) ? Object.keys(value).length : 0;
+}
+
+/**
+ * An error for each collection past `MANIFEST_COLLECTION_LIMITS`, its older
+ * keys (`COLLECTION_SOURCES`) counted in. One count per collection:
+ * `validateManifest` checks it before anything else, and again after the
+ * deprecation rewrite.
  */
 export function collectionLimitIssues(parsed: Record<string, unknown>): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   for (const [key, limit] of Object.entries(MANIFEST_COLLECTION_LIMITS)) {
-    const value = parsed[key];
-    const count = Array.isArray(value) ? value.length : isTable(value) ? Object.keys(value).length : 0;
+    let count = entryCount(parsed[key]);
+    for (const [first, ...rest] of COLLECTION_SOURCES[key as keyof typeof MANIFEST_COLLECTION_LIMITS] ?? []) {
+      let value: unknown = parsed[first!];
+      for (const step of rest) value = isTable(value) ? value[step] : undefined;
+      count += entryCount(value);
+    }
     if (count <= limit) continue;
     issues.push({
       path: key,

@@ -91,6 +91,20 @@ describe('kortix.yaml larger than YAML_TEXT_MAX_CHARS is not read', () => {
     files['two.yaml'] = 'agents:\n  small:\n    prompt: hi\n';
     expect(Object.keys((await resolveManifestImports(root, reader)).raw.agents as object)).toEqual(['big', 'small']);
   });
+
+  test('an import of a directory with more YAML files than one resolve merges is refused before any is read', async () => {
+    const listing = Array.from({ length: 201 }, (_, i) => ({ path: `teams/f${i}.yaml` }));
+    let reads = 0;
+    const reader = {
+      list: async (path: string) => (path === 'teams' ? listing : []),
+      read: async () => {
+        reads += 1;
+        return 'agents: {}\n';
+      },
+    };
+    await expect(resolveManifestImports({ path: 'kortix.yaml', raw: { imports: ['teams'] } }, reader)).rejects.toThrow(/matches more than 200 .yaml or .yml files/);
+    expect(reads).toBe(0);
+  });
 });
 
 describe('a collection past MANIFEST_COLLECTION_LIMITS', () => {
@@ -116,11 +130,35 @@ describe('a collection past MANIFEST_COLLECTION_LIMITS', () => {
       triggers: 1000,
       connectors: 500,
       apps: 500,
-      environments: 100,
+      environments: 250,
       spaces: 100,
     });
     const commands = Object.fromEntries(Array.from({ length: 251 }, (_, i) => [`c${i}`, { prompt: 'x' }]));
     expect(validateManifest({ commands }).issues).toEqual([expect.objectContaining({ path: 'commands', severity: 'error' })]);
+  });
+
+  test('older keys that a rewrite turns into environments count toward the environments limit', () => {
+    const templates = (count: number) => Array.from({ length: count }, (_, i) => ({ slug: `t${i}`, image: 'ubuntu:24.04' }));
+    for (const manifest of [{ sandboxes: templates(251) }, { sandbox: { templates: templates(251) } }, { environments: { own: {} }, sandboxes: templates(250) }]) {
+      const { valid, issues } = validateManifest(manifest);
+      expect(valid).toBe(false);
+      expect(issues).toEqual([expect.objectContaining({ path: 'environments', message: expect.stringContaining('more than the 250') })]);
+    }
+  });
+});
+
+describe('YAML aliases and merge keys', () => {
+  test('a value that holds itself is refused at once, not walked forever', () => {
+    const text = 'agents:\n  a:\n    prompt: x\n    options: &loop ["", *loop]\n';
+    const started = performance.now();
+    expect(() => parseManifestText(text)).toThrow(/once its aliases \(\*name\) are written out/);
+    expect(validateManifest(text).issues[0]).toMatchObject({ path: '<yaml>', severity: 'error' });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  test('`%YAML 1.1` does not turn on merge keys: `<<` is a key, nothing is copied', () => {
+    const value = parseManifestText('%YAML 1.1\n---\nshared: &s { model: m }\nother:\n  <<: *s\n');
+    expect(value.other).toEqual({ '<<': { model: 'm' } });
   });
 });
 

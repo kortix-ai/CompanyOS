@@ -162,7 +162,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { UiLink, useUiPathname, useUiRouter, useUiSearchParams, useUiViewerId } from '../../providers/ui-provider';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
@@ -381,30 +381,16 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
     if (activeSection) setExpanded(projectId, `section:${activeSection}`, true);
   }, [projectId, activeParentId, activeSection, setExpanded]);
 
-  // The session you are in opens when it spawns a session, so the new row is
-  // in view. Only a rise while you watch opens it: a row you closed stays
-  // closed on every later read.
-  const activeChildCount =
-    [sessions, pinnedQuery.sessions, sharedQuery.sessions, automatedQuery.sessions]
-      .flat()
-      .find((session) => session.session_id === activeSessionId)?.child_count ?? null;
-  const seenChildCount = useRef<{ sessionId: string | null; count: number | null }>({
-    sessionId: null,
-    count: null,
-  });
+  // Reveal a runtime child on navigation, not on every render: the viewer
+  // can then fold the tree without leaving the child they are reading.
   useEffect(() => {
-    const seen = seenChildCount.current;
-    if (
-      activeSessionId &&
-      seen.sessionId === activeSessionId &&
-      seen.count !== null &&
-      activeChildCount !== null &&
-      activeChildCount > seen.count
-    ) {
+    if (activeSessionId && activeRuntimeSessionId) {
       setExpanded(projectId, activeSessionId, true);
     }
-    seenChildCount.current = { sessionId: activeSessionId ?? null, count: activeChildCount };
-  }, [projectId, activeSessionId, activeChildCount, setExpanded]);
+  }, [projectId, activeSessionId, activeRuntimeSessionId, setExpanded]);
+
+  // A session that starts sub-agents stays as the reader left it: its children open only on a
+  // click (KRTX-5238). The count beside the row says they exist.
 
   // The brief is a session record, not a Review Center inbox. It therefore
   // loads every CR state, not only the ones awaiting review: the newest
@@ -536,12 +522,9 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
     const isSwitchTarget = switchingToSessionId === session.session_id;
     const children = directSubsessions(session);
     const spawnedCount = nested ? 0 : (session.child_count ?? 0);
-    // Sub-agents and spawned sessions open together, under one toggle. A row
-    // whose sub-agent is the open page stays open, so that row stays visible.
+    // Sub-agents and spawned sessions share the viewer's one saved toggle.
     const childRunsOpen =
-      children.length + spawnedCount > 0 &&
-      (expandedIdSet.has(session.session_id) ||
-        (!!isActive && children.some((child) => child.id === activeRuntimeSessionId)));
+      children.length + spawnedCount > 0 && expandedIdSet.has(session.session_id);
     return (
       <div key={session.session_id} className="space-y-px">
         <ProjectSessionRow

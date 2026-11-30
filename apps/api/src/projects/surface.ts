@@ -25,6 +25,9 @@ export {
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
 
+// A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
+export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
+
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
 

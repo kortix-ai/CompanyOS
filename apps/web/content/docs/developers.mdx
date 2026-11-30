@@ -520,7 +520,9 @@ A session may read the repository only when two grants hold:
 
 Otherwise, repository calls answer `403` `session_repository_access_denied`, and the session's config release compiles only the session's own agent.
 
-Inside the sandbox, the branch is `$KORTIX_BRANCH_NAME`. The agent commits there and runs `git push origin HEAD`. The Git proxy accepts a push only to the session's own branch. [Inside a session sandbox](/docs/developers#inside-a-session-sandbox) lists the other variables.
+A running session follows the current `kortix.yaml` on the default branch. Merge `project.gitops.read` into the agent's `kortix_permissions`, and the same session can push and open a change request: no new session and no restart. The session's next repository call, its next box start and its next config reload decide its access again. The session token's own grant is renewed before every prompt. A grant you take back stops the session's repository calls the same way.
+
+Inside the sandbox, the branch is `$KORTIX_BRANCH_NAME`. The agent commits there and runs `git push origin HEAD`. The Git proxy accepts a push only to the session's own branch. A checkout on another branch (for example `main`, kept on the session's volume) pushes with `git push origin HEAD:$KORTIX_BRANCH_NAME`. [Inside a session sandbox](/docs/developers#inside-a-session-sandbox) lists the other variables.
 
 A pushed branch stays in the repository after the session stops and after the session is deleted. `/workspace` holds this session's files, kept for the life of the session. Work the agent did not push is gone when the session is deleted. See [Computers](/docs/guide#computers).
 

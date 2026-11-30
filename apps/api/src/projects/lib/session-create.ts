@@ -56,7 +56,6 @@ import {
   resolveGovernedAgentGrant,
   sandboxFromLoadedAgents,
   networkFromLoadedAgents,
-  agentGrantAllowsRepository,
 } from '../agents';
 import { convertPendingPromptToInboxRow } from '../session-lifecycle/pending-prompt';
 
@@ -117,7 +116,7 @@ import {
 import { buildSessionSandboxEnvVars } from './session-sandbox-env-build';
 import { sandboxCallbackUnreachableReason, sandboxCallbackDeadTunnelReason } from './session-callback-probe';
 import type { Actor } from '../../iam/actor';
-import { launcherMayReadRepository } from './launcher-repository-access';
+import { repositoryAccessFor } from './session-repository-access';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { HUMAN_SESSION_SURFACES } from './session-surface';
 import { isWorkflowRunnerContext, sessionIsWorkflowRunner } from './workflow-runner';
@@ -765,13 +764,20 @@ async function resolveSessionAgent(params: {
   }
   // Whether this session's box may receive repository bytes (the full config
   // release, every agent's compiled config, the project image) and use the
-  // repository routes. Decided by grants, never by kortix.yaml: the agent's
-  // grant must allow `project.gitops.read` and the launching person must hold
+  // repository routes. Decided by grants: the agent's grant must allow
+  // `project.gitops.read` and the launching person must hold
   // `project.file.read`. A service account is governed by its own grant alone.
-  const repositoryAccess =
-    agentGrantAllowsRepository(agentName, loadedAgents) &&
-    (input.requestingPrincipalType === 'service_account' ||
-      (await launcherMayReadRepository(input.userId, project.accountId, projectId)));
+  // The same rule runs again when the grant changes (session-repository-access.ts).
+  const repositoryAccess = await repositoryAccessFor({
+    agentName,
+    loadedAgents,
+    launcher:
+      input.requestingPrincipalType === 'service_account'
+        ? { kind: 'service_account' }
+        : { kind: 'person', userId: input.userId },
+    accountId: project.accountId,
+    projectId,
+  });
 
   return { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, myKortixColleague };
 }

@@ -13,13 +13,7 @@
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 
-/** Terminal states — there is no live agent to re-point, and a cold boot would
- *  re-read the row anyway, so a change here is meaningless rather than harmful. */
-const UNCHANGEABLE_STATUSES = new Set(['failed', 'completed', 'stopped']);
-
-export type ModelChangeRejection =
-  | { code: 'INVALID_SESSION_MODEL'; message: string }
-  | { code: 'SESSION_NOT_RUNNING'; message: string };
+export type ModelChangeRejection = { code: 'INVALID_SESSION_MODEL'; message: string };
 
 /**
  * Shape-check a requested model id. Deliberately NOT an allow-list — that is
@@ -42,23 +36,6 @@ export function validateModelChangeShape(requested: string): ModelChangeRejectio
   }
   const claudeAgent = checkClaudeAgentRef(trimmed);
   if (claudeAgent.kind === 'invalid') return { code: 'INVALID_SESSION_MODEL', message: claudeAgent.message };
-  return null;
-}
-
-/**
- * May this session's model change right now?
- *
- * A queued/provisioning session is allowed: the row is what a cold boot reads,
- * so writing it early is correct and needs no live push. A terminal session is
- * refused — nothing would consume the value.
- */
-export function canChangeSessionModel(status: string): ModelChangeRejection | null {
-  if (UNCHANGEABLE_STATUSES.has(status)) {
-    return {
-      code: 'SESSION_NOT_RUNNING',
-      message: `session is ${status} — its model can no longer change`,
-    };
-  }
   return null;
 }
 

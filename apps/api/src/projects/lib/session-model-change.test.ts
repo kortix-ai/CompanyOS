@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  canChangeSessionModel,
   mayChangeSessionModel,
   modelChangeNeedsLivePush,
   modelChangeResult,
@@ -23,22 +22,6 @@ describe('validateModelChangeShape', () => {
 
   test('rejects an absurdly long id rather than storing it', () => {
     expect(validateModelChangeShape('x'.repeat(129))?.code).toBe('INVALID_SESSION_MODEL');
-  });
-});
-
-describe('canChangeSessionModel', () => {
-  test('running and provisioning sessions may change', () => {
-    // provisioning has no live agent yet, but the ROW is what its cold boot
-    // reads — writing it early is correct, not premature.
-    for (const status of ['running', 'provisioning', 'queued', 'branching']) {
-      expect(canChangeSessionModel(status)).toBeNull();
-    }
-  });
-
-  test('terminal sessions are refused — nothing would consume the value', () => {
-    for (const status of ['failed', 'completed', 'stopped']) {
-      expect(canChangeSessionModel(status)?.code).toBe('SESSION_NOT_RUNNING');
-    }
   });
 });
 

@@ -143,3 +143,17 @@ acts as the person or holds sensitive data (payroll, a bank, a personal
 login), tell them once: "Everyone in the workspace can use it now. To keep it
 to you, run `kortix secrets share <NAME> --user me`." For a value only one
 agent's trigger needs, suggest `kortix secrets share <NAME> --agent <agent>`.
+
+## Create a Kortix service-account credential without seeing it
+
+```bash
+kortix secrets create-service-account BOT_TOKEN --name automation-bot --role member --description "Workspace automation" --json
+```
+
+The server creates the member service account and stores its bearer directly in
+`BOT_TOKEN`. The CLI sends metadata only and returns only `service_account_id`
+and `secret_name`, never the bearer. Do not ask for or print the token. Grant
+and configure delivery of the stored secret through the existing secret commands.
+Creation requires permission on the target workspace; `--workspace <id>` selects it.
+
+The new credential is App-only and is not injected into the requesting sandbox or available through connector secret reads. Map its identifier with the existing server-side App secret binding. This protects the provisioning API/CLI path, not against malicious App code: code you deploy controls its runtime environment and could print or expose its secrets. Never log or return those values. Scheduled/headless callers cannot use this operation.

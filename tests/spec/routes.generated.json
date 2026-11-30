@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1844,
-  "aliases": 720,
+  "count": 1848,
+  "aliases": 722,
   "routes": [
     {
       "method": "GET",
@@ -3575,6 +3575,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/environments",
+      "aliasOf": "/v1/workspaces/:workspaceId/environments"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/evals",
       "aliasOf": "/v1/workspaces/:workspaceId/evals"
     },
@@ -4517,6 +4522,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/model-usage",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/model-usage"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/network",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/network"
     },
     {
       "method": "GET",
@@ -6501,6 +6511,10 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/environments"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/evals"
     },
     {
@@ -7610,6 +7624,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/model-usage"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/network"
     },
     {
       "method": "GET",

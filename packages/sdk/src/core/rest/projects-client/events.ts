@@ -1,0 +1,187 @@
+/**
+ * The workspace event log (project flag `event_log`): every occurrence in a
+ * workspace, in one order, forever. Messages from Slack, Teams, Telegram,
+ * Discord and email, webhooks, schedules, connector and App events, change
+ * request merges, and the custom events people, agents and Apps emit.
+ *
+ * `position` is gapless per workspace and rises in commit order: resume a
+ * reader with `after: <last position>` and it never misses an event. A trigger
+ * with `on: { event: "<type glob>" }` reacts to any of them.
+ *
+ * A custom type is lower case `<domain>.<object>.<verb>` outside the domains
+ * Kortix emits (`session`, `slack`, `email`, `app`, `connector`, …). The server
+ * sets `source` from the credential: a person, an agent session, or an App.
+ */
+
+import { backendApi } from '../../http/api-client';
+import { querySuffix } from '../../http/url';
+import { unwrap } from './shared';
+
+/** One recorded event. */
+export interface WorkspaceEvent {
+  id: string;
+  /** Gapless per workspace, 1..n. */
+  position: number;
+  /** `<domain>.<object>.<verb>`: `slack.message.received`, `sales.lead.qualified`. */
+  type: string;
+  /** Who produced it: `slack:<team>`, `trigger:<slug>`, `session:<id>`, `person:<user>`, `app:<slug>`, `kortix`. */
+  source: string;
+  /** Routing key: a thread, a session, a goal, a change request. */
+  subject: string | null;
+  /** When it happened at the source. */
+  time: string;
+  /** When the log recorded it. */
+  recorded_at: string;
+  data: Record<string, unknown>;
+  actor: { type: string; id: string | null } | null;
+  session_id: string | null;
+  /** The parent event. */
+  caused_by: string | null;
+  /** The first event of the chain. */
+  root_id: string;
+  /** Hops from the root. */
+  depth: number;
+}
+
+/** A read of the log. Globs: `*` matches any characters. */
+export interface WorkspaceEventQuery {
+  /** Events after this position, oldest first (a tail). */
+  after?: number | null;
+  /** Events before this position, newest first. */
+  before?: number | null;
+  /** 1–500, default 50. */
+  limit?: number;
+  types?: string[];
+  sources?: string[];
+  subject?: string | null;
+  sessionId?: string | null;
+  /** Every event of the chain that starts at this event id. */
+  root?: string | null;
+}
+
+export interface WorkspaceEventPage {
+  events: WorkspaceEvent[];
+  /** The last position of the log. */
+  head: number;
+}
+
+export interface WorkspaceEventDetail {
+  event: WorkspaceEvent;
+  /** The chain from the parent to the root, nearest first. */
+  causes: WorkspaceEvent[];
+  /** The events this one caused. */
+  effects: WorkspaceEvent[];
+  /** The sessions this event started. */
+  sessions: Array<{ session_id: string; agent: string; trigger_slug: string | null; created_at: string }>;
+}
+
+/** A custom event to record. */
+export interface WorkspaceEventInput {
+  type: string;
+  subject?: string;
+  data?: Record<string, unknown>;
+  /** ISO-8601; default now. */
+  time?: string;
+  /** Your own id: a retry with the same id returns the stored event. */
+  id?: string;
+  /** The event this one follows from. From a session, default: the event that started it. */
+  caused_by?: string;
+}
+
+export interface EmittedWorkspaceEvent {
+  id: string;
+  position: number;
+  type: string;
+  depth: number;
+  /** True when `id` named an event already recorded: nothing new was written. */
+  deduped: boolean;
+}
+
+export interface WorkspaceEventTypeCount {
+  type: string;
+  count: number;
+  last_at: string;
+}
+
+const eventsPath = (projectId: string) => `/workspaces/${encodeURIComponent(projectId)}/events`;
+
+function eventQuery(query: WorkspaceEventQuery): string {
+  const params = new URLSearchParams();
+  if (query.after != null) params.set('after', String(query.after));
+  if (query.before != null) params.set('before', String(query.before));
+  if (query.limit != null) params.set('limit', String(query.limit));
+  if (query.types?.length) params.set('type', query.types.join(','));
+  if (query.sources?.length) params.set('source', query.sources.join(','));
+  if (query.subject) params.set('subject', query.subject);
+  if (query.sessionId) params.set('session_id', query.sessionId);
+  if (query.root) params.set('root', query.root);
+  return querySuffix(params);
+}
+
+/** A page of the log: newest first, or oldest first from `after`. */
+export async function listWorkspaceEvents(projectId: string, query: WorkspaceEventQuery = {}): Promise<WorkspaceEventPage> {
+  return unwrap(await backendApi.get<WorkspaceEventPage>(`${eventsPath(projectId)}${eventQuery(query)}`), 'Events request failed');
+}
+
+/** One event with its causes, its effects and the sessions it started. Throws `ApiError` 404 when absent or not visible. */
+export async function getWorkspaceEvent(projectId: string, eventId: string): Promise<WorkspaceEventDetail> {
+  return unwrap(
+    await backendApi.get<WorkspaceEventDetail>(`${eventsPath(projectId)}/${encodeURIComponent(eventId)}`),
+    'Event request failed',
+  );
+}
+
+/** Record one custom event, or up to 100. Every trigger with `on: { event }` that names the type fires. */
+export async function emitWorkspaceEvents(
+  projectId: string,
+  events: WorkspaceEventInput | WorkspaceEventInput[],
+): Promise<EmittedWorkspaceEvent[]> {
+  const body = Array.isArray(events) ? { events } : events;
+  return unwrap(
+    await backendApi.post<{ events: EmittedWorkspaceEvent[] }>(eventsPath(projectId), body),
+    'Event emit failed',
+  ).events;
+}
+
+/** The types recorded in the last `days` days (default 30, at most 90), most frequent first. */
+export async function listWorkspaceEventTypes(
+  projectId: string,
+  options: { days?: number; prefix?: string } = {},
+): Promise<WorkspaceEventTypeCount[]> {
+  const params = new URLSearchParams();
+  if (options.days) params.set('days', String(options.days));
+  if (options.prefix) params.set('prefix', options.prefix);
+  return unwrap(
+    await backendApi.get<{ types: WorkspaceEventTypeCount[] }>(`${eventsPath(projectId)}/types${querySuffix(params)}`),
+    'Event types request failed',
+  ).types;
+}
+
+/**
+ * Follow the log: yields each new event in order, from `after` (default: the
+ * current head), until `signal` aborts. Polls every `intervalMs` (default 2 s)
+ * while the log is quiet; a page of 200 is read back to back.
+ */
+export async function* tailWorkspaceEvents(
+  projectId: string,
+  options: Omit<WorkspaceEventQuery, 'before' | 'limit'> & { intervalMs?: number; signal?: AbortSignal } = {},
+): AsyncGenerator<WorkspaceEvent> {
+  const { intervalMs = 2_000, signal, ...query } = options;
+  let cursor = query.after ?? (await listWorkspaceEvents(projectId, { ...query, after: null, limit: 1 })).head;
+  while (!signal?.aborted) {
+    const page = await listWorkspaceEvents(projectId, { ...query, after: cursor, limit: 200 });
+    for (const event of page.events) {
+      if (signal?.aborted) return;
+      cursor = Math.max(cursor, event.position);
+      yield event;
+    }
+    if (page.events.length === 200) continue;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, intervalMs);
+      signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+  }
+}

@@ -19,9 +19,12 @@ import { unwrap } from './shared';
  * `'change_request'` fires when a change request of the project merges; its
  * `filter.base` names the branch (any branch when absent).
  *
+ * `'log'` fires on an event of the workspace event log (`on: { event }`, flag
+ * `event_log`); its `log` field names the type globs.
+ *
  * @deprecated Use `WorkspaceTriggerType`. Kept permanently.
  */
-export type ProjectTriggerType = 'cron' | 'webhook' | 'monitor' | 'event' | 'app' | 'change_request';
+export type ProjectTriggerType = 'cron' | 'webhook' | 'monitor' | 'event' | 'app' | 'change_request' | 'log';
 
 /** The workspace name of {@link ProjectTriggerType}: the same type. */
 export type WorkspaceTriggerType = ProjectTriggerType;
@@ -183,6 +186,8 @@ export interface ProjectTrigger {
   event: ProjectTriggerEvent | null;
   /** For type='app' only — the slug of the App whose emitted events fire this trigger. Null or absent otherwise. */
   app?: string | null;
+  /** For type=log only: the events of the workspace event log that fire it (globs, `*` matches any characters). */
+  log?: { types: string[]; source: string | null; subject: string | null } | null;
   /** A fire calls this App instead of running an agent. Null or absent: an agent run. */
   target?: ProjectTriggerTarget | null;
   /** For type='cron' with `every` — the fixed period in whole seconds. Null or absent otherwise. */
@@ -609,7 +614,7 @@ export type WorkspaceTriggerDryRunResult = ProjectTriggerDryRunResult;
  *
  * @deprecated Use `WorkspaceTriggerRunSource`. Kept permanently.
  */
-export type ProjectTriggerRunSource = 'cron' | 'webhook' | 'manual' | 'monitor' | 'reminder' | 'event' | 'app' | 'change_request';
+export type ProjectTriggerRunSource = 'cron' | 'webhook' | 'manual' | 'monitor' | 'reminder' | 'event' | 'app' | 'change_request' | 'log';
 
 /** The workspace name of {@link ProjectTriggerRunSource}: the same type. */
 export type WorkspaceTriggerRunSource = ProjectTriggerRunSource;

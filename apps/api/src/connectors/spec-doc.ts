@@ -21,6 +21,9 @@ export function isSpecLoadError(err: unknown): err is SpecLoadError {
   return err instanceof SpecLoadError;
 }
 
+/** The characters a YAML spec may hold: 10 Mi, as many as one repository read returns. */
+const SPEC_YAML_MAX_CHARS = 10 * 1024 * 1024;
+
 /**
  * Parse a spec document from raw text into an object. Specs show up in several
  * shapes — JSON or YAML (the common OpenAPI form), sometimes prefixed with a
@@ -56,11 +59,10 @@ export function parseSpecDocument(raw: string, source: string): any {
     doc = JSON.parse(text);
   } catch {
     try {
-      // maxAliasCount (yaml's default of 100) guards against billion-laughs
-      // alias expansion from a hostile remote spec. The callers bound the
-      // text (20 MB for a fetched spec); this parse only drops the library's
-      // duplicate-key check, whose time grows with the square of a map's keys.
-      doc = parseYamlText(text, { maxChars: Number.POSITIVE_INFINITY });
+      // A YAML spec is parsed on the API's event loop: at most
+      // SPEC_YAML_MAX_CHARS (the 10 MiB a repository read returns), its
+      // aliases bounded by `parseYamlText`. A JSON spec takes the native path above.
+      doc = parseYamlText(text, { maxChars: SPEC_YAML_MAX_CHARS });
     } catch (e) {
       parseErr = e as Error;
     }

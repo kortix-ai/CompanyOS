@@ -56,7 +56,7 @@ import {
   resolveFirstMemberCredential,
 } from './credentials';
 import { listMcpTools, type FetchImpl } from './call';
-import { assertConnectorEndpointUrl, connectorEgressFetch } from './egress';
+import { assertConnectorEndpointUrl, connectorEgressFetch, readCapped } from './egress';
 import type { ProjectPolicySpec } from '../projects/policies';
 import { connectorConfig, toPolicyRows, toPolicySetRows, toProjectPolicyRows } from './materialize';
 import {
@@ -1539,6 +1539,10 @@ async function loadSpecDoc(project: GitBackedProject, spec: string): Promise<any
   return parseSpecDocument(await loadSourceText(project, spec), spec);
 }
 
+/** A fetched spec: at most 20 MiB (as `catalog-tools.ts` reads one), within 30 s. */
+const SPEC_FETCH_MAX_BYTES = 20 * 1024 * 1024;
+const SPEC_FETCH_TIMEOUT_MS = 30_000;
+
 async function loadSourceText(project: GitBackedProject, spec: string): Promise<string> {
   let raw: string;
   if (/^https?:\/\//i.test(spec)) {
@@ -1550,13 +1554,14 @@ async function loadSourceText(project: GitBackedProject, spec: string): Promise<
         headers: {
           accept: 'application/json, application/yaml, text/yaml, text/plain, */*',
         },
+        signal: AbortSignal.timeout(SPEC_FETCH_TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new SpecLoadError(
           `failed to fetch spec at ${spec}: HTTP ${res.status} ${res.statusText}`,
         );
       }
-      raw = await res.text();
+      raw = await readCapped(res, SPEC_FETCH_MAX_BYTES);
     } catch (e) {
       // Everything after the guards that stops the spec body from being read
       // is a spec-load failure (Better Stack `3e5bd849…`), not a server fault.

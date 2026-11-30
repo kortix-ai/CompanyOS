@@ -53,7 +53,7 @@ export async function applySessionNetworkPolicy(
         manifestPath: projectsView.manifestPath,
       })
       .from(projectSessions)
-      .innerJoin(sessionSandboxes, eq(sessionSandboxes.sandboxId, projectSessions.sandboxId))
+      .innerJoin(sessionSandboxes, eq(sessionSandboxes.sessionId, projectSessions.sessionId))
       .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
@@ -129,7 +129,7 @@ async function applyProjectNetworkPolicies(projectId: string, branch: string, co
     const sessions = await db
       .select({ sessionId: projectSessions.sessionId })
       .from(projectSessions)
-      .innerJoin(sessionSandboxes, eq(sessionSandboxes.sandboxId, projectSessions.sandboxId))
+      .innerJoin(sessionSandboxes, eq(sessionSandboxes.sessionId, projectSessions.sessionId))
       .where(and(eq(projectSessions.projectId, projectId), inArray(sessionSandboxes.status, ['active', 'stopped'])))
       .orderBy(desc(sessionSandboxes.updatedAt))
       .limit(MAX_SESSIONS_PER_NETWORK_APPLY);
@@ -179,7 +179,7 @@ export async function readSessionNetwork(sessionId: string): Promise<SessionNetw
       manifestPath: projectsView.manifestPath,
     })
     .from(projectSessions)
-    .leftJoin(sessionSandboxes, eq(sessionSandboxes.sandboxId, projectSessions.sandboxId))
+    .leftJoin(sessionSandboxes, eq(sessionSandboxes.sessionId, projectSessions.sessionId))
     .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);

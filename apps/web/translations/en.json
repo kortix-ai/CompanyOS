@@ -21659,6 +21659,9 @@
       "modalDescription": "Check the site before you type the password.",
       "pageDescription": "Check the site before you type the password. The login is encrypted at rest."
     },
+    "secretIntakeProvider": {
+      "delivery": "Delivery: model provider key — saved in Models → Providers for this workspace. Only the Kortix model gateway uses it; it never enters a sandbox."
+    },
     "sessionEmbed": {
       "sectionTitle": "Embed",
       "sectionDescription": "For same-site pages only. Viewers must already be signed in with access to this session; signing in inside a cross-site iframe is not supported.",
@@ -27909,9 +27912,9 @@
         "prompt": "Build and deploy a Kortix App that shows our key metrics as charts. Pull the numbers from a connected tool or a CSV in Files. Show the trend for the last 90 days and the change against the previous period."
       },
       "projectBoard": {
-        "title": "Project board",
+        "title": "Task board",
         "description": "Tasks in columns by status, with owners and due dates",
-        "prompt": "Build and deploy a Kortix App with a project board. Tasks sit in columns by status: To do, In progress, Done. Each task has an owner and a due date, and people can drag a task to another column."
+        "prompt": "Build and deploy a Kortix App with a task board. Tasks sit in columns by status: To do, In progress, Done. Each task has an owner and a due date, and people can drag a task to another column."
       },
       "customerLookup": {
         "title": "Customer lookup",
@@ -27954,9 +27957,9 @@
         "prompt": "Make a sheet for next month's content calendar: one row per post with date, channel, topic, owner and status. Publish it as an artifact."
       },
       "projectBrief": {
-        "title": "Project brief",
+        "title": "Work brief",
         "description": "Goal, scope, owners and milestones on one page",
-        "prompt": "Write a project brief as a doc: the goal, why it matters, what is in and out of scope, the owners, milestones with dates, and open questions. Publish it as an artifact."
+        "prompt": "Write a work brief as a doc: the goal, why it matters, what is in and out of scope, the owners, milestones with dates, and open questions. Publish it as an artifact."
       },
       "weeklyUpdate": {
         "title": "Weekly update",

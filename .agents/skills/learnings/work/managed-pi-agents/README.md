@@ -1,6 +1,6 @@
 ---
 title: Managed pi agents in Platinum; Kortix wraps them (the agent loop leaves the sandbox)
-status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 4 decisions open
+status: parked, intent only (Marko, 2026-11-30); research done, nothing built, 5 decisions open
 owner: Marko Kraemer (decisions), agent sessions (build)
 updated: 2026-11-30
 ---
@@ -107,6 +107,32 @@ UI / SDK / CLI / mobile   ◀─watch──   env    = template + volumes + egre
 6. **Self-host.** A Kortix self-host then needs Platinum Workers, or a mode
    that runs pi-durable in a Node process with SQLite (the Rivet shape).
 
+## Extension: every kortix.yaml agent is a durable object, the computer is opt-in (Marko, 2026-11-30)
+
+Each agent in `kortix.yaml` runs as a durable object. A sandbox is opt-in. A
+"fake" environment (a virtual filesystem in the object's SQLite, JS execution)
+is a third option.
+
+Downsides, each with what would contain it:
+
+| # | Downside | Containment |
+|---|---|---|
+| 1 | Two or three capability worlds. Skills, the `kortix` CLI, git commit-push, Drive mounts, previews, Apps and presentations assume a real computer. An agent without one fails on them mid-task. | The agent declares `computer:`. Compile-time check: a skill or tool that needs a computer refuses on an agent without one. |
+| 2 | A fake shell lies. Models assume POSIX, python, npm and git. "command not found" from an emulator costs turns and reads as a broken product. | Never emulate bash. A virtual environment exposes honest tools (`read`, `write`, `edit`, `grep`, a JS `run`) and no `bash`. |
+| 3 | Isolate limits. V8 memory per isolate, 30 s CPU per request by default (max 300 s), no native code, partial Node APIs. pi-coding-agent and kortixd's `runtime.ts` use Node APIs. Large-context work (compaction, big attachments) runs in that memory. | Probe pi-durable's real memory per session at p99 context size. Heavy steps become sandbox or service calls. |
+| 4 | Shared isolates. Durable objects of one Worker share isolates and threads: a busy one delays the others. Customer pi extensions are untrusted code, and a V8 isolate is a weaker boundary than Platinum's micro-VM. | One Worker per workspace (Platinum's isolation boundary). Customer extension code runs in the sandbox, not in the object. |
+| 5 | One code version per Worker. A deploy moves every object within 30 s, and pi upgrades are roll-forward only. Today each box pins its own daemon. | Versioned Workers per pi minor, and a canary group of workspaces. |
+| 6 | Data scattered in thousands of SQLite files. Session search, shares, MCP `read_session`, admin, analytics, compliance export and the 90-day retention erasure query Postgres today. | An append-only export from each object to Postgres or object storage for read paths. That reintroduces a second copy (read-only, never restored from). |
+| 7 | Two stores that move apart. The conversation is in the object, the files are in the sandbox or volume. Rewind and fork must move both. | Fork and rewind are one Platinum operation over object + volume. |
+| 8 | Lazy sandbox start inside a turn. The first tool call that needs a computer waits for a cold start (~1.2 s measured on a volume mount, 2026-11-02). | Start the sandbox at turn start when the agent declares one. |
+| 9 | Debugging. No shell into the agent itself; today an operator can exec into the box and read pi's state. | An admin read route over the object's tables. |
+| 10 | Self-host needs Platinum Workers everywhere, or a Node mode of pi-durable. | D1. |
+
+What it buys: an agent that only uses connectors (My Kortix routing, email
+triage, scheduled reports) costs a few KB of memory while it waits, wakes in
+milliseconds, and never boots a VM. The share of prod sessions that never call
+`bash` or a file tool decides how much this is worth. Not measured yet.
+
 ## Decisions open
 
 | # | Decision | Recommendation |
@@ -115,6 +141,7 @@ UI / SDK / CLI / mobile   ◀─watch──   env    = template + volumes + egre
 | D2 | Claude subscription models | Keep. Run the Claude step as a sandbox process the loop calls. |
 | D3 | Model endpoint | The Kortix LLM gateway stays the endpoint (billing, budgets). Platinum agents accept any OpenAI- or Anthropic-compatible base URL. |
 | D4 | Public Platinum product or internal substrate first | Internal first. Public after Kortix runs on it. |
+| D5 | Computer per agent: `sandbox`, `virtual` (honest file + JS tools, no bash), `none` | Default `sandbox`. `none` for connector-only agents. Build `virtual` only if the prod measurement shows demand. |
 
 ## How to pick it up
 

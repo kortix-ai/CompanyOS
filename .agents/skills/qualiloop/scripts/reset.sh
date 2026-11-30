@@ -138,6 +138,18 @@ if [ -n "${QUALILOOP_PROJECT_BUDGET_USD:-}" ] && ! api GET "/workspaces/$P/gatew
 fi
 echo "$n restored"
 
+# The default model: a test that switches it ("use Kimi for everything") moves every later
+# conversation to that model (2026-11-30: all conversations ran on another model, at 3 to 4 times the
+# spend). Reset to QUALILOOP_DEFAULT_MODEL when set; the rest of the routing policy is kept.
+step "default model"
+if [ -n "${QUALILOOP_DEFAULT_MODEL:-}" ]; then
+  routing=$(api GET "/workspaces/$P/gateway/routing-policy")
+  if [ "$(jq -r '.project.defaultModel // empty' <<<"$routing")" != "$QUALILOOP_DEFAULT_MODEL" ]; then
+    api PUT "/workspaces/$P/gateway/routing-policy" "$(jq -c --arg m "$QUALILOOP_DEFAULT_MODEL" '.project | {defaultModel: $m, visionModel, defaultFallback, rules, modelGenerationConfig: (.modelGenerationConfig // {})}' <<<"$routing")" >/dev/null
+    echo "restored to $QUALILOOP_DEFAULT_MODEL"
+  else echo "unchanged"; fi
+else echo "skipped (QUALILOOP_DEFAULT_MODEL unset)"; fi
+
 api PATCH "/projects/$P/triggers/activation" '{"paused":false}' >/dev/null
 
 # Proof: every list is empty again. The repository's declared triggers leave once the push syncs.

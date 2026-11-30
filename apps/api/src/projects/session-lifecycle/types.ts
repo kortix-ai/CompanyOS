@@ -206,6 +206,9 @@ export interface ContinueSessionCommand {
    * KRTX-5121). Absent for a trigger, a channel relay or another session.
    */
   authorUserId?: string | null;
+  /** The agent session that sent this prompt (`payload.authorSessionId`). It
+   *  decides the delivery's credential binding (`deliveryCredentialBinding`). */
+  authorSessionId?: string | null;
   /**
    * When an automation prompt (no `clientMessageId`) was queued. A user Stop
    * after it wins: the delivery does not wake the box, and the prompt waits

@@ -1544,6 +1544,7 @@
     "SessionLog",
     "SessionLogAgentRun",
     "SessionLogAgentRuns",
+    "SessionLogAgentRunsOptions",
     "SessionLogBlock",
     "SessionLogBurstStep",
     "SessionLogCallStatus",
@@ -1906,6 +1907,8 @@
     "WorkspaceDetail",
     "WorkspaceDirectoryEntry",
     "WorkspaceDirectoryListing",
+    "WorkspaceEnvironment",
+    "WorkspaceEnvironments",
     "WorkspaceEvalAgentConfig",
     "WorkspaceEvalAgentStats",
     "WorkspaceEvalCompare",
@@ -3101,6 +3104,7 @@
     "listWorkspaceCliTokens",
     "listWorkspaceCommits",
     "listWorkspaceDirectory",
+    "listWorkspaceEnvironments",
     "listWorkspaceEvalDatasets",
     "listWorkspaceEvalJobs",
     "listWorkspaceEvalSuites",
@@ -4887,10 +4891,6 @@
     "deleteSessionFromIDB",
     "indexedDBKeyValueStorage"
   ],
-  "./iam-actions": [
-    "PROJECT_ACTIONS",
-    "WORKSPACE_ACTION_BY_LEGACY"
-  ],
   "./internal/diagnostics-store": [
     "DiagnosticSeverity",
     "DiagnosticsState",
@@ -4996,5 +4996,9 @@
     "toWorkspaceSearchEntry",
     "workspaceEntryMatchesQuery",
     "workspaceQueryLooksPathLike"
+  ],
+  "./iam-actions": [
+    "PROJECT_ACTIONS",
+    "WORKSPACE_ACTION_BY_LEGACY"
   ]
 }

@@ -35,12 +35,16 @@ export type { ScrollKeyIntent } from './use-auto-scroll-physics';
  * THE SEND. A message the person sends glides to the top of the viewport, and the reply fills
  * the empty page under it. The room under the content (`spacerElRef`, `roomUnderSent`) is one
  * viewport minus everything from the sent message down: as the reply grows, the room shrinks by
- * the same amount, so nothing on screen moves until the reply fills the page; from there the
- * viewport follows the end. The room belongs to the sent message, not to the agent being busy:
+ * the same amount, so nothing on screen moves until the reply fills the page. Where the glide
+ * lands, the view stays, the way Claude.ai keeps it: a reply longer than the page runs on below
+ * and the chevron offers its end; reaching the end follows again. The room belongs to the sent
+ * message, not to the agent being busy:
  * a turn start, a turn end, a folded row or a report from another agent never adds or removes
- * it (KRTX-5238), and it lasts until the next send. Nor does the content under the sent message
- * ever get shorter until then: a row that leaves the reply (a busy row, a docked card) becomes
- * room at the end, so no line on screen moves down. A session opened from the list has no sent
+ * it (KRTX-5238), and it lasts until the next send. That is the only room: when content leaves,
+ * the browser clamps the view, and the room never grows to hold a view in place. A turn above the
+ * view changes height as it scrolls out (`turn-viewport.tsx` stands it in at its measured
+ * height), and a room that held the view through that grew by each change: the text crept up and
+ * blank space opened under it with every scroll. A session opened from the list has no sent
  * message: its content ends with the bottom gap (`BOTTOM_GAP_PX`) and opens at the end.
  *
  * THE RULE — follow. `follow` is true when the reader is at the end. While it is true, every
@@ -89,7 +93,7 @@ interface UseAutoScrollReturn {
   /** The chevron: glide to the end and follow from here. */
   smoothScrollToAbsoluteBottom: () => void;
   /** A send: the message glides to the top of the viewport, its reply fills the page under it,
-   *  and the viewport follows from there. */
+   *  and the view stays where the glide lands. */
   anchorTurn: (turnId: string) => void;
   /** Open at the TOP and stay there (a sub-session viewed from its start): follow is off until
    *  the reader comes to the end themselves. */
@@ -112,10 +116,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
    *  `data-turn-id` once it renders, then held by element, so a re-minted id keeps it. */
   const sentIdRef = useRef<string | null>(null);
   const sentElRef = useRef<HTMLElement | null>(null);
-  /** The tallest the content under the sent message has been, room included: it never shrinks
-   *  until the next send, so a row that leaves the reply turns into room at the end instead of
-   *  moving every line on screen down. Held for one element: a new one starts from zero. */
-  const heldRef = useRef<{ sent: HTMLElement | null; total: number }>({ sent: null, total: 0 });
   /** The glide in flight: where it started and when (the first frame's time), or null. */
   const glideRef = useRef<{ from: number; start: number | null } | null>(null);
   const glideFrameRef = useRef(0);
@@ -157,13 +157,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (!spacer) return;
     const sent = el ? sentElement() : null;
     const tail = sent ? spacer.getBoundingClientRect().top - sent.getBoundingClientRect().top : null;
-    const held = heldRef.current;
-    if (held.sent !== sent) heldRef.current = { sent, total: 0 };
-    let room = roomUnderSent({ viewport: el?.clientHeight ?? 0, tail });
-    if (tail !== null) {
-      room = Math.max(room, heldRef.current.total - tail);
-      heldRef.current.total = Math.max(heldRef.current.total, tail + room);
-    }
+    const room = roomUnderSent({ viewport: el?.clientHeight ?? 0, tail });
     if (spacer.style.height !== `${room}px`) spacer.style.height = `${room}px`;
   }, [sentElement]);
 
@@ -174,14 +168,16 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     glideFrameRef.current = 0;
   }, []);
 
-  /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. */
-  const glide = useCallback(() => {
+  /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. A
+   *  send's glide (`pin`) leaves the sent message where it lands: the view stops following. */
+  const glide = useCallback((pin = false) => {
     const el = scrollRef.current;
     stopGlide();
     if (!el) return;
     if (prefersReducedMotion()) {
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = el.scrollHeight - el.clientHeight;
+      if (pin) setFollow(false, 'sent');
       return;
     }
     const current = { from: el.scrollTop, start: null as number | null };
@@ -195,20 +191,28 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = current.from + (end - current.from) * eased;
       if (progress < 1) glideFrameRef.current = requestAnimationFrame(step);
-      else glideRef.current = null;
+      else {
+        glideRef.current = null;
+        if (pin) setFollow(false, 'sent');
+      }
     };
     glideFrameRef.current = requestAnimationFrame(step);
-  }, [stopGlide, markOwnScroll]);
+  }, [stopGlide, markOwnScroll, setFollow]);
 
   /** Size the room, then put a following viewport at the end. */
   const settle = useCallback(() => {
     sizeRoom();
     const el = scrollRef.current;
-    if (!el || !followRef.current) return;
-    // A send glides once its message renders.
+    if (!el) return;
+    if (!followRef.current) {
+      // A view that does not follow (a pinned send, a reader above the end) is offered the end.
+      setShowScrollButton(chevronVisible(distanceFromEnd(el) - (spacerElRef.current?.offsetHeight ?? BOTTOM_GAP_PX)));
+      return;
+    }
+    // A send glides once its message renders, and then stays where it lands.
     const waitedSince = sendWaitRef.current;
     if (waitedSince !== null) {
-      if (sentElement() || performance.now() - waitedSince > SENT_WAIT_MS) glide();
+      if (sentElement() || performance.now() - waitedSince > SENT_WAIT_MS) glide(true);
       return;
     }
     // A glide in flight re-aims at the end on its next frame.

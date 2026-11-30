@@ -291,3 +291,6 @@ export { type DefaultMode, type ProjectPolicySpec, extractProjectPolicies, proje
 
 // One QualiLoop test turn against the real agent (consumed by ../qualiloop).
 export { runQualiloopTurn, QualiloopTurnError } from './qualiloop/turn';
+
+// A session's box onto its agent environment's current `network` (consumed by config-releases/repoint).
+export { applySessionNetworkPolicy } from './lib/session-network-apply';

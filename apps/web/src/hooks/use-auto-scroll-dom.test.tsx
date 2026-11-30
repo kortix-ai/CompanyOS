@@ -21,6 +21,21 @@ const runFrames = (...times: number[]) => {
     act(() => due.forEach((cb) => cb(t)));
   }
 };
+/** A ResizeObserver a test fires by hand (`live().resize`), the way layout fires it. */
+const observers = new Set<TestResizeObserver>();
+class TestResizeObserver {
+  constructor(private readonly callback: () => void) {}
+  observe() {
+    observers.add(this);
+  }
+  unobserve() {}
+  disconnect() {
+    observers.delete(this);
+  }
+  fire() {
+    this.callback();
+  }
+}
 Object.defineProperties(globalThis, {
   window: { value: win, configurable: true },
   document: { value: win.document, configurable: true },
@@ -30,7 +45,7 @@ Object.defineProperties(globalThis, {
     configurable: true,
   },
   cancelAnimationFrame: { value: () => {}, configurable: true },
-  ResizeObserver: { value: win.ResizeObserver, configurable: true },
+  ResizeObserver: { value: TestResizeObserver, configurable: true },
   MutationObserver: { value: win.MutationObserver, configurable: true },
   IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
 });
@@ -123,6 +138,65 @@ function mount(rows: Row[], viewport = 600, scrollHeight = viewport) {
   return { content, scroll };
 }
 
+/**
+ * A live layout: each row's rect and the spacer's follow `scrollTop`, `scrollHeight` is the
+ * content plus the room, and a shorter content clamps `scrollTop` the way a browser does.
+ */
+function live(rows: { id: string; height: number }[], viewport = 600) {
+  const heights = new Map(rows.map((row) => [row.id, row.height] as const));
+  act(() => {
+    root.render(<Harness rows={rows.map((row) => ({ id: row.id, top: 0, height: row.height }))} />);
+  });
+  const el = host.querySelector<HTMLElement>('[data-test="scroll"]')!;
+  const content = host.querySelector('[data-test="content"]')!;
+  const spacer = content.querySelector<HTMLElement>('[data-test="spacer"]')!;
+  let top = 0;
+  const contentEnd = () => [...heights.values()].reduce((sum, h) => sum + h, 0);
+  const room = () => parseFloat(spacer.style.height || '0');
+  const max = () => Math.max(0, contentEnd() + room() - viewport);
+  Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
+  Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
+  Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
+  const rowEls = Array.from(content.querySelectorAll('[data-turn-id]'));
+  const docTop = (id: string) => {
+    let y = 0;
+    for (const [rowId, h] of heights) {
+      if (rowId === id) return y;
+      y += h;
+    }
+    return y;
+  };
+  rows.forEach((row, i) => stubLive(rowEls[i]!, () => docTop(row.id) - top, () => heights.get(row.id)!));
+  stubLive(spacer, () => contentEnd() - top, room);
+  return {
+    el,
+    room,
+    /** A settle, the way the content observer drives one. */
+    settle: () => act(() => autoRef?.scrollToBottom()),
+    /** A row changes height: the browser clamps first, then the observer settles. */
+    resize: (id: string, height: number) => {
+      heights.set(id, height);
+      top = Math.min(top, max());
+      act(() => observers.forEach((observer) => observer.fire()));
+    },
+    /** The reader scrolls: the scroll event follows the move. */
+    scrollTo: (y: number) => {
+      top = y;
+      act(() => {
+        el.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -1 }) as unknown as Event);
+        el.dispatchEvent(new win.Event('scroll') as unknown as Event);
+      });
+    },
+  };
+}
+
+const stubLive = (el: Element, top: () => number, height: () => number) => {
+  Object.defineProperty(el, 'getBoundingClientRect', {
+    value: () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: top(), toJSON: () => ({}) }),
+    configurable: true,
+  });
+};
+
 /** The spacer height after a settle (`scrollToBottom` drives one). */
 function spacerHeight(): string | null {
   const spacer = host.querySelector<HTMLElement>('[data-test="spacer"]');
@@ -171,26 +245,35 @@ describe('a sent message sits at the top, its reply fills the page under it', ()
     expect(spacerHeight()).toBe('324px');
   });
 
-  test('content under the sent message never gets shorter: a row that leaves becomes room', () => {
-    mount([
-      { id: 'u0', top: 0, height: 400 },
-      { id: 'u1', top: 400, height: 900 },
-    ]);
+  test('a turn above the view that shrinks never opens blank space under the content', () => {
+    // A live layout: rects follow scrollTop, scrollHeight is the content plus the room.
+    const page = live([{ id: 'u0', height: 400 }, { id: 'u1', height: 900 }]);
     act(() => autoRef?.anchorTurn('u1'));
-    // 900 px of reply: more than the page, so only the gap.
-    expect(spacerHeight()).toBe('24px');
-    // A 24 px busy row left the reply: the room takes its place, the content height stays.
-    mount([
-      { id: 'u0', top: 0, height: 400 },
-      { id: 'u1', top: 400, height: 876 },
-    ]);
-    expect(spacerHeight()).toBe('48px');
-    // The reply grows again: the room gives the space back first.
-    mount([
-      { id: 'u0', top: 0, height: 400 },
-      { id: 'u1', top: 400, height: 1000 },
-    ]);
-    expect(spacerHeight()).toBe('24px');
+    page.settle();
+    // 900 px of reply: more than the page, so only the gap, and the view at the end (1324 − 600).
+    expect(page.room()).toBe(24);
+    expect(page.el.scrollTop).toBe(724);
+    // The turn above scrolls out and stands in 80 px shorter, three times: the browser clamps
+    // the view, so the lines on screen stay put and the end stays the end.
+    for (const height of [320, 240, 160]) {
+      page.resize('u0', height);
+      expect(page.room()).toBe(24);
+      expect(page.el.scrollHeight - page.el.scrollTop - page.el.clientHeight).toBe(0);
+    }
+    expect(page.el.scrollTop).toBe(484);
+  });
+
+  test('the sent message stays where the glide lands: a long reply runs on below, the chevron offers its end', () => {
+    const page = live([{ id: 'u0', height: 400 }, { id: 'u1', height: 40 }]);
+    act(() => autoRef?.anchorTurn('u1'));
+    runFrames(0, 225, 450);
+    // At the top: 400 px above it, then the page of room under it (600 − 16 − 40).
+    expect(page.el.scrollTop).toBe(384);
+    expect(page.el.dataset.follow).toBe('false');
+    // The reply streams 1500 px: the view does not follow it.
+    page.resize('u1', 1540);
+    expect(page.el.scrollTop).toBe(384);
+    expect(autoRef?.showScrollButton).toBe(true);
   });
 
   test('a reply longer than the page leaves only the gap, and the viewport glides to the end', () => {

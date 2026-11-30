@@ -114,12 +114,13 @@ describe('probeCustomModels', () => {
       { id: 'bare' },
     ] });
     const traits = await probeCustomModels('https://h.example/v1/', 'sk-1');
-    const none = { output: undefined, attachment: undefined, reasoning: undefined };
+    // Every listed id: `import_models` adds the whole list, `bare` with no traits.
     expect(Object.fromEntries(traits)).toEqual({
-      morph: { ...none, context: 1_048_576 },
-      vllm: { ...none, context: 262_144 },
+      morph: { context: 1_048_576 },
+      vllm: { context: 262_144 },
       or: { context: 200_000, output: 64_000, attachment: true, reasoning: true },
-      'text-only': { context: 32_000, output: undefined, attachment: false, reasoning: false },
+      'text-only': { context: 32_000, attachment: false, reasoning: false },
+      bare: {},
     });
     expect(safeEgressFetch.mock.calls.at(-1)![0]).toBe('https://h.example/v1/models');
     expect(safeEgressFetch.mock.calls.at(-1)![1]!.headers).toEqual({ authorization: 'Bearer sk-1' });
@@ -131,7 +132,8 @@ describe('probeCustomModels', () => {
       { id: 'valid', context_window: 128, max_output_tokens: 16 },
     ] });
     expect(Object.fromEntries(await probeCustomModels('https://h.example/v1', null))).toEqual({
-      valid: { context: 128, output: 16, attachment: undefined, reasoning: undefined },
+      m: {},
+      valid: { context: 128, output: 16 },
     });
   });
   test('array checks and positive fallbacks keep their precedence', async () => {
@@ -142,7 +144,7 @@ describe('probeCustomModels', () => {
         supported_parameters: [null, {}, 'reasoning_effort'] },
     ] });
     expect(Object.fromEntries(await probeCustomModels('https://h.example/v1', null))).toEqual({
-      m: { context: 64, output: 8, attachment: undefined, reasoning: true },
+      m: { context: 64, output: 8, reasoning: true },
     });
   });
   test('a refused, failing or malformed endpoint yields no limits', async () => {

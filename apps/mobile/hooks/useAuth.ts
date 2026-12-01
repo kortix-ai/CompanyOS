@@ -62,7 +62,7 @@ import { removeAllClips } from '@/lib/session/dictation-clips';
  * relaunch would see the previous user's tabs and queue. Device preferences
  * (theme, sounds, notifications) are not reset.
  */
-function resetUserStores() {
+function resetUserStores(userId?: string) {
   useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
@@ -77,7 +77,7 @@ function resetUserStores() {
   // Also deletes the screenshot files.
   useTabScreenshotStore.getState().clear();
   // Kept dictation clips are the user's voice.
-  void removeAllClips();
+  if (userId) void removeAllClips(userId);
 }
 
 // Complete any pending auth sessions (required for web)
@@ -957,7 +957,7 @@ export function useAuth() {
       // Drop any in-flight stored-session read so it cannot restore the state.
       authSeqRef.current += 1;
       authResolvedRef.current = true;
-      resetUserStores();
+      resetUserStores(authState.user?.id);
       setLoggerUserId(null); // Clear logger user ID
       setAuthState({
         user: null,

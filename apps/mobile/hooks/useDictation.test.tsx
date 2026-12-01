@@ -111,6 +111,14 @@ mock.module('@/components/kortix/toast-provider', () => ({
     info: (message: string) => toasts.push({ kind: 'info', message }),
   }),
 }));
+let persistFailure = false;
+const persistedDrafts: string[] = [];
+mock.module('@/stores/composer-draft-store', () => ({
+  persistDictationDraft: async (_key: string, text: string) => {
+    if (persistFailure) throw new Error('Disk full');
+    persistedDrafts.push(text);
+  },
+}));
 let currentUser: string | null = USER;
 mock.module('@/contexts', () => ({ useAuthContext: () => ({ user: currentUser ? { id: currentUser } : null }) }));
 mock.module('@/lib/haptics', () => ({
@@ -143,6 +151,7 @@ function Host() {
       draft = text;
     },
     projectId: PROJECT,
+    draftKey: "synthetic-draft",
   });
   return null;
 }
@@ -188,6 +197,8 @@ afterEach(async () => {
   recorder.uri = null;
   recorder.stops = 0;
   currentUser = USER;
+  persistFailure = false;
+  persistedDrafts.length = 0;
 });
 
 describe('useDictation keeps the recording until its words are in the composer', () => {
@@ -236,6 +247,17 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(draft).toBe('recovered words');
     expect(files.has(clip)).toBe(false);
     expect(dictation.pending).toEqual([]);
+  });
+
+  test('failed draft persistence keeps audio and does not insert unpersisted words', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    persistFailure = true;
+    await act(async () => uploads[0]!.resolve('words to keep'));
+    await flush();
+    expect(draft).toBe('');
+    expect(files.has(uploads[0]!.uri)).toBe(true);
+    expect(dictation.pending).toEqual([uploads[0]!.uri]);
   });
 
   test('two mounted composers cannot upload the same clip concurrently', async () => {

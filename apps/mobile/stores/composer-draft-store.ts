@@ -30,6 +30,17 @@ interface ComposerDraftState {
   reset: () => void;
 }
 
+// Track the existing persist middleware's write, rather than maintaining a second draft store.
+let draftWrite: Promise<void> = Promise.resolve();
+const draftStorage = {
+  getItem: (name: string) => AsyncStorage.getItem(name),
+  removeItem: (name: string) => AsyncStorage.removeItem(name),
+  setItem: (name: string, value: string) => {
+    draftWrite = AsyncStorage.setItem(name, value);
+    return draftWrite;
+  },
+};
+
 const debouncer = createKeyedDebouncer(DRAFT_WRITE_DELAY_MS);
 
 export const useComposerDraftStore = create<ComposerDraftState>()(
@@ -48,7 +59,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()(
     }),
     {
       name: 'kortix.composerDrafts',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => draftStorage),
       partialize: (state) => ({ drafts: state.drafts }),
     },
   ),
@@ -88,4 +99,11 @@ export function clearComposerDraftIfSent(key: string, sentText: string): void {
 /** Writes every pending draft now — the app is going to the background. */
 export function flushComposerDrafts(): void {
   debouncer.flush();
+}
+
+/** Persist dictated words through the existing draft store and await its device-storage write. */
+export async function persistDictationDraft(key: string, text: string): Promise<void> {
+  debouncer.cancel(key);
+  useComposerDraftStore.getState().write(key, text);
+  await draftWrite;
 }

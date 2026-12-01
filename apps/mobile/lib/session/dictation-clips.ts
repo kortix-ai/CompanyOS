@@ -9,6 +9,7 @@
  * app or a locked phone leaves it on disk, and the composer offers it again.
  * Neither the audio nor the text is stored on the server.
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -48,7 +49,9 @@ async function listClipDirectory(): Promise<string[]> {
 /** The clips waiting for their words, oldest first. An unreadable directory reads as none. */
 export async function keptClips(userId: string, projectId: string): Promise<string[]> {
   try {
-    return clipsOf(await listClipDirectory(), userId, projectId);
+    const clips = clipsOf(await listClipDirectory(), userId, projectId);
+    const states = await Promise.all(clips.map((uri) => isClipConsumed(uri)));
+    return clips.filter((_uri, index) => !states[index]);
   } catch (error) {
     log.warn('[dictation] could not list kept clips', error);
     return [];
@@ -63,11 +66,20 @@ export function removeClip(uri: string | null | undefined): Promise<void> {
 }
 
 /** Sign-out: every user's kept clips go, so the next person on the phone never gets them. */
-export async function removeAllClips(): Promise<void> {
+export async function removeAllClips(userId?: string): Promise<void> {
   try {
     const names = await listClipDirectory();
-    await Promise.all(names.filter((name) => name.startsWith(PREFIX)).map((name) => removeClip(clipDirectory() + name)));
+    await Promise.all(names.filter((name) => name.startsWith(userId ? `${PREFIX}${userId}-` : PREFIX)).map((name) => removeClip(clipDirectory() + name)));
   } catch (error) {
     log.warn('[dictation] could not clear kept clips', error);
   }
+}
+
+/** A persisted completion marker prevents replay even if deleting the audio fails. No words are stored here. */
+export async function markClipConsumed(uri: string): Promise<void> {
+  await AsyncStorage.setItem(`kortix.dictation.consumed:${uri}`, '1');
+}
+
+export async function isClipConsumed(uri: string): Promise<boolean> {
+  return (await AsyncStorage.getItem(`kortix.dictation.consumed:${uri}`)) === '1';
 }

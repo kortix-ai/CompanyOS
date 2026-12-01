@@ -49,7 +49,8 @@ import {
   levelFromMetering,
   pushLevel,
 } from '@/lib/session/dictation';
-import { clipFileName, keptClips, removeClip } from '@/lib/session/dictation-clips';
+import { clipFileName, keptClips, removeClip, isClipConsumed, markClipConsumed } from '@/lib/session/dictation-clips';
+import { persistDictationDraft } from '@/stores/composer-draft-store';
 import { resetAudioMode } from '@/lib/sounds';
 
 /** One waveform bar per sample. */
@@ -122,11 +123,13 @@ export function useDictation({
   value,
   onChangeText,
   projectId,
+  draftKey,
 }: {
   value: string;
   onChangeText: (text: string) => void;
   /** The workspace the words are billed to. Without one there is no mic. */
   projectId?: string;
+  draftKey?: string | null;
 }): Dictation {
   const toast = useToast();
   const { user } = useAuthContext();
@@ -151,6 +154,8 @@ export function useDictation({
   valueRef.current = value;
   const onChangeRef = React.useRef(onChangeText);
   onChangeRef.current = onChangeText;
+  const draftKeyRef = React.useRef(draftKey);
+  draftKeyRef.current = draftKey;
   const projectRef = React.useRef(projectId);
   projectRef.current = projectId;
   const userRef = React.useRef(userId);
@@ -209,6 +214,7 @@ export function useDictation({
       s.upload = abort;
       let text: string;
       try {
+        if (await isClipConsumed(uri)) { teardown(); return; }
         const file = await FileSystem.getInfoAsync(uri);
         if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
         ({ text } = await transcribeDictation(
@@ -218,7 +224,8 @@ export function useDictation({
         ));
       } catch (error) {
         // Cancelled or unmounted meanwhile: the clip stays on disk.
-        if (session.current !== s || projectRef.current !== pid || userRef.current !== uid) return;
+        if (session.current !== s) return;
+        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
         teardown();
         keep(uri);
         const failure = dictationFailure(error);
@@ -235,15 +242,30 @@ export function useDictation({
         uploadingClips.delete(uri);
       }
       // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
-      if (session.current !== s || projectRef.current !== pid || userRef.current !== uid) return;
-      teardown();
+      if (session.current !== s) return;
+        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
       if (text) {
-        onChangeRef.current(dictationDraft(valueRef.current, text));
+        const next = dictationDraft(valueRef.current, text);
+        try {
+          const key = draftKeyRef.current;
+          if (!key) throw new Error('No persistent composer draft is available.');
+          await persistDictationDraft(key, next);
+          await markClipConsumed(uri);
+        } catch (error) {
+          teardown();
+          keep(uri);
+          toast.error('Could not save the dictated words. Your recording is kept.');
+          return;
+        }
+        if (session.current !== s) return;
+        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
+        onChangeRef.current(next);
         haptics.success();
       } else {
         toast.info("Didn't catch that.");
       }
-      // The words are in the composer: only now may the clip go.
+      teardown();
+      // The words are persisted and in the composer: only now may the clip go.
       consumedClips.add(uri);
       forget(uri);
     },

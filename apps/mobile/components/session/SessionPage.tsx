@@ -2107,6 +2107,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!trimmed || !activeQuestion) return;
       // The send parks the question: hold its card until the asks list has it.
       setHeldQuestion(activeQuestion);
+      // Sent: the keyboard goes down (iOS and Android), so the question card
+      // and the agent's reply are in view.
+      KeyboardController.dismiss();
       const asked =
         activeQuestion.questions[questionStepRef.current]?.question ??
         activeQuestion.questions.map((q) => q.question).join('\n');

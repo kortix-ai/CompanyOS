@@ -130,6 +130,7 @@ import {
   EmailInboxHome,
   EmailSenderPolicyDialog,
 } from '../connectors/detail/email-inboxes';
+import { ChannelDeliveryFailure } from './component/channel-delivery-failure';
 import { credentialWriteTarget, oauth2DiscoveryConnectionKey } from './connector-credential-target';
 import {
   buildOAuth2ApplicationInput,
@@ -739,6 +740,10 @@ export function ConnectionsList({
           ? [
               inbox.email !== connection.label ? <span key="address">{inbox.email}</span> : null,
               <EmailInboxHome key="home" inbox={inbox} />,
+              // Its emails start no session until the cause is fixed: say so on the row.
+              inbox.delivery?.failing_since ? (
+                <ChannelDeliveryFailure key="delivery" outcome={inbox.delivery} unit="email" />
+              ) : null,
             ]
           : undefined
       }
@@ -2818,7 +2823,7 @@ export function SetCredentialModal({
           </div>
         ) : plan.kind === 'client_id_required' ? (
           <BannerAlert variant="default" ><BannerAlertTitle>{tI18nHardcoded.raw('i18nComplete.textcb7c06207756')}</BannerAlertTitle><BannerAlertDescription>
-            {tI18nHardcoded.raw('i18nComplete.text0dbb23e7febb')}
+            {plan.reason ?? tI18nHardcoded.raw('i18nComplete.text0dbb23e7febb')}
           </BannerAlertDescription></BannerAlert>
         ) : plan.kind === 'manual' && !manualSetup ? (
           <BannerAlert variant="default" ><BannerAlertTitle>{tI18nHardcoded.raw('i18nComplete.texteb99bb9a22f3')}</BannerAlertTitle><BannerAlertDescription>

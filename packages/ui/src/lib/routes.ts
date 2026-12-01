@@ -74,6 +74,12 @@ export interface UiRoutes {
    */
   sessionSpaces?: (projectId: string) => string | null;
   sessionSpace?: (projectId: string, groupId: string) => string | null;
+  /**
+   * The workspace's Bots (flag `kortix_bot`), and one Bot's page (its private
+   * chat) with `botId`. An apps/web page: a host that maps any route links it
+   * only when it maps `bots` too.
+   */
+  bots?: (projectId: string, botId?: string) => string | null;
 }
 
 const DEFAULT_ROUTES = {
@@ -99,6 +105,7 @@ const DEFAULT_ROUTES = {
   inbox: () => '/inbox',
   sessionSpaces: (p: string) => `/workspaces/${p}/spaces`,
   sessionSpace: (p: string, groupId: string) => `/workspaces/${p}/space/${encodeURIComponent(groupId)}`,
+  bots: (p: string, botId?: string) => `/workspaces/${p}/bot${botId ? `/${encodeURIComponent(botId)}` : ''}`,
 };
 
 export const defaultUiRoutes: UiRoutes = DEFAULT_ROUTES;
@@ -120,7 +127,8 @@ export function setUiRoutes(overrides: Partial<UiRoutes>): void {
   const ownsAll = Object.keys(overrides).length === 0;
   const sessionSpaces = overrides.sessionSpaces ?? (ownsAll ? DEFAULT_ROUTES.sessionSpaces : undefined);
   const sessionSpace = overrides.sessionSpace ?? (ownsAll ? DEFAULT_ROUTES.sessionSpace : undefined);
-  routes = { ...DEFAULT_ROUTES, ...overrides, ...(admin ? { admin } : {}), review, inbox, sessionSpaces, sessionSpace };
+  const bots = overrides.bots ?? (ownsAll ? DEFAULT_ROUTES.bots : undefined);
+  routes = { ...DEFAULT_ROUTES, ...overrides, ...(admin ? { admin } : {}), review, inbox, sessionSpaces, sessionSpace, bots };
 }
 
 export function uiRoutes(): UiRoutes {

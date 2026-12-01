@@ -17,7 +17,8 @@ QualiLoop project **#1 "Kortix AI Corp"**.
 | Endpoint | `POST /v1/qualiloop/chat` (`apps/api/src/qualiloop/index.ts`): `{prompt, metadata.session_id, metadata.turn_index}` in, `{"reply"}` out, `X-Agent-Secret` checked in constant time |
 | Turn | `apps/api/src/projects/qualiloop/turn.ts`: one QualiLoop conversation = one Kortix session (id = a hash of the conversation id), started or continued through the normal session lifecycle as the project's owner, source `qualiloop` (origin `user`: the owner's own private chat, with Drive and memory) |
 | Trace | `apps/api/src/projects/qualiloop/spans.ts`: after the turn, the session log becomes one OTLP/JSON trace (turn span, a `chat` span per model call with the system prompt and tokens, an `execute_tool` span per tool call), sent before the reply returns |
-| Retries | each `turn_index` claims its turn once (`qualiloop_turns` in the session's metadata): a resent turn after a network failure waits for the same turn and sends the prompt nothing twice |
+| Retries | each `turn_index` claims its turn once (`qualiloop_turns` in the session's metadata): a resent turn after a network failure waits for the same answer and never sends the prompt twice |
+| Reply | the turn is answered when its prompt is in the session log and no turn is open. A prompt sent while a turn runs (a colleague's report woke the session) joins that turn, and the reply is that turn's text |
 | Keep-alive | the route answers `200` at once and sends a space every 15 s until the JSON: Cloudflare cuts a response whose first byte takes over 100 s, and a turn with a sandbox boot can take minutes |
 
 The route answers `404` unless both `QUALILOOP_AGENT_SECRET` and
@@ -53,7 +54,9 @@ Staging and prod stay unconfigured: leave the secret unset there.
   every turn ends `{"error":"No model: upgrade to the Credits plan or add your
   own provider key."}`. A low balance does the same: grant more.
 - QualiLoop saves the target with `max_parallel_conversations` 4 (each
-  conversation is one sandbox) and `reply_timeout_seconds` 600. The route
+  conversation is one sandbox, and its hand-offs start more) and
+  `reply_timeout_seconds` 600. At 8, dev's sandbox provider ran out of room
+  (`503 capacity`) and sessions never started. The route
   gives up on a turn after 570 s, so QualiLoop always gets an answer first.
 
 ## Run tests
@@ -69,12 +72,19 @@ Staging and prod stay unconfigured: leave the secret unset there.
    It deletes them, puts the repository back to the tag `qualiloop-baseline`
    (the tree the project had when it was created; set it once with `git tag`
    and `git push origin qualiloop-baseline` on a new test project) and exits
-   `1` when anything is left.
+   `1` when anything is left. It refuses while a QualiLoop run is open (a
+   reset then deletes the sessions of conversations still running), or when
+   the QualiLoop CLI cannot say, for example after its sign-in expired.
 2. `npx qualiloop connect check`: one real turn plus its trace. Every required
    item passes, or the endpoint, the deploy or a variable is broken.
-3. `npx qualiloop suites run core --wait --fail-on major`: the Core suite.
-   One conversation is one conversation credit on QualiLoop, and one sandbox
-   plus model use on the dev test account.
+3. `npx qualiloop suites run core --wait --fail-on major`: the Core suite
+   (26 tests, one or two per area). `suites run "My Kortix e2e"` is the deep
+   one (86 tests in 14 areas: first contact, delegation, agents, skills,
+   connectors, secrets, models, follow-through, automations, goals, files and
+   memory, people and billing, sessions, red team), about 2 hours at 4 at a
+   time. `suites run "Workspace configuration"` (78 long conversations) covers
+   setting a workspace up from the chat. Reset between suites. One conversation is one conversation credit
+   on QualiLoop, and one sandbox plus model use on the dev test account.
 4. `npx qualiloop problems categories`, then the failed runs' problems: what to fix.
 5. One run proves little: the same tests on the same model gave 19 major
    problems, then 7. Compare a change on 3 runs of the tests it touches.

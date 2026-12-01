@@ -64,7 +64,7 @@ import { messageAvatarPerson, messageSessionAuthor, type AvatarPerson } from '@/
 import { stopRefusalMessage, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
 import { ParticipantAvatar } from '@/components/session/ParticipantAvatar';
 import { latestAssistantAgent, threadAgents } from '@/lib/session/composer-config';
-import { isModelUnavailable } from '@/lib/session/composer-model';
+import { agentRunsProgram, isModelUnavailable } from '@/lib/session/composer-model';
 import { offeredModelCount } from '@/lib/session/model-picker';
 import type { SubAgentRelation } from '@/lib/session/sub-agents';
 import { anchorChangeRequests, sessionChangeRequests } from '@/lib/session/session-change-requests';
@@ -79,10 +79,9 @@ import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 
-import { forgetSeededPrompt, seedEchoed, seededPromptOf } from '@/lib/session/first-prompt-seed';
+import { useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
 import {
   addOptimisticMessage,
-  isOptimisticMessage,
   markOptimisticAccepted,
   removeOptimisticMessage,
   removeSessionMessage,
@@ -103,7 +102,10 @@ import {
   promptRuntimeMessage,
   rejectQuestion,
   usePermissionSelfHeal,
+  useAnswerSessionAsk,
   useQuestionSelfHeal,
+  useSessionAsks,
+  useSessionNeedsYou,
   useSessionPrompts,
   useSessionStreamConnected,
   useRuntimeCommands,
@@ -532,31 +534,51 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => ({ projectId: projectId ?? '', sessionId: projectSessionId ?? '', runtimeSessionId: sessionId }),
     [projectId, projectSessionId, sessionId],
   );
-  const storeThread = useSessionLogThread(threadSource, isSubThread ? sessionId : undefined, {
-    throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
-  });
-  // The first prompt's seed (`firstPromptSeed`) leaves once the log holds its
-  // echo. The log names the prompt by the server's id and the v2 stream sends
-  // no v1 echo, so the SDK's optimistic swap never fires for it: without this
-  // the thread shows the prompt twice, the seed under the reply. The thread
-  // hides the seed from the first snapshot that holds the echo; the effect
-  // then removes it from the store.
-  const echoedSeedId = useMemo(() => {
-    const seed = seededPromptOf(sessionId);
-    if (!seed) return null;
-    const optimistic = (id: string) => isOptimisticMessage(sessionId, id);
-    return seedEchoed(storeThread?.messages, seed, optimistic) ? seed.id : null;
-  }, [sessionId, storeThread]);
-  useEffect(() => {
-    const seedId = seededPromptOf(sessionId)?.id;
-    if (!seedId) return;
-    if (!isOptimisticMessage(sessionId, seedId)) return void forgetSeededPrompt(sessionId);
-    if (seedId !== echoedSeedId) return;
-    removeOptimisticMessage(sessionId, seedId);
-    forgetSeededPrompt(sessionId);
-  }, [sessionId, echoedSeedId]);
+  // Without the first prompt's seed once the log holds its echo.
+  const storeThread = useThreadWithoutEchoedSeed(
+    sessionId,
+    useSessionLogThread(threadSource, isSubThread ? sessionId : undefined, {
+      throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
+    })
+  );
   const sessionStatus = useSessionStatus(sessionId);
-  const pendingQuestions = usePendingQuestions(sessionId);
+  const liveQuestions = usePendingQuestions(sessionId);
+  // Asks that parked (web's `parkedAsks`): a message sent while a question
+  // is open, such as a clarification, parks the question server-side and
+  // drops it from the live list. It still waits on the user, so it keeps its
+  // card, and it is answered through the asks API.
+  const asksEnabled = Boolean(projectId && projectSessionId);
+  const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', { enabled: asksEnabled }).asks;
+  const refetchAsks = useSessionAsks(projectId ?? '', { enabled: asksEnabled }).refetch;
+  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
+  // The question a clarification was just sent about: shown while it moves
+  // from the live list to the parked asks, so its card (and the picks in it)
+  // does not drop out in between.
+  const [heldQuestion, setHeldQuestion] = useState<QuestionRequest | null>(null);
+  const pendingQuestions = useMemo(() => {
+    const live = new Set(liveQuestions.map((q) => q.id));
+    const parked = parkedAsks
+      .filter((ask) => ask.kind === 'question' && ask.question && !live.has(ask.request_id))
+      .map((ask): QuestionRequest => ({
+        id: ask.request_id,
+        sessionID: sessionId,
+        questions: ask.question!.questions as QuestionRequest['questions'],
+      }));
+    const merged = parked.length ? [...liveQuestions, ...parked] : liveQuestions;
+    if (heldQuestion && !merged.some((q) => q.id === heldQuestion.id)) return [heldQuestion, ...merged];
+    return merged;
+  }, [liveQuestions, parkedAsks, sessionId, heldQuestion]);
+  // The hold ends once the parked asks list the question, or after 20 s.
+  // While the question is still live the hold adds nothing (the id is listed once).
+  useEffect(() => {
+    if (!heldQuestion) return;
+    if (parkedAsks.some((ask) => ask.request_id === heldQuestion.id)) {
+      setHeldQuestion(null);
+      return;
+    }
+    const timer = setTimeout(() => setHeldQuestion(null), 20_000);
+    return () => clearTimeout(timer);
+  }, [heldQuestion, parkedAsks]);
   const pendingPermissions = usePendingPermissions(sessionId);
 
   // Is the thread working? The session's own thread reads the SDK's projection
@@ -661,13 +683,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [sessionId, storedFailedSends, failedSends]);
   const thread = useMemo(() => {
-    const shown =
-      echoedSeedId && storeThread
-        ? { ...storeThread, messages: storeThread.messages.filter((m) => m.message_id !== echoedSeedId) }
-        : storeThread;
-    if (Object.keys(failedSends).length === 0) return shown;
-    return threadWithFailedSends(shown ?? emptyThread(sessionId), failedSends);
-  }, [sessionId, storeThread, echoedSeedId, failedSends]);
+    if (Object.keys(failedSends).length === 0) return storeThread;
+    return threadWithFailedSends(storeThread ?? emptyThread(sessionId), failedSends);
+  }, [sessionId, storeThread, failedSends]);
   // Handlers read the thread at call time (an edit's rewind).
   const threadRef = useRef(thread);
   threadRef.current = thread;
@@ -987,6 +1005,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const modelUnavailable = isModelUnavailable({
     loading: modelsLoading,
     modelCount: offeredModelCount(models),
+    // The session's agent: the one it was created with, else the project default.
+    programAgent: agentRunsProgram(projectConfig, boundAgentName ?? projectConfig?.default_agent),
   });
   const connectSheetRef = useRef<SheetRef>(null);
   const handleConnectModel = useCallback(() => {
@@ -2003,12 +2023,32 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, []);
 
   // Question reply/reject handlers
+  /** The asks API id of a parked question, refetching the asks once when it is not listed yet. */
+  const parkedAskIdFor = useCallback(
+    async (requestId: string): Promise<string | undefined> => {
+      const listed = parkedAsks.find((ask) => ask.request_id === requestId);
+      if (listed) return listed.id;
+      const { data } = await refetchAsks();
+      return data?.asks.find((ask) => ask.kind === 'question' && ask.request_id === requestId)?.id;
+    },
+    [parkedAsks, refetchAsks],
+  );
+
   const handleQuestionReply = useCallback(
     async (requestId: string, answers: string[][]) => {
+      // A live question is answered on the runtime; a parked one through the asks API.
+      if (!liveQuestions.some((q) => q.id === requestId)) {
+        const askId = await parkedAskIdFor(requestId);
+        if (askId) {
+          await answerParkedAsk.mutateAsync({ askId, answer: { answers } });
+          setHeldQuestion((held) => (held?.id === requestId ? null : held));
+          return;
+        }
+      }
       if (!runtimeReady) throw new Error('Runtime not ready');
       await answerQuestion(requestId, answers);
     },
-    [runtimeReady],
+    [runtimeReady, liveQuestions, parkedAskIdFor, answerParkedAsk],
   );
 
   // Permission reply — the Deny / Allow always / Allow once prompt under a
@@ -2033,12 +2073,56 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const handleQuestionReject = useCallback(
     async (requestId: string) => {
+      // Skipping a parked question closes it; nothing runs, so nothing is stopped.
+      if (!liveQuestions.some((q) => q.id === requestId)) {
+        const askId = await parkedAskIdFor(requestId);
+        if (askId) {
+          await answerParkedAsk.mutateAsync({ askId, answer: { dismiss: true } });
+          setHeldQuestion((held) => (held?.id === requestId ? null : held));
+          return;
+        }
+      }
       if (!runtimeReady) throw new Error('Runtime not ready');
       await rejectQuestion(requestId);
       // A member who may not stop the run only dismisses the question.
       if (canStop) handleStop();
     },
-    [runtimeReady, canStop, handleStop],
+    [runtimeReady, canStop, handleStop, liveQuestions, parkedAskIdFor, answerParkedAsk],
+  );
+
+  // The question step on screen, so a clarification names that question.
+  const questionStepRef = useRef(0);
+  const handleQuestionStepChange = useCallback((step: number) => {
+    questionStepRef.current = step;
+  }, []);
+  useEffect(() => {
+    questionStepRef.current = 0;
+  }, [activeQuestion?.id]);
+
+  // The chat input while a question is open: a clarification, sent as a
+  // steer (web's `onDiscuss`), never an answer. The question stays open.
+  const handleQuestionClarify = useCallback(
+    (text: string, options: PromptOptions) => {
+      const trimmed = text.trim();
+      if (!trimmed || !activeQuestion) return;
+      // The send parks the question: hold its card until the asks list has it.
+      setHeldQuestion(activeQuestion);
+      // Sent: the keyboard goes down (iOS and Android), so the question card
+      // and the agent's reply are in view.
+      KeyboardController.dismiss();
+      const asked =
+        activeQuestion.questions[questionStepRef.current]?.question ??
+        activeQuestion.questions.map((q) => q.question).join('\n');
+      void handleEnqueue(
+        `Please clarify this question (this is not my answer):\n${asked}\n\n${trimmed}`,
+        options,
+        undefined,
+        'steer',
+      )
+        .then(() => void refetchAsks())
+        .catch(() => setHeldQuestion(null));
+    },
+    [activeQuestion, handleEnqueue, refetchAsks],
   );
 
   // Command handler — executes a slash command via the server
@@ -2458,24 +2542,30 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
         <View onLayout={handleBottomAreaLayout}>
+        {/* A question docks above the chat input, which stays: answers are
+            given in the card, and the chat input asks the agent about the
+            question (a clarification, never an answer), as on web. */}
         {hasQuestion && activeQuestion ? (
           <QuestionPrompt
             key={activeQuestion.id}
             request={activeQuestion}
             onReply={handleQuestionReply}
             onReject={handleQuestionReject}
-            autoFocus={bottomSwap.keepKeyboard}
+            onStepChange={handleQuestionStepChange}
           />
-        ) : (
+        ) : null}
           <SessionChatInput
+            // A new field per question: the draft typed before it waits (and
+            // comes back after), and the keyboard stays as it was.
+            key={activeQuestion ? `clarify-${activeQuestion.id}` : 'composer'}
             autoFocus={bottomSwap.keepKeyboard}
             inputNativeID={composerInputNativeID}
-            onSend={handleSend}
-            onStop={canStop ? handleStop : undefined}
-            isBusy={isBusy}
-            initialText={savedInputText}
-            onTextChange={handleTextChange}
-            draftKey={draftKey({ kind: 'session', sessionId })}
+            onSend={hasQuestion ? handleQuestionClarify : handleSend}
+            onStop={hasQuestion ? undefined : canStop ? handleStop : undefined}
+            isBusy={hasQuestion ? false : isBusy}
+            initialText={hasQuestion ? '' : savedInputText}
+            onTextChange={hasQuestion ? undefined : handleTextChange}
+            draftKey={hasQuestion ? null : draftKey({ kind: 'session', sessionId })}
             agent={resolved.agent}
             agents={resolvedAgents}
             onAgentChange={handleAgentChange}
@@ -2497,15 +2587,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             projectId={projectId}
             // Files go through the prompt inbox, which delivers to the
             // session's root: a sub-agent's thread sends text only.
-            canAttach={Boolean(projectId && projectSessionId) && !isSubThread}
+            canAttach={Boolean(projectId && projectSessionId) && !isSubThread && !hasQuestion}
             disabled={subThreadReadOnly}
-            placeholder={subThreadReadOnly ? 'This sub-agent takes no messages' : undefined}
-            onEnqueue={handleEnqueue}
-            commands={composerCommands}
-            onCommand={handleCommand}
+            placeholder={
+              subThreadReadOnly
+                ? 'This sub-agent takes no messages'
+                : hasQuestion
+                  ? 'Have a question? Ask for clarification'
+                  : undefined
+            }
+            onEnqueue={hasQuestion ? undefined : handleEnqueue}
+            commands={hasQuestion ? undefined : composerCommands}
+            onCommand={hasQuestion ? undefined : handleCommand}
             inputSlot={inputSlot}
           />
-        )}
         </View>
       </View>
       </Reanimated.View>

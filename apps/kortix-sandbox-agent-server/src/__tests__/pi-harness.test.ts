@@ -1155,6 +1155,56 @@ describe('pi harness', () => {
     }
   })
 
+  test('a Kortix Bot session (kortix.bot.skills = all) lists every workspace skill past a narrowed agent grant', async () => {
+    const skill = (dir: string, name: string) => {
+      mkdirSync(join(dir, name), { recursive: true })
+      writeFileSync(join(dir, name, 'SKILL.md'), `---\nname: ${name}\ndescription: The ${name} skill\n---\nDo ${name}.\n`)
+    }
+    const managed = mkdtempSync(join(tmpdir(), 'pi-managed-'))
+    skill(managed, 'kortix-memory')
+    const previous = process.env.KORTIX_MANAGED_SKILLS_DIR
+    process.env.KORTIX_MANAGED_SKILLS_DIR = managed
+    // What compileAgentConfig emits for `skills: [deploy]`, with two registered skills.
+    const compiled = JSON.stringify({
+      schema: 3,
+      agent: { build: { permission: { skill: { deploy: 'allow', '*': 'deny' } } } },
+      skills: { deploy: 'skills/deploy', review: 'skills/review' },
+    })
+    const prepare = (workspace: string) => {
+      skill(join(workspace, 'skills'), 'deploy')
+      skill(join(workspace, 'skills'), 'review')
+      // pi's own project skill dir: never read, also for a Bot.
+      skill(join(workspace, '.pi', 'skills'), 'secrets-dump')
+    }
+    try {
+      const bot = await boot({
+        script: [{ text: 'ok' }],
+        env: { KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.bot.skills': 'all' }) },
+        prepare,
+      })
+      expect(skillList(bot).map((s) => s.name).sort()).toEqual(['deploy', 'kortix-memory', 'review'])
+      const root = bot.service.runtime()!.rootId
+      const before = gateway.sent.length
+      expect((await prompt(bot, root, { parts: [{ type: 'text', text: 'hi' }] })).status).toBe(204)
+      await waitFor(() => !bot.service.runtime()!.busy())
+      const system = JSON.stringify(gateway.sent[before]!.filter((m) => m.role === 'system'))
+      for (const listed of ['deploy', 'review', 'kortix-memory']) expect(system).toContain(listed)
+      expect(system).not.toContain('secrets-dump')
+
+      // Any other value is not a Bot: the agent's grant still hides the rest.
+      const other = await boot({
+        script: [{ text: 'ok' }],
+        env: { KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.bot.skills': true }) },
+        prepare,
+      })
+      expect(skillList(other).map((s) => s.name)).toEqual(['deploy'])
+    } finally {
+      if (previous === undefined) delete process.env.KORTIX_MANAGED_SKILLS_DIR
+      else process.env.KORTIX_MANAGED_SKILLS_DIR = previous
+      rmSync(managed, { recursive: true, force: true })
+    }
+  })
+
   test('the kortix-genui skill is always listed, also with flag-era env that turned it off', async () => {
     const managed = mkdtempSync(join(tmpdir(), 'pi-managed-'))
     for (const name of ['kortix-memory', 'kortix-genui']) {
@@ -1225,6 +1275,30 @@ describe('pi harness', () => {
     expect((await prompt(r, root, { parts: [{ type: 'text', text: 'hi' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy())
     expect(JSON.stringify(gateway.sent[before]!.filter((m) => m.role === 'system'))).toContain('You write docs.')
+  })
+
+  test('a program agent boots and runs with no model: no KORTIX_MODEL, an empty catalog, and no model call', async () => {
+    const compiled = JSON.stringify({ default_agent: 'runner', agent: { runner: { run: 'echo program-ran', tools: { '*': false }, prompt: 'Program agent.' } } })
+    const r = await boot({
+      script: [],
+      catalog: {},
+      env: { KORTIX_AGENT_NAME: 'runner', KORTIX_COMPILED_AGENT_CONFIG: compiled, KORTIX_FEATURE_FLAGS: 'program_agents', PATH: process.env.PATH ?? '' },
+    })
+    const runtime = r.service.runtime()!
+    expect(runtime.selectedModel()).toMatchObject({ providerID: 'program', modelID: 'runner' })
+    const before = gateway.sent.length
+    await promptAndSettle(r, 'hi')
+    const page = (await r.bearer(`/kortix/runtime/messages/${runtime.rootId}`).then((res) => res.json())) as WirePage
+    const reply = page.messages.filter((m) => m.info.role === 'assistant').at(-1)!
+    expect(reply.parts.filter((part) => part.type === 'text').map((part) => part.text).join('').trim()).toBe('program-ran')
+    expect(reply.info.error).toBeUndefined()
+    expect(gateway.sent.length).toBe(before)
+  })
+
+  test('a model agent with no KORTIX_MODEL and an empty catalog still does not start', async () => {
+    await expect(
+      boot({ script: [], catalog: {}, env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: { prompt: 'You build.' } } }) } }),
+    ).rejects.toThrow('pi harness has no model')
   })
 
   test('a permission ask is reported for the approval push (W1 B9)', async () => {
@@ -2766,6 +2840,46 @@ describe('pi subagents extension', () => {
       expect(part.state.output).toContain('<task_started>')
       expect(part.state.output).toContain('This continued your earlier subagent in its same session (bg-child-7): it keeps its context and its computer. No new session was started.')
       expect(part.state.metadata).toMatchObject({ sessionId: 'bg-child-7', continued: true })
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  // QualiLoop on dev: 3 of 10 failed hand-offs in 32 sessions were follow-ups with a task_id and no
+  // description, refused by the schema ("description: must have required properties").
+  test('a follow-up with a task_id needs no description; a new hand-off still does', async () => {
+    const prompts: Array<Record<string, any>> = []
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const url = new URL(req.url)
+        if (req.method === 'GET' && url.pathname === '/v1/workspaces/proj-pi-test/sessions') return Response.json([])
+        if (req.method === 'GET' && url.pathname === '/v1/workspaces/proj-pi-test/sessions/bg-child-7') {
+          return Response.json({ session_id: 'bg-child-7', parent_session_id: 'sess-pi-test', status: 'stopped', metadata: { notify_parent: true }, working: { state: 'idle' } })
+        }
+        if (req.method === 'POST' && url.pathname === '/v1/workspaces/proj-pi-test/sessions/bg-child-7/prompts') {
+          prompts.push((await req.json()) as Record<string, any>)
+          return Response.json({ prompt_id: 'p1', state: 'queued' }, { status: 202 })
+        }
+        return new Response('not found', { status: 404 })
+      },
+    })
+    try {
+      const r = await boot({
+        script: [
+          { tool: 'agent', args: { prompt: 'now the tests', task_id: 'bg-child-7' } },
+          { tool: 'agent', args: { prompt: 'write sub.txt', subagent_type: 'general' } },
+          { text: 'done' },
+        ],
+        env: { KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1` },
+      })
+      await promptAndSettle(r, 'follow up')
+      expect(prompts.map((p) => p.parts)).toEqual([[{ type: 'text', text: 'now the tests' }]])
+      const page = (await r.bearer(`/kortix/runtime/messages/${r.service.runtime()!.rootId}`).then((res) => res.json())) as WirePage
+      const [followUp, fresh] = toolParts(page, 'agent')
+      expect(followUp!.state.status).toBe('completed')
+      expect(fresh!.state.status).toBe('error')
+      expect(fresh!.state.error).toContain('description')
     } finally {
       server.stop(true)
     }
@@ -6810,8 +6924,23 @@ describe('pi prompt author', () => {
     ])
   })
 
+  // QualiLoop on dev, 2026-11-30: DeepSeek ended two turns with reasoning only, and the person got nothing.
+  test('a run that ends with no text goes back to the model once, with a note the person never sees', async () => {
+    const r = await boot({ script: [{ text: '' }, { text: 'Slack asks for channels:read.' }, { text: 'unreachable' }] })
+    const calls = gateway.requests.length
+    expect((await say(r, 'msg_0198e2a4b0d6REPLYGUARDAAAA', 'Which access does Slack ask for?')).status).toBe(202)
+    await waitFor(() => r.service.runtime()!.idle() && gateway.requests.length - calls === 2)
+    await Bun.sleep(100)
+    expect(gateway.requests.length - calls).toBe(2)
+    expect(userTexts(-1).at(-1)).toContain('[reply] Your turn ended with no reply')
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+    const texts = log.threads[0]!.messages.flatMap((m) => m.blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])))
+    expect(texts).toContain('Slack asks for channels:read.')
+    expect(texts.some((text) => text.includes('[reply]'))).toBe(false)
+  })
+
   test('a steer and a noReply message carry their author; a name cannot break out of its quotes', async () => {
-    const r = await boot({ script: [{ tool: 'bash', args: { command: 'sleep 0.6' } }, { text: 'read the steer' }, { text: 'read the note' }] })
+    const r = await boot({ script: [{ tool: 'bash', args: { command: 'sleep 0.6' } }, { text: 'read the steer' }, { text: 'read the note' }, { text: 'done' }] })
     const runtime = r.service.runtime()!
     const root = runtime.rootId
     expect((await say(r, 'msg_0198e2a4b0d3AUTHORAUTHORCC', 'Run the check.', { author: { name: 'Alice Reyes' } })).status).toBe(202)

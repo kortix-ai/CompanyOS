@@ -43,6 +43,7 @@ import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 import { projectSessions } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
+import { finishBotRun } from './lib/bots/runs';
 import { db } from '../shared/db';
 import { registerSessionFailureNotifier } from '../shared/session-failure-notifier';
 import { registerTurnLostNotifier } from '../shared/turn-lost-notifier';
@@ -116,7 +117,7 @@ export function subagentNoticeText(input: {
     '</kortix_system>',
     ...(taskLines.length > 0 ? ['', ...taskLines] : []),
     '',
-    `Continue your task with this result. To send this subagent a follow-up, call \`agent\` with task_id ${input.childId}. To read its whole transcript: \`kortix sessions log ${input.childId}\`.`,
+    `The person has not seen this report: relay what matters. Say what finished and what still runs, its findings as specific facts, anything it corrects, and where its evidence is. To send this subagent a follow-up, call \`agent\` with task_id ${input.childId}. To read its whole transcript: \`kortix sessions log ${input.childId}\`.`,
   ].join('\n');
 }
 
@@ -138,6 +139,8 @@ export async function notifyParentOfSubagentTurn(input: {
     const aborted = !!input.errorInfo && (ABORT_END_ERROR_NAMES.includes(input.errorInfo.name ?? '') || input.errorInfo.code === 'aborted');
     const status: SubagentNoticeStatus = input.status === 'idle' ? 'completed' : aborted ? 'stopped' : 'error';
     const read = await readReport(child);
+    // A Bot's child run settles with its turn (`kortix_bot`, lib/bots/runs.ts). A no-op for any other session.
+    await finishBotRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
     const turnError = input.status === 'error' ? [input.errorInfo?.name, input.errorInfo?.message].filter(Boolean).join(': ') : '';
     return await deliver(child, parentId, input.turnMessageId ?? `ended:${Date.now()}`, {
       status: read.error && status === 'completed' ? 'error' : status,
@@ -156,6 +159,7 @@ export async function notifyParentOfFailedStart(sessionId: string, message: stri
     const child = await loadSession(sessionId);
     const parentId = child && noticeParentOf(child);
     if (!child || !parentId) return false;
+    await finishBotRun(child.sessionId, 'failed');
     return await deliver(child, parentId, 'start-failed', { status: 'failed', report: '', error: message });
   } catch (err) {
     logger.warn('[subagent-notice] failed-start notice failed', { sessionId, error: err instanceof Error ? err.message : String(err) });

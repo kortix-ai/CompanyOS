@@ -6,8 +6,9 @@
  * (project `member` role, no agent grant at all). Agents are deny-by-default
  * for a member, so before the decision MEMBER could not prompt anything.
  *
- * - A channel's agents (else the project default) run for whoever may post in
- *   the channel: `#general`, a public channel, a private one they are in.
+ * - The project default, plus a legacy channel agent list, runs for whoever
+ *   may post in the channel: `#general`, a public channel, a private one they
+ *   are in. Nothing writes a channel agent list any more (2026-11-28).
  * - Nothing widens outside a channel: a thread in no space, another agent in
  *   the channel, a private channel they are not in, the flag off.
  * - A manager who converts a channel to private is a member after.
@@ -148,7 +149,7 @@ describe('a member with no agent grant posts in a channel', () => {
     expect(res.body).toMatchObject({ state: 'queued' });
   });
 
-  test('a reply in a public channel queues on the channel’s agent (202)', async () => {
+  test('a reply in a public channel queues on its legacy agent (202)', async () => {
     expect((await prompt(S.legal, keys[MEMBER]!)).status).toBe(202);
   });
 
@@ -157,7 +158,7 @@ describe('a member with no agent grant posts in a channel', () => {
   });
 
   test('another agent in the channel is still refused: 403 no access', async () => {
-    const res = await prompt(S.legal, keys[MEMBER]!, 'kortix');
+    const res = await prompt(S.legal, keys[MEMBER]!, 'writer');
     expect(res.status).toBe(403);
     expect(res.body.code).toMatch(/agent_not_accessible|no_agent_access/);
   });
@@ -186,7 +187,11 @@ describe('a member with no agent grant posts in a channel', () => {
       memberTier: true,
       viaChannel: true,
     });
-    // #general lists no agents: the project default runs, unnamed.
+    // The project default runs, unnamed, in #general and in a channel with a legacy list.
+    expect(await resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, 'kortix', undefined, undefined, LEGAL)).toMatchObject({
+      agentName: 'kortix',
+      viaChannel: true,
+    });
     expect(await resolveAndAuthorizeAgentAs(actor, undefined, loaded, PROJECT, undefined, undefined, undefined, general)).toMatchObject({
       agentName: 'kortix',
       viaChannel: true,

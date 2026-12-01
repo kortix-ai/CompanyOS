@@ -149,6 +149,10 @@ export {
   type UseWorkspacesResult,
   type UseWorkspaceOptions,
 } from './use-workspaces';
+// The workspace access gate (read, request, approval poll, restore) and the shell reads warmed once it opens.
+export { errorStatus, useRestoreWorkspace, useWorkspaceAccess, workspaceAccessQueryOptions, type WorkspaceAccess, type WorkspaceAccessWaiting } from './use-workspace-access';
+export { prefetchWorkspaceShell, sandboxHealthQueryOptions } from './prefetch-workspace-shell';
+export { useSessionStatsTotals } from './use-session-stats';
 export { useWorkspaceSecrets, useProjectSecrets, workspaceSecretsKey, projectSecretsKey } from './use-project-secrets';
 export { useAccountSecretResources, useSessionProviderSecretPools, useSubscriptionUsage, useSubscriptionUsages, useSubscriptionConnections } from './use-provider-secrets';
 export {
@@ -192,6 +196,22 @@ export {
   useWorkspaceEvalTrial,
   useWorkspaceEvalTrialFile,
 } from './use-evals';
+export {
+  useAddBotChannel,
+  useAddBotMemoryNote,
+  useArchiveBot,
+  useBot,
+  useBotChannels,
+  useBotChat,
+  useBotInbox,
+  useBotRuns,
+  useBots,
+  useCreateBot,
+  useRemoveBotChannel,
+  useResolveBotInboxItem,
+  useUnarchiveBot,
+  useUpdateBot,
+} from './use-bots';
 export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
@@ -332,6 +352,7 @@ export {
   useWorkspaceSessionGroups, useProjectSessionGroups,
   useRenameWorkspaceSessionGroup, useRenameProjectSessionGroup,
   useUpdateWorkspaceSessionGroup,
+  useUpdateWorkspaceSessionGroupMemory,
   useSetWorkspaceSessionGroupSharing,
   useSetWorkspaceSessionGroupTabs,
   useReorderWorkspaceSessionGroups, useReorderProjectSessionGroups,
@@ -339,6 +360,7 @@ export {
 } from './use-session-groups';
 export * from './use-sessions-needing-input';
 export * from './use-session-asks';
+export * from './use-message-reactions';
 // The review inbox: needs-you counts for badges, and the paged list (KRTX-2316).
 export * from './use-review-summary';
 // The caller's notification inbox, preferences and session watch (KRTX-1742).

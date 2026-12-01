@@ -618,6 +618,8 @@
       "conversationDensityDescription": "How much detail the agent shows in the conversation while it works.",
       "richAnswers": "Rich answers",
       "richAnswersDescription": "Show comparisons, tables, charts, and maps as visuals in answers. When off, the same content appears as text.",
+      "foldFinishedWork": "Fold finished work",
+      "foldFinishedWorkDescription": "When a reply is done, its steps fold under one “Worked for” line. The answer and anything it made stay open.",
       "wallpaper": "Wallpaper",
       "wallpaperDescription": "The background behind your workspace.",
       "defaultWallpaper": "Default",
@@ -1193,7 +1195,7 @@
         },
         "platinum_cache": {
           "name": "Workspace cache",
-          "description": "New sessions start with /workspace restored from this project's saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace."
+          "description": "New sessions start with /workspace restored from this workspace's saved cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A workspace admin saves a prepared session as the cache. Off, every session starts with an empty /workspace."
         },
         "sidebar_rail": {
           "name": "Sidebar rail",
@@ -1201,7 +1203,7 @@
         },
         "kortix_bot": {
           "name": "Kortix Bot",
-          "description": "A Bot page under Home in the sidebar rail. A bot works in the background and brings you the result. The page is a placeholder: bots are not built yet."
+          "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
         }
       },
       "channelsSwitch": {
@@ -1690,6 +1692,11 @@
       "more": "More",
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
+      "appsEmpty": "No apps yet",
+      "artifactsEmpty": "No artifacts yet",
+      "goalsEmpty": "No goals yet",
+      "searchGoals": "Search goals",
+      "noMatches": "No matches",
       "bot": "Bots"
     },
     "customize": "Customize",
@@ -2044,6 +2051,8 @@
     "uploadingFilesOne": "Uploading {count} file...",
     "uploadingFilesMany": "Uploading {count} files...",
     "scrollToBottom": "Scroll to bottom",
+    "workedFor": "Worked for {duration}",
+    "worked": "Worked",
     "tools": "Tools",
     "instructions": "Instructions",
     "triggers": "Triggers",
@@ -2258,6 +2267,10 @@
       "missingOther": "{count, plural, one {# other item} other {# other items}}",
       "restoreNote": "Session restored from saved history",
       "harnessSwitch": "Continued with {harness}",
+      "modelSwitch": "Switched to {to}",
+      "modelSwitchFrom": "Switched from {from} to {to}",
+      "modelSwitchAgent": "The agent switched to {to}",
+      "modelSwitchAgentFrom": "The agent switched from {from} to {to}",
       "showOutOfContext": "Show messages outside context",
       "fullTextPreview": "{count, plural, one {A long text here shows its first 16 kB.} other {# long texts here show their first 16 kB.}}",
       "fullTextShow": "Show full text ({size})",
@@ -2281,7 +2294,10 @@
       "retry": "Retry",
       "resume": "Resume",
       "agentIsWorking": "{agent} is working",
-      "needsYouOn": "Needs you: {header}"
+      "needsYouOn": "Needs you: {header}",
+      "seeAllSources": "See all",
+      "sources": "{count, plural, one {# source} other {# sources}}",
+      "sourcesTitle": "Sources"
     },
     "panel": {
       "outputNew": "New",
@@ -2434,6 +2450,7 @@
   },
   "threads": {
     "title": "Threads",
+    "scrollToBottom": "Scroll to bottom",
     "newThread": "New Thread",
     "sendMessage": "Send message",
     "queueList": "Waiting messages",
@@ -2565,7 +2582,7 @@
       "minimum": "Minimum top-up is {amount}.",
       "contactSales": "For more than {amount}, contact sales.",
       "creditHint": "{credits} credits · added as soon as you pay.",
-      "noExpiry": "Credits never expire. $1 = 100 credits, plus a bonus from $50.",
+      "noExpiry": "Credits never expire. $1 = 100 credits.",
       "processing": "Processing",
       "addAmount": "Add {amount}",
       "addCredits": "Add credits",
@@ -2574,7 +2591,6 @@
       "amountGroup": "Top-up amount",
       "customAmount": "Custom amount in dollars",
       "custom": "Custom",
-      "creditHintBonus": "{credits} credits + {bonus} bonus · added as soon as you pay.",
       "autoTopupOff": "Auto top-up: off",
       "autoTopupOn": "Auto top-up: adds {amount} when the balance drops below {threshold} credits",
       "ledgerBonus": "Top-up bonus"
@@ -2618,8 +2634,7 @@
       "paymentNeeded": "Add a payment method for auto top-up to run.",
       "turnedOffAfterFailure": "Auto top-up turned off on {date}: the last charge failed ({reason}). Update the payment method, then turn auto top-up back on.",
       "lastChargeFailed": "The last auto top-up charge failed on {date} ({reason}). Kortix tries again; after 3 failed charges in a row, auto top-up turns off.",
-      "bonusHint": "Each top-up adds {credits} credits + {bonus} bonus.",
-      "bonusFrom": "Top-ups of {min} or more add bonus credits."
+      "creditsHint": "Each top-up adds {credits} credits."
     },
     "title": "Billing & Subscription",
     "subscription": "Subscription",
@@ -2694,6 +2709,7 @@
         "creditsPerMonth": "{credits} credits / month",
         "credits": "{credits} credits",
         "price": "{amount} / mo",
+        "bonus": "+{percent}% bonus",
         "current": "Current",
         "choose": "Choose a tier",
         "chooseHint": "Tiers start at {min} a month.",
@@ -2702,8 +2718,7 @@
         "groups": {
           "small": "Small teams",
           "growing": "Growing teams",
-          "scale": "Scale",
-          "large": "Large organizations"
+          "scale": "Scale"
         },
         "once": "once",
         "onceLabel": "One-time credit amount"
@@ -2885,9 +2900,10 @@
           "f2": "Managed models: DeepSeek, GLM. Zero data retention",
           "f3": "Unlimited members, one shared credit pool",
           "f4": "Unused credits roll over one month",
-          "f5": "Top up any time. Top-ups never expire",
+          "f5": "Raise your tier any time. The new credits land at once",
           "f6": "Higher model rate limits",
-          "f7": "Support via email"
+          "f7": "Support via email",
+          "f8": "Up to 30% bonus credits on bigger tiers"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -2912,7 +2928,7 @@
         },
         "amounts": {
           "question": "How much do I pay each month?",
-          "answer": "Pick a tier from $50 a month (5,000 credits) to $50,000 a month (5,000,000 credits). Every tier buys credits at the same rate: 100 credits per dollar. For more than $50,000 a month, talk to sales."
+          "answer": "Pick a tier from {minUsd} a month ({minCredits} credits) to {maxUsd} a month ({maxCredits} credits). Bigger tiers buy more credits per dollar: +{firstBonus}% from {firstBonusUsd} a month, rising to +{topBonus}% from {topBonusUsd}. Below {firstBonusUsd}, it is 100 credits per dollar. For more than {maxUsd} a month, talk to sales."
         },
         "members": {
           "question": "Do I pay for members?",
@@ -2928,7 +2944,7 @@
         },
         "topup": {
           "question": "Can I add credits mid-month?",
-          "answer": "Yes. Top up any amount at any time, or turn on auto top-up so your agents never stop. Top-ups of {smallestBonusUsd} or more add bonus credits: +{smallestBonus}% at {smallestBonusUsd}, rising to +{largestBonus}% from {largestBonusUsd}. Top-up credits never expire."
+          "answer": "Yes: raise your monthly tier. The raise takes effect at once. You pay the difference for the rest of the month, and the new tier's credits for that time land right away, at the bigger tier's rate. One-off top-ups come with an Enterprise contract."
         },
         "change": {
           "question": "Can I change my tier?",
@@ -3144,6 +3160,7 @@
     },
     "unified": {
       "welcome": "Welcome to {name}",
+      "sessionEnded": "You were signed out. Sign in again to continue.",
       "email": "Email",
       "emailPlaceholder": "Enter your email address…",
       "password": "Password",
@@ -3626,7 +3643,9 @@
       "automation_recovered": "Recovery alert",
       "capture_device_down": "Capture computer stopped",
       "capture_device_recovered": "Capture computer recording again",
-      "mention": "Mentions"
+      "mention": "Mentions",
+      "channel_failed": "Channel failing",
+      "channel_recovered": "Channel working again"
     },
     "kindDescription": {
       "turn_done": "A turn ends.",
@@ -3638,7 +3657,9 @@
       "automation_recovered": "A failing trigger or loop works again.",
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
-      "mention": "Someone else mentions you or adds you to an item on the calendar."
+      "mention": "Someone else mentions you or adds you to an item on the calendar.",
+      "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
+      "channel_recovered": "A failing channel starts sessions again."
     },
     "inbox": {
       "title": "Inbox",
@@ -3668,6 +3689,7 @@
       "openSession": "Open session",
       "openReminders": "Open loops",
       "openTriggers": "Open triggers",
+      "openChannels": "Open channels",
       "openConversation": "Open conversation"
     },
     "session": {
@@ -3972,6 +3994,137 @@
         "8": "Study pricing strategies of successful D2C subscription box companies",
         "9": "Research the competitive landscape of AI-powered cybersecurity solutions"
       }
+    }
+  },
+  "signup": {
+    "home": "Kortix home",
+    "signIn": "Sign in",
+    "progress": "Step {current} of {total}",
+    "continue": "Continue",
+    "back": "Back",
+    "skip": "Skip intro",
+    "team": {
+      "title": "Where does your team work?",
+      "description": "Kortix is the open-source CompanyOS. Pick one to see how it fits.",
+      "email": "Email",
+      "solo": "Just me for now",
+      "teams": "Microsoft Teams"
+    },
+    "alone": {
+      "title": "Today, everyone uses AI alone",
+      "description": "Separate chats, context pasted in again and again, and results stuck in one person's tab."
+    },
+    "together": {
+      "title": "A workspace for people and agents",
+      "description": "Work together in the Kortix workspace. Your team shares agents, skills and company memory, from the web, Slack or the CLI."
+    },
+    "memory": {
+      "title": "A framework underneath. A repo you own.",
+      "description": "kortix.yaml declares your agents, tools and triggers. Extend the pi agents with skills, build on @kortix/sdk and @kortix/ui, and keep every change in git."
+    },
+    "tools": {
+      "title": "Agents work in the apps you already use",
+      "description": "3,000+ apps in a click, plus MCP, OpenAPI, Postman, GraphQL and raw HTTP.",
+      "channel": "Add Kortix to {channel}, invite the bot, mention it with a task."
+    },
+    "work": {
+      "title": "Agents deliver finished work",
+      "description": "Each session runs on its own isolated cloud computer. Session work reaches main through a change request a person approves."
+    },
+    "finish": {
+      "title": "Create your workspace",
+      "description": "Start on the Free plan. Your account comes first, then a workspace of your own.",
+      "cta": "Create your account",
+      "signIn": "I already have an account",
+      "pointOpen": "Open source. Read it, fork it, audit it.",
+      "pointModels": "Any model provider with your own keys. Or your ChatGPT or Claude Pro/Max subscription, subject to the provider's limits.",
+      "pointHost": "Run on Kortix Cloud or your own infrastructure. With self-hosting, you manage the servers and pay for compute and models."
+    },
+    "art": {
+      "workspace": "Your workspace",
+      "shared": "Shared agents, skills and memory",
+      "changeTitle": "Weekly pipeline report",
+      "changeMeta": "Change request opened by an agent",
+      "review": "Ready for review"
+    }
+  },
+  "workspaceOnboarding": {
+    "setup": {
+      "title": "Set up your selected apps",
+      "description": "Connect only the apps you chose. Go back to change your selection, or continue and connect later."
+    },
+    "progress": "Step {current} of {total}",
+    "back": "Back",
+    "continue": "Continue",
+    "skip": "Skip for now",
+    "tryAgain": "Try again",
+    "connected": "Connected",
+    "profile": {
+      "title": "Tell Kortix about your team",
+      "description": "Your answers give the agents context from the first message. Every field is optional.",
+      "useCase": "What will you use Kortix for?",
+      "useCaseNote": "Tell us in a few words",
+      "size": "Team size",
+      "sizeOption": "{size} people",
+      "domain": "Company website",
+      "saveFailed": "Your answers were not saved. {reason}",
+      "domainPlaceholder": "acme.com"
+    },
+    "useCases": {
+      "founder": "Running a company",
+      "engineering": "Engineering",
+      "product_design": "Product and design",
+      "sales": "Sales",
+      "marketing": "Marketing",
+      "support": "Customer support",
+      "finance_ops": "Finance and operations",
+      "hr_recruiting": "People and hiring",
+      "other": "Something else"
+    },
+    "model": {
+      "title": "Connect a model",
+      "description": "Agents need a model to run. Use your ChatGPT or Claude subscription, or any provider with your own key.",
+      "ready": "{count, plural, one {# model ready} other {# models ready}}",
+      "addKey": "Add provider key",
+      "readFailed": "The model list could not be read."
+    },
+    "apps": {
+      "title": "Bring your tools",
+      "description": "Connect the apps your team works in. Connector credentials are brokered server-side and never enter the machine.",
+      "slackMeta": "Mention Kortix in a channel with a task",
+      "addSlack": "Add to Slack",
+      "connect": "Connect",
+      "connectName": "Connect {name}",
+      "meta": {
+        "github": "Repositories, issues and pull requests",
+        "gmail": "Read and draft email",
+        "googlecalendar": "Meetings and availability",
+        "notion": "Docs and wikis",
+        "linear": "Issues and projects"
+      },
+      "more": "3,000+ apps in a click.",
+      "browse": "Browse all apps",
+      "readFailed": "The workspace's apps could not be read.",
+      "search": "Find an app to connect",
+      "noResults": "No matching apps here. Try another name.",
+      "loading": "Loading apps…",
+      "loadMore": "Show more apps"
+    },
+    "finish": {
+      "title": "Review and open your workspace",
+      "description": "This is what the agents start with. Anything not connected can be added later.",
+      "cta": "Open workspace",
+      "failed": "Setup could not be finished. {reason}",
+      "profileSaved": "Team profile saved",
+      "profileSkipped": "Team profile skipped",
+      "modelMissing": "No model connected",
+      "appsConnected": "{count, plural, one {# app connected} other {# apps connected}}",
+      "appsSkipped": "No apps connected",
+      "modelWarning": "Sessions cannot run until a model is connected. The first chat offers to connect one."
+    },
+    "art": {
+      "workspace": "Your Kortix workspace",
+      "shared": "Shared agents, skills and memory"
     }
   },
   "firstChat": {
@@ -4802,7 +4955,7 @@
       "line267JsxTextStarsOnGitHub": "stars on GitHub",
       "line269JsxTextALeadingOpenSourceAIWorkspace": "The open-source alternative to Claude Cowork and ChatGPT Work.",
       "line331JsxTextGiveYourCompanyAWorkforce": "Run your whole company from one repo you own.",
-      "line334JsxTextFreeToSelfHostManagedCloudFrom20": "Start with one workflow, connect the tools it needs, and let your team use it from Slack, the web, or the CLI. Self-host for free, or managed cloud from $20 / seat + usage.",
+      "line334JsxTextFreeToSelfHostManagedCloudFrom20": "Start with one workflow, connect the tools it needs, and let your team use it from Slack, the web, or the CLI. Run on your own infrastructure, or managed cloud from $20 / seat + usage.",
       "line337JsxTextGetStarted": "Get started",
       "line338JsxTextTalkToSales": "Request demo",
       "line339JsxTextSeePricing": "See pricing",
@@ -8279,6 +8432,7 @@
       "legendAssistant": "Replies",
       "legendTool": "Tool results",
       "legendOther": "Other",
+      "skillsUsedLabel": "Skills used",
       "subAgentsLabel": "Sub-agents",
       "subAgentsNote": "Helpers that ran inside this session. Their cost is part of this session's cost.",
       "combinedMessages": "Combined messages",
@@ -11094,7 +11248,7 @@
       "text0ffc4db692f7": "Start an agent session from this change. The agent merges the latest base branch, resolves the conflicts, runs checks, and opens a replacement change.",
       "text100a17657e7b": "A set of permissions. A permission is one action, like reading a secret or managing members. Built-in roles cover the common sets; a custom role names its own.",
       "text101f2ff3de22": "Rows",
-      "text102fd4438086": "Give your company a workforce of agents that run on a schedule, ship real deliverables, and improve one reviewed change at a time. Free to self-host, managed cloud from $20.",
+      "text102fd4438086": "Give your company a workforce of agents that run on a schedule, ship real deliverables, and improve one reviewed change at a time. Self-host on your own infrastructure, managed cloud from $20.",
       "text103433433717": "repeat(auto-fill, minmax(150px, 1fr))",
       "text1044a4c056d0": "Members",
       "text1044b2d7aa48": "to send",
@@ -11137,7 +11291,7 @@
       "text115e22ef7526": "Kortix links a chat sender to a Kortix account before the agent runs for them. Run /kortix login and sign in. An unlinked sender gets a prompt to link, not a session — so a stranger in a shared channel cannot spend your compute.",
       "text1169a4e6f771": "Do the reading. Keep the deciding.",
       "text1171c854cfa8": "No ledger entries",
-      "text11776662ccda": "Kortix is the open-source CompanyOS where your company’s knowledge compounds. Free to start, free to self-host, free to own your learning loop.",
+      "text11776662ccda": "Kortix is the open-source CompanyOS where your company’s knowledge compounds. Free to start, self-host on your own infrastructure, free to own your learning loop.",
       "text1178e164da4c": "Variance, with the reason attached",
       "text11790d7a2dd3": "Run Kortix on your own machine, with your files and your terminal.",
       "text1185f37d33b0": "deleted",
@@ -11194,7 +11348,6 @@
       "text131a9516440b": "In your identity provider’s SCIM client, paste the two values shown above: \"Base / Tenant URL\" is the Tenant URL (the IdP appends /Users and /Groups), and the Bearer token is the secret.",
       "text1327d65dc73c": "One platform, eight teams with completely different work. What sales, marketing, product, engineering, finance, people, IT and data science can each hand off — and what comes back.",
       "text1329b0068f14": "Use <Button> and <IconButton> components",
-      "text13324ae62b23": "This starts a new session that edits {value0}'s source file for you.",
       "text133e716aadbe": "No workspace yet",
       "text1342ec89ae42": "Expires never",
       "text13447731697e": "Workspace icon: {value0}. Change it",
@@ -11774,7 +11927,7 @@
       "text244210e48437": "workspace",
       "text24433c70eba5": "Activate",
       "text244b84350614": "planner",
-      "text2461783e77d5": "Self-hosting is free and always will be. Kortix Cloud is the same product with the box, the upgrades and the sandbox tier taken off your hands.",
+      "text2461783e77d5": "With self-hosting, you manage the infrastructure and its costs. Kortix Cloud is the same product with the box, the upgrades and the sandbox tier taken off your hands.",
       "text2463759d5e71": "Read windows, UI trees, and screenshots",
       "text2467c93661b7": "Session overrides configured",
       "text246d55bd2682": "Start this workspace's sessions with it",
@@ -11823,7 +11976,7 @@
       "text25c9ab3f2bf6": "Can't show these links",
       "text25cb42517890": "Failed to delete webhook",
       "text25cc3dcfa2a5": "Grant this member a workspace from the workspace's Access list.",
-      "text25d01f9cf522": "Same freedom, built for more than one person. Free to start, free to self-host.",
+      "text25d01f9cf522": "Same freedom, built for more than one person. Free to start, self-host on your own infrastructure.",
       "text25d302d271e6": "For up to one hour, everything you do lands on this workspace. Every change you make is written to the customer's own audit log with your identity attached.",
       "text25df917eafc7": "If your site is a repo, the copy is code — and a copy change is a change request with a preview, reviewed exactly like a code change, by whoever owns the words.",
       "text25e8e1211a52": "Agents open change requests. Merge is default-deny for an agent and granted explicitly in kortix.yaml — so an agent cannot widen its own reach without a change someone else approves.",
@@ -11927,7 +12080,7 @@
       "text29151178dbf3": "Custom Application",
       "text292117ca3ac2": "user message · 2 attachments → same square tile, no cap",
       "text29241ab2d244": "Pick a date",
-      "text2928e9dd01ed": "Hand a Kortix agent a real task and get a finished result back. Free to start, free to self-host.",
+      "text2928e9dd01ed": "Hand a Kortix agent a real task and get a finished result back. Free to start, self-host on your own infrastructure.",
       "text292ad1466ce9": "Do NOT enable the Advanced settings \"SAML attribute transform (JSONata)\" to build groups — a JSONata transform OVERRIDES all your SAML attribute statements, wiping out the email/id/firstName/lastName mappings from the previous step. Use plain attribute statements only.",
       "text292fd30cb1b5": "Failed to allow permissions",
       "text29300070ca98": "19 days",
@@ -12102,7 +12255,7 @@
       "text2e3571a5c710": "reviewed by a person, then merged",
       "text2e4186244bbd": "Token name",
       "text2e46006a5eeb": "End time",
-      "text2e531f2487d9": "Connect your first tool and watch it come back with something you can use. Free to start, free to self-host.",
+      "text2e531f2487d9": "Connect your first tool and watch it come back with something you can use. Free to start, self-host on your own infrastructure.",
       "text2e53bdcd0740": "Tool",
       "text2e544a292f69": "Shift",
       "text2e5532bea639": "Product name cleared",
@@ -12746,7 +12899,6 @@
       "text4118fb4fed0e": "Removed",
       "text41232780dc9c": "when you bind a connector,",
       "text412c9a761b4a": "Your app → SSO → Group Attributes",
-      "text412cc9a16edd": "'s source.",
       "text41528be66c4c": "It stops where you told it to stop",
       "text415dcc179975": "Checkout did not start",
       "text416476d59f76": "Session access updated",
@@ -13427,7 +13579,7 @@
       "text5439ad4a88da": "Listed gateway models",
       "text544792b85010": "switch workspace workspaces project projects change move open all list",
       "text54483ce856e0": "Replace credential",
-      "text54529c95dca9": "Start with one job, connect the tools it needs, and reach it from Slack, the web or the CLI. Free to start, free to self-host.",
+      "text54529c95dca9": "Start with one job, connect the tools it needs, and reach it from Slack, the web or the CLI. Free to start, self-host on your own infrastructure.",
       "text545403adb9e5": "No fallback models.",
       "text545c02357695": "Audience",
       "text546dc281747b": "I’ve added the identity provider metadata URL",
@@ -13827,7 +13979,6 @@
       "text60acc53f13a5": "Dark",
       "text60b5535b6518": "schedules schedule cron scheduled tasks webhooks webhook http endpoint incoming request triggers timed recurring",
       "text60c3907ec269": "Who it's for",
-      "text60c72685917f": "This starts a new chat to edit",
       "text60ca7b35a944": "Resend invite",
       "text60cbc40cdfac": "Attach to a workspace — every member inherits the role.",
       "text60d3eb13fad7": "Auto-allowing all permission requests for this session",
@@ -14236,7 +14387,7 @@
       "text6c848b936d1d": "Hide cron expression",
       "text6c8a12831e1d": "Brand & content",
       "text6c94c3a6a6fa": "It is the same Compose project everywhere. What changes is where you point the domain and how much you give it.",
-      "text6cad1856bada": "Self-host free",
+      "text6cad1856bada": "Self-host on your infrastructure",
       "text6caf3e311a76": "and the rest of your repo",
       "text6cc00d310273": "Where it runs",
       "text6cd606384bc7": "Loading connector…",
@@ -14794,7 +14945,7 @@
       "text7d870610b59d": "Added the connector, but authorization failed: {value0}",
       "text7d92aa0e75c4": "Operator switch",
       "text7d9eb7acb13e": "Close",
-      "text7da07ad47ba0": "Connect your tools and hand a Kortix agent a real task. Free to start, free to self-host.",
+      "text7da07ad47ba0": "Connect your tools and hand a Kortix agent a real task. Free to start, self-host on your own infrastructure.",
       "text7db20897053b": "People",
       "text7db7002fa9e9": "Join Kortix with my referral link",
       "text7dc864ffbdfe": "Group runs by",
@@ -14847,7 +14998,7 @@
       "text7ed6e98ab599": "Failed to update policy",
       "text7ed7c4532413": "SAML / OIDC single sign-on for the workspace.",
       "text7ed96629073e": "Name A–Z",
-      "text7ee0ad224441": "Kortix passes the test of sovereignty. Free to start, free to self-host, free to own your AI future.",
+      "text7ee0ad224441": "Kortix passes the test of sovereignty. Free to start, self-host on your own infrastructure, free to own your AI future.",
       "text7eeb9965afc9": "Start building your learning loop today.",
       "text7eeffb726e71": "Features you can switch on before they are generally available.",
       "text7ef60018d7f5": "I’ve turned on the sync actions",
@@ -18118,7 +18269,6 @@
       "textdbf788502aee": "Illustration. Figures are fictional and internally consistent, not a real ledger.",
       "textdbf8335a82da": "A celebration should be about the thing being celebrated. This burst is made of the workspace's own icon — its glyph in its own colour, its emoji as-is, or the chalk initial tile it wears when it has neither. The precedence is EntityAvatar's, extracted into src/lib/confetti-identity.ts, so the particles can never show a face the tile does not.",
       "textdc0451eb46ce": "Upload Word document",
-      "textdc0a04e35f6e": "Are you sure you want to send?",
       "textdc0badfb53b1": "always_run, require_approval, block. A rule matches a glob over fully-qualified tool paths, so one line can cover a single call or a whole connector.",
       "textdc1a581b7bf7": "Prewarmed sandbox capacity",
       "textdc1af0dafb8f": "Revoke — moved to Support in Q1",
@@ -18463,7 +18613,7 @@
       "texte5ee1e7e84aa": "Session expired",
       "texte5fb560ba65a": "On the SSO tab, copy the \"Issuer URL\" (it is a live, hosted metadata endpoint) and paste it below — keep the \"Dynamic configuration\" option selected. Prefer this over pasting XML: the hosted URL auto-refreshes if OneLogin rotates the signing certificate.",
       "texte5fd643538b9": "Workspace · Audit log",
-      "texte60053964d37": "Kortix is the open-source CompanyOS where your company's knowledge compounds. Connect your tools, deploy an agent, and start accumulating your own token capital. Free to start, free to self-host.",
+      "texte60053964d37": "Kortix is the open-source CompanyOS where your company's knowledge compounds. Connect your tools, deploy an agent, and start accumulating your own token capital. Free to start, self-host on your own infrastructure.",
       "texte600bb5b5953": "Repository and organisation membership is access too, and it is the access that most often outlives the reason for it. It reads the org state and reports what does not match your documented roles.",
       "texte61180e0dd8a": "Link expired",
       "texte6158ee80566": "claim) to specific IAM groups.",
@@ -20528,7 +20678,7 @@
       "text146aaf3c71fa": "Keeps SSO, SCIM, RBAC, and audit entitled for a signed Enterprise workspace that is also billed through a paid plan, so the Stripe reconciliation cannot strip them.",
       "text517105fd13ce": "Credits fund sandbox compute — even a BYOK trial needs wallet balance to run sessions. The free welcome grant is $2.",
       "text2f1d17f50af8": "Enterprise unlocks SAML SSO, SCIM directory sync, RBAC and audit access for this workspace. The billed plan is unchanged.",
-      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. Self-hosting the software costs nothing; you pay your own model bill and your own compute bill instead.",
+      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
       "text5dffd4db88c5": "Your plan, credits, and billing for this workspace.",
       "text49fd64c206dd": "Your plan is active. Credits are ready.",
       "textad828837ddd8": "members member workspace access collaborators people teammates roster who can see permissions grant share",
@@ -21463,7 +21613,11 @@
       "textf543a9f99ce7": "Action Bar",
       "textca4067071fcf": "Selection",
       "text4cea356a17a1": "Unsaved edits",
-      "text2358f7b37c07": "The floating bar for a temporary mode: a selection, unsaved edits, a pending paste. A title, a muted description, actions with key hints, and a close button."
+      "text2358f7b37c07": "The floating bar for a temporary mode: a selection, unsaved edits, a pending paste. A title, a muted description, actions with key hints, and a close button.",
+      "textf14554abf742": "Session resume",
+      "text9b166fdc8348": "Time from waking a stopped sandbox until its runtime answers, with the average of each phase.",
+      "text2c501fc3ba5b": "Resumes",
+      "text421f441370b1": "Phases (avg)"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -21641,6 +21795,9 @@
       "modalTitle": "Add a website login",
       "modalDescription": "Check the site before you type the password.",
       "pageDescription": "Check the site before you type the password. The login is encrypted at rest."
+    },
+    "secretIntakeProvider": {
+      "delivery": "Delivery: model provider key — saved in Models → Providers for this workspace. Only the Kortix model gateway uses it; it never enters a sandbox."
     },
     "sessionEmbed": {
       "sectionTitle": "Embed",
@@ -22227,6 +22384,8 @@
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
     "credentialRejected": "Credential rejected: replace it",
+    "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
+    "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",
     "infoRunsOver": "Runs over",
     "waysToConnect": "Ways to connect",
     "recommended": "Recommended",
@@ -24924,8 +25083,6 @@
       "actsAsYou": "Acts as the person who starts the session",
       "askToEditAgent": "Ask My Kortix to edit",
       "deleteAgent": "Delete {name}",
-      "deleteTitle": "Delete {name}?",
-      "deleteBody": "My Kortix opens a change request that removes this agent from kortix.yaml. Nothing changes until you merge it.",
       "deletePrompt": "Delete the \"{name}\" agent (its config lives at `{path}`): remove it from kortix.yaml and remove its triggers. Then open a change request so I can review and merge it.",
       "leaveTitle": "Leave with unsaved changes?",
       "leaveBody": "Your changes to {tabs} are not saved.",
@@ -25094,15 +25251,20 @@
       "previewCopied": "Copied",
       "previewAccessScoped": "Only what the work needs",
       "previewAccessNone": "None",
-      "editInstructionsConfirmTitle": "Please confirm",
-      "editInstructionsConfirmBody": "Are you sure you want to edit the instructions? My Kortix starts a new session to make the change.",
       "colorHelp": "The agent's color in pickers. Saved in kortix.yaml; the pi runtime does not use it yet.",
       "providerOptions": "Provider options",
       "providerOptionsHelp": "Extra settings for the model provider, as JSON. Saved in kortix.yaml; the pi runtime does not apply them yet.",
       "providerOptionsInvalid": "Not valid JSON. The saved value stays until it parses.",
-      "networkEgress": "Network egress",
-      "networkEgressDeclared": "Deny all, declared in kortix.yaml. Not enforced yet: sessions can still reach the network.",
-      "networkEgressNone": "Not declared",
+      "network": "Network",
+      "networkOpen": "Open internet.",
+      "networkOnly": "Only {hosts}. Kortix stays reachable.",
+      "networkNone": "No internet. Kortix stays reachable.",
+      "networkExcept": "The internet except {ranges}.",
+      "networkHelp": "Set in kortix.yaml under environments.{name}.network. Enforced outside the sandbox.",
+      "environmentStale": "Not declared in kortix.yaml: a template made in the dashboard, or an environment that was removed.",
+      "environmentKortixImage": "Kortix image",
+      "environmentKortixImageHelp": "Open internet, no repos and no setup.",
+      "environmentOwnImage": "Own image",
       "requiredConnectors": "Required connectors",
       "requiredConnectorsHelp": "Listed in kortix.yaml (connectors_required). Not enforced: sessions start without them.",
       "models": "Models",
@@ -25416,6 +25578,8 @@
     "exportWaiting": "Saving your edits, then exporting…",
     "exportBlocked": "Export stopped: your latest edits are not saved.",
     "clearFilters": "Clear filters",
+    "typeApp": "App",
+    "appsLoadFailed": "Could not load Apps",
     "linkCopyFailed": "Could not copy the link. Select it in the field and copy it.",
     "shareDropsPeople": "{count, plural, one {Saving removes the person you added. Only Private keeps a list of people.} other {Saving removes the # people you added. Only Private keeps a list of people.}}",
     "askAgentHistoryError": "Could not load earlier chats.",
@@ -26323,6 +26487,32 @@
         "appsFailed": "Could not change the agent's apps.",
         "role": "Role"
       }
+    },
+    "reactions": {
+      "add": "Add reaction",
+      "more": "More",
+      "reactWith": "React with {emoji}",
+      "toggle": "{emoji} reaction, {count}",
+      "reactedBy": "{names} reacted {emoji}",
+      "you": "You",
+      "member": "A member",
+      "reactFailed": "The reaction was not saved",
+      "answerGroup": "Answer: {header}",
+      "answering": "Answering {option}",
+      "voting": "Voting {option}",
+      "undo": "Undo",
+      "votes": "{votes}/{quorum}",
+      "voted": "Vote counted: {votes} of {quorum}",
+      "voteCounted": "Vote counted",
+      "alreadyAnswered": "Someone answered this first",
+      "notAllowed": "Only the person who started this thread or a workspace manager can answer",
+      "answerFailed": "The answer was not sent. Answer in the thread.",
+      "answeredBy": "{name} answered {option}",
+      "feedbackLabel": "Reactions",
+      "feedbackValue": "{up} positive · {down} negative, last {days} days",
+      "answerWith": "Answer {answer}",
+      "yes": "Yes",
+      "no": "No"
     }
   },
   "imageGen": {
@@ -26915,8 +27105,7 @@
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
-    "human": "Human",
-    "listLabel": "Model switches"
+    "human": "Human"
   },
   "workspaces": {
     "chooser": {
@@ -27712,7 +27901,50 @@
     "sortCreated": "Date created",
     "yourSpaces": "Your spaces",
     "sharedWithYou": "Shared with you",
-    "sharedShort": "Shared"
+    "sharedShort": "Shared",
+    "settings": {
+      "title": "Space settings",
+      "open": "Space settings",
+      "navGeneral": "General",
+      "navMembers": "Members",
+      "navFiles": "Files",
+      "navMemory": "Memory",
+      "membersDescription": "People who can see this space and every session in it.",
+      "memoryDescription": "Every session in this space reads these pages. Agents save what the next session needs here.",
+      "nameLabel": "Name",
+      "nameRequired": "Name is required",
+      "descriptionLabel": "Description",
+      "descriptionHint": "What the space is for. It shows on the space page, and every session reads it.",
+      "instructionsLabel": "Instructions",
+      "instructionsHint": "Explain how agents should work in this space. Every session in it follows them.",
+      "instructionsPlaceholder": "Answer in German. Save drafts in /drives/space/drafts. Ask before you email a client.",
+      "characters": "{count} / {max}",
+      "clear": "Reset",
+      "save": "Save",
+      "saved": "Settings saved",
+      "deleteLabel": "Delete space",
+      "deleteAction": "Delete…",
+      "discardTitle": "Discard unsaved changes?",
+      "discardDescription": "Your edits to this space's settings are not saved.",
+      "discard": "Discard",
+      "instructionsReadOnly": "Only the space's creator or a workspace admin can change its instructions.",
+      "instructionsEmpty": "No instructions",
+      "memoryLabel": "Something every session here should know",
+      "memoryPlaceholder": "A decision, a preference, or a fact every session here should know…",
+      "memoryEmpty": "No pages yet. Agents add them as they work.",
+      "unsaved": "Unsaved changes",
+      "deleteHint": "Its sessions stay and leave the space.",
+      "descriptionPlaceholder": "What this space is for",
+      "memoryAuto": "Update automatically",
+      "memoryUpdatedAgo": "Updated {time}",
+      "memoryNeverUpdated": "Not updated yet",
+      "memoryUpdateNow": "Update now",
+      "memoryUpdateHint": "Save what recent sessions in this space decided and learned",
+      "memoryUpdated": "{count, plural, one {Memory updated: # page} other {Memory updated: # pages}}",
+      "memoryUpToDate": "Memory is up to date",
+      "memoryUpdateFailed": "Could not update memory",
+      "memoryAutoFailed": "Could not change automatic updates"
+    }
   },
   "sessionShare": {
     "addPlaceholder": "Add people or groups by name or email…",
@@ -27733,7 +27965,33 @@
   },
   "appsList": {
     "search": "Search Apps",
-    "noMatch": "No App matches"
+    "noMatch": "No App matches",
+    "create": "Create app",
+    "viewLabel": "View",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "columnName": "Name",
+    "columnStatus": "Status",
+    "columnUpdated": "Updated",
+    "tabsLabel": "Kinds",
+    "tabs": {
+      "all": "All",
+      "app": "Apps",
+      "slides": "Slides",
+      "sheet": "Sheets",
+      "doc": "Docs",
+      "pdf": "PDFs",
+      "page": "Pages"
+    },
+    "kind": {
+      "app": "App",
+      "slides": "Slides",
+      "sheet": "Sheet",
+      "doc": "Doc",
+      "pdf": "PDF",
+      "page": "Page"
+    },
+    "columnKind": "Kind"
   },
   "helpMenu": {
     "trigger": "Help",
@@ -27749,9 +28007,13 @@
     "submitted": "Answers submitted",
     "submitting": "Submitting answers…",
     "review": "Review answers",
+    "position": "{current} of {total}",
+    "minimize": "Minimize question",
+    "expand": "Show question",
     "removeCustom": "Remove custom answer: {answer}",
     "customAnswer": "Custom answer",
     "customPlaceholder": "Type your own answer",
+    "clarifyPlaceholder": "Have a question? Ask for clarification",
     "submitAnswer": "Submit answer",
     "addAnswer": "Add answer",
     "nextQuestion": "Next question",
@@ -27761,8 +28023,370 @@
     "discussionLabel": "Discuss the question without answering it",
     "sendClarification": "Send clarification"
   },
+  "appCreate": {
+    "title": "Create an app",
+    "description": "Describe it and an agent builds it and deploys it to your Apps. It can also make slides, sheets and docs.",
+    "placeholder": "A page where the team checks in each morning",
+    "templatesHeading": "Start from a template",
+    "kindsLabel": "Template kinds",
+    "kinds": {
+      "app": "Apps",
+      "slides": "Slides",
+      "sheet": "Sheets",
+      "doc": "Docs"
+    },
+    "artifactsNote": "The agent publishes it to <link>Artifacts</link>.",
+    "templates": {
+      "attendance": {
+        "title": "Attendance tracker",
+        "description": "Daily check-ins for a team or a class, with a weekly summary",
+        "prompt": "Build and deploy a Kortix App for attendance. Each person checks in once a day with one tap. Show today's list of who is in and who is missing, and a weekly summary per person. Anyone in the workspace can open it."
+      },
+      "requestForm": {
+        "title": "Request form",
+        "description": "One form for requests, and a list to review and close them",
+        "prompt": "Build and deploy a Kortix App with a request form. People submit a title, details and a priority. Reviewers see every request in a list, filter it by status, and mark each one open, in progress or done."
+      },
+      "metricsDashboard": {
+        "title": "Metrics dashboard",
+        "description": "Charts of your numbers from a connected tool or a CSV",
+        "prompt": "Build and deploy a Kortix App that shows our key metrics as charts. Pull the numbers from a connected tool or a CSV in Files. Show the trend for the last 90 days and the change against the previous period."
+      },
+      "projectBoard": {
+        "title": "Task board",
+        "description": "Tasks in columns by status, with owners and due dates",
+        "prompt": "Build and deploy a Kortix App with a task board. Tasks sit in columns by status: To do, In progress, Done. Each task has an owner and a due date, and people can drag a task to another column."
+      },
+      "customerLookup": {
+        "title": "Customer lookup",
+        "description": "Search an account to see its plan, usage and open tickets",
+        "prompt": "Build and deploy a Kortix App to look up a customer. Search by name or email, then show the account's plan, recent usage and open support tickets from our connected tools."
+      },
+      "teamDirectory": {
+        "title": "Team directory",
+        "description": "Everyone on the team with their role, team and contact",
+        "prompt": "Build and deploy a Kortix App with a team directory. Show each person's name, role, team and contact details, with search and a filter by team."
+      },
+      "pitchDeck": {
+        "title": "Pitch deck",
+        "description": "The problem, the product, traction and the ask, in ten slides",
+        "prompt": "Make a slide deck that pitches our company in ten slides: the problem, our product, how it works, traction, the market, the team and the ask. Use real facts from Files where they exist. Publish it as an artifact."
+      },
+      "quarterlyReview": {
+        "title": "Quarterly review",
+        "description": "Results against goals, with charts and next quarter's plan",
+        "prompt": "Make a slide deck for our quarterly review: results against each goal with a chart, what went well, what did not, and the plan for next quarter. Use real numbers from Files or our connected tools. Publish it as an artifact."
+      },
+      "productLaunch": {
+        "title": "Product launch",
+        "description": "What ships, who it is for, and how we announce it",
+        "prompt": "Make a slide deck for a product launch: what ships, who it is for, the problem it solves, a demo outline, pricing and the announcement plan. Publish it as an artifact."
+      },
+      "budget": {
+        "title": "Budget",
+        "description": "Planned and actual spend by category, with totals",
+        "prompt": "Make a sheet for our budget: one row per category with planned spend, actual spend and the difference, monthly columns, and a totals row. Publish it as an artifact."
+      },
+      "salesPipeline": {
+        "title": "Sales pipeline",
+        "description": "Deals by stage with value, owner and next step",
+        "prompt": "Make a sheet for our sales pipeline: one row per deal with company, stage, value, owner, next step and close date, sorted by stage. Use deals from our connected CRM if there is one. Publish it as an artifact."
+      },
+      "contentCalendar": {
+        "title": "Content calendar",
+        "description": "Posts by date, channel and owner for the month",
+        "prompt": "Make a sheet for next month's content calendar: one row per post with date, channel, topic, owner and status. Publish it as an artifact."
+      },
+      "projectBrief": {
+        "title": "Work brief",
+        "description": "Goal, scope, owners and milestones on one page",
+        "prompt": "Write a work brief as a doc: the goal, why it matters, what is in and out of scope, the owners, milestones with dates, and open questions. Publish it as an artifact."
+      },
+      "weeklyUpdate": {
+        "title": "Weekly update",
+        "description": "What shipped, what is next, and what is blocked",
+        "prompt": "Write our weekly update as a doc: what shipped this week, what is next, and what is blocked and who can unblock it. Use this week's activity from our connected tools. Publish it as an artifact."
+      },
+      "productSpec": {
+        "title": "Product spec",
+        "description": "The problem, the solution, requirements and how to measure it",
+        "prompt": "Write a product spec as a doc: the problem, who has it, the proposed solution, requirements, what is out of scope, and how we measure success. Publish it as an artifact."
+      }
+    },
+    "newApp": "New app",
+    "noStart": "You cannot create apps here",
+    "noStartHint": "Ask a workspace manager to let you start sessions."
+  },
+  "configureComposer": {
+    "title": "New chat",
+    "description": "Edit the request, then send it. Nothing is sent or changed until you press Send."
+  },
   "botPage": {
     "title": "Bots",
-    "description": "A bot works in the background and brings you the result. Bots are not built yet."
+    "description": "A bot works in the background and brings you the result.",
+    "newBot": "New bot",
+    "emptyTitle": "No bots yet",
+    "emptyDescription": "Bots you create will show up here.",
+    "pickTitle": "Pick a bot",
+    "pickDescription": "Your private chat with it opens here.",
+    "loadFailed": "Could not load bots",
+    "loadFailedDescription": "Bots keep working in the background.",
+    "botLoadFailed": "Could not load this bot",
+    "botLoadFailedDescription": "The bot keeps working in the background.",
+    "notFoundTitle": "This bot is gone",
+    "notFoundDescription": "Someone archived it, or you cannot use it.",
+    "backToBots": "Back to bots",
+    "tryAgain": "Try again",
+    "archivedGroup": "Archived",
+    "needsYouCount": "{count, plural, one {# item needs you} other {# items need you}}",
+    "status": {
+      "working": "Working",
+      "waiting": "Waiting on you",
+      "archived": "Archived"
+    },
+    "create": {
+      "title": "New bot",
+      "description": "A bot works in the background and brings you the result.",
+      "nameLabel": "Name",
+      "namePlaceholder": "Release notes",
+      "nameRequired": "Name is required",
+      "instructionsLabel": "Instructions",
+      "instructionsPlaceholder": "Leave empty and the bot works out its job from its name",
+      "visibilityLabel": "Who can use it",
+      "visibilityPrivate": "Only me",
+      "visibilityWorkspace": "Everyone in the workspace",
+      "submit": "Create bot",
+      "cancel": "Cancel",
+      "created": "Bot created",
+      "failed": "Could not create the bot. Try again.",
+      "descriptionLabel": "Description",
+      "descriptionPlaceholder": "One line on what it does",
+      "pickTitle": "What should your bot do?",
+      "pickDescription": "Start from a template or from scratch. You can edit everything on the next step.",
+      "searchPlaceholder": "Search templates",
+      "clearSearch": "Clear search",
+      "templatesLabel": "Templates",
+      "scratchName": "Start from scratch",
+      "scratchTagline": "A name is enough to start",
+      "scratchDescription": "An empty bot. Give it a name and add instructions now or later.",
+      "previewInstructions": "Instructions",
+      "previewScratch": "None. The bot works out its job from its name. Add instructions now or any time in its settings.",
+      "noMatch": "No template matches your search",
+      "continue": "Continue",
+      "back": "Back",
+      "groups": {
+        "engineering": "Engineering",
+        "product": "Product and design",
+        "market": "Go to market",
+        "operations": "Operations"
+      }
+    },
+    "chat": {
+      "privateHint": "Private chat. Only you see it.",
+      "placeholder": "Message {name}",
+      "openFailed": "Could not open the chat",
+      "openFailedDescription": "The bot keeps its work and memory.",
+      "archivedTitle": "This bot is archived",
+      "archivedDescription": "Unarchive it in Settings to chat again.",
+      "startFailed": "Could not start the bot",
+      "viewWork": "View work",
+      "newMessages": "New messages",
+      "earlier": "Show earlier messages",
+      "today": "Today {time}",
+      "yesterday": "Yesterday {time}",
+      "emptyDescription": "Ask for anything. It works in the background and brings you the result.",
+      "examplesLabel": "Example messages",
+      "examples": {
+        "first": "What can you do for me?",
+        "second": "What needs my attention today?",
+        "third": "Summarize what you did this week"
+      },
+      "copy": "Copy",
+      "copied": "Copied",
+      "moreActions": "More actions",
+      "copyMarkdown": "Copy as Markdown",
+      "jumpToLatest": "Jump to latest",
+      "unread": "New",
+      "replyFailed": "Reply failed.",
+      "notSent": "Not sent",
+      "retry": "Retry",
+      "archivedLine": "This bot is archived.",
+      "noAccessLine": "You can no longer chat with this bot.",
+      "unarchive": "Unarchive",
+      "unarchiveFailed": "Could not unarchive the bot",
+      "rememberThis": "Remember this",
+      "remembered": "Saved to memory",
+      "rememberFailed": "Could not save to memory",
+      "sendFailed": "Could not send the message"
+    },
+    "panel": {
+      "label": "{name} details",
+      "title": "Details",
+      "close": "Close",
+      "unsaved": "Unsaved changes",
+      "discard": "Discard",
+      "save": "Save",
+      "saveFailed": "Could not save the bot",
+      "editDetails": "Edit details"
+    },
+    "tabs": {
+      "needsYou": "Needs you",
+      "work": "Work",
+      "settings": "Settings",
+      "media": "Media",
+      "apps": "Apps"
+    },
+    "inbox": {
+      "emptyTitle": "Nothing needs you",
+      "emptyDescription": "{name} asks here when it needs a decision.",
+      "loadFailed": "Requests did not load",
+      "kind": {
+        "decision": "Decision",
+        "review": "Review",
+        "permission": "Permission",
+        "report": "Report"
+      },
+      "recommended": "Recommended: {option}",
+      "openLink": "Open link",
+      "answerLabel": "Your answer",
+      "markRead": "Mark read",
+      "answerFailed": "Could not send the answer",
+      "markReadFailed": "Could not mark it read",
+      "resolved": "Resolved",
+      "resolvedEmpty": "Nothing resolved yet",
+      "resolvedLoadFailed": "Resolved requests did not load",
+      "noteLabel": "Note",
+      "sendAnswer": "Send answer"
+    },
+    "settings": {
+      "instructionsPlaceholder": "How this bot should work. It follows these in every chat and run.",
+      "agentDefault": "Workspace default",
+      "memory": "Memory",
+      "memoryMine": "Only you",
+      "channels": "Channels",
+      "addChannel": "Add to channel",
+      "noChannels": "Not in a channel yet.",
+      "noChannelsToAdd": "No other channels",
+      "channelsLoadFailed": "Could not load the channels.",
+      "remove": "Remove",
+      "removeLabel": "Remove from #{channel}",
+      "channelAdded": "Added to #{channel}",
+      "channelRemoved": "Removed from #{channel}",
+      "channelAddFailed": "Could not add the bot to #{channel}",
+      "channelRemoveFailed": "Could not remove the bot from #{channel}",
+      "archiveLabel": "Archive bot",
+      "archiveButton": "Archive…",
+      "archive": "Archive",
+      "archiveTitle": "Archive {name}?",
+      "archiveDescription": "{name} stops working and leaves the Bots list. Anyone who can configure it can unarchive it.",
+      "archived": "Bot archived",
+      "archiveFailed": "Could not archive the bot",
+      "unarchiveLabel": "Unarchive bot",
+      "unarchive": "Unarchive",
+      "unarchived": "Bot unarchived",
+      "unarchiveFailed": "Could not unarchive the bot",
+      "instructions": "Instructions",
+      "memoryShared": "Shared",
+      "memorySharedHint": "Everyone who uses {name} reads this. People who manage it can change it.",
+      "memoryMineHint": "What {name} keeps about you. Only you see it.",
+      "memoryLoadFailed": "Memory did not load",
+      "memoryEmpty": "Nothing remembered yet",
+      "memorySaved": "Saved to memory",
+      "memoryNoteLabel": "Remember this",
+      "memoryNotePlaceholder": "Remember something for {name}",
+      "memoryRemember": "Remember",
+      "memoryFailure": {
+        "secret": "That looks like a secret. Remove it, then save.",
+        "readOnly": "This bot is archived. Its memory is read-only.",
+        "forbidden": "Only people who manage this bot can change its shared memory.",
+        "failed": "Not saved. Try again."
+      },
+      "agent": "Agent",
+      "agentFailed": "Could not change the agent",
+      "access": "Who can use it",
+      "accessPrivate": "Only me",
+      "accessWorkspace": "Everyone in this workspace",
+      "accessLocked": "Only the owner and people who manage this workspace can change this.",
+      "accessFailed": "Could not change who uses the bot",
+      "bot": "Bot"
+    },
+    "startFromTemplate": "Or start from a template",
+    "rail": {
+      "needsYou": "{count, plural, one {Bots, # needs you} other {Bots, # need you}}"
+    },
+    "sidebar": {
+      "search": "Search bots",
+      "noMatch": "No bots match",
+      "empty": "No bots yet",
+      "loadFailed": "Bots did not load",
+      "archived": "Archived",
+      "allBots": "All bots"
+    },
+    "home": {
+      "emptyTitle": "Your first bot",
+      "emptyDescription": "A bot works in the background and brings back the result.",
+      "templates": "Start from a template",
+      "loadFailed": "Bots did not load",
+      "loadFailedDescription": "Bots keep working in the background.",
+      "groups": {
+        "needsYou": "Needs you",
+        "working": "Working",
+        "idle": "Idle",
+        "archived": "Archived"
+      }
+    },
+    "header": {
+      "settings": "Settings",
+      "needsYou": "Needs you",
+      "archived": "Archived",
+      "editDetails": "Edit details"
+    },
+    "work": {
+      "emptyTitle": "No work yet",
+      "emptyDescription": "Runs show here when {name} starts work.",
+      "loadFailed": "Work did not load",
+      "untitled": "Untitled run",
+      "group": {
+        "running": "Running",
+        "needs": "Needs you",
+        "done": "Done"
+      },
+      "status": {
+        "running": "Running",
+        "done": "Done",
+        "failed": "Failed"
+      },
+      "trigger": {
+        "chat": "Chat",
+        "channel": "Channel",
+        "child": "Sub-task",
+        "schedule": "Schedule"
+      }
+    },
+    "apps": {
+      "search": "Search apps",
+      "noMatch": "No apps match {query}",
+      "empty": "No apps connected in this workspace",
+      "connect": "Connect apps",
+      "loadFailed": "Apps did not load",
+      "failed": "Could not change the bot’s apps",
+      "lockedNote": "Apps the agent {agent} cannot use stay off.",
+      "applyNote": "Changes apply to this bot’s chats and the work it starts next.",
+      "editAgent": "Edit agent"
+    },
+    "details": {
+      "nameLabel": "Name",
+      "descriptionLabel": "Description",
+      "descriptionPlaceholder": "What this bot does, in one line",
+      "nameRequired": "Name is required",
+      "title": "Edit details",
+      "cancel": "Cancel",
+      "save": "Save",
+      "failed": "Could not save the bot"
+    },
+    "media": {
+      "empty": "{name} has not shared anything yet",
+      "openLink": "Open {name} in a new tab"
+    }
   }
 }

@@ -1,5 +1,6 @@
 import { PRICING_PLANS } from '@/features/billing/pricing-plans';
 import { BrowserNoiseGuard } from '@/components/browser-noise-guard';
+import { AgentationDev } from '@/components/dev/agentation-dev';
 import { FileDropGuard } from '@/components/file-drop-guard';
 import { DesktopBackButton } from '@kortix/ui/internal/desktop/desktop-back-button';
 import { DesktopChrome } from '@/components/desktop/desktop-chrome';
@@ -378,7 +379,7 @@ export default async function RootLayout({
         >
           <LazyMotionProvider>
             <IconProvider>
-              <TooltipProvider delayDuration={150}>
+              <TooltipProvider>
                 <AuthProvider>
                   <I18nProvider initialLocale={htmlLang}>
                     {/* Publishes the App Router to packages/ui/src/internal/lib/navigation/router-bridge so
@@ -394,6 +395,8 @@ export default async function RootLayout({
                     {/* The window's one Back: every screen gets an exit on the
                     desktop shell unless its shell navigates already. */}
                     <DesktopBackButton />
+                    {/* Agentation annotation toolbar: development builds on localhost only. */}
+                    {process.env.NODE_ENV === 'development' && <AgentationDev />}
                     <ReactQueryProvider>
                       <Toaster />
                       {/* Global "Request a demo" qualifier modal — mounted once here

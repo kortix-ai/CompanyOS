@@ -2013,8 +2013,18 @@ export const projectSessionGroups = kortixSchema.table(
     name: text('name').notNull(),
     /** What the space is for, at most 2000 characters (the API checks it). Every session of the space reads it at turn start. */
     description: text('description'),
+    /** What every session of the space must follow there, at most 8000 characters (check below). Members write it; every session of the space reads it at turn start. */
+    instructions: text('instructions'),
     /** `private` | `project` (check below). */
     visibility: text('visibility').default('private').notNull(),
+    /** The leader job (`worker/jobs/space-memory.ts`) files durable facts from the space's idle sessions into its memory. On by default; a manager turns it off. */
+    memoryAutoUpdate: boolean('memory_auto_update').default(true).notNull(),
+    /** When an update (the job or `POST …/memory/update`) last wrote a page into the space memory; null before the first. */
+    memoryUpdatedAt: timestamp('memory_updated_at', { withTimezone: true }),
+    /** A memory update of the space runs until this time (one at a time across every API process); null or past: none runs. */
+    memoryUpdateLeaseUntil: timestamp('memory_update_lease_until', { withTimezone: true }),
+    /** After a failed automatic update the job leaves the space alone until this time; a person's update ignores it. */
+    memoryUpdateRetryAt: timestamp('memory_update_retry_at', { withTimezone: true }),
     /** The tabs after Sessions, in order (at most 20): a channel's tab shape (`ProjectSpaceTabRecord`, kinds file|folder|artifact|app|link). */
     tabs: jsonb('tabs').$type<ProjectSpaceTabRecord[]>().default(sql`'[]'::jsonb`).notNull(),
     /** `{ emoji }` or `{ glyph: { name, color } }` (the API checks it); null: clients draw the icon `suggestSpaceIcon` gives the name. */
@@ -2028,6 +2038,7 @@ export const projectSessionGroups = kortixSchema.table(
     check('project_session_groups_name_check', sql`char_length(${table.name}) between 1 and 80`),
     check('project_session_groups_position_check', sql`${table.position} >= 0`),
     check('project_session_groups_visibility_check', sql`${table.visibility} in ('private', 'project')`),
+    check('project_session_groups_instructions_check', sql`char_length(${table.instructions}) <= 8000`),
     uniqueIndex('uniq_project_session_groups_name').on(table.projectId, sql`lower(${table.name})`),
     index('idx_project_session_groups_project').on(table.projectId, table.position),
   ],
@@ -3172,6 +3183,38 @@ export const chatChannelBindings = kortixSchema.table(
       table.channelId,
     ),
     index('idx_chat_channel_bindings_project').on(table.projectId),
+  ],
+);
+
+// Delivery health of one channel install (a Slack team, an email inbox, a
+// Telegram bot…): the outcome of the last message it tried to turn into a
+// session turn. `failing_since` is the edge of a failure streak: the first
+// failure sets it with `WHERE failing_since IS NULL`, so replicas raise one
+// alert; the next success clears it (channels/core/delivery-health.ts). Only
+// the API reads it (RLS on, no policy).
+export const chatDeliveryHealth = kortixSchema.table(
+  'chat_delivery_health',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    platform: varchar('platform', { length: 32 }).notNull(),
+    /** The install's platform id: a Slack team, an email inbox id, a bot id. */
+    platformTeamId: varchar('workspace_id', { length: 128 }).notNull(),
+    /** Start of the open failure streak; null while delivery works. */
+    failingSince: timestamp('failing_since', { withTimezone: true }),
+    /** Messages that failed in the open streak. */
+    failureCount: integer('failure_count').default(0).notNull(),
+    lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
+    /** The refusal's code (`CONNECTOR_NOT_ASSIGNED`, `no_model_available`…), when it had one. */
+    lastFailureCode: varchar('last_failure_code', { length: 128 }),
+    /** What went wrong, in words an admin can act on. At most 1,000 characters. */
+    lastFailureMessage: text('last_failure_message'),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.platform, table.platformTeamId] }),
   ],
 );
 
@@ -5795,6 +5838,46 @@ export const sessionPendingQuestions = kortixSchema.table(
     index('session_pending_questions_open_idx')
       .on(table.sessionId)
       .where(sql`answered_at IS NULL`),
+  ],
+);
+
+/**
+ * A person's emoji reaction on one message of a channel thread (flag
+ * `channels`). `message_key` names the message inside the thread: `root` (the
+ * opening message), `reply:<message id>` (an agent reply) or
+ * `question:<pending question id>` (an agent question). A reaction on an open
+ * question can answer it (api projects/message-reactions/service.ts). Only
+ * the API reads this table (RLS on, no policy).
+ */
+export const sessionMessageReactions = kortixSchema.table(
+  'session_message_reactions',
+  {
+    reactionId: uuid('reaction_id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => projectSessions.sessionId, { onDelete: 'cascade' }),
+    messageKey: text('message_key').notNull(),
+    userId: uuid('user_id').notNull(),
+    emoji: text('emoji').notNull(),
+    /** The pending question this reaction answered or voted on. Null: a plain reaction. */
+    questionId: uuid('question_id'),
+    /** The option of `question_id` this reaction picked (an answer, or a vote toward a quorum). */
+    optionLabel: text('option_label'),
+    /** When the agent was told about it in a turn's context. Null: not told yet. */
+    contextDeliveredAt: timestamp('context_delivered_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('session_message_reactions_message_key_check', sql`char_length(${table.messageKey}) between 1 and 128`),
+    check('session_message_reactions_emoji_check', sql`char_length(${table.emoji}) between 1 and 32`),
+    // One reaction per person, message and emoji: a second add is a no-op.
+    uniqueIndex('session_message_reactions_uniq').on(table.sessionId, table.messageKey, table.userId, table.emoji),
+    // The feedback count reads one project's newest reactions.
+    index('idx_session_message_reactions_project').on(table.projectId, table.createdAt.desc()),
   ],
 );
 
@@ -9714,7 +9797,7 @@ export const notifications = kortixSchema.table('notifications', {
   index('idx_notifications_artifact').on(table.artifactId).where(sql`${table.artifactId} IS NOT NULL`),
   index('idx_notifications_artifact_thread').on(table.artifactThreadId).where(sql`${table.artifactThreadId} IS NOT NULL`),
   index('idx_notifications_created').on(table.createdAt),
-  check('notifications_kind', sql`${table.kind} IN ('turn_done', 'turn_error', 'question', 'permission', 'shared', 'automation_failed', 'automation_recovered', 'capture_device_down', 'capture_device_recovered', 'mention', 'message', 'artifact_comment')`), // 'message': retired with Rooms; old rows age out
+  check('notifications_kind', sql`${table.kind} IN ('turn_done', 'turn_error', 'question', 'permission', 'shared', 'automation_failed', 'automation_recovered', 'capture_device_down', 'capture_device_recovered', 'mention', 'message', 'artifact_comment', 'channel_failed', 'channel_recovered')`), // 'message': retired with Rooms; old rows age out
 ]);
 
 /** One record per user: partial overrides of the default notification preferences. */
@@ -10129,6 +10212,8 @@ export const artifacts = kortixSchema.table('artifacts', {
   title: text('title').notNull(),
   description: text('description'),
   type: varchar('type', { length: 16 }).notNull(),
+  /** What the artifact is for the gallery: slides, sheet, doc, pdf or page. Null: derived from type and entry (`resolveArtifactKind`). */
+  kind: varchar('kind', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   pinnedByUserIds: uuid('pinned_by_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
@@ -10147,6 +10232,7 @@ export const artifacts = kortixSchema.table('artifacts', {
   index('idx_artifacts_project_updated').on(table.projectId, table.updatedAt),
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
   check('artifacts_type_check', sql`${table.type} in ('doc', 'html')`),
+  check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);
 
@@ -10719,3 +10805,142 @@ export const calendarComments = kortixSchema.table('calendar_comments', {
 }, (table) => [
   index('idx_calendar_comments_item').on(table.itemId, table.commentId),
 ]).enableRLS();
+
+// ─── Bots (flag `kortix_bot`) ───────────────────────────────────────────────
+// A Bot is the point of contact people chat with. It runs on an Agent
+// (`agent_name`, null = the project default), keeps memory in Drive, and does
+// work in child sessions. Wire contract: @kortix/api-contract bots.ts. RLS is
+// on with no policy: only the API (owner role) reads these tables.
+
+export const bots = kortixSchema.table(
+  'bots',
+  {
+    botId: uuid('bot_id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').default('').notNull(),
+    /** Standing instructions a person wrote. Learned memory lives in Drive. */
+    instructions: text('instructions').default('').notNull(),
+    /** The kortix.yaml agent the Bot runs on. Null: the project default agent. */
+    agentName: text('agent_name'),
+    ownerUserId: uuid('owner_user_id').notNull(),
+    /** `private`: only the owner uses it. `workspace`: every workspace member does. */
+    visibility: text('visibility').default('workspace').notNull(),
+    /**
+     * Connector slugs the Bot's sessions may not use (canonical). Empty: the
+     * Bot uses every connector its agent may. Applied as connector bindings on
+     * each Bot session (api projects/lib/bots/connectors.ts), never on the agent.
+     */
+    blockedConnectors: jsonb('blocked_connectors').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('bots_visibility_check', sql`${table.visibility} in ('private', 'workspace')`),
+    index('idx_bots_project').on(table.projectId, table.createdAt),
+  ],
+).enableRLS();
+
+/** One person's private chat with a Bot: the one session it continues now. */
+export const botChats = kortixSchema.table(
+  'bot_chats',
+  {
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    userId: uuid('user_id').notNull(),
+    /** The session the chat continues. Null only while the first session is created. */
+    currentSessionId: text('current_session_id'),
+    /** Starts at 1; +1 each time the API replaces a session that can no longer continue. */
+    generation: integer('generation').default(1).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.botId, table.userId] })],
+).enableRLS();
+
+/** One session the Bot owns: who asked, what started it, where. */
+export const botRuns = kortixSchema.table(
+  'bot_runs',
+  {
+    runId: uuid('run_id').primaryKey().defaultRandom(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    sessionId: text('session_id').notNull(),
+    parentSessionId: text('parent_session_id'),
+    /** `chat`, `channel`, `child` or `schedule`. */
+    trigger: text('trigger').notNull(),
+    /** The person whose request started the run; null for a schedule. */
+    requestedByUserId: uuid('requested_by_user_id'),
+    /** The channel (space) the run belongs to; null for a private chat. */
+    spaceId: uuid('space_id'),
+    title: text('title').default('').notNull(),
+    /** `running`, `done` or `failed`. */
+    status: text('status').default('running').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('bot_runs_trigger_check', sql`${table.trigger} in ('chat', 'channel', 'child', 'schedule')`),
+    check('bot_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
+    uniqueIndex('uniq_bot_runs_session').on(table.sessionId),
+    index('idx_bot_runs_bot').on(table.botId, table.createdAt.desc()),
+  ],
+).enableRLS();
+
+/** "Needs you": what a Bot asks a person to decide, review, allow or read. */
+export const botInboxItems = kortixSchema.table(
+  'bot_inbox_items',
+  {
+    itemId: uuid('item_id').primaryKey().defaultRandom(),
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    /** `decision`, `review`, `permission` or `report`. */
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body').default('').notNull(),
+    options: jsonb('options').$type<string[]>().default([]).notNull(),
+    recommended: text('recommended'),
+    link: text('link'),
+    /** The session that raised it; the answer goes back there. */
+    sessionId: text('session_id').notNull(),
+    /** The person the item is for; null = anyone who can use the Bot. */
+    forUserId: uuid('for_user_id'),
+    spaceId: uuid('space_id'),
+    /** `open` or `resolved`. */
+    status: text('status').default('open').notNull(),
+    answer: text('answer'),
+    answeredByUserId: uuid('answered_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('bot_inbox_items_kind_check', sql`${table.kind} in ('decision', 'review', 'permission', 'report')`),
+    check('bot_inbox_items_status_check', sql`${table.status} in ('open', 'resolved')`),
+    index('idx_bot_inbox_items_bot').on(table.botId, table.status, table.createdAt.desc()),
+  ],
+).enableRLS();
+
+/** A Bot's membership in a Channel (space). */
+export const botChannels = kortixSchema.table(
+  'bot_channels',
+  {
+    botId: uuid('bot_id')
+      .notNull()
+      .references(() => bots.botId, { onDelete: 'cascade' }),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    addedByUserId: uuid('added_by_user_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.botId, table.spaceId] }),
+    index('idx_bot_channels_space').on(table.spaceId),
+  ],
+).enableRLS();

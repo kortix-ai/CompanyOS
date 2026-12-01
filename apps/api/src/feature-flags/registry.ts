@@ -671,16 +671,21 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'kortix_bot',
     name: 'Kortix Bot',
     description:
-      'A Bot page under Home in the sidebar rail. A bot works in the background and brings you the result. The page is a placeholder: bots are not built yet.',
+      'Bots: the point of contact you chat with. Each person has one private chat with a Bot; the Bot runs on an agent, does the work in background ' +
+      'sessions, checks their results, asks you in its inbox when it needs a decision, and joins channels.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
-    enforcement: 'ui-only',
+    enforcement: 'routes',
     enforcementNote:
-      'UI-ONLY: the icon rail (packages/ui/src/workspace/sidebar/project-rail.tsx) shows a Bots button under Home, and /workspaces/:id/bot renders a ' +
-      'placeholder, while this is on. Off, neither renders. No route reads it, and no table exists for it. BOX: listed in KORTIX_FEATURE_FLAGS like every ' +
-      'enabled flag; nothing in the box reads it.',
+      'API: every /bots route (routes/bots.ts) answers 403 feature_disabled while off. Tables bots, bot_chats, bot_runs, bot_inbox_items, ' +
+      'bot_channels (migration 20261128160052485_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat creates the chat session ' +
+      '(source `bot`, lib/bots/service.ts ensureBotChat), and session create gives it the `kortix.bot.*` runtime_context keys (lib/bots/context.ts), ' +
+      'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
+      '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +
+      '(lib/bots/prompt.ts), which every released kortixd reads at boot; a changed prompt starts a new chat session (`kortix.bot.version`). ' +
+      'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on.',
   },
 ];
 

@@ -87,9 +87,9 @@ agent-browser auth login crm --credential-provider kortix --item CRM_LOGIN --url
    `kortix connectors add <slug> --provider composio --app <app> --apply`.
    Never pick a legacy provider by yourself; ask the user first.
 2. Pick the owner before you mint. It is set at sign-in:
-   - `--owner project`: a shared account. Every session of the workspace acts
-     as it. Tell the user to sign in as the workspace's shared identity (a team
-     or service account), never their own login.
+   - `--owner project`: a shared account every session acts as. The user signs
+     in the workspace's shared identity, never their own login. Only some agents?
+     `kortix connectors connections share <connection-id> --agent <agent>`.
    - `--owner me` (default): private to this user, used only in their own
      sessions. Use it for a person's own account.
    - A trigger or automation (a wake-up on a new email, a scheduled run) uses

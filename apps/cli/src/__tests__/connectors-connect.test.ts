@@ -512,11 +512,52 @@ describe('kortix connectors connections', () => {
     expect(requests.at(-1)?.body).toEqual({ principals: [] });
   });
 
+  test('share --agent allowlists agents on a shared account: one connection grant per agent, through the assignment route', async () => {
+    const connectionId = '11111111-1111-4111-8111-111111111111';
+    const outbound = '44444444-4444-4444-8444-444444444444';
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+      requests.push({ url, method: init?.method ?? 'GET', body });
+      const payload = url.endsWith('/workspaces/project-1/agent-identities')
+        ? { agents: [{ service_account_id: outbound, agent_name: 'outbound' }, { service_account_id: 'sa-general', agent_name: 'general' }] }
+        : { assignment_id: 'as-1', role_key: 'agent-user', object_type: 'connection', object_id: connectionId };
+      return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    expect(await runConnectors(['connections', 'share', connectionId, '--agent', 'outbound'])).toBe(0);
+    expect(requests.map(({ url, method, body }) => ({ url, method, body }))).toEqual([
+      { url: 'https://api.test/v1/workspaces/project-1/agent-identities', method: 'GET', body: undefined },
+      {
+        url: 'https://api.test/v1/workspaces/project-1/iam/assignments',
+        method: 'POST',
+        body: {
+          principal_type: 'service_account',
+          principal_id: outbound,
+          role_key: 'agent-user',
+          scope_type: 'project',
+          scope_id: 'project-1',
+          object_type: 'connection',
+          object_id: connectionId,
+        },
+      },
+    ]);
+    expect(stdout).toContain('usable by outbound');
+
+    // An unknown agent writes nothing: no grant to a name that resolves to no one.
+    requests = [];
+    expect(await runConnectors(['connections', 'share', connectionId, '--agent', 'outbound', '--agent', 'nobody'])).toBe(1);
+    expect(requests.filter((r) => r.method === 'POST')).toHaveLength(0);
+  });
+
   test('share needs an audience, and --everyone excludes naming people: exit 2 before any request', async () => {
     const connectionId = '11111111-1111-4111-8111-111111111111';
     expect(await runConnectors(['connections', 'share', connectionId])).toBe(2);
     expect(
       await runConnectors(['connections', 'share', connectionId, '--everyone', '--group', 'g-1']),
+    ).toBe(2);
+    expect(
+      await runConnectors(['connections', 'share', connectionId, '--everyone', '--agent', 'outbound']),
     ).toBe(2);
     expect(requests).toHaveLength(0);
   });

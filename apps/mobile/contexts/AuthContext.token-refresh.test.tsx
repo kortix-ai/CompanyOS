@@ -60,6 +60,7 @@ mock.module('@/lib/utils/i18n', () => ({ applyProfileLocale: async () => {} }));
 mock.module('@/lib/notifications/registration', () => ({ unregisterPushOnSignOut: async () => {} }));
 mock.module('@/lib/query/query-cache', () => ({ queryCachePersistence: { release: async () => {} } }));
 mock.module('@/lib/session/saved-copy-registry', () => ({ releaseSavedCopies: async () => {} }));
+mock.module('@/lib/session/dictation-clips', () => ({ removeAllClips: async () => {} }));
 mock.module('@/lib/analytics', () => ({
   analytics: { setUser: noop, authStarted: noop, authRejected: noop, track: noop, screen: noop },
 }));

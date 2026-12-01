@@ -53,6 +53,7 @@ import { log, setLoggerUserId } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
+import { removeAllClips } from '@/lib/session/dictation-clips';
 
 /**
  * Sign-out: reset the in-memory stores that hold the previous user's data.
@@ -75,6 +76,8 @@ function resetUserStores() {
   useSessionTreeStore.getState().reset();
   // Also deletes the screenshot files.
   useTabScreenshotStore.getState().clear();
+  // Kept dictation clips are the user's voice.
+  void removeAllClips();
 }
 
 // Complete any pending auth sessions (required for web)

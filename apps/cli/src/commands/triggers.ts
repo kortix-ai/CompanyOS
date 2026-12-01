@@ -408,7 +408,7 @@ const RUNTIME_VERBS = new Set(['info', 'show', 'pause', 'resume', 'enable', 'dis
 /** pause/resume/run on a kortix.yaml slug, as this command names them. */
 const SLUG_VERBS: Record<string, string> = { pause: 'disable', resume: 'enable', run: 'fire' };
 
-const LS_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request'] as const;
+const LS_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request', 'log'] as const;
 
 export interface TriggerLsFilter {
   type?: string;

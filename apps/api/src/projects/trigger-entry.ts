@@ -469,6 +469,13 @@ export function triggerSpecToOnRunEntry(spec: GitTriggerSpec): Record<string, un
       ...(spec.event.source ? { source: spec.event.source } : {}),
       ...(Object.keys(spec.event.config).length > 0 ? { config: spec.event.config } : {}),
     };
+  } else if (spec.type === 'log' && spec.log) {
+    // Any workspace event: one type or glob, or a list; source and subject narrow it.
+    on = {
+      event: spec.log.types.length === 1 ? spec.log.types[0] : spec.log.types,
+      ...(spec.log.source ? { source: spec.log.source } : {}),
+      ...(spec.log.subject ? { subject: spec.log.subject } : {}),
+    };
   } else {
     const name = typeof filter['event.name'] === 'string' ? (filter['event.name'] as string) : '*';
     delete filter['event.name'];

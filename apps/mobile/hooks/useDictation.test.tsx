@@ -112,11 +112,18 @@ mock.module('@/components/kortix/toast-provider', () => ({
   }),
 }));
 let persistFailure = false;
+let pausePersist = false;
+let releasePersist: (() => void) | undefined;
+let currentDraftKey = 'synthetic-draft';
 const persistedDrafts: string[] = [];
+const persistedConsumed = new Set<string>();
 mock.module('@/stores/composer-draft-store', () => ({
-  persistDictationDraft: async (_key: string, text: string) => {
+  isDictationConsumed: async (uri: string) => persistedConsumed.has(uri),
+  persistDictationDraft: async (_key: string, text: string, uri: string) => {
     if (persistFailure) throw new Error('Disk full');
     persistedDrafts.push(text);
+    persistedConsumed.add(uri);
+    if (pausePersist) await new Promise<void>((resolve) => { releasePersist = resolve; });
   },
 }));
 let currentUser: string | null = USER;
@@ -151,7 +158,7 @@ function Host() {
       draft = text;
     },
     projectId: PROJECT,
-    draftKey: "synthetic-draft",
+    draftKey: currentDraftKey,
   });
   return null;
 }
@@ -198,7 +205,11 @@ afterEach(async () => {
   recorder.stops = 0;
   currentUser = USER;
   persistFailure = false;
+  pausePersist = false;
+  releasePersist = undefined;
+  currentDraftKey = "synthetic-draft";
   persistedDrafts.length = 0;
+  persistedConsumed.clear();
 });
 
 describe('useDictation keeps the recording until its words are in the composer', () => {
@@ -247,6 +258,32 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(draft).toBe('recovered words');
     expect(files.has(clip)).toBe(false);
     expect(dictation.pending).toEqual([]);
+  });
+
+  test('a draft switch in the same workspace does not receive prior draft words', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    currentDraftKey = 'different-session-draft';
+    await act(async () => tree!.update(React.createElement(Host)));
+    await act(async () => uploads[0]!.resolve('prior session words'));
+    await flush();
+    expect(draft).toBe('');
+    expect(dictation.active).toBe(false);
+  });
+
+  test('typing while persistence is pending is not overwritten', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    pausePersist = true;
+    await act(async () => uploads[0]!.resolve('dictated words'));
+    await flush();
+    draft = 'typed during save';
+    await act(async () => tree!.update(React.createElement(Host)));
+    pausePersist = false;
+    await act(async () => releasePersist?.());
+    await flush();
+    expect(draft).toBe('typed during save dictated words');
+    expect(persistedDrafts.at(-1)).toBe(draft);
   });
 
   test('failed draft persistence keeps audio and does not insert unpersisted words', async () => {

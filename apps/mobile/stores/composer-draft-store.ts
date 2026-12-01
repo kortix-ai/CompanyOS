@@ -24,6 +24,8 @@ import {
 
 interface ComposerDraftState {
   drafts: DraftMap;
+  consumedDictation: Record<string, true>;
+  commitDictation: (key: string, text: string, uri: string) => void;
   /** Writes now. Blank text removes the draft. */
   write: (key: string, text: string) => void;
   /** Sign-out: forget every draft. */
@@ -47,6 +49,11 @@ export const useComposerDraftStore = create<ComposerDraftState>()(
   persist(
     (set) => ({
       drafts: {},
+      consumedDictation: {},
+      commitDictation: (key, text, uri) => set((state) => ({
+        drafts: applyDraftWrite(state.drafts, key, text, Date.now()),
+        consumedDictation: { ...state.consumedDictation, [uri]: true },
+      })),
       write: (key, text) =>
         set((state) => {
           const drafts = applyDraftWrite(state.drafts, key, text, Date.now());
@@ -54,13 +61,13 @@ export const useComposerDraftStore = create<ComposerDraftState>()(
         }),
       reset: () => {
         debouncer.cancelAll();
-        set({ drafts: {} });
+        set({ drafts: {}, consumedDictation: {} });
       },
     }),
     {
       name: 'kortix.composerDrafts',
       storage: createJSONStorage(() => draftStorage),
-      partialize: (state) => ({ drafts: state.drafts }),
+      partialize: (state) => ({ drafts: state.drafts, consumedDictation: state.consumedDictation }),
     },
   ),
 );
@@ -102,8 +109,25 @@ export function flushComposerDrafts(): void {
 }
 
 /** Persist dictated words through the existing draft store and await its device-storage write. */
-export async function persistDictationDraft(key: string, text: string): Promise<void> {
+export async function persistDictationDraft(key: string, text: string, uri: string): Promise<void> {
   debouncer.cancel(key);
-  useComposerDraftStore.getState().write(key, text);
-  await draftWrite;
+  useComposerDraftStore.getState().commitDictation(key, text, uri);
+  try {
+    await draftWrite;
+  } catch (error) {
+    // A failed write must not suppress retry of audio still kept on disk.
+    useComposerDraftStore.setState((state) => {
+      const consumedDictation = { ...state.consumedDictation };
+      delete consumedDictation[uri];
+      return { consumedDictation };
+    });
+    void draftWrite.catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Consumed metadata shares the draft's single persisted write, including across restarts. */
+export async function isDictationConsumed(uri: string): Promise<boolean> {
+  if (!useComposerDraftStore.persist.hasHydrated()) await useComposerDraftStore.persist.rehydrate();
+  return useComposerDraftStore.getState().consumedDictation[uri] === true;
 }

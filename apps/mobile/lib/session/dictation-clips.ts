@@ -9,7 +9,7 @@
  * app or a locked phone leaves it on disk, and the composer offers it again.
  * Neither the audio nor the text is stored on the server.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isDictationConsumed } from '@/stores/composer-draft-store';
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -75,11 +75,5 @@ export async function removeAllClips(userId?: string): Promise<void> {
   }
 }
 
-/** A persisted completion marker prevents replay even if deleting the audio fails. No words are stored here. */
-export async function markClipConsumed(uri: string): Promise<void> {
-  await AsyncStorage.setItem(`kortix.dictation.consumed:${uri}`, '1');
-}
-
-export async function isClipConsumed(uri: string): Promise<boolean> {
-  return (await AsyncStorage.getItem(`kortix.dictation.consumed:${uri}`)) === '1';
-}
+/** Completion metadata is committed atomically with the existing persisted composer draft. */
+export const isClipConsumed = isDictationConsumed;

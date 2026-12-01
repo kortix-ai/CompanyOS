@@ -49,7 +49,8 @@ import {
   levelFromMetering,
   pushLevel,
 } from '@/lib/session/dictation';
-import { clipFileName, keptClips, removeClip, isClipConsumed, markClipConsumed } from '@/lib/session/dictation-clips';
+import { clipFileName, keptClips, removeClip, isClipConsumed } from '@/lib/session/dictation-clips';
+import { registerDictation, dictationReleased } from '@/lib/session/dictation-lifecycle';
 import { persistDictationDraft } from '@/stores/composer-draft-store';
 import { resetAudioMode } from '@/lib/sounds';
 
@@ -105,6 +106,7 @@ const consumedClips = new Set<string>();
 interface DictationSession {
   userId: string;
   projectId: string;
+  draftKey: string | null;
   meter: ReturnType<typeof setInterval> | null;
   upload: AbortController | null;
   /** The clip on disk, kept until its words are in the composer. */
@@ -212,6 +214,7 @@ export function useDictation({
       setState('stopping');
       const abort = new AbortController();
       s.upload = abort;
+      try {
       let text: string;
       try {
         if (await isClipConsumed(uri)) { teardown(); return; }
@@ -225,7 +228,7 @@ export function useDictation({
       } catch (error) {
         // Cancelled or unmounted meanwhile: the clip stays on disk.
         if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
+        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
         teardown();
         keep(uri);
         const failure = dictationFailure(error);
@@ -238,19 +241,23 @@ export function useDictation({
             : { label: 'Retry', onPress: () => retryRef.current(uri) },
         });
         return;
-      } finally {
-        uploadingClips.delete(uri);
       }
       // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
       if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
+        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
       if (text) {
-        const next = dictationDraft(valueRef.current, text);
+        let base = valueRef.current;
+        let next = dictationDraft(base, text);
         try {
-          const key = draftKeyRef.current;
+          const key = s.draftKey;
           if (!key) throw new Error('No persistent composer draft is available.');
-          await persistDictationDraft(key, next);
-          await markClipConsumed(uri);
+          for (;;) {
+            await persistDictationDraft(key, next, uri);
+            if (session.current !== s || projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) return;
+            if (valueRef.current === base) break;
+            base = valueRef.current;
+            next = dictationDraft(base, text);
+          }
         } catch (error) {
           teardown();
           keep(uri);
@@ -258,7 +265,7 @@ export function useDictation({
           return;
         }
         if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid) { teardown(); return; }
+        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
         onChangeRef.current(next);
         haptics.success();
       } else {
@@ -268,6 +275,9 @@ export function useDictation({
       // The words are persisted and in the composer: only now may the clip go.
       consumedClips.add(uri);
       forget(uri);
+      } finally {
+        uploadingClips.delete(uri);
+      }
     },
     [forget, keep, teardown, toast]
   );
@@ -279,7 +289,7 @@ export function useDictation({
       // Reject stale toast closures, foreign clips, and a clip already consumed elsewhere.
       const own = `dictation-${userRef.current}-${projectRef.current}-`;
       if (!uri.split('/').at(-1)?.startsWith(own)) return;
-      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, meter: null, upload: null, uri, dropped: false };
+      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri, dropped: false };
       session.current = s;
       void upload(s, uri);
     },
@@ -323,9 +333,9 @@ export function useDictation({
   const start = React.useCallback(async () => {
     const pid = projectRef.current;
     const uid = userRef.current;
-    if (session.current || !pid || !uid) return;
+    if (session.current || !pid || !uid || dictationReleased(uid)) return;
     haptics.tap();
-    const s: DictationSession = { userId: uid, projectId: pid, meter: null, upload: null, uri: null, dropped: false };
+    const s: DictationSession = { userId: uid, projectId: pid, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri: null, dropped: false };
     session.current = s;
     setState('starting');
 
@@ -352,7 +362,7 @@ export function useDictation({
       // The document directory, under this user's and workspace's name: it survives routine cache eviction.
       await recorder.prepareToRecordAsync({ ...RECORDING, directory: 'document', fileName: clipFileName(uid, pid) });
       s.uri = recorder.uri;
-      if (session.current !== s) {
+      if (session.current !== s || dictationReleased(uid)) {
         endRecordingAudioMode();
         void removeClip(s.uri);
         return;
@@ -415,6 +425,21 @@ export function useDictation({
     });
     return () => subscription.remove();
   }, [finish]);
+
+  React.useEffect(() => {
+    if (!userId) return;
+    return registerDictation(userId, async () => {
+      const s = session.current;
+      if (!s) return;
+      s.upload?.abort();
+      if (s.meter) clearInterval(s.meter);
+      s.dropped = true;
+      teardown();
+      try { await recorder.stop(); } catch { /* already released */ }
+      endRecordingAudioMode();
+      await removeClip(s.uri);
+    });
+  }, [userId, recorder, teardown]);
 
   // Leaving the screen mid-dictation stops the microphone. The clip stays on
   // disk, and the next composer of this workspace offers it again.

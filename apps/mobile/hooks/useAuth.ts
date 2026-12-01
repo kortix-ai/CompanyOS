@@ -53,6 +53,7 @@ import { log, setLoggerUserId } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
+import { releaseDictation } from '@/lib/session/dictation-lifecycle';
 import { removeAllClips } from '@/lib/session/dictation-clips';
 
 /**
@@ -62,7 +63,7 @@ import { removeAllClips } from '@/lib/session/dictation-clips';
  * relaunch would see the previous user's tabs and queue. Device preferences
  * (theme, sounds, notifications) are not reset.
  */
-function resetUserStores(userId?: string) {
+function resetUserStores() {
   useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
@@ -76,8 +77,7 @@ function resetUserStores(userId?: string) {
   useSessionTreeStore.getState().reset();
   // Also deletes the screenshot files.
   useTabScreenshotStore.getState().clear();
-  // Kept dictation clips are the user's voice.
-  if (userId) void removeAllClips(userId);
+
 }
 
 // Complete any pending auth sessions (required for web)
@@ -957,7 +957,7 @@ export function useAuth() {
       // Drop any in-flight stored-session read so it cannot restore the state.
       authSeqRef.current += 1;
       authResolvedRef.current = true;
-      resetUserStores(authState.user?.id);
+      resetUserStores();
       setLoggerUserId(null); // Clear logger user ID
       setAuthState({
         user: null,
@@ -977,6 +977,10 @@ export function useAuth() {
       // query client clear below would otherwise schedule one more write.
       await queryCachePersistence.release();
       await releaseSavedCopies();
+      if (authState.user?.id) {
+        await releaseDictation(authState.user.id);
+        await removeAllClips(authState.user.id);
+      }
 
       // Delete this device's push token row while the auth token still works.
       // Bounded (3 s) and never throws: sign-out does not wait on it failing.

@@ -34,6 +34,7 @@ flow(
       "POST /v1/workspaces/:projectId/triggers/runtime",
       "POST /v1/workspaces/:projectId/events",
       "GET /v1/workspaces/:projectId/events/:eventId",
+      "GET /v1/workspaces/:projectId/triggers/all",
     ],
   },
   async (ctx) => {
@@ -189,6 +190,19 @@ flow(
       if (detail.handled !== "pending" || run?.trigger !== created.id || run.source !== "log" || run.status !== "queued") {
         throw new Error(`handled: ${JSON.stringify(detail)}`);
       }
+    });
+
+    await ctx.step("a kortix.yaml event handler with App code: POST /triggers type log → listed with its event, and an event of it gets a run", async () => {
+      (await owner.post("/v1/workspaces/:projectId/triggers", { slug: "refunds-to-app", name: "refunds-to-app", type: "log", events: ["refund.requested"], target: { app: appSlug, path: "/refunds" } }, { params })).status(201);
+      const all = (await owner.get("/v1/workspaces/:projectId/triggers/all", { params })).status(200).json<{ triggers: Array<{ id: string; origin: string; source: { type: string; events?: string[] }; target: { kind: string } }> }>();
+      const declared = all.triggers.find((t) => t.id === "refunds-to-app");
+      if (declared?.origin !== "declared" || declared.source.type !== "log" || declared.source.events?.[0] !== "refund.requested" || declared.target.kind !== "app") {
+        throw new Error(`declared handler: ${JSON.stringify(declared)}`);
+      }
+      const emitted = (await owner.post("/v1/workspaces/:projectId/events", { type: "refund.requested", data: { amount: 5 } }, { params })).status(201)
+        .json<{ events: Array<{ id: string; handlers: number }> }>().events[0]!;
+      if (emitted.handlers !== 1) throw new Error(`refund.requested queued ${emitted.handlers} runs`);
+      (await owner.del("/v1/workspaces/:projectId/triggers/:slug", { params: { ...params, slug: "refunds-to-app" } })).status(200);
     });
 
     await ctx.step("the real CLI wires the same kind of handler with --run-app, emits, and shows what happened to the event", async () => {

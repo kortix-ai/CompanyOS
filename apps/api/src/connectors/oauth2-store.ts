@@ -11,7 +11,7 @@ import {
   connectionOAuthApplications,
   connectionOAuthSessions,
 } from '@kortix/db';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
@@ -23,9 +23,11 @@ import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ConnectionRevokedError, connectionIsEffectiveProjectDefault, upsertConnectionCredential } from './credentials';
 import { failConnection, revokeConnections } from './connection-status';
+import { dynamicClientApplication } from './oauth2-client-application';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
+  nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
 import { takeRequestingSession } from './db-deps-connect';
@@ -44,8 +46,9 @@ import {
 } from './oauth2-lifecycle';
 import { validateAuthorizationIssuer } from './oauth2-issuer';
 import { oauthCompletionRematerializeInput } from './oauth2-rematerialize';
-import { kortixClientApplication, mcpAppForUrl } from './mcp-apps';
-import { registerOAuth2Client } from './oauth2-registration';
+import { kortixClientApplication, kortixClientHasOneGrantPerAccount, kortixClientIdentity, mcpAppForUrl } from './mcp-apps';
+import { CONNECTED_AS_KEY, connectedAsOf, relabelToIdentity } from './connection-identity';
+import { safeEgressFetch } from '../shared/ssrf-guard';
 import {
   type ProtectedResourceProvider,
   discoverProtectedResourceOAuth2,
@@ -327,6 +330,7 @@ export async function registerConnectionOAuth2Client(
     identity: ConnectionIdentity;
     registration: OAuth2ClientRegistrationInput;
     callbackUrl: string;
+    clientMetadataUrl: string;
     createdBy: string;
   },
   runtime: OAuth2LifecycleRuntime = {},
@@ -344,40 +348,12 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  const issued = await registerOAuth2Client(
-    {
-      registrationEndpoint: registration.registration_endpoint,
-      redirectUri: input.callbackUrl,
-      scopes: registration.scopes,
-      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-      clientName: registration.client_name,
-    },
+  const application = await dynamicClientApplication(
+    registration,
+    registration.registration_endpoint,
+    { callbackUrl: input.callbackUrl, clientMetadataUrl: input.clientMetadataUrl },
     runtime,
   );
-  const application: OAuth2ApplicationInput = {
-    ...(registration.issuer ? { issuer: registration.issuer } : {}),
-    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
-    ...(registration.authorization_url
-      ? { authorization_url: registration.authorization_url }
-      : {}),
-    ...(registration.token_url ? { token_url: registration.token_url } : {}),
-    ...(registration.device_authorization_url
-      ? { device_authorization_url: registration.device_authorization_url }
-      : {}),
-    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
-    client_id: issued.client_id,
-    token_endpoint_auth_method: issued.token_endpoint_auth_method,
-    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
-    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
-    ...(registration.resource ? { resource: registration.resource } : {}),
-    ...(registration.audience ? { audience: registration.audience } : {}),
-    ...(issued.registration_client_uri
-      ? { registration_client_uri: issued.registration_client_uri }
-      : {}),
-    ...(issued.registration_access_token
-      ? { registration_access_token: issued.registration_access_token }
-      : {}),
-  };
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;
 }
@@ -419,7 +395,10 @@ export async function startConnectionSignIn(input: {
     },
   );
   if (!mcpSignInCheck(discovery).one_click) return null;
-  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', config.KORTIX_URL);
+  const { callbackUrl, clientMetadataUrl } = nativeOAuth2ClientUrls(
+    'http://localhost:8008/',
+    config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL,
+  );
   const metadata = discovery.metadata ?? {};
   await registerConnectionOAuth2Client({
     identity: input.identity,
@@ -438,6 +417,7 @@ export async function startConnectionSignIn(input: {
       ...(discovery.resource ? { resource: discovery.resource } : {}),
     },
     callbackUrl,
+    clientMetadataUrl,
     createdBy: input.initiatedBy,
   });
   const started = await createAuthorizationCodeSession({
@@ -544,6 +524,39 @@ async function notifyWaitingSession(
   }
 }
 
+/**
+ * Record which account a sign-in with Kortix's own OAuth client authorized
+ * (Google: its email) as `connected_as`, and let a generic label become it.
+ * Best effort: the sign-in already succeeded, a failed lookup only leaves the
+ * label as it was.
+ */
+async function recordSignedInIdentity(
+  connectionId: string,
+  application: Pick<OAuth2ApplicationInput, 'issuer' | 'client_id'>,
+  accessToken: string,
+): Promise<void> {
+  const identity = kortixClientIdentity(application);
+  if (!identity) return;
+  try {
+    const response = await safeEgressFetch(identity.url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return;
+    }
+    const body = (await response.json()) as Record<string, unknown>;
+    const value = body[identity.field];
+    if (typeof value !== 'string' || !value.trim()) return;
+    const connectedAs = value.trim();
+    await db
+      .update(connectorConnections)
+      .set({ metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ [CONNECTED_AS_KEY]: connectedAs })}::jsonb`, updatedAt: new Date() })
+      .where(eq(connectorConnections.connectionId, connectionId));
+    await relabelToIdentity({ connectionId, identity: connectedAs });
+  } catch (error) {
+    logger.debug('[connector] signed-in identity lookup failed', { connectionId, err: (error as Error).message });
+  }
+}
+
 export async function completeAuthorizationCodeSession(input: {
   stateHash: string;
   code?: string;
@@ -639,6 +652,7 @@ export async function completeAuthorizationCodeSession(input: {
       // A revoke that landed after this sign-in started wins.
       startedAt: claimed.createdAt,
     });
+    await recordSignedInIdentity(loaded.connectionId, loaded.application, token.access_token);
     // The catalog was last fetched WITHOUT this credential, so the connector is
     // very likely sitting on a 401. Refetch before the user sees the result.
     await rematerializeAfterOAuthCompletion(loaded.connectionId);
@@ -832,7 +846,54 @@ export async function oauth2ConnectionStatus(connectionId: string) {
   };
 }
 
-export async function revokeConnectionOAuth2(connectionId: string): Promise<void> {
+/**
+ * Whether another live connection holds the same upstream grant: it signed in
+ * through the same Kortix client (issuer and client id) as the same account
+ * (`connected_as`). Google keeps one grant per account for a client, so
+ * revoking any token of it ends every connection of that account, in every
+ * workspace (2026-11-20: disconnecting Drive broke Calendar with a 401).
+ */
+async function anotherConnectionHoldsGrant(connectionId: string, application: OAuth2ApplicationInput): Promise<boolean> {
+  if (!kortixClientHasOneGrantPerAccount(application)) return false;
+  const [own] = await db
+    .select({ metadata: connectorConnections.metadata })
+    .from(connectorConnections)
+    .where(eq(connectorConnections.connectionId, connectionId))
+    .limit(1);
+  const account = connectedAsOf(own?.metadata);
+  // An unnamed account cannot be matched: revoke, as before.
+  if (!account) return false;
+  const others = await db
+    .select({ projectId: connectionOAuthApplications.projectId, configEnc: connectionOAuthApplications.configEnc })
+    .from(connectorConnections)
+    .innerJoin(connectionOAuthApplications, eq(connectionOAuthApplications.connectionId, connectorConnections.connectionId))
+    .innerJoin(connectionCredentials, eq(connectionCredentials.connectionId, connectorConnections.connectionId))
+    .where(
+      and(
+        ne(connectorConnections.connectionId, connectionId),
+        eq(connectorConnections.status, 'active'),
+        sql`lower(${connectorConnections.metadata} ->> ${CONNECTED_AS_KEY}) = lower(${account})`,
+      ),
+    );
+  return others.some((row) => {
+    const value = decryptOrNull(row.projectId, row.configEnc);
+    if (value === null) return false;
+    try {
+      const other = JSON.parse(value) as Pick<OAuth2ApplicationInput, 'issuer' | 'client_id'>;
+      return other.issuer === application.issuer && other.client_id === application.client_id;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Disconnect: revoke the token upstream, delete the local credential, mark the
+ * connection revoked. A Kortix Google connection skips the upstream revoke
+ * while another live connection holds the same grant
+ * (`anotherConnectionHoldsGrant`); the account's last connection revokes it.
+ */
+export async function revokeConnectionOAuth2(connectionId: string, runtime: OAuth2LifecycleRuntime = {}): Promise<void> {
   // An application or a token this server cannot decrypt cannot be revoked
   // upstream. The local credential is still deleted: a revoke must not fail on
   // the state it clears.
@@ -850,18 +911,24 @@ export async function revokeConnectionOAuth2(connectionId: string): Promise<void
   if (credential) {
     const value = app ? decryptOrNull(app.projectId, credential.valueEnc) : null;
     const stored = value === null ? null : parseDelegatedCredential(value);
-    if (app && stored && app.application.revocation_url) {
+    const sharedGrant =
+      app && stored && app.application.revocation_url
+        ? await anotherConnectionHoldsGrant(connectionId, app.application).catch(() => false)
+        : false;
+    if (app && stored && app.application.revocation_url && !sharedGrant) {
       if (stored.token.refresh_token) {
         await revokeOAuth2Token(
           app.application,
           stored.token.refresh_token,
           'refresh_token',
+          runtime,
         ).catch(() => undefined);
       }
       await revokeOAuth2Token(
         app.application,
         stored.token.access_token,
         'access_token',
+        runtime,
       ).catch(() => undefined);
     }
     await db
@@ -880,7 +947,7 @@ export async function handleNativeOAuth2Callback(requestUrl: string) {
       config.FRONTEND_URL,
     );
   }
-  const callback = nativeOAuth2CallbackUrl(requestUrl, config.KORTIX_URL);
+  const callback = nativeOAuth2CallbackUrl(requestUrl, config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
   const result = await completeAuthorizationCodeSession({
     stateHash: createHash('sha256').update(state).digest('hex'),
     code: url.searchParams.get('code') ?? undefined,

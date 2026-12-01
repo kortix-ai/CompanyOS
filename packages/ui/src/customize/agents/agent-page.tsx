@@ -1,5 +1,6 @@
 'use client';
 
+import { useSaveShortcut } from '../../internal/hooks/use-save-shortcut';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 import { adminPath } from '../../lib/routes';
 
@@ -178,7 +179,7 @@ export function AgentPage({
   const configQuery = useAgentConfig(projectId, agentName);
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
-    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.sandboxes].map(
+    queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
       (query) => ({ ...query, enabled: canWrite }),
     ),
   });
@@ -254,10 +255,10 @@ export function AgentPage({
   // read-only page with no word on why: say what failed, offer the retry.
   if (canWrite && configQuery.isError) {
     return (
-      <AgentStatePage title={agentDisplayName(agent.name)}>
+      <AgentStatePage title={agentDisplayName(agent.name, agent.title)}>
         <ErrorState
           size="sm"
-          title={t('configLoadError', { name: agentDisplayName(agent.name) })}
+          title={t('configLoadError', { name: agentDisplayName(agent.name, agent.title) })}
           description={<ErrorDetails error={configQuery.error} />}
           action={
             <Button variant="outline" size="sm" onClick={() => void configQuery.refetch()}>
@@ -452,27 +453,6 @@ function useShareDialog(openedByLink: boolean): ShareState {
 }
 
 /**
- * Mod+S saves the agent, only while the draft holds an edit. With nothing to
- * save the key keeps the browser's own behavior. A key pressed inside an open
- * dialog (an embedded screen's own editor, the secret form) belongs to that
- * dialog, never to the agent's draft.
- */
-function useSaveShortcut(dirty: boolean, onSave: () => void) {
-  useEffect(() => {
-    if (!dirty) return;
-    const handler = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key !== 's') return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[role="dialog"], [role="alertdialog"]')) return;
-      event.preventDefault();
-      onSave();
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [dirty, onSave]);
-}
-
-/**
  * The rail's rows. Overview, Basics, People and Triggers are General; every
  * grant is Access; Model, Tools and Workspace are Runtime. Each row carries
  * the URL of its tab and view (`agent-tabs.ts`), so a row is a link a person
@@ -577,7 +557,6 @@ function AgentActions({
   const startSession = useNewProjectSession(projectId);
   const configure = useConfigureThread(projectId);
   const makeDefault = useDefaultAgent(projectId);
-  const [confirm, setConfirm] = useState<'edit' | 'delete' | null>(null);
   const isDefault = config.default_agent === agent.name;
   const mode = agent.mode?.toLowerCase();
   const startBlocked =
@@ -637,43 +616,28 @@ function AgentActions({
               <StarIcon className="size-4" />
               {isDefault ? tI18nComplete.raw('texte8cb80e5c5cb') : tI18nComplete.raw('texte8f43f910a4e')}
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={configure.pending} onSelect={() => setConfirm('edit')}>
+            {/* Both open the composer with the request to My Kortix, which proposes the change as a change request. */}
+            <DropdownMenuItem
+              disabled={configure.pending}
+              onSelect={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
+            >
               <AgentMark slug={MY_KORTIX_AGENT_NAME} />
               {t('askToEditAgent')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" disabled={configure.pending} onSelect={() => setConfirm('delete')}>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={configure.pending}
+              onSelect={() => configure.compose(t('deletePrompt', { name: agent.name, path: agent.path }))}
+            >
               <TrashIcon className="size-4" />
-              {t('deleteAgent', { name: agentDisplayName(agent.name) })}
+              {t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
 
-      {/* Both open a new chat with My Kortix, which proposes the change as a
-          change request. A new chat is a bigger step than a menu row, so ask. */}
-      <ConfirmDialog
-        open={confirm !== null}
-        onOpenChange={(open) => (open ? undefined : setConfirm(null))}
-        title={confirm === 'delete' ? t('deleteTitle', { name: agentDisplayName(agent.name) }) : tI18nComplete.raw('text24ba36a8ec86')}
-        description={
-          confirm === 'delete'
-            ? t('deleteBody')
-            : tI18nComplete('text13324ae62b23', { value0: agent.name })
-        }
-        confirmLabel={tI18nComplete.raw('text0bce1a892dec')}
-        cancelLabel={tI18nComplete.raw('text19766ed6ccb2')}
-        confirmVariant={confirm === 'delete' ? 'destructive' : 'default'}
-        onConfirm={() => {
-          const kind = confirm;
-          setConfirm(null);
-          configure.start(
-            kind === 'delete'
-              ? t('deletePrompt', { name: agent.name, path: agent.path })
-              : editConfigPrompt('agent', agent.name, agent.path),
-          );
-        }}
-      />
+      {configure.composer}
     </>
   );
 }
@@ -777,7 +741,7 @@ function EditableAgentPage({
   const policySetControl = useAgentPolicySetControls(projectId, editor, policySetOptions);
   const surface = { kind: 'agent', agentName: agent.name } as const;
   const defaultAgent = config.default_agent;
-  const name = agentDisplayName(agent.name);
+  const name = agentDisplayName(agent.name, agent.title);
   const sourcePath = editor.draft.file ?? configEntitySourcePath(agent.path);
 
   const { draft, set } = editor;
@@ -849,6 +813,7 @@ function EditableAgentPage({
           <AgentTabBody>
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={draft}
@@ -870,7 +835,7 @@ function EditableAgentPage({
               editor={editor}
               sourcePath={sourcePath}
               showSpace={spacesOn}
-              onAskMyKortix={() => configure.start(editConfigPrompt('agent', agent.name, agent.path))}
+              onAskMyKortix={() => configure.compose(editConfigPrompt('agent', agent.name, agent.path))}
               focusInstructions={location.open === 'instructions'}
             />
           </AgentTabBody>
@@ -1034,6 +999,7 @@ function EditableAgentPage({
             if (await onSave()) leaveGuard.leave();
           }}
         />
+        {configure.composer}
       </div>
     </LeaveGuardProvider>
   );
@@ -1081,7 +1047,7 @@ function ReadOnlyAgentPage({
   const spacesOn = useSpacesEnabled(projectId);
   const canManageMembers = useCanManageMembers(projectId);
   const railGroups = useRailGroups(pathname, READ_ONLY_VIEWS, facts, canManageMembers ? () => share.setOpen(true) : undefined);
-  const name = agentDisplayName(agent.name);
+  const name = agentDisplayName(agent.name, agent.title);
   // A reader has a page for Kortix permissions and Model only. Every other
   // Access row shows its grant by name on the Overview and links nowhere.
   const banner = (
@@ -1098,6 +1064,7 @@ function ReadOnlyAgentPage({
             {banner}
             <AgentOverview
               part="basics"
+              projectId={projectId}
               agent={agent}
               config={config}
               block={block}

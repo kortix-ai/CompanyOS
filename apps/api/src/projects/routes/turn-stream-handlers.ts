@@ -37,6 +37,7 @@ import {
 } from '../sandbox-turn-lifecycle';
 import { drainSessionLifecycleQueue } from '../session-lifecycle';
 import { confirmInboxPromptConsumed, steerTargetAtTurnEnd } from '../session-lifecycle/consumption';
+import { requeueDroppedSteer } from '../session-lifecycle/redelivery';
 import { reconcileForwardedTurnsAtEnd } from '../session-lifecycle/forwarded-strand-reconcile';
 import { promoteNextInboxRow } from '../session-lifecycle/store';
 import { generateSessionTitleFromFirstPrompt } from '../session-title-generate';
@@ -93,6 +94,8 @@ export interface TurnEndContext {
  * returns the 403 wall each kind used to hand-write, or null when the caller
  * presented the sandbox credential.
  */
+export function requireSandboxCredential(c: RelayResponder, authenticatedSandboxId: null, kind: string): Response;
+export function requireSandboxCredential(c: RelayResponder, authenticatedSandboxId: string | null, kind: string): Response | null;
 export function requireSandboxCredential(
   c: RelayResponder,
   authenticatedSandboxId: string | null,
@@ -166,9 +169,9 @@ export async function abandonTurn(
   c: RelayResponder,
   body: TurnStreamBody,
   authenticatedSandboxId: string | null,
-): Promise<Response | null> {
+): Promise<Response> {
   if (!authenticatedSandboxId) {
-    return requireSandboxCredential(c, authenticatedSandboxId, 'turn_abandoned');
+    return requireSandboxCredential(c, null, 'turn_abandoned');
   }
   const turnToken = body.turn_token?.trim();
   if (!turnToken) return c.json({ error: 'turn_token is required' }, 400);
@@ -185,9 +188,9 @@ export async function acceptTurn(
   c: RelayResponder,
   body: TurnStreamBody,
   authenticatedSandboxId: string | null,
-): Promise<Response | null> {
+): Promise<Response> {
   if (!authenticatedSandboxId) {
-    return requireSandboxCredential(c, authenticatedSandboxId, 'turn_accepted');
+    return requireSandboxCredential(c, null, 'turn_accepted');
   }
   const turnToken = body.turn_token?.trim();
   const runtimeSessionId = body.runtime_session_id?.trim();
@@ -217,9 +220,9 @@ export async function beginTurn(
   c: RelayResponder,
   body: TurnStreamBody,
   authenticatedSandboxId: string | null,
-): Promise<Response | null> {
+): Promise<Response> {
   if (!authenticatedSandboxId) {
-    return requireSandboxCredential(c, authenticatedSandboxId, 'turn_begin');
+    return requireSandboxCredential(c, null, 'turn_begin');
   }
   const runtimeSessionId = body.runtime_session_id?.trim();
   const messageId = body.turn_message_id?.trim();
@@ -497,7 +500,15 @@ async function publishTurnEnd(
   // The turn's last assistant text (kortixd sends it on `end`): the reply a
   // chat thread gets when the agent ran no `slack send` of its own.
   const finalText = status === 'idle' && typeof body.text === 'string' ? body.text : undefined;
-  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, finalText) : false;
+  const turnMessageId = typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : null;
+  // A turn no Slack message started (a colleague's report) answers the thread
+  // when its prompt's source says the platform started it for that thread.
+  // Only a turn that ended: a retryable error (`non_terminal`) still runs, and
+  // a late frame while another turn runs is stale.
+  const followUp = turnMessageId && turnEndWorkDue(turnCompletion)
+    ? { messageId: turnMessageId, source: () => turnPromptSource(sessionId, turnMessageId) }
+    : undefined;
+  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, finalText, followUp) : false;
   // A Telegram chat has no live turn that shows the error. Tell it when no Slack
   // or Teams turn carried the end. The gate is the push's own (turnEndPushType):
   // an end that closed a root turn in THIS call with a non-abort error, so once
@@ -505,7 +516,6 @@ async function publishTurnEnd(
   // Tracked, so a deploy drain waits for the send; never awaited, so the
   // daemon's acknowledgement does not.
   if (!ok && pushType === 'error') {
-    const turnMessageId = typeof body.turn_message_id === 'string' ? body.turn_message_id : null;
     trackDetached(
       turnPromptSource(sessionId, turnMessageId)
         .catch(() => null)
@@ -566,8 +576,12 @@ export async function settleTurnEnd(
   // After the promotion: a prompt queued for this child starts its next turn
   // first, so the child is not finished yet. Tracked, never awaited.
   // A teammate (agent teams: `team_lead`) always tells its lead.
+  // Also for `already_closed` while no turn runs, as below: the parent's agents
+  // line polls its children, and that session-list read closes the child's turn
+  // just before this frame. The notice key carries the turn id, so a re-sent end
+  // writes nothing.
   if (
-    settled.turnCompletion.outcome === 'closed' &&
+    turnEndWorkDue(settled.turnCompletion) &&
     ctx.childSession &&
     (ctx.turnStreamMetadata[SUBAGENT_NOTIFY_PARENT_KEY] === true || typeof ctx.turnStreamMetadata[TEAM_LEAD_KEY] === 'string')
   ) {
@@ -650,13 +664,36 @@ export async function readSteer(
   body: TurnStreamBody,
   sessionId: string,
   authenticatedSandboxId: string | null,
-): Promise<Response | null> {
+): Promise<Response> {
   if (!authenticatedSandboxId) {
-    return requireSandboxCredential(c, authenticatedSandboxId, 'steer_read');
+    return requireSandboxCredential(c, null, 'steer_read');
   }
   const messageId = body.turn_message_id?.trim();
   if (!messageId) return c.json({ error: 'turn_message_id is required' }, 400);
   const outcome = await confirmInboxPromptConsumed(sessionId, messageId);
+  return c.json({ ok: outcome !== 'no_prompt', outcome });
+}
+
+// A stopped turn DROPPED a steered message it never read (pi): its inbox row
+// goes back on the queue and starts the next turn (`requeueDroppedSteer`). A
+// row still mid-delivery answers 503, so the daemon retries once the POST has
+// come back. Sandbox credential only, like `steer_read`.
+export async function dropSteer(
+  c: RelayResponder,
+  body: TurnStreamBody,
+  sessionId: string,
+  authenticatedSandboxId: string | null,
+): Promise<Response> {
+  if (!authenticatedSandboxId) {
+    return requireSandboxCredential(c, null, 'steer_dropped');
+  }
+  const messageId = body.turn_message_id?.trim();
+  if (!messageId) return c.json({ error: 'turn_message_id is required' }, 400);
+  const outcome = await requeueDroppedSteer(sessionId, messageId);
+  if (outcome === 'pending_delivery') return c.json({ ok: false, outcome }, 503);
+  if (outcome === 'requeued' || outcome === 'exhausted') {
+    logger.info('[turn-stream] a stopped turn dropped a steered prompt', { session_id: sessionId, message_id: messageId, outcome });
+  }
   return c.json({ ok: outcome !== 'no_prompt', outcome });
 }
 

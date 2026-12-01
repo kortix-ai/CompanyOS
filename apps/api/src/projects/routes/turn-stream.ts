@@ -20,6 +20,7 @@ import {
   claimInitialTurn,
   pinRuntimeSession,
   readSteer,
+  dropSteer,
   relayContent,
   settleTurnEnd,
 } from './turn-stream-handlers';
@@ -52,12 +53,11 @@ export function registerTurnStreamRoutes(): void {
       responses: {
         200: {
           description: 'Relay result',
-          content: { 'application/json': { schema: z.any() } },
         },
         ...errors(400, 403, 404, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       let body: TurnStreamBody;
       try {
@@ -217,6 +217,8 @@ export function registerTurnStreamRoutes(): void {
           return beginTurn(c, body, authenticatedSandboxId);
         case 'steer_read':
           return readSteer(c, body, sessionId, authenticatedSandboxId);
+        case 'steer_dropped':
+          return dropSteer(c, body, sessionId, authenticatedSandboxId);
         case 'end':
         case 'turn_end': {
           // Every daemon-reported kind walls on the session-bound credential (KRTX-1607 did

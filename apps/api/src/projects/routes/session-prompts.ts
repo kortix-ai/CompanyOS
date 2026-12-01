@@ -26,7 +26,7 @@ import { annotateAuditEvent } from '../../shared/audit-scope';
 import { autoWatchSession } from '../../notifications/watchers';
 import { logger } from '../../lib/logger';
 import { personUserId } from './session-watch';
-import { loadRunnableSession } from './lib/route-bindings';
+import { loadRunnableSession, readOnlySessionResponse } from './lib/route-bindings';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
 import {
   deleteInboxPrompt,
@@ -219,7 +219,7 @@ export function registerSessionPromptsRoutes(): void {
       const boxRead = thisInstance ? loadSandboxMetadataForSessions([sessionId]) : null;
       boxRead?.catch(() => undefined);
       const visible = await visibleRead;
-      if (!visible) return c.json({ error: 'Not found' }, 404);
+      if (!visible) return (await readOnlySessionResponse(c, loaded, sessionId, 'prompt')) ?? c.json({ error: 'Not found' }, 404);
       // `deleteSession()` stamps metadata.deletedAt and leaves the row 'stopped'.
       // Accepting a prompt for it would revive a session the user removed.
       const metadata = (visible.row.metadata ?? {}) as Record<string, unknown>;
@@ -789,7 +789,9 @@ export function registerSessionPromptsRoutes(): void {
     // without it the admission gate steers them into that turn, one scheduler
     // tick before the abort lands. Once the settle has retracted what the
     // stopped turn never read, the hold is released and those prompts go out
-    // together as the next turn (2026-11-04).
+    // together as the next turn (2026-11-04). The release can still come before
+    // the client's abort lands: admission does not steer into a turn this
+    // stamp marks (`inbox-admission.ts`), so they wait for the turn's end.
     async (c) => {
       const projectId = workspaceIdParam(c);
       const sessionId = c.req.param('sessionId');

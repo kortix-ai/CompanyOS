@@ -40,11 +40,13 @@ import {
   UsersIcon,
   WrenchIcon,
 } from '@phosphor-icons/react';
+import { useAgentFeedback, useFeatureFlag } from '@kortix/sdk/react';
 import { useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { cn } from '../../internal/lib/utils';
+import { InlineCodeText } from '../../markdown/inline-code-text';
 import { Input } from '../../primitives/input';
 import {
   Select,
@@ -57,7 +59,7 @@ import {
 import { StatusDot } from '../../primitives/status';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Switch } from '../../primitives/switch';
-import { AGENT_MODE_LABEL, AGENT_MODES } from '../sections/view/agent-editor-catalog';
+import { agentPromotes, AGENT_MODE_LABEL, AGENT_MODES } from '../sections/view/agent-editor-catalog';
 import { EditorSection, EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
 import {
   type AgentConfigSectionKey,
@@ -151,7 +153,7 @@ function fitHeight(el: HTMLTextAreaElement | null) {
  * it becomes a field in the same box; Enter or leaving keeps the edit in the
  * draft, Escape puts back what was there.
  */
-function AboutDescription({
+export function AboutDescription({
   value,
   onChange,
   subagent,
@@ -166,7 +168,9 @@ function AboutDescription({
   const box = 'bg-popover block w-full rounded-md border px-3 py-2.5 text-left text-sm text-pretty';
   if (!onChange) {
     return value ? (
-      <p className={cn(box, 'text-foreground')}>{value}</p>
+      <p className={cn(box, 'text-foreground')}>
+        <InlineCodeText text={value} />
+      </p>
     ) : (
       <p className="text-muted-foreground text-sm">{tTabs('noDescription')}</p>
     );
@@ -223,7 +227,8 @@ function AboutDescription({
         value ? 'text-foreground' : 'text-muted-foreground',
       )}
     >
-      <span className="min-w-0 flex-1">{value || t('descriptionPlaceholder')}</span>
+      {/* Code spans as chips, as the Instructions below draw them; the field keeps the raw text. */}
+      <span className="min-w-0 flex-1">{value ? <InlineCodeText text={value} /> : t('descriptionPlaceholder')}</span>
       <PencilSimpleIcon className="text-muted-foreground group-hover/about:text-foreground mt-1.5 size-3.5 shrink-0 transition-colors duration-fast" />
     </button>
   );
@@ -396,6 +401,7 @@ function OverviewSettings({
   editor,
   showSpace,
   sourcePath,
+  projectId,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -404,6 +410,8 @@ function OverviewSettings({
   /** The Space row: only with spaces on (`chat`, Work in progress). */
   showSpace: boolean;
   sourcePath: string;
+  /** The Reactions row (`channels`): 👍/👎 people left on this agent's replies. */
+  projectId?: string;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const behavior = block.behavior ?? {};
@@ -422,7 +430,7 @@ function OverviewSettings({
   return (
     <>
       <EditorSection title={t('properties')}>
-        <SettingRow label={t('enabled')} help={t('enabledHelp', { name: agentDisplayName(agent.name) })}>
+        <SettingRow label={t('enabled')} help={t('enabledHelp', { name: agentDisplayName(agent.name, agent.title) })}>
           <div className="flex sm:justify-end">
             {editor ? (
               <Switch aria-label={t('enabled')} checked={enabled} onCheckedChange={(v) => editor.set('enabled', v ? undefined : false)} />
@@ -438,7 +446,13 @@ function OverviewSettings({
           {editor ? (
             <Select
               value={behavior.mode ?? INHERIT}
-              onValueChange={(v) => editor.setOc('mode', v === INHERIT ? undefined : (v as (typeof AGENT_MODES)[number]))}
+              onValueChange={(v) => {
+                const next = v === INHERIT ? undefined : (v as (typeof AGENT_MODES)[number]);
+                editor.setOc('mode', next);
+                // The select is the promote control: promoting a subagent (KRTX-4810) also
+                // clears "Show in pickers", so the promoted agent lands in the pickers.
+                if (agentPromotes(behavior.mode, next)) editor.setOc('hidden', undefined);
+              }}
             >
               <SelectTrigger aria-label={t('whoStarts')} size="sm" className="w-full">
                 <SelectValue />
@@ -514,6 +528,7 @@ function OverviewSettings({
             </span>
           )}
         </SettingRow>
+        {projectId ? <AgentFeedbackRow projectId={projectId} agentName={agent.name} /> : null}
       </EditorSection>
 
       <EditorSection title={t('source')}>
@@ -531,6 +546,21 @@ function OverviewSettings({
   );
 }
 
+/** Reactions (`channels`): positive and negative reactions on the agent's replies, last 30 days. Nothing while the flag is off. */
+function AgentFeedbackRow({ projectId, agentName }: { projectId: string; agentName: string }) {
+  const t = useI18nTranslations('spaces.reactions');
+  const enabled = useFeatureFlag(projectId, 'channels').enabled;
+  const feedback = useAgentFeedback(projectId, agentName, { enabled });
+  if (!enabled) return null;
+  return (
+    <SettingRow label={t('feedbackLabel')}>
+      <p className="text-muted-foreground text-sm tabular-nums sm:text-right">
+        {feedback.data ? t('feedbackValue', { up: feedback.data.up, down: feedback.data.down, days: feedback.data.days }) : '–'}
+      </p>
+    </SettingRow>
+  );
+}
+
 // ─── The tab ─────────────────────────────────────────────────────────────────
 
 export function AgentOverview({
@@ -544,6 +574,7 @@ export function AgentOverview({
   focusInstructions = false,
   showSpace = false,
   part = 'about',
+  projectId,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -560,6 +591,8 @@ export function AgentOverview({
   showSpace?: boolean;
   /** The rail row: Overview (description and instructions) or Basics (properties and source). */
   part?: 'about' | 'basics';
+  /** The project, for the Reactions row (`channels`). */
+  projectId?: string;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPage = useI18nTranslations('agentEditor.page');
@@ -576,6 +609,7 @@ export function AgentOverview({
             editor={editor}
             showSpace={showSpace}
             sourcePath={sourcePath}
+            projectId={projectId}
           />
         </div>
       </EditorSectionStyleProvider>

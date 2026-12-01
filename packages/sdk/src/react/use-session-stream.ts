@@ -53,10 +53,10 @@ import {
   isParkedRuntimeDownReason,
   type SessionControlFrameType,
 } from '../core/wire-values';
-import type { ProjectSession } from '../core/rest/projects-client/sessions';
+import { sessionWorkState, type ProjectSession } from '../core/rest/projects-client/sessions';
 import { invalidateWorkspaceProviderQueries } from './provider-refresh';
 import { qk } from './query-keys';
-import { updateCachedWorkspaceSessions } from './session-cache-write';
+import { applyToCachedSessionShape, updateCachedWorkspaceSessions } from './session-cache-write';
 import type { SessionTurnObservation } from './use-session-working';
 
 /** `sessionStreamConnected` as a hook. Re-renders when that answer moves. */
@@ -123,7 +123,7 @@ const CONTROL_FRAME_APPLIERS: Record<SessionControlFrameType, ControlFrameApplie
     // reads for its status (`sessionListStatus`). Those caches refresh on a
     // 60 s poll, so without this the row said "Working" well after the turn
     // ended (F-025).
-    if (payload.working) patchCachedSessionWorking(queryClient, projectId, sessionId, payload.working);
+    if (payload.working) patchCachedSessionWorking(queryClient, projectId, sessionId, payload.working, payload.last_ended);
   },
   'kortix.control.session': (queryClient, projectId, sessionId, frame, memory) => {
     const payload = frame.payload as SessionPayload;
@@ -169,7 +169,14 @@ const CONTROL_FRAME_APPLIERS: Record<SessionControlFrameType, ControlFrameApplie
       if (payload?.sandbox_status === 'stopped' && payload?.stop_reason === 'manual') {
         noteSessionStopped(sessionId);
       }
-      void queryClient.invalidateQueries({ queryKey: sessionStartKey(projectId, sessionId) });
+      // A box on its way up leaves the in-flight `/start` long-poll running:
+      // it answers when the box is ready. Cancelling it on every row change
+      // sent a new `/start` per frame (4 in 1.6 s for a new session). A stop
+      // must be seen now, so it still yields the in-flight read.
+      void queryClient.invalidateQueries(
+        { queryKey: sessionStartKey(projectId, sessionId) },
+        { cancelRefetch: payload?.sandbox_status === 'stopped' },
+      );
     }
     memory.runtimeKey = runtimeKey;
   },
@@ -234,26 +241,49 @@ function sameWorking(a: ProjectSession['working'], b: SessionWorkingVerdict): bo
   );
 }
 
-/** Put the server's working verdict on every cached row of this session. No request. */
+/**
+ * The board state that goes with a new working verdict, as the server derives
+ * it (`apps/api/src/projects/lib/session-board.ts`) from what the frame says.
+ * A row that waits for its person keeps `needs_input`; a settled row keeps its
+ * state; a row that worked and stopped working reads how its turn ended, or
+ * `idle` when the frame does not say. The next read of the row has the rest.
+ */
+function boardStateFor(
+  row: ProjectSession,
+  working: SessionWorkingVerdict,
+  lastEnded: SessionTurnObservation['last_ended'],
+): ProjectSession['board_state'] {
+  const board = row.board_state;
+  if (!board || board === 'needs_input') return board;
+  if (working.state === 'working') return 'working';
+  if (board !== 'working') return board;
+  if (lastEnded?.end_reason === 'completed') return 'completed';
+  if (lastEnded?.end_reason === 'failed' || lastEnded?.end_reason === 'runtime_gone') return 'failed';
+  return 'idle';
+}
+
+/** Put the server's working verdict on every cached row of this session, with the board state that goes with it. No request. */
 function patchCachedSessionWorking(
   queryClient: QueryClient,
   projectId: string,
   sessionId: string,
   working: SessionWorkingVerdict,
+  lastEnded?: SessionTurnObservation['last_ended'],
 ): void {
   updateCachedWorkspaceSessions(queryClient, projectId, (rows) => {
     let changed = false;
     const next = rows.map((row) => {
-      if (row.session_id !== sessionId || sameWorking(row.working, working)) return row;
+      if (row.session_id !== sessionId) return row;
+      const board = boardStateFor(row, working, lastEnded);
+      if (sameWorking(row.working, working) && board === row.board_state) return row;
       changed = true;
-      return { ...row, working: { ...working } };
+      const patched: ProjectSession = { ...row, working: { ...working }, board_state: board };
+      if (board === undefined) delete patched.board_state;
+      if (row.work_state) patched.work_state = sessionWorkState({ board_state: board, working, status: row.status });
+      return patched;
     });
     return changed ? next : rows;
   });
-}
-
-function readTitle(row: Record<string, unknown>): string | null {
-  return typeof row.name === 'string' ? row.name : null;
 }
 
 /** Put a server title on every cached row of this session. No request. */
@@ -263,49 +293,27 @@ export function patchCachedSessionTitle(
   sessionId: string,
   title: string,
 ): void {
-  const patchRow = (row: unknown): unknown => {
+  const patchRow = <T,>(row: T): T => {
     if (!row || typeof row !== 'object') return row;
-    const record = row as Record<string, unknown>;
-    const id = typeof record.session_id === 'string' ? record.session_id : record.sessionId;
+    const id = 'session_id' in row && typeof row.session_id === 'string' ? row.session_id : 'sessionId' in row ? row.sessionId : undefined;
     if (id !== sessionId) return row;
     // A user's own name for the session is the title; never overwrite it.
-    if (typeof record.custom_name === 'string' && record.custom_name.trim()) return row;
-    return readTitle(record) === title ? row : { ...record, name: title };
+    if ('custom_name' in row && typeof row.custom_name === 'string' && row.custom_name.trim()) return row;
+    return 'name' in row && row.name === title ? row : { ...row, name: title };
   };
-  const patch = (data: unknown): unknown => {
-    if (Array.isArray(data)) {
-      let changed = false;
-      const next = data.map((row) => {
-        const patched = patchRow(row);
-        if (patched !== row) changed = true;
-        return patched;
-      });
-      return changed ? next : data;
-    }
-    if (data && typeof data === 'object' && Array.isArray((data as { pages?: unknown }).pages)) {
-      const paged = data as { pages: Array<{ items?: unknown[] }> };
-      let changed = false;
-      const pages = paged.pages.map((page) => {
-        if (!Array.isArray(page?.items)) return page;
-        const items = page.items.map((row) => {
-          const patched = patchRow(row);
-          if (patched !== row) changed = true;
-          return patched;
-        });
-        return changed ? { ...page, items } : page;
-      });
-      return changed ? { ...paged, pages } : data;
-    }
-    return patchRow(data);
+  const update = (rows: ProjectSession[]): ProjectSession[] => {
+    if (!Array.isArray(rows)) return rows;
+    const next = rows.map(patchRow);
+    return next.some((row, i) => row !== rows[i]) ? next : rows;
   };
+  updateCachedWorkspaceSessions(queryClient, projectId, update);
+  // Compatibility only: nested entries and legacy sessionId-only detail rows were
+  // title targets before the canonical session-key filter existed. Do not widen it.
   for (const [key, data] of queryClient.getQueriesData({ queryKey: qk.project.sessionsScope(projectId) })) {
-    const next = patch(data);
+    const shaped = applyToCachedSessionShape(data, update);
+    const next = shaped === data ? patchRow(data) : shaped;
     if (next !== data) queryClient.setQueryData(key, next);
   }
-  const detailKey = qk.project.session(projectId, sessionId);
-  const detail = queryClient.getQueryData(detailKey);
-  const nextDetail = patch(detail);
-  if (nextDetail !== detail) queryClient.setQueryData(detailKey, nextDetail);
 }
 
 /** Feed the connection store from the server's frames. Exported for tests. */

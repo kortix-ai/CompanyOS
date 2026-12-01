@@ -133,6 +133,7 @@ import {
   toggleSlug,
   visibleSelection,
 } from './schedule/trigger-selection';
+import { ActionBarDock } from '../../primitives/action-bar';
 import { type BulkVerb, TriggerSelectionBar } from './schedule/trigger-selection-bar';
 import { useEventTitles } from './schedule/use-event-titles';
 import type { ResourceScope } from '../shared/agent-resource-scope';
@@ -325,9 +326,9 @@ export function TriggerActivationMenu({
 function triggerChatPrompt(agentName: string | null): string {
   if (!agentName) return newConfigPrompt('trigger');
   return (
-    `I want to set up a trigger that starts the "${agentName}" agent in this workspace. ` +
-    'Ask me what it should do and on what schedule or event, then create it with the ' +
-    'Kortix CLI and show me the result.'
+    `I want to set up a trigger that starts the "${agentName}" agent in this workspace and ` +
+    '[describe what it should do and when]. Ask me anything that is still unclear, then create it ' +
+    'with the Kortix CLI and show me the result.'
   );
 }
 
@@ -711,13 +712,16 @@ export function ScheduleView({
                   />
                 ) : null}
                 {canWrite ? (
-                  <NewEntityMenu
-                    label={copy.createLabel}
-                    pending={configure.pending}
-                    onChat={() => configure.start(triggerChatPrompt(agentName))}
-                    manual={{ onSelect: () => openCreate() }}
-                    caret={false}
-                  />
+                  <>
+                    <NewEntityMenu
+                      label={copy.createLabel}
+                      pending={configure.pending}
+                      onChat={() => configure.compose(triggerChatPrompt(agentName))}
+                      manual={{ onSelect: () => openCreate() }}
+                      caret={false}
+                    />
+                    {configure.composer}
+                  </>
                 ) : null}
               </ButtonGroup>
             ) : undefined
@@ -949,27 +953,25 @@ export function ScheduleView({
         {selectMode ? (
           // Pinned to the bottom of the list column, not to the end of the list:
           // `sticky` stops where a short list ends.
-          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
-            <div className="pointer-events-auto w-full max-w-xl">
-              <TriggerSelectionBar
-                selectedCount={actionable.size}
-                shownCount={filtered.length}
-                allSelected={
-                  filtered.length > 0 && filtered.every((t) => selectedSlugs.has(t.slug))
-                }
-                canPause={bulkTargets(triggers, actionable, false).length > 0}
-                canResume={bulkTargets(triggers, actionable, true).length > 0}
-                canDelete={controls.canDelete}
-                progress={bulkProgress}
-                onSelectAll={() => setSelectedSlugs(selectAllShown(filtered))}
-                onClear={() => setSelectedSlugs(new Set())}
-                onPause={() => void runBulk('pause')}
-                onResume={() => void runBulk('resume')}
-                onDelete={() => setBulkDeleteOpen(true)}
-                onExit={exitSelectMode}
-              />
-            </div>
-          </div>
+          <ActionBarDock className="z-10">
+            <TriggerSelectionBar
+              selectedCount={actionable.size}
+              shownCount={filtered.length}
+              allSelected={
+                filtered.length > 0 && filtered.every((t) => selectedSlugs.has(t.slug))
+              }
+              canPause={bulkTargets(triggers, actionable, false).length > 0}
+              canResume={bulkTargets(triggers, actionable, true).length > 0}
+              canDelete={controls.canDelete}
+              progress={bulkProgress}
+              onSelectAll={() => setSelectedSlugs(selectAllShown(filtered))}
+              onClear={() => setSelectedSlugs(new Set())}
+              onPause={() => void runBulk('pause')}
+              onResume={() => void runBulk('resume')}
+              onDelete={() => setBulkDeleteOpen(true)}
+              onExit={exitSelectMode}
+            />
+          </ActionBarDock>
         ) : null}
       </SplitSheetMain>
       <ScheduleDetailSplitContent

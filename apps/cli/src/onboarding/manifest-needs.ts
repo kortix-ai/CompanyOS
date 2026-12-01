@@ -6,6 +6,7 @@
  * Pure: reads the merged document and the files it points at, never a value.
  */
 import { declaredTemplateSlugs } from '../commands/sandboxes-build.ts';
+import { extractSandboxDefault } from '@kortix/shared/sandbox';
 import { envSpecFromManifest } from '../manifest.ts';
 
 export type SecretSource = 'env.required' | 'env.optional' | `agent:${string}` | `trigger:${string}`;
@@ -125,17 +126,18 @@ export function manifestNeeds(data: Record<string, unknown>, _root?: string): Ma
       if (platform === 'slack') slackConnector = true;
       continue; // a channel connector is connected with `kortix channels connect`, not the connector flow
     }
+    // Switched off in kortix.yaml: nothing calls it, so nobody signs in to it (the setup page skips it too).
+    if (entry.enabled === false) continue;
     connectors.push({ slug: entry.slug, provider });
   }
 
-  const sandbox = isRow(data.sandbox) ? data.sandbox : {};
   const usesSlack = slackGrant || slackConnector || slackTrigger;
   return {
     secrets: [...secrets.values()].sort((a, b) => a.name.localeCompare(b.name)),
     triggers,
     github_webhooks: github,
     sandbox_templates: declaredTemplateSlugs(data),
-    sandbox_default: typeof sandbox.default === 'string' ? sandbox.default : null,
+    sandbox_default: extractSandboxDefault(data),
     connectors,
     uses_slack: usesSlack,
   };

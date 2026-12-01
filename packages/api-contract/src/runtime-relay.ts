@@ -23,6 +23,11 @@ export const DAEMON_TURN_STREAM_KINDS = [
    * boundary. apps/api closes that message's inbox row as delivered.
    */
   'steer_read',
+  /**
+   * A stopped turn dropped a steered message (`turn_message_id`) it never read.
+   * apps/api puts that message's inbox row back on the queue for the next turn.
+   */
+  'steer_dropped',
 ] as const;
 export type DaemonTurnStreamKind = (typeof DAEMON_TURN_STREAM_KINDS)[number];
 
@@ -570,6 +575,12 @@ export interface CompiledAgent {
   run?: string;
   /** kortix.yaml v3: a program agent's run limit in seconds (`timeout`, default 1800). A run still going is stopped and the turn fails. */
   timeout?: number;
+  /**
+   * kortix.yaml: the outbound network of the agent's environment, as written (Kortix's own hosts are
+   * not listed). Omitted: open internet. The provider enforces it outside the box; the daemon only
+   * tells the agent, so a blocked call reads as a policy, not an outage.
+   */
+  network?: { environment: string; allow?: string[]; deny?: string[] };
 }
 
 /** A kortix.yaml v3 slash command. */
@@ -662,6 +673,7 @@ export const AGENT_SETTING_HARNESSES = {
   codemode: ['pi'],
   run: ['pi'],
   timeout: ['pi'],
+  network: ['pi'],
 } as const satisfies Record<keyof CompiledAgent, readonly 'pi'[]>;
 export type AgentSetting = keyof typeof AGENT_SETTING_HARNESSES;
 

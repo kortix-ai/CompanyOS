@@ -1,4 +1,6 @@
 /** Account GitHub App installations: read, list, link, and unlink. */
+import type { Context } from 'hono';
+import type { AppEnv } from '../../types';
 import { ACCOUNT_ACTIONS, assertAuthorized, authorize } from '../../iam';
 import { actorOf } from '../../iam/actor';
 import { auth, errors, json } from '../../openapi';
@@ -41,7 +43,7 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 // Both GET routes share this handler: the account's install state and the
 // Vercel-style connections surface serialize the same account-scoped rows
 // under the same authorization.
-const getAccountInstallationsHandler = async (c: any) => {
+const getAccountInstallationsHandler = async (c: Context<AppEnv>) => {
   const scope = await resolveProjectAccount(c);
   await assertAuthorized(await actorOf(c, scope.accountId), ACCOUNT_ACTIONS.PROJECT_CREATE);
 
@@ -54,7 +56,7 @@ const getAccountInstallationsHandler = async (c: any) => {
   // has its own namespace (GET /v1/projects/git/backend[/repositories]); it
   // used to appear here as a synthetic installation, which made an
   // instance-global credential look like this account's own connection.
-  return c.json(serializeGitHubInstallations(rows, scope.accountId, installUrl));
+  return c.json(serializeGitHubInstallations(rows, scope.accountId, installUrl), 200);
 };
 
 /**

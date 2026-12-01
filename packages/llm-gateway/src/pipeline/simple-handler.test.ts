@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GatewayHooks, GatewayTrace, UpstreamDescriptor, UsageEvent } from '../domain';
-import { GatewayResolutionError, UpstreamHttpError } from '../errors';
+import { GatewayResolutionError, TimeoutError, UpstreamHttpError } from '../errors';
 import { rawProviderError } from './dispatch';
 import { createRouteMemory, routeMemoryKey } from './route-memory';
 import { handleChatCompletions } from './simple-handler';
@@ -1456,7 +1456,8 @@ describe('model fallback chains (route.fallbackModels)', () => {
     ['paused, retry on any error', 'provider_pool_rate_limited', 'any-error', 200],
     ['needing reconnection, retry on any error', 'provider_reauth_required', 'any-error', 200],
     ['needing reconnection, retry on service errors', 'provider_reauth_required', 'transient', 400],
-    ['not connected, retry on any error', 'provider_not_connected', 'any-error', 400],
+    ['not connected, retry on any error', 'provider_not_connected', 'any-error', 200],
+    ['not connected, retry on service errors', 'provider_not_connected', 'transient', 400],
   ] as const)('a ChatGPT model with every account %s', async (_name, code, fallbackOn, expected) => {
     const managedUpstream: UpstreamDescriptor = { ...fallbackUpstream, billingMode: 'credits' };
     const { response, calls, traces } = await run({
@@ -1487,6 +1488,34 @@ describe('model fallback chains (route.fallbackModels)', () => {
       // The route hold this failure took: the pool's reset (42 s here), else 60 s.
       holdSeconds: code === 'provider_pool_rate_limited' ? 42 : 60,
     })]);
+  });
+
+  // A removed provider key stopped every session of a workspace for two days:
+  // the routed model's provider had no key, and the project's chain on "Any
+  // error" never ran. A missing key is a provider error, so that chain runs.
+  test('an own-key model with no key connected moves to the project chain on any error', async () => {
+    const planUpstream: UpstreamDescriptor = { ...fallbackUpstream, provider: 'openai-codex', billingMode: 'none', markup: 0 };
+    const gated: string[] = [];
+    const { response, calls, traces } = await run({
+      policyId: 'project:default',
+      fallbackOn: 'any-error',
+      resolve: (model) => {
+        if (model !== 'primary-model') return [planUpstream];
+        throw new GatewayResolutionError('provider_not_connected',
+          'No anthropic API key is connected for this project.', 'Add an anthropic API key in Models.');
+      },
+      respond: () => ok('from fallback'),
+      billing: async (accountId) => { gated.push(accountId); },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-kortix-model')).toBe('fallback-model');
+    expect(calls.map((call) => new URL(call.url).host)).toEqual(['fallback.example']);
+    // An own-key fallback bills nothing, so no wallet gate runs.
+    expect(gated).toEqual([]);
+    expect(traces.at(-1)).toMatchObject({ ok: true, servedModel: 'fallback-model', fallbackFrom: 'primary-model' });
+    expect(traces.at(-1)?.attemptFailures).toEqual([
+      expect.objectContaining({ stage: 'resolve', routeModel: 'primary-model', code: 'provider_not_connected', status: 401 }),
+    ]);
   });
 
   // A routed model that cannot be resolved at all is the same "the provider
@@ -1849,7 +1878,7 @@ describe('refused requests are traced', () => {
         hooks: {
           ...hooks(usage, traces),
           assertBillingActive: async () => {
-            throw new Error('Billing inactive');
+            throw Object.assign(new Error('Billing inactive'), { reason: 'subscription_required' });
           },
         },
         logger,
@@ -1867,6 +1896,35 @@ describe('refused requests are traced', () => {
     expect(trace?.errorCode).toBe('subscription_required');
     expect(trace?.errorMessage).toBe('Billing inactive');
     // A refusal settles nothing: no usage row, no cost.
+    expect(usage).toHaveLength(0);
+  });
+
+  // prod 2026-11-12: the control plane stalled for 25 s and funded accounts got
+  // `402 subscription_required "attempt 3 exceeded 5000ms"`; their agents reported "Out of credits".
+  test('a billing check that got no answer is a retryable 503 with one failed trace, not a 402', async () => {
+    const usage: UsageEvent[] = [];
+    const traces: GatewayTrace[] = [];
+    const response = await handleChatCompletions(
+      {
+        hooks: {
+          ...hooks(usage, traces),
+          assertBillingActive: async () => {
+            throw new TimeoutError('attempt 3 exceeded 5000ms');
+          },
+        },
+        logger,
+      },
+      { authorization: 'Bearer token', rawBody: JSON.stringify({ model: 'requested-model', messages: [{ role: 'user', content: 'hi' }] }) },
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('5');
+    const body = (await response.json()) as { code?: string };
+    expect(body.code).toBe('admission_unavailable');
+    const trace = await firstTrace(traces);
+    expect(traces).toHaveLength(1);
+    expect(trace?.status).toBe(503);
+    expect(trace?.errorCode).toBe('admission_unavailable');
+    expect(trace?.errorMessage).toBe('attempt 3 exceeded 5000ms');
     expect(usage).toHaveLength(0);
   });
 

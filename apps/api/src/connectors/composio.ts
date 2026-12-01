@@ -1,3 +1,4 @@
+import { kortixReplacedToolkits } from './kortix-oauth-clients';
 import {
   Composio,
   type ToolRouterCreateSessionConfig,
@@ -7,6 +8,7 @@ import {
 import { HTTPException } from 'hono/http-exception';
 import { type ExecResult, parseRetryAfter } from './call';
 import {
+  composioCatalogLogo,
   composioHiddenToolkits,
   NATIVE_TOOLKITS,
   composioRestClient,
@@ -490,18 +492,22 @@ async function toolkitMetaBySlug(runtime: ComposioRuntime): Promise<Map<string, 
  * logo. Served from the same 6-hour toolkit cache as the catalogue enrichment:
  * one provider request per process, not one per card.
  *
- * `null` when Composio is not configured, the toolkit is past the 1000-item
- * cache cap, or the provider fails. Never throws: a missing logo is a monogram,
- * not an error.
+ * That page stops at 1000 toolkits. A toolkit past it (`mobbin_mcp`) is read
+ * from the fully paged REST catalogue, which the Discover page already holds.
+ *
+ * `null` when Composio is not configured, does not list the toolkit, or the
+ * provider fails. Never throws: a missing logo is a monogram, not an error.
  */
 export async function composioToolkitLogo(toolkit: string): Promise<string | null> {
   if (!composioConfigured()) return null;
+  const key = toolkit.trim().toLowerCase();
   try {
-    const bySlug = await toolkitMetaBySlug(getComposioRuntime());
-    return bySlug.get(toolkit.trim().toLowerCase())?.logo ?? null;
+    const logo = (await toolkitMetaBySlug(getComposioRuntime())).get(key)?.logo;
+    if (logo) return logo;
   } catch {
-    return null;
+    // The paged catalogue below is a separate request and may still answer.
   }
+  return composioCatalogLogo(key);
 }
 
 /**
@@ -633,7 +639,7 @@ export async function composioCatalogPage(input: {
   const hiddenToolkits =
     input.catalogClient || !input.runtime
       ? composioHiddenToolkits(input.catalogClient ?? composioRestClient())
-      : Promise.resolve(new Set<string>(NATIVE_TOOLKITS));
+      : Promise.resolve(new Set<string>([...NATIVE_TOOLKITS, ...kortixReplacedToolkits()]));
   const category = input.category?.trim();
   if (category) {
     if (!runtime.toolkits) throw new Error('Composio toolkit catalogue is unavailable');

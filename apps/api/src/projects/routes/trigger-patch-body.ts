@@ -10,6 +10,8 @@ import { z } from '@hono/zod-openapi';
  * monitor fields).
  */
 const TRIGGER_BODY_KEYS = {
+  session_readers: ['manifest'],
+  hard_run_caps: [],
   app: ['manifest', 'typeSpecific'],
   target: ['manifest'],
   name: ['manifest'],
@@ -70,6 +72,9 @@ export const EVENT_BODY_KEYS = keysInGroup('event');
 export const TYPE_SPECIFIC_BODY_KEYS = keysInGroup('typeSpecific');
 
 /** Body keys that change the trigger's repo manifest (committed to git). */
+// Body keys that change the trigger's *repo manifest* (committed to git). A PATCH
+// whose body touches none of these has nothing to commit, so we skip git entirely
+// and treat it as a no-op.
 export const TRIGGER_MANIFEST_KEYS = keysInGroup('manifest');
 
 export const TRIGGER_PATCH_SHAPE = {
@@ -98,6 +103,8 @@ export const TRIGGER_PATCH_SHAPE = {
     filter: z.record(z.string(), z.any()).optional().openapi({ description: 'Payload filter: path to a value (equals) or one operator (not, in, exists, prefix, not_prefix). null or {} clears it.' }),
     max_lateness: z.string().nullish().openapi({ description: 'Cron triggers only: the misfire bound, such as 10m (at least 1m); a slot later than this is skipped. null removes it.' }),
     expect_event_within: z.string().nullish().openapi({ description: 'App triggers only: the silence alert, such as 30m; null removes it.' }),
+    hard_run_caps: z.boolean().optional().openapi({ description: 'Atomically cap every fire, including manual fires. No implicit override.' }),
+    session_readers: z.object({ humans: z.enum(['none', 'members']).optional(), agents: z.array(z.string()).optional() }).strict().nullable().optional().openapi({ description: 'Additive read-only policy for later new sessions. null inherits the manifest default; never backfills.' }),
     max_runs_per_hour: z.number().int().min(1).nullish().openapi({ description: 'Runs per 60 minutes; null resets it to the default, 60.' }),
     max_runs_per_day: z.number().int().min(1).nullish().openapi({ description: 'Runs per UTC day; null removes the daily cap.' }),
     overlap: z.enum(['skip', 'allow']).nullish().openapi({ description: 'skip or allow; null resets it to the default (skip for cron, allow otherwise).' }),

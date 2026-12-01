@@ -1,3 +1,4 @@
+import { lenientBody } from '../../openapi';
 import { describe, expect, test } from 'bun:test';
 import {
   EVENT_BODY_KEYS,
@@ -33,7 +34,7 @@ describe('trigger PATCH body keys', () => {
   test('TRIGGER_MANIFEST_KEYS is the keys whose change writes the manifest', () => {
     expect([...TRIGGER_MANIFEST_KEYS].sort()).toEqual(
       [
-        'agent', 'app', 'connector', 'cron', 'enabled', 'every', 'event', 'event_account', 'event_config',
+        'session_readers', 'agent', 'app', 'connector', 'cron', 'enabled', 'every', 'event', 'event_account', 'event_config',
         'event_source', 'expect_event_within', 'filter', 'max_lateness', 'max_runs_per_day',
         'max_runs_per_hour', 'model', 'name', 'overlap', 'prompt_template', 'promptTemplate', 'run_at',
         'runAt', 'schedule', 'secret_env', 'secretEnv', 'session_id', 'sessionId', 'session_key',
@@ -55,4 +56,13 @@ describe('trigger PATCH body keys', () => {
       if (!aliasOnly) expect(Object.keys(TRIGGER_PATCH_SHAPE)).toContain(key);
     }
   });
+});
+
+// The OpenAPI adapter documents the shape but must keep the existing lenient
+// body behavior: aliases and the handler's null/coercion paths reach it intact.
+test('PATCH documentation keeps raw boundary values for the handler', () => {
+  const schema = lenientBody(TRIGGER_PATCH_SHAPE);
+  for (const body of [{ schedule: null }, { max_lateness: null }, { enabled: 'false' }, { promptTemplate: '' }, { session_readers: null }, {}]) {
+    expect(schema.parse(body)).toEqual(body);
+  }
 });

@@ -16,11 +16,15 @@
  */
 
 import { useTranslations } from '@/i18n/use-translations';
-import { EyeIcon as Eye, EyeSlashIcon as EyeOff } from '@phosphor-icons/react';
-import { m, useReducedMotion } from 'motion/react';
+import {
+  EyeIcon as Eye,
+  EyeSlashIcon as EyeOff,
+  PencilSimpleIcon,
+} from '@phosphor-icons/react';
+import { m } from 'motion/react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { type FormEvent, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { EmailLinkStep } from './email-link-step';
 import { resolveAuthMode } from './actions';
 import {
@@ -36,7 +40,15 @@ import Loading from '@kortix/ui/loading';
 import { errorToast } from '@kortix/ui/toast';
 import { AuthFrame } from '@kortix/ui/internal/auth/auth-card-shell';
 import { useBrandName } from '@kortix/ui/internal/branding/branding-provider';
-import { FieldError, FieldLabel, InfoStrip, StepHeader } from '@kortix/ui/internal/auth/auth-primitives';
+import { useKortixAuthFrame } from '@/features/auth/kortix-auth-frame';
+import {
+  FieldError,
+  FieldLabel,
+  InfoStrip,
+  OrDivider,
+  QuietLinks,
+  StepHeader,
+} from '@kortix/ui/internal/auth/auth-primitives';
 import { useAuth } from '@/features/providers/auth-provider';
 import { invalidateTokenCache, setBootstrapAuthToken } from '@/lib/auth-token';
 import { ENTRY_EMAIL_STASH_KEY, ENTRY_SUBMIT_FLAG_KEY } from '@/lib/auth/entry-hydration-guard';
@@ -50,7 +62,7 @@ import {
 } from '@/lib/auth/pkce-resume';
 import { resolveNewAccountReturnUrl, sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { takeSignOutNotice } from '@/lib/auth/sign-out-notice';
-import { isSessionExpired } from '@/lib/auth/session-expiry';
+import { isSessionExpired, SESSION_ENDED_REASON } from '@/lib/auth/session-expiry';
 import {
   AUTH_EMAIL_COOLDOWN_SECONDS,
   type CredentialsMode,
@@ -60,6 +72,10 @@ import {
   passwordFailureCopy,
 } from '@/lib/auth/unified-auth-flow';
 import { authRedirectUrl } from '@kortix/ui/internal/lib/desktop';
+// Static, not lazy: the server renders the button, and a lazy chunk that is
+// still loading when the page hydrates makes React delete that button and
+// render it again once the chunk arrives (a blink of up to ~360 ms).
+import GoogleSignIn from '@/features/auth/google-signin';
 import { getEnv } from '@/lib/env-config';
 import { emailDomain, isWorkEmail } from '@/lib/personal-email';
 import {
@@ -67,14 +83,11 @@ import {
   fetchSamlEnabled,
 } from '@/lib/supabase/client';
 
-const GoogleSignIn = lazy(() => import('@/features/auth/google-signin'));
-
 type Step = 'entry' | 'sso' | 'credentials' | 'link';
 
 // The API's per-address window (apps/api/src/auth/email-cooldown.ts): a resend
 // offered sooner would only be answered "already sent".
 const RESEND_COOLDOWN_SECONDS = AUTH_EMAIL_COOLDOWN_SECONDS;
-const EASE = [0.23, 1, 0.32, 1] as const;
 
 // sessionStorage key holding the address a stale-bundle recovery is handing
 // back to the form with. Consumed by the prefill effect on the next mount.
@@ -227,8 +240,11 @@ function AuthCardForm({
   mobileCallbackState,
   mobileSsoEmail,
   callbackError,
+  sessionEnded,
 }: {
   callbackError: boolean;
+  /** A bounce of an ended session, and this page found no live one to resume. */
+  sessionEnded: boolean;
   returnUrl: string;
   mobileCallbackState: string | null;
   /** Address the mobile app sent with `sso=1`: SSO starts for it on mount. */
@@ -237,7 +253,6 @@ function AuthCardForm({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('auth.unified');
   const brandName = useBrandName();
-  const prefersReducedMotion = useReducedMotion();
   const enabledMethods = useMemo(() => parseAuthMethods(getEnv().AUTH_METHODS), []);
   const magicLinkEnabled = enabledMethods.includes('magic');
   const passwordEnabled = enabledMethods.includes('password');
@@ -248,6 +263,11 @@ function AuthCardForm({
   // 'signin' (account exists), 'signup' (new), or 'unknown' (the existence
   // check couldn't answer — the adaptive signup action covers both).
   const [credMode, setCredMode] = useState<CredentialsMode>('unknown');
+  // True when "Use a password" opened the password step before any address was
+  // typed: the step then asks for the address itself and resolves the mode on
+  // submit, instead of bouncing the visitor back to fill the entry field first.
+  const [credEmailEditable, setCredEmailEditable] = useState(false);
+  const credEmailRef = useRef<HTMLInputElement>(null);
   // SSO interstitial state: the IdP redirect URL from the signInWithSSO probe,
   // plus what the existence check said the escape hatches should do.
   const [ssoUrl, setSsoUrl] = useState<string | null>(null);
@@ -273,17 +293,14 @@ function AuthCardForm({
   const [resendIn, setResendIn] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
 
-  // Gentle two-part entrance per step: header first, body 60ms behind.
-  const rise = (delay = 0) => ({
-    initial: { opacity: 0, y: prefersReducedMotion ? 0 : 8 },
-    animate: { opacity: 1, y: 0 },
-    transition: { duration: 0.3, delay, ease: EASE },
-  });
+  // The form column holds still: the story pane beside it carries the motion,
+  // and a sign-in form is the task, not a show. Each step paints in place.
+  const rise = (_delay = 0) => ({ initial: false as const });
 
   useEffect(() => {
     // The cooldown ticks on every step, not just the link step: a rate-limited
     // send cools the button that fired it (the password form's and the SSO
-    // interstitial's "Email me a link instead" — KRTX-1882), so the countdown
+    // interstitial's "Email me a code" — KRTX-1882), so the countdown
     // must keep running wherever the visitor is.
     if (resendIn <= 0) return;
     const t = setTimeout(() => setResendIn((prev) => prev - 1), 1000);
@@ -365,6 +382,7 @@ function AuthCardForm({
     setCode('');
     setSsoUrl(null);
     ssoFallbackMode.current = 'unknown';
+    setCredEmailEditable(false);
     setStep('entry');
   };
 
@@ -703,12 +721,14 @@ function AuthCardForm({
       if (!flaggedAt || Date.now() - flaggedAt > ENTRY_SUBMIT_TTL_MS || !stash) {
         window.sessionStorage.removeItem(ENTRY_SUBMIT_FLAG_KEY);
         window.sessionStorage.removeItem(ENTRY_EMAIL_STASH_KEY);
-        // Typing without a submit: put back what hydration wiped so the
-        // visitor's next Enter or click submits the address they typed. The
-        // DOM write lands before React's re-render from setEmail, so a
-        // submit in the same task cannot read the wiped field.
-        if (stash && step === 'entry' && emailRef.current && !emailRef.current.value) {
-          emailRef.current.value = stash;
+        // Typing without a submit: hand the typed address to React so the
+        // visitor's next Enter or click submits it. React state is set even
+        // when the field still shows the typing: the field is controlled, and
+        // after hydration React clears it to `email` (still '') once this
+        // effect has run. The DOM write covers a field that was already
+        // wiped, so a submit in the same task cannot read an empty field.
+        if (stash && step === 'entry' && emailRef.current) {
+          if (!emailRef.current.value) emailRef.current.value = stash;
           setEmail(stash);
         }
         return;
@@ -734,12 +754,20 @@ function AuthCardForm({
   // one before switching, and bounce focus back if we somehow have neither.
   // Resolves existence on the way so the step opens in the right mode.
   const goToPassword = async () => {
-    if (step === 'entry' && emailRef.current && !emailRef.current.reportValidity()) return;
     const target = (emailRef.current?.value || email || sentEmail || '').trim();
     if (!target) {
-      emailRef.current?.focus();
+      // No address yet: open the password step with its own address field.
+      // The mode resolves when the visitor submits both. The password choice is
+      // not remembered here: "Email me a code" must lead straight back to the
+      // email-first entry step, and a remembered choice would reroute Continue.
+      clearNotices();
+      setCredMode('unknown');
+      setCredEmailEditable(true);
+      setStep('credentials');
       return;
     }
+    if (step === 'entry' && emailRef.current && !emailRef.current.reportValidity()) return;
+    setCredEmailEditable(false);
     if (email !== target) setEmail(target);
     clearNotices();
     setPendingAction('password');
@@ -769,22 +797,50 @@ function AuthCardForm({
     setPendingAction('continue');
 
     const formData = new FormData(e.currentTarget);
-    formData.set('email', email.trim());
+    // An editable address is read from the field itself: a password manager
+    // can fill it without React seeing an onChange.
+    const target = (credEmailEditable ? credEmailRef.current?.value || email : email).trim();
+    formData.set('email', target);
     formData.set('returnUrl', returnUrl);
     formData.set('origin', window.location.origin);
     if (mobileCallbackState) {
       formData.set('mobileCallback', 'true');
       formData.set('mobileCallbackState', mobileCallbackState);
     }
-    const copy = credentialsCopy(credMode, tI18nComplete);
-    if (copy.submitsAs === 'signup') {
-      // Single password field (with reveal toggle) — the server still expects
-      // a confirmation value, so mirror it.
-      formData.set('confirmPassword', (formData.get('password') as string) || '');
-      formData.set('acceptedTerms', 'true');
-    }
-
+    let mode = credMode;
     try {
+      // The address was typed on this step, so its mode is not known yet.
+      // Resolve it on every submit: the address can change between attempts.
+      if (credEmailEditable) {
+        let resolved: EmailFlowMode;
+        try {
+          resolved = (await resolveAuthMode(target)).mode;
+        } catch (err) {
+          if (isUnrecognizedActionError(err) && recoverStaleBundle(target)) return;
+          failWith(t('errors.unexpected'));
+          return;
+        }
+        if (resolved === 'sso') {
+          // The SSO action lives on the entry step: send the visitor there
+          // with the address kept, and say why.
+          setEmail(target);
+          setCredEmailEditable(false);
+          setStep('entry');
+          failWith(t('errors.ssoRequired'));
+          return;
+        }
+        mode = resolved;
+        setCredMode(resolved);
+        if (email !== target) setEmail(target);
+      }
+      const copy = credentialsCopy(mode, tI18nComplete);
+      if (copy.submitsAs === 'signup') {
+        // Single password field (with reveal toggle) — the server still expects
+        // a confirmation value, so mirror it.
+        formData.set('confirmPassword', (formData.get('password') as string) || '');
+        formData.set('acceptedTerms', 'true');
+      }
+
       // Bounded, abortable POST (see submit-auth): same rationale as the
       // email-code submit — the visitor must always get an error they can
       // retry, never a button that never comes back.
@@ -806,7 +862,7 @@ function AuthCardForm({
         const failureCode = (result.code as string | null) ?? null;
         const failure = passwordFailureCopy(
           {
-            mode: credMode,
+            mode,
             code: failureCode,
             fallback: sentinelKeyFor(result.message as string) ?? (result.message as string),
           },
@@ -817,9 +873,9 @@ function AuthCardForm({
         // relabel the step so the retry reads as the sign-in it really is.
         if (failure.switchToSignin) setCredMode('signin');
         const localizedFailure =
-          failureCode === 'invalid_credentials' && (credMode === 'signin' || credMode === 'closed')
+          failureCode === 'invalid_credentials' && (mode === 'signin' || mode === 'closed')
             ? t('errors.incorrectPassword')
-            : failureCode === 'existing_account_wrong_password' && credMode === 'signup'
+            : failureCode === 'existing_account_wrong_password' && mode === 'signup'
               ? t('errors.existingAccountWrongPassword')
               : failureCode === 'existing_account_wrong_password'
                 ? t('errors.incorrectPassword')
@@ -854,18 +910,23 @@ function AuthCardForm({
     }
   };
 
-  const handleVerifyCode = async () => {
-    if (submitInFlight.current || !sentEmail || !/^\d{6}$/.test(code)) return;
+  // The six-box input completes before React commits `code`, so it passes the
+  // finished value; the submit button reads state.
+  const handleVerifyCode = async (value: string = code) => {
+    if (submitInFlight.current || !sentEmail || !/^\d{6}$/.test(value)) return;
     submitInFlight.current = true;
     clearNotices();
     setPendingAction('continue');
     try {
       const { data, error } = await createBrowserSupabaseClient().auth.verifyOtp({
         email: sentEmail,
-        token: code,
+        token: value,
         type: 'email',
       });
       if (error || !data.session?.access_token || !data.session.refresh_token) {
+        // A rejected code is cleared: the next six digits are a fresh attempt,
+        // never a correction that verifies on every keystroke.
+        setCode('');
         failWith(t('errors.invalidCode'));
         return;
       }
@@ -885,6 +946,7 @@ function AuthCardForm({
           : null,
       });
     } catch {
+      setCode('');
       failWith(t('errors.networkFailed'));
     } finally {
       submitInFlight.current = false;
@@ -950,47 +1012,24 @@ function AuthCardForm({
             </div>
           )}
 
-          <div className="text-muted-foreground mt-6 space-y-2 text-sm">
-            <p className="flex flex-wrap items-center gap-2">
-              {passwordEnabled && (
-                <button
-                  type="button"
-                  onClick={usePasswordFromSso}
-                  disabled={pending}
-                  className="hover:text-foreground -my-2 py-2 transition-colors disabled:opacity-50"
-                >
-                  {t('usePasswordInstead')}
-                </button>
-              )}
-              {passwordEnabled && magicLinkEnabled && (
-                <span aria-hidden className="text-muted-foreground select-none">
-                  ·
-                </span>
-              )}
-              {magicLinkEnabled && (
-                <button
-                  type="button"
-                  onClick={() => sendMagic(email, 'link')}
-                  disabled={pending || resendIn > 0}
-                  className="hover:text-foreground -my-2 py-2 transition-colors disabled:opacity-50"
-                >
-                  {pendingAction === 'link' ? t('sending') : t('emailLinkInstead')}
-                </button>
-              )}
-            </p>
-            {magicLinkEnabled && resendIn > 0 && (
-              <p>{t('link.resendIn', { seconds: resendIn })}</p>
-            )}
-            <p>
-              <button
-                type="button"
-                onClick={goToEntry}
-                className="hover:text-foreground -my-2 py-2 transition-colors"
-              >
-                {t('useDifferentEmail')}
-              </button>
-            </p>
-          </div>
+          <QuietLinks
+            disabled={pending}
+            links={[
+              passwordEnabled
+                ? { key: 'password', label: t('usePasswordInstead'), onClick: usePasswordFromSso }
+                : null,
+              magicLinkEnabled
+                ? {
+                    key: 'link',
+                    label: pendingAction === 'link' ? t('sending') : t('emailLinkInstead'),
+                    hint: resendIn > 0 ? t('link.resendIn', { seconds: resendIn }) : null,
+                    onClick: () => void sendMagic(email, 'link'),
+                    disabled: resendIn > 0,
+                  }
+                : null,
+              { key: 'email', label: t('useDifferentEmail'), onClick: goToEntry },
+            ]}
+          />
         </m.div>
       </>
     );
@@ -1001,7 +1040,7 @@ function AuthCardForm({
       <EmailLinkStep
         code={code}
         onCodeChange={setCode}
-        onVerify={() => void handleVerifyCode()}
+        onVerify={(value) => void handleVerifyCode(value)}
         sentEmail={sentEmail}
         mode={linkMode}
         errorMessage={errorMessage}
@@ -1025,44 +1064,62 @@ function AuthCardForm({
     return (
       <>
         <m.div {...rise(0)}>
-          <StepHeader
-            title={t(`credentials.${credentialKey}.title`)}
-            description={
-              credMode === 'closed'
-                ? t('errors.signupsClosed') // localized; identical for every address
-                : credentialKey === 'unknown'
-                  ? undefined
-                  : t(`credentials.${credentialKey}.description`)
-            }
-          />
+          <StepHeader title={t(`credentials.${credentialKey}.title`)} />
         </m.div>
 
         <m.div {...rise(0.06)}>
+          {/* localized; identical for every address (KRTX-3504) */}
+          {credMode === 'closed' && <InfoStrip message={t('errors.signupsClosed')} />}
           {info && <InfoStrip message={info} />}
 
           <form onSubmit={handleCredentialsSubmit} className="space-y-5">
+            {/* The address this password is for. Read-only when the entry step
+                supplied it: the pen goes back there to change it. Editable when
+                "Use a password" was pressed before any address was typed.
+                Password managers pair the password with this field
+                (autoComplete="username"). */}
             <div className="space-y-3">
-              <FieldLabel htmlFor="email-locked">{t('email')}</FieldLabel>
-              <div className="relative">
+              <FieldLabel htmlFor="credentials-email">{t('email')}</FieldLabel>
+              {credEmailEditable ? (
                 <Input
-                  id="email-locked"
-                  value={email}
-                  readOnly
-                  tabIndex={-1}
+                  ref={credEmailRef}
+                  id="credentials-email"
+                  type="email"
+                  name="username"
                   size="md"
-                  className="text-muted-foreground pr-14"
+                  autoComplete="username"
+                  placeholder={t('emailPlaceholder')}
+                  value={email}
+                  onChange={(e) => {
+                    if (errorMessage) setErrorMessage(null);
+                    setEmail(e.target.value);
+                  }}
+                  required
+                  autoFocus
                 />
-                <button
-                  type="button"
-                  onClick={goToEntry}
-                  aria-label={t('changeEmail')}
-                  className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 flex items-center px-3 text-sm font-medium transition-colors"
-                >
-                  {t('edit')}
-                </button>
-              </div>
+              ) : (
+                <div className="relative">
+                  <Input
+                    id="credentials-email"
+                    type="email"
+                    name="username"
+                    size="md"
+                    autoComplete="username"
+                    value={email}
+                    readOnly
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={goToEntry}
+                    aria-label={t('changeEmail')}
+                    className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 flex w-10 items-center justify-center transition-colors"
+                  >
+                    <PencilSimpleIcon className="size-4" />
+                  </button>
+                </div>
+              )}
             </div>
-
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <FieldLabel htmlFor="password">{t('password')}</FieldLabel>
@@ -1080,7 +1137,7 @@ function AuthCardForm({
                 name="password"
                 placeholder={t(`credentials.${credentialKey}.passwordPlaceholder`)}
                 autoComplete={copy.passwordAutoComplete}
-                autoFocus
+                autoFocus={!credEmailEditable}
                 invalid={!!errorMessage}
                 describedBy={errorMessage ? 'password-error' : undefined}
               />
@@ -1094,26 +1151,29 @@ function AuthCardForm({
           </form>
 
           {magicLinkEnabled && (
-            <div className="mt-3">
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                className="w-full"
-                onClick={() => sendMagic()}
-                disabled={pending || resendIn > 0}
-              >
-                {pendingAction === 'link' ? (
-                  <Loading className="text-foreground! size-4 shrink-0" />
-                ) : null}
-                {t('emailLinkInstead')}
-              </Button>
-              {resendIn > 0 && (
-                <p className="text-muted-foreground mt-2 text-center text-sm">
-                  {t('link.resendIn', { seconds: resendIn })}
-                </p>
-              )}
-            </div>
+            <QuietLinks
+              disabled={pending}
+              links={[
+                {
+                  key: 'link',
+                  label: pendingAction === 'link' ? t('sending') : t('emailLinkInstead'),
+                  hint: resendIn > 0 ? t('link.resendIn', { seconds: resendIn }) : null,
+                  onClick: () => {
+                    if (credEmailEditable) {
+                      // No address typed yet: go back to the email-first entry
+                      // step. A typed address must be valid before a code goes out.
+                      const typed = (credEmailRef.current?.value || email).trim();
+                      if (!typed) return goToEntry();
+                      if (credEmailRef.current && !credEmailRef.current.reportValidity()) return;
+                      void sendMagic(typed);
+                      return;
+                    }
+                    void sendMagic();
+                  },
+                  disabled: resendIn > 0,
+                },
+              ]}
+            />
           )}
         </m.div>
       </>
@@ -1124,22 +1184,13 @@ function AuthCardForm({
   return (
     <>
       <m.div {...rise(0)}>
+        {/* One system: no sign-in/sign-up toggle. Continue routes new emails
+            into registration and existing ones into sign-in automatically. */}
         <StepHeader title={t('welcome', { name: brandName })} />
       </m.div>
 
       <m.div {...rise(0.06)}>
-        {info && <InfoStrip message={info} />}
-
-        {googleEnabled && (
-          <div className="mb-8">
-            <Suspense fallback={null}>
-              <GoogleSignIn
-                returnUrl={returnUrl}
-                mobileCallbackState={mobileCallbackState ?? undefined}
-              />
-            </Suspense>
-          </div>
-        )}
+        {(info || sessionEnded) && <InfoStrip message={info ?? t('sessionEnded')} />}
 
         {/* The pre-hydration submit guard targets this attribute. It ships
             from the root layout <head> (lib/auth/entry-hydration-guard.ts):
@@ -1181,39 +1232,40 @@ function AuthCardForm({
           </Button>
         </form>
 
-        {passwordEnabled && magicLinkEnabled && (
-          <p className="text-muted-foreground mt-4 text-sm">
-            <button
-              type="button"
-              onClick={() => void goToPassword()}
-              disabled={pending}
-              className="hover:text-foreground -my-2 py-2 underline-offset-4 transition-colors hover:underline disabled:opacity-50"
-            >
-              {pendingAction === 'password' ? t('oneMoment') : t('usePasswordInstead')}
-            </button>
-          </p>
+        {/* Email leads; the provider sits under an "or", one tap away. */}
+        {googleEnabled && (
+          <>
+            <OrDivider label={t('or')} />
+            <GoogleSignIn
+              returnUrl={returnUrl}
+              mobileCallbackState={mobileCallbackState ?? undefined}
+            />
+          </>
         )}
 
-        {/* Explicit SSO entry — the discoverable counterpart of the silent
-            home-realm discovery Continue already performs. Same dialect as the
-            link-step footer links; only rendered when this deployment has SAML
-            enabled, so self-hosted installs without SSO never show a dead door. */}
-        {samlEnabled && (
-          <p className="text-muted-foreground mt-4 text-sm">
-            <button
-              type="button"
-              onClick={() => void handleSsoContinue()}
-              disabled={pending}
-              className="hover:text-foreground -my-2 py-2 transition-colors disabled:opacity-50"
-            >
-              {pendingAction === 'sso' ? t('sso.lookingUp') : t('sso.use')}
-            </button>
-          </p>
-        )}
-
-        {/* One system: no sign-in/sign-up toggle. Continue routes new emails
-            into registration and existing ones into sign-in automatically. */}
-        <p className="text-muted-foreground mt-8 text-sm">{t('automaticAccount')}</p>
+        {/* The alternatives share one quiet row. SSO is the discoverable
+            counterpart of the silent home-realm discovery Continue already
+            performs, rendered only when this deployment has SAML enabled, so
+            self-hosted installs without SSO never show a dead door. */}
+        <QuietLinks
+          links={[
+            passwordEnabled && magicLinkEnabled
+              ? {
+                  key: 'password',
+                  label: pendingAction === 'password' ? t('oneMoment') : t('usePasswordInstead'),
+                  onClick: () => void goToPassword(),
+                }
+              : null,
+            samlEnabled
+              ? {
+                  key: 'sso',
+                  label: pendingAction === 'sso' ? t('sso.lookingUp') : t('sso.use'),
+                  onClick: () => void handleSsoContinue(),
+                }
+              : null,
+          ]}
+          disabled={pending}
+        />
       </m.div>
     </>
   );
@@ -1234,10 +1286,11 @@ const STALE_SESSION_FALLBACK_MS = 2500;
 
 function AuthContent() {
   const t = useTranslations('auth.unified');
+  const frame = useKortixAuthFrame();
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { supabase, user, session, isLoading } = useAuth();
+  const { supabase, user, session, isLoading, bootstrapError } = useAuth();
   const returnUrl = sanitizeAuthReturnUrl(
     searchParams.get('returnUrl') || searchParams.get('redirect'),
   );
@@ -1414,10 +1467,15 @@ function AuthContent() {
   // A stale/invalidated session (sessionExpired, or forceForm from the
   // safety-net timeout) also lands here — never a dead shell.
   return (
-    <AuthFrame footerVariant="continue">
+    <AuthFrame {...frame}>
       <AuthCardForm
         callbackError={searchParams.get('expired') === 'true' || searchParams.has('error') || searchParams.has('error_code')}
         returnUrl={returnUrl}
+        // Only once the session check settled with a verdict: until then the
+        // session may still refresh and carry the user back without a word.
+        sessionEnded={
+          !isLoading && !bootstrapError && searchParams.get('reason') === SESSION_ENDED_REASON
+        }
         mobileCallbackState={mobileCallbackState}
         // Wait for the session check: an existing session goes to the app
         // through the handoff effect above, not through a fresh SSO round trip.

@@ -297,14 +297,14 @@ export function registerChannelTeamsRoutes(): void {
         ...errors(400, 403, 404, 413),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const result = await downloadTeamsFile(projectId, c.req.query('url') ?? '');
       if (!result.ok) return c.json({ error: result.error }, result.status as 400 | 403 | 404 | 413);
       c.header('Content-Type', result.contentType);
-      return c.body(result.body);
+      return c.body(new Uint8Array(result.body));
     },
   );
 

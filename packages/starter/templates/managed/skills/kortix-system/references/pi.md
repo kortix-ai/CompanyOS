@@ -56,6 +56,12 @@ permission:
 - `bash` patterns match each command of the line. pi splits on `;`, `&`,
   `|` and newlines and reads `$(…)` and backtick bodies. The strictest
   answer wins.
+- A heredoc body is text when each command on its line only reads or
+  ignores its input (`cd /tmp; cat > notes.md <<'EOF'`). A body sent to a
+  program that can run it (`sh <<EOF`, `cat <<EOF | bash`) is matched as
+  commands. A line that does not parse (an open quote) asks when a
+  restricted pattern's first word is in it: write text with a quoted
+  heredoc, not inside `'…'`.
 - File patterns match the resolved path, relative to `/workspace`. A path
   outside it also answers to `external_directory`. A path rule does not
   govern `bash`: `cat secrets/a` is a `bash` command.
@@ -144,6 +150,9 @@ export default function (pi) {
 - `pi.registerTool` adds a tool, `pi.on('<event>', handler)` a hook
   (`tool_call`, `before_agent_start`, `input`, …), `pi.registerCommand` a
   command. pi supplies `typebox` and the `@earendil-works/pi-*` packages.
+- A prompt `/<command> <args>` runs the command's handler, not a model turn.
+  Sent while the agent works (`kortix sessions chat --queue`, a message to
+  your own session), it runs after the running turn ends: end your turn.
 - The agent's permission rules run before any extension `tool_call` hook.
 - The session has no pi terminal UI: `ctx.ui` calls do nothing. Use the
   `question` tool.
@@ -152,12 +161,11 @@ export default function (pi) {
 
 ## When a change takes effect
 
-- A session reads its config from the default branch's config release. A
-  change on your session branch takes effect after its CR merges.
-- After the merge, running sessions pick up agents, skills, `AGENTS.md`,
-  tools and commands while idle.
-- Extensions and `codemode` load when the runtime starts. Test an extension
-  in a new session after the merge: ask the agent to call its tool by name.
+- A session reads its config from the default branch's config release: a
+  change on your session branch takes effect after its CR merges. Running
+  sessions then pick up agents, skills, `AGENTS.md`, tools and commands while
+  idle. Extensions and `codemode` load when the runtime starts: test an
+  extension in a new session after the merge, by calling its tool by name.
 - Compaction runs by itself near the context limit;
   `kortix sessions compact <id>` runs it now. The transcript keeps every
   message.

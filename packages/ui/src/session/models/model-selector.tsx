@@ -1007,7 +1007,7 @@ export function ModelSelector({
             size="sm"
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
-            className={cn('min-w-0 shrink rounded-lg hit-area-y-3', triggerVariant === 'ghost' && 'text-muted-foreground')}
+            className="min-w-0 shrink"
           >
             <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
             {showEffort && (

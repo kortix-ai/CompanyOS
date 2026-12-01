@@ -42,11 +42,8 @@ export function ComposerAttachMenu({
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="sm"
             aria-label={t('attachOrMention')}
-            // `hit-area-3`: the ghost chip clears the 44px tap floor only with
-            // the shared pseudo-element extension.
-            className="text-muted-foreground hit-area-3 rounded-lg"
           >
             <PlusIcon className="size-4 shrink-0" />
           </Button>

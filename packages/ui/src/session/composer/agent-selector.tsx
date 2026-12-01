@@ -260,7 +260,6 @@ export function AgentSelector({
         size="sm"
         disabled
         aria-label={unavailableHint ?? undefined}
-        className="text-muted-foreground rounded-lg hit-area-y-3"
       >
         <span className={cn('max-w-[100px] truncate', triggerLabelClassName)}>{displayName}</span>
         <CaretDownIcon className="size-3" />
@@ -289,7 +288,6 @@ export function AgentSelector({
         variant="ghost"
         size="sm"
         disabled
-        className="text-muted-foreground rounded-lg hit-area-y-3"
       >
         {triggerMark}
         <span className={cn('max-w-[100px] truncate', triggerLabelClassName)}>{displayName}</span>
@@ -307,7 +305,6 @@ export function AgentSelector({
         variant="ghost"
         size="sm"
         aria-label={compact ? `${t('selectAgent')}: ${displayName}` : t('selectAgent')}
-        className={cn('text-muted-foreground rounded-lg hit-area-y-3', compact && 'px-1.5')}
       >
         {compact ? (
           // The mark alone: the name is the tooltip and the menu's checked row.

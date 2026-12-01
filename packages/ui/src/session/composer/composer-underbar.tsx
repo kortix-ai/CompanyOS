@@ -172,12 +172,9 @@ export function ComposerUnderbar({
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="sm"
             onClick={onAttachClick}
             aria-label={t('attachFiles')}
-            // `hit-area-3` — the ≈29px ghost chip clears the 44px mobile tap
-            // floor only with the shared pseudo-element extension.
-            className="text-muted-foreground hit-area-3 rounded-lg"
           >
             <Paperclip className="size-4 shrink-0" />
           </Button>

@@ -12,9 +12,6 @@ import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability'
 import type { ComposerCall } from '../voice/composer-call';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 
-const ICON_BUTTON =
-  'shrink-0 rounded-full p-0 hit-area-3 z-20 transition-[color,background-color,opacity,scale] active:scale-[0.96] active:duration-(--duration-normal) duration-(--duration-slow) ease-out';
-
 /**
  * Send ⇄ stop ⇄ pending cross-fade. The three states used to be three separate
  * `return`s, so the glyph hard-cut between them on every turn boundary — the
@@ -148,7 +145,7 @@ export function SendStopControl({
           most. */}
       <span className="inline-flex">
         <Button
-          size="icon-base"
+          size="sm"
           disabled={
             callOffered
               ? !!call?.inCall
@@ -164,7 +161,6 @@ export function SendStopControl({
           // Calling is another action, so it is another name.
           aria-label={callOffered ? tCall('start') : t('sendMessage')}
           title={callOffered ? undefined : (refusal ?? undefined)}
-          className={ICON_BUTTON}
         >
           <AnimatePresence mode="popLayout" initial={false}>
             <m.span key={disabled ? 'busy' : 'send'} className="flex items-center" {...ICON_SWAP}>
@@ -184,7 +180,7 @@ export function SendStopControl({
 
   if (isSending && !lockForQuestion) {
     return (
-      <Button size="icon-base" aria-label={t('sending')} disabled className={ICON_BUTTON}>
+      <Button size="sm" aria-label={t('sending')} disabled>
         <AnimatePresence mode="popLayout" initial={false}>
           <m.span key="pending" className="flex items-center" {...ICON_SWAP}>
             <Loading className="size-4" />
@@ -268,12 +264,11 @@ export function SendStopControl({
           }
         >
           <Button
-            size="icon-base"
+            size="sm"
             variant={followUp ? 'secondary' : 'default'}
             aria-label={t('stop')}
             onClick={onStop}
             disabled={stopDisabled || !onStop}
-            className={ICON_BUTTON}
           >
             <AnimatePresence mode="popLayout" initial={false}>
               <m.span key="stop" className="flex items-center" {...ICON_SWAP}>

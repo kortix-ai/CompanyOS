@@ -12,9 +12,6 @@ import { DICTATION_BARS, formatElapsed } from './dictation-state';
 import type { ComposerDictation } from './use-composer-dictation';
 
 /** The composer's other icon buttons: round, a press scale, color on hover. */
-const ICON_BUTTON =
-  'shrink-0 rounded-full p-0 hit-area-3 text-muted-foreground hover:text-foreground transition-[color,background-color,scale] active:scale-[0.96] active:duration-(--duration-normal) duration-(--duration-fast) ease-out motion-reduce:active:scale-100';
-
 /**
  * The composer's microphone. Idle: one ghost button before Send. Recording:
  * Discard, the live level, the time, and Done in its place. Done puts the
@@ -40,11 +37,10 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="sm"
             aria-label={t('start')}
             disabled={disabled || phase === 'starting'}
             onClick={dictation.start}
-            className={ICON_BUTTON}
           >
             <MicrophoneIcon className="size-4" />
           </Button>
@@ -62,10 +58,9 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="sm"
             aria-label={t('discard')}
             onClick={dictation.cancel}
-            className={ICON_BUTTON}
           >
             <XIcon className="size-4" />
           </Button>
@@ -92,11 +87,10 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
         <span className="inline-flex">
           <Button
             type="button"
-            size="icon-base"
+            size="sm"
             aria-label={transcribing ? t('transcribing') : t('finish')}
             disabled={transcribing}
             onClick={dictation.finish}
-            className="shrink-0 rounded-full p-0 hit-area-3"
           >
             {transcribing ? <Loading className="size-3.5 shrink-0" /> : <CheckIcon weight="bold" className="size-4" />}
           </Button>

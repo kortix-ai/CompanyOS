@@ -300,7 +300,7 @@ export interface ManifestV3 {
   /** Obsolete and ignored: the manifest has no version. */
   kortix_version?: 3;
   default_agent: string;
-  /** Required command for platform config writes, executed in a project sandbox. */
+  /** Required base-commit policy command in a caller-owned sandbox; reads KORTIX_CANDIDATE_ROOT. */
   config_validator?: string;
   /** @deprecated Selects nothing: every new session runs pi. Remove the line. */
   runtime?: 'opencode' | 'pi';

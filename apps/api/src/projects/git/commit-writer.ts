@@ -451,7 +451,7 @@ export async function commitMultipleFilesToBranch(
       opts.message,
       identEnv,
     );
-    const validated = await validateWorkspaceCommit(project, repoPath, parentSha, commitSha);
+    const validated = branch === project.defaultBranch && await validateWorkspaceCommit(project, repoPath, parentSha, commitSha);
     const landedOnRemote = await pushCommitWithRaceRecovery(
       project,
       repoPath,

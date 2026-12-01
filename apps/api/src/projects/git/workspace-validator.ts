@@ -1,10 +1,11 @@
 import { manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
-import { sessionSandboxes } from '@kortix/db';
-import { and, eq } from 'drizzle-orm';
+import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { and, asc, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { buildConfigArchive } from '../../config-releases/release-tree';
+import { treeJobs } from '../../config-releases/builder';
 import { getProvider, isProviderName } from '../../platform/providers';
 import { db } from '../../shared/db';
+import { getRequestContext } from '../../lib/request-context';
 import { ManifestWriteRefusedError } from '../manifest-io';
 import { readManifestFromRepo } from './files';
 import { ensureTreeContents, runGitBuffer } from './mirror';
@@ -19,28 +20,47 @@ export interface ValidatorBox {
 }
 
 /** Runs outside the API process; the existing project's sandbox is the trust boundary. */
-export async function runWorkspaceValidator(box: ValidatorBox, command: string, archive: Uint8Array): Promise<void> {
+export async function runWorkspaceValidator(box: ValidatorBox, command: string, archive: Uint8Array, base: Uint8Array): Promise<void> {
   const dir = `/var/tmp/kortix-config-${randomUUID()}`;
   const exec = async (script: string) => {
     const result = await box.exec(['env', '-u', 'BASH_ENV', '-u', 'ENV', 'bash', '--noprofile', '--norc', '-c', script], DEADLINE_MS);
     if (result.exitCode !== 0) throw new Error((result.stderr || result.stdout || `Validator exited ${result.exitCode}`).slice(0, 4000));
     return result;
   };
+  const unpack = async (bytes: Uint8Array, name: string) => {
+    const tar = `${dir}/${name}.tar`;
+    for (let offset = 0; offset < bytes.byteLength; offset += 48 * 1024) {
+      const chunk = Buffer.from(bytes.subarray(offset, offset + 48 * 1024)).toString('base64');
+      await exec(`printf %s ${q(chunk)} | base64 -d >> ${q(tar)}`);
+    }
+    await exec(`mkdir -- ${q(`${dir}/${name}`)} && tar -xf ${q(tar)} -C ${q(`${dir}/${name}`)}`);
+  };
   try {
     await exec(`mkdir -m 700 -- ${q(dir)}`);
-    for (let offset = 0; offset < archive.byteLength; offset += 48 * 1024) {
-      const chunk = Buffer.from(archive.subarray(offset, offset + 48 * 1024)).toString('base64');
-      await exec(`printf %s ${q(chunk)} | base64 -d >> ${q(`${dir}/candidate.tar`)}`);
-    }
-    await exec(`mkdir -- ${q(`${dir}/tree`)} && tar -xf ${q(`${dir}/candidate.tar`)} -C ${q(`${dir}/tree`)} && cd -- ${q(`${dir}/tree`)} && timeout --kill-after=2s 20s env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=${q(dir)} bash --noprofile --norc -c ${q(command)}`);
+    await unpack(base, 'base');
+    await unpack(archive, 'tree');
+    await exec(`cd -- ${q(`${dir}/base`)} && timeout --kill-after=2s 20s env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=${q(dir)} KORTIX_CANDIDATE_ROOT=${q(`${dir}/tree`)} bash --noprofile --norc -c ${q(command)}`);
   } finally {
     await box.exec(['rm', '-rf', '--', dir], 5000).catch(() => undefined);
   }
 }
 
-async function projectBox(projectId: string): Promise<ValidatorBox> {
+export async function projectBox(projectId: string): Promise<ValidatorBox> {
+  // Authentication populates this context before any route adapter runs.
+  // No context (background callers) fails closed instead of borrowing a box.
+  const caller = getRequestContext();
+  if (!caller?.userId) throw new Error('Required workspace validator unavailable: no authenticated caller.');
   const [box] = await db.select({ provider: sessionSandboxes.provider, externalId: sessionSandboxes.externalId })
-    .from(sessionSandboxes).where(and(eq(sessionSandboxes.projectId, projectId), eq(sessionSandboxes.status, 'active'))).limit(1);
+    .from(sessionSandboxes)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+    .where(and(
+      eq(sessionSandboxes.projectId, projectId),
+      eq(projectSessions.projectId, projectId),
+      eq(sessionSandboxes.status, 'active'),
+      eq(projectSessions.createdBy, caller.userId),
+      caller.authType === 'pat' && caller.authSessionId ? eq(sessionSandboxes.sessionId, caller.authSessionId) : undefined,
+    ))
+    .orderBy(asc(sessionSandboxes.activeSince), asc(sessionSandboxes.sessionId)).limit(1);
   if (!box?.externalId || !isProviderName(box.provider)) throw new Error('Required workspace validator unavailable: no running project sandbox.');
   const externalId = box.externalId;
   const provider = getProvider(box.provider);
@@ -64,12 +84,19 @@ export async function validateWorkspaceCommit(project: GitBackedProject, repoPat
   if (raw.config_validator === undefined) return false;
   try {
     if (typeof raw.config_validator !== 'string' || !raw.config_validator.trim()) throw new Error('config_validator must be a non-empty command.');
+    const nextManifest = await readManifestFromRepo(project, manifestCandidatePaths(project.manifestPath), candidate, { strictRef: true });
+    if (!nextManifest || parseManifestText(nextManifest.content).config_validator !== raw.config_validator) {
+      throw new Error('Platform writes cannot change or remove config_validator.');
+    }
     const box = await resolveBox(project.projectId);
     await ensureTreeContents(repoPath, candidate, { maxBytes: MAX_BYTES, timeoutMs: DEADLINE_MS });
     const tree = await runGitBuffer(['rev-parse', `${candidate}^{tree}`], repoPath, false);
     // Reuse the release archive builder: scratch attributes preserve every blob.
-    const archive = await buildConfigArchive(repoPath, tree.stdout.toString().trim(), MAX_BYTES);
-    await runWorkspaceValidator(box, raw.config_validator, archive);
+    const archive = await treeJobs.run(project.projectId, 'archive', { mirror: repoPath, treeId: tree.stdout.toString().trim(), limit: MAX_BYTES });
+    await ensureTreeContents(repoPath, parent, { maxBytes: MAX_BYTES, timeoutMs: DEADLINE_MS });
+    const baseTree = await runGitBuffer(['rev-parse', `${parent}^{tree}`], repoPath, false);
+    const baseArchive = await treeJobs.run(project.projectId, 'archive', { mirror: repoPath, treeId: baseTree.stdout.toString().trim(), limit: MAX_BYTES });
+    await runWorkspaceValidator(box, raw.config_validator, archive, baseArchive);
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

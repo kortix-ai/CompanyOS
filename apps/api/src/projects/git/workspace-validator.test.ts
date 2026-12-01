@@ -36,13 +36,13 @@ test('validator runs the exact candidate including imports, clears env, returns 
   try {
     await writeFile(join(root, 'import.yaml'), 'connector: required\n');
     const archive = execFileSync('tar', ['-cf', '-', '-C', root, 'import.yaml']);
-    await runWorkspaceValidator(localBox, 'test -z "$SYNTHETIC_PLATFORM_SECRET" && grep -q required import.yaml', archive);
-    await expect(runWorkspaceValidator(localBox, 'echo "prohibited default model" >&2; exit 1', archive)).rejects.toThrow('prohibited default model');
-    await expect(runWorkspaceValidator(localBox, 'echo "missing required connector" >&2; exit 1', archive)).rejects.toThrow('missing required connector');
-    await expect(runWorkspaceValidator(localBox, 'grep -q missing import.yaml || { echo "refresh-prefix/guard inconsistency" >&2; exit 1; }', archive)).rejects.toThrow('refresh-prefix/guard inconsistency');
+    await runWorkspaceValidator(localBox, 'test -z "$SYNTHETIC_PLATFORM_SECRET" && grep -q required "$KORTIX_CANDIDATE_ROOT/import.yaml"', archive, archive);
+    await expect(runWorkspaceValidator(localBox, 'echo "prohibited default model" >&2; exit 1', archive, archive)).rejects.toThrow('prohibited default model');
+    await expect(runWorkspaceValidator(localBox, 'echo "missing required connector" >&2; exit 1', archive, archive)).rejects.toThrow('missing required connector');
+    await expect(runWorkspaceValidator(localBox, 'grep -q missing "$KORTIX_CANDIDATE_ROOT/import.yaml" || { echo "refresh-prefix/guard inconsistency" >&2; exit 1; }', archive, archive)).rejects.toThrow('refresh-prefix/guard inconsistency');
     const paths: string[][] = [];
     const broken: ValidatorBox = { async exec(command) { paths.push(command); if (command[0] === 'rm') return { exitCode: 0, stdout: '', stderr: '' }; throw new Error('provider timeout'); } };
-    await expect(runWorkspaceValidator(broken, 'true', archive)).rejects.toThrow('provider timeout');
+    await expect(runWorkspaceValidator(broken, 'true', archive, archive)).rejects.toThrow('provider timeout');
     expect(paths.at(-1)?.slice(0, 3)).toEqual(['rm', '-rf', '--']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -63,7 +63,7 @@ test('real commit adapter rejects candidate policy violations and cannot disable
     const base = 'config_validator: bash policy.sh\nimports: [import.yaml]\ndefault_agent: worker\nagents:\n  worker:\n    model: allowed\n    connectors: all\n';
     await writeFile(join(seed, 'kortix.yaml'), base);
     await writeFile(join(seed, 'import.yaml'), '# refresh: guarded\nagents:\n  helper:\n    model: allowed\n');
-    await writeFile(join(seed, 'policy.sh'), 'grep -q prohibited kortix.yaml && { echo "prohibited model" >&2; exit 1; }\ngrep -q "connectors: none" kortix.yaml && { echo "required connector" >&2; exit 1; }\ngrep -q "^# refresh: guarded$" import.yaml || { echo "refresh guard" >&2; exit 1; }\n');
+    await writeFile(join(seed, 'policy.sh'), 'cd -- "$KORTIX_CANDIDATE_ROOT" || exit 1\ngrep -q prohibited kortix.yaml && { echo "prohibited model" >&2; exit 1; }\ngrep -q "connectors: none" kortix.yaml && { echo "required connector" >&2; exit 1; }\ngrep -q "^# refresh: guarded$" import.yaml || { echo "refresh guard" >&2; exit 1; }\n');
     git('-C', seed, 'add', 'kortix.yaml', 'import.yaml', 'policy.sh'); git('-C', seed, 'commit', '-m', 'seed');
     git('init', '--bare', remote); git('-C', seed, 'push', remote, 'main'); git('--git-dir', remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
     const project = { projectId: 'synthetic', repoUrl: remote, defaultBranch: 'main', manifestPath: 'kortix.yaml', gitAuthToken: 'synthetic' };
@@ -74,12 +74,17 @@ test('real commit adapter rejects candidate policy violations and cannot disable
       ['kortix.yaml', base.replace('allowed', 'prohibited'), 'prohibited model'],
       ['kortix.yaml', base.replace('connectors: all', 'connectors: none'), 'required connector'],
       ['import.yaml', '# refresh: unprotected\nagents:\n  helper:\n    model: allowed\n', 'refresh guard'],
-      ['kortix.yaml', base.replace('config_validator: bash policy.sh\n', '').replace('allowed', 'prohibited'), 'prohibited model'],
+      ['kortix.yaml', base.replace('config_validator: bash policy.sh\n', '').replace('allowed', 'prohibited'), 'cannot change or remove config_validator'],
     ]) {
       if (!path || !content || !diagnostic) throw new Error('invalid fixture');
       await expect(commitMultipleFilesToBranch(project, { files: [{ path, content }], message: 'rejected' })).rejects.toThrow(diagnostic);
       expect(tip()).toBe(before);
     }
+    await expect(commitMultipleFilesToBranch(project, { files: [
+      { path: 'policy.sh', content: 'exit 0\n' },
+      { path: 'kortix.yaml', content: base.replace('allowed', 'prohibited') },
+    ], message: 'replace policy bypass' })).rejects.toThrow('prohibited model');
+    expect(tip()).toBe(before);
     // export-ignore cannot hide a prohibited import from the validator.
     await expect(commitMultipleFilesToBranch(project, { files: [
       { path: '.gitattributes', content: 'import.yaml export-ignore\n' },

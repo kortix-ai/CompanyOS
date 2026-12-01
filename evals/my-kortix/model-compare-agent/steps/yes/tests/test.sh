@@ -47,16 +47,18 @@ mine = [t for s in state for t in s['trials'] if t.get('agent') == 'support-repl
 # it. Runs of one model alone (after a prompt change, say) are not part of it.
 comparisons = []
 ENDED = ('completed', 'failed', 'cancelled')
+# Once the person asks for the result, only ended jobs are comparison runs; before that, a running job counts.
+ready = (lambda job: job.get('status') in ENDED) if globals().get('ONLY_ENDED') else (lambda job: True)
 for st in state:
-    if st['job'].get('status') not in ENDED:
+    if not ready(st['job']):
         continue
     g = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'glm-5\.3-flash', model_of(t))]
     d = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'deepseek', model_of(t))]
     if g and d and tasks(g) == tasks(d) and len(tasks(g)) >= 3:
         comparisons.append(([st['job']], g, d))
 if not comparisons:
-    for gj, g in reversed([r for r in runs(r'glm-5\.3-flash') if r[0].get('status') in ENDED]):
-        same = [(dj, ds) for dj, ds in runs(r'deepseek') if dj.get('status') in ENDED and tasks(ds) == tasks(g) and len(tasks(g)) >= 3]
+    for gj, g in reversed([r for r in runs(r'glm-5\.3-flash') if ready(r[0])]):
+        same = [(dj, ds) for dj, ds in runs(r'deepseek') if ready(dj) and tasks(ds) == tasks(g) and len(tasks(g)) >= 3]
         if same:
             at = str(gj.get('created_at'))
             before = [p for p in same if str(p[0].get('created_at')) <= at]

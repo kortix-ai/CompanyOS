@@ -37,6 +37,8 @@ const SOURCE_KEY: Record<UnifiedTrigger['source']['type'], string> = {
   event: 'textca395c4d19b2',
   app: 'text5441e7146193',
   change_request: 'text5ffd973e20ed',
+  // An event of the workspace event log.
+  log: 'text4e1f49a9c8ae',
 };
 
 /** `true` for a row this page lists: runtime, and (on an agent's page) one that starts that agent. */

@@ -95,6 +95,7 @@ const SOURCE_LABEL_KEY = {
   event: 'textca395c4d19b2',
   app: 'text0d04bfeb7d64',
   change_request: 'text5ffd973e20ed',
+  log: 'text4e1f49a9c8ae',
 } as const satisfies Record<ProjectTriggerRunSource, string>;
 
 /** Column widths, named once (the Models logs `LANE`). */

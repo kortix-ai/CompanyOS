@@ -11242,7 +11242,7 @@ const catalog = {
     "removeCustom": "Remove custom answer: {answer}",
     "customAnswer": "Custom answer",
     "customPlaceholder": "Type your own answer",
-    "clarifyPlaceholder": "Ask about this question",
+    "clarifyPlaceholder": "Have a question? Ask for clarification",
     "submitAnswer": "Submit answer",
     "addAnswer": "Add answer",
     "nextQuestion": "Next question",

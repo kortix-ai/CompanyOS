@@ -27999,7 +27999,7 @@
     "removeCustom": "移除自定义回答：{answer}",
     "customAnswer": "自定义回答",
     "customPlaceholder": "输入你的回答",
-    "clarifyPlaceholder": "就此问题提问",
+    "clarifyPlaceholder": "有疑问？请求澄清",
     "submitAnswer": "提交回答",
     "addAnswer": "添加回答",
     "nextQuestion": "下一个问题",

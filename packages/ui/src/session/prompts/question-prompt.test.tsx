@@ -203,11 +203,10 @@ test("uses host translations for custom-answer and clarification controls", asyn
   });
 });
 
-test('a composer host clarifies through the composer: the next send is discussion, not an answer', async () => {
+test('a composer host with discussion: composer text clarifies, the card row answers', async () => {
   const ref = React.createRef<import('./question-prompt').QuestionPromptHandle>();
   const replies: string[][][] = [];
   const discussion: string[] = [];
-  const clarifying: boolean[] = [];
   let tree!: ReactTestRenderer;
   await act(async () => {
     tree = create(
@@ -218,23 +217,23 @@ test('a composer host clarifies through the composer: the next send is discussio
         onReply={(_id, answers) => { replies.push(answers); }}
         onActionChange={() => undefined}
         onDiscuss={async (value) => { discussion.push(value); }}
-        onClarifyingChange={(on) => { clarifying.push(on); }}
       />,
     );
   });
-  // No inline discussion form for a composer host.
+  // No button to press and no inline discussion form: the composer always clarifies.
+  expect(tree.root.findAllByType('button').some((b) => b.children.includes('Ask for clarification'))).toBe(false);
   expect(tree.root.findAllByType('textarea')).toHaveLength(0);
-  await act(async () => {
-    tree.root.findAllByType('button').find((b) => b.children.includes('Ask for clarification'))?.props.onClick();
-  });
-  expect(clarifying.at(-1)).toBe(true);
+  expect(ref.current?.canAct).toBe(false);
   await act(async () => { ref.current?.submitCustomAnswer('Does this include tables?'); });
-  expect(discussion).toHaveLength(1);
+  await act(async () => { ref.current?.submitCustomAnswer('And charts?'); });
+  expect(discussion).toHaveLength(2);
   expect(discussion[0]).toContain('not my answer');
   expect(replies).toEqual([]);
-  expect(clarifying.at(-1)).toBe(false);
-  // Back out of clarify mode, the composer answers again.
-  await act(async () => { ref.current?.submitCustomAnswer('Markdown'); });
+  // A typed answer goes through the card's own answer row.
+  const input = tree.root.findAllByType('input').find((el) => el.props.id?.endsWith('-custom'));
+  expect(input).toBeDefined();
+  await act(async () => { input?.props.onChange({ target: { value: 'Markdown' } }); });
+  await act(async () => { tree.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }); });
   expect(replies).toEqual([[['Markdown']]]);
   await act(async () => { tree.unmount(); });
 });

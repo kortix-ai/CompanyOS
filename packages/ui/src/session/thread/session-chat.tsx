@@ -596,32 +596,11 @@ export function SessionChat({
   const [questionAction, setQuestionAction] = useState<{
     label: string | null;
     canAct: boolean;
-    acceptsCustom: boolean;
-  }>({ label: null, canAct: true, acceptsCustom: false });
-  const handleQuestionActionChange = useCallback(
-    (action: QuestionAction, canAct: boolean, acceptsCustom = false) => {
-      const label = action === 'next' ? 'Next question' : action === 'submit' ? 'Submit answers' : null;
-      setQuestionAction({ label, canAct, acceptsCustom });
-    },
-    [],
-  );
-
-  // Clarify mode of the docked question: the composer takes the clarification,
-  // focused and in its focus state, with its own placeholder.
-  const [questionClarifying, setQuestionClarifying] = useState(false);
-  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
-  const handleQuestionClarifyingChange = useCallback((clarifying: boolean) => {
-    setQuestionClarifying(clarifying);
-    if (clarifying) setComposerFocusRequest((n) => n + 1);
+  }>({ label: null, canAct: true });
+  const handleQuestionActionChange = useCallback((action: QuestionAction, canAct: boolean) => {
+    const label = action === 'next' ? 'Next question' : action === 'submit' ? 'Submit answers' : null;
+    setQuestionAction({ label, canAct });
   }, []);
-  const tCommonLabels = useTranslations('common');
-  const clarifyCancelAction = useMemo(
-    () => ({
-      label: tCommonLabels('cancel'),
-      onClick: () => questionPromptRef.current?.cancelClarify(),
-    }),
-    [tCommonLabels],
-  );
 
   // ---- Reply quotes (text selection → the composer's quote list) ----
   // Each "Reply" asks the composer to add one quote to the card above its
@@ -4363,7 +4342,6 @@ export function SessionChat({
               onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
               onReject={handleQuestionReject}
               onActionChange={handleQuestionActionChange}
-              onClarifyingChange={handleQuestionClarifyingChange}
             />
           </div>
         ) : null}
@@ -4383,7 +4361,6 @@ export function SessionChat({
       handleSend,
       handleQuestionReject,
       handleQuestionActionChange,
-      handleQuestionClarifyingChange,
     ],
   );
 
@@ -5491,12 +5468,9 @@ export function SessionChat({
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
                 questionActive={!!renderedQuestion || approvalDocked || accessDocked}
-                highlighted={questionLock && questionClarifying}
-                focusRequest={composerFocusRequest}
-                questionPlaceholder={
-                  questionLock && questionClarifying ? tQuestionPrompt('clarifyPlaceholder') : null
-                }
-                secondaryAction={questionLock && questionClarifying ? clarifyCancelAction : null}
+                // A docked question's answers are given in its card; the
+                // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
+                questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}

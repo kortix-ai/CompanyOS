@@ -85,8 +85,6 @@ export interface QuestionPromptHandle {
   canAct: boolean;
   /** Perform the current action (next/submit). Called by the main send button. */
   performAction: () => void;
-  /** Leave clarify mode without sending (the composer's Cancel). */
-  cancelClarify: () => void;
 }
 
 interface QuestionPromptProps {
@@ -97,13 +95,6 @@ interface QuestionPromptProps {
   /** Called whenever the question's action state changes (for syncing to the send button). */
   /** `acceptsCustom`: the current step takes a typed answer (a host may say so in its composer). */
   onActionChange?: (action: QuestionAction, canAct: boolean, acceptsCustom: boolean) => void;
-  /**
-   * A composer host (`onActionChange`) takes clarification in its own input:
-   * "Ask for clarification" turns clarify mode on, and the next composer send
-   * goes to `onDiscuss` instead of answering. The host focuses its input and
-   * changes its placeholder while this reports `true`.
-   */
-  onClarifyingChange?: (clarifying: boolean) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +103,7 @@ interface QuestionPromptProps {
 
 export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPromptProps>(
   function QuestionPrompt(
-    { request, onReply, onReject, onActionChange, onDiscuss, onClarifyingChange },
+    { request, onReply, onReject, onActionChange, onDiscuss },
     ref,
   ) {
     const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -130,8 +121,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const [discussion, setDiscussion] = useState<string | null>(null);
     const [discussing, setDiscussing] = useState(false);
     const discussingRef = useRef(false);
-    /** Clarify mode for a composer host: the composer's next send is the clarification. */
-    const [clarifying, setClarifying] = useState(false);
+    /**
+     * A composer host (`onActionChange`) that also takes discussion
+     * (`onDiscuss`): its composer is always for asking about the question,
+     * and answers, typed ones included, are given in this card.
+     */
+    const clarifyInComposer = Boolean(onActionChange) && Boolean(onDiscuss);
     const [answered, setAnswered] = useState(false);
     const reply = useCallback(
       async (values: QuestionAnswer[]) => {
@@ -236,16 +231,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
       [onDiscuss, currentQuestion?.question, questions, tQuestion],
     );
 
-    /** Called by the parent (via ref) when the user types a custom answer in the main textarea and hits send. */
-    const handleCustomSubmit = useCallback(
+    /** A typed answer to the current step: from the card's answer row, or a host's composer. */
+    const answerCustom = useCallback(
       (value: string) => {
         const trimmed = value.trim();
-        if (clarifying) {
-          void discuss(trimmed).then((sent) => {
-            if (sent) setClarifying(false);
-          });
-          return;
-        }
         if (!trimmed || submitting.current || answered || (!isConfirm && !showCustom)) return;
 
         // On the Confirm tab there is no "current question" to answer. Treat a
@@ -276,7 +265,19 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
         pick(trimmed);
       },
-      [clarifying, discuss, isConfirm, isMulti, answers, tab, pick, questions, reply, answered, showCustom],
+      [isConfirm, isMulti, answers, tab, pick, questions, reply, answered, showCustom],
+    );
+
+    /** Called by the parent (via ref) with the composer's text: a clarification, or a typed answer. */
+    const handleCustomSubmit = useCallback(
+      (value: string) => {
+        if (clarifyInComposer) {
+          void discuss(value);
+          return;
+        }
+        answerCustom(value);
+      },
+      [clarifyInComposer, discuss, answerCustom],
     );
 
     const advanceToNext = useCallback(() => {
@@ -287,7 +288,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
     // Derive what action the main send button should represent
     const action: QuestionAction = (() => {
-      if (isSingle || clarifying) return 'send';
+      if (isSingle) return 'send';
       if (isConfirm) return 'submit';
       // Any non-confirm tab in a multi-question flow shows "Next"
       return 'next';
@@ -295,11 +296,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
     const canAct = (() => {
       if (replying || answered) return false;
-      // Clarifying: the send button follows the composer's own text, never the question.
-      if (clarifying) return false;
       if (action === 'submit') return answers.every((answer) => answer.length > 0);
       if (action === 'next') return currentAnswers.length > 0;
-      return true;
+      // 'send' with an empty composer: a discussion host has nothing to send.
+      return !clarifyInComposer;
     })();
 
     const submit = useCallback(() => {
@@ -318,16 +318,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     }, [action, submit, advanceToNext]);
 
     // Notify parent of action state changes
-    const acceptsCustom = clarifying || (showCustom && !isConfirm);
+    const acceptsCustom = clarifyInComposer || (showCustom && !isConfirm);
     useEffect(() => {
       onActionChange?.(action, canAct, acceptsCustom);
     }, [action, canAct, acceptsCustom, onActionChange]);
-
-    // Report clarify mode to the host, and turn it off when the card goes away.
-    useEffect(() => {
-      onClarifyingChange?.(clarifying);
-    }, [clarifying, onClarifyingChange]);
-    useEffect(() => () => onClarifyingChange?.(false), [onClarifyingChange]);
 
     // Expose imperative handle for parent-driven interaction
     useImperativeHandle(
@@ -338,7 +332,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
         action,
         canAct,
         performAction,
-        cancelClarify: () => setClarifying(false),
       }),
       [handleCustomSubmit, acceptsCustom, action, canAct, performAction],
     );
@@ -370,8 +363,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     // Render — the question docks onto the composer card as one surface:
     // the question as the title (pager and minimize on the right), then one
     // row per option. A single-choice row carries its letter and answers on
-    // click; a multi-choice row carries a checkbox and Next steps on. Custom
-    // answers are typed in the composer right below.
+    // click; a multi-choice row carries a checkbox and Next steps on.
     // -----------------------------------------------------------------------
 
     const total = questions.length;
@@ -379,19 +371,17 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
       ? tQuestion('review')
       : questionPlainLine(currentQuestion?.question ?? '') || currentQuestion?.header?.trim() || '';
     const confirmRows = isConfirm ? confirmRowLabels(questions) : null;
-    // A host that drives the composer (`onActionChange`) takes custom answers
-    // there, as the composer's placeholder says. A host without one (a tool
-    // card, the fixture) keeps the inline answer row.
+    // Typed answers go in the card's answer row, unless a composer host takes
+    // them in its composer (one without discussion, the inbox deck).
     const composerHost = Boolean(onActionChange);
-    const inlineCustom = showCustom && !isConfirm && !composerHost;
+    const inlineCustom = showCustom && !isConfirm && (!composerHost || clarifyInComposer);
     const customExtras = isMulti
       ? currentAnswers.filter((answer) => !options.some((option) => option.label === answer))
       : [];
     // A composer host's send button already says Next / Submit answers.
     const stepButtons = !composerHost && (isConfirm || isMulti);
-    // Clarifying, Cancel sits in the composer beside its send button.
-    const clarifyButton = Boolean(onDiscuss) && composerHost && !clarifying;
-    const showFooter = stepButtons || clarifyButton || (Boolean(onDiscuss) && !composerHost);
+    // The inline discussion form is for a host without a composer.
+    const showFooter = stepButtons || (Boolean(onDiscuss) && !composerHost);
 
     return (
       <div className="relative isolate z-10 w-full">
@@ -585,7 +575,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                     onSubmit={(event) => {
                       event.preventDefault();
                       if (!custom.trim()) return;
-                      handleCustomSubmit(custom);
+                      answerCustom(custom);
                       if (!isSingle) setCustom('');
                     }}
                   >
@@ -651,16 +641,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
             {showFooter && (
               <div className="flex items-center gap-2 px-1.5 pt-0.5">
-                {clarifyButton && (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    className="text-muted-foreground"
-                    onClick={() => setClarifying(true)}
-                  >
-                    {tQuestion('askClarification')}
-                  </Button>
-                )}
                 {onDiscuss && !composerHost && discussion === null && (
                   <Button
                     size="xs"

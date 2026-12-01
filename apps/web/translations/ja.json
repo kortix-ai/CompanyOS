@@ -27999,7 +27999,7 @@
     "removeCustom": "自由回答を削除: {answer}",
     "customAnswer": "自由回答",
     "customPlaceholder": "回答を入力",
-    "clarifyPlaceholder": "この質問について尋ねる",
+    "clarifyPlaceholder": "質問がありますか？確認を依頼",
     "submitAnswer": "回答を送信",
     "addAnswer": "回答を追加",
     "nextQuestion": "次の質問",

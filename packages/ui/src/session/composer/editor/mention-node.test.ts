@@ -160,8 +160,8 @@ describe('renderHTML output', () => {
     // so the single declaration is already correct in both modes; the twin
     // that used to be asserted here resolved to the identical rule.
     expect(attrs.class).not.toContain('dark:bg-primary/[0.08]');
-    expect(attrs.class).toContain('align-baseline');
-    expect(content).toBe('@README.md');
+    expect(attrs.class).toContain('align-middle');
+    expect(content).toBe('README.md');
   });
 
   test('a session mention carries its own kind and label in the aria-label', () => {
@@ -186,7 +186,7 @@ describe('renderHTML output', () => {
     expect(attrs.style).toBeUndefined();
     expect((spec[2] as [string, Record<string, string>])[1].style).toContain('color: hsl(');
 
-    expect(content).toBe('/deep-research');
+    expect(content).toBe('deep-research');
     expect(attrs['data-mention']).toBe('command');
     expect(attrs['aria-label']).toBe('command: /deep-research');
     // Commands and mentions now share one tint; the `/` prefix above is the

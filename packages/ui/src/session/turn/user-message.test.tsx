@@ -124,7 +124,8 @@ describe('UserMessage renders the composer chip, not its own treatment', () => {
     const markup = renderText('open @src/index.ts now');
     expect(markup).toContain('aria-label="file mention: src/index.ts"');
     expect(markup).toContain(chipClass('file').split(' ')[0]);
-    expect(markup).toContain('@src/index.ts');
+    // A file chip shows its glyph and name, no `@`.
+    expect(markup).toContain('>src/index.ts<');
     // The old treatment, gone: underlined text pretending to be a chip.
     expect(markup).not.toContain('decoration-foreground/30');
   });

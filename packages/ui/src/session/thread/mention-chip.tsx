@@ -21,9 +21,14 @@ import { chalkColors } from '@kortix/shared';
 
 import { cn } from '../../lib/utils';
 
-/** `/` for a slash command, `@` for every reference kind. */
+/**
+ * The text before a chip's name. A chip with a glyph (skill, artifact, App,
+ * file, Drive file, session) shows no `@` or `/`: the glyph already says what
+ * it is. A person or an agent keeps `@`, its only cue. The text the agent
+ * receives is built elsewhere (`serialize.ts`) and keeps its prefix.
+ */
 export function chipPrefix(kind: string): string {
-  return kind === 'command' ? '/' : '@';
+  return kind === 'person' || kind === 'agent' ? '@' : '';
 }
 
 /** The one place a chip's visible text is built. */
@@ -60,7 +65,7 @@ export function chipAriaLabel(kind: string, label: string): string {
  * this one function rather than every call site.
  */
 export function chipClass(_kind: string): string {
-  return 'inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-baseline text-[0.95em] bg-primary/[0.08] text-foreground';
+  return 'inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-middle text-[0.95em] bg-primary/[0.08] text-foreground';
 }
 
 /** Phosphor (regular) glyphs, as path data: the editor's chip is plain DOM, not React. */

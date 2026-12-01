@@ -3,7 +3,7 @@
 #   kortix-gha-ecs-deploy       any ref of the repo (CI on every branch and pull
 #                               request reads kortix-ci-env through it).
 #   kortix-gha-ecs-deploy-prod  only a job with `environment: prod`
-#                               (sub = repo:kortix-ai/suna:environment:prod).
+#                               (sub = repo:kortix-ai/CompanyOS:environment:prod).
 #                               Prod ECS, prod PassRole, prod blobs. The `prod`
 #                               GitHub environment admits branch `prod` only.
 # PHASE 2 (done): the broad role holds NO prod permission. Prod ECS, prod
@@ -57,7 +57,7 @@ resource "aws_iam_role" "gha_ecs_deploy" {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
         }
         StringLike = {
-          "token.actions.githubusercontent.com:sub" = "repo:kortix-ai/suna:*"
+          "token.actions.githubusercontent.com:sub" = [for repo in local.github_repos : "repo:${repo}:*"]
         }
       }
     }]
@@ -154,8 +154,6 @@ resource "aws_iam_role_policy" "gha_ecs_deploy" {
           "arn:aws:iam::${local.account_id}:role/kortix-staging-euw2-exec",
           "arn:aws:iam::${local.account_id}:role/kortix-staging-euw2-gateway-task",
           "arn:aws:iam::${local.account_id}:role/kortix-staging-euw2-gateway-exec",
-          "arn:aws:iam::${local.account_id}:role/kortix-staging-euw2-web-task",
-          "arn:aws:iam::${local.account_id}:role/kortix-staging-euw2-web-exec",
         ]
       },
     ]
@@ -216,7 +214,7 @@ resource "aws_iam_role_policy" "gha_ecs_deploy_secrets" {
 
 # ── kortix-gha-ecs-deploy-prod — prod only, reachable only from `environment: prod` ──
 # The OIDC subject of a job that declares `environment: prod` is
-# `repo:kortix-ai/suna:environment:prod`. A job without it (any branch, any pull
+# `repo:kortix-ai/CompanyOS:environment:prod`. A job without it (any branch, any pull
 # request, any workflow_dispatch ref) gets a ref subject and cannot assume this
 # role. The `prod` environment's deployment-branch policy admits branch `prod`
 # only, so GitHub refuses to start the job from any other ref. Same containment
@@ -234,7 +232,7 @@ resource "aws_iam_role" "gha_ecs_deploy_prod" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:kortix-ai/suna:environment:prod"
+          "token.actions.githubusercontent.com:sub" = [for repo in local.github_repos : "repo:${repo}:environment:prod"]
         }
       }
     }]
@@ -298,8 +296,6 @@ resource "aws_iam_role_policy" "gha_ecs_deploy_prod" {
           "arn:aws:iam::${local.account_id}:role/kortix-prod-exec",
           "arn:aws:iam::${local.account_id}:role/kortix-prod-gateway-task",
           "arn:aws:iam::${local.account_id}:role/kortix-prod-gateway-exec",
-          "arn:aws:iam::${local.account_id}:role/kortix-prod-web-task",
-          "arn:aws:iam::${local.account_id}:role/kortix-prod-web-exec",
         ]
       },
     ]
@@ -322,12 +318,6 @@ resource "aws_iam_role_policy" "gha_ecs_deploy_prod_secrets" {
           "arn:aws:secretsmanager:*:${local.account_id}:secret:kortix-ci-env-*",
           "arn:aws:secretsmanager:*:${local.account_id}:secret:kortix-prod*-env-*",
         ]
-      },
-      {
-        Sid      = "WriteProdWebSecret"
-        Effect   = "Allow"
-        Action   = ["secretsmanager:CreateSecret", "secretsmanager:PutSecretValue"]
-        Resource = "arn:aws:secretsmanager:*:${local.account_id}:secret:kortix-prod*-web-env-*"
       },
     ]
   })

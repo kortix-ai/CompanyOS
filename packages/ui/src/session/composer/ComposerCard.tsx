@@ -13,11 +13,18 @@ import type {
   RefObject,
   SetStateAction,
 } from 'react';
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { SpaceMentionContext } from './menus/space-mentions';
+import type { DriveMentionSource } from './menus/mention-menu';
+import { useFeatureFlag } from '@kortix/sdk/react';
+
+import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
 import { AttachmentTiles } from './attachment-tiles';
+import { DictationControl } from './dictation/dictation-control';
+import { useComposerDictation } from './dictation/use-composer-dictation';
 import {
   EMPTY_AGENTS,
   EMPTY_COMMANDS,
@@ -28,10 +35,12 @@ import {
 } from './composer';
 import { shouldFocusEditorFromPadding } from './composer-logic';
 import { ComposerToolbar } from './composer-toolbar';
-import { ComposerUnderbar } from './composer-underbar';
+import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
+import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import type { SlashAction } from './menus/slash-actions';
 import type { AttachedFile } from './types';
+import { resolveProgramAgent } from './agent-selector';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 /** What the attach picker offers when the host names no list. */
@@ -67,6 +76,8 @@ export interface ComposerCardDerived {
   attachedFiles: AttachedFile[];
   promptAttachmentItems: UsePromptAttachmentsResult['attachments'];
   removeAttachedFile: (index: number) => void;
+  /** The project's Drive files in the `@` menu; null where Drive is off. */
+  driveMentions: DriveMentionSource | null;
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
@@ -78,6 +89,9 @@ export interface ComposerCardDerived {
   animatePlaceholder: boolean;
   handleSubmit: (placement?: 'transcript' | 'composer') => Promise<void>;
   handleArrowUpAtStart: () => boolean;
+  handleArrowDownAtEnd: () => boolean;
+  /** The recalled prompt on screen, 1-based, oldest first; `null` for the draft. */
+  historyPosition: { index: number; total: number } | null;
   setIsEmpty: Dispatch<SetStateAction<boolean>>;
   handleDocChange: (doc: JSONContent, isEmpty: boolean) => void;
   allSessions: ReturnType<typeof useRuntimeSessions>['data'];
@@ -119,6 +133,7 @@ export function ComposerCard({
   attachedFiles,
   promptAttachmentItems,
   removeAttachedFile,
+  driveMentions,
   retryAttachedFile,
   pastes,
   removePaste,
@@ -131,6 +146,8 @@ export function ComposerCard({
   animatePlaceholder,
   handleSubmit,
   handleArrowUpAtStart,
+  handleArrowDownAtEnd,
+  historyPosition,
   setIsEmpty,
   handleDocChange,
   allSessions,
@@ -184,6 +201,7 @@ export function ComposerCard({
   modelRequired = false,
   onModelChange,
   modelDefaultControls,
+  inheritedModel,
   providers,
   variants = EMPTY_VARIANTS,
   selectedVariant = null,
@@ -195,20 +213,117 @@ export function ComposerCard({
   selectedAgent = null,
   onAgentChange,
   noAccessibleAgents = false,
+  agentLocked = false,
   onContextClick,
   messages,
   underbarPlacement = 'below',
   agentPickerCompact = false,
   slashMenuPlacement = 'above',
   cardClassName,
-  onArrowUpAtStart,
+  call,
+  inline = false,
+  hideAgentPicker = false,
 }: ComposerCardProps) {
+  const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
-  const { attachAccept } = useUiHostConfig();
+  const { attachAccept, modelPickerEnabled } = useUiHostConfig();
   const inlineUnderbar = underbarPlacement === 'inline';
 
+  // `inline`: one row while the text fits a line. Once it wraps, or anything is
+  // attached, the card opens to its two rows and stays open until the box is
+  // empty again: closing on width alone would flicker, since the one-row editor
+  // is narrower than the card's and wraps sooner.
+  const editorBoxRef = useRef<HTMLDivElement>(null);
+  const [wrapped, setWrapped] = useState(false);
+  useEffect(() => {
+    if (!inline) return;
+    if (isEmpty) {
+      setWrapped(false);
+      return;
+    }
+    const box = editorBoxRef.current;
+    const editable = box?.querySelector<HTMLElement>('[contenteditable]');
+    if (!editable) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(editable).lineHeight) || 20;
+      if (editable.scrollHeight > lineHeight * 1.5) setWrapped(true);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(editable);
+    return () => observer.disconnect();
+  }, [inline, isEmpty]);
+  const collapsed =
+    inline && !wrapped && attachedFiles.length === 0 && pastes.length === 0 && commandAttachmentPlan.kind !== 'refuse';
+
+  /*
+    `chat_input` on: one control under the card for the agent, model, effort
+    and every session override (`chat-input/chat-input-control.tsx`). The
+    toolbar then draws no model or effort picker, and the overrides gear the
+    host puts in `toolbarSlot` publishes its rows to the control instead of
+    drawing itself (`ChatInputOverridesProvider`). Off, nothing here changes.
+  */
+  const chatInputEnabled = useFeatureFlag(projectId ?? null, 'chat_input').enabled;
+  const dictation = useComposerDictation({ projectId, editorRef });
+  // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
+  const spaceMentions = useContext(SpaceMentionContext);
+  const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
+  // A program agent (`run` in kortix.yaml) has no model: its listing names provider `program`.
+  const programAgent = resolveProgramAgent(primaryAgents, selectedAgent);
+  const chatInput = useMemo<ComposerUnderbarProps['chatInput']>(() => {
+    if (!chatInputEnabled) return undefined;
+    return {
+      // The `/` palette's "Switch agent", "Switch model" and "Set reasoning
+      // effort" rows all open this one control, on the row they name.
+      open: chatInputOpen,
+      onOpenChange: (next: boolean) => {
+        setAgentMenuOpen(next);
+        if (!next) {
+          setModelMenuOpen(false);
+          setReasoningMenuOpen(false);
+        }
+      },
+      initialRow: modelMenuOpen ? 'model' : reasoningMenuOpen ? 'effort' : null,
+      // The same predicates the toolbar's pickers render on.
+      showModel: modelPickerEnabled && (models.length > 0 || modelRequired) && !!onModelChange,
+      models,
+      modelsLoading,
+      selectedModel: availableSelectedModel,
+      inheritedModel,
+      onModelChange,
+      providers,
+      modelDefaultControls,
+      projectId,
+      variants,
+      selectedVariant,
+      onVariantChange: modelPickerEnabled ? onVariantChange : undefined,
+    };
+  }, [
+    chatInputEnabled,
+    chatInputOpen,
+    modelMenuOpen,
+    reasoningMenuOpen,
+    setAgentMenuOpen,
+    setModelMenuOpen,
+    setReasoningMenuOpen,
+    modelPickerEnabled,
+    models,
+    modelRequired,
+    onModelChange,
+    modelsLoading,
+    availableSelectedModel,
+    inheritedModel,
+    providers,
+    modelDefaultControls,
+    projectId,
+    variants,
+    selectedVariant,
+    onVariantChange,
+  ]);
+
   return (
-    <>
+    <ChatInputOverridesProvider enabled={chatInputEnabled}>
+    {connectionsAbove ? <ModelConnectionBar show={noModelsConnected} /> : null}
     <div
       ref={cardRef}
       onDragEnter={handleDragEnter}
@@ -216,18 +331,21 @@ export function ComposerCard({
       onDragLeave={handleDragLeave}
       onDrop={handleDropFiles}
       className={cn(
-        // One shadow, from the ladder. `shadow-card` is defined nowhere in
-        // `globals.css` and `shadow-xl` was dead — twMerge dropped it for the
-        // arbitrary `shadow-[…oklch…]` that followed, which was the only
-        // raw colour left in the composer.
-        'bg-background border-border relative isolate z-10 w-full rounded-xl border',
-        'pt-3',
+        // The global border (`border`: 0.8px `border-border`), like every other
+        // surface; not `border-strong` (Jay, 2026-11-26). No shadow: it sits in
+        // the page, flat.
+        'bg-background relative isolate z-10 w-full rounded-xl border',
+        // `inline` draws its own even inset (below); the full composer keeps its top band,
+        // and so does `inline` while tiles sit above the text.
+        collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
         // The drag border swaps colour AND gains a ring. Without this it
         // snapped: a hard flash the moment a file crossed the card.
         'duration-normal ease-default transition-[border-color]',
         'motion-reduce:transition-none',
         cardClassName,
-        isDragOver && 'border-ring ring-ring/15 border ring',
+        // `border-ring!`: the drag colour must beat any border colour a host
+        // passes in `cardClassName`.
+        isDragOver && 'border-ring! ring-ring/15 ring',
         // A layer above (`ComposerAboveCard`) owns the top corners: a notice,
         // or a visible strip (known only to CSS, through `data-composer-stack`).
         (notice || questionActive) &&
@@ -261,6 +379,15 @@ export function ComposerCard({
         )}
       >
         {/* Inline chips: thread context, todos, queue — unified spacing */}
+
+        {historyPosition && (
+          <div
+            aria-live="polite"
+            className="text-muted-foreground px-4 pb-1 text-xs tabular-nums select-none"
+          >
+            {tHardcodedUi('promptHistory', historyPosition)}
+          </div>
+        )}
 
         <AttachmentTiles
           files={attachedFiles}
@@ -301,7 +428,14 @@ export function ComposerCard({
 
         <div
           className={cn(
-            'flex min-w-0 flex-col px-2 pb-2',
+            // Collapsed: attach | text | send in one row. The toolbar's two halves
+            // take the outer columns (`ComposerToolbar collapsed`); the editor the middle.
+            collapsed
+              ? 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-0 p-1.5'
+              : inline
+                ? // Open: the same inset as one row on every side, and a shorter scroll (70% of the full composer's).
+                  'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
+                : 'flex min-w-0 flex-col px-2 pb-2',
             lockForApproval && 'composer-locked-approval',
             (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
           )}
@@ -319,7 +453,15 @@ export function ComposerCard({
             only a press that TERMINATES here may be forwarded.
           */}
           <div
-            className="relative min-w-0 cursor-text px-1 pb-9"
+            ref={editorBoxRef}
+            className={cn(
+              'relative min-w-0 cursor-text',
+              // Inline, the text starts where the paperclip's glyph starts: one left edge in both states.
+              collapsed
+                ? // One line, centred on the buttons: no empty min-height under it, and the paperclip's own inset as the gap.
+                  // Up 1px: the line box centres the descenders too, so the letters sat ~1.5px under the icons' centre.
+                  'col-start-2 row-start-1 -translate-y-px py-1 pr-1 pl-0 [&_[contenteditable]]:min-h-0' : inline ? 'px-1.5 pt-2 pb-3' : 'px-1 pb-9',
+            )}
             onMouseDown={(e) => {
               if (
                 !shouldFocusEditorFromPadding({
@@ -345,12 +487,15 @@ export function ComposerCard({
                 placeholder={animatePlaceholder ? '' : editorPlaceholder}
                 disabled={editorDisabled}
                 onSubmit={handleSubmit}
-                onArrowUpAtStart={onArrowUpAtStart ? handleArrowUpAtStart : undefined}
+                onArrowUpAtStart={handleArrowUpAtStart}
+                onArrowDownAtEnd={handleArrowDownAtEnd}
                 onEmptyChange={setIsEmpty}
                 onDocChange={handleDocChange}
                 agents={agents}
                 sessions={allSessions ?? []}
                 currentSessionId={sessionId}
+                spaceMentions={spaceMentions}
+                driveMentions={driveMentions}
                 commands={commands}
                 actions={slashActions}
                 files={slashFiles}
@@ -370,9 +515,12 @@ export function ComposerCard({
             onChange={handleFileSelect}
           />
           <ComposerToolbar
+            collapsed={collapsed}
+            noModel={programAgent}
             leading={
               inlineUnderbar ? (
                 <ComposerUnderbar
+                  hideAgentPicker={hideAgentPicker}
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
@@ -382,14 +530,17 @@ export function ComposerCard({
                   agentMenuOpen={agentMenuOpen}
                   onAgentMenuOpenChange={setAgentMenuOpen}
                   noAccessibleAgents={noAccessibleAgents}
+                  agentLocked={agentLocked}
                   messages={messages}
                   models={models}
                   selectedModel={availableSelectedModel}
                   onContextClick={onContextClick}
                   agentsSlot={underbarSlot}
+                  chatInput={chatInput}
                 />
               ) : null
             }
+            pickersInChatInput={chatInputEnabled}
             modelsLoading={modelsLoading}
             models={models}
             selectedModel={availableSelectedModel}
@@ -434,6 +585,9 @@ export function ComposerCard({
             disabled={disabled}
             modelUnavailable={modelUnavailable}
             agentUnavailable={agentUnavailable}
+            call={call}
+            dictation={dictation ? <DictationControl dictation={dictation} disabled={disabled} /> : undefined}
+            dictationActive={!!dictation && dictation.phase !== 'idle' && dictation.phase !== 'starting'}
             onSubmit={() => handleSubmit()}
           />
         </div>
@@ -442,14 +596,12 @@ export function ComposerCard({
 
     {/*
       Directly under the card, and BEFORE the underbar — the bar is a tray
-      that hangs off the card's bottom edge (see `ModelConnectionBar` for the
-      overlap), so it has to be the card's next sibling. Below the underbar it
-      was a third detached box under a second detached box.
+      that hangs off the card's bottom edge (see `ComposerTray` for the
+      overlap), so it has to be the card's next sibling.
 
       The card is `isolate z-10` and this is `z-0`, so the card paints over
       the overlap and only the tray's exposed strip shows.
     */}
-    <ModelConnectionBar show={noModelsConnected} />
     <ImagesUnsupportedBar modelName={noModelsConnected ? null : modelRejectingImages} />
 
     {/*
@@ -460,6 +612,7 @@ export function ComposerCard({
     */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
+        hideAgentPicker={hideAgentPicker}
         onAttachClick={handleAttachClick}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
@@ -467,14 +620,23 @@ export function ComposerCard({
         agentMenuOpen={agentMenuOpen}
         onAgentMenuOpenChange={setAgentMenuOpen}
         noAccessibleAgents={noAccessibleAgents}
+        agentLocked={agentLocked}
         messages={messages}
         models={models}
         selectedModel={availableSelectedModel}
         onContextClick={onContextClick}
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
+        chatInput={chatInput}
       />
     )}
+
+    {/*
+      The connect prompt is NOT a tray: it is the next step, so it sits a gap
+      below everything the composer owns (card and underbar) as a row of its
+      own. See `ModelConnectionBar`.
+    */}
+    {connectionsAbove ? null : <ModelConnectionBar show={noModelsConnected} />}
 
     {/*
       The `'below'` dock. Absolute, not in flow: `top-full` hangs it off the
@@ -495,6 +657,6 @@ export function ComposerCard({
     {slashMenuPlacement === 'below' && (
       <div id={dockId} className="absolute top-full right-4 left-4 z-99 mt-3.5" />
     )}
-    </>
+    </ChatInputOverridesProvider>
   );
 }

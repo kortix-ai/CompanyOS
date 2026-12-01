@@ -20,9 +20,8 @@
  * named (`RETIRED_*_KEYS` in `./index.v3.ts`).
  */
 
-import { isDeepStrictEqual } from 'node:util';
-import { type Document, isMap, isScalar, isSeq, type Node, type Pair, parseDocument, Scalar, type YAMLMap } from 'yaml';
-import { DEPRECATED_KORTIX_PERMISSION_ALIASES, LEGACY_SANDBOX_KEYS, RETIRED_KORTIX_TOOLS } from './constants';
+import { type Document, isMap, isScalar, isSeq, type Node, type Pair, parseDocument, Scalar, type YAMLMap, type YAMLSeq } from 'yaml';
+import { DEPRECATED_KORTIX_PERMISSION_ALIASES, EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, LEGACY_SANDBOX_KEYS, RETIRED_KORTIX_TOOLS } from './constants';
 
 export interface Deprecation {
   /** Stable id, shown as `fix: <id>`. Never reused. */
@@ -97,6 +96,193 @@ function renameAgentKey(doc: Document, from: string, to: string, map: (value: un
   return paths;
 }
 
+/** `"*"`, the canonical "every name", as a double-quoted scalar: a bare `*` is a YAML alias. */
+export function everyScalar(): Scalar<string> {
+  const node = new Scalar('*');
+  node.type = Scalar.QUOTE_DOUBLE;
+  return node;
+}
+
+/** The kortix_permissions entry that lets a session clone and push its own branch. */
+const REPOSITORY_READ_GRANT = 'workspace.gitops.read';
+
+/** Add `workspace.gitops.read` to an agent's `kortix_permissions` unless it already holds it ("*" holds everything). */
+function grantRepositoryRead(doc: Document, block: YAMLMap): void {
+  const current = block.toJSON().kortix_permissions as unknown;
+  if (typeof current === 'string' && isEveryGrant(current)) return;
+  // Any other string but `none` is not a grant shape: leave it for the validator to name.
+  if (typeof current === 'string' && current.trim() !== 'none') return;
+  if (Array.isArray(current)) {
+    if (current.some((entry) => entry === REPOSITORY_READ_GRANT || entry === 'project.gitops.read')) return;
+    const node = block.get('kortix_permissions', true);
+    if (isSeq(node)) {
+      node.add(doc.createNode(REPOSITORY_READ_GRANT));
+      return;
+    }
+  }
+  block.set('kortix_permissions', doc.createNode([REPOSITORY_READ_GRANT]));
+}
+
+
+/** Template keys that keep their name in an environment. `slug` becomes the key; `gpu` never took effect. */
+const TEMPLATE_TO_ENVIRONMENT_KEYS = ['name', 'image', 'dockerfile', 'dockerfile_inline', 'entrypoint', 'cpu', 'memory', 'disk', 'container_runtime'];
+
+/** The environment block a `sandbox.templates` entry becomes. */
+function environmentFromTemplate(template: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of TEMPLATE_TO_ENVIRONMENT_KEYS) if (template[key] !== undefined && !blankImageSource(key, template[key])) out[key] = template[key];
+  if (template.residential_proxy !== undefined && template.residential_proxy !== false) out.network = { residential_proxy: template.residential_proxy };
+  return out;
+}
+
+/** A blank `image` or `dockerfile` meant "absent" in a template. */
+function blankImageSource(key: string, value: unknown): boolean {
+  return (key === 'image' || key === 'dockerfile' || key === 'dockerfile_inline') && typeof value === 'string' && !value.trim();
+}
+
+/** `network_egress` as it was accepted: declared, never enforced. Any other value stays an error. */
+function declaredOnlyEgress(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return v.version === 1 && v.default === 'deny' && Array.isArray(v.rules) && v.rules.length === 0 && Object.keys(v).every((key) => ['version', 'default', 'rules'].includes(key));
+}
+
+/** A name for a new environment that no environment holds yet. */
+function freeEnvironmentName(taken: Set<string>, base: string): string {
+  for (const candidate of [base, `${base}-env`]) if (!taken.has(candidate)) return candidate;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** The `environments` rewrite (see its entry in `DEPRECATIONS`). */
+function rewriteToEnvironments(doc: Document): string[] {
+  const root = doc.contents;
+  if (!isMap(root)) return [];
+  const paths: string[] = [];
+  const environmentsNode = (): YAMLMap => {
+    if (!doc.has('environments')) doc.set('environments', doc.createNode({}));
+    return doc.get('environments', true) as YAMLMap;
+  };
+  if (doc.has('environments') && !isMap(doc.get('environments', true))) return []; // a broken value stays the validator's
+  const taken = new Set<string>(isMap(doc.get('environments', true)) ? (doc.get('environments', true) as YAMLMap).items.map((pair) => String(isScalar(pair.key) ? pair.key.value : pair.key)) : []);
+  const declared = (name: string): Record<string, unknown> | undefined => {
+    const node = isMap(doc.get('environments', true)) ? (doc.get('environments', true) as YAMLMap).get(name, true) : undefined;
+    return isMap(node) ? (node.toJSON() as Record<string, unknown>) : node === null || node === undefined ? (taken.has(name) ? {} : undefined) : undefined;
+  };
+
+  // 1. sandbox.templates → environments, sandbox.default → default_environment.
+  const sandbox = doc.get('sandbox', true);
+  if (isMap(sandbox)) {
+    const values = sandbox.toJSON() as Record<string, unknown>;
+    const templates = Array.isArray(values.templates) ? (values.templates as unknown[]) : [];
+    const stray = Object.keys(values).filter((key) => key !== 'templates' && key !== 'default');
+    const collides = templates.some((t) => typeof (t as { slug?: unknown })?.slug === 'string' && taken.has(String((t as { slug: string }).slug).trim()));
+    const defaultOk = values.default === undefined || (typeof values.default === 'string' && values.default.trim() !== '');
+    if (stray.length === 0 && !collides && defaultOk) {
+      // As the runtime read templates: an entry without a string slug is skipped, and the
+      // first of two with one slug wins.
+      const seen = new Set<string>();
+      const seq = sandbox.get('templates', true);
+      const items = isSeq(seq) ? (seq as YAMLSeq).items : [];
+      // Comments above `templates:` or its first entry go to the first environment.
+      const listComment = [(pairOf(sandbox, 'templates')?.key as Commented | undefined)?.commentBefore, (seq as Commented | undefined)?.commentBefore].filter(Boolean).join('\n');
+      templates.forEach((template, index) => {
+        const rawSlug = template && typeof template === 'object' ? (template as Record<string, unknown>).slug : undefined;
+        if (typeof rawSlug !== 'string' || !rawSlug.trim() || seen.has(rawSlug.trim())) return;
+        const slug = rawSlug.trim();
+        seen.add(slug);
+        const node = items[index];
+        // Move the entry's own node, so its comments travel with it; a flow or odd entry is rebuilt.
+        const value = isMap(node) ? node : doc.createNode(environmentFromTemplate(template as Record<string, unknown>));
+        if (isMap(node)) {
+          for (const key of node.items.map((pair) => String(isScalar(pair.key) ? pair.key.value : pair.key))) {
+            if (key === 'residential_proxy') continue;
+            if (!TEMPLATE_TO_ENVIRONMENT_KEYS.includes(key) || blankImageSource(key, node.get(key))) node.delete(key);
+          }
+          const proxy = node.get('residential_proxy', true);
+          if (node.has('residential_proxy')) {
+            node.delete('residential_proxy');
+            if (!(isScalar(proxy) && proxy.value === false)) node.set('network', doc.createNode({ residential_proxy: (proxy as Node | undefined)?.toJSON?.() ?? proxy }));
+          }
+        }
+        const key = new Scalar(slug);
+        const carried = [index === 0 ? listComment : '', (node as Commented | undefined)?.commentBefore].filter(Boolean).join('\n');
+        if (carried) {
+          (key as Commented).commentBefore = carried;
+          (node as Commented).commentBefore = undefined;
+        }
+        environmentsNode().set(key, value);
+        taken.add(slug);
+      });
+      const wanted = typeof values.default === 'string' ? values.default.trim() : '';
+      if (wanted && wanted !== 'default' && !doc.has('default_environment')) doc.set('default_environment', wanted);
+      deleteKeepingComments(root as YAMLMap, 'sandbox', doc.has('environments') ? 'environments' : undefined);
+      paths.push('sandbox');
+    }
+  }
+  if (doc.has('sandbox')) return paths; // a shape this rewrite cannot read stays an error
+
+  // 2. Agents: sandbox / workspace.sandbox → environment; workspace repos+setup → an environment.
+  const fallback = typeof doc.get('default_environment') === 'string' ? String(doc.get('default_environment')).trim() : 'default';
+  const plans = agentBlocks(doc).flatMap(([name, block]) => {
+    const json = block.toJSON() as Record<string, unknown>;
+    const workspace = json.workspace;
+    if (json.network_egress !== undefined && !declaredOnlyEgress(json.network_egress)) return [];
+    if (json.sandbox === undefined && workspace === undefined && json.network_egress === undefined) return [];
+    if (workspace !== undefined && (!workspace || typeof workspace !== 'object' || Array.isArray(workspace))) return [];
+    const ws = (workspace ?? {}) as Record<string, unknown>;
+    if (Object.keys(ws).some((key) => !['sandbox', 'repos', 'setup'].includes(key))) return [];
+    const own = typeof ws.sandbox === 'string' ? ws.sandbox.trim() : typeof json.sandbox === 'string' ? json.sandbox.trim() : '';
+    if (typeof ws.sandbox === 'string' && typeof json.sandbox === 'string' && ws.sandbox.trim() !== json.sandbox.trim()) return []; // a conflict stays an error
+    // An agent that already names its environment: a second machine key is a conflict (an error),
+    // but a declared-only `network_egress` beside it still goes.
+    if (json.environment !== undefined) {
+      if (json.sandbox !== undefined || workspace !== undefined) return [];
+      return [{ name, block, base: String(json.environment), named: '', extras: {} }];
+    }
+    const extras: Record<string, unknown> = {};
+    if (ws.repos !== undefined) extras.repos = ws.repos;
+    if (ws.setup !== undefined) extras.setup = ws.setup;
+    return [{ name, block, base: own || fallback, named: own, extras }];
+  });
+  const everyAgentBase = new Map<string, string>();
+  for (const [name, block] of agentBlocks(doc)) {
+    const json = block.toJSON() as Record<string, unknown>;
+    const plan = plans.find((p) => p.name === name);
+    everyAgentBase.set(name, plan ? plan.base : typeof json.environment === 'string' ? json.environment.trim() : fallback);
+  }
+  for (const plan of plans) {
+    let target = plan.named;
+    if (Object.keys(plan.extras).length > 0) {
+      const peers = [...everyAgentBase].filter(([, base]) => base === plan.base).map(([name]) => name);
+      const same = peers.every((peer) => {
+        const other = plans.find((p) => p.name === peer);
+        return other !== undefined && JSON.stringify(other.extras) === JSON.stringify(plan.extras);
+      });
+      const base = plan.base === 'default' ? undefined : declared(plan.base);
+      if (plan.base !== 'default' && base === undefined) continue; // the base lives in another file: the validator names it
+      if (same && plan.base !== 'default') {
+        const node = environmentsNode().get(plan.base, true);
+        if (isMap(node)) for (const [key, value] of Object.entries(plan.extras)) if (!node.has(key)) node.set(key, doc.createNode(value));
+        if (!isMap(node)) environmentsNode().set(plan.base, doc.createNode({ ...(base ?? {}), ...plan.extras }));
+        target = plan.base;
+      } else {
+        target = freeEnvironmentName(taken, plan.name);
+        taken.add(target);
+        environmentsNode().set(target, doc.createNode({ ...(base ?? {}), ...plan.extras }));
+      }
+    }
+    // The reserved `default` (the Kortix image) needs no line: it is what an agent without one gets
+    // when no `default_environment` is set, and naming it explicitly keeps that meaning otherwise.
+    if (target && !(target === 'default' && fallback === 'default')) plan.block.set('environment', target);
+    for (const key of ['sandbox', 'workspace', 'network_egress']) {
+      if (!plan.block.has(key)) continue;
+      deleteKeepingComments(plan.block, key, plan.block.has('environment') ? 'environment' : undefined);
+      paths.push(`agents.${plan.name}.${key}`);
+    }
+  }
+  return paths;
+}
+
 export const DEPRECATIONS: readonly Deprecation[] = [
   {
     id: 'drop-kortix-version',
@@ -111,11 +297,12 @@ export const DEPRECATIONS: readonly Deprecation[] = [
   {
     id: 'tools-explicit',
     since: '2026-10-27',
-    summary: 'an agent without `tools` gets every tool. Write `tools: all` (same meaning), or list the tools it needs.',
+    summary: 'an agent without `tools` gets every tool. Write `tools: "*"` (same meaning), or list the tools it needs.',
     apply: (doc) =>
       agentBlocks(doc).flatMap(([name, block]) => {
-        if (block.has('tools')) return [];
-        block.set('tools', 'all');
+        // A program agent (`run`) calls no tools: `tools` means nothing to it.
+        if (block.has('tools') || block.has('run')) return [];
+        block.set('tools', everyScalar());
         return [`agents.${name}.tools`];
       }),
   },
@@ -167,6 +354,49 @@ export const DEPRECATIONS: readonly Deprecation[] = [
         block.set('workspace', doc.createNode({ project_repository: mode === 'branch' }));
         return [`agents.${name}.workspace`];
       }),
+  },
+  {
+    id: 'agent-workspace',
+    since: '2026-11-08',
+    summary:
+      "`workspace: { project_repository }`, `workspace: branch | runtime | read` and `repository_access` are obsolete: a session never checks out the repository at boot. `project_repository: true` becomes `workspace.gitops.read` in `kortix_permissions`; clone explicitly with `workspace: { repos: [...] }` or `kortix workspaces clone`.",
+    apply: (doc) => {
+      // A kortix_version 1 or 2 file is the converter's (./legacy.ts): v2 cloned the
+      // repository when the key was omitted, so only the converter reads it right.
+      const version = doc.get('kortix_version');
+      if (version === 1 || version === 2) return [];
+      return agentBlocks(doc).flatMap(([name, block]) => {
+        const workspace = block.toJSON().workspace as unknown;
+        const access = block.toJSON().repository_access as unknown;
+        const legacyString = typeof workspace === 'string';
+        const legacyMap = typeof workspace === 'object' && workspace !== null && !Array.isArray(workspace) && 'project_repository' in workspace;
+        const hasAccess = block.has('repository_access');
+        if (!legacyString && !legacyMap && !hasAccess) return [];
+        // `project_repository: true` gave the agent the repository. Its meaning now is the
+        // grant that lets the agent clone it; false, `read` and an omitted value grant nothing.
+        const repository =
+          workspace === 'branch' ||
+          (legacyMap && (workspace as { project_repository?: unknown }).project_repository === true) ||
+          (!legacyString && !legacyMap && access === true);
+        if (repository) grantRepositoryRead(doc, block);
+        const paths: string[] = [];
+        if (hasAccess) {
+          deleteKeepingComments(block, 'repository_access');
+          paths.push(`agents.${name}.repository_access`);
+        }
+        if (legacyString) {
+          deleteKeepingComments(block, 'workspace');
+          paths.push(`agents.${name}.workspace`);
+        } else if (legacyMap) {
+          // The current `workspace` map ({ sandbox, repos, setup }) stays; only the old key goes.
+          const map = block.get('workspace', true);
+          if (isMap(map)) map.delete('project_repository');
+          if (!isMap(map) || map.items.length === 0) deleteKeepingComments(block, 'workspace');
+          paths.push(`agents.${name}.workspace`);
+        }
+        return paths;
+      });
+    },
   },
   {
     id: 'sandbox-templates',
@@ -261,6 +491,40 @@ export const DEPRECATIONS: readonly Deprecation[] = [
       });
     },
   },
+  {
+    id: 'environments',
+    since: '2026-11-30',
+    summary:
+      '`sandbox.templates`, `sandbox.default`, an agent\'s `sandbox`, its `workspace` (`sandbox`, `repos`, `setup`) and `network_egress` are now `environments`, `default_environment` and `agents.<name>.environment`. ' +
+      'A template becomes the environment of the same name (`residential_proxy` moves under `network`). Repos and setup move into the environment: into the shared one when every agent on it has the same, else into a new environment named after the agent. `network_egress` never took effect and is deleted.',
+    apply: rewriteToEnvironments,
+  },
+];
+
+/**
+ * Rewrites of a valid shape to its canonical spelling. Only `--fix` and a
+ * legacy conversion apply them (`fixManifestText(text, { canonical: true })`);
+ * unlike `DEPRECATIONS`, validate does not warn, a reader keeps the file's
+ * value, and an ordinary write (CLI edit, API save) keeps the line, because
+ * the old spelling stays valid.
+ */
+export const CANONICAL_REWRITES: readonly Deprecation[] = [
+  {
+    id: 'every-grant-star',
+    since: '2026-11-05',
+    summary: 'every name is written `"*"`; `all` means the same.',
+    apply: (doc) =>
+      agentBlocks(doc).flatMap(([name, block]) =>
+        EVERY_GRANT_KEYS.flatMap((key) => {
+          const value = block.get(key, true);
+          if (!isScalar(value) || typeof value.value !== 'string' || value.value.trim().toLowerCase() !== 'all') return [];
+          // In place, so the line keeps its anchor and its trailing comment.
+          value.value = EVERY_GRANT;
+          value.type = Scalar.QUOTE_DOUBLE;
+          return [`agents.${name}.${key}`];
+        }),
+      ),
+  },
 ];
 
 /** Apply every deprecation to `doc`, in place. */
@@ -269,14 +533,18 @@ export function applyDeprecations(doc: Document): AppliedFix[] {
 }
 
 /**
- * `text` rewritten to the latest shape, comments kept. Unchanged (the same
- * bytes) when nothing is deprecated or the YAML does not parse. Every line a
- * deprecation does not change keeps its bytes (`keepUnchangedLines`).
+ * `text` rewritten to the latest shape, comments kept. With `canonical`
+ * (`kortix validate --fix`, a legacy conversion) the canonical spellings
+ * (`CANONICAL_REWRITES`) are written too; every other writer leaves them
+ * alone. Unchanged (the same bytes) when nothing is deprecated or the YAML
+ * does not parse. Every line a deprecation does not change keeps its bytes
+ * (`keepUnchangedLines`).
  */
-export function fixManifestText(text: string): { text: string; fixed: AppliedFix[] } {
+export function fixManifestText(text: string, options: { canonical?: boolean } = {}): { text: string; fixed: AppliedFix[] } {
   const doc = parseDocument(text);
   if (doc.errors.length > 0) return { text, fixed: [] };
-  const fixed = applyDeprecations(doc);
+  const rewrites = options.canonical ? CANONICAL_REWRITES : [];
+  const fixed = [...applyDeprecations(doc), ...rewrites.flatMap((rewrite) => rewrite.apply(doc).map((path) => ({ id: rewrite.id, path })))];
   if (fixed.length === 0) return { text, fixed };
   // No folding of long lines, no padding inside `[a, b]`.
   const rendered = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
@@ -297,12 +565,29 @@ export function rewriteManifestText(source: string, desired: Record<string, unkn
   syncNode(doc, doc.contents, desired);
   const text = keepUnchangedLines(healed, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
   const read = parseDocument(text);
-  if (read.errors.length > 0 || !isDeepStrictEqual(read.toJS(), desired)) return null;
+  if (read.errors.length > 0 || !sameData(read.toJS(), desired)) return null;
   return text;
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Structural equality for YAML data (plain objects, arrays and scalars), as
+ * `util.isDeepStrictEqual` decides it for such data. Not `node:util`: the web
+ * app bundles this package, a browser gets Next.js's `util` polyfill, which has
+ * no `isDeepStrictEqual`, and loading that polyfill runs `Function(...)`, which
+ * the web CSP blocks and reports as `eval` on every workspace page.
+ */
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => sameData(item, b[index]));
+  }
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]));
+}
 
 /** Make `node` hold `value`: a map or a list of the same length is synced entry by entry, anything else replaced. */
 function syncNode(doc: Document, node: unknown, value: unknown): unknown {
@@ -331,7 +616,7 @@ function syncNode(doc: Document, node: unknown, value: unknown): unknown {
     return node;
   }
   const current = node && typeof node === 'object' && 'toJSON' in node ? (node as { toJSON: () => unknown }).toJSON() : node;
-  if (isDeepStrictEqual(current, value)) return node;
+  if (sameData(current, value)) return node;
   return doc.createNode(value);
 }
 

@@ -16,7 +16,9 @@ import Link from 'next/link';
 // open ("own your data and run on your own infra"). Every fact is a claims.md
 // row: Channels, Permissions, Path to `main`, Connectors, Source, Hosting,
 // Models, Secrets. Company as code names pi and pi extensions (D27,
-// which narrows D20); the other pillars do not name pi.
+// which narrows D20); the other pillars do not name pi. Keep each body near
+// 130 characters: at lg the three bodies then wrap to 3 lines each, and the
+// fact lists start on one row. The facts carry the detail.
 const sourcePILLARS = [
   {
     id: 'multiplayer',
@@ -38,7 +40,7 @@ const sourcePILLARS = [
     icon: CodeIcon,
     name: 'Company as code',
     line: 'Extensible to the core.',
-    body: 'We treat your whole company like code. Every agent, skill, rule, connector and piece of context is a file in one git repo. Every agent is a custom pi agent on a minimal open-source harness, so you can extend anything with pi extensions.',
+    body: 'Every agent, skill, rule and connector is a file in one git repo. Each agent is a custom pi agent you extend with pi extensions.',
     facts: [
       'Every agent and skill a file in git',
       'Custom pi agents and pi extensions',
@@ -85,7 +87,7 @@ export function PillarsBand() {
               id={id}
               className="bg-background flex scroll-mt-16 flex-col gap-5 p-6 lg:p-11"
             >
-              <Icon className="text-foreground size-6" aria-hidden />
+              <Icon className="text-kortix-base size-6" aria-hidden />
               <h3 className="text-foreground text-2xl font-medium tracking-tight text-balance">
                 {name}
                 <span className="text-muted-foreground block text-lg">{line}</span>
@@ -94,7 +96,7 @@ export function PillarsBand() {
               <ul className="mt-auto flex flex-col gap-2 text-sm">
                 {facts.map((fact) => (
                   <li key={fact} className="text-foreground flex items-start gap-2">
-                    <CheckIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <CheckIcon className="text-kortix-base mt-0.5 size-4 shrink-0" aria-hidden />
                     {fact}
                   </li>
                 ))}

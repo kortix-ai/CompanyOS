@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { KortixActionTool } from './kortix-action-tool';
-import { KORTIX_PLATFORM_TOOLS, parseKortixToolResult } from './kortix-tool-card';
+import { KORTIX_PLATFORM_TOOLS } from './kortix-tool-card';
 
 // Synthetic values only: every name, id and URL below is invented.
 
@@ -62,11 +62,11 @@ const LIST = {
     title: '3 agents',
     status: 'done',
     rows: [
-      { title: 'Researcher', detail: 'Finds sources', badge: 'active', href: '/projects/p-1/customize/agents/researcher' },
+      { title: 'Researcher', detail: 'Finds sources', badge: 'active', href: '/workspaces/p-1/customize/agents/researcher' },
       { title: 'Writer', detail: 'Drafts posts' },
       { title: 'Unsafe', href: 'javascript:alert(1)' },
     ],
-    links: [{ label: 'Agents', href: '/projects/p-1/customize/agents' }],
+    links: [{ label: 'Agents', href: '/workspaces/p-1/customize/agents' }],
   },
   data: { internal_marker: 'model-only-field' },
 };
@@ -79,7 +79,7 @@ const DENIED = {
     title: 'Could not invite the person',
     subtitle: 'Sam, Alex can grant it.',
     status: 'denied',
-    links: [{ label: 'Members', href: '/projects/p-1/members' }],
+    links: [{ label: 'Members', href: '/workspaces/p-1/members' }],
   },
   error: {
     kind: 'denied',
@@ -141,16 +141,16 @@ describe('KortixActionTool — done', () => {
   test('open, its rows link in-app, its badge shows, and nothing unsafe or model-only renders', () => {
     const html = render(<KortixActionTool call={done('kortix_agents', LIST)} defaultOpen />);
     const text = textOf(html);
-    expect(html).toContain('href="/projects/p-1/customize/agents/researcher"');
+    expect(html).toContain('href="/workspaces/p-1/customize/agents/researcher"');
     expect(text).toContain('Finds sources');
     expect(text).toContain('active');
     expect(text).toContain('Writer');
     // A row href that is not an in-app path is dropped; the row stays.
     expect(text).toContain('Unsafe');
     expect(html).not.toContain('javascript:');
-    expect(html).toContain('href="/projects/p-1/customize/agents"');
-    // The raw result sits folded under "Show details": the label shows, the JSON does not.
-    expect(text).toContain('Show details');
+    expect(html).toContain('href="/workspaces/p-1/customize/agents"');
+    // The raw result is the model's: no "Show details", no JSON.
+    expect(text).not.toContain('Show details');
     expect(text).not.toContain('model-only-field');
   });
 
@@ -201,7 +201,7 @@ describe('KortixActionTool — done', () => {
               subtitle: 'Open the link to connect it.',
               status: 'needs_you',
               links: [
-                { label: 'Connectors', href: '/projects/p-1/admin/connectors' },
+                { label: 'Connectors', href: '/workspaces/p-1/admin/connectors' },
                 { label: 'Sign in', href: 'https://auth.example.test/connect?state=abc' },
                 { label: 'Plain http', href: 'http://auth.example.test/insecure' },
               ],
@@ -217,8 +217,8 @@ describe('KortixActionTool — done', () => {
     // `&amp;`-free URL, so the attribute matches as written.
     expect(html).toMatch(/<a [^>]*href="https:\/\/auth\.example\.test\/connect\?state=abc"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
     // The external link renders before the in-app one: it is the action.
-    expect(html.indexOf('auth.example.test/connect')).toBeLessThan(html.indexOf('/projects/p-1/admin/connectors'));
-    expect(html).not.toMatch(/href="\/projects\/p-1\/admin\/connectors"[^>]*target=/);
+    expect(html.indexOf('auth.example.test/connect')).toBeLessThan(html.indexOf('/workspaces/p-1/admin/connectors'));
+    expect(html).not.toMatch(/href="\/(?:workspaces|projects)\/p-1\/admin\/connectors"[^>]*target=/);
     expect(html).not.toContain('insecure');
   });
 });
@@ -233,7 +233,7 @@ describe('KortixActionTool — denied', () => {
     expect(text).toContain('Sam');
     expect(text).toContain('admin');
     expect(text).toContain('Alex');
-    expect(html).toContain('href="/projects/p-1/members"');
+    expect(html).toContain('href="/workspaces/p-1/members"');
     expect(html).toContain('aria-expanded="true"');
     // Open, the body names the grantors; the trigger does not repeat them.
     expect(text).not.toContain('Sam, Alex can grant it.');
@@ -245,7 +245,7 @@ describe('KortixActionTool — denied', () => {
     const html = render(
       <KortixActionTool call={done('kortix_people', { ...DENIED, error: { kind: 'denied', message: 'refused' } }, { action: 'invite' })} />,
     );
-    expect(textOf(html)).toContain('Anyone who manages this project can grant it.');
+    expect(textOf(html)).toContain('Anyone who manages this workspace can grant it.');
   });
 
   test('a call that threw its result still draws the card, not the generic error row', () => {
@@ -259,7 +259,31 @@ describe('KortixActionTool — denied', () => {
 });
 
 describe('KortixActionTool — failed', () => {
-  test('a failure shows its message in the open card and an error mark', () => {
+  // The result an older kortixd wrote for a follow_up call with no `text` (the reported card).
+  const MODEL_TEXT =
+    'Missing `text`: what the woken turn reads (what was done, what to check, what to do on each outcome, an end date). If you did send it, it did not arrive: send this call from codemode. Call again with it, e.g. {"action":"follow_up","in":"4d","text":"Check replies."}';
+  const incomplete = {
+    ok: false,
+    tool: 'kortix_schedules',
+    action: 'follow_up',
+    card: { title: 'What should the follow-up check?', subtitle: MODEL_TEXT, status: 'error' },
+    error: { kind: 'invalid', message: MODEL_TEXT },
+  };
+
+  test('an incomplete call reads as one plain line: no model instructions, no JSON, no Show details', () => {
+    for (const open of [false, true]) {
+      const text = textOf(render(<KortixActionTool call={done('kortix_schedules', incomplete)} defaultOpen={open} />));
+      expect(text).toContain('The agent left out a required detail');
+      expect(text).toContain("Didn't finish");
+      expect(text).not.toContain('What should the follow-up check?');
+      expect(text).not.toContain('Missing');
+      expect(text).not.toContain('codemode');
+      expect(text).not.toContain('{');
+      expect(text).not.toContain('Show details');
+    }
+  });
+
+  test('a failure keeps its title and error mark; the model message never shows', () => {
     const result = {
       ok: false,
       tool: 'kortix_agents',
@@ -267,13 +291,23 @@ describe('KortixActionTool — failed', () => {
       card: { title: 'Could not list the agents', subtitle: 'The command exited 1.', status: 'error' },
       error: { kind: 'failed', message: 'The command exited 1.' },
     };
-    const closed = textOf(render(<KortixActionTool call={done('kortix_agents', result)} />));
-    expect(closed).toContain('Could not list the agents');
-    expect(closed).toContain('The command exited 1.');
-    expect(closed).toContain("Didn't finish");
-    const open = render(<KortixActionTool call={done('kortix_agents', result)} defaultOpen />);
-    // Once, in the body: the trigger subtitle steps aside while open.
-    expect(textOf(open).split('The command exited 1.').length - 1).toBe(1);
+    const text = textOf(render(<KortixActionTool call={done('kortix_agents', result)} defaultOpen />));
+    expect(text).toContain('Could not list the agents');
+    expect(text).toContain("Didn't finish");
+    expect(text).not.toContain('The command exited 1.');
+  });
+
+  test('a note written for the person shows', () => {
+    const result = {
+      ok: false,
+      tool: 'kortix_memory',
+      action: 'list',
+      card: { title: 'Memory is off in this workspace', subtitle: 'Files is off.', status: 'error' },
+      error: { kind: 'failed', message: 'model text', note: 'Files is off.' },
+    };
+    const text = textOf(render(<KortixActionTool call={done('kortix_memory', result)} />));
+    expect(text).toContain('Files is off.');
+    expect(text).not.toContain('model text');
   });
 });
 
@@ -295,58 +329,5 @@ describe('KortixActionTool — malformed output falls back to the generic card',
   test('the panel surface draws the same card', () => {
     const text = textOf(render(<KortixActionTool call={done('kortix_agents', LIST)} />, { panel: true }));
     expect(text).toContain('3 agents');
-  });
-});
-
-describe('parseKortixToolResult', () => {
-  test('keeps in-app row paths and https links only', () => {
-    const result = parseKortixToolResult(
-      JSON.stringify({
-        ok: true,
-        tool: 'kortix_sessions',
-        action: 'list',
-        card: {
-          title: '2 sessions',
-          status: 'done',
-          rows: [
-            { title: 'A', href: '//evil.example.test/x' },
-            { title: 'B', href: 'https://elsewhere.example.test' },
-            { title: 'C', href: '/projects/p-1/sessions/s-1' },
-          ],
-          links: [
-            { label: 'Open', href: '/projects/p-1/sessions' },
-            { label: 'Out', href: 'https://example.test/a' },
-            { label: 'Script', href: 'javascript:void(0)' },
-            { label: '', href: '/projects/p-1' },
-          ],
-        },
-      }),
-    );
-    expect(result?.card.rows.map((row) => row.href)).toEqual([undefined, undefined, '/projects/p-1/sessions/s-1']);
-    expect(result?.card.links).toEqual([
-      { label: 'Open', href: '/projects/p-1/sessions', external: false },
-      { label: 'Out', href: 'https://example.test/a', external: true },
-    ]);
-  });
-
-  test('a denied error is a denied card whatever status the card names', () => {
-    const result = parseKortixToolResult(JSON.stringify({ ...DENIED, card: { ...DENIED.card, status: 'error' } }));
-    expect(result?.card.status).toBe('denied');
-    expect(result?.error?.grantors).toEqual([
-      { name: 'Sam', role: 'admin' },
-      { name: 'Alex', role: 'owner' },
-    ]);
-  });
-
-  test('an unknown status falls back to ok: done, else error', () => {
-    const base = { tool: 'kortix_usage', action: 'show', card: { title: 'Usage', status: 'weird' } };
-    expect(parseKortixToolResult(JSON.stringify({ ...base, ok: true }))?.card.status).toBe('done');
-    expect(parseKortixToolResult(JSON.stringify({ ...base, ok: false }))?.card.status).toBe('error');
-  });
-
-  test('null for anything that is not the result object', () => {
-    for (const raw of [undefined, '', 'plain text', '{', 'null', '{"ok":true}', JSON.stringify({ ok: 'yes', tool: 'kortix_usage', card: { title: 'x' } })]) {
-      expect(parseKortixToolResult(raw)).toBeNull();
-    }
   });
 });

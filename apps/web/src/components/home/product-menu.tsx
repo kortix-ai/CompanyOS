@@ -100,7 +100,6 @@ export const MEGA_MENUS: MegaMenu[] = [
         title: 'Get Kortix',
         links: [
           { label: 'Download', href: '/download' },
-          { label: 'Marketplace', href: '/marketplace' },
         ],
       },
       {
@@ -127,7 +126,7 @@ type MegaMenuPanelProps = {
   stars?: string | null;
 };
 
-const REPO = 'kortix-ai/suna';
+const REPO = 'kortix-ai/CompanyOS';
 const REPO_URL = `https://github.com/${REPO}`;
 
 /**

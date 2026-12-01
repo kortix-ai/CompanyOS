@@ -10,12 +10,15 @@
  */
 
 import * as Sentry from '@sentry/bun';
+import { redactSentryRequestSecrets } from './redact-url-secrets';
 
 // ─── Configuration ──────────────────────────────────────────────────────────
 
 const SENTRY_DSN = process.env.BETTERSTACK_API_SENTRY_DSN;
 const ENV = process.env.INTERNAL_KORTIX_ENV || 'dev';
-const VERSION = process.env.SANDBOX_VERSION || 'dev';
+// The release, as /health reports it. Deploys stamp KORTIX_VERSION on the task
+// definition; SANDBOX_VERSION is set nowhere, so every error read `kortix-api@dev`.
+const VERSION = process.env.KORTIX_VERSION || 'dev';
 
 // ─── Noise filter (ignoreErrors) ────────────────────────────────────────────
 //
@@ -88,7 +91,7 @@ export const SENTRY_IGNORE_ERRORS = [
   'max clients reached in session mode',
   'EMAXCONNSESSION',
   // Expected source-address validation rejection from
-  // `assertAllowedSourceAddress` (the marketplace LFI/SSRF guard — non-https
+  // `assertAllowedSourceAddress` (the LFI/SSRF guard — non-https
   // URL, private host, local-folder path). The throw is now a TYPED
   // `AllowedSourceValidationError` (code `invalid_source_address`) that the
   // connector `POST /connectors` + `POST /connectors/auth-discovery` route
@@ -98,7 +101,7 @@ export const SENTRY_IGNORE_ERRORS = [
   // throw that slips a route-level catch (a future call site, a
   // fire-and-forget path) stops paging instead of surfacing as an unhandled
   // 500. The guard is a VALID security validation, not a server defect.
-  'Only https registry URLs on public hosts are allowed.',
+  'Only https URLs on public hosts are allowed.',
 ] as const;
 
 /**
@@ -137,7 +140,8 @@ if (SENTRY_DSN) {
       if (event.transaction?.includes('/health')) return null;
       // Don't trace CORS preflights
       if (event.contexts?.trace?.op === 'http' && event.request?.method === 'OPTIONS') return null;
-      return event;
+      // An Artifact live socket's `?ticket=` never leaves the process.
+      return redactSentryRequestSecrets(event);
     },
 
     // Enrich error events with extra context
@@ -151,7 +155,8 @@ if (SENTRY_DSN) {
           }
         }
       }
-      return event;
+      // An Artifact live socket's `?ticket=` never leaves the process.
+      return redactSentryRequestSecrets(event);
     },
   });
 

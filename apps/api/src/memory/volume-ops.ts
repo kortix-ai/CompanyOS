@@ -3,11 +3,15 @@
  * fake volume (`setVolumeOpsForTests`). The real one reads and writes the
  * project drive's Platinum volume and tells conflict scans about every write.
  */
+import { assertDriveFilesFit, forgetDriveUsage } from '../drives/limits';
 import { noteDriveWrite } from '../drives/conflicts';
+import { logger } from '../lib/logger';
 import { type DriveRow, readDriveVolume, writeDriveVolume } from '../drives/service';
 import {
+  commitVolume,
   DriveStorageError,
   driveStorageAvailable,
+  isKortixInternalPath,
   listVolumeCommits,
   listVolumeFiles,
   readVolumeFile,
@@ -23,6 +27,15 @@ export interface FileRead {
   text: string;
   /** The version a conditional write names (`If-Match`). */
   etag: string | null;
+}
+
+/**
+ * Each save is a page version: page history reads Drive commits, and a shared
+ * volume commits on its own only every 10 minutes. The write already holds; a
+ * failed commit only delays its version to the next automatic commit.
+ */
+async function commitSave(volume: Parameters<typeof commitVolume>[0]): Promise<void> {
+  await commitVolume(volume).catch((error) => logger.warn('[memory] commit after save failed', { error: String(error) }));
 }
 
 /** The Drive operations memory uses, one object so a unit test swaps in a fake volume. */
@@ -53,7 +66,9 @@ const missingAsNull = async <T>(run: () => Promise<T>): Promise<T | null> => {
 const driveOps: VolumeOps = {
   available: driveStorageAvailable,
   list: async (drive, folder) =>
-    (await missingAsNull(() => readDriveVolume(drive, (volume) => listVolumeFiles(volume, folder, true), () => []))) ?? [],
+    ((await missingAsNull(() => readDriveVolume(drive, (volume) => listVolumeFiles(volume, folder, true), () => []))) ?? []).filter(
+      (e) => !isKortixInternalPath(e.path),
+    ),
   read: (drive, path, opts) =>
     missingAsNull(() =>
       readDriveVolume(
@@ -69,11 +84,21 @@ const driveOps: VolumeOps = {
     ),
   stat: (drive, path, at) => missingAsNull(() => readDriveVolume(drive, (volume) => statVolumeFile(volume, path, at), () => null)),
   write: async (drive, path, text, opts) => {
-    await writeDriveVolume(drive, (volume) => writeVolumeFile(volume, path, new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>, opts));
+    const bytes = new TextEncoder().encode(text) as Uint8Array<ArrayBuffer>;
+    // The project's Files limits hold for Memory as for any upload (drives/limits.ts).
+    await assertDriveFilesFit(drive, [{ path, bytes: bytes.byteLength }], { overwrite: opts.overwrite });
+    await writeDriveVolume(drive, async (volume) => {
+      await writeVolumeFile(volume, path, bytes, opts);
+      await commitSave(volume);
+    });
     noteDriveWrite(drive.driveId);
+    forgetDriveUsage(drive.platinumVolumeName);
   },
   remove: async (drive, path) => {
-    await writeDriveVolume(drive, (volume) => removeVolumeFile(volume, path, false));
+    await writeDriveVolume(drive, async (volume) => {
+      await removeVolumeFile(volume, path, false);
+      await commitSave(volume);
+    });
     noteDriveWrite(drive.driveId);
   },
   commits: (drive, limit) => readDriveVolume(drive, (volume) => listVolumeCommits(volume, limit), () => []),

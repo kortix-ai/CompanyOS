@@ -1,5 +1,5 @@
-import { connectorHeldCalls, connectors, connectorCalls, projects } from '@kortix/db';
-import { composioToolkitLogo } from '../connectors/composio';
+import { connectorHeldCalls, connectors, connectorCalls } from '@kortix/db';
+import { connectorIconFor } from '../connectors/connector-icons-live';
 /**
  * Approval links — the AUTHENTICATED half, mounted at /v1/approval-links.
  *
@@ -41,6 +41,7 @@ import {
 import { db } from '../shared/db';
 import { resolveSetupLink } from './token';
 import type { AppEnv } from '../types';
+import { projectsView } from '../workspaces/rows';
 
 // AppEnv: every route here is authenticated and the project gate reads the
 // auth variables the middleware sets (authType, accountId, ...).
@@ -146,7 +147,7 @@ approvalLinksApp.openapi(createRoute({
     return c.json(
       verdict.reason === 'session_bound_caller'
         ? {
-            error: 'An agent cannot resolve its own approval — a human must approve or deny this',
+            error: "This approval waits for a person: the session's launcher or a project manager approves or denies it.",
             code: 'APPROVAL_REQUIRES_HUMAN',
           }
         : verdict.reason === 'non_human_caller'
@@ -154,39 +155,38 @@ approvalLinksApp.openapi(createRoute({
               error: 'Sign in with a Kortix account to review this approval',
               code: 'APPROVAL_REQUIRES_HUMAN',
             }
-          : { error: 'Only a project manager or the session launcher can resolve this' },
+          : { error: 'Only a workspace manager or the session launcher can resolve this' },
       403,
     );
   }
 
   const [project] = await db
-    .select({ name: projects.name })
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .select({ name: projectsView.name })
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1);
 
   // The connector's own name and logo, so the approval page can say WHICH
   // connector for any of the catalogue's thousands, not only the ones a client
-  // could guess a logo for from the slug. Same source as the connect card: the
-  // row's stored icon, else the Composio catalogue logo for its app.
+  // could guess a logo for from the slug. Same source as the connector list
+  // (`connector-icons-live.ts`), custom MCP servers included.
   let connectorSlug: string | null = null;
   let connectorName: string | null = null;
   let connectorIconUrl: string | null = null;
   if (row.connectorId) {
     const [connector] = await db
-      .select({ slug: connectors.slug, name: connectors.name, config: connectors.config })
+      .select({
+        slug: connectors.slug,
+        name: connectors.name,
+        provider: connectors.providerType,
+        config: connectors.config,
+      })
       .from(connectors)
       .where(eq(connectors.connectorId, row.connectorId))
       .limit(1);
     connectorSlug = connector?.slug ?? null;
     connectorName = connector?.name ?? null;
-    const config = (connector?.config ?? {}) as { icon_url?: unknown; app?: unknown };
-    connectorIconUrl =
-      typeof config.icon_url === 'string' && config.icon_url
-        ? config.icon_url
-        : typeof config.app === 'string' && config.app
-          ? await composioToolkitLogo(config.app)
-          : null;
+    connectorIconUrl = connector ? await connectorIconFor(connector) : null;
   }
 
   const expired = isApprovalExpired(row);

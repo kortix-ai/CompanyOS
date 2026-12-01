@@ -29,7 +29,6 @@ import {
   shareFolder,
   unshareFolder,
   updateAgentConfig,
-  updateFeatureFlag,
   updateProjectDefaultAgent,
   uploadDriveFile,
 } from "@kortix/sdk";
@@ -72,7 +71,6 @@ async function bootstrap(known: { projectId?: string; accountId?: string; driveI
     (await withRetry(() => kortix.projects.provision({ name: "lumen", idempotency_key: "lumen-deployment" }))).project_id;
   return await asOperator(async () => {
     const accountId = known.accountId ?? (await withRetry(() => getProject(projectId))).account_id;
-    await withRetry(() => updateFeatureFlag(projectId, "volumes", true));
     const driveId = known.driveId ?? (await withRetry(() => getProjectDrive(projectId))).driveId;
     // /Company is shared with the whole project by default and so mounts in every
     // session. In a project of many firms nothing may reach every session.
@@ -85,7 +83,6 @@ async function bootstrap(known: { projectId?: string; accountId?: string; driveI
       updateAgentConfig(projectId, NONE_AGENT, {
         enabled: true,
         kortix_permissions: "none",
-        repository_access: false,
         behavior: { mode: "primary", description: "Lumen's default: no folders, no repository.", prompt: "This workspace has no documents. Say so and stop.", permission: { edit: "deny", bash: "deny", webfetch: "deny" } },
       }),
     );
@@ -99,15 +96,15 @@ async function bootstrap(known: { projectId?: string; accountId?: string; driveI
       if (a.name.startsWith("lumen-") || a.platform || locked) continue;
       await withRetry(() =>
         updateAgentConfig(projectId, a.name, {
-          enabled: false, kortix_permissions: "none", connectors: "none", secrets: "none", skills: "none", repository_access: false,
+          enabled: false, kortix_permissions: "none", connectors: "none", secrets: "none", skills: "none",
         }),
       );
     }
     // The kit: once per version, read-only for every firm agent. A running session keeps the version it started with.
     for (const f of KIT.files) {
-      await withRetry(() => uploadDriveFile(driveId, `${KIT_ROOT}/${KIT.version}/${f.path}`, enc(f.content)));
+      await uploadDriveFile(driveId, `${KIT_ROOT}/${KIT.version}/${f.path}`, enc(f.content));
     }
-    await withRetry(() => uploadDriveFile(driveId, KIT_CURRENT, enc(`${KIT.version}\n`)));
+    await uploadDriveFile(driveId, KIT_CURRENT, enc(`${KIT.version}\n`));
     return { projectId, accountId, driveId };
   });
 }
@@ -153,7 +150,6 @@ async function writeFirmAgent(projectId: string, agent: string, model: string | 
     updateAgentConfig(projectId, agent, {
       enabled: true,
       kortix_permissions: "none",
-      repository_access: false,
       behavior: {
         mode: "primary",
         description: "Answers questions about the matter's documents, with citations.",

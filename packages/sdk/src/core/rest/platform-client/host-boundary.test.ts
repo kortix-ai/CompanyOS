@@ -18,7 +18,12 @@ afterEach(() => {
 });
 
 const boundary = await import('./host-boundary');
-import type { OAuthConsentRequest, SecretSetupLinkInfo, SecretSetupLinkSubmitResult } from './host-boundary';
+import type {
+  OAuthConsentRequest,
+  SecretSetupLinkInfo,
+  SecretSetupLinkLogin,
+  SecretSetupLinkSubmitResult,
+} from './host-boundary';
 
 describe('host boundary transport', () => {
   test('consent request carries whether the client registered itself and where approval redirects', async () => {
@@ -70,6 +75,42 @@ describe('host boundary transport', () => {
     expect(JSON.parse(String(requests[1]?.init?.body))).toEqual({ values: { API_KEY: 'value' }, only_requester: true });
   });
 
+  test('a website login link names its sites, and submit sends the login, not values', async () => {
+    responseFactory = () =>
+      Response.json({
+        kind: 'secret',
+        scope: 'browser',
+        project_name: 'P',
+        requester: { label: 'Requester' },
+        fields: [{ name: 'CRM_LOGIN', label: null, description: null, sites: ['app.example.test'] }],
+        expires_at: '2026-12-01T00:00:00.000Z',
+      });
+    const info: SecretSetupLinkInfo = await boundary.getSecretSetupLink('login-token', { backendUrl: 'https://api.example.test/v1' });
+    expect(info.scope).toBe('browser');
+    expect(info.fields[0]?.sites).toEqual(['app.example.test']);
+
+    responseFactory = () => Response.json({ ok: true, saved: ['CRM_LOGIN'] });
+    const login: SecretSetupLinkLogin = { username: 'ada@example.test', password: 'p"w' };
+    const result = await boundary.submitBrowserLoginSetupLink(
+      'login-token',
+      { CRM_LOGIN: login },
+      { backendUrl: 'https://api.example.test/v1' },
+      { only_requester: true },
+    );
+    expect(requests[1]?.url).toBe('https://api.example.test/v1/setup-links/secret/login-token');
+    expect(requests[1]?.init?.method).toBe('POST');
+    expect(JSON.parse(String(requests[1]?.init?.body))).toEqual({
+      logins: { CRM_LOGIN: { username: 'ada@example.test', password: 'p"w' } },
+      only_requester: true,
+    });
+    expect(result.saved).toEqual(['CRM_LOGIN']);
+
+    await boundary.submitBrowserLoginSetupLink('login-token', { CRM_LOGIN: login }, { backendUrl: 'https://api.example.test/v1' });
+    expect(JSON.parse(String(requests[2]?.init?.body))).toEqual({
+      logins: { CRM_LOGIN: { username: 'ada@example.test', password: 'p"w' } },
+    });
+  });
+
   test('secret submit from an older server carries no withheld names', async () => {
     responseFactory = () => Response.json({ ok: true, saved: ['API_KEY'] });
     const result = await boundary.submitSecretSetupLink(
@@ -106,6 +147,16 @@ describe('host boundary transport', () => {
     expect(headers.get('Authorization')).toBe('Bearer token-1');
     expect(headers.get('Content-Type')).toBe('application/json');
     expect(requests[0]?.init?.body).toBe(JSON.stringify({ request_id: 'req-1', approved: true }));
+  });
+
+  test('submitOAuthConsent binds the grant to the workspace the person picked', async () => {
+    await boundary.submitOAuthConsent(
+      { requestId: 'req-2', approved: true, workspaceId: '11111111-1111-4111-8111-111111111111' },
+      { backendUrl: 'https://api.example.test/v1', accessToken: 'token-1' },
+    );
+    expect(requests[0]?.init?.body).toBe(
+      JSON.stringify({ request_id: 'req-2', approved: true, workspace_id: '11111111-1111-4111-8111-111111111111' }),
+    );
   });
 
   test('setup-link and public-share reads stay anonymous', async () => {
@@ -387,5 +438,34 @@ describe('public response share', () => {
     await expect(boundary.getPublicResponse('kps_x', { backendUrl: 'https://api.example.test' })).rejects.toMatchObject({
       status: 410,
     });
+  });
+});
+
+describe('instance branding', () => {
+  test('reads /access/branding without a token and returns the branding', async () => {
+    const branding = {
+      app_name: 'Acme',
+      logo_url: 'https://storage.example.test/branding/a/logo-1.svg',
+      icon_url: 'https://storage.example.test/branding/a/icon-1.png',
+      favicon_url: null,
+      logo_dark_url: null,
+      icon_dark_url: null,
+      favicon_dark_url: null,
+    };
+    responseFactory = () => Response.json({ branding });
+    const result = await boundary.getInstanceBranding({ backendUrl: 'https://api.example.test/v1' });
+
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/access/branding');
+    expect(requests[0]?.init?.method).toBe('GET');
+    expect(new Headers(requests[0]?.init?.headers).has('Authorization')).toBe(false);
+    expect(result).toEqual({ branding });
+  });
+
+  test('an instance without branding answers null', async () => {
+    responseFactory = () => Response.json({ branding: null });
+    const result = await boundary.getInstanceBranding({ backendUrl: 'https://api.example.test' });
+
+    expect(requests[0]?.url).toBe('https://api.example.test/v1/access/branding');
+    expect(result.branding).toBeNull();
   });
 });

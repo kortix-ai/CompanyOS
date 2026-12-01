@@ -12,11 +12,12 @@ defaults keep today's behavior, so a valid file stays valid.
 
 | Key | Holds |
 | --- | --- |
-| `default_agent` | The agent that runs when nothing names one and My Kortix is off, and the agent My Kortix starts when it names none. A declared, enabled agent that is not `mode: subagent`. |
+| `default_agent` | The agent that runs when nothing names one, and the agent My Kortix starts when it names none. A declared, enabled agent that is not `mode: subagent`, or `mykortix` when My Kortix is on. Omitted: My Kortix when it is on. |
 | `project` | `name`, `description`: shown in the dashboard. |
 | `imports` | Repository paths of more YAML files or folders (below). |
 | `env` | `required` and `optional` secret names. Values live in Kortix, never here. |
-| `sandbox` | `default` template slug and `templates` (below). |
+| `environments` | The machines agents work on: name → image, size, network, repos, setup (below). |
+| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. |
 | `skills` | Registry: name → folder that holds `<name>/SKILL.md`. |
 | `tools` | Registry: name → `.ts`/`.js` module (`tools.md`). |
 | `commands` | Registry: name → `{ description, prompt \| prompt_file }`. |
@@ -24,8 +25,8 @@ defaults keep today's behavior, so a valid file stays valid.
 | `connectors` | List of connectors (the `kortix-connectors` skill). |
 | `apps` | Map of Apps and their settings (the `kortix-apps` skill). |
 | `triggers` | List of triggers (below). |
-| `policy`, `policies`, `approvals` | Connector call policies and how long a held call stays decidable (`approvals.ttl`: `30m`, `4h`, `7d`; default 24h). Approve runs the held call once, as its caller, and resumes the agent with the result: the agent does not repeat it. A caller without a project-scoped token repeats it within 15 minutes. |
-| `builtin_agents` | `my_kortix: false` removes My Kortix, the built-in agent (slug `mykortix`). Absent = on. |
+| `policy`, `policies`, `approvals` | Connector call policies and how long a held call stays decidable (`approvals.ttl`: `30m`, `4h`, `7d`; default 24h). Approve runs the held call once, as its caller, and resumes the agent with the result: the agent does not repeat it. A caller without a workspace-scoped token repeats it within 15 minutes. |
+| `builtin_agents` | `my_kortix: true` adds My Kortix, the built-in agent (slug `mykortix`). Absent, `false` or an unreadable file = off. |
 | `spaces` | Work in progress: channels per area of work (below). |
 | `agents` | Map of agent name → agent block. Omitted: My Kortix only. |
 
@@ -36,39 +37,40 @@ defaults keep today's behavior, so a valid file stays valid.
 | `description` | What the agent does. The caller of `agent` reads it. |
 | `mode` | `primary`, `subagent` or `all`. A subagent target needs `subagent` or `all`. |
 | `prompt` / `prompt_file` | The system prompt inline, or a repository `.md` path. Not both. |
-| `model`, `variant` | Model id and reasoning tier. Omitted: the project default. |
+| `model`, `variant` | Model id and reasoning tier. Omitted: the workspace default. |
 | `temperature`, `top_p`, `steps` | Sampling, and the most model steps in one turn. |
 | `hidden` | `true` hides the agent from pickers. (`color` and `options` validate; pi ignores them.) |
-| `permission` | Tool rules (`../pi.md` → Permissions). Omitted: `allow`. No `skill` or `task` key. |
+| `permission` | Tool rules (`../pi.md` → Permissions): `allow`, `ask` or `deny`; `"*"` and `all` also mean `allow`. Omitted: `allow`. No `skill` or `task` key. |
 | `enabled` | `false`: no session can start with this agent. Default `true`. |
 | `codemode` | `on` (default), `only`, `off`. |
-| `tools` | `all`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |
-| `skills`, `extensions` | `all`, `none` (default), registered names, or `{ exclude: [names] }`: every one but those. Kortix skills count as registered. |
-| `subagents`, `commands` | `all`, `none` (default) or registered names. `subagents` is who this agent may call with the `agent` tool. |
-| `connectors`, `secrets`, `apps` | `all`, `none` (default) or names. |
+| `tools` | `"*"`, `none`, a list, or `{ exclude: [names] }`. Set it on every agent: omitted is every tool, with a warning. |
+| `skills`, `extensions` | `"*"`, `none` (default), registered names, or `{ exclude: [names] }`: every one but those. Kortix skills count as registered. |
+| `subagents`, `commands` | `"*"`, `none` (default) or registered names. `subagents` is who this agent may call with the `agent` tool. |
+| `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
 | `policy_sets` | Connector slug → policy set name for this agent. |
-| `kortix_permissions` | `all`, `none` (default) or a list of `project.*` values. |
-| `workspace` | `{ project_repository: true }` checks out the repository in `/workspace`. Default `false`. |
-| `sandbox` | A template slug, or `default`. |
+| `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
+| `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
 | `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
-| `network_egress` | Only `{ version: 1, default: deny, rules: [] }`. Declared, not enforced. |
+
+`"*"` is every name, on every grant above. Quote it: a bare `*` is a YAML
+alias, so `tools: *` does not parse and `kortix validate` prints the quoted
+line. `all` is the accepted alias, and a list that holds `"*"` is every name
+too.
 
 ## spaces (work in progress)
 
-A space is a channel for one area of work: a room, then configured tabs
-(`goals`, `apps`, `artifacts`, `files`, `app`, `artifact`, `link`, `board`).
-It grants nothing. Spaces show only while the project flag
-`project_channels` is on; it is off by default, and while it is off the
-keys are kept but have no effect. A space's room needs `agent_rooms` (off
-by default); a Goals tab needs `goals` (off by default). Do not build a space
-unless the user asks and `kortix projects features` lists
-`project_channels` on.
+A space is a channel for one area of work, with configured tabs (`goals`,
+`apps`, `artifacts`, `files`, `app`, `artifact`, `link`, `board`). It grants
+nothing. Spaces show only while the workspace flag `chat` is on (off by
+default; while it is off, the keys are kept but have no effect). A Goals tab
+needs `goals` (off by default). Build a space only when the user asks and
+`kortix workspaces features` lists `chat` on.
 
 ```yaml
 spaces:
   sales: { label: Sales, order: 1, tabs: [{ type: apps }, { type: files, path: sales }] }
 agents:
-  closer: { space: sales, prompt: You run the sales pipeline., tools: all }
+  closer: { space: sales, prompt: You run the sales pipeline., tools: "*" }
 ```
 
 ## Registries
@@ -86,26 +88,30 @@ agents:
 
 ## kortix_permissions
 
-What an agent may do to the project through the CLI, the API and Git.
+What an agent may do to the workspace through the CLI, the API and Git.
 
-- `kortix validate --scopes` prints every grantable value. `all` or `"*"`
-  is every value. Account actions (`member.*`, `billing.*`) are never
-  grantable.
+- `kortix validate --scopes` prints every grantable value. Write the
+  `workspace.*` names. `"*"` (alias `all`) is every grantable value. The older
+  `project.*` names still validate and grant the same action; `kortix validate
+  --fix` rewrites them to their `workspace.*` names and keeps `"*"`.
+- Every workspace action is grantable except the people-only ones: minting
+  credentials (`workspace.token.create`, `workspace.token.personal.create`,
+  `workspace.credentials.issue`, `workspace.gateway.keys.manage`) and moving
+  money (`workspace.billing.write`, `workspace.account.delete`,
+  `workspace.delete`). No agent session holds them, whatever its grant.
 - Your effective grant is your `kortix_permissions` within your ceiling role.
-  `project.read` in your own project is always granted.
-  `project.credentials.issue` is for people only.
-- Old names (`project.cr.*`, `project.customize.*`) still validate and are
-  rewritten to the current values. Write the current values.
+  `workspace.read` in your own workspace is always granted.
 - You grant only what you hold, in the agent editor, a scope route or a
   merged CR.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action is not in your `kortix_permissions`. | Propose a CR that adds it. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Propose a CR that adds it. |
 | `agent_ceiling_insufficient` | Your ceiling role does not allow it. | Ask an admin. |
 | `agent_human_only_action` | Only a person may do it. | Ask the user. |
 | `agent_not_accessible` | The person may not run that agent. | Ask the user. |
 | `agent_grant_escalation` | You tried to grant more than you hold. | Ask the user to grant it. |
+| `credential_fence_refused` | This credential is bound to one workspace, and the route is outside it. | Run it in that workspace, or ask the user. No grant changes it. |
 
 `kortix whoami --token-only` prints your grant. It says `none` right after a
 `kortix.yaml` change? The change broke your grant: revert it first.
@@ -120,8 +126,9 @@ imports:
 
 - Paths are relative to the repository root: no `..`, no absolute path, no
   glob. At most 8 levels and 200 files.
-- An imported file declares only `triggers`, `connectors`, `agents`, `apps`,
-  `tools`, `skills`, `commands`, `extensions` and `imports`.
+- An imported file declares only `triggers`, `connectors`, `agents`,
+  `environments`, `apps`, `tools`, `skills`, `commands`, `extensions` and
+  `imports`.
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
   a new entry lands in `kortix.yaml`.
@@ -129,35 +136,28 @@ imports:
 ## env
 
 `required` and `optional` are lists of secret names (`^[A-Z_][A-Z0-9_]*$`,
-at most 64 characters, no `KORTIX_` prefix). `required` is advisory: a
-session starts without the value. Set a value with `kortix secrets set` or a
-link (`credentials-and-setup-links.md`).
+at most 64 characters, no `KORTIX_` prefix). A session starts without a
+`required` value; its prompt names each missing one. Set a value with
+`kortix secrets set` or a link (`credentials-and-setup-links.md`).
 
-## sandbox
+## environments
 
 ```yaml
-sandbox:
-  default: python          # every agent; agents.<name>.sandbox overrides
-  templates:
-    - slug: python
-      name: Python 3.12
-      image: python:3.12-slim
-      cpu: 2               # cores
-      memory: 4            # GiB
-    - slug: ml
-      name: ML development
-      dockerfile: Dockerfile.ml
-      disk: 50             # GiB
+environments:
+  research:
+    image: python:3.12-slim      # or dockerfile: <path>, or dockerfile_inline: |
+    cpu: 2                       # cores; memory and disk in GiB
+    network: { allow: [pypi.org, "*.example.com", 203.0.113.0/24] }
+    repos: [{ path: /workspace/app, sparse: [src] }]
+    setup: [pip install -r app/requirements.txt, { run: make seed, cwd: app }]
+default_environment: research    # agents with no `environment: <name>`; `default`/omitted: Kortix image, open
 ```
 
-- Each template sets exactly one of `image` or `dockerfile`. `default` is a
-  reserved slug: the platform image.
-- `kortix validate` lints each Dockerfile: no `COPY` from the repository, no
-  `RUN` heredoc, a Debian-family base.
-- A session uses the first that is set: an explicit template, the agent's
-  `sandbox`, `sandbox.default`, the platform `default`.
-- Put tools every session needs here. A package installed in a session can
-  be gone when the session reopens.
+- Image or machine keys (`image`, `dockerfile`, `dockerfile_inline`, `cpu`, `memory`, `disk`, `entrypoint`, `container_runtime`) build an image when the CR merges (`kortix sandboxes builds`); only `network`, `repos`, `setup`: the Kortix image. `repos` (needs `workspace.gitops.read`) and `setup` run in the background (`/tmp/kortix/workspace-setup.json`). `kortix validate` lints every Dockerfile, inline too. A session-installed package can vanish: put it in the image. Edits need `workspace.sandbox.write`.
+- `network`, enforced by Platinum outside the sandbox. Kortix (API, CLI, git, secrets, models) stays reachable:
+  - omitted: open. `allow: [...]`: only those (`[]`: none), each a domain, `*.domain` (not the domain itself), an IPv4 address or CIDR; at most 56. `deny: [...]`: open except IPv4 ranges, each `/8` or narrower. `residential_proxy: true` or `{ country: us }`.
+  - A domain covers ports 80 and 443; other ports, SSH included, need an address. No IPv6, UDP or QUIC. A name outside `allow` does not resolve; a blocked address closes or times out. `kortix sessions network` lists the policy and blocked hosts.
+  - Restricted runs on Platinum only; elsewhere the session does not start (`[network-policy]`). A merged change reaches running sandboxes at once. Build hosts: `registry.npmjs.org`; `pypi.org`, `files.pythonhosted.org`; `github.com`, `codeload.github.com`, `objects.githubusercontent.com`; `deb.debian.org`, `archive.ubuntu.com`, `security.ubuntu.com`.
 
 ## triggers
 
@@ -187,13 +187,13 @@ triggers:
 | `cron` (+ `timezone`, default UTC) | At each slot of a 6-field croner expression, at most once a minute. |
 | `every` | Each fixed period: `5m`, `2h`; at least `60s`. |
 | `at` | Once, at an ISO-8601 instant. |
-| `webhook: { secret: <NAME> }` | On a signed `POST /v1/webhooks/projects/<project_id>/<slug>`. |
+| `webhook: { secret: <NAME> }` | On a signed `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same). |
 | `event: <name> \| "*"`, `app: <slug>` | When that App posts the event (`../scheduling.md` → Watch 24/7). |
 | `event: <TYPE>`, `connector: <slug>` | When the connected app reports that event (flag `event_triggers`; types: `kortix triggers events --connector <slug>`). |
 
 | `run:` | Does |
 | --- | --- |
-| `prompt` (+ `agent`, `model`, `session`, `session_key`, `session_id`) | Prompts an agent session. Without `agent` it runs My Kortix (`default_agent` when My Kortix is off). |
+| `prompt` (+ `agent`, `model`, `session`, `session_key`, `session_id`) | Prompts an agent session. Without `agent` it runs `default_agent` (My Kortix when it is on and `default_agent` is omitted). |
 | `app` (+ `path` default `/`, `method` `POST` or `GET`, `payload`) | Calls the App. No session, no model. |
 
 - Other fields: `slug` (required, `[a-z0-9][a-z0-9_-]{0,127}`, unique across
@@ -204,19 +204,24 @@ triggers:
   `session_id`).
 - `run:` takes `prompt` or `app`, never both.
 - `type: change_request` fires once per merged change request of the
-  project. `filter.base` is the branch it must merge into (any when absent);
+  workspace. `filter.base` is the branch it must merge into (any when absent);
   other `filter` keys match the payload as on any trigger.
-- Webhook auth: `X-Kortix-Signature: sha256=<hex>` or GitHub's
-  `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the secret), or the
-  secret as `X-Kortix-Token` or `Authorization: Bearer`. Add
-  `X-Kortix-Timestamp` (epoch seconds, within 5 minutes) and sign
-  `<timestamp>.<body>` to stop replay. Answers: `202` queued, `200` skipped
-  (paused or capped), `401` for every miss before authentication (no such
-  enabled webhook trigger, bad signature), `402` no usable model.
-- `kortix triggers pause` stops every trigger of the project; `resume`
-  starts them again. `enabled: false` stops one.
+- Webhook auth: `X-Kortix-Signature: sha256=<hex>` (or `X-Hub-Signature-256`)
+  = HMAC-SHA256 of `<timestamp>.<body>` with the secret, plus the
+  **required** `X-Kortix-Timestamp` (epoch seconds, within 5 minutes), so a
+  captured delivery cannot replay. A signature without the timestamp, or of
+  the bare body, is refused `401`. Or the static token: the secret as
+  `X-Kortix-Token` or `Authorization: Bearer`, no timestamp. A plain GitHub
+  webhook signs the bare body, so it uses the static token. Answers: `202`
+  queued, `200` skipped (paused or capped), `401` for every miss before
+  authentication (no such enabled webhook trigger, bad signature, missing or
+  stale timestamp), `402` no usable model.
+- Stop one trigger, or all: `../scheduling.md` → Stop a trigger.
 
-Prompt variables, `{{ dotted.path }}` (a missing value renders empty):
+Prompt variables, `{{ dotted.path }}` (a missing value renders empty; an object
+or list renders as JSON; `{{ payload }}` is the whole payload). `run.payload`
+adds fixed values under the fire's own keys; `kortix triggers fire <slug>
+--dry-run --payload '<json>'` prints the rendered prompt and starts nothing:
 
 | Fire | Variables |
 | --- | --- |
@@ -225,23 +230,25 @@ Prompt variables, `{{ dotted.path }}` (a missing value renders empty):
 | Webhook | `fired_at`, `body.*`, `headers.content_type`, `headers.user_agent`, `headers.forwarded_for` |
 | App event | `event.name`, `event.data.*`, `event.id`, `event.emitted_at`, `app.slug` |
 | Change request merged | `fired_at`, `change_request.cr_id`, `.number`, `.title`, `.base_ref`, `.head_ref`, `.merge_commit_sha` |
+| Manual fire (`kortix triggers fire`) | `source`, `actor`, `message`; `--payload` deep-merges over them |
 
 ## Problems
 
 `kortix validate` exits `1` on an error, unknown keys included. `kortix
 ship`, the CR merge and every Kortix write refuse such a file. A file
-already on the default branch never stops the project. What runs with an
+already on the default branch never stops the workspace. What runs with an
 error:
 
 | The error is in | At run time |
 | --- | --- |
 | An unknown key, anywhere | Ignored. |
 | An agent or a trigger | That entry is off. A session that names the agent fails with the issue. |
-| A connector, App, skill, tool, command, extension, space or sandbox template | That entry is gone. |
+| A connector, App, skill, tool, command, extension, space or environment | That entry is gone; an agent in a gone environment is off. |
 | `project` or `default_agent` | The key falls back to its default. |
-| Anything else (`env`, `sandbox`, `policy`, `policies`, `approvals`, `imports`, an unknown format version, YAML syntax) | Only My Kortix runs, so it can fix the file. |
+| `default_environment` | The key falls back to its default (the Kortix image). |
+| Anything else (`env`, `policy`, `policies`, `approvals`, `imports`, an unknown format version, YAML syntax) | No workspace agent runs. My Kortix runs when the file sets `builtin_agents.my_kortix: true`, so it can fix the file. |
 
-Each rule only takes access away. The project page shows the errors and
+Each rule only takes access away. The workspace page shows the errors and
 the warnings without a fix id, with **Fix with My Kortix**. Every session's
 system prompt lists the errors.
 

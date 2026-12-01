@@ -1,4 +1,5 @@
 import { config, type SandboxProviderName } from '../config';
+import { aliasFrontendOrigins } from '../shared/domain-aliases';
 import { escapeHtml } from '../shared/html';
 
 // The `frame-ancestors` directive for App responses. It decides which origins
@@ -36,6 +37,8 @@ export function appFrameAncestors(): string {
   } catch {
     // FRONTEND_URL missing/invalid — the managed base list above still applies.
   }
+  // Self-host alias domains serve the same web app, which embeds Apps too.
+  for (const origin of aliasFrontendOrigins()) parts.add(origin);
   return 'frame-ancestors ' + [...parts].join(' ');
 }
 
@@ -85,7 +88,7 @@ const PUBLIC_STATUS_COPY: Record<PublicAppStatus, {
 }> = {
   waiting: {
     title: 'Waiting for first deployment',
-    message: 'Deploy from a linked project with kortix apps deploy .',
+    message: 'Deploy from a linked workspace with kortix apps deploy .',
     code: 'app_waiting_for_deployment',
     progress: true,
   },
@@ -191,7 +194,12 @@ export function appPublicStatusResponse(
 ): Response {
   const status = deployment?.status ?? 'waiting';
   const copy = PUBLIC_STATUS_COPY[status];
-  const httpStatus = copy.httpStatus ?? (copy.progress ? 202 : 503);
+  // A browser sub-resource or fetch() (Sec-Fetch-Dest set, not a navigation)
+  // treats any 2xx as the resource: a module script ran this JSON and the page
+  // went blank. It gets 503 + Retry-After. A machine client (no Fetch
+  // Metadata) keeps the documented 202.
+  const browserSubresource = !appBrowserNavigation(request) && Boolean(request.headers.get('sec-fetch-dest'));
+  const httpStatus = copy.httpStatus ?? (copy.progress && !browserSubresource ? 202 : 503);
   const headers = new Headers({
     'cache-control': 'no-store',
     'content-security-policy':

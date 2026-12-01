@@ -23,9 +23,7 @@ function findCatalogFlag(key: string) {
 
 /** Registered but deliberately not offered as a toggle — see "Hidden flags" in
  *  the registry header. */
-// Flags derived from the project's Volumes flag are hidden too, but are not
-// choices of their own: they are covered by integration-volumes-feature-flag.test.ts.
-const HIDDEN_KEYS = REGISTERED_FEATURE_FLAGS.filter((f) => f.catalogHidden && !f.derivedFrom).map((f) => f.key);
+const HIDDEN_KEYS = REGISTERED_FEATURE_FLAGS.filter((f) => f.catalogHidden).map((f) => f.key);
 
 describe('registry ↔ contract', () => {
   // Compared as sets: the registry's order is the Settings display order and is
@@ -40,8 +38,9 @@ describe('registry ↔ contract', () => {
       [...FEATURE_FLAG_KEYS]
         .filter((key) => {
           const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === key);
-          // A hidden flag is listed (read-only) only while it resolves on.
-          return !def?.derivedFrom && (!def?.catalogHidden || resolveFeatureFlag({}, key));
+          // A withdrawn flag is never listed; a hidden flag is listed (read-only) only while it resolves on.
+          if (def?.withdrawn) return false;
+          return !def?.catalogHidden || resolveFeatureFlag({}, key);
         })
         .sort(),
     );
@@ -81,8 +80,8 @@ describe('isFeatureFlagKey', () => {
 
 describe('resolveFeatureFlag — explicit override wins', () => {
   test('per-project map overrides the platform default', () => {
-    expect(resolveFeatureFlag({ experimental: { meta_agent: true } }, 'meta_agent')).toBe(true);
-    expect(resolveFeatureFlag({ experimental: { meta_agent: false } }, 'meta_agent')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { reminders: true } }, 'reminders')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { reminders: false } }, 'reminders')).toBe(false);
   });
 
   test('agent_principal graduated: no flag, and a stored override is inert', () => {
@@ -98,20 +97,6 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     const metadata = { experimental: { agent_tunnel: false } };
     expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('agent_tunnel');
     expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('agent_tunnel');
-  });
-
-  test('warm sessions require explicit opt-in before spending idle compute', () => {
-    for (const metadata of [undefined, null, {}, { experimental: {} }, { experimental: { warm_sessions: 'true' } }]) {
-      expect(resolveFeatureFlag(metadata, 'warm_sessions')).toBe(false);
-    }
-    expect(resolveFeatureFlags({}).warm_sessions).toBe(false);
-    expect(findCatalogFlag('warm_sessions')).toMatchObject({
-      available: true,
-      enabled: false,
-      overridden: false,
-    });
-    expect(resolveFeatureFlag({ experimental: { warm_sessions: true } }, 'warm_sessions')).toBe(true);
-    expect(resolveFeatureFlag({ experimental: { warm_sessions: false } }, 'warm_sessions')).toBe(false);
   });
 
   test('email_channel is an explicit opt-in', () => {
@@ -154,6 +139,48 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('llm_gateway');
   });
 
+  test('workspace_volume graduated: stateless sandboxes need no flag and a stored override is inert', () => {
+    // 2026-11-23: every new Platinum session keeps /workspace on its own volume
+    // (platform/services/workspace-volume.ts); KORTIX_WORKSPACE_VOLUMES=off is
+    // the only off switch. A stored `false` must not resurface as a key, a
+    // catalog row, or an operator-only refusal.
+    expect(isFeatureFlagKey('workspace_volume')).toBe(false);
+    const metadata = { experimental: { workspace_volume: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('workspace_volume');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('workspace_volume');
+  });
+
+  test('chrome graduated: Kortix in Chrome needs no flag and a stored override is inert', () => {
+    // 2026-11-24: every project gets Kortix in Chrome wherever the API serves
+    // /v1/chrome (KORTIX_CHROME_ENABLED, the only off switch). A stored `false`
+    // must not resurface as a key or a catalog row.
+    expect(isFeatureFlagKey('chrome')).toBe(false);
+    const metadata = { experimental: { chrome: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('chrome');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('chrome');
+  });
+
+  test('pooled_provider_secrets graduated: provider keys need no flag and a stored override is inert', () => {
+    // 2026-11-12: named provider keys, sharing, per-session key selection and
+    // named ChatGPT/Claude sign-ins are on for every project. A stored `false`
+    // must not resurface as a key, a catalog row, or a gate.
+    expect(isFeatureFlagKey('pooled_provider_secrets')).toBe(false);
+    const metadata = { experimental: { pooled_provider_secrets: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('pooled_provider_secrets');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('pooled_provider_secrets');
+  });
+
+  test('notification_center graduated: notifications are on for every project and a stored override is inert', () => {
+    // 2026-11-06: inbox rows, Web Push, mobile push, follows and alerts run for
+    // every project; email is opt-in per kind. A project that stored
+    // `experimental.notification_center` keeps the value in metadata; it must
+    // not resurface as a key, a catalog row, or a gate.
+    expect(isFeatureFlagKey('notification_center')).toBe(false);
+    const metadata = { experimental: { notification_center: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('notification_center');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('notification_center');
+  });
+
   test('event_triggers is a beta, explicit opt-in flag offered everywhere', () => {
     expect(findCatalogFlag('event_triggers')).toMatchObject({
       name: 'Composio event triggers',
@@ -170,6 +197,21 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { event_triggers: false } }, 'event_triggers')).toBe(false);
   });
 
+  test('sidebar_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the rail on', () => {
+    expect(findCatalogFlag('sidebar_rail')).toMatchObject({
+      name: 'Sidebar rail',
+      stability: 'experimental',
+      enabled: false,
+      operator_only: false,
+    });
+    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'sidebar_rail')!;
+    expect(def.enforcement).toBe('ui-only');
+    expect(def.platformDefault()).toBe(false);
+    expect(resolveFeatureFlag({}, 'sidebar_rail')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { sidebar_rail: true } }, 'sidebar_rail')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { sidebar_rail: false } }, 'sidebar_rail')).toBe(false);
+  });
+
   test('connectors_v2 and connectors_api_discover graduated: one catalog for every project, a stored override is inert', () => {
     // 2026-10-24: the Kortix catalog (MCP apps, integrations.sh, Composio) is the
     // only connectors path. Projects that stored either key keep the value in
@@ -182,14 +224,41 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     }
   });
 
-  test('project_channels is an experimental, explicit opt-in flag offered everywhere', () => {
-    expect(findCatalogFlag('project_channels')).toMatchObject({
-      stability: 'experimental',
-      enabled: false,
-      operator_only: false,
-    });
-    expect(resolveFeatureFlag({}, 'project_channels')).toBe(false);
-    expect(resolveFeatureFlag({ experimental: { project_channels: true } }, 'project_channels')).toBe(true);
+  test('channels is an experimental, explicit opt-in flag offered everywhere, listed right before chat was', () => {
+    expect(findCatalogFlag('channels')).toMatchObject({ stability: 'experimental', enabled: false, operator_only: false });
+    expect(resolveFeatureFlag({}, 'channels')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { channels: true } }, 'channels')).toBe(true);
+    const keys = REGISTERED_FEATURE_FLAGS.map((flag) => flag.key);
+    expect(keys.indexOf('channels')).toBe(keys.indexOf('chat') - 1);
+  });
+
+  test('chat is withdrawn into channels: not listed, and resolves exactly as channels', () => {
+    expect(buildFeatureFlagCatalog({}).map((f) => f.key)).not.toContain('chat');
+    expect(resolveFeatureFlag({}, 'chat')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { channels: true } }, 'chat')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { channels: true, chat: false } }, 'chat')).toBe(true);
+    // A stored chat override from before the merge no longer counts: the project turns on channels.
+    expect(resolveFeatureFlag({ experimental: { chat: true } }, 'chat')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { channels: false, chat: true } }, 'chat')).toBe(false);
+    expect(resolveFeatureFlags({ experimental: { channels: true } })).toMatchObject({ channels: true, chat: true });
+  });
+
+  test('chat_input, chat_front and spaces_proactive are withdrawn: never listed, always off', () => {
+    const on = { experimental: { channels: true, chat: true, chat_input: true, chat_front: true, spaces_proactive: true } };
+    for (const key of ['chat_input', 'chat_front', 'spaces_proactive'] as const) {
+      expect(resolveFeatureFlag(on, key)).toBe(false);
+      expect(buildFeatureFlagCatalog(on).map((f) => f.key)).not.toContain(key);
+    }
+  });
+
+  test('the legacy Channels and One chat overrides are inert: chat follows channels only', () => {
+    expect(resolveFeatureFlag({ experimental: { project_channels: true } }, 'chat')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { infinichat: true } }, 'chat')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { project_channels: true, infinichat: true, channels: true } }, 'chat')).toBe(true);
+    for (const key of ['project_channels', 'infinichat']) {
+      expect(isFeatureFlagKey(key)).toBe(false);
+      expect(buildFeatureFlagCatalog({}).map((flag) => flag.key as string)).not.toContain(key);
+    }
   });
 
   test('session_transcript_history graduated: saved history has no off switch and a stored override is inert', () => {
@@ -203,9 +272,18 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     );
   });
 
-  test('marketplace defaults ON platform-wide and is turned off only explicitly', () => {
-    expect(resolveFeatureFlag({}, 'marketplace')).toBe(true);
-    expect(resolveFeatureFlag({ experimental: { marketplace: false } }, 'marketplace')).toBe(false);
+  test('shared_drives defaults ON platform-wide and is turned off only explicitly', () => {
+    expect(resolveFeatureFlag({}, 'shared_drives')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { shared_drives: false } }, 'shared_drives')).toBe(false);
+  });
+
+  test('marketplace withdrawn: the marketplace was removed and a stored override is inert', () => {
+    // 13 prod workspaces stored a value (11 true, 2 false) before 2026-11-20.
+    // It must not resurface as a key, a catalog row, or a gate.
+    expect(isFeatureFlagKey('marketplace')).toBe(false);
+    const metadata = { experimental: { marketplace: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('marketplace');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('marketplace');
   });
 
   test('teams graduated: every project can connect Teams and a stored override is inert', () => {
@@ -230,70 +308,85 @@ describe('resolveFeatureFlag — explicit override wins', () => {
   });
 
 
-  test('session_log_restore follows the deployment default while a stored project value wins', () => {
-    const previous = config.SESSION_LOG_RESTORE_DEFAULT_ENABLED;
-    try {
-      config.SESSION_LOG_RESTORE_DEFAULT_ENABLED = false;
-      expect(resolveFeatureFlag({}, 'session_log_restore')).toBe(false);
-      expect(resolveFeatureFlag({ experimental: { session_log_restore: true } }, 'session_log_restore')).toBe(true);
-
-      config.SESSION_LOG_RESTORE_DEFAULT_ENABLED = true;
-      expect(resolveFeatureFlag({}, 'session_log_restore')).toBe(true);
-      expect(resolveFeatureFlag({ experimental: { session_log_restore: false } }, 'session_log_restore')).toBe(false);
-    } finally {
-      config.SESSION_LOG_RESTORE_DEFAULT_ENABLED = previous;
-    }
+  test('session_log_restore graduated (2026-11-05): every box restores from the log when behind, and a stored override is inert', () => {
+    // A project an operator turned off keeps `experimental.session_log_restore: false` in metadata.
+    // It must not resurface as a key, a catalog row, or a deployment default.
+    expect(isFeatureFlagKey('session_log_restore')).toBe(false);
+    const metadata = { experimental: { session_log_restore: false } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('session_log_restore');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('session_log_restore');
+    expect(config).not.toHaveProperty('SESSION_LOG_RESTORE_DEFAULT_ENABLED');
   });
 
   test('non-boolean stored values are treated as "no override"', () => {
     for (const garbage of ['true', 1, 0, null, [], {}, 'yes']) {
-      expect(resolveFeatureFlag({ experimental: { marketplace: garbage } }, 'marketplace')).toBe(
-        resolveFeatureFlag({}, 'marketplace'),
+      expect(resolveFeatureFlag({ experimental: { shared_drives: garbage } }, 'shared_drives')).toBe(
+        resolveFeatureFlag({}, 'shared_drives'),
       );
     }
   });
 
   test('a malformed experimental subtree never throws', () => {
     for (const metadata of [null, undefined, {}, { experimental: null }, { experimental: 'x' }, []]) {
-      expect(typeof resolveFeatureFlag(metadata, 'meta_agent')).toBe('boolean');
-      expect(typeof resolveFeatureFlag(metadata, 'marketplace')).toBe('boolean');
+      expect(typeof resolveFeatureFlag(metadata, 'reminders')).toBe('boolean');
+      expect(typeof resolveFeatureFlag(metadata, 'shared_drives')).toBe('boolean');
     }
   });
 });
 
 describe('resolveFeatureFlags', () => {
   test('returns a boolean for every registered key', () => {
-    const map = resolveFeatureFlags({ experimental: { meta_agent: true } });
+    const map = resolveFeatureFlags({ experimental: { reminders: false } });
     expect(Object.keys(map).sort()).toEqual([...FEATURE_FLAG_KEYS].sort());
     for (const key of FEATURE_FLAG_KEYS) {
       expect(typeof map[key]).toBe('boolean');
     }
-    expect(map.meta_agent).toBe(true);
+    expect(map.reminders).toBe(false);
   });
 
   test('a stored override for a graduated key is inert', () => {
     // Review Center graduated out of the flag system. Projects that toggled it
     // before graduation still carry `experimental.review_center` in metadata.
     // That value must not resurface as a key, a catalog row, or a gate.
-    const metadata = { experimental: { review_center: false, meta_agent: true } };
-    expect(isFeatureFlagKey('review_center')).toBe(false);
+    // `meta_agent` was removed the same way on 2026-11-02, and
+    // `warm_sessions` on 2026-11-03: a stored `true` turns nothing on.
+    const metadata = { experimental: { review_center: false, meta_agent: false, warm_sessions: true, reminders: false } };
+    for (const key of ['review_center', 'meta_agent', 'warm_sessions']) {
+      expect(isFeatureFlagKey(key)).toBe(false);
+      expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key as string)).not.toContain(key);
+    }
     expect(Object.keys(resolveFeatureFlags(metadata)).sort()).toEqual([...FEATURE_FLAG_KEYS].sort());
-    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('review_center');
-    expect(resolveFeatureFlags(metadata).meta_agent).toBe(true);
+    expect(resolveFeatureFlags(metadata).reminders).toBe(false);
   });
 });
 
 describe('buildFeatureFlagCatalog', () => {
   test('describes each flag with effective + overridden state', () => {
-    const catalog = buildFeatureFlagCatalog({ experimental: { meta_agent: true } });
+    const catalog = buildFeatureFlagCatalog({ experimental: { reminders: false } });
 
-    const metaAgent = catalog.find((f) => f.key === 'meta_agent');
-    if (!metaAgent) throw new Error('Missing Meta Agent flag');
-    expect(metaAgent.name).toBeTruthy();
-    expect(metaAgent.description).toBeTruthy();
-    expect(metaAgent.enabled).toBe(true);
-    expect(metaAgent.overridden).toBe(true);
-    expect(typeof metaAgent.available).toBe('boolean');
+    const reminders = catalog.find((f) => f.key === 'reminders');
+    if (!reminders) throw new Error('Missing Reminders flag');
+    expect(reminders.name).toBeTruthy();
+    expect(reminders.description).toBeTruthy();
+    expect(reminders.enabled).toBe(false);
+    expect(reminders.overridden).toBe(true);
+    expect(typeof reminders.available).toBe('boolean');
+  });
+
+  test('an override keeps reporting the platform default it replaced', () => {
+    // Loops (`reminders`) is available everywhere and on by default. A project
+    // that switched it off and on again is overridden either way, and the
+    // catalog still says what a reset would return it to.
+    for (const choice of [false, true]) {
+      const reminders = buildFeatureFlagCatalog({ experimental: { reminders: choice } }).find(
+        (f) => f.key === 'reminders',
+      );
+      expect(reminders?.overridden).toBe(true);
+      expect(reminders?.enabled).toBe(choice);
+      expect(reminders?.default_enabled).toBe(true);
+    }
+    // Without an override the default is the effective state.
+    for (const f of buildFeatureFlagCatalog({})) expect(f.default_enabled).toBe(f.enabled);
   });
 
   test('an unavailable flag is never enabled', () => {
@@ -314,21 +407,10 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('only internal-only surfaces are hidden: meta_agent (the legacy fallback of kortix.yaml builtin_agents), session_log_restore (the boot restore from the session log) and workspace_volume (stateless sandboxes)', () => {
-    // `apps` graduated (2026-10-14) and `session_log` (2026-10-22): neither is a flag.
-    expect(HIDDEN_KEYS).toEqual(['meta_agent', 'session_log_restore', 'workspace_volume']);
-  });
-
-  test('workspace_volume is a behavioral flag that defaults off and needs Platinum', () => {
-    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'workspace_volume');
-    expect(def?.enforcement).toBe('behavioral');
-    expect(resolveFeatureFlag({}, 'workspace_volume')).toBe(false);
-  });
-
-  test('session_log_restore is a behavioral flag that defaults on', () => {
-    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'session_log_restore');
-    expect(def?.enforcement).toBe('behavioral');
-    expect(resolveFeatureFlag({}, 'session_log_restore')).toBe(true);
+  test('no flag is hidden today: hiding one is a dated, reviewed decision', () => {
+    // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
+    // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
+    expect([...HIDDEN_KEYS].sort()).toEqual([]);
   });
 
   for (const key of HIDDEN_KEYS) {
@@ -383,27 +465,33 @@ describe('catalogHidden', () => {
 });
 
 describe('featureDisabledBody', () => {
+  test('a chat-gated route points at Channels, the switch that exists', () => {
+    expect(featureDisabledBody('chat')).toMatchObject({ feature: 'channels', error: expect.stringContaining('Channels is not enabled') });
+  });
+
   test('carries the machine-readable code and the flag key; points at Settings, or at Kortix for a hidden flag', () => {
     for (const key of FEATURE_FLAG_KEYS) {
       const body = featureDisabledBody(key);
       expect(body.code).toBe(FEATURE_DISABLED_CODE);
       expect(body.code).toBe('feature_disabled');
-      expect(body.feature).toBe(key);
+      // A flag withdrawn into another names the switch a person turns on (`chat` -> `channels`).
+      expect(body.feature).toBe(key === 'chat' ? 'channels' : key);
       expect(typeof body.error).toBe('string');
-      // A flag derived from Volumes points at the Volumes toggle, and a hidden
-      // flag has no toggle in Settings to point at. No message names an organization.
-      const derived = REGISTERED_FEATURE_FLAGS.find((f) => f.key === key)?.derivedFrom;
-      expect(body.error).toContain(derived ? 'Turn on Volumes' : HIDDEN_KEYS.includes(key) ? 'Contact Kortix' : 'Settings');
+      // A hidden flag has no toggle in Settings to point at. No message names an organization.
+      expect(body.error).toContain(HIDDEN_KEYS.includes(key) ? 'Contact Kortix' : 'Workspace settings');
       expect(body.error).not.toContain('organization');
     }
   });
 });
 
 
-describe('artifact comments require Artifacts', () => {
-  test('defaults off and cannot run when Artifacts is off', () => {
-    expect(resolveFeatureFlag({}, 'artifact_comments')).toBe(false);
-    expect(resolveFeatureFlag({ experimental: { artifacts: false, artifact_comments: true } }, 'artifact_comments')).toBe(false);
-    expect(resolveFeatureFlag({ experimental: { artifacts: true, artifact_comments: true } }, 'artifact_comments')).toBe(Boolean(config.PLATINUM_API_KEY));
+describe('artifacts graduated and artifact_comments removed (2026-11-06)', () => {
+  test('neither is a flag, and a stored override of either is inert', () => {
+    const metadata = { experimental: { artifacts: false, artifact_comments: true } };
+    for (const key of ['artifacts', 'artifact_comments']) {
+      expect(isFeatureFlagKey(key)).toBe(false);
+      expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain(key);
+      expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain(key);
+    }
   });
 });

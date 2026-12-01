@@ -165,6 +165,26 @@ test('deleteFile/mkdir/renameFile throw ApiError (with status) on a daemon failu
   await expect(F.renameFile('/workspace/a', '/workspace/b')).rejects.toBeInstanceOf(ApiError);
 });
 
+test('a refusal in the API envelope `{ error: true, message }` reads as its message, never "true"', async () => {
+  globalThis.fetch = mock(async () =>
+    new Response(JSON.stringify({ error: true, message: 'Not authorized to access this session', status: 403 }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    }),
+  ) as unknown as typeof fetch;
+  await expect(F.readBlob('/workspace/a.txt')).rejects.toMatchObject({
+    status: 403,
+    message: 'Not authorized to access this session',
+  });
+  await expect(F.listFiles('/workspace')).rejects.toMatchObject({ message: 'Not authorized to access this session' });
+  await expect(F.mkdir('/workspace/y')).rejects.toMatchObject({
+    message: 'Mkdir failed (403): Not authorized to access this session',
+  });
+  await expect(F.uploadFile(new Blob(['x']), '/workspace/a.txt')).rejects.toMatchObject({
+    message: 'Upload failed (403): Not authorized to access this session',
+  });
+});
+
 // ── explicit baseUrl param (internal plumbing for `kortix.session(pid, sid).files`)
 
 test('every op accepts an explicit trailing baseUrl, overriding the module-global active sandbox', async () => {
@@ -250,6 +270,64 @@ test('a transient STATUS is still retried — the status path was already correc
 
   await F.uploadFile(new Blob(['x']), '/workspace/uploads', 'a.zip');
   expect(attempts).toBe(2);
+});
+
+// ── upload: a parked or waking box outlasts the short retry schedule ────────
+//
+// KRTX-4431: the proxy answered `503 sandbox_not_ready` from the row in 12-29
+// ms; the client retried 3x in ~1.3 s (400 + 1200 ms), all inside the wake, and
+// surfaced the failure. A not-ready 503 gets a wake-length schedule.
+
+const notReady = () =>
+  new Response(JSON.stringify({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready', retry: true }), {
+    status: 503,
+    headers: { 'content-type': 'application/json' },
+  });
+const uploaded = () =>
+  new Response(JSON.stringify([{ path: 'a.zip' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('a sandbox_not_ready 503 is retried past the short schedule until the box wakes', async () => {
+  let attempts = 0;
+  globalThis.fetch = mock(async () => {
+    attempts += 1;
+    return attempts < 5 ? notReady() : uploaded();
+  }) as unknown as typeof fetch;
+  const realSetTimeout = globalThis.setTimeout;
+  const waits: number[] = [];
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+    waits.push(ms ?? 0);
+    return realSetTimeout(fn, 0);
+  }) as unknown as typeof setTimeout;
+  try {
+    await F.uploadFile(new Blob(['x']), '/workspace/uploads', 'a.zip');
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+  }
+  expect(attempts).toBe(5);
+  expect(waits.slice(0, 4)).toEqual([1000, 2000, 4000, 8000]);
+});
+
+test('a sandbox_not_ready 503 with retry:false keeps the short schedule (3 attempts)', async () => {
+  let attempts = 0;
+  globalThis.fetch = mock(async () => {
+    attempts += 1;
+    return new Response(JSON.stringify({ error: 'sandbox not ready (status: stopped)', code: 'sandbox_not_ready', retry: false }), {
+      status: 503,
+      headers: { 'content-type': 'application/json' },
+    });
+  }) as unknown as typeof fetch;
+  await expect(F.uploadFile(new Blob(['x']), '/workspace/uploads', 'a.zip')).rejects.toMatchObject({ status: 503 });
+  expect(attempts).toBe(3);
+});
+
+test('a plain 503 keeps the short schedule (3 attempts)', async () => {
+  let attempts = 0;
+  globalThis.fetch = mock(async () => {
+    attempts += 1;
+    return new Response(JSON.stringify({ error: 'daemon unavailable' }), { status: 503, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  await expect(F.uploadFile(new Blob(['x']), '/workspace/uploads', 'a.zip')).rejects.toMatchObject({ status: 503 });
+  expect(attempts).toBe(3);
 });
 
 // ── upload: the deadline scales with the body ───────────────────────────────

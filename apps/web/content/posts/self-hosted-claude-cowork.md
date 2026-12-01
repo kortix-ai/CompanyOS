@@ -49,7 +49,7 @@ Agents, skills, memory, and tools sit beside the code, versioned the same way. A
 
 ## The setup path from the docs
 
-The docs define the target first ([self-hosting docs](https://kortix.com/docs/host)): the whole platform running on a server you operate as a single Compose stack, with the `kortix self-host` command line handling installation, changes, and upgrades. The prerequisites read like a runbook: one Linux box with a public address, DNS pointing both the main domain and its api subdomain at it ahead of the first launch, ports 80 and 443 open inbound, plus a wildcard record so sandbox previews resolve. You also need a key for a sandbox provider, picking among Daytona, Platinum, and E2B, since sessions cannot start without one.
+The docs define the target first ([self-hosting docs](https://kortix.com/docs/host)): the whole platform running on a server you operate as a single Compose stack, with the `kortix self-host` command line handling installation, changes, and upgrades. The prerequisites read like a runbook: one Linux box with a public address, DNS pointing both the main domain and its api subdomain at it ahead of the first launch, ports 80 and 443 open inbound, plus a wildcard record so sandbox previews resolve. You also need a key for a sandbox provider, picking among Daytona, [Platinum](https://www.platinum.dev), and E2B, since sessions cannot start without one.
 
 One expectation before the commands: agent sessions execute on the sandbox provider's infrastructure, not on your box, so the instance needs a public address for those remote machines to call back into. Your server carries the company's side: the repo, the shared memory, the review gate, the credential broker. The per-session machines come from the provider you pick, which also keeps your server from becoming the company's compute floor.
 
@@ -65,7 +65,7 @@ kortix self-host doctor      # fix whatever it flags
 
 ## Where Kortix fits
 
-Kortix is the leading open-source alternative to Claude Cowork and ChatGPT Work, and the checklist above reads like its design document. Open source is what makes each item verifiable: the file that defines an agent, the skills it can load, the memory it draws on, and the rules governing each connector sit in the repo, open to anyone. Run it on Kortix Cloud, in your VPC, or on your own on-prem network. Self-host is free. Reading the source comes before running it: [Kortix on GitHub](https://github.com/kortix-ai/suna).
+Kortix is the leading open-source alternative to Claude Cowork and ChatGPT Work, and the checklist above reads like its design document. Open source is what makes each item verifiable: the file that defines an agent, the skills it can load, the memory it draws on, and the rules governing each connector sit in the repo, open to anyone. Run it on Kortix Cloud, in your VPC, or on your own on-prem network. Self-host is free. Reading the source comes before running it: [Kortix on GitHub](https://github.com/kortix-ai/CompanyOS).
 
 ## Managed first, or self-host now
 

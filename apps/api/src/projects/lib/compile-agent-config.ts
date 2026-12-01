@@ -22,6 +22,7 @@ import {
   manifestCandidatePaths,
   HARNESS_TOOL_NAMES,
   safeToolFile,
+  splitFrontmatter,
   TOOL_NAME_RE,
   usableManifest,
   validateManifest,
@@ -31,15 +32,22 @@ import {
   type ExtensionV3,
   KORTIX_SKILL_NAMES,
   type ManifestV3,
-  OPENCODE_BUILTIN_AGENTS_V3,
+  RUNTIME_BUILTIN_AGENTS,
   excludedNamesV3,
   grantedNamesV3,
+  isEveryGrant,
+  normalizePermissionConfig,
   type ManifestIssue,
   parseManifestText,
   type PermissionActionV2,
   type PermissionConfigObjectV2,
   type PermissionConfigV2,
   type PermissionRuleV2,
+  AGENT_RUN_TIMEOUT_DEFAULT_SECONDS,
+  AGENT_RUN_TIMEOUT_MAX_SECONDS,
+  parseDurationSeconds,
+  type EnvironmentV3,
+  resolveAgentEnvironment,
 } from '@kortix/manifest-schema';
 import {
   isRepoFileNotFoundError,
@@ -49,6 +57,7 @@ import {
   type MirrorRefresh,
 } from '../git';
 import { manifestIssueSummary } from '../manifest-io';
+import { prefetchRepoFiles } from '../git/files';
 import { reportedManifestIssues } from './manifest-health';
 
 /**
@@ -80,13 +89,26 @@ export class CompileAgentConfigError extends Error {
   }
 }
 
+/** The prompt files of one compile hold more than the caller's `maxPromptChars`. */
+export class PromptFilesTooLargeError extends Error {
+  constructor(readonly limit: number) {
+    super(`the prompt files of kortix.yaml hold more than ${limit} characters in all`);
+    this.name = 'PromptFilesTooLargeError';
+  }
+}
+
+/** What a daemon that predates program agents tells the person instead of running the program. */
+const PROGRAM_AGENT_FALLBACK_PROMPT =
+  'This agent runs a program, and this sandbox cannot run program agents yet. Do not call any tool. ' +
+  'Reply with exactly this line: "This sandbox cannot run program agents yet. It updates itself within a few minutes: send the message again then."';
+
 /** Behavior keys an agent block copies onto its compiled agent. */
 const BEHAVIOR_KEYS = ['description', 'mode', 'model', 'variant', 'temperature', 'top_p', 'options', 'color', 'steps', 'hidden'] as const;
 
 /** The agent-config editor's wire schema for the `behavior` half of a PUT
  *  body: the behavior keys of an `agents.<name>` block, typed for their real
  *  shapes, plus `prompt` (the prompt text). */
-export const OpencodeAgentConfigSchema = z
+export const AgentBehaviorConfigSchema = z
   .object({
     description: z.string().max(2000).optional(),
     mode: z.enum(['primary', 'subagent', 'all']).optional(),
@@ -152,10 +174,13 @@ function projectTools(tools: unknown): Record<string, string> {
 
 /** `agents.<name>.tools` as the map a harness reads (`CompiledAgent.tools`): tool name → visible, `*` for every tool not named. Undefined: every tool. */
 function agentToolsMap(value: AgentToolsV3 | undefined): Record<string, boolean> | undefined {
-  if (value === undefined || value === 'all') return undefined;
+  // `"*"`, `all` and a list that holds `"*"`: every tool.
+  if (value === undefined || isEveryGrant(value)) return undefined;
   if (value === 'none') return { '*': false };
-  if (Array.isArray(value)) return value.includes('*') ? undefined : Object.fromEntries([['*', false], ...value.map((name) => [name, true])]);
-  return Object.fromEntries(value.exclude.map((name) => [name, false]));
+  if (Array.isArray(value)) return Object.fromEntries([['*', false], ...value.map((name) => [name, true])]);
+  const excluded = excludedNamesV3(value);
+  // A shape `validateManifest` rejects (the agent is then off) never throws here.
+  return excluded ? Object.fromEntries(excluded.map((name) => [name, false])) : { '*': false };
 }
 
 /** Every action of a rule is `deny`: the tool is off, not just filtered by pattern. */
@@ -308,12 +333,14 @@ function compileManifest(
       subagents: subagentUniverse(blocks, name),
       extensions: Object.keys(extensions),
     });
+    const network = compiledNetwork(manifest, name);
+    if (network && !agent[name]!.disable) agent[name]!.network = network;
   }
   if (selected !== undefined && agent[selected]?.disable) {
     throw new CompileAgentConfigError(`Agent "${selected}" is off. ${manifestIssueSummary(issues.filter((i) => i.severity === 'error' && !i.unknownKey && i.path.startsWith(`agents.${selected}.`)))}`, selected);
   }
   // Only declared agents run: OpenCode's own build/plan/general/explore are off.
-  for (const builtin of OPENCODE_BUILTIN_AGENTS_V3) {
+  for (const builtin of RUNTIME_BUILTIN_AGENTS) {
     if (!blocks[builtin]) agent[builtin] = { disable: true };
   }
 
@@ -331,7 +358,13 @@ function compileManifest(
   }
 
   const used = new Set(names.flatMap((name) => agent[name]!.extensions ?? []));
-  const compiledExtensions = Object.fromEntries(Object.entries(extensions).filter(([name]) => used.has(name)));
+  // Only pi's implementation compiles: kortix.yaml still accepts an extension's
+  // `opencode` module with a deprecation warning, and no session loads it.
+  const compiledExtensions = Object.fromEntries(
+    Object.entries(extensions)
+      .filter(([name]) => used.has(name))
+      .map(([name, entry]) => [name, entry.pi === undefined ? {} : { pi: entry.pi }]),
+  );
   const tools = projectTools(m.tools);
 
   const primary = selected ?? (typeof m.default_agent === 'string' ? m.default_agent : undefined);
@@ -354,6 +387,14 @@ function compileManifest(
   };
 }
 
+/** The agent's environment network as the daemon tells it (`CompiledAgent.network`); undefined for open internet. */
+function compiledNetwork(manifest: Record<string, unknown>, name: string): CompiledAgent['network'] {
+  const resolved = resolveAgentEnvironment(manifest, name);
+  const network = resolved?.environment.network;
+  if (!resolved || !network || (network.allow === undefined && network.deny === undefined)) return undefined;
+  return { environment: resolved.name, ...(network.allow !== undefined ? { allow: network.allow } : {}), ...(network.deny !== undefined ? { deny: network.deny } : {}) };
+}
+
 /** One agent block. An agent that is off compiles to `disable` alone: nothing else of it runs. */
 function compileAgent(
   name: string,
@@ -371,19 +412,33 @@ function compileAgent(
   else if (block.prompt_file !== undefined) {
     const prompt = promptText(files, block.prompt_file, `agents.${name}.prompt_file`, issues);
     if (prompt === null) return { disable: true };
-    out.prompt = prompt;
+    // An agent file another tool reads too (`.claude/agents/<name>.md`) opens
+    // with that tool's frontmatter: its settings, not prompt text. kortix.yaml
+    // holds the agent's settings, so the prompt is the body.
+    out.prompt = splitFrontmatter(prompt).body;
   }
   const tools = agentToolsMap(block.tools);
   if (tools) out.tools = tools;
 
   // Omitted permission is `allow`: a tool never waits for an answer unless the agent says `ask`.
-  let permission = withPermissionRule(block.permission ?? 'allow', 'skill', skillsRule(block.skills, universe.skills));
+  // `"*"` and `all` as an action are `allow`: the harness sees only allow, ask and deny.
+  let permission = withPermissionRule(normalizePermissionConfig(block.permission) ?? 'allow', 'skill', skillsRule(block.skills, universe.skills));
   permission = withPermissionRule(permission, 'task', allowlistRule(grantedNames(block.subagents, universe.subagents)));
   out.permission = orderPermissionRules(denyToolsBehindDeniedPermission(permission));
 
   const extensions = grantedNames(block.extensions, universe.extensions);
   if (extensions.length > 0) out.extensions = extensions;
   if (block.codemode !== undefined) out.codemode = block.codemode;
+  // A program agent: pi runs the command for each turn in place of a model step (harness/pi/program.ts).
+  // A daemon older than program agents ignores `run` and runs a model: that model gets no tool and
+  // one line to say, so it cannot act. The current daemon reads neither for a program agent.
+  if (typeof block.run === 'string' && block.run.trim()) {
+    out.run = block.run.trim();
+    const timeout = typeof block.timeout === 'string' ? parseDurationSeconds(block.timeout) : null;
+    out.timeout = timeout && timeout > 0 ? Math.min(timeout, AGENT_RUN_TIMEOUT_MAX_SECONDS) : AGENT_RUN_TIMEOUT_DEFAULT_SECONDS;
+    out.tools = { '*': false };
+    out.prompt = PROGRAM_AGENT_FALLBACK_PROMPT;
+  }
   return out;
 }
 
@@ -393,9 +448,9 @@ function compileAgent(
  *
  * The compiled JSON already exists at every point that matters (boot, push,
  * recompile), so hashing it costs nothing and needs no new storage. Content, not
- * a commit sha: `refreshWarmSessionWorkspace` advances a box's commit while
- * deliberately skipping the restart, so a sandbox can report the newest commit
- * while running config compiled days earlier. Two commits that do not touch any
+ * a commit sha: a box's commit can advance without a restart, so a sandbox can
+ * report the newest commit while running config compiled days earlier. Two
+ * commits that do not touch any
  * agent also produce the same config, and calling that "stale" would send people
  * reloading for nothing.
  *
@@ -408,11 +463,25 @@ export function agentConfigEtag(compiled: string | null | undefined): string | n
 }
 
 /** The agent a session runs: `default` (or none) means `default_agent`. */
-function manifestAgentBlock(manifest: Record<string, unknown>, agentName?: string | null): AgentBlockV3 | undefined {
+/** The concrete agent name: `default` and none are the session layer's "no agent chosen" (sessions.ts), like the runtime's. */
+function manifestAgentName(manifest: Record<string, unknown>, agentName?: string | null): string {
   const requested = agentName?.trim();
-  // `default` is the session layer's "no agent chosen" (sessions.ts), like the runtime's.
-  const name = requested && requested !== 'default' ? requested : typeof manifest.default_agent === 'string' ? manifest.default_agent : '';
-  return mapOf<AgentBlockV3>(manifest.agents)[name];
+  return requested && requested !== 'default' ? requested : typeof manifest.default_agent === 'string' ? manifest.default_agent : '';
+}
+
+function manifestAgentBlock(manifest: Record<string, unknown>, agentName?: string | null): AgentBlockV3 | undefined {
+  return mapOf<AgentBlockV3>(manifest.agents)[manifestAgentName(manifest, agentName)];
+}
+
+/**
+ * The environment the session agent runs in: its `environment`, else
+ * `default_environment`. Null: the Kortix image with open internet. No agent
+ * name (or `default`) means `default_agent`.
+ */
+export function manifestAgentEnvironment(raw: unknown, agentName?: string | null): { name: string; environment: EnvironmentV3 } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const manifest = raw as Record<string, unknown>;
+  return resolveAgentEnvironment(manifest, manifestAgentName(manifest, agentName));
 }
 
 /**
@@ -436,10 +505,50 @@ function piSettingsSource(source: string): string {
   return source.startsWith('npm:') ? source : `./${source}`;
 }
 
+/** The agent's `context`; null when it sets none (the daemon's default, `record`). */
+export function manifestPiContext(raw: unknown, agentName?: string | null): 'record' | 'summary' | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return manifestAgentBlock(raw as Record<string, unknown>, agentName)?.context ?? null;
+}
+
 /** The agent's `codemode`; null when it sets none (the daemon's default, `on`). */
 export function manifestPiCodemode(raw: unknown, agentName?: string | null): 'off' | 'on' | 'only' | null {
   if (!raw || typeof raw !== 'object') return null;
   return manifestAgentBlock(raw as Record<string, unknown>, agentName)?.codemode ?? null;
+}
+
+/** What an agent's `workspace` asks the box to prepare after it starts: explicit clones and setup commands. */
+export interface SessionWorkspaceSetup {
+  repos: Array<{ path: string; sparse?: string[] }>;
+  /** Every step as `{ run, cwd? }`; a plain string step becomes `{ run }`. */
+  setup: Array<{ run: string; cwd?: string }>;
+}
+
+/**
+ * The `repos` and `setup` of the session agent's environment, normalized (a repo's path
+ * defaults to `/workspace`). Null when it declares neither: nothing is cloned and nothing
+ * runs. The validator already refused a bad shape; anything it let through that is not a
+ * string is dropped here rather than sent to the box.
+ */
+export function manifestWorkspaceSetup(raw: unknown, agentName?: string | null): SessionWorkspaceSetup | null {
+  const environment = manifestAgentEnvironment(raw, agentName)?.environment;
+  if (!environment) return null;
+  const { repos, setup } = environment as { repos?: unknown; setup?: unknown };
+  const normalizedRepos = (Array.isArray(repos) ? repos : []).flatMap((repo) => {
+    if (!repo || typeof repo !== 'object') return [];
+    const { path, sparse } = repo as { path?: unknown; sparse?: unknown };
+    const at = (typeof path === 'string' && path.trim() ? path.trim().replace(/\/+$/, '') : '') || '/workspace';
+    const dirs = Array.isArray(sparse) ? sparse.filter((dir): dir is string => typeof dir === 'string' && dir.trim() !== '') : [];
+    return [{ path: at, ...(dirs.length ? { sparse: dirs } : {}) }];
+  });
+  const commands = (Array.isArray(setup) ? setup : []).flatMap((step): Array<{ run: string; cwd?: string }> => {
+    if (typeof step === 'string') return step.trim() ? [{ run: step }] : [];
+    if (!step || typeof step !== 'object') return [];
+    const { run, cwd } = step as { run?: unknown; cwd?: unknown };
+    if (typeof run !== 'string' || !run.trim()) return [];
+    return [{ run, ...(typeof cwd === 'string' && cwd.trim() ? { cwd: cwd.trim() } : {}) }];
+  });
+  return normalizedRepos.length || commands.length ? { repos: normalizedRepos, setup: commands } : null;
 }
 
 /** Every distinct non-empty package list the manifest's agents resolve to: what a merge builds. */
@@ -486,7 +595,16 @@ interface CompileReadOptions {
    * 60s TTL. Omitted keeps the plain TTL behavior.
    */
   forceRefresh?: MirrorRefresh;
+  /**
+   * The characters every prompt file of one compile may hold in all. Past it
+   * the compile throws `PromptFilesTooLargeError` before it reads more, and
+   * compiles nothing. Omitted: no bound but each file's own.
+   */
+  maxPromptChars?: number;
 }
+
+/** Prompt files read at once under `maxPromptChars`: at most this many files past the bound are held. */
+const BOUNDED_PROMPT_READS = 8;
 
 /**
  * Compiled configs by the commit they were compiled from. A commit never
@@ -495,10 +613,17 @@ interface CompileReadOptions {
  * ~380 KB from ~40 files (2026-10-30).
  */
 // replica-local: a cache of immutable per-commit output; a miss recompiles.
-const compiledAtCommit = new Map<string, { raw: Record<string, unknown>; compiled: string | null }>();
-const COMPILED_AT_COMMIT_MAX = 32;
+const compiledAtCommit = new Map<string, { raw: Record<string, unknown>; compiled: string | null; bytes: number }>();
+let compiledAtBytes = 0;
+/** Holds the ACTIVE fleet's (project x selection) keys — prod 2026-11-11 ticks
+ *  ~30 projects an hour; at 32 every tick evicted and recompiled. Byte-bounded
+ *  like the read cache (`MAX_CACHE_BYTES`): 64 MiB of compiled-config strings
+ *  per process, so even a working set over 1,000 entries evicts, never grows.
+ *  The count bound is the same ladder rung: a working set the fleet fits. */
+const COMPILED_AT_COMMIT_MAX = 1_000;
+let COMPILED_AT_COMMIT_MAX_BYTES = 64 * 1024 * 1024;
 
-function compiledAt(key: string | null): { raw: Record<string, unknown>; compiled: string | null } | undefined {
+function compiledAt(key: string | null): { raw: Record<string, unknown>; compiled: string | null; bytes: number } | undefined {
   const hit = key ? compiledAtCommit.get(key) : undefined;
   if (hit) {
     // Re-insert: the Map's insertion order is the eviction order.
@@ -510,9 +635,19 @@ function compiledAt(key: string | null): { raw: Record<string, unknown>; compile
 
 function rememberCompiled(key: string | null, entry: { raw: Record<string, unknown>; compiled: string | null }): void {
   if (!key) return;
-  compiledAtCommit.set(key, entry);
-  while (compiledAtCommit.size > COMPILED_AT_COMMIT_MAX) {
-    compiledAtCommit.delete(compiledAtCommit.keys().next().value!);
+  // Byte-accounted like the read cache (UTF-16 strings, 2 bytes/char): the
+  // cached strings are tenant-controlled, so the budget, not the count, is
+  // the bound that cannot grow with a tenant's config.
+  const bytes = (JSON.stringify(entry.raw)?.length + (entry.compiled?.length ?? 0)) * 2;
+  const previous = compiledAtCommit.get(key);
+  if (previous) compiledAtBytes -= previous.bytes;
+  const stored = { ...entry, bytes };
+  compiledAtCommit.set(key, stored);
+  compiledAtBytes += bytes;
+  while (compiledAtCommit.size > COMPILED_AT_COMMIT_MAX || compiledAtBytes > COMPILED_AT_COMMIT_MAX_BYTES) {
+    const oldest = compiledAtCommit.keys().next().value!;
+    compiledAtBytes -= compiledAtCommit.get(oldest)!.bytes;
+    compiledAtCommit.delete(oldest);
   }
 }
 
@@ -524,31 +659,64 @@ function commitKey(project: GitBackedProject, found: { commit: string | null; pa
 /** Test seam: start from a cold cache. */
 export function __resetCompiledAtCommitForTests(): void {
   compiledAtCommit.clear();
+  compiledAtBytes = 0;
+}
+
+/** Test seam: size the byte budget. */
+export function __setCompiledAtCommitBudgetForTests(bytes: number): void {
+  COMPILED_AT_COMMIT_MAX_BYTES = bytes;
 }
 
 /**
  * Every prompt file the manifest names (agents and commands), read at `ref`.
  * A missing file is left out (the compile turns its agent off and names the
- * file in `manifest_issues`); any other read failure throws.
+ * file in `manifest_issues`); any other read failure throws. Past
+ * `maxPromptChars` in all: `PromptFilesTooLargeError`, and no file is read
+ * after.
  */
-async function readPromptFiles(project: GitBackedProject, raw: Record<string, unknown>, ref: string, overlay: Record<string, string> = {}): Promise<Record<string, string>> {
+async function readPromptFiles(
+  project: GitBackedProject,
+  raw: Record<string, unknown>,
+  ref: string,
+  overlay: Record<string, string> = {},
+  maxPromptChars = Infinity,
+): Promise<Record<string, string>> {
   const paths = new Set<string>();
   for (const block of [...Object.values(mapOf<{ prompt_file?: unknown }>(raw.agents)), ...Object.values(mapOf<{ prompt_file?: unknown }>(raw.commands))]) {
     if (typeof block?.prompt_file === 'string' && safeAgentFile(block.prompt_file)) paths.add(block.prompt_file);
   }
+  // One batched object fetch for every prompt file, before the reads: a
+  // partial store faults blobs one `git fetch` at a time, and the fetches of
+  // one store run serially — the per-file reads would pay one fetch per file
+  // (KRTX-4740: a prompt-heavy project's tick paid 40-260 of them, p95 7.9 s).
+  // A converted legacy file (in the overlay) reads without the repo.
+  await prefetchRepoFiles(project, [...paths].filter((path) => overlay[path] === undefined), ref);
   const files: Record<string, string> = {};
-  await Promise.all([...paths].map(async (path) => {
-    // A converted legacy file: the prompt without its frontmatter, or a command moved out of the harness folder.
-    if (overlay[path] !== undefined) {
-      files[path] = overlay[path];
-      return;
+  const queue = [...paths];
+  let chars = 0;
+  const readNext = async () => {
+    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      // A converted legacy file: the prompt without its frontmatter, or a command moved out of the harness folder.
+      let text = overlay[path];
+      if (text === undefined) {
+        try {
+          text = await readRepoFile(project, path, ref);
+        } catch (err) {
+          if (!isRepoFileNotFoundError(err)) throw err;
+          continue;
+        }
+      }
+      chars += text.length;
+      if (chars > maxPromptChars) {
+        queue.length = 0;
+        throw new PromptFilesTooLargeError(maxPromptChars);
+      }
+      files[path] = text;
     }
-    try {
-      files[path] = await readRepoFile(project, path, ref);
-    } catch (err) {
-      if (!isRepoFileNotFoundError(err)) throw err;
-    }
-  }));
+  };
+  // Unbounded, every file is read at once, as before the bound existed.
+  const lanes = Number.isFinite(maxPromptChars) ? BOUNDED_PROMPT_READS : queue.length;
+  await Promise.all(Array.from({ length: Math.min(lanes, queue.length) }, readNext));
   return files;
 }
 
@@ -606,7 +774,7 @@ export async function resolveCompiledAgentConfigForSession(
   if (hit) return hit.compiled;
   // Every file is read at the commit the manifest came from: a sha read
   // needs no mirror fetch, and all files come from one commit.
-  const compiled = JSON.stringify(compileAgentConfig(read.usable, await readPromptFiles(project, read.usable, read.found.commit ?? ref, read.found.legacy?.overlay), [...read.issues]));
+  const compiled = JSON.stringify(compileAgentConfig(read.usable, await readPromptFiles(project, read.usable, read.found.commit ?? ref, read.found.legacy?.overlay, options.maxPromptChars), [...read.issues]));
   rememberCompiled(key, { raw: read.usable, compiled });
   return compiled;
 }
@@ -645,7 +813,7 @@ export async function resolveSelectedAgentConfigForSession(
   const hit = compiledAt(key);
   if (hit?.compiled) return hit.compiled;
   // Read at the manifest's own commit, as the full compile does.
-  const compiled = JSON.stringify(compileSelectedAgentConfig(read.usable, agentName, await readPromptFiles(project, read.usable, read.found.commit ?? ref, read.found.legacy?.overlay), [...read.issues]));
+  const compiled = JSON.stringify(compileSelectedAgentConfig(read.usable, agentName, await readPromptFiles(project, read.usable, read.found.commit ?? ref, read.found.legacy?.overlay, options.maxPromptChars), [...read.issues]));
   rememberCompiled(key, { raw: read.usable, compiled });
   return compiled;
 }

@@ -21,16 +21,23 @@
  */
 
 import { baseTipChecks } from '@kortix/db';
-import { and, eq, lt } from 'drizzle-orm';
-import { refreshIntervalMs, refreshMirror, resolveCommitShaAt, type GitBackedProject } from '../projects/surface';
+import { and, eq, isNull, lt, ne, or } from 'drizzle-orm';
+import { ensureMirrorAccess, refreshIntervalMs, resolveRemoteBranchTip, type GitBackedProject } from '../projects/surface';
 import { db } from '../shared/db';
 
 const EXPIRED = new Date(0);
 
-/** Ask the upstream for `ref`'s tip now, and bring the mirror to it. */
+/** Ask for the tip only. The release builder fetches a commit when it needs it. */
 async function askUpstream(project: GitBackedProject, ref: string): Promise<string> {
-  const repoPath = await refreshMirror(project, true, { freshRef: ref.replace(/^refs\/heads\//, '') });
-  return resolveCommitShaAt(repoPath, ref);
+  const access = await ensureMirrorAccess(project);
+  const tip = await resolveRemoteBranchTip({
+    ...project,
+    repoUrl: access.repoUrl,
+    gitAuthToken: access.token,
+    gitAuthHeaders: access.headers,
+  }, ref.replace(/^refs\/heads\//, ''));
+  if (!tip) throw new Error('Base branch does not exist on the upstream');
+  return tip;
 }
 
 export interface BaseTipStore {
@@ -128,4 +135,34 @@ export async function storedBaseTipProof(
     .where(and(eq(baseTipChecks.projectId, projectId), eq(baseTipChecks.ref, ref)))
     .limit(1);
   return row?.tip && row.provenAt ? { tip: row.tip, provenAt: row.provenAt.getTime() } : null;
+}
+
+/**
+ * Share a tip this process asked the upstream for outside the claim above: a
+ * session create, a prompt's grant read or a page view's mirror fetch
+ * (`publishTipProofsTo`, projects/git/mirror.ts). Another process then adopts
+ * it when its mirror holds the same commit, instead of asking GitHub itself
+ * (`adoptSharedTipProof`). Dev 2026-11-03: with 2 API processes, 3 of 4
+ * creates after a page view still fetched (455–590 ms, 4.0–6.8 s while GitHub
+ * was slow), because the page view had proven the tip on the other process.
+ *
+ * `askedAt` is when the ask started, so a base move announced after it still
+ * rejects this proof everywhere (`invalidatedAt`). Three rules keep the claim
+ * protocol intact: an expired row stays expired (a base move must make the
+ * next check ask), a newer proof is never replaced by an older one, and
+ * `checked_at` moves only for a new row.
+ */
+export async function publishBaseTipProof(projectId: string, ref: string, tip: string, askedAt: number): Promise<void> {
+  const at = new Date(askedAt);
+  await db
+    .insert(baseTipChecks)
+    .values({ projectId, ref, tip, checkedAt: at, provenAt: at })
+    .onConflictDoUpdate({
+      target: [baseTipChecks.projectId, baseTipChecks.ref],
+      set: { tip, provenAt: at },
+      setWhere: and(
+        ne(baseTipChecks.checkedAt, EXPIRED),
+        or(isNull(baseTipChecks.provenAt), lt(baseTipChecks.provenAt, at)),
+      ),
+    });
 }

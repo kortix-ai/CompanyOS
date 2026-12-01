@@ -1,3 +1,4 @@
+import { configCommitMessage } from '../lib/config-commit-message';
 // Agent-config CRUD — the dashboard "agent builder" surface.
 //
 // One kortix.yaml block per agent holds its behavior keys and grants, plus the
@@ -17,9 +18,11 @@
 
 import { createRoute, z } from '@hono/zod-openapi';
 import { ignoredAgentSettings } from '@kortix/api-contract/runtime-relay';
-import { projects } from '@kortix/db';
 import {
+  AGENT_TITLE_MAX_LENGTH,
+  EVERY_GRANT,
   type ManifestIssue,
+  isManifestSyntaxError,
   SLUG_RE,
   SPACE_SLUG_RE,
 } from '@kortix/manifest-schema';
@@ -29,8 +32,7 @@ import { auth, boundedIssues, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { resolveTemplateBySlug } from '../../snapshots/templates';
 import { extractAgents, agentNotDeclaredError, grantsByAgent } from '../agents';
-import { projectBuiltinAgents } from '../lib/builtin-agents';
-import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey } from '../lib/my-kortix-agent';
+import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
 import { assertNoGrantEscalation, changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { isRepoFileNotFoundError, readRepoFile } from '../git';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/branches';
@@ -46,24 +48,26 @@ import {
   applyAgentConfigV3,
   applyDefaultAgentV2,
   normalizeRequiredConnectorAliases,
-  resolveBehaviorDraft,
   readAgentBlockV2,
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
-import { OpencodeAgentConfigSchema } from '../lib/compile-agent-config';
+import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
-import { metadataMerge } from '../lib/metadata-merge';
 import { loadManifestForEdit } from '../lib/triggers';
 import { allowStaleMirrorReads } from '../git/mirror';
 import { MANIFEST_FILENAME, manifestWrites } from '../triggers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
+import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
 // validateManifest via applyAgentConfigV3 — this schema only guards the shape.
+// `"*"` is kortix.yaml's spelling of every name; `all` is the wire's (both accepted).
 const GrantSetSchema = z.union([
   z.literal('all'),
+  z.literal('*'),
   z.literal('none'),
   z.array(z.string().min(1).max(200)).max(500),
 ]);
@@ -75,10 +79,11 @@ const ExcludableGrantSetSchema = z.union([
   z.object({ exclude: z.array(z.string().min(1).max(200)).max(500) }).strict(),
 ]);
 
-// `agents.<name>.tools`: all/none, an allowlist, or an exclude list.
+// `agents.<name>.tools`: "*"/all, none, an allowlist, or an exclude list.
 // validateManifest checks the names.
 const AgentToolsSchema = z.union([
   z.literal('all'),
+  z.literal('*'),
   z.literal('none'),
   z.array(z.string().min(1).max(200)).max(500),
   z.object({ exclude: z.array(z.string().min(1).max(200)).max(500) }).strict(),
@@ -89,6 +94,10 @@ const AgentBlockSchema = z
   .object({
     enabled: z.boolean().optional(),
     tools: AgentToolsSchema.optional(),
+    // The `environments` entry the agent runs in, or `default` (the Kortix image, open internet).
+    environment: z.string().min(1).max(128).regex(SLUG_RE).optional(),
+    // Deprecated request alias of `environment` from older clients: a template slug is the
+    // environment of the same name. The handler moves it to `environment`.
     sandbox: z.string().min(1).max(128).regex(SLUG_RE).optional(),
     // The agent's space (`agents.<name>.space`). Grouping only.
     // Empty string clears it (the handler drops empties).
@@ -110,19 +119,27 @@ const AgentBlockSchema = z
     commands: GrantSetSchema.optional(),
     extensions: ExcludableGrantSetSchema.optional(),
     codemode: z.enum(['on', 'only', 'off']).optional(),
+    // The agent's display name (`agents.<name>.title`). The key stays its id.
+    title: z.string().trim().min(1).max(AGENT_TITLE_MAX_LENGTH).optional(),
+    // A program agent's command (`agents.<name>.run`): each turn runs it in place of a model.
+    run: z.string().trim().min(1).max(4096).optional(),
+    // A program agent's run limit, a duration (`30m`). The manifest validator checks its range.
+    timeout: z.string().trim().min(1).max(32).optional(),
+    // What a full context does: `record` (default) resets onto the searchable record; `summary` compacts.
+    context: z.enum(['record', 'summary']).optional(),
     // Deprecated request alias of kortix_permissions. The handler normalizes it
     // (normalizeKortixPermissionAliases) before serialization.
     kortix_cli: GrantSetSchema.optional(),
+    // Obsolete (a session never checks out the repository at boot): accepted from
+    // older clients and dropped.
     repository_access: z.boolean().optional(),
-    // Deprecated input alias for older clients.
-    workspace: z.enum(['runtime', 'read', 'branch']).optional(),
+    // Obsolete: repos and setup live on the agent's environment (`environments.<name>`). Dropped.
+    workspace: z.unknown().optional(),
     // Server-owned; accepted so a GET → PUT round trip keeps working. Only the
     // value already in effect (the block's `prompt_file`) is allowed.
     file: z.string().max(1024).optional(),
     // The agent's behavior half: the behavior keys of its kortix.yaml block + its prompt.
-    behavior: OpencodeAgentConfigSchema.optional(),
-    // The pre-W4 name of `behavior`; see resolveBehaviorDraft.
-    opencode: OpencodeAgentConfigSchema.optional(),
+    behavior: AgentBehaviorConfigSchema.optional(),
     // Server-owned: the GET returns them, so a GET → PUT round trip carries
     // them back. The handler drops them and the declared
     // value stays. Strict-rejecting them made every save of such an agent 400.
@@ -181,15 +198,15 @@ export function registerAgentConfigRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/agents/{agentName}/config',
+      path: '/{workspaceId}/agents/{agentName}/config',
       tags: ['projects'],
       summary: 'Get an agent\'s configuration',
       ...auth,
-      request: { params: z.object({ projectId: z.string(), agentName: z.string() }) },
-      responses: { 200: json(z.any(), 'The agent config block'), ...errors(400, 403, 404) },
+      request: { params: z.object({ workspaceId: z.string(), agentName: z.string() }) },
+      responses: { 200: json(z.any(), 'The agent config block'), ...errors(400, 403, 404, 409) },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -208,6 +225,13 @@ export function registerAgentConfigRoutes(): void {
         manifest = await loadManifestForEdit(gitProject);
       } catch (e) {
         rethrowDatabaseError(e);
+        if (isManifestSyntaxError(e)) {
+          // Repair mode: My Kortix runs while kortix.yaml is not YAML, and its
+          // config is platform-owned. Every other agent names the error.
+          const builtinKey = enabledBuiltinAgentKey(agentName, { my_kortix: true });
+          if (builtinKey) return c.json(builtinAgentConfigView(builtinKey, null));
+          return c.json({ error: `kortix.yaml is not valid YAML (${e.message}). Only My Kortix runs until it is fixed.`, code: 'manifest_invalid' }, 409);
+        }
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -220,7 +244,7 @@ export function registerAgentConfigRoutes(): void {
       // A built-in agent the project runs (My Kortix, slug `mykortix`) is listed by
       // /detail but declared nowhere in kortix.yaml. Its config is
       // platform-owned: answer the read-only view, never the roster 404.
-      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw, loaded.row.metadata));
+      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentConfigView(builtinKey, read.defaultAgent));
 
       // A name the manifest does not declare is a 404, not an empty success:
@@ -238,8 +262,7 @@ export function registerAgentConfigRoutes(): void {
       if (read.block) {
         const promptText = await readPromptFileV3(gitProject, loaded.row.defaultBranch, read.block).catch(() => null);
         const view = agentConfigViewV3(read.block, promptText);
-        // `opencode` is the pre-W4 name of `behavior`, served until clients move.
-        block = { ...view.governance, behavior: view.behavior, opencode: view.behavior };
+        block = { ...view.governance, behavior: view.behavior };
       }
 
       return c.json({
@@ -263,12 +286,12 @@ export function registerAgentConfigRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/default-agent',
+      path: '/{workspaceId}/default-agent',
       tags: ['projects'],
       summary: 'Set the project default agent',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: {
           content: {
             'application/json': { schema: DefaultAgentBodySchema },
@@ -281,7 +304,7 @@ export function registerAgentConfigRoutes(): void {
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
@@ -320,14 +343,14 @@ export function registerAgentConfigRoutes(): void {
 
       manifest.raw = applied.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
+      const writes = manifestWrites(manifest, manifestPath);
       try {
         const gitProject = await withProjectGitAuth(loaded.row);
-        const writes = manifestWrites(manifest, manifestPath);
         await commitMultipleFilesToBranch(gitProject, {
           files: writes.files,
           deletes: writes.deletes,
           alsoExpect: writes.alsoExpect,
-          message: `chore: set default agent to ${agentName}`,
+          message: configCommitMessage(`chore: set default agent to ${agentName}`),
           branch: loaded.row.defaultBranch,
           expectedFileRevision:
             manifest.revision === undefined
@@ -356,10 +379,7 @@ export function registerAgentConfigRoutes(): void {
       // sits above between this handler's metadata read and write — the widest lost-
       // update window — so a whole-object write here could revert a routing pin
       // activated in that gap. The merge reads the CURRENT row under its own lock.
-      await db
-        .update(projects)
-        .set({ metadata: metadataMerge({ default_agent: agentName }), updatedAt: new Date() })
-        .where(eq(projects.projectId, projectId));
+      await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ default_agent: agentName }), updatedAt: new Date() });
 
       return c.json({ ok: true, default_agent: agentName });
     },
@@ -372,12 +392,12 @@ export function registerAgentConfigRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/agents/{agentName}/config',
+      path: '/{workspaceId}/agents/{agentName}/config',
       tags: ['projects'],
       summary: 'Set an agent\'s configuration',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string(), agentName: z.string() }),
+        params: z.object({ workspaceId: z.string(), agentName: z.string() }),
         body: { content: { 'application/json': { schema: AgentBlockSchema } } },
       },
       responses: {
@@ -386,7 +406,7 @@ export function registerAgentConfigRoutes(): void {
       },
     }),
     async (c: any) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -412,12 +432,14 @@ export function registerAgentConfigRoutes(): void {
       // `null`/`undefined` into the YAML block.
       const {
         behavior: behaviorName,
-        opencode: preW4BehaviorName,
         file: requestedFile,
         network_egress: _declaredEgress,
         harnesses: _declaredHarnesses,
-        ...governanceRaw
+        workspace: _obsoleteWorkspace,
+        sandbox: legacySandbox,
+        ...governanceFields
       } = parsed.data;
+      const governanceRaw = { ...governanceFields, ...(governanceFields.environment === undefined && legacySandbox !== undefined ? { environment: legacySandbox } : {}) };
       const normalizedGovernance = normalizeRequiredConnectorAliases(governanceRaw);
       if (!normalizedGovernance.ok) {
         return c.json({ error: normalizedGovernance.error, code: 'invalid_body' }, 400);
@@ -444,21 +466,25 @@ export function registerAgentConfigRoutes(): void {
 
       // A built-in agent's configuration is platform-owned: a write here would
       // only add an `agents.meta` block that the platform ignores.
-      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw, loaded.row.metadata));
+      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
-      if (typeof governanceBlock.sandbox === 'string') {
-        try {
-          await resolveTemplateBySlug(await withProjectGitAuth(loaded.row), governanceBlock.sandbox);
-        } catch {
+      if (typeof governanceBlock.environment === 'string') {
+        const declared = manifest.raw.environments as Record<string, unknown> | undefined;
+        // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.
+        const known =
+          governanceBlock.environment === 'default' ||
+          Boolean(declared && governanceBlock.environment in declared) ||
+          (await resolveTemplateBySlug(await withProjectGitAuth(loaded.row), governanceBlock.environment).then(() => true, () => false));
+        if (!known) {
           return c.json(
             {
-              error: `Unknown sandbox template "${governanceBlock.sandbox}"`,
+              error: `Unknown environment "${governanceBlock.environment}"`,
               code: 'invalid_config',
               ...boundedIssues([
                 {
-                  path: `agents.${agentName}.sandbox`,
-                  message: 'must name an available project template or "default".',
+                  path: `agents.${agentName}.environment`,
+                  message: `must name an environment declared under \`environments\`, a sandbox template of this workspace, or "default" (the Kortix image).`,
                   severity: 'error',
                 },
               ]),
@@ -473,7 +499,6 @@ export function registerAgentConfigRoutes(): void {
         governance: governanceBlock,
         requestedFile,
         behavior: behaviorName,
-        opencode: preW4BehaviorName,
       });
       if (!edit.ok) return c.json(edit.body, edit.status);
 
@@ -482,7 +507,7 @@ export function registerAgentConfigRoutes(): void {
       if (writtenBlock) dropEmptyPolicySets(writtenBlock);
       // `tools` omitted is every tool, the one grant that defaults open: write
       // it so the file says what the agent holds.
-      if (writtenBlock && writtenBlock.tools === undefined) writtenBlock.tools = 'all';
+      if (writtenBlock && writtenBlock.tools === undefined) writtenBlock.tools = EVERY_GRANT;
       // Re-parse through the runtime grant reader before committing.
       const parsedCheck = extractAgents({ ...manifest, raw: edit.raw });
       const parseProblem = parsedCheck.errors.find((e) => e.name === agentName);
@@ -501,6 +526,12 @@ export function registerAgentConfigRoutes(): void {
           PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
         );
       }
+      // Moving the agent onto another environment can change what its sandbox reaches: the
+      // permission an environment edit needs (`environments` in change-request-policy.ts).
+      const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
+      if ((writtenBlock?.environment ?? null) !== environmentBefore) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+      }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
       await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
 
@@ -511,8 +542,7 @@ export function registerAgentConfigRoutes(): void {
       // single-file commits would let the second write fail AFTER the first
       // landed, stranding kortix.yaml and the agent's prompt file out of sync —
       // commitMultipleFilesToBranch (git/branches.ts) commits every file in one
-      // tree/commit, same helper the marketplace install/uninstall paths use
-      // for their own atomic multi-file writes (marketplace-install-session.ts).
+      // tree/commit.
       const writes = manifestWrites(manifest, manifestPath);
       // The edited prompt file wins over its healed copy (a legacy manifest's first write).
       const files = [...writes.files.filter((file) => file.path !== edit.extraWrite?.path), ...(edit.extraWrite ? [edit.extraWrite] : [])];
@@ -526,7 +556,7 @@ export function registerAgentConfigRoutes(): void {
           files,
           deletes: writes.deletes,
           alsoExpect: writes.alsoExpect,
-          message,
+          message: configCommitMessage(message),
           branch: loaded.row.defaultBranch,
           expectedFileRevision:
             manifest.revision === undefined
@@ -565,8 +595,7 @@ export function registerAgentConfigRoutes(): void {
 type AgentConfigEditInput = {
   governance: AgentBlock;
   requestedFile: string | undefined;
-  behavior: z.infer<typeof OpencodeAgentConfigSchema> | undefined;
-  opencode: z.infer<typeof OpencodeAgentConfigSchema> | undefined;
+  behavior: z.infer<typeof AgentBehaviorConfigSchema> | undefined;
 };
 
 type ManifestForEdit = Awaited<ReturnType<typeof loadManifestForEdit>>;
@@ -597,13 +626,9 @@ async function prepareAgentConfigV3(
   } catch (err) {
     return { ok: false, status: 502, body: { error: `Failed to read the agent's prompt file: ${(err as Error).message || String(err)}` } };
   }
-  const stored = currentBlock ? agentConfigViewV3(currentBlock, promptText).behavior : {};
-  const resolved = resolveBehaviorDraft({ behavior: input.behavior, opencode: input.opencode }, stored);
-  if (!resolved.ok) return { ok: false, status: 400, body: { error: resolved.error, code: 'invalid_body' } };
-
   const applied = applyAgentConfigV3(manifest, agentName, {
     governance: { ...input.governance, ...(input.requestedFile !== undefined ? { file: input.requestedFile } : {}) },
-    behavior: resolved.draft,
+    behavior: input.behavior,
   });
   if (!applied.ok) return { ok: false, status: 400, body: { error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) } };
 
@@ -617,7 +642,7 @@ async function prepareAgentConfigV3(
     responseBlock: (written) => {
       const read = readAgentBlockV2(written, agentName);
       const view = agentConfigViewV3((read.ok ? read.block : null) ?? {}, promptWrite?.content ?? promptText);
-      return { ...view.governance, behavior: view.behavior, opencode: view.behavior };
+      return { ...view.governance, behavior: view.behavior };
     },
   };
 }

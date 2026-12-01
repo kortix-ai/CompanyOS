@@ -13,6 +13,7 @@ const REPLIED_IN_KEY: Record<ChannelSend['platform'], string> = {
   Teams: 'text72b5b0c53de9',
   Slack: 'textfc73e9ad2dae',
   Telegram: 'text8faf56a14a8d',
+  Discord: 'text3416de570ab5',
 };
 
 /** "Replied in Microsoft Teams" — the row title for a channel send. */
@@ -42,7 +43,7 @@ export function ChannelSendCard({ send }: { send: ChannelSend }) {
   const channelName = binding ? slackConversationName(binding) : null;
   const text = channelSendText(send);
   return (
-    <div className="border-border/60 bg-muted/40 flex max-w-[80%] flex-col gap-1.5 rounded-lg border px-4 py-2.5">
+    <div className="border-border bg-muted/40 flex max-w-[80%] flex-col gap-1.5 rounded-lg border px-4 py-2.5">
       <div className="flex items-center gap-2">
         <ChannelBrandMark platform={send.platform} />
         <span className="text-xs font-medium" style={{ color }}>

@@ -12,14 +12,14 @@ Three things, one per question:
   Its slug is what `kortix connectors call <slug> <action>` takes. An app is
   installed once per way.
 - **Account**: WHO a call runs as. A sign-in on the profile, shared with the
-  project or private to one member. One profile holds several.
+  workspace or private to one member. One profile holds several.
 - **Rule set** (a policy set): WHAT one agent may do on the profile. Named
   tool rules, given to an agent in `agents.<name>.policy_sets`.
 
 Every call is decided in this order. The first layer with a matching rule
 decides:
 
-1. project `policies:` (nothing overrides them);
+1. workspace `policies:` (nothing overrides them);
 2. the calling agent's rule set on this profile;
 3. the profile's base `policies:`;
 4. `sensitive: true` → approval;
@@ -32,15 +32,24 @@ audits it. The sandbox carries only `KORTIX_TOKEN`.
 <fast-path>
 1. **See what exists.** `kortix connectors ls`: slugs, status, and an
    `ACCOUNTS` column.
-2. **Add an app the project lacks**, then hand the human the link:
+2. **Add an app the workspace lacks**, then hand the human the link:
    ```sh
    kortix connectors catalog <name>          # `installed as <slug>` = it is already here
-   kortix connectors catalog install <id>    # e.g. kortix:linear, composio:gmail; live at once
+   kortix connectors catalog install <id>    # e.g. kortix:linear, kortix:gmail; live at once
    kortix connectors connect <slug>          # prints the sign-in link for the human
    ```
    Install prints the next step. `Ready` means no sign-in is needed: call it.
    Exit 3 means the app is already installed: use that slug. When the human
    finishes signing in, Kortix tells you; do not mint a second link.
+   For an account the whole workspace uses, `connect <slug> --owner workspace`.
+   A trigger or automation runs only on that shared account: for one, mint
+   the `--owner workspace` link (tool: `for_trigger=true`) and only that one.
+   Never post a private link first and a shared one after it.
+   Every member may connect their own account. A shared one
+   (`--owner workspace`) needs `workspace.connector.connections.manage`: a
+   declared agent holds it through its `kortix_permissions`, My Kortix through
+   its person's role (an owner, admin or manager). A refusal names the missing
+   permission and who holds it.
 3. **Pick the account** (see `<accounts>`). With 2 or more accounts, pass
    `--account "<label>"`.
 4. **Read the action before calling it.** `kortix connectors show <slug>.<action>`
@@ -78,6 +87,20 @@ Every time you call a profile you have not listed accounts for:
    with `kortix connectors accounts <slug> --default <label>`.
 
 Report which account ran when it could matter: read the result's `account`.
+
+**Which agents can call a profile** is two gates, and both must pass: the
+agent's grant (`connectors:` in kortix.yaml) and an account the agent may use.
+A shared account limited to named agents
+(`kortix connectors connections share <connection-id> --agent <name>`) refuses
+every other agent, so a grant alone does not mean the agent can call.
+`kortix connectors agents <slug>` answers both. Per agent (`--json`):
+`may_use` (granted, and a shared account allows it), `can_call` (it can call
+now) and `blocked_by` (`not_granted`, `no_account`, `not_signed_in`,
+`policy_set_missing`). Per shared account: `allowed_agents`. Answer "who can
+use X" from `may_use` and `can_call`, never from `granted` alone, and say
+when the only allowed account still needs a sign-in. A private account
+reaches an agent only in its owner's private sessions: it is counted in
+`private_accounts`, never credited to an agent.
 
 ```sh
 $ kortix connectors accounts gmail
@@ -131,25 +154,29 @@ Search the catalog first:
 kortix connectors catalog gmail                     # one row per app
 kortix connectors catalog crm --kind mcp,composio   # kortix, mcp, composio, openapi, graphql
 kortix connectors catalog notes --one-click         # apps the human connects by signing in
-kortix connectors catalog show composio:gmail       # every way to connect it + its tools
+kortix connectors catalog show kortix:gmail         # every way to connect it + its tools
 ```
 
 Ways to connect, best first (the first is marked `recommended`):
 
 0. built by Kortix (`kind: kortix`): the channels Slack, Microsoft Teams,
-   Email and Telegram, and Computer. They are never installed. The human
-   sets them up: `kortix channels connect` (Slack; `--platform teams`),
-   `kortix channels email inboxes add`, Telegram on its web page, Computer
+   Email, Telegram and Discord, and Computer. They are never installed. The
+   human sets them up: `kortix channels connect` (Slack; `--platform teams`),
+   `kortix channels email inboxes add`, Telegram and Discord on their web
+   pages, Computer
    with `npx --yes @kortix/agent-tunnel@latest connect` on that machine or
    the desktop app;
-1. a one-click MCP server: the vendor's own; the human only signs in;
+1. a one-click MCP server: the vendor's own, or Kortix's own for Gmail,
+   Google Calendar, Drive, Docs and Sheets (`kortix:gmail`,
+   `kortix:google_calendar`, …: Composio's tool names and arguments, so a
+   Composio skill or rule works unchanged); the human only signs in;
 2. Composio: a third-party partner that runs the sign-in (one click);
 3. an MCP server that needs the human's own OAuth app or key, then the REST
    (OpenAPI) and GraphQL APIs: they need a key or token after install.
 
 ```sh
 kortix connectors catalog install kortix:linear
-kortix connectors catalog install composio:gmail --name "Support inbox"
+kortix connectors catalog install kortix:gmail --name "Support inbox"
 kortix connectors catalog install <id> --way <way-id>
 ```
 
@@ -158,6 +185,11 @@ it already has. `--new-profile` makes a second profile; use it only for a
 human who asks for one. Another way of connecting (Stripe over MCP and over
 REST) is its own profile: different tools, different sign-in.
 
+The catalog is an index, not a list of what may be connected. Prefer the
+vendor's own MCP server over Composio whenever it exists. A way marked
+`catalogue has no URL` installs with the server URL: get it from the human or
+the vendor's docs, then
+`kortix connectors catalog install <id> --way <way-id> --url <url>`.
 The catalog is large, not complete. When it lacks the app, search the web for
 the vendor's MCP server (its developer docs, registry.modelcontextprotocol.io)
 or OpenAPI spec, then add it:
@@ -167,9 +199,12 @@ kortix connectors add acme --provider mcp --url https://mcp.acme.com/mcp --trans
 kortix connectors add acme --provider openapi --spec https://acme.com/openapi.json --apply
 ```
 
-Without `--apply`, `add` edits only this session branch's `kortix.yaml`. In a
-governed agent, a URL that is not in the catalog returns
-`custom_connector_needs_human` with a `setup_url`: hand it to the human.
+Without `--apply`, `add` edits the `kortix.yaml` of the clone you are in
+(`kortix workspaces clone`; `/workspace` has none at boot), landed through a change request. A
+server URL that neither the catalog publishes nor the workspace already has
+needs a one-time approval of that exact URL: the answer is
+`custom_connector_needs_human` with a `setup_url`. Hand the human the link;
+it opens the server prefilled, and adding it is the approval. Do not retry.
 
 Credentials:
 - an API key the human gave you: `kortix secrets set NAME=- --scope connector`,
@@ -196,17 +231,17 @@ agent's set.
 ```yaml
 connectors:
   - slug: gmail
-    provider: composio
-    app: gmail
+    provider: mcp
+    url: https://google.mcp.kortix.com/gmail
     policy_sets:
       read_only:
         description: Read and search, never send
         policies:
-          - match: send_*
+          - match: /^(send_|reply_to_thread$|forward_message$)/   # every way Gmail sends
             action: block
 agents:
   support:
-    tools: all
+    tools: "*"
     connectors: [gmail]
     policy_sets:
       gmail: read_only
@@ -217,22 +252,31 @@ Each command commits `kortix.yaml` on the default branch and syncs:
 ```sh
 kortix connectors policy-sets gmail ls                                  # sets + the agents that use each
 kortix connectors policy-sets gmail create read_only --template read-only   # or ask-before-writes
-kortix connectors policy gmail --policy-set read_only set "send_*" block   # ls, set, rm, clear
+kortix connectors policy gmail --policy-set read_only set "/^(send_|reply_to_thread$|forward_message$)/" block   # ls, set, rm, clear
 kortix connectors policy gmail effective --policy-set read_only         # what each tool does now
 kortix connectors policy-sets gmail rename read_only readonly           # agents move with it
 kortix connectors policy-sets gmail rm readonly                         # refused while an agent uses it
 kortix agents scope support --policy-set gmail=read_only                # gmail=base removes the entry
-kortix connectors agents gmail                                          # who calls gmail, with which set
+kortix connectors agents gmail                                          # who can call gmail, through which account, with which set
 kortix connectors rules                                                 # every agent × every profile
 ```
 
+- **A rule about an action covers every tool that does it.** List the
+  profile's tools first (`kortix connectors catalog tools <app>` when no account
+  is signed in, else `policy <slug> effective`). Gmail sends through
+  `send_email`, `send_draft`, `reply_to_thread` and `forward_message`, so
+  `send_*` alone leaves replies and forwards free.
+- **A rule for everyone goes in the base rules** (`kortix connectors policy
+  <slug> set "<match>" ask`, no `--policy-set`). A rule set binds one agent
+  only: you, the person's own token and every other agent keep the base rules.
+- Say what a rule does only after `policy <slug> effective` shows it.
 - `--template read-only` blocks every tool that is not a read;
   `ask-before-writes` asks for them. Unknown-risk tools count as writes.
   Check the result with `policy <slug> effective`.
 - A name is `[a-z0-9][a-z0-9_-]{0,63}`; `base` is reserved. Channel profiles
   and `computer` hold no sets.
-- Changing any agent's `policy_sets` needs `project.agent.write` AND
-  `project.connector.write`. Without both in your own grant you cannot change
+- Changing any agent's `policy_sets` needs `workspace.agent.write` AND
+  `workspace.connector.write`. Without both in your own grant you cannot change
   any entry, your own included (`403 agent_grant_escalation`): ask the human.
 - `list_connectors` (MCP) shows `policy_set` per profile: the set YOUR agent
   runs under, `null` for base rules.
@@ -276,18 +320,18 @@ decides which accounts a call reaches:
 | App, browser | `backendUrl: '/_kortix/api/v1'` + `kortixAppViewerToken()` (App set to `--viewer api`) | the viewer's shared and private accounts |
 | App, server | `createAppViewerKortix(request, { backendUrl })` | the same, per request |
 | Convex action, App job with no viewer | a service account bearer (`kortix_sa_…`) in an env var | shared accounts nobody narrowed; never a private one |
-| External program, CI | a personal access token, `kortix tokens new <name> --project <id>` | the token owner's shared and private accounts |
+| External program, CI | a personal access token, `kortix tokens new <name> --workspace <id>` | the token owner's shared and private accounts |
 
 A service account is a human step: ask the person to run
 `kortix tokens service-accounts new <name>` and
-`kortix access grant --service-account <id> --role member --project <id>`,
+`kortix access grant --service-account <id> --role member --workspace <id>`,
 and to store the bearer (`npx convex env set KORTIX_API_KEY …` for Convex; a
-project secret under `apps.<slug>.secrets` for an App, not named `KORTIX_*`).
+workspace secret under `apps.<slug>.secrets` for an App, not named `KORTIX_*`).
 Build the rest while you wait. Recipes: `references/sdk.md`.
 </from-apps-and-backends>
 
 <rules>
-- Decision order: project rules → your rule set → base rules → sensitive →
+- Decision order: workspace rules → your rule set → base rules → sensitive →
   default mode. A `policy_block` (with `policy_set` when your set decided)
   or `policy_set_missing` is final: tell the human which set blocked which
   action. Never route around it through another profile, account, or raw key.
@@ -301,6 +345,16 @@ Build the rest while you wait. Recipes: `references/sdk.md`.
 - Use the CLI for one-off actions; `@kortix/sdk` for durable workflows and
   for App, backend and program code. Never use raw provider tokens.
 - Confirm irreversible work before a destructive call.
+- `rm --apply`, `add --apply`, `catalog install` and the `policy` and
+  `policy-sets` commands change `kortix.yaml` on the default branch at once,
+  with no change request. Run them only for what the human asked. To propose
+  a change for review, edit `kortix.yaml` in your clone and open a change
+  request; merging one that changes `connectors`, `policies` or `policy`
+  needs `workspace.connector.write`.
+- Never write a key, token or password into a file: code, `kortix.yaml`
+  (`headers:` included) or `.env`. Store it with `kortix secrets set` or
+  `kortix secrets request` (Credentials above). A change request whose commits
+  add one does not merge (`409 CR_SECRET_DETECTED`).
 </rules>
 
 </skill>

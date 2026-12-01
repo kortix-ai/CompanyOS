@@ -1,18 +1,31 @@
 'use client';
 
-import type { ProjectSession, ProjectSpace } from '@kortix/sdk';
-import { type UseProjectSessionsOptions, useProjectSessions } from '@kortix/sdk/react';
+import { type ProjectSession, type ProjectSpace } from '@kortix/sdk';
 import {
+  type UseProjectSessionsOptions,
+  useFeatureFlag,
+  useProjectSessions,
+  useSessionNeedsYou,
+  useWorkspaceSpaceActivity,
+} from '@kortix/sdk/react';
+import {
+  ArrowBendUpLeftIcon,
   CaretRightIcon,
-  ChatTeardropTextIcon,
+  CopyIcon,
+  DotsThreeIcon,
   type Icon,
   LightningIcon,
   LinkSimpleIcon,
+  MarkdownLogoIcon,
   PulseIcon,
   TimerIcon,
+  TrashIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   WebhooksLogoIcon,
 } from '@phosphor-icons/react';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { SpaceMentionContext } from '../../session/composer/menus/space-mentions';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -24,14 +37,32 @@ import { Button } from '../../primitives/button';
 import { EntityAvatar } from '../../primitives/entity-avatar';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
+import { Calendar } from '../../primitives/calendar';
+import { Popover, PopoverAnchor, PopoverContent } from '../../primitives/popover';
+import { Separator } from '../../primitives/separator';
+import { successToast } from '../../primitives/toast';
+import { SessionDeleteModal } from '../../session/actions/session-delete-modal';
+import { useUiViewerId } from '../../providers/ui-provider';
 import Loading from '../../primitives/loading';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { sessionDisplayLabel, sessionDisplayStatus } from '../../session/actions/session-label';
 import { participantLabel } from '../../session/participants/session-participants';
+import { MentionChip } from '../../session/thread/mention-chip';
+import { TypingIndicator, useElapsedLabel } from '../../session/thread/typing-indicator';
+import { formatDuration } from '../../internal/session-types';
 import { MESSAGE_TEXT_CLASS, MessageRow } from '../../session/turn/message-row';
+import { MessageReactions, QuestionChips, QuickReactions, ReactionsProvider } from './message-reactions';
+import { CopyThreadLinkButton, MessageCopyMenu, ToolbarButton } from './message-toolbar';
 import { SolidCheckIcon } from '../../internal/icons/solid-check-icon';
-import { RememberThisButton } from '../memory/remember-this';
-import { SessionStatusMark } from '../sidebar/session-status-mark';
+import { SessionStatusMark } from '../../session/list/session-status-mark';
 import {
   agentLabel,
   buildSpaceTimeline,
@@ -40,11 +71,24 @@ import {
   firstPromptTruncated,
   gutterTime,
   lastReplyLabel,
+  messageMentionSegments,
+  type MentionCandidate,
+  kortixRootText,
+  postSegments,
+  rootPostAuthor,
   threadIsWorking,
   threadMessageText,
   threadStatus,
   type TimelineDay,
+  type TimelineJoin,
+  jumpTargetDate,
+  markdownToPlainText,
+  timelineEntries,
 } from './space-timeline';
+import { oneLineWithoutEmails, spaceDisplayName } from './space-identity';
+import { useMentionNames } from './space-people';
+import { type Principal, PrincipalHover, useMemberIdByName } from './principal-card';
+import { usePersonalSpaceName } from './use-personal-space-name';
 
 /** What a thread waits on the viewer for: none, an answer (question or approval), or a review. */
 type NeedsYou = 'answer' | 'review' | null;
@@ -84,7 +128,8 @@ export function useSpaceThreads(
     spaceId,
     parent: 'root',
     enabled: !!spaceId,
-    refetchInterval: (sessions) => (sessions.some(threadIsWorking) ? 5_000 : 15_000),
+    // A thread whose hidden worker runs (`active_child_agent`) polls like a working one.
+    refetchInterval: (sessions) => (sessions.some((session) => threadIsWorking(session) || !!session.active_child_agent) ? 5_000 : 15_000),
     pollFirstPageOnly: true,
   });
 }
@@ -145,11 +190,45 @@ export function SpaceTimeline({
   const t = useTranslations('spaces.view');
   const locale = useLocale();
   const days = useMemo(() => buildSpaceTimeline(threads.sessions), [threads.sessions]);
+  // The channel's activity: who joined or was added, and which agents were added or removed, on the day it happened.
+  const activity = useWorkspaceSpaceActivity(projectId, space.kind === 'channel' ? space.space_id : undefined);
+  const joins = useMemo<TimelineJoin[]>(() => activity.data ?? [], [activity.data]);
+  const groups = useMemo(() => timelineEntries(days, joins, !threads.hasNextPage), [days, joins, threads.hasNextPage]);
   const loading = threads.isLoading || threads.isScanning;
+
+  // Jump to a date: older pages load until one holds a message from that day or
+  // earlier (at most 20), then the closest day at or after it scrolls into view.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const jumpRef = useRef<{ target: number; pages: number } | null>(null);
+  const [jumpTick, setJumpTick] = useState(0);
+  const jumpTo = (target: Date | 'first') => {
+    jumpRef.current = { target: target === 'first' ? Number.NEGATIVE_INFINITY : target.getTime(), pages: 0 };
+    setJumpTick((tick) => tick + 1);
+  };
+  useEffect(() => {
+    const job = jumpRef.current;
+    if (!job) return;
+    const oldest = threads.sessions.reduce((min, session) => Math.min(min, Date.parse(session.created_at)), Number.POSITIVE_INFINITY);
+    if (oldest > job.target && threads.hasNextPage && job.pages < 20) {
+      if (!threads.isFetchingNextPage) {
+        job.pages += 1;
+        void threads.fetchNextPage();
+      }
+      return;
+    }
+    jumpRef.current = null;
+    const sections = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>('[data-day]') ?? []);
+    const section = sections.find((el) => Number(el.dataset.day) >= job.target) ?? sections.at(-1);
+    section?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [jumpTick, threads]);
   const needsYou = useThreadNeedsYou(projectId);
+  // Reactions (`channels`): one read for every thread on screen, the newest 100.
+  const threadIds = useMemo(() => threads.sessions.slice(-100).map((session) => session.session_id), [threads.sessions]);
+  // Chat (`chat`): Kortix's newest reply shows under each message.
+  const oneChat = useFeatureFlag(projectId, 'chat').enabled;
   const now = new Date();
 
-  const dayLabel = (day: TimelineDay) => {
+  const dayLabel = (day: { date: Date }) => {
     const kind = dayKind(day.date, now);
     if (kind === 'today') return t('today');
     if (kind === 'yesterday') return t('yesterday');
@@ -168,7 +247,8 @@ export function SpaceTimeline({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
+    <ReactionsProvider projectId={projectId} sessionIds={threadIds}>
+    <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto">
       <div className="pt-4 pb-3">
         {threads.isError && !threads.data ? (
           <div className="px-5 py-8">
@@ -181,38 +261,47 @@ export function SpaceTimeline({
             ) : (
               <SpaceWelcome space={space} empty={days.length === 0} />
             )}
-            {days.map((day) => (
-              <section key={day.date.getTime()} aria-label={dayLabel(day)}>
-                <DayDivider label={dayLabel(day)} />
-                {day.threads.map((session) => (
-                  <ThreadRow
-                    key={session.session_id}
-                    session={session}
-                    space={space}
-                    needsYou={needsYou(session)}
-                    selected={session.session_id === selectedId}
-                    onOpen={() => onOpenThread(session.session_id)}
-                  />
-                ))}
+            {groups.map((day) => (
+              <section key={day.date.getTime()} data-day={day.date.getTime()} aria-label={dayLabel(day)}>
+                <DayDivider label={dayLabel(day)} onJump={jumpTo} />
+                {day.entries.map((entry) =>
+                  entry.kind === 'join' ? (
+                    <JoinRow key={`join:${entry.join.id}`} join={entry.join} />
+                  ) : (
+                    <ThreadRow
+                      key={entry.session.session_id}
+                      projectId={projectId}
+                      session={entry.session}
+                      space={space}
+                      needsYou={needsYou(entry.session)}
+                      latestReply={oneChat}
+                      selected={entry.session.session_id === selectedId}
+                      onOpen={() => onOpenThread(entry.session.session_id)}
+                    />
+                  ),
+                )}
               </section>
             ))}
           </>
         )}
       </div>
     </div>
+    </ReactionsProvider>
   );
 }
 
 /** The top of the history: "Welcome to #name" for a channel, the DM's agent for a DM. */
 function SpaceWelcome({ space, empty }: { space: ProjectSpace; empty: boolean }) {
   const t = useTranslations('spaces.view');
+  const personalName = usePersonalSpaceName();
   if (space.kind === 'dm' && space.dm_agent_name) {
+    // A private space with one agent: the space's name over who sees it.
     const agent = agentLabel(space.dm_agent_name);
     return (
       <div className="space-y-3 px-5 pt-16 pb-6">
         <AgentMark slug={space.dm_agent_name} size={42} label={agent} />
         <div className="space-y-1.5">
-          <h2 className="text-2xl font-semibold tracking-tight text-balance">{agent}</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-balance">{spaceDisplayName(space, personalName)}</h2>
           <p className="text-muted-foreground text-sm text-pretty">{t('dmIntro', { agent })}</p>
         </div>
       </div>
@@ -229,14 +318,107 @@ function SpaceWelcome({ space, empty }: { space: ProjectSpace; empty: boolean })
   );
 }
 
-/** A centred pill on a hairline: "Today", "Yesterday", "Thursday, October 15". */
-function DayDivider({ label }: { label: string }) {
+/**
+ * A centred label on a hairline: "Today", "Yesterday", "Thursday, October 15".
+ * The label opens Jump to: Today, Yesterday, a week or a month ago, the first
+ * message, or a picked date.
+ */
+function DayDivider({ label, onJump }: { label: string; onJump: (target: Date | 'first') => void }) {
+  const t = useTranslations('spaces.view.jump');
+  const [picking, setPicking] = useState(false);
+  const now = new Date();
   return (
-    <div className="relative flex items-center justify-center py-2" aria-hidden>
-      <div className="bg-border absolute inset-x-0 top-1/2 h-px" />
-      <span className="bg-background text-foreground relative rounded-full border px-3 py-0.5 text-xs font-medium">
-        {label}
+    <div className="relative flex items-center justify-center py-2">
+      {/* The global border (0.8px `border-border`), not a 1px fill. */}
+      <div aria-hidden className="absolute inset-x-0 top-1/2 border-t" />
+      <Popover open={picking} onOpenChange={setPicking}>
+        <DropdownMenu>
+          <PopoverAnchor asChild>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={t('label', { day: label })}
+                // No pill: the label on the hairline, its background masking the line; the hit area reaches past it.
+                className="bg-background text-muted-foreground hover:text-foreground focus-visible:ring-ring hit-area-x-2 hit-area-y-2 relative px-3 py-0.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none"
+              >
+                {label}
+              </button>
+            </DropdownMenuTrigger>
+          </PopoverAnchor>
+          <DropdownMenuContent align="center" className="min-w-44">
+            <DropdownMenuLabel>{t('title')}</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={() => onJump(jumpTargetDate('today', now))}>{t('today')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onJump(jumpTargetDate('yesterday', now))}>{t('yesterday')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onJump(jumpTargetDate('week', now))}>{t('week')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onJump(jumpTargetDate('month', now))}>{t('month')}</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onJump('first')}>{t('first')}</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setPicking(true)}>{t('pick')}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <PopoverContent align="center" className="w-auto p-0">
+          <Calendar
+            mode="single"
+            disabled={{ after: now }}
+            onSelect={(picked) => {
+              if (!picked) return;
+              setPicking(false);
+              onJump(picked);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+/**
+ * One activity line, quiet, on the day it happened: "Ana joined", "Ana was
+ * added by Jay", "Kortix was added by Jay", "Kortix was removed by Jay". Its
+ * mark sits in the avatar column: an arrow for a person, the agent's own mark
+ * for an agent added, an arrow out for an agent removed.
+ */
+function JoinRow({ join }: { join: TimelineJoin }) {
+  const t = useTranslations('spaces.view.activity');
+  const locale = useLocale();
+  const at = new Date(join.at);
+  const agent = join.subject.kind === 'agent';
+  const name = agent ? agentLabel(join.subject.id) : join.subject.name;
+  const strong = (chunks: ReactNode) => <span className="text-foreground font-medium">{chunks}</span>;
+  const values = { name, actor: join.actor?.name ?? '', b: strong };
+  const key =
+    join.kind === 'member_joined'
+      ? 'joined'
+      : join.kind === 'member_added'
+        ? join.actor
+          ? 'added'
+          : 'addedUnknown'
+        : join.kind === 'agent_added'
+          ? join.actor
+            ? 'added'
+            : 'addedUnknown'
+          : join.actor
+            ? 'removed'
+            : 'removedUnknown';
+  return (
+    <div className="text-muted-foreground flex items-center gap-3 px-5 py-1.5 text-sm">
+      <span className="flex w-10 shrink-0 justify-center">
+        {join.kind === 'agent_added' ? (
+          <AgentMark slug={join.subject.id} size={21} tile={28} label={name} />
+        ) : (
+          <span aria-hidden className="bg-muted flex size-7 items-center justify-center rounded-md">
+            {join.kind === 'agent_removed' ? (
+              <ArrowLeftIcon className="size-4" />
+            ) : (
+              <ArrowRightIcon className="text-kortix-green size-4" />
+            )}
+          </span>
+        )}
       </span>
+      <span className="min-w-0 truncate">{t.rich(key, values)}</span>
+      <time dateTime={join.at} className="shrink-0 text-xs tabular-nums">
+        {at.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })}
+      </time>
     </div>
   );
 }
@@ -268,15 +450,20 @@ function triggerAuthor(session: ProjectSession): { name: string; icon: Icon } | 
  * its author: a new thread is a new top-level message.
  */
 function ThreadRow({
+  projectId,
   session,
   space,
   needsYou,
+  latestReply = false,
   selected,
   onOpen,
 }: {
+  projectId: string;
   session: ProjectSession;
   space: ProjectSpace;
   needsYou: NeedsYou;
+  /** Chat (`chat`): the agent's newest reply shows under the message. */
+  latestReply?: boolean;
   selected: boolean;
   onOpen: () => void;
 }) {
@@ -285,26 +472,53 @@ function ThreadRow({
   const created = new Date(session.created_at);
   // A trigger's run reads as the trigger: its name and its type's glyph.
   const trigger = triggerAuthor(session);
+  // A thread Kortix started (Chat) reads as Kortix's own message.
+  const byKortix = kortixRootText(session) !== null;
   // A trigger or an API key starts a thread as a service account: an agent tile, not a person.
-  const machine = trigger !== null || session.owner_type === 'service_account';
+  const machine = trigger !== null || byKortix || session.owner_type === 'service_account';
   // The profile name, never a raw email (`participantLabel`).
   const name = trigger
     ? trigger.name
-    : machine
+    : byKortix
+      ? agentLabel(rootPostAuthor(session) ?? session.agent_name ?? space.dm_agent_name ?? t('agentFallback'))
+      : machine
       ? agentLabel(session.owner_name || t('agentFallback'))
       : participantLabel({ name: session.owner_name ?? null, email: session.owner_email ?? null }) ||
         t('authorFallback');
 
+  // Who the avatar and the name open: the agent of a Kortix post, the person who wrote it; a trigger or an API key has no card.
+  const agentSlug = byKortix ? (rootPostAuthor(session) ?? session.agent_name ?? space.dm_agent_name) : null;
+  const principal: Principal | null = byKortix
+    ? agentSlug
+      ? { kind: 'agent', name: agentSlug }
+      : null
+    : machine
+      ? null
+      : {
+          kind: 'person',
+          userId: session.created_by ?? null,
+          name,
+          email: session.owner_email ?? null,
+          avatarUrl: session.owner_avatar_url ?? null,
+        };
+  const card = (node: ReactNode, focusable = true) =>
+    principal ? (
+      <PrincipalHover projectId={projectId} principal={principal} focusable={focusable}>
+        {node}
+      </PrincipalHover>
+    ) : (
+      node
+    );
   return (
     <MessageRow
       selected={selected}
-      avatar={
+      avatar={card(
         machine ? (
           trigger ? (
             <EntityAvatar icon={trigger.icon} label={name} size="lg" />
           ) : (
             <AgentMark
-              slug={session.agent_name ?? space.dm_agent_name ?? DEFAULT_AGENT_SLUG}
+              slug={(byKortix ? rootPostAuthor(session) : null) ?? session.agent_name ?? space.dm_agent_name ?? DEFAULT_AGENT_SLUG}
               size={28}
               // 36px, the `lg` avatar column (`w-10`): the 40px tile would overflow it.
               tile={36}
@@ -312,26 +526,187 @@ function ThreadRow({
             />
           )
         ) : (
-          <UserAvatar email={session.owner_email ?? ''} name={name} avatarUrl={session.owner_avatar_url} size="lg" />
-        )
-      }
-      name={name}
+          <UserAvatar email={session.owner_email ?? ''} name={name} avatarUrl={session.owner_avatar_url} colorKey={session.created_by} size="lg" />
+        ),
+        false,
+      )}
+      name={card(<span className="truncate hover:underline">{name}</span>)}
       time={{
         iso: session.created_at,
         label: created.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }),
         gutter: gutterTime(created, locale),
         title: created.toLocaleString(locale, { dateStyle: 'full', timeStyle: 'short' }),
       }}
-      toolbar={
-        <>
-          <ThreadToolbar sessionId={session.session_id} onOpen={onOpen} />
-          <RememberThisButton session={session} space={space} />
-        </>
-      }
+      toolbar={<ThreadToolbar session={session} onOpen={onOpen} name={name} />}
     >
-      <ThreadPrompt session={session} onOpen={onOpen} />
-      <ThreadSummary session={session} space={space} needsYou={needsYou} onOpen={onOpen} />
+      <ThreadPrompt projectId={projectId} session={session} onOpen={onOpen} />
+      <MessageReactions sessionId={session.session_id} messageKey="root" className="mt-1.5" />
+      {latestReply ? (
+        <ThreadReplyLine projectId={projectId} session={session} space={space} needsYou={needsYou} showReply={!byKortix} onOpen={onOpen} />
+      ) : (
+        <ThreadSummary session={session} space={space} needsYou={needsYou} onOpen={onOpen} />
+      )}
     </MessageRow>
+  );
+}
+
+/**
+ * Chat (`chat`): every message is a thread, and its ONE reply line sits under
+ * it: the agent's tile, then three dots while it works, a "Needs you" mark
+ * while it waits on the viewer, else its newest reply on one line
+ * (`result_excerpt`, stamped at turn end); the reply count and the last
+ * activity at the end. The whole line opens the thread.
+ */
+function ThreadReplyLine({
+  projectId,
+  session,
+  space,
+  needsYou,
+  showReply,
+  onOpen,
+}: {
+  projectId: string;
+  session: ProjectSession;
+  space: ProjectSpace;
+  needsYou: NeedsYou;
+  /** False for a thread Kortix started: its top message is already the agent's. */
+  showReply: boolean;
+  onOpen: () => void;
+}) {
+  const t = useTranslations('spaces.view');
+  const tf = useTranslations('spaces.view.threadFilter');
+  const locale = useLocale();
+  const agentName = session.agent_name ?? space.dm_agent_name;
+  const agent = agentName ? agentLabel(agentName) : t('agentFallback');
+  const working = threadIsWorking(session);
+  const replies = session.reply_count ?? 0;
+  const names = useMentionNames(projectId);
+  const tTurn = useTranslations('sessionUi.turn');
+  // An ask that waits on the person (its hidden workers' included): the line says so and opens the thread.
+  const asks = useSessionNeedsYou(projectId, session.session_id);
+  const firstAsk = asks.asks[0];
+  const askHeader = firstAsk ? (firstAsk.question?.questions[0]?.header || firstAsk.title) : null;
+  // The wait, said: "Starting…" while the thread's computer comes up, else "Working · 0:42".
+  // A stopped thread that works again is waking its computer: a start too.
+  const booting = session.status === 'provisioning' || session.status === 'queued' || session.status === 'branching' || (working && session.status === 'stopped');
+  const elapsed = useElapsedLabel(working ? (session.working?.since ?? session.updated_at) : null, formatDuration);
+  const waitDetail = booting ? tTurn('starting') : elapsed ? tTurn('workingFor', { time: elapsed }) : null;
+  // An agent's own post: its reply line starts with the first reply. Mentions read as names; no address shows.
+  const reply = showReply || replies > 0 ? oneLineWithoutEmails(names(session.result_excerpt ?? '')) || null : null;
+  // The thread's own turn ended ("On it."), its hidden worker still runs: say who works.
+  const childAgent = !working && !needsYou && !asks.needsYou ? (session.active_child_agent ?? null) : null;
+  // Nothing to say yet (no reply, no work, nothing waiting): no line, as in Slack.
+  if (!needsYou && !asks.needsYou && !working && !childAgent && !reply && replies === 0) return null;
+  const time = <time dateTime={session.updated_at}>{relativeTime(session.updated_at, locale)}</time>;
+  const leadAgent = childAgent ?? agentName ?? DEFAULT_AGENT_SLUG;
+  // The count and the last reply: what a reader scans for. The reply's own words wait in the thread.
+  const counts = (
+    <>
+      <span className="text-foreground shrink-0 font-medium">{t('replies', { count: Math.max(replies, 1) })}</span>
+      <span className="text-muted-foreground min-w-0 truncate">{t('lastReply', { time: relativeTime(session.updated_at, locale) })}</span>
+    </>
+  );
+  const state = asks.needsYou ? (
+    <span className="text-foreground flex min-w-0 items-center gap-1 font-medium">
+      <SessionStatusMark status="needs-you" waitingOn="answer" />
+      <span className="truncate" title={askHeader ?? undefined}>
+        {askHeader ? tTurn('needsYouOn', { header: askHeader }) : tf('statusValue.needsYou')}
+      </span>
+    </span>
+  ) : needsYou ? (
+    <span className="text-foreground flex shrink-0 items-center gap-1 font-medium">
+      <SessionStatusMark status="needs-you" waitingOn={needsYou} />
+      {tf('statusValue.needsYou')}
+    </span>
+  ) : childAgent ? (
+    <TypingIndicator name={agentLabel(childAgent)} className="h-5" detail={tTurn('agentIsWorking', { agent: agentLabel(childAgent) })} />
+  ) : working ? (
+    <TypingIndicator name={agent} className="h-5" detail={waitDetail} detailDelayMs={2000} />
+  ) : null;
+  return (
+    // An elbow from under the avatar into the reply chip, so the replies read as the message's own.
+    // The chip sits out by its own inset (`-ml-1.5` for its `pl-1.5`), so the agent's icon starts on the name's edge.
+    // This wrapper is not `relative`: the elbow is placed on the `MessageRow` (`relative`, `px-5 pt-2 pb-1.5`), so it
+    // runs from the avatar down to the chip however many lines the message takes. A fixed height left a gap under a
+    // long message. All of it is the row's own geometry:
+    //   left-10 = px-5 + half the w-10 avatar column (its centre line);
+    //   w-6.5   = to the chip's edge: half the avatar (5) + gap-3 (3) − the chip's -ml-1.5;
+    //   top     = pt-2 + the column's pt-0.5 + the size-10 avatar + 1 of air (13.5);
+    //   bottom  = pb-1.5 + the chip's py-1 (2.5) + half its 20px agent tile, the chip's centre.
+    // `border-strong`'s colour and width (`--border-strong-width`, 1px) on the two sides the elbow draws;
+    // the `border-strong` utility itself would draw all four.
+    <>
+    <div className="mt-1.5 -ml-1.5 flex w-fit max-w-full min-w-0 items-center">
+      <span
+        aria-hidden
+        className="border-border-strong pointer-events-none absolute top-[calc(var(--spacing)*13.5)] bottom-[calc(var(--spacing)*2.5+10px)] left-10 w-6.5 rounded-bl-sm border-b-[length:var(--border-strong-width,1px)] border-l-[length:var(--border-strong-width,1px)]"
+      />
+      {/* The agent's tile opens its card; the rest of the chip opens the thread (two controls, never one inside the other). */}
+      <div className="ring-border hover:bg-hover flex min-w-0 items-center gap-2 rounded-md py-1 pr-1.5 pl-1.5 ">
+        <PrincipalHover projectId={projectId} principal={{ kind: 'agent', name: leadAgent }} className="shrink-0">
+          <AgentMark slug={leadAgent} size={14} label={agentLabel(leadAgent)} className="sm" />
+        </PrincipalHover>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="focus-visible:ring-ring flex min-w-0 items-center gap-2 rounded-sm text-left text-xs tabular-nums outline-none focus-visible:ring-2"
+        >
+          {state ?? counts}
+          {state && replies > 0 ? <span className="text-muted-foreground shrink-0">· {t('replies', { count: replies })} · {time}</span> : null}
+          <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+        </button>
+      </div>
+    </div>
+    {/* Reactions (`channels`): the question's options, one tap each, when one tap can answer it. */}
+    {firstAsk?.kind === 'question' ? <QuestionChips projectId={projectId} sessionId={session.session_id} ask={firstAsk} className="mt-1.5" /> : null}
+    </>
+  );
+}
+
+/** A person's message text, its `@` mentions of the space's people and agents drawn as chips with cards. */
+function MessageText({ projectId, text }: { projectId: string; text: string }) {
+  const source = useContext(SpaceMentionContext);
+  const candidates = useMemo<MentionCandidate[]>(
+    () =>
+      source
+        ? [
+            ...source.people.flatMap((p) =>
+              [p.token, p.name].map((token) => ({ token, mention: { kind: 'person' as const, label: p.name, userId: p.userId } })),
+            ),
+            ...source.agents.flatMap((a) =>
+              [a.name, a.label].map((token) => ({ token, mention: { kind: 'agent' as const, label: a.label, agent: a.name } })),
+            ),
+          ]
+        : [],
+    [source],
+  );
+  const segments = useMemo(() => messageMentionSegments(text, candidates), [text, candidates]);
+  return (
+    <>
+      {segments.map((segment, i) =>
+        segment.mention ? <MentionCard key={i} projectId={projectId} mention={segment.mention} /> : <span key={i}>{segment.text}</span>,
+      )}
+    </>
+  );
+}
+
+/** A resolved @mention: its chip opens the person's or agent's card. An unresolved one stays a plain chip. */
+function MentionCard({ projectId, mention }: { projectId: string; mention: NonNullable<ReturnType<typeof postSegments>[number]['mention']> }) {
+  const chip = <MentionChip kind={mention.kind === 'person' ? 'person' : 'agent'} label={mention.label} />;
+  // A post stored before mentions carried ids: the member with that display name.
+  const byName = useMemberIdByName(projectId, mention.kind === 'person' && !mention.userId ? mention.label : null);
+  const userId = mention.userId ?? byName;
+  const principal: Principal | null =
+    mention.kind === 'agent' && mention.agent
+      ? { kind: 'agent', name: mention.agent }
+      : mention.kind === 'person' && userId
+        ? { kind: 'person', userId, name: mention.label }
+        : null;
+  if (!principal) return chip;
+  return (
+    <PrincipalHover projectId={projectId} principal={principal} className="align-baseline">
+      {chip}
+    </PrincipalHover>
   );
 }
 
@@ -341,7 +716,7 @@ function ThreadRow({
  * prompt the server cut (`firstPromptTruncated`) ends in "…", and its "Show
  * more" opens the thread, whose transcript holds the whole message.
  */
-function ThreadPrompt({ session, onOpen }: { session: ProjectSession; onOpen: () => void }) {
+function ThreadPrompt({ projectId, session, onOpen }: { projectId: string; session: ProjectSession; onOpen: () => void }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const truncated = firstPromptTruncated(session);
   const text = threadMessageText(session);
@@ -367,7 +742,19 @@ function ThreadPrompt({ session, onOpen }: { session: ProjectSession; onOpen: ()
           !expanded && 'line-clamp-6',
         )}
       >
-        {truncated ? `${text}…` : text}
+        {kortixRootText(session) !== null ? (
+          // A space post: its resolved mentions as chips.
+          postSegments(text, session.metadata?.chat_root_mentions).map((segment, i) =>
+            segment.mention ? (
+              <MentionCard key={i} projectId={projectId} mention={segment.mention} />
+            ) : (
+              <span key={i}>{segment.text}</span>
+            ),
+          )
+        ) : (
+          // A person's message: its `@` mentions of the space's people and agents as chips.
+          <MessageText projectId={projectId} text={truncated ? `${text}…` : text} />
+        )}
       </p>
       {truncated || overflows || expanded ? (
         <button
@@ -465,35 +852,72 @@ function ThreadSummary({
   );
 }
 
-/** The row's floating actions: reply in the thread (labelled), copy the thread's link. */
-function ThreadToolbar({ sessionId, onOpen }: { sessionId: string; onOpen: () => void }) {
+/**
+ * The row's floating actions, icon-only, in two groups split by a hairline:
+ * reply in the thread; then copy the message, copy the thread's link, More.
+ * With the flag `channels`, reactions lead: three quick emoji and the picker.
+ * Only actions the server serves today (no edit or forward yet).
+ * Every icon is 16px in a 28px (`icon-sm`) button, the toolbar's one size.
+ */
+function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
+  const sessionId = session.session_id;
   const t = useTranslations('spaces.view');
-  const { copied, copy } = useCopy({ toast: false });
-  const copyLink = () => {
-    const url = new URL(window.location.href);
-    url.search = '';
-    url.searchParams.set('thread', sessionId);
-    void copy(url.toString());
+  const message = useCopy({ toast: false });
+  const copyMessage = async () => {
+    await message.copy(markdownToPlainText(threadMessageText(session)));
+    successToast(t('messageCopied'));
   };
-  const linkLabel = copied ? t('linkCopied') : t('copyLink');
   return (
     <>
-      {/* The one action a reader came for, so it says its name: "Reply",
-          at the icon button's height. `size="xs"` (h-7, no `py-*`), not the
-          default size: the default's `py-2` and `has-[>svg]:px-3` survive a
-          className override (tailwind-merge keeps variant classes), which
-          left the icon a content box shorter than itself, off centre. */}
-      <Hint label={t('replyInThread')} side="top">
-        <Button variant="ghost" size="xs" aria-label={t('replyInThread')} onClick={onOpen} className="gap-1 rounded-md text-xs">
-          <ChatTeardropTextIcon className="size-3.5 shrink-0" />
-          {t('reply')}
-        </Button>
-      </Hint>
-      <Hint label={linkLabel} side="top">
-        <Button variant="ghost" size="icon-sm" aria-label={linkLabel} onClick={copyLink}>
-          {copied ? <SolidCheckIcon className="size-3.5 shrink-0" /> : <LinkSimpleIcon className="size-3.5 shrink-0" />}
-        </Button>
-      </Hint>
+      <QuickReactions sessionId={sessionId} messageKey="root" />
+      <ToolbarButton label={t('replyInThread')} onClick={onOpen}>
+        <ArrowBendUpLeftIcon />
+      </ToolbarButton>
+      <Separator orientation="vertical" className="mx-0.5 data-[orientation=vertical]:h-4" />
+      <ToolbarButton label={t('copyMessage')} onClick={() => void copyMessage()}>
+        {message.copied ? <SolidCheckIcon /> : <CopyIcon />}
+      </ToolbarButton>
+      <CopyThreadLinkButton sessionId={sessionId} />
+      <MessageMoreMenu session={session} name={name} />
+    </>
+  );
+}
+
+/**
+ * A message's More menu: copy it as plain text or as Markdown, and delete it
+ * (its whole thread, the server's own rule decides who may; the dialog offers
+ * Undo). Only actions the server serves today: no edit, forward or pin yet.
+ */
+function MessageMoreMenu({ session, name }: { session: ProjectSession; name: string }) {
+  const t = useTranslations('spaces.view');
+  const projectId = session.project_id;
+  const viewerId = useUiViewerId();
+  const [deleting, setDeleting] = useState(false);
+  const text = threadMessageText(session);
+  // The author deletes their own message; anyone else asks the author.
+  const own = !!viewerId && session.created_by === viewerId;
+  return (
+    <>
+      <MessageCopyMenu text={text}>
+        {own ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+              <TrashIcon />
+              {t('deleteMessage')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </MessageCopyMenu>
+      {own ? (
+        <SessionDeleteModal
+          projectId={projectId}
+          sessionId={deleting ? session.session_id : null}
+          sessionLabel={name}
+          open={deleting}
+          onOpenChange={setDeleting}
+        />
+      ) : null}
     </>
   );
 }
@@ -523,6 +947,7 @@ export function SpaceThreadList({
     () => [...sessions].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
     [sessions],
   );
+  const listIds = useMemo(() => sorted.slice(0, 100).map((session) => session.session_id), [sorted]);
 
   if (threads.isError && !threads.data) {
     return (
@@ -542,6 +967,7 @@ export function SpaceThreadList({
     );
   }
   return (
+    <ReactionsProvider projectId={projectId} sessionIds={listIds}>
     <div className="py-2">
       <ul>
         {sorted.map((session) => (
@@ -563,10 +989,24 @@ export function SpaceThreadList({
                 {relativeTime(session.updated_at, locale)}
               </time>
             </button>
+            <ThreadListAsk projectId={projectId} sessionId={session.session_id} />
           </li>
         ))}
       </ul>
       {threads.hasNextPage ? <LoadEarlier threads={threads} /> : null}
     </div>
+    </ReactionsProvider>
   );
+}
+
+/**
+ * Reactions (`channels`): a thread that waits on the viewer's answer shows its
+ * options under its row, one tap each, so a list of threads clears without
+ * opening one. The chips start on the label's edge: px-5 + the status mark + gap-3.
+ */
+function ThreadListAsk({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const asks = useSessionNeedsYou(projectId, sessionId);
+  const first = asks.asks[0];
+  if (first?.kind !== 'question') return null;
+  return <QuestionChips projectId={projectId} sessionId={sessionId} ask={first} className="pr-5 pb-2 pl-12" />;
 }

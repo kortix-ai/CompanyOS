@@ -39,9 +39,9 @@ Files, Review, Apps, Customize and Account screens — all in your terminal.
 \`kortix\`) is the one-keystroke door: bind it to a key in your terminal.
 
 A cloud engineering desk in one command:
-  kortixt --project <id> --new --terminal
-creates a session in that project (\`--agent <name>\` picks the agent; the
-project default otherwise) and opens it with the sandbox shell focused.
+  kortixt --workspace <id> --new --terminal
+creates a session in that workspace (\`--agent <name>\` picks the agent; the
+workspace default otherwise) and opens it with the sandbox shell focused.
 
 The TUI is a SEPARATE binary (\`kortix-tui\`, ~80 MB). \`kortix\` does not carry
 it. The first \`kortix tui\` asks to install the copy that matches this CLI's
@@ -56,19 +56,20 @@ instead of failing.
 
 Options:
   --host <name>     Use this configured host instead of the active one.
-  --project <id>    List this project's sessions (default: the host's default
-                    project, else its first project).
+  --workspace <id>  List this workspace's sessions (default: the host's default
+                    workspace, else its first workspace).
   --session <id>    Open this session at boot.
-  --new             Create a session in the project at boot and open it.
-  --agent <name>    Agent for the new session. Default: the project's default.
+  --new             Create a session in the workspace at boot and open it.
+  --agent <name>    Agent for the new session. Default: the workspace's default.
   --terminal        Open the sandbox terminal panel at boot (focused).
   --sidebar         Start with the sidebar shown, for this run.
   --no-sidebar      Start with the sidebar hidden, for this run. Without
                     either flag the TUI uses the last /sidebar choice
                     (hidden the first time).
-  --mouse           Let the TUI take the mouse. Off by default, so your
-                    terminal's own text selection, copy-on-select and
-                    Cmd+click on a URL keep working inside the TUI.
+  --no-mouse        Leave the mouse to the terminal. By default the TUI
+                    takes it: click tabs and the sidebar, scroll with the
+                    wheel, and drag over text to copy it. Most terminals
+                    still select natively with Shift (Option on macOS).
   --install         Install the TUI binary now and exit. No prompt.
   --uninstall       Remove ~/.kortix/tui/ and exit.
   -h, --help        Show this help.
@@ -105,7 +106,7 @@ Examples:
   kortix tui
   kortix tui --install
   kortix tui --host cloud
-  kortix tui --project <project-id> --session <session-id>
+  kortix tui --workspace <id> --session <session-id>
 
 Docs: ${DOCS_URL}
 `;
@@ -129,9 +130,10 @@ interface TuiFlags {
   sidebar: boolean;
   /** Start with the sidebar hidden (`--no-sidebar`) for this run. */
   noSidebar: boolean;
-  /** Let the TUI take the mouse (`--mouse`). Off by default so the terminal's
-   *  own selection, copy-on-select and Cmd+click on URLs keep working. */
+  /** `--mouse`: the old opt-in. The TUI takes the mouse by default now; accepted, changes nothing. */
   mouse: boolean;
+  /** Leave the mouse to the terminal (`--no-mouse`): its own selection, Cmd+click on URLs. */
+  noMouse: boolean;
   install: boolean;
   uninstall: boolean;
   help: boolean;
@@ -155,8 +157,9 @@ export function parseTuiFlags(argv: string[]): TuiFlags {
     noSidebar: takeFlagBool(rest, ['--no-sidebar']),
     sidebar: takeFlagBool(rest, ['--sidebar']),
     mouse: takeFlagBool(rest, ['--mouse']),
+    noMouse: takeFlagBool(rest, ['--no-mouse']),
     host: takeFlagValue(rest, ['--host']),
-    project: takeFlagValue(rest, ['--project']),
+    project: takeFlagValue(rest, ['--project', '--workspace']),
     session: takeFlagValue(rest, ['--session']),
     agent: takeFlagValue(rest, ['--agent']),
   };
@@ -165,7 +168,7 @@ export function parseTuiFlags(argv: string[]): TuiFlags {
     throw new Error(
       left.startsWith('-')
         ? `unknown option "${left}"`
-        : `unexpected argument "${left}" — kortix tui takes options only (--project/--session)`,
+        : `unexpected argument "${left}" — kortix tui takes options only (--workspace/--session)`,
     );
   }
   return flags;
@@ -193,7 +196,7 @@ export function tuiChildEnv(
       | 'terminal'
       | 'sidebar'
       | 'noSidebar'
-      | 'mouse'
+      | 'noMouse'
     >
   >,
   base: NodeJS.ProcessEnv,
@@ -201,14 +204,16 @@ export function tuiChildEnv(
   return {
     ...base,
     ...(flags.host ? { KORTIX_TUI_HOST: flags.host } : {}),
-    ...(flags.project ? { KORTIX_PROJECT_ID: flags.project } : {}),
+    // Both names: the TUI reads KORTIX_WORKSPACE_ID first (the CLI and
+    // kortixd rule), so the flag must outrank an inherited one.
+    ...(flags.project ? { KORTIX_WORKSPACE_ID: flags.project, KORTIX_PROJECT_ID: flags.project } : {}),
     ...(flags.session ? { KORTIX_SESSION_ID: flags.session } : {}),
     ...(flags.newSession ? { KORTIX_TUI_NEW: '1' } : {}),
     ...(flags.agent ? { KORTIX_TUI_AGENT: flags.agent } : {}),
     ...(flags.terminal ? { KORTIX_TUI_TERMINAL: '1' } : {}),
     ...(flags.sidebar ? { KORTIX_TUI_SIDEBAR: '1' } : {}),
     ...(flags.noSidebar ? { KORTIX_TUI_SIDEBAR: '0' } : {}),
-    ...(flags.mouse ? { KORTIX_TUI_MOUSE: '1' } : {}),
+    ...(flags.noMouse ? { KORTIX_TUI_MOUSE: '0' } : {}),
   };
 }
 

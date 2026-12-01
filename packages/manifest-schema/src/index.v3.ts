@@ -18,13 +18,16 @@
  * has one shape.
  */
 
+import { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { validateAgentPolicySetRefs } from './policy-sets';
 import {
   AGENT_MODES_V2,
   CODEMODE_VALUES,
+  CONTEXT_VALUES,
   EXTENSION_HARNESSES,
   HARNESS_TOOL_NAMES,
   KORTIX_SKILL_NAMES,
+  RETIRED_KORTIX_SKILL_NAMES,
   KORTIX_SKILL_PREFIX,
   KORTIX_TOOL_NAMES,
   PI_PACKAGE_NPM_RE,
@@ -37,6 +40,8 @@ import {
   SPACE_SLUG_RE,
   SPACE_TAB_TYPES,
   TOOL_NAME_RE,
+  parseDurationSeconds,
+  AGENT_TITLE_MAX_LENGTH,
 } from './constants';
 
 export { SPACE_HEADER_ITEMS, SPACE_TAB_TYPES };
@@ -54,16 +59,26 @@ import {
   validateImports,
   validateKortixPermissionFields,
   validateProject,
-  validateSandbox,
   validateTriggers,
+  type TriggerAgentContext,
 } from './index';
 import {
-  type AgentWorkspaceV2,
+  declaredEnvironments,
+  type EnvironmentRepoV3,
+  type EnvironmentStepV3,
+  type EnvironmentV3,
+  validateEnvironmentReference,
+  validateEnvironments,
+  workspaceRepoPathProblem,
+  workspaceStepCwdProblem,
+} from './environments';
+import {
   type GrantSetV2,
   type PermissionConfigV2,
   type PiPackageEntryV2,
+  isEveryGrant,
   resolveGrantSet,
-  resolveProjectRepository,
+  TOOLS_SHAPE_ERROR,
   TOOLS_UNSET_WARNING,
   validateAgentMdFrontmatter,
   validateAppGrantList,
@@ -72,14 +87,16 @@ import {
   validateTriggerAgentRefsV2,
 } from './index.v2';
 import { safeAgentFile, safeRepoPath, safeToolFile } from './layout';
+import { validateEvals } from './evals';
 import { BUILTIN_AGENT_KEYS, BUILTIN_AGENTS, LEGACY_MY_KORTIX_AGENT_NAME, type BuiltinAgentKey } from '@kortix/shared/my-kortix-agent';
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
 export type CodemodeV3 = (typeof CODEMODE_VALUES)[number];
+export type ContextV3 = (typeof CONTEXT_VALUES)[number];
 
-/** `agents.<name>.tools`: `all` (default), `none`, a list, or `{ exclude: [...] }`. */
-export type AgentToolsV3 = 'all' | 'none' | string[] | { exclude: string[] };
+/** `agents.<name>.tools`: `"*"` (default; alias `all`), `none`, a list, or `{ exclude: [...] }`. Read it with `isEveryGrant`. */
+export type AgentToolsV3 = '*' | 'all' | 'none' | string[] | { exclude: string[] };
 
 /**
  * `agents.<name>.skills` and `.extensions`: a grant set, or `{ exclude: [...] }`,
@@ -98,7 +115,7 @@ export interface CommandV3 {
 export interface ExtensionV3 {
   /**
    * A repo module path, loaded as an OpenCode plugin.
-   * @deprecated OpenCode only. OpenCode is sunset (2026-10-23): no new code. See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode sunset".
+   * @deprecated OpenCode only: OpenCode is deleted (2026-10-30). See apps/kortix-sandbox-agent-server/src/harness/README.md "OpenCode is deleted".
    */
   opencode?: string;
   /** `npm:<name>@<x.y.z>`, a repo path, or pi's `{ source, extensions, … }` form. */
@@ -113,7 +130,7 @@ export function excludedNamesV3(value: unknown): string[] | null {
 }
 
 /**
- * The names a v3 grant selects from `universe`: `all` is every name,
+ * The names a v3 grant selects from `universe`: `"*"` / `all` is every name,
  * `{ exclude }` every name but the listed ones, a list as written, and an
  * omitted or `none` grant none.
  */
@@ -126,6 +143,12 @@ export function grantedNamesV3(value: unknown, universe: readonly string[]): str
 
 /** One `agents.<name>` entry. Behavior and grants in one block. */
 export interface AgentBlockV3 {
+  /**
+   * The agent's name as people read it ("GitHub PR reviewer"). The map key stays the
+   * agent's id: sessions, triggers and @-mentions use the key. Absent: the key in
+   * sentence case (`agentDisplayName`).
+   */
+  title?: string;
   description?: string;
   mode?: 'primary' | 'subagent' | 'all';
   model?: string;
@@ -138,12 +161,22 @@ export interface AgentBlockV3 {
   hidden?: boolean;
   prompt?: string;
   prompt_file?: string;
+  /**
+   * A program agent: the shell command each turn runs, in place of a model. The turn's prompt
+   * arrives on stdin and in `$KORTIX_EVENT_PATH`; stdout is the reply; a non-zero exit fails the
+   * turn. Excludes `model`, `prompt` and `prompt_file`.
+   */
+  run?: string;
+  /** A program agent's run limit, a duration (`"30m"`, `"2h"`). Default `30m`, at most `6h`. */
+  timeout?: string;
   /** Tool policy. Omitted: `allow`. `skill` and `task` belong to `skills` / `subagents`. */
   permission?: PermissionConfigV2;
   /** Default `true`. */
   enabled?: boolean;
   /** pi's codemode tool. The session agent defaults to `on`; a subagent has none unless its own agent sets this. */
   codemode?: CodemodeV3;
+  /** What a full context does. Omitted: `record`, a fresh context that searches the session's full record. `summary`: pi's own compaction. */
+  context?: ContextV3;
   tools?: AgentToolsV3;
   skills?: ExcludableGrantSetV3;
   subagents?: GrantSetV2;
@@ -154,19 +187,68 @@ export interface AgentBlockV3 {
   secrets?: GrantSetV2;
   apps?: GrantSetV2;
   kortix_permissions?: GrantSetV2;
-  workspace?: AgentWorkspaceV2;
-  sandbox?: string;
+  /** The `environments` entry this agent's sessions run in. Omitted: `default_environment`, else the Kortix image with open network. */
+  environment?: string;
   /** The space the agent works in: a key of the top-level `spaces` map, or a bare slug. Grouping only, never a grant. */
   space?: string;
-  network_egress?: { version: 1; default: 'deny'; rules: [] };
 }
 
-/** One block of a board tab: a grid card that shows a room, a file, an App,
- *  an embedded page or markdown text. Display only. */
+/** @deprecated The repos/setup shapes moved to `environments` (`./environments`). */
+export type AgentWorkspaceRepoV3 = EnvironmentRepoV3;
+/** @deprecated See `EnvironmentStepV3`. */
+export type AgentWorkspaceStepV3 = EnvironmentStepV3;
+export { workspaceRepoPathProblem, workspaceStepCwdProblem };
+
+/** The trigger checks' view of the agents: who has `run`, and `default_agent`. */
+function triggerAgentContextV3(parsed: Record<string, unknown>): TriggerAgentContext {
+  const agents = isTable(parsed.agents) ? parsed.agents : {};
+  const programAgents = new Set(Object.entries(agents).flatMap(([name, block]) => (isTable(block) && typeof block.run === 'string' && block.run.trim() ? [name] : [])));
+  const defaultAgent = typeof parsed.default_agent === 'string' && parsed.default_agent.trim() ? parsed.default_agent.trim() : undefined;
+  return { programAgents, ...(defaultAgent ? { defaultAgent } : {}) };
+}
+
+/** A program agent's run limit: default and ceiling, in seconds. */
+export const AGENT_RUN_TIMEOUT_DEFAULT_SECONDS = 30 * 60;
+export const AGENT_RUN_TIMEOUT_MAX_SECONDS = 6 * 60 * 60;
+
+/** The longest `run` command: a command line, not a script. */
+export const AGENT_RUN_MAX_LENGTH = 4096;
+/** Keys a program agent refuses: it has no model and no system prompt. */
+const PROGRAM_AGENT_REFUSED_KEYS = ['model', 'prompt', 'prompt_file'] as const;
+/** Keys that only tune a model or its tools: a program agent ignores them. */
+const PROGRAM_AGENT_IGNORED_KEYS = ['variant', 'temperature', 'top_p', 'steps', 'options', 'codemode', 'context', 'skills', 'extensions', 'subagents', 'commands'] as const;
+
+/** `run`: a non-empty command line, and no model, prompt or model-only key beside it. */
+function validateProgramAgentV3(entry: Record<string, unknown>, where: string, issues: ManifestIssue[]): void {
+  const run = entry.run;
+  if (entry.timeout !== undefined) {
+    const seconds = typeof entry.timeout === 'string' ? parseDurationSeconds(entry.timeout) : null;
+    if (run === undefined) {
+      issues.push({ path: `${where}.timeout`, message: 'applies only to a program agent (`run`).', severity: 'error' });
+    } else if (seconds === null || seconds < 1 || seconds > AGENT_RUN_TIMEOUT_MAX_SECONDS) {
+      issues.push({ path: `${where}.timeout`, message: 'must be a duration from "1s" to "6h", such as "30m". Default: "30m".', severity: 'error' });
+    }
+  }
+  if (run === undefined) return;
+  if (typeof run !== 'string' || !run.trim() || run.length > AGENT_RUN_MAX_LENGTH) {
+    issues.push({ path: `${where}.run`, message: `must be a shell command of 1 to ${AGENT_RUN_MAX_LENGTH} characters.`, severity: 'error' });
+    return;
+  }
+  for (const key of PROGRAM_AGENT_REFUSED_KEYS) {
+    if (entry[key] !== undefined) issues.push({ path: `${where}.${key}`, message: 'a program agent (`run`) has no model and no prompt. Remove this key or `run`.', severity: 'error' });
+  }
+  for (const key of PROGRAM_AGENT_IGNORED_KEYS) {
+    if (entry[key] !== undefined) issues.push({ path: `${where}.${key}`, message: 'has no effect on a program agent (`run`).', severity: 'warning' });
+  }
+}
+
+/** One block of a board tab: a grid card that shows a file, an App, an
+ *  embedded page or markdown text. Display only. `chat` is retired with Rooms
+ *  (2026-11): it still validates, and hosts render nothing for it. */
 export interface SpaceBlockV3 {
   type: 'chat' | 'artifact' | 'app' | 'iframe' | 'text';
   label?: string;
-  /** chat: the name of a project room. */
+  /** @deprecated chat: the name of a removed Room. Ignored. */
   room?: string;
   /** artifact: a project file path. */
   path?: string;
@@ -201,7 +283,7 @@ export interface SpaceTabV3 {
 
 export type SpaceHeaderItem = (typeof SPACE_HEADER_ITEMS)[number];
 
-/** A space is a channel: a room (always the first tab) plus configured tabs.
+/** A space is a channel with configured tabs.
  *  Agents join it with `agents.<name>.space`. Display and config only: no
  *  behavior, no grants. */
 export interface SpaceV3 {
@@ -209,7 +291,7 @@ export interface SpaceV3 {
   description?: string;
   order?: number;
   header?: SpaceHeaderItem[];
-  /** The tabs after the room, in order. Absent = the host's default set. */
+  /** The tabs, in order. Absent = the host's default set. */
   tabs?: SpaceTabV3[];
 }
 
@@ -223,7 +305,10 @@ export interface ManifestV3 {
   imports?: string[];
   project?: Record<string, unknown>;
   env?: Record<string, unknown>;
-  sandbox?: Record<string, unknown>;
+  /** The machines agents work on: name → image, size, network, repos, setup (`./environments`). */
+  environments?: Record<string, EnvironmentV3>;
+  /** The environment of every agent that names none. Omitted: the Kortix image, open network. */
+  default_environment?: string;
   skills?: Record<string, string>;
   tools?: Record<string, string>;
   commands?: Record<string, CommandV3>;
@@ -231,13 +316,16 @@ export interface ManifestV3 {
   connectors?: Array<Record<string, unknown>>;
   apps?: Record<string, unknown>;
   triggers?: Array<Record<string, unknown>>;
+  trigger_session_readers?: TriggerReaders;
   policy?: Record<string, unknown>;
   policies?: Array<Record<string, unknown>>;
   /** `ttl`: how long a held connector call waits for a decision (`30m`, `4h`, `7d`). */
   approvals?: { ttl?: string };
   /** Spaces (channels): slug → label, description, header and tabs. */
   spaces?: Record<string, SpaceV3>;
-  /** Built-in agents the platform injects, keyed by built-in (`my_kortix`). Absent = on; `false` removes it from the project. */
+  /** Eval suites: name → a Harbor-style job config, or `config: <path>` to one (`./evals.ts`). */
+  evals?: Record<string, Record<string, unknown>>;
+  /** Built-in agents the platform injects, keyed by built-in (`my_kortix`). `true` adds it to the project; absent or `false` = off. */
   builtin_agents?: Partial<Record<BuiltinAgentKey, boolean>>;
   agents: Record<string, AgentBlockV3>;
 }
@@ -251,7 +339,8 @@ const TOP_LEVEL_KEYS_V3 = [
   'runtime',
   'imports',
   'env',
-  'sandbox',
+  'environments',
+  'default_environment',
   'skills',
   'tools',
   'commands',
@@ -259,10 +348,12 @@ const TOP_LEVEL_KEYS_V3 = [
   'connectors',
   'apps',
   'triggers',
+  'trigger_session_readers',
   'policy',
   'policies',
   'approvals',
   'spaces',
+  'evals',
   'builtin_agents',
   'agents',
 ] as const;
@@ -274,7 +365,8 @@ const RETIRED_TOP_LEVEL_KEYS_V3: Record<string, string> = {
   harnesses: 'register each plugin or pi package under `extensions` and enable it on an agent (`agents.<name>.extensions`); set `codemode` on the agent.',
   permission: 'permission is per agent: set `agents.<name>.permission`.',
   channels: 'channel routing is managed in the dashboard; the channel connection is a connector (provider: channel).',
-  sandboxes: 'use `sandbox.templates`.',
+  sandboxes: 'use `environments` (`kortix validate --fix` rewrites it).',
+  sandbox: 'use `environments` and `default_environment` (`kortix validate --fix` rewrites it).',
 };
 
 const BEHAVIOR_KEYS_V3 = [
@@ -293,11 +385,15 @@ const BEHAVIOR_KEYS_V3 = [
 
 /** Every key an `agents.<name>` block may hold. The agent page maps each to a row. */
 export const AGENT_BLOCK_KEYS_V3 = [
+  'title',
   ...BEHAVIOR_KEYS_V3,
   'prompt',
   'prompt_file',
+  'run',
+  'timeout',
   'enabled',
   'codemode',
+  'context',
   'tools',
   'skills',
   'subagents',
@@ -309,12 +405,12 @@ export const AGENT_BLOCK_KEYS_V3 = [
   'secrets',
   'apps',
   'kortix_permissions',
-  'workspace',
-  'sandbox',
+  'environment',
   'space',
-  'network_egress',
 ] as const;
 const AGENT_KEYS_V3 = new Set<string>(AGENT_BLOCK_KEYS_V3);
+
+export { AGENT_TITLE_MAX_LENGTH } from './constants';
 
 /** Agent keys of earlier versions, with what replaces each in v3. */
 const RETIRED_AGENT_KEYS_V3: Record<string, string> = {
@@ -325,7 +421,9 @@ const RETIRED_AGENT_KEYS_V3: Record<string, string> = {
   env: 'use `secrets`.',
   kortix_cli: 'use `kortix_permissions`.',
   connectors_personal: 'use `connectors_required`.',
-  repository_access: 'use `workspace.project_repository`.',
+  sandbox: 'use `environment` (`kortix validate --fix` rewrites it).',
+  workspace: 'set `repos` and `setup` on an `environments` entry and point `environment` at it (`kortix validate --fix` rewrites it).',
+  network_egress: 'set `network` on the agent\'s environment (`environments.<name>.network`).',
 };
 
 const COMMAND_KEYS_V3 = ['description', 'prompt', 'prompt_file'];
@@ -339,6 +437,7 @@ interface RegistryV3 {
   tools: Set<string>;
   commands: Set<string>;
   extensions: Set<string>;
+  environments: Set<string>;
 }
 
 /** Validate the manifest body (after `kortix_version` was checked). */
@@ -359,9 +458,13 @@ export function validateManifestBody(parsed: Record<string, unknown>, issues: Ma
   validateImports(parsed.imports, 'imports', issues);
   validateProject(parsed.project, 'project', issues);
   validateEnv(parsed.env, 'env', issues);
-  validateSandbox(parsed.sandbox, 'sandbox', issues);
+  validateEnvironments(parsed, issues);
   validateRuntimeV2(parsed.runtime, 'runtime', issues);
-  validateTriggers(parsed.triggers, 'triggers', issues);
+  if (parsed.trigger_session_readers !== undefined) {
+    const readers = parseTriggerReaders(parsed.trigger_session_readers);
+    if ('error' in readers) issues.push({ path: 'trigger_session_readers', message: readers.error, severity: 'error' });
+  }
+  validateTriggers(parsed.triggers, 'triggers', issues, triggerAgentContextV3(parsed));
   validateConnectors(parsed.connectors, 'connectors', issues);
   validateAppsV2(parsed.apps, 'apps', issues);
   validateSpacesV3(parsed.spaces, 'spaces', issues);
@@ -374,12 +477,14 @@ export function validateManifestBody(parsed: Record<string, unknown>, issues: Ma
     tools: validateToolsV3(parsed.tools, 'tools', issues),
     commands: validateCommandsV3(parsed.commands, 'commands', issues),
     extensions: validateExtensionsV3(parsed.extensions, 'extensions', issues),
+    environments: declaredEnvironments(parsed),
   };
   const agents = validateAgentsV3(parsed.agents, 'agents', registry, issues);
   validateBuiltinAgentsV3(parsed.builtin_agents, 'builtin_agents', agents, issues);
-  validateDefaultAgentV3(parsed.default_agent, 'default_agent', agents, issues);
+  validateDefaultAgentV3(parsed.default_agent, 'default_agent', agents, myKortixDeclaredOn(parsed.builtin_agents), issues);
   validateTriggerAgentRefsV2(parsed.triggers, 'triggers', [...agents.keys()], issues);
   validateAgentPolicySetRefs(parsed.agents, parsed.connectors, 'agents', issues);
+  validateEvals(parsed.evals, 'evals', issues, [...agents.keys()]);
 }
 
 /**
@@ -692,6 +797,9 @@ function validateAgentBlockV3(
     }
   }
 
+  if (entry.title !== undefined && (typeof entry.title !== 'string' || !entry.title.trim() || entry.title.trim().length > AGENT_TITLE_MAX_LENGTH)) {
+    issues.push({ path: `${where}.title`, message: `must be a non-empty string of at most ${AGENT_TITLE_MAX_LENGTH} characters.`, severity: 'error' });
+  }
   if (entry.prompt !== undefined && (typeof entry.prompt !== 'string' || !entry.prompt.trim())) {
     issues.push({ path: `${where}.prompt`, message: 'must be a non-empty string.', severity: 'error' });
   }
@@ -702,22 +810,25 @@ function validateAgentBlockV3(
       issues.push({ path: `${where}.prompt_file`, message: 'must be a repository path to a .md file.', severity: 'error' });
     }
   }
+  validateProgramAgentV3(entry, where, issues);
   if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
     issues.push({ path: `${where}.enabled`, message: 'must be a boolean.', severity: 'error' });
   }
   if (entry.codemode !== undefined && !(CODEMODE_VALUES as readonly unknown[]).includes(entry.codemode)) {
     issues.push({ path: `${where}.codemode`, message: `must be one of: ${CODEMODE_VALUES.join(', ')}.`, severity: 'error' });
   }
-  if (entry.sandbox !== undefined && !(typeof entry.sandbox === 'string' && SLUG_RE.test(entry.sandbox.trim()))) {
-    issues.push({ path: `${where}.sandbox`, message: 'must be a sandbox template slug.', severity: 'error' });
+  if (entry.context !== undefined && !(CONTEXT_VALUES as readonly unknown[]).includes(entry.context)) {
+    issues.push({ path: `${where}.context`, message: `must be one of: ${CONTEXT_VALUES.join(', ')}.`, severity: 'error' });
   }
+  // An agent may name a dashboard-made template, as its `sandbox` key could; `default_environment` may not.
+  validateEnvironmentReference(entry.environment, `${where}.environment`, registry.environments, issues, { dashboardTemplate: true });
   if (entry.space !== undefined && !(typeof entry.space === 'string' && SPACE_SLUG_RE.test(entry.space.trim()))) {
     issues.push({ path: `${where}.space`, message: 'must be a space slug (lowercase letters, digits, "-" or "_", at most 63 characters).', severity: 'error' });
   }
-  validateNetworkEgressV3(entry.network_egress, `${where}.network_egress`, issues);
 
   // Grants of registered things.
-  validateToolGrantV3(entry.tools, `${where}.tools`, registry.tools, issues);
+  // A program agent (`run`) calls no tools, so an unset `tools` is not worth a warning.
+  if (entry.run === undefined || entry.tools !== undefined) validateToolGrantV3(entry.tools, `${where}.tools`, registry.tools, issues);
   validateNamedGrantV3(entry.skills, `${where}.skills`, 'skills', registry.skills, issues, true);
   validateNamedGrantV3(entry.commands, `${where}.commands`, 'commands', registry.commands, issues);
   validateNamedGrantV3(entry.extensions, `${where}.extensions`, 'extensions', registry.extensions, issues, true);
@@ -730,21 +841,17 @@ function validateAgentBlockV3(
   validateGrantList(entry.secrets, `${where}.secrets`, 'secrets', issues, false);
   validateAppGrantList(entry.apps, `${where}.apps`, issues);
   validateKortixPermissionFields(entry, where, issues);
-  if (entry.workspace !== undefined) {
-    const repository = resolveProjectRepository({ workspace: entry.workspace });
-    if (!repository.ok) issues.push({ path: `${where}.${repository.path}`, message: repository.message, severity: 'error' });
-  }
 }
 
 /**
- * A grant of registered names: `all`, `none`, or a list where each name is
+ * A grant of registered names: `"*"` (alias `all`), `none`, or a list where each name is
  * registered. `excludable` also takes `{ exclude: [names] }`.
  */
 function validateNamedGrantV3(value: unknown, where: string, label: string, known: Set<string>, issues: ManifestIssue[], excludable = false): void {
   let names: unknown = value;
   if (excludable && isTable(value)) {
     if (Object.keys(value).length !== 1 || !Array.isArray(value.exclude) || value.exclude.some((name) => typeof name !== 'string' || !name.trim())) {
-      issues.push({ path: where, message: `${label} must be \`all\`, \`none\`, a list of names, or \`{ exclude: [names] }\`.`, severity: 'error' });
+      issues.push({ path: where, message: `${label} must be \`"*"\` (every name), \`none\`, a list of names, or \`{ exclude: [names] }\`.`, severity: 'error' });
       return;
     }
     names = value.exclude;
@@ -754,7 +861,15 @@ function validateNamedGrantV3(value: unknown, where: string, label: string, know
     if (issues.length !== before) return;
   }
   if (!Array.isArray(names)) return;
-  const unknown = names.map((item) => String(item).trim()).filter((item) => !known.has(item));
+  // A list that holds `"*"` grants every name (`resolveGrantSet`): nothing to look up.
+  if (names === value && isEveryGrant(names)) return warnRedundantNames(names, where, issues);
+  const trimmed = names.map((item) => String(item).trim());
+  // A retired Kortix skill (its feature is gone) grants nothing: a warning, never a failed parse.
+  const retired = label === 'skills' ? trimmed.filter((item) => RETIRED_KORTIX_SKILL_NAMES.includes(item)) : [];
+  if (retired.length > 0) {
+    issues.push({ path: where, message: `belongs to a removed feature and grants nothing: ${retired.join(', ')}. Remove it from the manifest.`, severity: 'warning' });
+  }
+  const unknown = trimmed.filter((item) => !known.has(item) && !retired.includes(item));
   if (unknown.length > 0) {
     issues.push({
       path: where,
@@ -766,23 +881,33 @@ function validateNamedGrantV3(value: unknown, where: string, label: string, know
   }
 }
 
-/** `tools`: `all` | `none` | a list | `{ exclude: [...] }`; each name a harness, Kortix or registered tool. */
+/** A list that holds `"*"` and other names: the other names grant nothing more. */
+function warnRedundantNames(value: unknown, where: string, issues: ManifestIssue[]): void {
+  if (!Array.isArray(value)) return;
+  const others = value.map((item) => String(item).trim()).filter((item) => item !== '*');
+  if (others.length > 0) {
+    issues.push({ path: where, message: `"*" grants every name, so the other entries do nothing: ${others.join(', ')}. Write \`"*"\` alone.`, severity: 'warning' });
+  }
+}
+
+/** `tools`: `"*"` (alias `all`) | `none` | a list | `{ exclude: [...] }`; each name a harness, Kortix or registered tool. */
 function validateToolGrantV3(value: unknown, where: string, known: Set<string>, issues: ManifestIssue[]): void {
   if (value === undefined) {
     issues.push({ path: where, message: TOOLS_UNSET_WARNING, severity: 'warning' });
     return;
   }
-  if (value === 'all' || value === 'none') return;
+  // `"*"`, `all` and a list that holds `"*"` are every tool.
+  if (value === 'none' || isEveryGrant(value)) return warnRedundantNames(value, where, issues);
   let names: unknown = value;
   if (isTable(value)) {
     if (Object.keys(value).length !== 1 || !Array.isArray(value.exclude)) {
-      issues.push({ path: where, message: 'tools must be `all`, `none`, a list of tool names, or `{ exclude: [names] }`.', severity: 'error' });
+      issues.push({ path: where, message: TOOLS_SHAPE_ERROR, severity: 'error' });
       return;
     }
     names = value.exclude;
   }
   if (!Array.isArray(names) || names.some((name) => typeof name !== 'string' || !name.trim())) {
-    issues.push({ path: where, message: 'tools must be `all`, `none`, a list of tool names, or `{ exclude: [names] }`.', severity: 'error' });
+    issues.push({ path: where, message: TOOLS_SHAPE_ERROR, severity: 'error' });
     return;
   }
   const missing = (names as string[]).map((name) => name.trim()).filter((name) => !known.has(name) && !name.startsWith('pty_'));
@@ -797,17 +922,9 @@ function validateToolGrantV3(value: unknown, where: string, known: Set<string>, 
   }
 }
 
-function validateNetworkEgressV3(value: unknown, where: string, issues: ManifestIssue[]): void {
-  if (value === undefined) return;
-  const ok = isTable(value) && value.version === 1 && value.default === 'deny' && Array.isArray(value.rules) &&
-    value.rules.length === 0 && Object.keys(value).every((key) => ['version', 'default', 'rules'].includes(key));
-  issues.push(ok
-    ? { path: where, message: 'declaration only: network egress is not enforced until provider gateway isolation is available.', severity: 'warning' }
-    : { path: where, message: 'only version 1 default-deny with empty rules is supported; network egress is not enforced.', severity: 'error' });
-}
-
 /**
- * `builtin_agents`: built-in key → on/off. Absent or `true` = on. A built-in's
+ * `builtin_agents`: built-in key → on/off. `true` = on. Absent or `false` = off,
+ * like an agent the file does not declare. A built-in's
  * slug (`mykortix` for My Kortix, and its old `meta`) is reserved whatever the switch says: the
  * platform keys that slug's grant, prompt and sandbox, so a declared block
  * would never run as written.
@@ -831,19 +948,27 @@ function validateBuiltinAgentsV3(node: unknown, path: string, agents: AgentScanV
     // My Kortix's slug before the rename stays reserved: every read still treats it as My Kortix.
     for (const agent of key === 'my_kortix' ? [slug, LEGACY_MY_KORTIX_AGENT_NAME] : [slug]) {
       if (agents.has(agent)) {
-        issues.push({ path: `agents.${agent}`, message: `"${agent}" is reserved for ${displayName}, the built-in agent. Rename this agent. To turn ${displayName} off, set \`${path}.${key}: false\`.`, severity: 'error' });
+        issues.push({ path: `agents.${agent}`, message: `"${agent}" is reserved for ${displayName}, the built-in agent. Rename this agent. To turn ${displayName} on, set \`${path}.${key}: true\`.`, severity: 'error' });
       }
     }
   }
 }
 
-function validateDefaultAgentV3(node: unknown, path: string, agents: AgentScanV3, issues: ManifestIssue[]): void {
-  // Omitted: a session or trigger that names no agent runs My Kortix.
+/** Does `builtin_agents` turn My Kortix on (`my_kortix: true`)? */
+function myKortixDeclaredOn(node: unknown): boolean {
+  return isTable(node) && node.my_kortix === true;
+}
+
+function validateDefaultAgentV3(node: unknown, path: string, agents: AgentScanV3, myKortixOn: boolean, issues: ManifestIssue[]): void {
+  // Omitted: a session or trigger that names no agent runs My Kortix when it is on.
   if (node === undefined || node === null) return;
   const name = typeof node === 'string' ? node.trim() : '';
   const scan = agents.get(name);
   if (!name) {
-    issues.push({ path, message: '`default_agent` must be the name of a declared primary agent. Omit it to run My Kortix.', severity: 'error' });
+    issues.push({ path, message: '`default_agent` must be the name of a declared primary agent, or `mykortix`.', severity: 'error' });
+  } else if (name === BUILTIN_AGENTS.my_kortix.agent) {
+    // My Kortix is a default like any agent, once the file turns it on.
+    if (!myKortixOn) issues.push({ path, message: `"${name}" is My Kortix, the built-in agent. Set \`builtin_agents.my_kortix: true\` to make it the default.`, severity: 'error' });
   } else if (!scan) {
     issues.push({ path, message: `"${name}" is not a declared agent.`, severity: 'error' });
   } else if (!scan.enabled) {

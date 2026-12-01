@@ -18,11 +18,7 @@ export interface LiveTurn {
   originatingEvent: SlackEvent;
 }
 
-export type ProjectResolution =
-  | { kind: 'project'; projectId: string }
-  | { kind: 'ambiguous'; projectIds: string[] }
-  | { kind: 'pending' }
-  | { kind: 'none' };
+export type ProjectResolution = { kind: 'project'; projectId: string } | { kind: 'none' };
 
 export type SlashResponse = { response_type: 'ephemeral' | 'in_channel'; text?: string; blocks?: unknown[] };
 
@@ -89,6 +85,12 @@ export interface SlackEvent {
   subtype?: string;
   team?: string;
   tab?: 'home' | 'messages';
+  // Present on reaction_added / reaction_removed: the emoji name (`+1`,
+  // `white_check_mark`, `+1::skin-tone-2`), the message it is on, and that
+  // message's author.
+  reaction?: string;
+  item?: { type?: string; channel?: string; ts?: string };
+  item_user?: string;
   // Present on assistant_thread_started / assistant_thread_context_changed.
   // The AI-Assistant DM pane delivers its own thread coordinates here (NOT on
   // the top-level event), so the picker has to read channel/thread from this.
@@ -115,8 +117,9 @@ export interface SlackInteractionPayload {
   type: string;
   /** Single-use, expires in ~3s. Present on block_actions; required by views.open. */
   trigger_id?: string;
-  /** Present on `view_submission`: the modal being submitted. */
+  /** Present on `view_submission`, and on a click inside a modal: the modal. */
   view?: {
+    id?: string;
     callback_id?: string;
     private_metadata?: string;
     state?: {

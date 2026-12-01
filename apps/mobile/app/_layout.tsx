@@ -37,13 +37,15 @@ import { reportAccessRemedy } from '@/lib/auth/sso-required';
 import { authRedirect } from '@/lib/auth/mfa';
 import { GlobalUpgradeSheet } from '@/components/billing/GlobalUpgradeSheet';
 import { useFonts } from 'expo-font';
-import { SplashScreen, Stack, useRouter, useSegments } from 'expo-router';
+import { SplashScreen, Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import * as SystemUI from 'expo-system-ui';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { IN_APP_BROWSER_OPTIONS } from '@/lib/utils/link-target';
+import { closeBrowserOnAppOpen } from '@/lib/utils/browser-return';
+import { createDeepLinkScope } from '@/lib/auth/deep-link-scope';
 import { resolveShareLinkUrl } from '@/lib/share-link';
 import React, { useEffect, useState } from 'react';
 import { useColorScheme } from 'nativewind';
@@ -53,6 +55,7 @@ import { Platform, LogBox, AppState, View } from 'react-native';
 import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-reanimated';
 import { supabase } from '@/api/supabase';
 import { log } from '@/lib/logger';
+import { analytics } from '@/lib/analytics';
 import { useThemeStore } from '@/stores/theme-store';
 import { useBootStore } from '@/stores/boot-store';
 import { SPLASH_SAFETY_TIMEOUT_MS, shouldHideSplash } from '@/lib/boot/splash-gate';
@@ -231,9 +234,14 @@ export default function RootLayout() {
   }, [colorScheme]);
 
   useEffect(() => {
+    const scope = createDeepLinkScope();
     let isHandlingDeepLink = false;
+    const replace = (href: Parameters<typeof router.replace>[0]) => {
+      if (scope.active) router.replace(href);
+    };
 
     const handleDeepLink = async (event: { url: string }) => {
+      if (!scope.active) return;
       if (isHandlingDeepLink) {
         log.log('⏸️ Already handling deep link, skipping...');
         return;
@@ -241,6 +249,10 @@ export default function RootLayout() {
       isHandlingDeepLink = true;
 
       const url = event.url;
+      if (closeBrowserOnAppOpen(url, Platform.OS, WebBrowser)) {
+        isHandlingDeepLink = false;
+        return;
+      }
       const parsedUrl = Linking.parse(url);
       const shareUrl = resolveShareLinkUrl(url);
 
@@ -292,7 +304,7 @@ export default function RootLayout() {
 
                   // Navigate to auth screen - user can try again there
                   log.log('⚠️ Link expired, redirecting to auth');
-                  router.replace('/auth');
+                  replace('/auth');
                   isHandlingDeepLink = false;
                   return;
                 }
@@ -300,7 +312,7 @@ export default function RootLayout() {
                 // Other errors - just redirect to auth
                 log.error('❌ Auth callback error:', error);
                 isHandlingDeepLink = false;
-                router.replace('/auth');
+                replace('/auth');
                 return;
               }
             } catch (hashParseError) {
@@ -313,7 +325,7 @@ export default function RootLayout() {
           if (errorParam) {
             log.error('❌ Auth callback error in query params:', errorParam);
             isHandlingDeepLink = false;
-            router.replace('/auth');
+            replace('/auth');
             return;
           }
 
@@ -380,13 +392,15 @@ export default function RootLayout() {
             if (!stateOk) {
               log.warn('⚠️ Auth callback rejected: missing or invalid state');
               isHandlingDeepLink = false;
-              router.replace('/auth');
+              replace('/auth');
               return;
             }
 
             if (isMobileRegistrationHandoffUrl(url)) {
               await grantWebRegistrationHandoff();
             }
+            // A sign-in finishes in this launch: the person's provider names its method.
+            analytics.authStarted();
 
             let callbackUser: {
               email?: string | null;
@@ -413,7 +427,7 @@ export default function RootLayout() {
               await clearWebRegistrationHandoff();
               log.error('❌ Failed to establish session:', sessionError);
               isHandlingDeepLink = false;
-              router.replace('/auth');
+              replace('/auth');
               return;
             }
 
@@ -442,27 +456,27 @@ export default function RootLayout() {
             }
 
             // Small delay to ensure auth state propagates
-            await new Promise((resolve) => setTimeout(resolve, 100));
+            if (!(await scope.pause(100))) return;
 
             // Always navigate to splash screen - it will determine the correct destination
             // This ensures smooth transition with loader while checking account state
             log.log('🚀 Navigating to splash screen to determine next step...');
-            router.replace('/');
+            replace('/');
 
-            setTimeout(() => {
+            scope.schedule(() => {
               isHandlingDeepLink = false;
             }, 1000);
           } else {
             // No tokens found - could be an error we didn't catch or a malformed URL
             log.warn('⚠️ No tokens found in URL - redirecting to auth');
             isHandlingDeepLink = false;
-            router.replace('/auth');
+            replace('/auth');
           }
         } catch (err) {
           await clearWebRegistrationHandoff();
           log.error('❌ Error handling auth callback:', err);
           isHandlingDeepLink = false;
-          router.replace('/auth');
+          replace('/auth');
         }
       } else if (shareUrl) {
         // No in-app share screen: open the web share page in the in-app
@@ -488,13 +502,14 @@ export default function RootLayout() {
       if (url) {
         log.log('🔗 Initial URL found');
         // Small delay to ensure app is ready
-        setTimeout(() => {
+        scope.schedule(() => {
           handleDeepLink({ url });
         }, 500);
       }
     });
 
     return () => {
+      scope.dispose();
       subscription.remove();
     };
   }, [router]);
@@ -523,6 +538,7 @@ export default function RootLayout() {
                             />
                             <View className="flex-1">
                               <QueryCachePersistence />
+                              <AnalyticsScreens />
                               <SplashGate />
                               <AuthProtection>
                                 {/* Every stack is the native Stack with the platform default
@@ -622,6 +638,24 @@ export default function RootLayout() {
       </GestureHandlerRootView>
     </QueryClientProvider>
   );
+}
+
+/**
+ * One `$screen` per route change, named by the route file
+ * (`/projects/:id/sessions`), never by the path, which holds ids
+ * (lib/analytics/config.ts `screenNameOf`).
+ */
+function AnalyticsScreens() {
+  const pathname = usePathname();
+  const segments = useSegments() as string[];
+  const segmentsRef = React.useRef(segments);
+  segmentsRef.current = segments;
+
+  useEffect(() => {
+    analytics.screen(segmentsRef.current);
+  }, [pathname]);
+
+  return null;
 }
 
 /**

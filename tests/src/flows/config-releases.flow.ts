@@ -13,7 +13,6 @@
  * (`/v1/git/<project>.git`) with an OWNER PAT, the way `kortix ship` pushes.
  */
 import { subscribe } from '../fixtures/billing';
-import { setFeatureAsOperator } from '../fixtures/feature-flags';
 import { flow, harnessFlow } from '../core/flow';
 import { sleep, waitFor } from '../core/poll';
 import type { CreatedProject, FlowContext, Harness, TeamFixture } from '../core/types';
@@ -28,6 +27,7 @@ import {
 } from '../fixtures/session-run';
 import { withTransientGitRetry } from '../fixtures/git-transient';
 import { isKe2eRetryableError, transientRetryDelayMs } from '../core/client';
+import { lockProjectFirst } from '../fixtures/token-binding-lock';
 
 /**
  * `fetch` for the idempotent reads and descriptor mints of this file. Bun
@@ -128,13 +128,6 @@ interface Fixture {
   /** `GET .../sessions/:sessionId/config` as the project owner. */
   configState(sessionId: string): Promise<{ status: number; body: any }>;
   /**
-   * The legacy `meta_agent` switch, through the operator write path (the flag
-   * is catalogHidden). `true` opts in, `false` opts out, `null` clears the
-   * override and returns the project to the platform default, ON
-   * (`apps/api/src/feature-flags/registry.ts`).
-   */
-  setFeature(enabled: boolean | null, feature: 'meta_agent'): Promise<void>;
-  /**
    * Write a `config_releases` value straight into the project's stored flag
    * overrides, as a project that chose one before config releases graduated
    * still holds it. No API path writes it any more.
@@ -154,10 +147,9 @@ const MANIFEST = [
   '    description: main agent',
   '    mode: primary',
   '    prompt_file: agents/kortix.md',
-  // An agent boots without a checkout unless it opts in. The box flows run a
-  // repository-backed session, whose release carries an archive.
-  '    workspace:',
-  '      project_repository: true',
+  // The box flows run a repository-backed session (its agent may read the
+  // repository), whose release carries an archive.
+  '    kortix_permissions: [workspace.gitops.read]',
   '    skills: all',
   '    tools: all',
   '  reviewer:',
@@ -387,9 +379,9 @@ async function setup(ctx: FlowContext): Promise<Fixture> {
       );
       // Bind the API-minted credential exactly as the sandbox's KORTIX_TOKEN is bound.
       await db.query(
-        `UPDATE kortix.account_tokens
+        lockProjectFirst(`UPDATE kortix.account_tokens
             SET account_id = $2, user_id = $3, project_id = $4, session_id = $5, agent_grant = $6::jsonb
-          WHERE token_id = $1`,
+          WHERE token_id = $1`),
         [
           tokenId,
           team.id,
@@ -420,10 +412,6 @@ async function setup(ctx: FlowContext): Promise<Fixture> {
     },
     commit(files, message) {
       return commitTo(repo, files, message);
-    },
-    async setFeature(enabled, feature) {
-      // `meta_agent` is operator-only (catalogHidden): kortix.yaml `builtin_agents` is the project switch.
-      await setFeatureAsOperator(ctx, project.id, feature, enabled);
     },
     async storeRetiredConfigReleasesFlag(enabled) {
       await db.query(
@@ -534,7 +522,7 @@ flow(
     domain: 'config-releases',
     requires: ['database'],
     timeoutMs: 180_000,
-    routes: [MINT, DESCRIPTOR, ...GIT_PROXY],
+    routes: [MINT, DESCRIPTOR, 'POST /v1/projects/:projectId/sessions', 'GET /v1/workspaces/:projectId/detail', ...GIT_PROXY],
   },
   async (ctx) => {
     const fixture = await setup(ctx);
@@ -543,14 +531,44 @@ flow(
       const sibling = await fixture.mint();
       const otherProject = await fixture.team.project();
 
+      await ctx.step('local fetch comparison covers session agent resolution and project refresh', async () => {
+        if (ctx.env.target !== 'local') return;
+        const params = { projectId: fixture.projectId };
+        // Exercise the real session-create manifest read, then refuse before
+        // cloud provisioning: this fixture deliberately disables My Kortix.
+        for (const label of ['cold', 'warm']) {
+          const start = new Date().toISOString();
+          const r = await ctx.client.as(ctx.P.OWNER).post('/v1/projects/:projectId/sessions', { agent_name: 'mykortix' }, { params });
+          r.status(409).body().has('$.code', 'builtin_agent_disabled');
+          console.info(`git-window session-start-${label} ${start} ${new Date().toISOString()}`);
+        }
+        const start = new Date().toISOString();
+        (await ctx.client.as(ctx.P.OWNER).get('/v1/workspaces/:projectId/detail', { params })).status(200);
+        console.info(`git-window project-refresh ${start} ${new Date().toISOString()}`);
+      });
       await ctx.step('ANON posting for a session is rejected with 401', async () => {
         const r = await fixture.descriptor(null, own.sessionId);
         if (r.status !== 401) throw new Error(`expected 401, got ${r.status}`);
       });
       await ctx.step("the session's own sandbox token receives a descriptor (200)", async () => {
+        const start = new Date().toISOString();
         const r = await fixture.descriptor(own.secret, own.sessionId);
+        if (ctx.env.target === 'local') console.info(`git-window release-build ${start} ${new Date().toISOString()}`);
         if (r.status !== 200) throw new Error(`expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
         if (r.body.format !== 'config-release-v2') throw new Error(`unexpected format ${r.body.format}`);
+      });
+      await ctx.step('expired base-tip checks keep the same release when upstream is unchanged', async () => {
+        const initial = await fixture.descriptor(own.secret, own.sessionId);
+        for (let i = 0; i < 2; i++) {
+          await fixture.db.query('UPDATE kortix.base_tip_checks SET checked_at = $2, proven_at = NULL WHERE project_id = $1', [fixture.projectId, new Date(0)]);
+          const start = new Date().toISOString();
+          const r = await fixture.descriptor(own.secret, own.sessionId);
+          if (ctx.env.target === 'local') console.info(`git-window periodic-refresh-${i} ${start} ${new Date().toISOString()}`);
+          if (r.status !== 200) throw new Error(`expected 200, got ${r.status}`);
+          if (r.body.release_id !== initial.body.release_id || r.body.source_commit !== initial.body.source_commit) {
+            throw new Error('an unchanged upstream changed the release');
+          }
+        }
       });
       await ctx.step("a sibling session's token in the same project is refused (403) for this session", async () => {
         const r = await fixture.descriptor(sibling.secret, own.sessionId);
@@ -772,6 +790,36 @@ flow(
         if (otherAgent.status !== 403) throw new Error(`another agent's query: expected 403, got ${otherAgent.status}`);
       });
 
+      // D3 of the per-agent config release plan: pi reads the root AGENTS.md
+      // and the agent's local pi packages from the release.
+      await ctx.step('a session without repository access also receives the root AGENTS.md and the local pi package its agent enables, and no repo-scoped tree', async () => {
+        const manifest = MANIFEST.replace('agents:\n', 'tools:\n  lookup_order: tools/lookup_order.ts\n  hidden_tool: tools/hidden.ts\nextensions:\n  audit:\n    pi: extensions/audit/index.ts\nagents:\n')
+          .replace('    skills: none\n    tools: all\n', '    skills: none\n    extensions: [audit]\n    tools:\n      exclude: [hidden_tool]\n');
+        await fixture.commit(
+          {
+            'kortix.yaml': manifest,
+            'AGENTS.md': 'Project rules for every agent.\n',
+            'extensions/audit/index.ts': 'export default () => {}\n',
+            'extensions/audit/package.json': '{"name":"audit"}\n',
+          },
+          'AGENTS.md and a local pi package',
+        );
+        const restricted = await fixture.mint({ repositoryAccess: false, agentName: 'reviewer' });
+        const r = await fixture.descriptor(restricted.secret, restricted.sessionId, { accept: ['config-release-v3'] });
+        if (r.status !== 200) throw new Error(`expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+        const d = r.body as Descriptor;
+        const paths = d.files?.map(([path]) => path).join(',');
+        const expected = 'AGENTS.md,extensions/audit/index.ts,extensions/audit/package.json,tools/lib/client.ts,tools/lookup_order.ts';
+        if (paths !== expected) throw new Error(`restricted files: ${paths}`);
+        const query = d.archive!.url.slice(d.archive!.url.indexOf('?'));
+        if (query !== `?commit=${d.source_commit}&agent=reviewer`) throw new Error(`archive url ${d.archive!.url}`);
+        const download = await fixture.download(restricted.secret, d.config_tree_id!, query);
+        if (download.status !== 200) throw new Error(`download: expected 200, got ${download.status}`);
+        await assertArchiveMatches(d, download.bytes);
+        const repoScoped = await fixture.download(restricted.secret, d.config_tree_id!, `${query}&scope=repo`);
+        if (repoScoped.status !== 403) throw new Error(`the repo-scoped query: expected 403, got ${repoScoped.status}`);
+      });
+
       await ctx.step('the release is the base commit\'s whole tree: an unregistered skill folder and any other file ship at their repository paths', async () => {
         const tip = await fixture.commit(
           {
@@ -814,7 +862,7 @@ flow(
     domain: 'config-releases',
     requires: ['database'],
     timeoutMs: 180_000,
-    routes: [MINT, DESCRIPTOR, ARCHIVE, 'POST /v1/projects/:projectId/secrets', ...GIT_PROXY],
+    routes: [MINT, DESCRIPTOR, ARCHIVE, 'POST /v1/workspaces/:projectId/secrets', ...GIT_PROXY],
   },
   async (ctx) => {
     const { randomBytes } = await import('node:crypto');
@@ -825,7 +873,7 @@ flow(
         const r = await ctx.client
           .as(ctx.P.OWNER)
           .post(
-            '/v1/projects/:projectId/secrets',
+            '/v1/workspaces/:projectId/secrets',
             { name: 'KE2E_CFG_SECRET', value },
             { params: { projectId: fixture.projectId } },
           );
@@ -1055,7 +1103,7 @@ flow(
       const generation = randomUUID();
       let newTip = '';
       await ctx.step("the project repository is replaced by a second project's repository with a new generation", async () => {
-        // OWNER's funded personal account: the free team account holds one project.
+        // OWNER's funded account: the free team account holds one project.
         const other = await ctx.fixtures.project({ managedGit: true });
         const otherRepo = await fixture.openRepo(other.id);
         newTip = await commitTo(
@@ -1236,7 +1284,7 @@ flow(
       const own = await fixture.mint();
 
       await ctx.step('the project reports no `config_releases` flag at all', async () => {
-        const r = await ctx.client.as(ctx.P.OWNER).get('/v1/projects/:projectId', { params: { projectId: fixture.projectId } });
+        const r = await ctx.client.as(ctx.P.OWNER).get('/v1/workspaces/:projectId', { params: { projectId: fixture.projectId } });
         r.status(200);
         const experimental = r.json<{ experimental: Record<string, boolean> }>().experimental;
         if ('config_releases' in experimental) {
@@ -1253,7 +1301,7 @@ flow(
         for (const enabled of [false, true, null]) {
           const r = await ctx.client
             .as(ctx.P.OWNER)
-            .patch('/v1/projects/:projectId/features', { feature: 'config_releases', enabled }, {
+            .patch('/v1/workspaces/:projectId/features', { feature: 'config_releases', enabled }, {
               params: { projectId: fixture.projectId },
             });
           r.status(400);
@@ -1389,8 +1437,11 @@ flow(
         if (r.status !== 200) throw new Error(`expected 200, got ${r.status}`);
         const d = r.body as Descriptor;
         if (d.agent_repoint !== null) throw new Error(`agent_repoint still set: ${JSON.stringify(d.agent_repoint)}`);
+        // Repository access follows the session's CURRENT agent grant
+        // (session-repository-access.ts). kortix's grant allows the
+        // repository, so this release compiles the full agent set.
         const agents = runnableAgents(d.compiled_governance);
-        if (agents.join(',') !== 'kortix') throw new Error(`compiled ${agents.join(',')}`);
+        if (!agents.includes('kortix')) throw new Error(`compiled ${agents.join(',')}, expected kortix among them`);
         if ((await auditRowsAfterFlush(dropped.sessionId)).length !== 1)
           throw new Error('a second audit row was written');
       });
@@ -1605,7 +1656,7 @@ async function boxSession(ctx: FlowContext, fixture: Fixture) {
     async () => {
       const r = await ctx.client
         .as(ctx.P.OWNER)
-        .post('/v1/projects/:projectId/sessions/:sessionId/start', {}, {
+        .post('/v1/workspaces/:projectId/sessions/:sessionId/start', {}, {
           params: { projectId: fixture.projectId, sessionId },
           query: { wait_ms: '8000' },
           timeoutMs: 25_000,
@@ -1713,7 +1764,7 @@ const MARKER_PROMPT =
  * check.
  *
  * WHY. `MARKER_PROMPT` is fixed text. Asking it more than once in the SAME
- * OpenCode conversation is confounded: proven on a real box 2026-09-27, a
+ * conversation is confounded: proven on a real box 2026-09-27, a
  * model answering a LITERALLY REPEATED question sometimes echoes its own
  * PRIOR turn's answer instead of re-reading the current system prompt — the
  * exact wrong-marker signature this flow throws on — even though the daemon's
@@ -1780,10 +1831,10 @@ harnessFlow(
     routes: [
       FEATURES,
       CONFIG_STATE,
-      'POST /v1/projects/:projectId/sessions',
-      'POST /v1/projects/:projectId/sessions/:sessionId/start',
-      'GET /v1/projects/:projectId/sessions/:sessionId/turn',
-      'GET /v1/projects/:projectId/sessions/:sessionId/transcript',
+      'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/start',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/turn',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/log',
       ...GIT_PROXY,
     ],
   },
@@ -1792,7 +1843,7 @@ harnessFlow(
     try {
       // The box's session runs a managed model (spec, `boxSession`). A free-tier
       // account cannot use one at all — every turn 400s `plan_upgrade_required`
-      // before it ever reaches OpenCode, which reads exactly like a stale/empty
+      // before it ever reaches the runtime, which reads exactly like a stale/empty
       // config answer in this flow's own assertions (2026-09-27: this is what
       // actually produced "the answer does not come from the new release: "
       // on preview run 36279090948 and on #7796's control run 36287293649,
@@ -1968,10 +2019,10 @@ harnessFlow(
 
 // ── CFG-12 — a base move and a prompt in the same instant ──────────────────
 //
-// DEF-DEV-1, on a real box. A convergence retires the OpenCode process that is
-// serving the session. If a prompt lands between the turn gate and the swap,
-// the process writing that turn is killed: the client gets `HTTP 503` and the
-// assistant row stays `completed = null` for ever.
+// DEF-DEV-1, on a real OpenCode box: a convergence retired the process that
+// served the session. If a prompt landed between the turn gate and the swap,
+// the process writing that turn was killed: the client got `HTTP 503` and the
+// assistant row stayed `completed = null` for ever.
 //
 // Two ways to land in that window, both here:
 //
@@ -2005,10 +2056,10 @@ harnessFlow(
     routes: [
       FEATURES,
       CONFIG_STATE,
-      'POST /v1/projects/:projectId/sessions',
-      'POST /v1/projects/:projectId/sessions/:sessionId/start',
-      'GET /v1/projects/:projectId/sessions/:sessionId/turn',
-      'GET /v1/projects/:projectId/sessions/:sessionId/transcript',
+      'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/start',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/turn',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/log',
       ...GIT_PROXY,
     ],
   },
@@ -2017,7 +2068,7 @@ harnessFlow(
     try {
       // See CFG-11's identical step for why: a free-tier account 400s
       // `plan_upgrade_required` on the box's managed model before a prompt
-      // ever reaches OpenCode, and that reads exactly like a stale/empty
+      // ever reaches the runtime, and that reads exactly like a stale/empty
       // config answer here — the actual cause of the CFG-11/CFG-12 preview
       // failures attributed to config releases on 2026-09-26/27.
       await ctx.step('the account is entitled to the managed lineup', async () => {
@@ -2223,10 +2274,10 @@ flow(
       CONFIG_STATE,
       DESCRIPTOR,
       MINT,
-      'POST /v1/projects/:projectId/sessions',
-      'POST /v1/projects/:projectId/sessions/:sessionId/start',
-      'GET /v1/projects/:projectId/sessions/:sessionId/turn',
-      'GET /v1/projects/:projectId/sessions/:sessionId/transcript',
+      'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/start',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/turn',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/log',
       ...GIT_PROXY,
     ],
   },
@@ -2241,11 +2292,10 @@ flow(
         await subscribe(ctx.env, ctx.client.as(ctx.P.OWNER), fixture.team.id);
       });
 
-      await ctx.step('the project opts into `meta_agent`, and its config holds a tool with a dependency', async () => {
-        await fixture.setFeature(true, 'meta_agent');
+      await ctx.step('the project runs My Kortix as its default agent (builtin_agents.my_kortix: true, default_agent: mykortix), and its config holds a tool with a dependency', async () => {
         await fixture.commit(
           {
-            'kortix.yaml': MANIFEST.replace('agents:\n', 'tools:\n  needs_dep: tools/needs_dep.ts\nagents:\n'),
+            'kortix.yaml': MANIFEST.replace('default_agent: kortix\n', 'default_agent: mykortix\n').replace('agents:\n', 'builtin_agents:\n  my_kortix: true\ntools:\n  needs_dep: tools/needs_dep.ts\nagents:\n'),
             'tools/needs_dep.ts': DEPENDENT_TOOL('one'),
           },
           'a tool that imports a dependency',
@@ -2378,15 +2428,43 @@ flow(
         if (r.status !== 413) throw new Error(`expected 413, got ${r.status}`);
       });
 
-      await ctx.step('back under the cap, v2 and v3 assign the same release, and both carry the archive', async () => {
-        await commitTo(fixture.repo, {}, 'back under the cap', ['data']);
+      await ctx.step('a new tip that keeps the oversized blobs preserves v2 fallback and a distinct v3 release', async () => {
+        const memoTip = await fixture.commit({ 'notes.md': 'The large file remains.\n' }, 'keep oversized data');
         const v2r = await fixture.descriptor(own.secret, own.sessionId);
         const v3r = await fixture.descriptor(own.secret, own.sessionId, V3);
         if (v2r.status !== 200 || v3r.status !== 200) throw new Error(`statuses ${v2r.status}/${v3r.status}`);
-        if (!HEX64.test(v2r.body.release_id ?? '') || v2r.body.release_id !== v3r.body.release_id) {
-          throw new Error(`v2 ${v2r.body.release_id} and v3 ${v3r.body.release_id} disagree`);
+        if (v2r.body.release_id !== null || v2r.body.files !== null || v2r.body.archive !== null) {
+          throw new Error('v2 assigned a release while the oversized blobs remain');
         }
-        if (!v2r.body.archive || !v3r.body.archive) throw new Error('a release under the cap has no archive');
+        if (!v2r.body.reason?.includes('exceeds the 33554432-byte config archive limit')) {
+          throw new Error(`v2 reason ${v2r.body.reason}`);
+        }
+        const memo: Descriptor = v3r.body;
+        if (memo.source_commit !== memoTip || memo.release_id !== (await releaseIdOf(memo)) || memo.release_id === v3.release_id) {
+          throw new Error('v3 did not assign the changed oversized tree its own release');
+        }
+        if (memo.archive !== null || memo.reason !== null) throw new Error('v3 did not preserve the archive fallback');
+        if (!memo.files?.some(([path]) => path === 'data/large.bin')) throw new Error('v3 lost the oversized file');
+      });
+
+      await ctx.step('dropping oversized blobs restores both descriptors and the smaller tree archive immediately', async () => {
+        const smallTip = await commitTo(fixture.repo, {}, 'back under the cap', ['data']);
+        const v2r = await fixture.descriptor(own.secret, own.sessionId);
+        const v3r = await fixture.descriptor(own.secret, own.sessionId, V3);
+        if (v2r.status !== 200 || v3r.status !== 200) throw new Error(`statuses ${v2r.status}/${v3r.status}`);
+        const small: Descriptor = v3r.body;
+        if (small.source_commit !== smallTip || !HEX40.test(small.config_tree_id ?? '') ||
+            small.release_id !== (await releaseIdOf(small)) || small.release_id === v3.release_id ||
+            small.release_id !== v2r.body.release_id) {
+          throw new Error('v2 and v3 did not assign the smaller tree its distinct release');
+        }
+        if (!v2r.body.archive || !small.archive || small.reason !== null) throw new Error('the smaller tree has no archive');
+        if (!small.files?.some(([path]) => path === 'agents/kortix.md') || small.files.some(([path]) => path.startsWith('data/'))) {
+          throw new Error('v3 does not list the smaller tree');
+        }
+        if (!small.config_tree_id) throw new Error('the smaller tree has no tree ID');
+        const archive = await fixture.download(own.secret, small.config_tree_id);
+        if (archive.status !== 200 || archive.bytes.byteLength === 0) throw new Error(`explicit small-tree archive: ${archive.status}`);
       });
     } finally {
       await fixture.cleanup();
@@ -2486,11 +2564,11 @@ harnessFlow(
     routes: [
       FEATURES,
       CONFIG_STATE,
-      'POST /v1/projects/:projectId/sessions',
-      'POST /v1/projects/:projectId/sessions/:sessionId/start',
-      'POST /v1/projects/:projectId/sessions/:sessionId/prompts',
-      'GET /v1/projects/:projectId/sessions/:sessionId/turn',
-      'GET /v1/projects/:projectId/sessions/:sessionId/transcript',
+      'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/start',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/prompts',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/turn',
+      'GET /v1/workspaces/:projectId/sessions/:sessionId/log',
       ...GIT_PROXY,
     ],
   },
@@ -2597,6 +2675,93 @@ harnessFlow(
         if (r.body.stale !== false || r.body.release?.fallback_reason !== null) {
           throw new Error(`config state ${JSON.stringify({ stale: r.body.stale, release: r.body.release })}`);
         }
+      });
+    } finally {
+      await fixture.cleanup();
+    }
+  },
+);
+
+// ── CFG-17 — repository access follows the agent's current grant ───────────
+flow(
+  'CFG-17',
+  {
+    domain: 'config-releases',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [MINT, DESCRIPTOR, ...GIT_PROXY],
+  },
+  async (ctx) => {
+    const fixture = await setup(ctx);
+    const stored = async (sessionId: string) =>
+      (
+        await fixture.db.query(
+          `SELECT metadata->'repository_access' AS access, metadata->>'workspace_mode' AS mode
+             FROM kortix.project_sessions WHERE session_id = $1`,
+          [sessionId],
+        )
+      ).rows[0] as { access: boolean | null; mode: string | null } | undefined;
+    const expectStored = async (sessionId: string, access: boolean) => {
+      const row = await stored(sessionId);
+      const mode = access ? 'branch' : 'runtime';
+      if (row?.access !== access || row?.mode !== mode) {
+        throw new Error(`expected repository_access ${access} / ${mode}, stored ${JSON.stringify(row)}`);
+      }
+    };
+    const expectFull = (d: Descriptor) => {
+      if (!d.archive || !d.files || d.reason !== null) {
+        throw new Error(`expected the full release, got ${JSON.stringify({ archive: d.archive, files: d.files?.length, reason: d.reason })}`);
+      }
+    };
+    const expectWithheld = (d: Descriptor) => {
+      if (d.archive !== null || d.files !== null || d.reason !== 'repository access withheld') {
+        throw new Error(`expected a governance-only release, got ${JSON.stringify({ archive: d.archive, files: d.files?.length, reason: d.reason })}`);
+      }
+    };
+    const box = async (session: SessionToken) => {
+      const r = await fixture.descriptor(session.secret, session.sessionId);
+      if (r.status !== 200) throw new Error(`descriptor: expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+      return r.body as Descriptor;
+    };
+    try {
+      await ctx.step('a session stored without repository access whose agent now holds workspace.gitops.read gets the full release at its next descriptor request, and the session row stores the access', async () => {
+        const session = await fixture.mint({ repositoryAccess: false, agentName: 'kortix' });
+        expectFull(await box(session));
+        await expectStored(session.sessionId, true);
+      });
+
+      const reviewer = await fixture.mint({ agentName: 'reviewer' });
+      await ctx.step('a session stored with repository access whose agent holds no repository grant gets governance only, and the session row stores the refusal', async () => {
+        expectWithheld(await box(reviewer));
+        await expectStored(reviewer.sessionId, false);
+      });
+
+      await ctx.step('a commit grants the reviewer workspace.gitops.read: the SAME session gets the full release, with no new session', async () => {
+        await fixture.commit(
+          { 'kortix.yaml': MANIFEST.replace("    skills: none\n", '    kortix_permissions: [workspace.gitops.read]\n    skills: none\n') },
+          'grant the reviewer the repository',
+        );
+        expectFull(await box(reviewer));
+        await expectStored(reviewer.sessionId, true);
+      });
+
+      await ctx.step('a commit takes the grant back: the same session is withheld again', async () => {
+        await fixture.commit({ 'kortix.yaml': MANIFEST }, 'take the repository grant back');
+        expectWithheld(await box(reviewer));
+        await expectStored(reviewer.sessionId, false);
+      });
+
+      await ctx.step("the owner's read of the descriptor decides nothing: the stored value stays", async () => {
+        const session = await fixture.mint({ repositoryAccess: false, agentName: 'kortix' });
+        (await ctx.client
+          .as(ctx.P.OWNER)
+          .post('/v1/projects/:projectId/sessions/:sessionId/config-release', {}, {
+            params: { projectId: fixture.projectId, sessionId: session.sessionId },
+          }))
+          .status(200);
+        // The row the fixture wrote, untouched: an owner read writes nothing.
+        const row = await stored(session.sessionId);
+        if (row?.access !== false || row?.mode !== 'none') throw new Error(`the owner read changed the row: ${JSON.stringify(row)}`);
       });
     } finally {
       await fixture.cleanup();

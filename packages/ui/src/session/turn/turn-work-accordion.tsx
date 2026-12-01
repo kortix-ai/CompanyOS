@@ -1,45 +1,55 @@
 'use client';
 
-/**
- * A settled turn's work, folded behind one "Worked for 2m 14s" row (KRTX-2113).
- *
- * Mounted only once the turn has settled, always closed: a history turn paints
- * collapsed with no animation (`DisclosureContent` runs `AnimatePresence
- * initial={false}`) and mounts none of its work until the reader opens it.
- * While the turn works, `TurnToolBlocks` renders the plain stream instead;
- * wrapping it would move the final text and the deliverables to another
- * parent at settle and remount them.
- */
-
-import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
-import { workedForLabel } from '@kortix/sdk';
-import { createContext, type ReactNode } from 'react';
-import { BurstSummaryTrigger } from './burst-summary-trigger';
+import { CaretRightIcon } from '@phosphor-icons/react';
+import { formatDuration } from '@kortix/sdk';
+import { createContext } from 'react';
+import { useTranslations } from '../../i18n';
+import { cn } from '../../lib/utils';
 
 /**
- * True under a "Worked for" row. Each burst there keeps its own closed line,
- * worded as what it did ("Ran 9 commands, read 2 files"), so the opened row
- * reads like the agent's narration with one line of work between sentences.
+ * True over a turn's steps (`TurnToolBlocks`). Each run of steps keeps its own closed line,
+ * worded as what it did ("Ran 9 commands, read 2 files"), so a turn reads like the agent's
+ * narration with one line of work between sentences, the way Claude.ai draws it (KRTX-5238).
  */
 export const WorkFoldContext = createContext(false);
 
-export function TurnWorkAccordion({
+/**
+ * The "Worked for 2m 14s" line over a finished turn's work, when the reader turned on "Fold
+ * finished work" in Appearance (`foldFinishedWork`). The line owns no content: `TurnToolBlocks`
+ * keeps every segment in one keyed list and hides the folded ones while the line is closed, so
+ * nothing remounts on a toggle and a run of steps the reader opened stays open.
+ */
+export function TurnWorkFold({
   durationMs,
-  children,
+  open,
+  onToggle,
 }: {
   /** `sessionTurnDurationMs(turn)`; `null` reads "Worked". */
   durationMs: number | null;
-  children: ReactNode;
+  open: boolean;
+  onToggle: () => void;
 }) {
+  const t = useTranslations('thread');
+  const duration = durationMs == null ? '' : formatDuration(durationMs);
   return (
-    <Disclosure className="group/work">
-      <BurstSummaryTrigger scope="work" bare={false} running={false} title={workedForLabel(durationMs)} />
-      <DisclosureContent>
-        <WorkFoldContext.Provider value>
-          {/* `mt-3` is the gap under the row. */}
-          <div className="mt-3 space-y-3">{children}</div>
-        </WorkFoldContext.Provider>
-      </DisclosureContent>
-    </Disclosure>
+    <button
+      type="button"
+      data-testid="turn-work-fold"
+      aria-expanded={open}
+      onClick={onToggle}
+      className={cn(
+        'group/work text-muted-foreground hover:text-foreground flex min-w-0 cursor-pointer items-center gap-2 self-start',
+        'focus-visible:ring-ring/50 rounded-sm text-left text-sm transition-colors select-none focus-visible:ring-2 focus-visible:outline-none',
+      )}
+    >
+      <span className="min-w-0 truncate tabular-nums">{duration ? t('workedFor', { duration }) : t('worked')}</span>
+      <CaretRightIcon
+        aria-hidden
+        className={cn(
+          'text-muted-foreground group-hover/work:text-foreground size-3.5 flex-none transition-[transform,color]',
+          open && 'rotate-90',
+        )}
+      />
+    </button>
   );
 }

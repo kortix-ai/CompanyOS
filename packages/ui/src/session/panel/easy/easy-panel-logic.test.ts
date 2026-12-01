@@ -25,7 +25,6 @@ import {
   runtimeSandboxHealth,
   sandboxRecents,
   shouldArmLoadTimeout,
-  shouldAutoExpandOutputs,
   shouldAutoOpenPayoff,
   shouldKeepProbingPort,
   stepForCallId,
@@ -558,28 +557,6 @@ describe('preview timing constants', () => {
   });
 });
 
-describe('shouldAutoExpandOutputs', () => {
-  it('opens exactly on the running -> idle transition when there is content', () => {
-    expect(shouldAutoExpandOutputs(true, false, 1)).toBe(true);
-  });
-
-  it('does not open while still running', () => {
-    expect(shouldAutoExpandOutputs(true, true, 3)).toBe(false);
-  });
-
-  it('does not open on every render once already idle (no transition this tick)', () => {
-    expect(shouldAutoExpandOutputs(false, false, 3)).toBe(false);
-  });
-
-  it('does not open when a run finishes with nothing to show', () => {
-    expect(shouldAutoExpandOutputs(true, false, 0)).toBe(false);
-  });
-
-  it('does not open when a run is just starting (idle -> running)', () => {
-    expect(shouldAutoExpandOutputs(false, true, 3)).toBe(false);
-  });
-});
-
 describe('deriveIsRunning', () => {
   // ─── BUG 4 — between one tool call completing and the next being emitted,
   // the model streams assistant text and NO tool part is running/pending, so
@@ -707,7 +684,7 @@ describe('sandboxRecents (AppPreview landing "Recents")', () => {
   test('keeps only localhost recents the sandbox address bar can actually open', () => {
     const recents = [
       { url: 'http://localhost:3000', visitedAt: 1 },
-      { url: 'https://github.com/kortix-ai/suna', visitedAt: 2 },
+      { url: 'https://github.com/kortix-ai/CompanyOS', visitedAt: 2 },
       { url: 'http://127.0.0.1:8008/health', visitedAt: 3 },
       { url: 'http://localhost', visitedAt: 4 },
     ];

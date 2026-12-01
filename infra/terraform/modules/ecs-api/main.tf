@@ -660,6 +660,7 @@ resource "aws_ecs_task_definition" "this" {
 }
 
 resource "aws_ecs_service" "this" {
+  #checkov:skip=CKV_AWS_333:A task in the network module's egress subnets gets a public IP so its egress skips NAT processing. The service security group admits only the load balancer, so the IP opens no inbound path.
   name            = local.name
   cluster         = aws_ecs_cluster.this.id
   task_definition = aws_ecs_task_definition.this.arn
@@ -1029,4 +1030,25 @@ resource "aws_cloudwatch_metric_alarm" "worker_stale_jobs" {
     Project     = lookup(var.tags, "Project", "kortix")
     Service     = lookup(var.tags, "Service", local.name)
   }
+}
+
+resource "aws_cloudwatch_metric_alarm" "worker_cpu" {
+  count             = local.worker_alarms && var.worker != null ? 1 : 0
+  alarm_name        = "${local.worker_name}-cpu-high"
+  alarm_description = "Worker CPU exceeds 80% for 10 minutes. Check scheduled job load and worker task sizing."
+  namespace         = "AWS/ECS"
+  metric_name       = "CPUUtilization"
+  dimensions = {
+    ClusterName = aws_ecs_cluster.this.name
+    ServiceName = aws_ecs_service.worker[0].name
+  }
+  statistic           = "Average"
+  period              = 300
+  evaluation_periods  = 2
+  threshold           = 80
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [var.worker.alarm_topic_arn]
+  ok_actions          = [var.worker.alarm_topic_arn]
+  tags                = var.tags
 }

@@ -1,3 +1,4 @@
+import { normalizeSlackLinks } from './slack-links';
 import { holdPendingSetupLink } from './setup-links/util';
 import { stripKortixSystemTags } from '../internal/lib/utils/kortix-system-tags';
 import { looksLikeFilePath as sharedLooksLikeFilePath } from '../internal/lib/utils/path-detection';
@@ -19,7 +20,7 @@ import { hasReferenceDefinitionOutsideFences, prepareMarkdownForMath } from '@ko
  */
 export function prepareMarkdownSource(content: string, isStreaming: boolean): string {
   const prepared = stripKortixSystemTags(prepareMarkdownForMath(content));
-  return autoLinkUrls(isStreaming ? holdPendingSetupLink(prepared) : prepared);
+  return normalizeSlackLinks(autoLinkUrls(isStreaming ? holdPendingSetupLink(prepared) : prepared));
 }
 
 /** A reference-style link target: `[label]: destination`, up to three spaces in. */
@@ -121,6 +122,23 @@ export function isLinkSafeHref(href: string | undefined): boolean {
   // Bare-relative paths are resolved against the current URL by next/link —
   // `new URL(..., window.location.href)` always succeeds for them.
   return true;
+}
+
+/**
+ * The app path of an absolute URL on this page's own origin
+ * (`https://kortix.com/workspaces/…` on kortix.com → `/workspaces/…`), or
+ * `null` for any other href. Agents write full URLs; a click on one is an
+ * in-app navigation, not a page load.
+ */
+export function sameOriginAppPath(href: string | undefined): string | null {
+  if (!href || typeof window === 'undefined' || !/^https?:\/\//i.test(href)) return null;
+  try {
+    const url = new URL(href);
+    if (url.origin !== window.location.origin) return null;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return null;
+  }
 }
 
 /** Route only trusted app paths through Next.js Link and its prefetcher. */

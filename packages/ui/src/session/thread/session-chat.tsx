@@ -1,9 +1,12 @@
 'use client';
 
 
+import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool } from '@kortix/sdk';
+import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
+import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
@@ -37,8 +40,8 @@ import {
   useSessionLogRecord,
   useSessionLogThread,
   useSessionMessageAuthors,
-  useSessionModelUsage,
   useSessionParticipants,
+  useSessionModelUsage,
 } from '@kortix/sdk/react';
 import {
   ArrowBendUpLeftIcon,
@@ -54,9 +57,10 @@ import {
   useUiRouter,
   useUiShallowNavigate,
   useUiSearchParams,
+  useUiViewer,
   useUiViewerId,
 } from '../../providers/ui-provider';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
 import { createPortal } from 'react-dom';
@@ -65,13 +69,17 @@ import {
   authorForTurn,
   awaitsAgent,
   missingAuthorKey,
+  participantAuthor,
   resolveTranscriptAuthors,
   rewindableMessageIds,
-  showAuthorName,
   stoppedByName,
+  viewerAuthor,
 } from '../turn/message-author';
 import { stopRefusalMessage } from '../status/stop-refusal';
+import { createStopLatch, runStopSequence, stopLeftTurnRunning } from './stop-sequence';
 import { QueuedPromptList } from '../composer/queued-prompt-list';
+import { ComposerAutoFocusContext } from '../composer/composer-focus-context';
+import { ChatQueueLines } from '../composer/chat-queue-lines';
 import { runtimePermissionLocksComposer } from '../composer/send-blockers';
 import { SessionPrintHeader } from '../print/session-print-header';
 import { useSessionPrint } from '../print/use-session-print';
@@ -97,6 +105,8 @@ import {
   turnRendersQueued,
   workingTurnDrawsBusyRow,
   type WorkingTurnResolution,
+  type SessionMessageAuthor,
+  type SessionTurnOutcome,
 } from '@kortix/sdk';
 
 import { ChangeRequestDetailDialog } from '../../files/project/components/change-request-detail-dialog';
@@ -108,6 +118,7 @@ import {
   Composer as SessionChatInput,
 } from '../composer/composer';
 import { ComposerDropZone } from '../composer/composer-drop-zone';
+import { useSessionComposerCall } from '../voice/composer-call';
 import { AgentsLine } from '../agents/agent-strip';
 import { HeldMessages } from '../agents/held-messages';
 import { SessionPromptContext } from '../agents/session-prompt';
@@ -130,8 +141,13 @@ import { inboxHoldsLivePrompt } from '../composer/inbox-live-prompt';
 import { type TurnSpan } from '../outcomes/anchor-outcomes';
 import type { Outcome } from '../../internal/outcomes/outcome-types';
 import { SessionOutcomesProvider } from '../outcomes/session-outcomes-provider';
+import { deleteMessageLinkParams, readMessageLinkParams, resolveMessageLinkTurn } from '../../internal/lib/navigation/message-link';
+
+/** How long a message link waits for the transcript's turns to mount before it jumps anyway. */
+const MESSAGE_LINK_MOUNT_WAIT_MS = 8_000;
 import { TurnOutcomes } from '../outcomes/turn-outcomes';
 import { SessionOverridesComposer } from '../overrides/session-overrides-composer';
+import { inheritedModelFor } from '../composer/chat-input/chat-input-summary';
 import {
   type QuestionAction,
   QuestionPrompt,
@@ -168,6 +184,7 @@ import type { DraftScope } from '../composer/draft/composer-draft';
 import { usePlanInChat } from './plan-surface';
 import { SessionStartingLoader } from '../status/session-starting-loader';
 import { ToolActivateContext } from '../tool/tool-renderers';
+import { AgentActivateContext } from '../tool/shared/infrastructure-contexts';
 import { ReadOnlySessionContext } from '../tool/shared/infrastructure-contexts';
 import {
   firstPromptAttachments,
@@ -184,11 +201,14 @@ import { useAutoScroll } from '../../internal/hooks/use-auto-scroll';
 import {
   type AgentRefLike,
   type FileRefLike,
+  appendDriveRefs,
   appendSessionRefs,
   buildAgentRefsBlock,
   buildFileRefsBlock,
+  driveRefsOf,
 } from '../../internal/lib/project-preamble';
 import { playSound } from '../../internal/lib/sounds';
+import { driveUploadsOf } from '../composer/drive-mentions';
 import { track } from '../../lib/telemetry';
 import { cn } from '../../lib/utils';
 import { useChatSendStore } from '../../internal/stores/chat-send-store';
@@ -209,11 +229,12 @@ import {
 } from '../composer/stores/session-composer-prefill-store';
 import { openTabAndNavigate, useTabStore } from '../../internal/stores/tab-store';
 import { projectSessionHref } from '../../internal/lib/navigation/session-href';
-import { type Command, type QuestionRequest, getRetryInfo } from '../../internal/session-types';
+import { type Command, type PermissionRequest, type QuestionRequest, getRetryInfo } from '../../internal/session-types';
 import { useModelPricingLookup } from '../../internal/lib/model-pricing';
 import { isAbortError, latestPromptModel, SESSION_NOTICE, turnEndNotice } from '@kortix/sdk';
 import {
   failureShownByTurn,
+  failurePredatesModelChange,
   failureSupersededByTurn,
   persistedFailureText,
 } from './persisted-turn-failure';
@@ -264,7 +285,12 @@ import {
   useSessionTurnOutcome,
   useSessionWorking,
   useSessionWorkingStore,
+  useAnswerSessionAsk,
+  useSessionNeedsYou,
+  useNetworkOnline,
+  useSessionChildren,
 } from '@kortix/sdk/react';
+import { boardStateOf, isActive } from '../agents/agent-model';
 import { useStableCallback } from '../../internal/hooks/use-stable-callback';
 import { useReloadForensics } from '../status/reload-forensics';
 import {
@@ -288,10 +314,14 @@ import {
 } from '../composer/held-commands';
 import { useSessionHistoryViewStore } from '../../internal/stores/session-history-view-store';
 import { downloadBlob } from '../../internal/lib/utils/download';
-import { RestoreNotice, hasOutOfContext, type FullTextState } from './session-history';
+import { ModelSwitchMarkers, RestoreNotice, hasOutOfContext, type FullTextState } from './session-history';
 
+import { useAgentRunLayout } from './agent-run-props';
+import { AgentsWorkingContext } from '../turn/activity-burst';
+import { AgentHandlesContext } from '../turn/subagent-notice-row';
 import {
   TranscriptTurnRow,
+  isAgentNoticeTurn,
   strandedPromptIds,
   optimisticAnswersCache,
   promptTexts,
@@ -393,6 +423,8 @@ interface SessionChatProps {
   headerLeadingAction?: React.ReactNode;
   /** Hide the session site header entirely */
   hideHeader?: boolean;
+  /** Paint no background: the host's surface shows through (an agent in the side panel's card). */
+  transparent?: boolean;
   /** Read-only mode — hides the chat input bar (used for sub-session modal viewer) */
   readOnly?: boolean;
   /** The composer's placeholder (a channel thread says "Reply…"). Default: the composer's own. */
@@ -416,7 +448,7 @@ interface SessionChatProps {
    * the not-found card — rather than its own "starting" loader.
    *
    * The project-session route crossfades the instant boot shell into this
-   * component over 300ms. It used to start that fade as soon as an OpenCode
+   * component over 300ms. It used to start that fade as soon as a runtime
    * session id existed, which is earlier than this component has anything to
    * show: the fade landed on the compact `SessionStartingLoader` below, which
    * then swapped to the transcript. Two handovers where the user asked for one.
@@ -454,6 +486,13 @@ const TRANSCRIPT_THROTTLE_MS = 50;
 const DETACHED_SESSION_MESSAGES = { projectId: '', sessionId: '', runtimeSessionId: null };
 
 const NO_FULL_TEXTS: ReadonlyMap<string, string> = new Map();
+/** The same sender: every field equal (an author is one flat record). */
+function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].every((key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key]);
+}
+/** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
+const NO_TURN_OUTCOME: SessionTurnOutcome = {};
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -472,6 +511,7 @@ export function SessionChat({
   boundAgentName,
   headerLeadingAction,
   hideHeader,
+  transparent = false,
   readOnly,
   composerPlaceholder,
   inputReplacement,
@@ -484,6 +524,7 @@ export function SessionChat({
   const tHardcodedUi = useTranslations('hardcodedUi');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
+  const composerAutoFocus = useContext(ComposerAutoFocusContext);
   const transcriptRows = rowsContext !== null;
   const isMobile = useIsMobile();
   const isPhone = useIsPhone();
@@ -496,7 +537,7 @@ export function SessionChat({
   // only the visible tab may be treated as "active" — otherwise every busy
   // session would react to global shortcuts (ESC-to-stop, auto question
   // handling) at the same time. The standalone project session route
-  // (/projects/[id]/sessions/[sessionId]) mounts a single SessionChat whose id
+  // (/workspaces/[id]/sessions/[sessionId]) mounts a single SessionChat whose id
   // is never registered in this tab store; there it's the only chat mounted, so
   // it's always active.
   //
@@ -529,6 +570,20 @@ export function SessionChat({
   );
   const toolActivate = readOnly || disableToolNavigation ? null : handleToolActivate;
 
+  // Clicking an agent (a sub-agent row, its finish notice, a workflow agent, the
+  // agents line) opens that agent's session in the side panel, beside the chat.
+  const focusAgent = useKortixComputerStore((s) => s.focusAgent);
+  const handleAgentActivate = useCallback(
+    (agent: { sessionId: string; title: string; handle: string; task?: string; failure?: string }) => {
+      const wasOpen = useKortixComputerStore.getState().isSidePanelOpen;
+      setSidePanelView(sessionId, 'actions');
+      focusAgent(agent);
+      if (!wasOpen) track('panel_opened', { source: 'chat_agent' });
+    },
+    [sessionId, setSidePanelView, focusAgent],
+  );
+  const agentActivate = readOnly || disableToolNavigation ? null : handleAgentActivate;
+
   // ---- Context modal ----
   const [contextModalOpen, setContextModalOpen] = useState(false);
   // The composer's `/compact` row opens this instance; the header keeps its
@@ -542,7 +597,7 @@ export function SessionChat({
     canAct: boolean;
   }>({ label: null, canAct: true });
   const handleQuestionActionChange = useCallback((action: QuestionAction, canAct: boolean) => {
-    const label = action === 'next' ? 'Next' : action === 'submit' ? 'Submit' : null;
+    const label = action === 'next' ? 'Next question' : action === 'submit' ? 'Submit answers' : null;
     setQuestionAction({ label, canAct });
   }, []);
 
@@ -747,8 +802,25 @@ export function SessionChat({
     threadRef.current = thread;
   }, [thread]);
   const messagesLoading = syncMessagesLoading;
-  // Who wrote each user message. A one-person session stays unlabelled.
+  // Who wrote each user message: every member message shows its sender's
+  // avatar from the first frame, one-person session included, so nothing
+  // moves when a second person joins.
   const viewerId = useUiViewerId();
+  const viewer = useUiViewer();
+  const viewerAsAuthor = useMemo(() => viewerAuthor(viewer), [viewer]);
+  // Wire ids this tab sent. Their recorded author arrives a moment after the
+  // bubble paints, so the viewer's avatar stands in until then.
+  const sentHereIds = useRef(new Set<string>());
+  // Each turn's author, held while its fields stay the same: every authors read and every send
+  // rebuilds the author objects, and a new object re-rendered every row (KRTX-5238).
+  const heldAuthors = useRef(new Map<string, SessionMessageAuthor>());
+  const heldAuthor = (turnId: string, author: SessionMessageAuthor | undefined) => {
+    if (!author) return author;
+    const held = heldAuthors.current.get(turnId);
+    if (held && sameAuthor(held, author)) return held;
+    heldAuthors.current.set(turnId, author);
+    return author;
+  };
   const Link = useUiLink();
   // Only a user message adds an author, so only user messages key the refetch.
   const userMessageIds = useMemo(
@@ -760,7 +832,11 @@ export function SessionChat({
   const turnOutcome = useSessionTurnOutcome(projectId ?? '', projectSessionId ?? '');
   // A stop adds no message but does add a name ("Stopped by"): the turn that
   // ended keys the read too, so the stopper shows when that turn ends.
-  const { data: messageAuthors, refetch: refetchMessageAuthors } = useSessionMessageAuthors(
+  const {
+    data: messageAuthors,
+    isLoading: messageAuthorsLoading,
+    refetch: refetchMessageAuthors,
+  } = useSessionMessageAuthors(
     projectId,
     projectSessionId,
     `${newestUserMessageId}|${turnOutcome.last_ended?.turn_token ?? ''}`,
@@ -769,10 +845,16 @@ export function SessionChat({
     () => resolveTranscriptAuthors(userMessageIds, messageAuthors),
     [userMessageIds, messageAuthors],
   );
-  // A session two or more people can open reads as a group chat from its first
-  // prompt: every author shows, the viewer included. Same cache as the header.
+  // The user messages on screen when this session's first authors read
+  // landed. A message after them arrived live: the drain may re-mint its id
+  // and the ledger records it a moment later, so its avatar slot is held.
+  const [loadedUserIds, setLoadedUserIds] = useState<{ sessionId: string; ids: ReadonlySet<string> } | null>(null);
+  if (messageAuthors && loadedUserIds?.sessionId !== sessionId) {
+    setLoadedUserIds({ sessionId, ids: new Set(userMessageIds) });
+  }
+  // Names a queued prompt's sender before the authors read lists it. Same
+  // cache as the header.
   const { data: sessionParticipants } = useSessionParticipants(projectId, projectSessionId);
-  const groupChat = transcriptAuthors.multiAuthor || !!sessionParticipants?.multi_user;
   // Project sessions use the server-side project agent roster. A sub-agent's
   // chat has no projectId, but runs inside the parent scope's project: its
   // roster is that project's. Only a chat with neither falls back to the
@@ -806,11 +888,17 @@ export function SessionChat({
     ...promptInbox.prompts.flatMap((prompt) => [prompt.message_id, prompt.wire_message_id ?? '']),
   ]);
   const authorRetry = useRef<{ key: string; count: number }>({ key: '', count: 0 });
+  // The missing set the retries gave up on: a live message still unattributed
+  // then stops holding its avatar slot.
+  const [authorsGaveUp, setAuthorsGaveUp] = useState('');
   useEffect(() => {
     if (!missingAuthors) return;
     if (authorRetry.current.key !== missingAuthors) authorRetry.current = { key: missingAuthors, count: 0 };
     const delay = AUTHOR_RETRY_DELAYS_MS[authorRetry.current.count];
-    if (delay === undefined) return;
+    if (delay === undefined) {
+      setAuthorsGaveUp(missingAuthors);
+      return;
+    }
     const timer = setTimeout(() => {
       authorRetry.current.count += 1;
       void refetchMessageAuthors();
@@ -843,9 +931,8 @@ export function SessionChat({
    */
   const issueSessionCancel = useCallback((): Promise<AbortSettlement> => {
     // The stop's own receipt, taken before the cancel goes out and settled
-    // when it is acknowledged. `applyOptimisticAbort` writes an idle status
-    // frame, which invalidates the `/turn` query — and the read that comes
-    // back still shows the turn, because the cancel needs ~1.6s to reach the
+    // when it is acknowledged. A `/turn` read issued inside the abort round
+    // trip still shows the turn, because the cancel needs ~1.6s to reach the
     // daemon. Without this the composer flipped Send back to Stop ~120ms after
     // the click and stayed there for the whole abort. See `AbortReceipt`.
     useSessionWorkingStore.getState().noteAbortReceipt(projectSessionId ?? '', Date.now());
@@ -883,9 +970,9 @@ export function SessionChat({
     () =>
       channelRunnableAgents(
         projectSpaces?.find((space) => space.space_id === projectSessionRow?.space_id),
-        projectConfig?.default_agent ?? projectConfig?.open_code_default_agent,
+        projectConfig?.default_agent,
       ),
-    [projectSpaces, projectSessionRow?.space_id, projectConfig?.default_agent, projectConfig?.open_code_default_agent],
+    [projectSpaces, projectSessionRow?.space_id, projectConfig?.default_agent],
   );
   const agents = useMemo(() => withChannelAgents(rosterAgents, threadChannelAgents), [rosterAgents, threadChannelAgents]);
   // Edit-and-rewind only on the viewer's own message with nobody else's after it.
@@ -898,13 +985,21 @@ export function SessionChat({
   // The composer opens on the model the session already runs (its pin, or its
   // last prompt's model), so a session set from the CLI, the SDK or Slack does
   // not switch model on its first web message.
+  const [commandError, setCommandError] = useState<KortixSendError | null>(null);
+  const [modelErrorReset, setModelErrorReset] = useState<{ sessionId: string; atMs: number } | null>(null);
+  const clearCommandError = useCallback((pickedAtMs: number) => {
+    setCommandError((current) => current === commandError ? null : current);
+    setModelErrorReset({ sessionId, atMs: pickedAtMs });
+  }, [sessionId, commandError]);
   const local = useSessionModelSelection({
+    onModelChanged: clearCommandError,
     agents,
     providers,
     config,
     sessionId,
+    projectSessionId,
     boundAgentName,
-    defaultAgentName: projectConfig?.default_agent ?? projectConfig?.open_code_default_agent,
+    defaultAgentName: projectConfig?.default_agent,
     projectSession: projectSessionRow,
     lastPromptModel: latestPromptModel(messages),
   });
@@ -920,11 +1015,20 @@ export function SessionChat({
   const composerAgent = resolveComposerAgent({
     agents,
     boundAgent: boundAgentName,
-    defaultAgent: projectConfig?.default_agent ?? projectConfig?.open_code_default_agent,
+    defaultAgent: projectConfig?.default_agent,
     selectedAgent: local.agent.current?.name ?? null,
   });
   const composerAgentName = composerAgent.selected;
   const noAccessibleAgents = composerAgent.disabled;
+  // Nothing typed: the Send button calls this session instead (flag
+  // `voice_call`, `voice/composer-call.ts`). Its agent answers here, so the
+  // call's turns fill this chat. Not a sub-session: its box binds no relay.
+  const composerCall = useSessionComposerCall({
+    projectId,
+    sessionId: projectSessionId,
+    agent: projectSessionRow?.agent_name ?? composerAgentName,
+    topLevel: !!projectSessionRow && !projectSessionRow.parent_session_id,
+  });
   // The slash menu lists only the commands the composer's agent may run. The
   // transcript keeps the full list: a past turn may have run any of them.
   const { data: agentCommands } = useRuntimeCommands({ agent: composerAgentName ?? undefined });
@@ -973,7 +1077,6 @@ export function SessionChat({
 
   const pendingPromptHandled = useRef(false);
 
-  const [commandError, setCommandError] = useState<KortixSendError | null>(null);
   // The last prompt handed to the runtime, verbatim. Only read by the
   // connector-refusal card, to re-send exactly what was refused.
   const lastSubmittedRef = useRef<{ parts: unknown[]; options: Record<string, unknown> } | null>(
@@ -1055,6 +1158,12 @@ export function SessionChat({
    * it — a refused send, Stop, and leaving the session.
    */
   const receiptSessionId = projectSessionId ?? '';
+  // The browser reports no network: a send waits for it (the SDK holds the
+  // POST), so it takes no receipt until it goes out, and the composer shows
+  // the offline line instead of a turn that never started (finding 07).
+  const networkOnline = useNetworkOnline();
+  const networkOnlineRef = useRef(networkOnline);
+  networkOnlineRef.current = networkOnline;
   const noteSendReceipt = useCallback(
     (messageId: string, turnId: string | null = messageId) =>
       useSessionWorkingStore
@@ -1136,7 +1245,7 @@ export function SessionChat({
   // every other session of the same agent, and was skipped whenever the
   // account had a default model.
   // A NEW user bubble in the transcript is a queue row that just landed —
-  // OpenCode persisted a forwarded prompt. Re-read the inbox NOW so the row
+  // the runtime persisted a forwarded prompt. Re-read the inbox NOW so the row
   // leaves the strip in the same beat its bubble appears, instead of on the
   // next poll: the two were visible together for up to a poll interval.
   const newestUserBubbleId = lastUserMessage?.message_id;
@@ -1187,7 +1296,7 @@ export function SessionChat({
   const canStop = sessionState?.canStop ?? true;
 
   // The one transcript-derived gate that survives, and the only one that
-  // carries proof: during a provider 429 OpenCode stamps `info.error` with
+  // carries proof: during a provider 429 the runtime stamps `info.error` with
   // `data.isRetryable === true` and keeps writing the SAME assistant message,
   // while the status frame this tab holds can read non-busy for all of it. The
   // projection cannot substitute — a frame stamped after the last `/turn` read
@@ -1230,17 +1339,28 @@ export function SessionChat({
   // Short visual fade (300ms) — matches the reference's 260ms delay-hide.
   // Goes true immediately, stays visible briefly after going idle so the
   // UI doesn't flicker between agentic steps. NOT a 2s debounce.
-  const [isBusy, setIsBusy] = useState(effectiveBusy);
+  const [debouncedBusy, setDebouncedBusy] = useState(effectiveBusy);
   const busyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (effectiveBusy) {
       clearTimeout(busyTimerRef.current);
-      setIsBusy(true);
+      setDebouncedBusy(true);
     } else {
-      busyTimerRef.current = setTimeout(() => setIsBusy(false), 300);
+      busyTimerRef.current = setTimeout(() => setDebouncedBusy(false), 300);
     }
     return () => clearTimeout(busyTimerRef.current);
   }, [effectiveBusy]);
+  // A Stop the server refused, or never confirmed (`timed-out`, `failed`).
+  // The abort receipt can hold `effectiveBusy` false for up to
+  // OPTIMISTIC_ABORT_MAX_MS while the turn runs, and Stop and Esc×3 are gated
+  // on `isBusy`. So the Stop control stays while the server still reports an
+  // open turn (`serverOpenTurnToken`), and clears when it reports none.
+  const [stopUnconfirmed, setStopUnconfirmed] = useState(false);
+  const serverHoldsTurn = working.serverOpenTurnToken !== null;
+  useEffect(() => {
+    if (stopUnconfirmed && !serverHoldsTurn) setStopUnconfirmed(false);
+  }, [stopUnconfirmed, serverHoldsTurn]);
+  const isBusy = debouncedBusy || (stopUnconfirmed && serverHoldsTurn);
 
   // Read by `handleSend` for its ANCHORING decision only (a send into a running
   // turn must not yank the viewport). Refs, not the values: `handleSend` is a stable callback
@@ -1525,7 +1645,7 @@ export function SessionChat({
         undoLabel: tHardcodedUi.raw('i18nComplete.texta737e54996f8'),
         // The SAME `clientMessageId`, so an undo re-creates ONE row and a
             // double-click cannot create two. A FRESH wire id, because
-            // OpenCode orders by id and the original one was minted before the
+            // the runtime orders by id and the original one was minted before the
             // turn that has been writing higher ids since. The parts and
             // overrides are the ORIGINALS, straight from the delete's own
             // response — see `createQueueUndoAction`.
@@ -1558,8 +1678,8 @@ export function SessionChat({
     [promptInbox.retry],
   );
 
-  // "Stop and send": the waiting row becomes Quick Queue. The running turn
-  // ends after its running tool, then this row runs.
+  // "Send now": the waiting row goes next, ahead of older waiting rows, and
+  // steers the running turn. The turn does not stop.
   const handleStopAndSendQueuedMessage = useCallback(
     (id: string) => {
       void promptInbox
@@ -1597,7 +1717,7 @@ export function SessionChat({
   // ~125 ms setup never freezes a streaming reply (see `warmHighlighter`).
   useEffect(() => warmHighlighter(), []);
 
-  // ---- Auto-scroll: see use-auto-scroll.ts (room + end + follow) ----
+  // ---- Auto-scroll: see use-auto-scroll.ts (a sent message sits at the top + follow) ----
   const messageCount = messages?.length ?? 0;
   const {
     scrollRef,
@@ -1608,10 +1728,7 @@ export function SessionChat({
     smoothScrollToAbsoluteBottom,
     anchorTurn,
     startAtTop,
-  } = useAutoScroll({
-    hasContent: messageCount > 0,
-    room: !transcriptRows,
-  });
+  } = useAutoScroll({ hasContent: messageCount > 0 });
   // Cmd/Ctrl+P prints the WHOLE conversation. The shortcut is intercepted
   // because neither half of what printing needs can be done in CSS: the
   // transcript is paged (so the tail would print alone) and its ancestors clip
@@ -1695,7 +1812,7 @@ export function SessionChat({
         // On the session log a transcript shorter than its viewport cannot be scrolled: a 40-message
         // first page often folds to a few rows (a turn is one row), and the reader has no other way
         // to reach older history. Pull until it fills the viewport, within the auto-load page budget.
-        // The auto-scroll spacer pads the content to the viewport: measure without it.
+        // Measured without the auto-scroll spacer (the gap under the last turn).
         const root = scrollRef.current;
         const cannotScroll =
           transcriptOnLog && !!root && root.scrollHeight - (spacerElRef.current?.offsetHeight ?? 0) <= root.clientHeight;
@@ -1762,15 +1879,67 @@ export function SessionChat({
   // ---- Pending permissions & questions ----
   const allPermissions = useRuntimePendingStore((s) => s.permissions);
   const allQuestions = useRuntimePendingStore((s) => s.questions);
-  const pendingPermissions = useMemo(
+  const livePermissions = useMemo(
     () =>
       sessionState?.permissions ??
       Object.values(allPermissions).filter((p) => p.sessionID === sessionId),
     [sessionState?.permissions, allPermissions, sessionId],
   );
+  // Asks that parked: nobody answered live, the agent went on, and the ask
+  // waits server-side (Review, "Needs you"). They render with the same cards
+  // and are decided through the asks API, which resumes the session that
+  // asked (a hidden worker's asks show here too). Live asks keep their cards.
+  const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', {
+    enabled: Boolean(projectId && projectSessionId),
+  }).asks;
+  // Only questions and permission asks merge into the runtime's own cards.
+  // A connector approval docks as `SessionApprovalPrompt`, colleague access
+  // as `SessionAccessPrompt`; neither is answered by request id.
+  const parkedAskIdByRequest = useMemo(
+    () =>
+      new Map(
+        parkedAsks
+          .filter((ask) => ask.kind === 'question' || ask.kind === 'permission')
+          .map((ask) => [ask.request_id, ask.id]),
+      ),
+    [parkedAsks],
+  );
+  const accessAsks = useMemo(() => parkedAsks.filter((ask) => ask.kind === 'access'), [parkedAsks]);
+  const pendingPermissions = useMemo(() => {
+    const live = new Set(livePermissions.map((p) => p.id));
+    const parked = parkedAsks
+      .filter((ask) => ask.kind === 'permission' && ask.permission && !live.has(ask.request_id))
+      .map((ask): PermissionRequest => ({
+        id: ask.request_id,
+        sessionID: sessionId,
+        permission: ask.permission!.permission,
+        patterns: ask.permission!.patterns,
+        metadata: ask.permission!.args && typeof ask.permission!.args === 'object' ? (ask.permission!.args as Record<string, unknown>) : {},
+        always: ['*'],
+      }));
+    return parked.length ? [...livePermissions, ...parked] : livePermissions;
+  }, [livePermissions, parkedAsks, sessionId]);
+  // A question the person answered or dismissed stays hidden for this mount,
+  // even while a source still lists it: the live list can keep a replied
+  // question for minutes (until the turn moves on), and the parked-asks poll
+  // lags the answer. A card that came back would show nothing, because the
+  // prompt hides itself once replied, and its collapsed wrapper left an empty
+  // strip above the composer. A reply that fails releases the id, and the card
+  // comes back as a fresh, answerable one (`questionRetries` remounts it).
   const suppressedQuestionIdsRef = useRef<Map<string, number>>(new Map());
-  const suppressQuestionFor = useCallback((requestId: string, ms = 15000) => {
+  // Retries per question: a failed reply remounts only its own card.
+  const [questionRetries, setQuestionRetries] = useState<Record<string, number>>({});
+  // A ref write renders nothing: the tick makes the question lists re-read the
+  // map, so a hidden card leaves at once instead of after the reply lands.
+  const [suppressTick, setSuppressTick] = useState(0);
+  const suppressQuestionFor = useCallback((requestId: string, ms = Number.POSITIVE_INFINITY) => {
     suppressedQuestionIdsRef.current.set(requestId, Date.now() + ms);
+    setSuppressTick((n) => n + 1);
+  }, []);
+  const releaseQuestion = useCallback((requestId: string) => {
+    suppressedQuestionIdsRef.current.delete(requestId);
+    setSuppressTick((n) => n + 1);
+    setQuestionRetries((retries) => ({ ...retries, [requestId]: (retries[requestId] ?? 0) + 1 }));
   }, []);
   const isQuestionSuppressed = useCallback((requestId: string) => {
     const expiresAt = suppressedQuestionIdsRef.current.get(requestId);
@@ -1781,18 +1950,28 @@ export function SessionChat({
     }
     return true;
   }, []);
-  const pendingQuestions = useMemo(
+  const liveQuestions = useMemo(
     () =>
       (
         sessionState?.questions ??
         Object.values(allQuestions).filter((q) => q.sessionID === sessionId)
       ).filter((q) => !isQuestionSuppressed(q.id)),
-    [sessionState?.questions, allQuestions, sessionId, isQuestionSuppressed],
+    // `suppressTick` re-reads the suppression map when a card hides or returns.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sessionState?.questions, allQuestions, sessionId, isQuestionSuppressed, suppressTick],
   );
+  const pendingQuestions = useMemo(() => {
+    const live = new Set(liveQuestions.map((q) => q.id));
+    const parked = parkedAsks
+      .filter((ask) => ask.kind === 'question' && ask.question && !live.has(ask.request_id) && !isQuestionSuppressed(ask.request_id))
+      .map((ask): QuestionRequest => ({ id: ask.request_id, sessionID: sessionId, questions: ask.question!.questions as QuestionRequest['questions'] }));
+    return parked.length ? [...liveQuestions, ...parked] : liveQuestions;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveQuestions, parkedAsks, sessionId, isQuestionSuppressed, suppressTick]);
   /**
    * The runtime is parked on an answer only the user can give.
    *
-   * Both lists are already session-scoped above. Either one means OpenCode has
+   * Both lists are already session-scoped above. Either one means the runtime has
    * stopped inside the turn and is blocked on a reply — the `question` tool, or
    * a tool asking for permission — so the turn row stays `active` and every
    * observer keeps reporting `working` with nothing to bound it but the reader.
@@ -1804,7 +1983,8 @@ export function SessionChat({
    * come back the instant the agent is running again, not a third of a second
    * later.
    */
-  const awaitingUserInput = pendingQuestions.length > 0 || pendingPermissions.length > 0;
+  // Live asks only: a parked ask no longer holds the turn.
+  const awaitingUserInput = liveQuestions.length > 0 || livePermissions.length > 0;
   const QUESTION_PROMPT_ANIMATION_MS = 320;
   const activePendingQuestion = pendingQuestions[0] ?? null;
   // A new question docks over the bottom of the transcript, and answering it
@@ -1823,6 +2003,8 @@ export function SessionChat({
   // A connector call waiting on a decision docks onto the composer the way a
   // question does (`SessionApprovalPrompt` reports it).
   const [approvalDocked, setApprovalDocked] = useState(false);
+  // My Kortix asking to give a colleague access docks the same way.
+  const [accessDocked, setAccessDocked] = useState(false);
   const questionPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const nextQuestion = activePendingQuestion;
@@ -1852,7 +2034,22 @@ export function SessionChat({
       }
     };
   }, []);
-  // Quick Queue entries share the turn renderer. The inbox marks their IDs as
+  // The composer locks into answer mode exactly while the docked question can
+  // still be answered: a LIVE question (the runtime holds the turn on it) or a
+  // PARKED ask (decided here through the asks API). The old gate was
+  // `renderedQuestion && isBusy`, and it dropped the lock exactly when it
+  // mattered: a parked ask docks on an idle session — the ask no longer holds
+  // the turn — so a typed answer left as a new prompt while the question card
+  // stayed open (KRTX-4450). A question in neither list is one just answered,
+  // held only for its fade-out: unlocked, so text typed into the fade is a
+  // message, never a swallowed answer.
+  // From the filtered list: a question hidden after its answer (still in the
+  // asks cache while the reply lands) must not take the next message.
+  const questionLock = useMemo(() => {
+    if (!renderedQuestion) return false;
+    return pendingQuestions.some((q) => q.id === renderedQuestion.id);
+  }, [renderedQuestion, pendingQuestions]);
+  // Transcript-placed waiting entries share the turn renderer. The inbox marks their IDs as
   // pending until delivery; a client-minted wire ID does not place a message.
   // Each is the user message `sessionLogPromptMessage` mints for its prompt.
   const queuedSyntheticMessages = useMemo(() => {
@@ -1971,24 +2168,36 @@ export function SessionChat({
     [turnThread, turnOptions, working.turnId],
   );
   const freshSendTurnId = useMemo(() => {
-    if (working.turnId || !freshSend || freshSend.sessionId !== sessionId) return null;
+    if (!freshSend || freshSend.sessionId !== sessionId) return null;
+    // The projection's turn wins once the transcript holds it. Right after a send it names the
+    // prompt by the id the server minted, which no turn carries yet: the turn before then read
+    // live and the sent bubble queued, and the run above flipped "Worked for" to "Working" and
+    // back (KRTX-5238).
+    if (working.turnId && projectedTurns.some((turn) => turn.id === working.turnId)) return null;
     return freshSendHint(
       projectedTurns,
       (id) =>
         id === freshSend.messageId || optimisticOriginOf(sessionId, id) === freshSend.messageId,
     );
   }, [working.turnId, freshSend, sessionId, projectedTurns, optimisticOriginOf]);
-  const turns: SessionLogTurn[] = useMemo(
-    () =>
-      freshSendTurnId && turnThread
-        ? sessionLogTurns(turnThread, turnOptions(freshSendTurnId))
-        : projectedTurns,
-    [freshSendTurnId, turnThread, turnOptions, projectedTurns],
-  );
+  const turns: SessionLogTurn[] = useMemo(() => {
+    const grouped = freshSendTurnId && turnThread
+      ? sessionLogTurns(turnThread, turnOptions(freshSendTurnId))
+      : projectedTurns;
+    return grouped.map((turn) => turn.error && modelErrorReset?.sessionId === sessionId &&
+      turn.assistant.every((reply) => failurePredatesModelChange(reply.completed_at, modelErrorReset.atMs))
+      ? { ...turn, error: null } : turn);
+  }, [freshSendTurnId, turnThread, turnOptions, projectedTurns, modelErrorReset, sessionId]);
   // P5.6: a switch `harness.history` records, drawn before the turn it lands on.
   const harnessSwitches = useMemo(
     () => sessionLogHarnessSwitches(sessionRecord?.harness?.history, turns),
     [sessionRecord?.harness?.history, turns],
+  );
+  // Model switches between the turns they fell between, by time (`placeModelSwitches`).
+  const modelSwitchHistory = projectSessionRow?.metadata?.model_switches;
+  const modelSwitches = useMemo(
+    () => placeModelSwitches(parseModelSwitches(modelSwitchHistory), turns),
+    [modelSwitchHistory, turns],
   );
   // P5.6: load the whole of every text a turn shows as a preview, on request only.
   const fullTextsRef = useRef(loaded);
@@ -2328,6 +2537,70 @@ export function SessionChat({
    * 1.5k "two children with the same key" errors in one churn). The origin
    * key goes to the FIRST claimant; any other turn falls back to its own id.
    */
+  // Turns whose prompt is another agent's notice: the work continues across
+  // them, so they sit a continuation's distance below the turn above.
+  const agentNoticeTurnIds = useMemo(
+    () => new Set(turns.filter((turn) => isAgentNoticeTurn(turn)).map((turn) => turn.id)),
+    [turns],
+  );
+  // A person's agents report back as one unit: the reports and work of a run fold into one row
+  // on its last turn, and every answer stays in view under it (KRTX-4732). The main transcript
+  // only: a messages-only thread already hides notices.
+  // The agents whose sessions ended (done, failed, stopped, idle), read from the list the agents
+  // line polls. An agent can end with no notice in the transcript, and its run then read
+  // "Working" under a finished answer for good (KRTX-5238).
+  const { sessions: childSessions } = useSessionChildren(projectId ?? '', projectSessionId ?? '', {
+    enabled: !!projectId && !!projectSessionId,
+    limit: 50,
+  });
+  const endedAgentsKey = childSessions
+    .filter((child) => !isActive(boardStateOf(child)))
+    .map((child) => child.session_id)
+    .sort()
+    .join(',');
+  const endedAgents = useMemo(() => new Set(endedAgentsKey ? endedAgentsKey.split(',') : []), [endedAgentsKey]);
+  // The agents that still work: a run of steps that started them says so (`AgentsWorkingContext`).
+  const workingAgentsKey = childSessions
+    .filter((child) => isActive(boardStateOf(child)))
+    .map((child) => child.session_id)
+    .sort()
+    .join(',');
+  const workingAgents = useMemo(() => new Set(workingAgentsKey ? workingAgentsKey.split(',') : []), [workingAgentsKey]);
+  // Each agent's handle, so its report names it from the first frame (`AgentHandlesContext`).
+  const agentHandlesKey = JSON.stringify(
+    childSessions
+      .flatMap((child) => (child.agent_handle?.trim() ? [[child.session_id, child.agent_handle.trim()] as const] : []))
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  );
+  const agentHandles = useMemo(
+    () => new Map<string, string>(JSON.parse(agentHandlesKey) as [string, string][]),
+    [agentHandlesKey],
+  );
+  const agentRunLayout = useAgentRunLayout(turns, transcriptRows, endedAgents);
+  // Each turn reads only its own ending (`turnEndNotice` matches by message id): a row gets its
+  // slice of the control plane's reading, and every other row one empty object that never
+  // changes. The whole reading on every row re-rendered the whole transcript at every refetch.
+  const outcomeByTurn = useMemo(() => {
+    const outcome =
+      modelErrorReset?.sessionId === sessionId
+        ? {
+            ...turnOutcome,
+            recent_failures: turnOutcome.recent_failures?.filter((failure) => !failurePredatesModelChange(failure.ended_at, modelErrorReset.atMs)),
+            last_ended: failurePredatesModelChange(turnOutcome.last_ended?.ended_at, modelErrorReset.atMs) ? undefined : turnOutcome.last_ended,
+          }
+        : turnOutcome;
+    const byTurn = new Map<string, typeof turnOutcome>();
+    const ids = [...(outcome.recent_failures ?? []).map((failure) => failure.message_id), outcome.last_ended?.message_id];
+    for (const id of ids) {
+      if (!id || byTurn.has(id)) continue;
+      byTurn.set(id, {
+        atMs: outcome.atMs,
+        recent_failures: outcome.recent_failures?.filter((failure) => failure.message_id === id),
+        last_ended: outcome.last_ended?.message_id === id ? outcome.last_ended : undefined,
+      });
+    }
+    return byTurn;
+  }, [turnOutcome, modelErrorReset, sessionId]);
   const turnRenderKeys = useMemo(() => {
     const keys = new Map<string, string>();
     const used = new Set<string>();
@@ -2402,8 +2675,16 @@ export function SessionChat({
   const removePermission = useRuntimePendingStore((s) => s.removePermission);
   const removeQuestion = useRuntimePendingStore((s) => s.removeQuestion);
 
+  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
   const handlePermissionReply = useCallback(
     async (requestId: string, reply: 'once' | 'always' | 'reject') => {
+      // A parked ask: the call no longer waits, so the decision goes through
+      // the asks API (it reaches the agent as a message).
+      const parkedAskId = livePermissions.some((p) => p.id === requestId) ? undefined : parkedAskIdByRequest.get(requestId);
+      if (parkedAskId) {
+        await answerParkedAsk.mutateAsync({ askId: parkedAskId, answer: { reply } });
+        return;
+      }
       // No optimistic remove: only drop the card once the runtime accepted the
       // reply — a failed reply must stay answerable. Rethrow so callers
       // (prompt buttons) reset their busy state and surface the error.
@@ -2414,7 +2695,7 @@ export function SessionChat({
         removePermission(requestId);
       }
     },
-    [sessionState, removePermission],
+    [sessionState, removePermission, livePermissions, parkedAskIdByRequest, answerParkedAsk],
   );
 
   const handleQuestionReply = useCallback(
@@ -2425,8 +2706,21 @@ export function SessionChat({
         sessionState?.questions.find((question) => question.id === requestId) ??
         useRuntimePendingStore.getState().questions[requestId];
 
+      // Keep the question and its draft until the server accepts the answer.
+      const parkedAskId = liveQuestions.some((q) => q.id === requestId)
+        ? undefined
+        : parkedAskIdByRequest.get(requestId);
+      if (parkedAskId) {
+        await answerParkedAsk.mutateAsync({
+          askId: parkedAskId,
+          answer: { answers },
+        });
+      } else if (sessionState) {
+        await sessionState.answerQuestion(requestId, answers);
+      } else {
+        await replyToQuestion(requestId, answers);
+      }
       suppressQuestionFor(requestId);
-      // Optimistically remove the question so the textarea shows immediately
       removeQuestion(requestId);
 
       // Save the answers in the optimistic cache keyed by the question call's
@@ -2449,15 +2743,15 @@ export function SessionChat({
           });
         }
       }
-
-      try {
-        if (sessionState) await sessionState.answerQuestion(requestId, answers);
-        else await replyToQuestion(requestId, answers);
-      } catch {
-        // ignore — SSE "question.replied" event will also remove it
-      }
     },
-    [sessionState, removeQuestion, suppressQuestionFor],
+    [
+      sessionState,
+      removeQuestion,
+      suppressQuestionFor,
+      liveQuestions,
+      parkedAskIdByRequest,
+      answerParkedAsk,
+    ],
   );
 
   const handleQuestionReject = useCallback(
@@ -2465,11 +2759,21 @@ export function SessionChat({
       suppressQuestionFor(requestId);
       // Optimistically remove the question so the textarea shows immediately
       removeQuestion(requestId);
+      const parkedAskId = liveQuestions.some((q) => q.id === requestId) ? undefined : parkedAskIdByRequest.get(requestId);
+      if (parkedAskId) {
+        // Dismissing a parked question closes it; nothing runs, so nothing is stopped.
+        try {
+          await answerParkedAsk.mutateAsync({ askId: parkedAskId, answer: { dismiss: true } });
+        } catch {
+          releaseQuestion(requestId);
+        }
+        return;
+      }
       try {
         if (sessionState) await sessionState.rejectQuestion(requestId);
         else await rejectQuestion(requestId);
       } catch {
-        // ignore — SSE "question.rejected" event will also remove it
+        // ignore — the cancel below ends the turn the question holds
       }
       // Also abort the session so the "The operation was aborted." banner
       // appears. Routed through `issueSessionCancel` (T10) so this
@@ -2481,7 +2785,7 @@ export function SessionChat({
         issueSessionCancel();
       }
     },
-    [sessionState, removeQuestion, abortSession, suppressQuestionFor, issueSessionCancel],
+    [sessionState, removeQuestion, abortSession, suppressQuestionFor, releaseQuestion, liveQuestions, parkedAskIdByRequest, answerParkedAsk, issueSessionCancel],
   );
   // A compaction turn of any state (`turn.compaction`), so a failed attempt's
   // turn suppresses the optimistic "Compacting…" marker instead of leaving it
@@ -2526,7 +2830,8 @@ export function SessionChat({
   useEffect(() => {
     outcomeJumpRef.current = { sessionId, hasOlder, isLoadingOlder, loadOlder };
   }, [sessionId, hasOlder, isLoadingOlder, loadOlder]);
-  const handleJumpToOutcome = useCallback(async (resolveTurn: () => string | undefined, createdAt: number) => {
+  // `quiet`: a jump the reader did not click (a `?m=` link) fails silently, without the change-request toasts.
+  const handleJumpToOutcome = useCallback(async (resolveTurn: () => string | undefined, createdAt: number, quiet = false) => {
     if (jumpingToOutcome) return;
     setJumpingToOutcome(true);
     const currentSession = sessionId;
@@ -2542,9 +2847,11 @@ export function SessionChat({
           settle,
         },
         resolve: () => outcomeJumpRef.current.sessionId === currentSession ? resolveTurn() : undefined,
-        loadError: () => errorToast(tChangeRequests('loadError')),
+        loadError: () => {
+          if (!quiet) errorToast(tChangeRequests('loadError'));
+        },
         unavailable: () => {
-          if (outcomeJumpRef.current.sessionId === currentSession) errorToast(tChangeRequests('unavailable'));
+          if (!quiet && outcomeJumpRef.current.sessionId === currentSession) errorToast(tChangeRequests('unavailable'));
         },
         scroll: async (key) => {
           if (mobileChangeRequests) {
@@ -2571,7 +2878,7 @@ export function SessionChat({
         },
       });
     } catch {
-      errorToast(tChangeRequests('loadError'));
+      if (!quiet) errorToast(tChangeRequests('loadError'));
     } finally {
       setJumpingToOutcome(false);
     }
@@ -2586,7 +2893,7 @@ export function SessionChat({
   // ============================================================================
   // Billing: DISABLED — billing is handled server-side by the LLM gateway
   // (it deducts credits per LLM call).
-  // This frontend useEffect was causing double-billing once opencode.jsonc
+  // This frontend useEffect was causing double-billing once the runtime config
   // got cost config and step-finish.cost became non-zero.
   // ============================================================================
 
@@ -2648,7 +2955,7 @@ export function SessionChat({
          * at once and never waits behind an earlier Send of this session.
          */
         commitsRewind?: boolean;
-        /** Quick Queue paints a transcript bubble; Queue List adds a row above the composer. */
+        /** `transcript` paints a bubble now; `composer` adds a waiting row above the composer. */
         placement?: 'transcript' | 'composer';
         /** How the prompt reaches a running turn (`composerSendDelivery`). */
         delivery?: SessionPromptDelivery;
@@ -2674,6 +2981,7 @@ export function SessionChat({
         if (m.kind === 'file') fileMentionRefs.push({ path: m.label, name: m.label });
         else if (m.kind === 'agent') agentMentionRefs.push({ name: m.label });
       }
+      const driveMentionRefs = driveRefsOf(mentions, driveUploadsOf(files));
 
       // Play send sound
       playSound('send');
@@ -2690,6 +2998,7 @@ export function SessionChat({
       const clientMessageId = overrides?.clientMessageId ?? ascendingId('msg');
       const sentAtMs = Date.now();
       const messageID = mintSessionWireMessageId(sessionId, clientMessageId);
+      sentHereIds.current.add(messageID);
 
       // Generate part IDs upfront so the optimistic message and the server
       // request use the SAME IDs. When the server echoes parts via
@@ -2736,6 +3045,7 @@ export function SessionChat({
         const block = buildFileRefsBlock(fileMentionRefs);
         if (block) optimisticText = `${optimisticText}\n\n${block}`;
       }
+      optimisticText = appendDriveRefs(optimisticText, driveMentionRefs);
       if (agentMentionRefs.length > 0) {
         const block = buildAgentRefsBlock(agentMentionRefs);
         if (block) optimisticText = `${optimisticText}\n\n${block}`;
@@ -2765,8 +3075,9 @@ export function SessionChat({
       }
       const placement = overrides?.placement ?? 'transcript';
       const delivery = overrides?.delivery;
-      // Placement decides WHERE the send waits: Quick Queue paints its bubble in
-      // the transcript now, Queue List draws a row above the composer. Busy
+      // Placement decides WHERE the send waits: an idle send paints its bubble
+      // in the transcript now, a send into a running turn draws a row above the
+      // composer until the turn reads it. Busy
       // state or earlier live rows decide only whether it waits at all.
       const willQueue =
         isBusyRef.current || promptInbox.prompts.some((prompt) => prompt.state !== 'failed');
@@ -2847,8 +3158,13 @@ export function SessionChat({
       // row with that key is a refusal, never proof the send landed.
       const inboxRowExists = async () => {
         if (!projectId || !projectSessionId) return false;
-        const { prompts } = await listSessionPrompts(projectId, projectSessionId);
-        return inboxHoldsLivePrompt(prompts, clientMessageId);
+        const { prompts, sent } = await listSessionPrompts(projectId, projectSessionId);
+        // A delivered prompt leaves `prompts` and is listed in `sent` until the
+        // session log holds it, under the wire id this send minted.
+        const delivered = (sent ?? []).some(
+          (row) => row.message_id === messageID || row.wire_message_id === messageID,
+        );
+        return delivered || inboxHoldsLivePrompt(prompts, clientMessageId);
       };
 
       const deliver = async (detached: boolean): Promise<string> => {
@@ -2930,6 +3246,7 @@ export function SessionChat({
           const block = buildFileRefsBlock(fileMentionRefs);
           if (block) textPrompt.text = `${textPrompt.text}\n\n${block}`;
         }
+        textPrompt.text = appendDriveRefs(textPrompt.text, driveMentionRefs);
         if (agentMentionRefs.length > 0) {
           const block = buildAgentRefsBlock(agentMentionRefs);
           if (block) textPrompt.text = `${textPrompt.text}\n\n${block}`;
@@ -2941,13 +3258,13 @@ export function SessionChat({
         // actual response body still arrives via the sync store.
         //
         // Don't send part IDs. `ascendingId` encodes the HIGH bits of the id
-        // clock where opencode encodes the LOW 48 (see the warning on it in the
+        // clock where the wire id encodes the LOW 48 (see the warning on it in the
         // SDK), so a client id of that shape sorts before EVERY server id: the
         // server's "has this prompt already been answered?" ordering check reads
         // a stale assistant reply as the answer and the turn never runs.
         //
         // The `messageID` is a different matter and IS sent — by the SDK, not
-        // from here. `promptOpenCodeMessage` mints it in opencode's own wire
+        // from here. `promptRuntimeMessage` mints it in the Kortix message id
         // format and places it above everything already in this session's
         // transcript, which is what makes it safe; without one, two identical
         // prompts inside 60s hash to a single proxy delivery and the second is
@@ -2994,7 +3311,7 @@ export function SessionChat({
 
         // THE ONE SEND PATH: the server-side prompt inbox.
         //
-        // This used to POST straight into the sandbox's OpenCode server, and
+        // This used to POST straight into the sandbox's runtime server, and
         // anything the user typed while the agent was busy went into a browser
         // queue instead — which meant a closed tab, a second device, or a crash
         // lost it silently, and two tabs on one session disagreed about what was
@@ -3004,13 +3321,17 @@ export function SessionChat({
         // guess whether a turn is in flight.
         //
         // The WIRE id is minted here, by the SDK, and never by the control plane:
-        // OpenCode resolves "has this prompt already been answered?" by id ORDER,
+        // The runtime resolves "has this prompt already been answered?" by id ORDER,
         // and only this process holds the transcript to place one against. It is
         // `messageID` above. `clientMessageId` is only the inbox idempotency key.
         // The prompt is out of this tab's hands the moment the row lands, so the
         // receipt is taken BEFORE the POST: it is what holds the composer on
         // "working" until `GET .../turn` reports the turn the inbox admitted.
-        noteSendReceipt(messageID, receiptTurnId);
+        // Offline: no receipt yet. The POST waits for the network; the receipt is
+        // taken when the server has the prompt, so no Thinking row stands for a
+        // send that has not left the page.
+        const heldOffline = !networkOnlineRef.current;
+        if (!heldOffline) noteSendReceipt(messageID, receiptTurnId);
         const result = await (async () => {
           try {
             if (!projectId || !projectSessionId) {
@@ -3026,9 +3347,9 @@ export function SessionChat({
               // the two, and the server orders racing sends by THIS.
               clientSentAtMs: sentAtMs,
               overrides: {
-                // Pass the session's directory so opencode resolves project-scoped
-                // agents (.opencode/agent/*.md under the project) and applies them
-                // when the user picked a project agent from the picker.
+                // Pass the session's directory so the runtime resolves project-scoped
+                // agents and applies them when the user picked a project agent
+                // from the picker.
                 ...(session?.directory ? { directory: session.directory } : {}),
                 ...(selectedAgent ? { agent: selectedAgent } : {}),
                 ...(selectedModel ? { model: formatPromptModel(selectedModel) } : {}),
@@ -3051,6 +3372,7 @@ export function SessionChat({
             // for it. `useSessionPrompts` raises the inbox floor at the same
             // moment, which is what covers the window before the row is
             // delivered and becomes a turn.
+            if (heldOffline) noteSendReceipt(messageID, receiptTurnId);
             acceptSendReceipt(messageID);
             attachments?.release();
             // The durable row now carries this prompt, so the tab-local draft
@@ -3059,10 +3381,21 @@ export function SessionChat({
               useQueuedDraftStore.getState().markPosted(sessionId, clientMessageId);
             return { ok: true } as const;
           } catch (cause) {
+            // A lost ACK does not refuse a prompt the inbox already holds.
+            // Resolve that verdict before the composer can restore its draft:
+            // recoverFromSendFailure checks asynchronously and returns an error now.
+            if (!keepsPainted && (await inboxRowExists().catch(() => false))) {
+              if (heldOffline) noteSendReceipt(messageID, receiptTurnId);
+              acceptSendReceipt(messageID);
+              attachments?.release();
+              if (!paintTranscript)
+                useQueuedDraftStore.getState().markPosted(sessionId, clientMessageId);
+              return { ok: true } as const;
+            }
             // A kept send is settled below: its painted message stays.
             if (keepsPainted) return { ok: false, cause, error: null } as const;
             // Ask the INBOX, not the runtime. This prompt's home is a durable
-            // control-plane row; OpenCode's transcript cannot see it until the
+            // control-plane row; the runtime's transcript cannot see it until the
             // admission gate delivers it, so a rehydrate always reports it
             // missing and the recovery used to delete the bubble on that answer —
             // while the row was already running. Reported from a live self-host:
@@ -3158,7 +3491,7 @@ export function SessionChat({
   // "Changes" side panel's "Ask agent to open a change request" button) can
   // drive the agent through the SAME robust path the input uses — optimistic
   // message, SSE wiring, error propagation — instead of copying a prompt to the
-  // clipboard. Keyed by the OpenCode chat session id (`sessionId`).
+  // clipboard. Keyed by the runtime chat session id (`sessionId`).
   const registerSender = useChatSendStore((s) => s.registerSender);
   const unregisterSender = useChatSendStore((s) => s.unregisterSender);
   useEffect(() => {
@@ -3279,83 +3612,56 @@ export function SessionChat({
     [sessionState, promptInbox.prompts, promptInbox.remove, handleSend, tHardcodedUi],
   );
 
+  // One Stop = one inbox hold + one abort. `runStopSequence` (stop-sequence.ts)
+  // owns the order: with `sessionState` the SDK's `cancel()` holds the inbox
+  // and aborts; without it the host holds, then aborts. `stopLatch` is the
+  // synchronous double-Stop guard: a click, then Esc×3, then a click sends one
+  // stop, not three. It stays closed until the abort settles.
+  const [stopLatch] = useState(createStopLatch);
   const handleStop = useCallback(async () => {
-    // Guard against rapid clicks — ignore if an abort is already in flight
-    if (abortSession.isPending) {
-      console.log(`[handleStop] Ignoring - abort already in flight for session ${sessionId}`);
-      return;
-    }
-    // Stop means stop: a held command would otherwise start a new turn the
-    // moment this one ends.
-    setHeldCommands([]);
-    console.log(`[handleStop] Stopping session ${sessionId}`);
-    // Optimistically mark the session idle + patch an abort error onto the
-    // last assistant message (so the turn reads as stopped instantly — no
-    // waiting for the SSE session.error round-trip, and no error row in the
-    // gap: `TurnErrorDisplay` renders nothing for an abort). Also clear the
-    // busy debounce timer to bypass the 2s delay.
-    applyOptimisticAbort(sessionId);
-    clearTimeout(busyTimerRef.current);
-    setIsBusy(false);
-    // Stop means the send this tab was still waiting on is over too.
-    clearSendReceipt();
-
-    // Stopping means stop doing things, and that includes the queue. Without
-    // this the interrupt is followed a beat later by exactly the message the
-    // user was trying to get ahead of.
-    //
-    // ONE hold, on the server, because the queue is not in this tab any more.
-    // Pausing a browser drain left every OTHER tab's view of the queue running
-    // and never reached the server at all.
-    //
-    // AWAITED, and BEFORE the abort. A prompt is now forwarded to OpenCode the
-    // moment it is admitted, so at stop time the session's queue can hold rows
-    // that OpenCode already has. The abort drops OpenCode's in-memory queue,
-    // and the reaper then sees those messages unanswered and hands them back —
-    // due now — unless the hold has already marked them stop-paused. Ordering
-    // the two calls makes "the hold precedes the abort" a fact instead of an
-    // argument about reaper cadence. The user sees no delay: the optimistic
-    // paint above already ran, so only the network abort moves one hop later.
-    //
-    // BOUNDED, because the abort is now sequenced behind a network call and
-    // `holdSessionPrompts` carries no client timeout of its own. A stalled
-    // socket can hang for minutes, and every one of those is the agent still
-    // running, still calling tools and still spending tokens under a UI that
-    // says it stopped. Past the bound the abort goes out anyway and the hold
-    // finishes on its own — the ordering is a preference, the abort is not.
-    let refusal = null as string | null;
-    await Promise.race([
-      promptInbox.hold(true).catch((error) => {
-        // The server refused the stop: this viewer did not start the run and
-        // does not own or manage the session. The abort would be refused for
-        // the same reason, so none goes out; the run goes on.
-        refusal = stopRefusalMessage(error);
-        if (refusal) return;
-        // Caught, never rethrown: a failed hold must not also cost the user
-        // their abort. The cost of that path is the one this ordering removes —
-        // a stopped prompt can still come back a reaper pass later.
-        //
-        // SURFACED, not swallowed. A failed hold means the queue is NOT paused,
-        // so a prompt the user pressed Stop to get ahead of can still be
-        // delivered a reaper pass later — silently. The user has to know the
-        // stop did not also pause the queue, and that pressing Stop again (or
-        // Resume/Send-now) is how they recover.
-        console.warn('[session-chat] failed to hold the prompt inbox on stop', error);
-        errorToast(tHardcodedUi.raw('i18nComplete.text57a524b52549'), {
-          description: tHardcodedUi.raw('i18nComplete.text45eca4a01ff2'),
-        });
-      }),
-      new Promise((resolve) => setTimeout(resolve, STOP_HOLD_DEADLINE_MS)),
-    ]);
-
-    if (refusal) {
-      errorToast(refusal);
-      setIsBusy(isBusyRef.current);
-      return;
-    }
-    issueSessionCancel();
+    if (stopLatch.inFlight) return;
+    await stopLatch.run(async () => {
+      // Stop means stop: a held command would otherwise start a new turn the
+      // moment this one ends.
+      setHeldCommands([]);
+      // The composer reads idle at once; `stopUnconfirmed` brings Stop back
+      // if the server never confirms the abort.
+      clearTimeout(busyTimerRef.current);
+      setDebouncedBusy(false);
+      setStopUnconfirmed(false);
+      // Why the hold goes out before the abort, and why it is bounded: a
+      // prompt admitted mid-turn is already on the wire, the abort drops the
+      // runtime's queue, and the reaper redelivers it unless the hold marked
+      // it stop-paused first. A stalled hold must not delay the abort by more
+      // than STOP_HOLD_DEADLINE_MS.
+      const outcome = await runStopSequence({
+        ...(sessionState ? { sdkCancel: issueSessionCancel } : {}),
+        holdInbox: () => promptInbox.hold(true),
+        fallbackCancel: issueSessionCancel,
+        paintOptimisticAbort: () => {
+          // "Interrupted" on the newest assistant message, before the
+          // round trip. The SDK path paints it inside `cancel()`.
+          applyOptimisticAbort(sessionId);
+          clearSendReceipt();
+        },
+        refusalOf: stopRefusalMessage,
+        onHoldFailed: (error) => {
+          // The queue is NOT paused: a prompt the user stopped to get ahead
+          // of can still go out. Say so; Stop again or Resume recovers.
+          console.warn('[session-chat] failed to hold the prompt inbox on stop', error);
+          errorToast(tHardcodedUi.raw('i18nComplete.text57a524b52549'), {
+            description: tHardcodedUi.raw('i18nComplete.text45eca4a01ff2'),
+          });
+        },
+        holdDeadlineMs: STOP_HOLD_DEADLINE_MS,
+      });
+      if (outcome.kind === 'refused') errorToast(outcome.message);
+      // A refused, failed or timed-out stop leaves the turn running: keep
+      // Stop and Esc×3 on screen while the server still holds the turn.
+      if (stopLeftTurnRunning(outcome)) setStopUnconfirmed(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, abortSession, issueSessionCancel, promptInbox.hold]);
+  }, [sessionId, sessionState, stopLatch, issueSessionCancel, promptInbox.hold]);
 
   // Release the Stop hold for the WHOLE queue at once. `hold(false)` un-pauses
   // every held row on the server (shared across tabs), and the hook clears the
@@ -3454,7 +3760,7 @@ export function SessionChat({
       const active = document.activeElement;
       const focusInOverlay =
         active?.closest(
-          '[role="dialog"],[role="alertdialog"],[role="menu"],[data-radix-popper-content-wrapper]',
+          '[role="dialog"],[role="alertdialog"],[role="menu"],[data-kortix-floating]',
         ) != null;
       const fromComposerEditor =
         e.target instanceof Element && e.target.closest(COMPOSER_EDITOR_SELECTOR) !== null;
@@ -3566,7 +3872,7 @@ export function SessionChat({
       const handleCommandError = (err?: unknown) => {
         // A command that was DELIVERED and then lost its connection is not a
         // failed command. `/command` blocks for the whole turn, so both proxy
-        // hops routinely stop waiting while opencode is still working — and the
+        // hops routinely stop waiting while the runtime is still working — and the
         // request was already on the wire when they did. Clearing the session
         // to `idle` and painting an error here told the user their message had
         // not sent while the agent was actively answering it, and invited the
@@ -3750,15 +4056,15 @@ export function SessionChat({
     [local.model],
   );
 
-  // Only the ACCOUNT default is settable from the picker now — it is the one
-  // scope with no screen of its own. The project default lives in the provider
-  // modal's Models tab and the agent default on the agent's detail page, both
-  // of which also SHOW and can CLEAR what is set. See ModelDefaultControls.
+  // The picker's star sets the WORKSPACE default — the project default, since
+  // a workspace is one account and its project (Workspaces, PR 1). An
+  // account-wide default set earlier still applies as the fallback. See
+  // ModelDefaultControls.
   const chatModelDefaultControls: ModelDefaultControls = useMemo(
     () => ({
-      accountDefault: local.model.defaults.accountDefault ?? null,
+      accountDefault: local.model.defaults.projectDefault ?? null,
       onSetAccountDefault: (m) => {
-        void local.model.defaults.setAccountDefault(m);
+        void local.model.defaults.setProjectDefault(m);
       },
     }),
     [local.model.defaults],
@@ -3785,7 +4091,7 @@ export function SessionChat({
   /**
    * Where this session's unsent draft is persisted.
    *
-   * `projectSessionId` — the KORTIX session id — not the OpenCode `sessionId`:
+   * `projectSessionId` — the KORTIX session id — not the runtime `sessionId`:
    * it is the id the boot shell also keys on, so a draft typed in the instant
    * shell is still there after the crossfade into this component, and it is
    * the same id every other per-session handoff store uses
@@ -3902,37 +4208,89 @@ export function SessionChat({
   // (Claude Code's agent panel). It reads its own lists and never holds the composer.
   const agentsLineCompact = !!transcriptRows && !isPhone;
   const chatUnderbarSlot = useMemo(
-    () => <AgentsLine projectId={projectId} sessionId={projectSessionId} compact={agentsLineCompact} />,
-    [projectId, projectSessionId, agentsLineCompact],
+    () => (
+      <AgentsLine
+        projectId={projectId}
+        sessionId={projectSessionId}
+        compact={agentsLineCompact}
+        live={isServerBusy}
+      />
+    ),
+    [projectId, projectSessionId, agentsLineCompact, isServerBusy],
   );
 
+  // A space's thread lists only the queue's live messages in its card: failed
+  // ones and a Stop hold read as calm lines (`ChatQueueLines`), reports wait behind Resume.
+  const calmRest = useMemo(
+    () => [...queueRows.rows, ...heldCommandRows(heldCommands)].filter((row) => row.state !== 'failed' && !row.synthetic),
+    [queueRows.rows, heldCommands],
+  );
   // The queued messages and the one Resume while a Stop holds the queue: their
   // own full-width card above the composer stack, not inside the strip.
   const chatAboveSlot = useMemo(
     () => (
-      <QueuedPromptList
-        rows={heldCommands.length > 0 ? [...queueRows.rows, ...heldCommandRows(heldCommands)] : queueRows.rows}
-        heldCount={queueRows.heldCount}
-        resumePending={resumePending}
-        onResume={() => void handleResumeQueue()}
-        onEdit={(id) => {
-          queueEdit.takeBack(id);
-        }}
-        onRemove={(id) => {
-          if (id.startsWith(HELD_COMMAND_ROW_PREFIX)) {
-            const heldId = id.slice(HELD_COMMAND_ROW_PREFIX.length);
-            setHeldCommands((held) => held.filter((entry) => entry.id !== heldId));
-            return;
-          }
-          void handleRemoveQueuedMessage(id);
-        }}
-        onRetry={handleRetryQueuedMessage}
-        onStopAndSend={effectiveBusy && canStop ? handleStopAndSendQueuedMessage : undefined}
-        editing={queueEdit.editing}
-        onCancelEdit={queueEdit.cancel}
-      />
+      <>
+        {rowsContext?.messagesOnly ? (
+          // A space's thread: calm lines ("Not sent · Retry", "Stopped · Resume"), the card only for queued messages.
+          <ChatQueueLines
+            rows={queueRows.rows}
+            heldCount={queueRows.heldCount}
+            resumePending={resumePending}
+            onResume={() => void handleResumeQueue()}
+            onRetry={handleRetryQueuedMessage}
+          >
+            {calmRest.length > 0 ? (
+          <QueuedPromptList
+            rows={calmRest}
+            heldCount={0}
+            resumePending={resumePending}
+            onResume={() => void handleResumeQueue()}
+            onEdit={(id) => {
+              queueEdit.takeBack(id);
+            }}
+            onRemove={(id) => {
+              if (id.startsWith(HELD_COMMAND_ROW_PREFIX)) {
+                const heldId = id.slice(HELD_COMMAND_ROW_PREFIX.length);
+                setHeldCommands((held) => held.filter((entry) => entry.id !== heldId));
+                return;
+              }
+              void handleRemoveQueuedMessage(id);
+            }}
+            onRetry={handleRetryQueuedMessage}
+            onStopAndSend={effectiveBusy && canStop ? handleStopAndSendQueuedMessage : undefined}
+            editing={queueEdit.editing}
+            onCancelEdit={queueEdit.cancel}
+          />
+            ) : null}
+          </ChatQueueLines>
+        ) : (
+        <QueuedPromptList
+          rows={heldCommands.length > 0 ? [...queueRows.rows, ...heldCommandRows(heldCommands)] : queueRows.rows}
+          heldCount={queueRows.heldCount}
+          resumePending={resumePending}
+          onResume={() => void handleResumeQueue()}
+          onEdit={(id) => {
+            queueEdit.takeBack(id);
+          }}
+          onRemove={(id) => {
+            if (id.startsWith(HELD_COMMAND_ROW_PREFIX)) {
+              const heldId = id.slice(HELD_COMMAND_ROW_PREFIX.length);
+              setHeldCommands((held) => held.filter((entry) => entry.id !== heldId));
+              return;
+            }
+            void handleRemoveQueuedMessage(id);
+          }}
+          onRetry={handleRetryQueuedMessage}
+          onStopAndSend={effectiveBusy && canStop ? handleStopAndSendQueuedMessage : undefined}
+          editing={queueEdit.editing}
+          onCancelEdit={queueEdit.cancel}
+        />
+        )}
+      </>
     ),
     [
+      rowsContext?.messagesOnly,
+      calmRest,
       heldCommands,
       queueEdit.editing,
       queueEdit.cancel,
@@ -3954,6 +4312,9 @@ export function SessionChat({
         {/* Connector actions a policy gated for approval — pauses the run
             until the human decides. Self-hides when nothing's pending. */}
         <SessionApprovalPrompt onDockedChange={setApprovalDocked} />
+        {/* My Kortix asks to start a colleague with extra connectors or
+            secrets. Self-hides when nothing's pending. */}
+        <SessionAccessPrompt projectId={projectId ?? ''} asks={accessAsks} onDockedChange={setAccessDocked} />
         {/* Runtime tool permissions (bash/edit/…) awaiting a decision —
             the turn is blocked inside the runtime and resumes the moment
             a reply lands. Self-hides when nothing's pending. */}
@@ -3973,10 +4334,11 @@ export function SessionChat({
             )}
           >
             <QuestionPrompt
-              key={renderedQuestion.id}
+              key={`${renderedQuestion.id}:${questionRetries[renderedQuestion.id] ?? 0}`}
               ref={questionPromptRef}
               request={renderedQuestion}
               onReply={handleQuestionReply}
+              onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
               onReject={handleQuestionReject}
               onActionChange={handleQuestionActionChange}
             />
@@ -3985,13 +4347,17 @@ export function SessionChat({
       </>
     ),
     [
+      projectId,
+      accessAsks,
       sessionId,
       sessionScopeAgentName,
       pendingPermissions,
       handlePermissionReply,
       renderedQuestion,
+      questionRetries,
       questionPromptVisible,
       handleQuestionReply,
+      handleSend,
       handleQuestionReject,
       handleQuestionActionChange,
     ],
@@ -4049,7 +4415,7 @@ export function SessionChat({
   // `SessionComposerReadiness`.
   const runtimePhase = useRuntimePhase();
   // Covers the one gap `unreachable` can't: a sandbox proxy that keeps
-  // answering with a 503 (OpenCode wedged mid-boot) resets the probe's
+  // answering with a 503 (a runtime wedged mid-boot) resets the probe's
   // failure counter every tick, so `unreachable` never fires no matter how
   // long it stays wedged. See `useRuntimeBootStalled`.
   const runtimeStalled = useRuntimeBootStalled();
@@ -4161,7 +4527,7 @@ export function SessionChat({
       // already resolved client-side, so there is no server data to fetch.
       // Under Next.js `router.replace` would run a COLD RSC FETCH on every
       // open/close of this dialog, on the hottest route in the app (see
-      // app/(app)/projects/[id]/sessions/[sessionId]/page.tsx:1309); Next
+      // app/(app)/workspaces/[id]/sessions/[sessionId]/page.tsx:1309); Next
       // observes `history.replaceState`, which `useUiShallowNavigate` writes
       // when the host router observes history and routes through it otherwise.
       shallowNavigate(qs ? `${pathname}?${qs}` : pathname, { replace: true });
@@ -4174,6 +4540,61 @@ export function SessionChat({
   useEffect(() => {
     if (crParam) setOpenCrIdState(crParam);
   }, [crParam]);
+
+  // ---- Message link: `?m=<message_id>&at=<ms>` (the gateway request log's "Open in session") ----
+  // Once per link, after the transcript first paints: page back until the turn
+  // is loaded, scroll to it, flash it, then drop `m`/`at` so a reload stays put.
+  const messageLink = readOnly ? null : readMessageLinkParams(searchParams);
+  const messageLinkKey = messageLink ? `${sessionId}|${messageLink.messageId ?? ''}|${messageLink.at ?? ''}` : null;
+  const linkTurnsRef = useRef(turns);
+  useEffect(() => {
+    linkTurnsRef.current = turns;
+  }, [turns]);
+  const jumpedLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!messageLink || !messageLinkKey || isDataLoading || turns.length === 0) return;
+    if (jumpedLinkRef.current === messageLinkKey) return;
+    jumpedLinkRef.current = messageLinkKey;
+    const resolve = () => resolveMessageLinkTurn(linkTurnsRef.current, messageLink);
+    // An in-app navigation has the transcript cached: `turns` exist frames before
+    // their `[data-turn-id]` nodes mount, and the first paint scrolls to the
+    // bottom. Jump only once the turns are in the DOM and that scroll has run,
+    // else the scroll finds no node and the link lands at the bottom.
+    let cancelled = false;
+    let jumped = false;
+    const startedAt = Date.now();
+    const jump = () => {
+      jumped = true;
+      // Already on screen: no history to load. Else `at`, or NaN (load it all) for an id alone.
+      const createdAt = resolve() ? Number.MAX_SAFE_INTEGER : (messageLink.at ?? Number.NaN);
+      void handleJumpToOutcome(resolve, createdAt, true).finally(() => {
+        const params = new URLSearchParams(searchParams?.toString());
+        deleteMessageLinkParams(params);
+        const qs = params.toString();
+        shallowNavigate(qs ? `${pathname}?${qs}` : pathname, { replace: true });
+      });
+    };
+    const waitForTurns = () => {
+      if (cancelled) return;
+      const mounted = !!contentRef.current?.querySelector('[data-turn-id]');
+      if (!mounted && Date.now() - startedAt < MESSAGE_LINK_MOUNT_WAIT_MS) {
+        window.setTimeout(waitForTurns, 100);
+        return;
+      }
+      // Two frames: the first paint's bottom scroll lands before the jump, never after it.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!cancelled) jump();
+      }));
+    };
+    waitForTurns();
+    return () => {
+      cancelled = true;
+      // A wait cancelled before it jumped runs again on the next pass; a jump in flight is not repeated.
+      if (!jumped && jumpedLinkRef.current === messageLinkKey) jumpedLinkRef.current = null;
+    };
+    // `messageLinkKey` stands for `messageLink`, which is a new object every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messageLinkKey, isDataLoading, turns.length, handleJumpToOutcome, searchParams, pathname, shallowNavigate, contentRef]);
   const handleOpenOutcome = useCallback(
     (outcome: Outcome) => {
       // Change requests are the only kind a turn produces. `external` exists on
@@ -4206,7 +4627,7 @@ export function SessionChat({
     // screen, staleness is repaired in the background instead.
     if (transcriptFreshness === 'error' && !hasMessages) {
       return (
-        <div className="bg-background relative flex h-full flex-col" data-testid="session-chat">
+        <div className={cn('relative flex h-full flex-col', !transparent && 'bg-background')} data-testid="session-chat">
           <div
             className="flex flex-1 flex-col items-center justify-center gap-3 p-6"
             data-testid="session-transcript-error"
@@ -4222,7 +4643,7 @@ export function SessionChat({
       );
     }
     return (
-      <div className="bg-background relative flex h-full flex-col" data-testid="session-chat">
+      <div className={cn('relative flex h-full flex-col', !transparent && 'bg-background')} data-testid="session-chat">
         {/* `projectId`/`sessionId` are what arm the loader's restart offer
             (`canRestart`). Without them a session wedged in this state spun
             forever with no way out but a page reload. */}
@@ -4237,6 +4658,15 @@ export function SessionChat({
   return (
     // A read-only view (the sub-session modal) offers no fix inside a tool card.
     <ReadOnlySessionContext.Provider value={!!readOnly}>
+    {/* The connector sign-ins this session's agent started: each Connect card
+        draws in the transcript under the call that started it. A read-only
+        view finishes none. */}
+    <SessionConnectRequestsProvider
+      projectId={readOnly ? null : projectId}
+      sessionId={projectSessionId}
+      busy={effectiveBusy}
+    >
+    <AgentActivateContext.Provider value={agentActivate}>
     <SessionPromptContext.Provider value={readOnly ? null : sendSessionPrompt}>
     {/* Outcomes' cache coherence and the shareable `?cr=` link both hinge on
         ONE `ProjectFilesProvider`: `useChangeRequests` inside
@@ -4251,10 +4681,11 @@ export function SessionChat({
       <ComposerDropZone
         className={cn(
           'relative flex h-full flex-col',
+          'pb-[env(safe-area-inset-bottom)]', // audit:allow device safe-area inset, not a spacing step — the composer column lifts above the home indicator in the installed PWA; desktop reports a 0px inset
           // Transparent in the welcome state so the root-level full-bleed wallpaper
           // (portaled into SessionLayout) reads through; solid once real content
           // takes over. Same base color either way, so non-welcome is unchanged.
-          shouldShowWelcomeOverlay ? 'bg-transparent' : 'bg-background',
+          shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
         )}
         data-testid="session-chat"
       >
@@ -4266,7 +4697,7 @@ export function SessionChat({
           <div
             data-print-hide
             role="status"
-            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border px-4 py-2 text-xs shadow-lg"
+            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border px-4 py-2 text-xs shadow-md"
           >
             <Loading className="size-3.5 shrink-0" />
             {tHardcodedUi.raw('i18nComplete.text7dac2ca010fe')}
@@ -4289,6 +4720,7 @@ export function SessionChat({
             sessionTitle={session?.title || 'Untitled'}
             leadingAction={headerLeadingAction}
             parent={parentCrumb}
+            live={isServerBusy}
           />
         )}
 
@@ -4362,8 +4794,8 @@ export function SessionChat({
                 ref={scrollContainerCallbackRef}
                 className={cn(
                   // overflow-anchor:none — this scroll area does ALL of its own
-                  // anchoring (useAutoScroll's spacer + RAF follow, the send-path
-                  // turn anchor, and the history-prepend content-space restore in
+                  // anchoring (useAutoScroll's follow at the end, and the
+                  // history-prepend content-space restore in
                   // session-history-scroll.ts). The browser's native scroll
                   // anchoring (default `overflow-anchor: auto`) tries to
                   // compensate for the SAME prepends independently, and the two
@@ -4371,7 +4803,7 @@ export function SessionChat({
                   // teleport: ours restores the reader's position, then the
                   // native one nudges it again.
                   'scrollbar-hide relative z-10 h-full flex-1 overflow-y-auto [scroll-behavior:auto] [overflow-anchor:none]',
-                  shouldShowWelcomeOverlay ? 'bg-transparent' : 'bg-background',
+                  shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
                 )}
                 onMouseUp={handleChatMouseUp}
                 onMouseDown={handleChatMouseDown}
@@ -4385,7 +4817,7 @@ export function SessionChat({
                   // into each other, so a difference here is a sideways jump on
                   // screen, not a style opinion. See session-body.tsx.
                   //
-                  // No bottom padding, there or here: the space under the last
+                  // No bottom padding, there or here: the gap under the last
                   // message is the auto-scroll spacer's job alone. The `pb-32`
                   // that used to sit here stacked 128px of dead space on top of
                   // it — the "extra inset at the bottom of the session".
@@ -4533,6 +4965,8 @@ export function SessionChat({
                               busy={turns.length === 0 && (lastTurnWorking || promptInbox.prompts.some(isFirstPromptRow))}
                             />
                           )}
+                        <AgentsWorkingContext.Provider value={workingAgents}>
+                        <AgentHandlesContext.Provider value={agentHandles}>
                         {turns.map((turn, turnIndex) => {
                           // Check if this turn is a compaction summary — and
                           // whether it actually PRODUCED one. A failed/aborted
@@ -4582,23 +5016,62 @@ export function SessionChat({
                               : undefined;
                           // A queued prompt is not in the runtime transcript yet;
                           // its author still shows (`authorForTurn`).
-                          const turnAuthor = authorForTurn(
-                            transcriptAuthors,
-                            messageAuthors,
-                            turn.id,
-                            pendingPrompt?.wire_message_id,
-                          );
+                          const promptAuthorId = pendingPromptsByMessageId.get(turn.id)?.author_user_id;
+                          // The working turn, or the turn whose agent run still works.
+                          const rowLive = turn.live || !!agentRunLayout.propsOf(turn.id).agentRun?.live;
+                          const turnAuthor =
+                            authorForTurn(
+                              transcriptAuthors,
+                              messageAuthors,
+                              turn.id,
+                              pendingPrompt?.wire_message_id,
+                            ) ??
+                            participantAuthor(sessionParticipants, promptAuthorId) ??
+                            (sentHereIds.current.has(turn.id) ||
+                            sentHereIds.current.has(turnRenderKeys.get(turn.id) ?? '') ||
+                            (viewerId !== undefined && promptAuthorId === viewerId) ||
+                            // The first prompt of a session the viewer started,
+                            // sent from another surface (project home), before
+                            // the first authors read lands.
+                            (messageAuthorsLoading &&
+                              viewerId !== undefined &&
+                              projectSessionRow?.created_by === viewerId &&
+                              turn.id === userMessageIds[0])
+                              ? viewerAsAuthor
+                              : undefined);
+                          const switchesBefore = modelSwitches.beforeTurn.get(turn.id);
+                          const turnGap =
+                            // An absorbed run turn draws nothing: no gap either, from its first
+                            // frame. Its gap dropped only once it measured empty, and every report
+                            // moved the transcript by that gap (KRTX-5238).
+                            turnIndex === 0 || transcriptRows || agentRunLayout.absorbed.has(turn.id)
+                              ? ''
+                              : // A compaction, the work after it and another agent's notice continue the turn above.
+                                turn.compaction || turn.continues || agentNoticeTurnIds.has(turn.id)
+                                ? 'mt-6'
+                                : lastTurnWorking &&
+                                  pendingTurnIds.has(turn.id) &&
+                                  pendingTurnIds.has(turns[turnIndex - 1].id)
+                                ? 'mt-3'
+                                : 'mt-12';
                           return (
+                            // ONE element per prompt: keyed by the id the
+                            // bubble was FIRST painted under, so the swap to a
+                            // re-minted echo id re-renders this node instead
+                            // of mounting a new one (opacity keeps animating,
+                            // hover state survives, nothing jumps).
+                            <Fragment key={turnRenderKeys.get(turn.id)}>
+                            {switchesBefore ? (
+                              // The switch takes the turn's gap above it; the turn sits a half gap under it.
+                              <ModelSwitchMarkers switches={switchesBefore} models={localModelList} className={turnGap} />
+                            ) : null}
                             <TranscriptTurnRow
-                              // ONE element per prompt: keyed by the id the
-                              // bubble was FIRST painted under, so the swap to a
-                              // re-minted echo id re-renders this node instead
-                              // of mounting a new one (opacity keeps animating,
-                              // hover state survives, nothing jumps).
-                              key={turnRenderKeys.get(turn.id)}
                               turnId={turn.id}
                               modelOptions={modelOptions}
-                              suppressed={suppressedFailedCompaction}
+                              // An absorbed run turn keeps its viewport (keys, scroll
+                              // anchors) and draws nothing: its anchor folds it.
+                              suppressed={suppressedFailedCompaction || agentRunLayout.absorbed.has(turn.id)}
+                              {...agentRunLayout.propsOf(turn.id)}
                               continuedWith={harnessSwitches.get(turn.id)?.harness}
                               fullTextState={loaded.state[turn.id] ?? 'idle'}
                               onLoadFullText={loadFullTexts}
@@ -4612,30 +5085,29 @@ export function SessionChat({
                               // apart as if each had been answered in between.
                               // (Failed compaction rows need no stacking rule any
                               // more — at most one is visible at a time.)
-                              viewportClassName={
-                                turnIndex === 0 || transcriptRows
-                                  ? ''
-                                  : // A compaction and the work after it continue the turn above.
-                                    turn.compaction || turn.continues
-                                    ? 'mt-6'
-                                    : lastTurnWorking &&
-                                      pendingTurnIds.has(turn.id) &&
-                                      pendingTurnIds.has(turns[turnIndex - 1].id)
-                                    ? 'mt-3'
-                                    : 'mt-12'
-                              }
+                              viewportClassName={switchesBefore && !transcriptRows ? 'mt-6' : turnGap}
                               turn={turn}
-                              author={turnAuthor}
-                              showAuthor={showAuthorName(turnAuthor, groupChat, viewerId)}
+                              author={heldAuthor(turn.id, turnAuthor)}
+                              // Reserve the sender row while the authors load,
+                              // for a queued prompt whose sender is known, and
+                              // for a live message until its author resolves.
+                              showAuthor={
+                                !!turnAuthor ||
+                                messageAuthorsLoading ||
+                                !!promptAuthorId ||
+                                (loadedUserIds?.sessionId === sessionId &&
+                                  !loadedUserIds.ids.has(turn.id) &&
+                                  authorsGaveUp !== missingAuthors)
+                              }
                               stoppedBy={stoppedByName(messageAuthors, turn.id, viewerId)}
                               servedModel={servedModelOfTurn(modelUsage, turn.id, turns[turnIndex - 1]?.id)}
-                              turnOutcome={turnOutcome}
+                              turnOutcome={outcomeByTurn.get(turn.id) ?? NO_TURN_OUTCOME}
                               isLast={turn.id === lastUserMessageId}
                               ownsPlan={turn.id === planAnchorId}
                               sessionId={sessionId}
                               projectId={projectId}
                               projectSessionId={projectSessionId}
-                              sessionStatus={sessionStatus}
+                              sessionStatus={rowLive ? sessionStatus : undefined}
                               permissions={pendingPermissions}
                               questions={pendingQuestions}
                               agentNames={agentNames}
@@ -4671,10 +5143,13 @@ export function SessionChat({
                                     ? firstPromptUploadStatus
                                     : undefined
                               }
-                              sessionWorking={lastTurnWorking}
+                              // The session's live state reaches only a live row: a settled turn
+                              // reads none of it, and handing it every row re-rendered them all
+                              // at every status change (KRTX-5238).
+                              sessionWorking={rowLive ? lastTurnWorking : false}
                               isWorkingTurn={turn.live}
-                              suppressBusyIndicator={suppressWorkingTurnBusy}
-                              awaitingUser={awaitingUserInput}
+                              suppressBusyIndicator={rowLive ? suppressWorkingTurnBusy : false}
+                              awaitingUser={rowLive ? awaitingUserInput : false}
                               // An idle send stays in the inbox until delivery,
                               // but nothing runs ahead of it: queued only while
                               // it waits behind a turn (`turnRendersQueued`).
@@ -4733,8 +5208,18 @@ export function SessionChat({
                                 promptInbox.prompts.length > 0
                               }
                             />
+                            </Fragment>
                           );
                         })}
+                        </AgentHandlesContext.Provider>
+                        </AgentsWorkingContext.Provider>
+                        {modelSwitches.atEnd.length > 0 && (
+                          <ModelSwitchMarkers
+                            switches={modelSwitches.atEnd}
+                            models={localModelList}
+                            className={turns.length === 0 || transcriptRows ? '' : 'mt-12'}
+                          />
+                        )}
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -4750,7 +5235,7 @@ export function SessionChat({
                     )}
 
                     {/* Persisted failures can precede any transcript message (for
-                        example, a marketplace install rejected at admission). */}
+                        example, a session rejected at admission). */}
                     {[
                       ...(turnOutcome.recent_failures ?? []),
                       ...(turnOutcome.last_ended?.end_reason === 'failed' &&
@@ -4760,6 +5245,7 @@ export function SessionChat({
                         ? [turnOutcome.last_ended]
                         : []),
                     ].filter((failure) =>
+                      !(modelErrorReset?.sessionId === sessionId && failurePredatesModelChange(failure.ended_at, modelErrorReset.atMs)) &&
                       !isAbortError(failure.error) &&
                       !failureShownByTurn(failure, turns) &&
                       !failureSupersededByTurn(failure, turns) &&
@@ -4810,15 +5296,10 @@ export function SessionChat({
                       )
                     )}
                   </div>
-                  {/* Spacer — the transcript's anchor space. It is sized from
-                      the scroll container so the newest turn
-                      can sit at the TOP of the viewport with the answer
-                      streaming in beneath it, and it keeps that height when the
-                      turn ends — nothing shifts on idle. Height is written
-                      directly by use-auto-scroll.ts. */}
-                  {/* `data-scroll-spacer`: this box is sized to the viewport so
-                      the last turn can sit at the top of it. On paper that is a
-                      blank page, so `print.css` removes it by this hook. */}
+                  {/* The room under the last turn (`roomUnderSent`, written by
+                      use-auto-scroll.ts): one page under a message sent from here,
+                      else the bottom gap. A turn start or end never changes it.
+                      `print.css` removes it by `data-scroll-spacer`. */}
                   <div ref={spacerElRef} data-scroll-spacer />
                 </div>
               </div>
@@ -4863,6 +5344,7 @@ export function SessionChat({
                 <Button
                   variant="outline"
                   size="icon-md"
+                  aria-label={tQueue('scrollToBottom')}
                   aria-hidden={!showScrollButton}
                   tabIndex={showScrollButton ? undefined : -1}
                   className={cn(
@@ -4887,14 +5369,24 @@ export function SessionChat({
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
             <>
+              {/* The browser has no network: a send waits for it, and the work
+                  timer is not live. One quiet line says so (finding 07). */}
+              {!networkOnline && (
+                <div className={cn(COMPOSER_SHELL_CLASS, 'pb-1.5')}>
+                  <p role="status" aria-live="polite" className="text-muted-foreground text-xs">
+                    {tQueue('offlineReconnecting')}
+                  </p>
+                </div>
+              )}
               <SessionChatInput
                 // `undefined`, not `true`, once released: the composer's own
                 // viewport rule (>= 640px) still decides, so this never forces
                 // focus onto a phone keyboard.
-                autoFocus={deferComposerFocus ? false : undefined}
+                // A thread a space's chat opened by itself does not take the focus (`ComposerAutoFocusContext`).
+                autoFocus={deferComposerFocus || !composerAutoFocus ? false : undefined}
                 onSend={async (text, files, mentions, attachments, placement) => {
                   if (await queueEdit.save(text)) return;
-                  // Enter while a turn runs steers it (D9.1); Cmd/Ctrl+Enter is Queue List.
+                  // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
                   await handleSend(
                     text,
                     files,
@@ -4951,6 +5443,7 @@ export function SessionChat({
                 selectedModel={local.model.currentKey ?? null}
                 onModelChange={handleModelChange}
                 modelDefaultControls={chatModelDefaultControls}
+                inheritedModel={inheritedModelFor(local.model, composerAgentName)}
                 variants={local.model.variant.list}
                 selectedVariant={local.model.variant.current ?? null}
                 onVariantChange={handleVariantChange}
@@ -4964,20 +5457,16 @@ export function SessionChat({
                 onCompactClick={runtimeCanCompact ? handleCompactClick : undefined}
                 quoteRequests={quoteRequests}
                 onQuoteRequestsApplied={handleQuoteRequestsApplied}
-                // Only lock the input into question-answer mode while the session is
-                // actually busy (a live question keeps the run busy). If a question
-                // chip is ever showing while the session is idle — e.g. a dead /
-                // abandoned question the agent left behind — the input stays unlocked
-                // so a typed message is sent to the agent instead of being swallowed
-                // as a custom answer.
-                lockForQuestion={!!renderedQuestion && isBusy}
+                // Locks while the docked question is answerable — a live
+                // question or a parked ask — see `questionLock` above.
+                lockForQuestion={questionLock}
                 // Same dead-prompt guard as questions: only lock while the agent is
                 // actually paused on the decision (isBusy), so a stale card can't
                 // swallow the composer on an idle session.
-                lockForApproval={runtimePermissionLocksComposer(pendingPermissions.length, isBusy)}
+                lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                questionActive={!!renderedQuestion || approvalDocked}
+                questionActive={!!renderedQuestion || approvalDocked || accessDocked}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
@@ -4997,6 +5486,7 @@ export function SessionChat({
                 // beside it sits `pb-4` off the window's bottom edge: the same
                 // margins, so the two boxes line up.
                 parentClassName={transcriptRows ? 'max-w-none px-5 pb-4' : undefined}
+                call={composerCall}
                 onNoticeRetry={
                   composerReadiness.notice && composerReadiness.retryable
                     ? requestRuntimeReconnect
@@ -5006,7 +5496,7 @@ export function SessionChat({
               {/* Messages from other sessions that wait for the person: one card each,
                   under the composer. `empty:hidden` drops the gutter while none waits. */}
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
-                <HeldMessages projectId={projectId} sessionId={projectSessionId} />
+                <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
             </>
           )}
@@ -5014,6 +5504,8 @@ export function SessionChat({
       </ComposerDropZone>
     </ProjectFilesProvider>
     </SessionPromptContext.Provider>
+    </AgentActivateContext.Provider>
+    </SessionConnectRequestsProvider>
     </ReadOnlySessionContext.Provider>
   );
 }

@@ -90,10 +90,12 @@ let imageResolutionQueue: Array<{
   isDefault: boolean;
   built: boolean;
 }> = [];
-let standardImageDeleteCalls: Array<{ slug?: string; provider?: string }> = [];
+let standardImageDeleteCalls: Array<{ slug?: string; provider?: string; snapshotName?: string }> = [];
 let accountTokenCreateCalls: Array<Record<string, unknown>> = [];
 let serviceAccountCreateCalls: Array<Record<string, unknown>> = [];
 let networkBoundaryBindings: Array<Record<string, unknown>> = [];
+/** Resolves the boundary check; a test swaps it to hold or fail the check. */
+let networkBoundaryCheck: () => Promise<void> = async () => {};
 let providerSyncCalls: Array<{ externalId: string; bindings: Array<Record<string, unknown>> }> = [];
 let activeRouting: {
   activeProvider: string | null;
@@ -287,20 +289,25 @@ mock.module('./provider-balancer', () => ({
   selectProvider: async () => 'platinum',
 }));
 
+const ensureSandboxImageMock = async (_gitProject: unknown, opts: Record<string, unknown>) => {
+  imageRequests.push(opts);
+  const queued = imageResolutionQueue.shift();
+  if (queued) return queued;
+  return {
+    snapshotName: 'snap-test-1',
+    slug: 'default',
+    contentHash: 'hash-1',
+    isDefault: true,
+    built: false,
+  };
+};
+
 mock.module('../../snapshots/builder', () => ({
   DEFAULT_SANDBOX_SLUG: 'default',
-  ensureSandboxImage: async (_gitProject: unknown, opts: Record<string, unknown>) => {
-    imageRequests.push(opts);
-    const queued = imageResolutionQueue.shift();
-    if (queued) return queued;
-    return {
-      snapshotName: 'snap-test-1',
-      slug: 'default',
-      contentHash: 'hash-1',
-      isDefault: true,
-      built: false,
-    };
-  },
+  ensureSandboxImage: ensureSandboxImageMock,
+  // Session starts resolve through the budgeted entry point; the budget is
+  // covered in snapshots/builder-session-image.test.ts.
+  ensureSessionImage: ensureSandboxImageMock,
   ensureMyKortixSandboxImage: async (opts: Record<string, unknown>) => {
     imageRequests.push(opts);
     return {
@@ -347,18 +354,26 @@ mock.module('../../billing/services/compute-metering', () => ({
   },
 }));
 
+const realApiKeys = await import('../../repositories/api-keys');
 mock.module('../../repositories/api-keys', () => ({
+  ...realApiKeys,
   createApiKey: async (_opts: unknown) => ({ secretKey: 'sbx-key-1' }),
 }));
 
+// The stub spreads the real module: a real importer in this test's graph
+// links validateAccountToken (release suite 42696873451), so the stub must
+// carry every export the graph resolves, with the test's override on top.
+const realAccountTokens = await import('../../repositories/account-tokens');
 mock.module('../../repositories/account-tokens', () => ({
+  ...realAccountTokens,
   createAccountToken: async (opts: Record<string, unknown>) => {
     accountTokenCreateCalls.push(opts);
     return { secretKey: 'exec-tok-1' };
   },
 }));
 
-mock.module('../../repositories/service-accounts', () => ({
+const realServiceAccounts = await import('../../repositories/service-accounts');
+mock.module('../../repositories/service-accounts', () => ({ ...realServiceAccounts,
   ensureAgentServiceAccount: async (opts: Record<string, unknown>) => {
     serviceAccountCreateCalls.push(opts);
     return null;
@@ -370,7 +385,10 @@ mock.module('../../projects/triggers', () => ({
 }));
 
 mock.module('../../projects/lib/network-secret-boundary', () => ({
-  resolveSessionNetworkBoundary: async () => networkBoundaryBindings,
+  resolveSessionNetworkBoundary: async () => {
+    await networkBoundaryCheck();
+    return networkBoundaryBindings;
+  },
 }));
 
 mock.module('../../projects/agents', () => ({
@@ -381,7 +399,9 @@ mock.module('../../projects/agents', () => ({
   },
 }));
 
+const realSessionFailureNotifier = await import('../../shared/session-failure-notifier');
 mock.module('../../shared/session-failure-notifier', () => ({
+  ...realSessionFailureNotifier,
   notifySessionProvisioningFailed: async () => {},
 }));
 
@@ -428,6 +448,7 @@ beforeEach(() => {
   accountTokenCreateCalls = [];
   serviceAccountCreateCalls = [];
   networkBoundaryBindings = [];
+  networkBoundaryCheck = async () => {};
   providerSyncCalls = [];
   activeRouting = null;
   agentGrantError = null;
@@ -446,6 +467,39 @@ function baseOpts() {
     metadata: {},
   };
 }
+
+describe('provisionSessionSandbox — the secret boundary check', () => {
+  test('the provider create does not wait for the check; the box goes active only after it', async () => {
+    let releaseCheck!: () => void;
+    networkBoundaryCheck = () => new Promise<void>((resolve) => { releaseCheck = resolve; });
+    const provisioned = provisionSessionSandbox(baseOpts());
+    // The create runs while the check is still open.
+    for (let i = 0; i < 100 && providerCreateOpts.length === 0; i++) await Bun.sleep(5);
+    expect(providerCreateOpts).toHaveLength(1);
+    expect(updateCalls.some((c) => c.table === projectSessions && c.updates.status === 'running')).toBe(false);
+    releaseCheck();
+    await provisioned;
+  });
+
+  test('a policy the check refuses still fails the provision, and the box created beside it is removed', async () => {
+    networkBoundaryCheck = async () => {
+      throw new Error('secret boundary policy cannot be served');
+    };
+    const removed = waitFor((resolve) => {
+      onRemoved = resolve;
+    });
+    await provisionSessionSandbox(baseOpts());
+    await removed;
+
+    expect(providerCreateOpts).toHaveLength(1);
+    expect(removedIds).toEqual([EXTERNAL_ID]);
+    // The failure write lands right after the removal.
+    const failed = () => updateCalls.some((c) => c.table === sessionSandboxes && c.updates.status === 'error');
+    for (let i = 0; i < 100 && !failed(); i++) await Bun.sleep(5);
+    expect(failed()).toBe(true);
+    expect(updateCalls.some((c) => c.table === projectSessions && c.updates.status === 'running')).toBe(false);
+  });
+});
 
 describe('provisionSessionSandbox — mid-provision delete race', () => {
   test('refuses to mint a session token when the agent grant cannot be resolved', async () => {
@@ -472,8 +526,8 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
       agentGrant: {
         agent: 'mykortix',
         permissions: 'all',
-        connectors: [],
-        env: [],
+        connectors: 'all',
+        env: 'all',
       },
       serviceAccountId: null,
     });
@@ -625,8 +679,10 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     }
   });
 
-  test('a warm (speculative) box asks the provider to keep its region; any other box may fall back', async () => {
-    for (const [metadata, required] of [[{ warm: true }, true], [undefined, false]] as const) {
+  // Only the session's placement decides it. A leftover `warm` marker from the
+  // removed warm sessions (2026-11-03) no longer pins a box to its region.
+  test('a box without a required placement may fall back, whatever its metadata says', async () => {
+    for (const [metadata, required] of [[{ warm: true }, false], [undefined, false]] as const) {
       providerCreateOpts = [];
       const opened = waitFor((resolve) => {
         onComputeOpened = resolve;
@@ -705,10 +761,12 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     expect(providerCreateOpts[0]?.snapshot).toBe('snap-test-1');
   });
 
-  test('a missing image named like a retired project image heals through the SAME slug rebuild path', async () => {
-    // The per-project image system is gone: there is no longer a second delete
-    // path keyed on the image name. Every snapshot-missing heal now deletes by
-    // (slug, provider) and re-resolves, whatever the stale image was called.
+  test('a missing image named like a retired project image heals by its exact booted identity', async () => {
+    // Every snapshot-missing heal deletes the EXACT snapshot name the session
+    // booted — never a re-derive from the slug (a project template named
+    // `default-warm` that disappears mid-provision would re-resolve to the
+    // shared platform default; KRTX-4465, Strix CWE-367). Whatever the stale
+    // image was called, the heal drops that name and the retry rebuilds it.
     const legacyProjectImageName = 'kortix-ppwarm-00000000-37a8eec1-aaaaaaaaaaaa';
     imageResolutionQueue = [
       {
@@ -735,12 +793,12 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ slug: 'default', provider: 'daytona' }]);
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: legacyProjectImageName, provider: 'daytona' }]);
     expect(imageRequests).toHaveLength(2);
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-base-intact');
   });
 
-  test('a missing standard image keeps the existing slug-based rebuild path', async () => {
+  test('a missing standard image heals by its exact booted identity and rebuilds', async () => {
     imageResolutionQueue = [
       {
         snapshotName: 'kortix-default-stale',
@@ -766,7 +824,7 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     await provisionSessionSandbox(baseOpts());
     await opened;
 
-    expect(standardImageDeleteCalls).toEqual([{ slug: 'default', provider: 'daytona' }]);
+    expect(standardImageDeleteCalls).toEqual([{ snapshotName: 'kortix-default-stale', provider: 'daytona' }]);
     expect(imageRequests).toHaveLength(2);
     expect(providerCreateOpts.at(-1)?.snapshot).toBe('kortix-default-rebuilt');
   });

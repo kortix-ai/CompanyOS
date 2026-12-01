@@ -1,11 +1,17 @@
+import { assembleCostSummary } from './cost-summary';
+import type { CostSummary } from './cost-summary';
+export { buildCostSeries } from './cost-summary';
+export type { CostSeriesPoint, CostSummaryTotals, CostModelRow, CostSummary } from './cost-summary';
+import { drainCostReadQueries } from './cost-read-guard';
 import { numberValue, isoValue } from './cost-values';
-import { gatewayRequestLogs, projectSessions, projects, sandboxComputeSessions } from '@kortix/db';
+import { gatewayRequestLogs, projectSessions, sandboxComputeSessions, storageCharges } from '@kortix/db';
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { CostSort, CostWindow } from './cost-window';
 import { db } from './db';
 import { kortixBilledSpendSql, providerBilledSpendSql } from './llm-spend';
 import { billedComputeSecondsExpression } from './session-costs';
+import { projectsView } from '../workspaces/rows';
 
 export interface ProjectCostRow {
   project_id: string;
@@ -17,8 +23,13 @@ export interface ProjectCostRow {
   /** Provider-side BYOK spend. Excluded from `llm_cost` and `total_cost`. */
   llm_provider_cost: number;
   compute_cost: number;
+  /** Storage charged to the project (storage_charges: volumes and stopped or archived box disks), included in total_cost. */
+  storage_cost: number;
+  storage_gib_hours: number;
   total_cost: number;
   last_activity_at: string | null;
+  /** True when the project now lives in another workspace; `project_name` is then MOVED_PROJECT_LABEL. */
+  moved?: boolean;
 }
 
 export interface ProjectCostPage {
@@ -45,11 +56,33 @@ interface ComputeProjectAggregateRow {
   lastAt: Date | string | null;
 }
 
+interface StorageProjectAggregateRow {
+  projectId: string | null;
+  storageCost: number | string;
+  gibHours: number | string;
+}
+
+/**
+ * The storage_charges days a window covers: every UTC day that starts before
+ * `to` and ends after `from`. Storage is charged per whole UTC day.
+ */
+export function storageDayRange(window: CostWindow): { fromDay: string; toDayExclusive: string } {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const DAY_MS = 86_400_000;
+  return {
+    fromDay: day(window.from.getTime()),
+    toDayExclusive: day(Math.ceil(window.to.getTime() / DAY_MS) * DAY_MS),
+  };
+}
+
 function laterIso(left: string | null, right: string | null): string | null {
   if (!left) return right;
   if (!right) return left;
   return left > right ? left : right;
 }
+
+/** The name of a project row whose project moved to another workspace (design.md §3.1 finding 31). */
+export const MOVED_PROJECT_LABEL = 'Moved to another workspace';
 
 // Pure merge of the two windowed, per-project aggregates into one row per
 // project. Both inputs already carry numeric-ish values straight out of a
@@ -59,6 +92,7 @@ export function mergeProjectCostRows(
   llmRows: LlmProjectAggregateRow[],
   computeRows: ComputeProjectAggregateRow[],
   projectNames: Map<string, string>,
+  storageRows: StorageProjectAggregateRow[] = [],
 ): ProjectCostRow[] {
   const byProject = new Map<string, ProjectCostRow>();
 
@@ -67,12 +101,18 @@ export function mergeProjectCostRows(
     if (existing) return existing;
     const created: ProjectCostRow = {
       project_id: projectId,
-      project_name: projectNames.get(projectId) ?? projectId,
+      // A project this account paid for that now lives in another workspace
+      // (a split or a transfer): the money stays here, the name does not.
+      // Never resolve its new name across accounts, never show a bare id.
+      project_name: projectNames.get(projectId) ?? MOVED_PROJECT_LABEL,
+      ...(projectNames.has(projectId) ? {} : { moved: true }),
       session_count: 0,
       llm_cost: 0,
       llm_kortix_cost: 0,
       llm_provider_cost: 0,
       compute_cost: 0,
+      storage_cost: 0,
+      storage_gib_hours: 0,
       total_cost: 0,
       last_activity_at: null,
     };
@@ -98,11 +138,98 @@ export function mergeProjectCostRows(
     target.last_activity_at = laterIso(target.last_activity_at, isoValue(row.lastAt));
   }
 
+  for (const row of storageRows) {
+    if (!row.projectId) continue;
+    const target = ensure(row.projectId);
+    target.storage_cost = numberValue(row.storageCost);
+    target.storage_gib_hours = numberValue(row.gibHours);
+  }
+
   for (const row of byProject.values()) {
-    row.total_cost = Number((row.llm_cost + row.compute_cost).toFixed(10));
+    row.total_cost = Number((row.llm_cost + row.compute_cost + row.storage_cost).toFixed(10));
   }
 
   return [...byProject.values()];
+}
+
+/** What every account-led LLM cost scan filters on. */
+export interface CostLlmScope {
+  accountId: string;
+  projectId?: string;
+  sessionId?: string;
+}
+
+function llmScopeWhere(scope: CostLlmScope, w: CostWindow) {
+  const conditions = [
+    eq(gatewayRequestLogs.accountId, scope.accountId),
+    // createdAt is a Date-mode timestamp, so the bounds are Date objects.
+    gte(gatewayRequestLogs.createdAt, w.from),
+    lt(gatewayRequestLogs.createdAt, w.to),
+  ];
+  if (scope.projectId) conditions.push(eq(gatewayRequestLogs.projectId, scope.projectId));
+  if (scope.sessionId) conditions.push(eq(gatewayRequestLogs.sessionId, scope.sessionId));
+  return and(...conditions);
+}
+
+// The account+window LLM scans of the cost explorer (getCostSummary and
+// listCostByProject), exported as builders the way gateway-series exports
+// gatewaySeriesQuery: integration-cost-rollups-covering-index.test.ts runs
+// them under EXPLAIN and fails unless the plan is an Index Only Scan of
+// idx_gateway_logs_account_time_covering (the KRTX-4022 rule — every column
+// an aggregate reads must live in that index's INCLUDE list, or the scan
+// heap-fetches every wide request/response row in the window).
+
+export function costByProjectLlmQuery(accountId: string, window: CostWindow, projectId?: string) {
+  return db
+    .select({
+      projectId: gatewayRequestLogs.projectId,
+      llmCost: kortixBilledSpendSql,
+      llmKortixCost: kortixBilledSpendSql,
+      llmProviderCost: providerBilledSpendSql,
+      sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
+      lastAt: sql<Date | null>`max(${gatewayRequestLogs.createdAt})`,
+    })
+    .from(gatewayRequestLogs)
+    .where(
+      and(
+        llmScopeWhere({ accountId, projectId }, window),
+        sql`${gatewayRequestLogs.projectId} is not null`,
+      ),
+    )
+    .groupBy(gatewayRequestLogs.projectId);
+}
+
+export function costLlmGroupedQuery(scope: CostLlmScope, w: CostWindow) {
+  return db
+    .select({
+      setId: LLM_SET_ID,
+      provider: gatewayRequestLogs.provider,
+      model: gatewayRequestLogs.resolvedModel,
+      day: LLM_DAY_EXPRESSION,
+      projectId: gatewayRequestLogs.projectId,
+      llmCost: kortixBilledSpendSql,
+      llmKortixCost: kortixBilledSpendSql,
+      llmProviderCost: providerBilledSpendSql,
+      requestCount: sql<number>`count(*)::int`,
+      sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
+    })
+    .from(gatewayRequestLogs)
+    .where(llmScopeWhere(scope, w))
+    .groupBy(
+      sql`grouping sets (
+        (${gatewayRequestLogs.provider}, ${gatewayRequestLogs.resolvedModel}),
+        (${LLM_DAY_EXPRESSION}),
+        (${gatewayRequestLogs.projectId}),
+        ()
+      )`,
+    );
+}
+
+export function costLlmPriorQuery(scope: CostLlmScope, w: CostWindow) {
+  return db
+    .select({ cost: kortixBilledSpendSql })
+    .from(gatewayRequestLogs)
+    .where(llmScopeWhere(scope, w));
 }
 
 // The JS mirror of the project rollup's order. This IS the sort, not a
@@ -153,28 +280,9 @@ export async function listCostByProject(input: {
 }): Promise<ProjectCostPage> {
   const { accountId, window } = input;
 
-  const [llmRows, computeRows, projectRows] = await Promise.all([
-    db
-      .select({
-        projectId: gatewayRequestLogs.projectId,
-        llmCost: kortixBilledSpendSql,
-        llmKortixCost: kortixBilledSpendSql,
-        llmProviderCost: providerBilledSpendSql,
-        sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
-        lastAt: sql<Date | null>`max(${gatewayRequestLogs.createdAt})`,
-      })
-      .from(gatewayRequestLogs)
-      .where(
-        and(
-          eq(gatewayRequestLogs.accountId, accountId),
-          input.projectId ? eq(gatewayRequestLogs.projectId, input.projectId) : undefined,
-          // createdAt is a Date-mode timestamp, so the bounds are Date objects.
-          gte(gatewayRequestLogs.createdAt, window.from),
-          lt(gatewayRequestLogs.createdAt, window.to),
-          sql`${gatewayRequestLogs.projectId} is not null`,
-        ),
-      )
-      .groupBy(gatewayRequestLogs.projectId),
+  const storageDays = storageDayRange(window);
+  const [llmRows, computeRows, projectRows, storageRows] = await drainCostReadQueries([
+    costByProjectLlmQuery(accountId, window, input.projectId),
     db
       .select({
         projectId: projectSessions.projectId,
@@ -197,18 +305,36 @@ export async function listCostByProject(input: {
       )
       .groupBy(projectSessions.projectId),
     db
-      .select({ projectId: projects.projectId, name: projects.name })
-      .from(projects)
+      .select({ projectId: projectsView.projectId, name: projectsView.name })
+      .from(projectsView)
       .where(and(
-        eq(projects.accountId, accountId),
-        input.projectId ? eq(projects.projectId, input.projectId) : undefined,
+        eq(projectsView.accountId, accountId),
+        input.projectId ? eq(projectsView.projectId, input.projectId) : undefined,
       )),
+    // Volume storage (idx_storage_charges_account_day), charged per UTC day.
+    db
+      .select({
+        projectId: storageCharges.projectId,
+        storageCost: sql<number>`coalesce(sum(${storageCharges.chargedUsd}), 0)::float8`,
+        gibHours: sql<number>`coalesce(sum(${storageCharges.chargedGibHours}), 0)::float8`,
+      })
+      .from(storageCharges)
+      .where(
+        and(
+          eq(storageCharges.accountId, accountId),
+          input.projectId ? eq(storageCharges.projectId, input.projectId) : undefined,
+          gte(storageCharges.usageDay, storageDays.fromDay),
+          lt(storageCharges.usageDay, storageDays.toDayExclusive),
+          sql`${storageCharges.projectId} is not null`,
+        ),
+      )
+      .groupBy(storageCharges.projectId),
   ]);
 
   const projectNames = new Map(projectRows.map((row) => [row.projectId, row.name]));
   const visible = input.visibleProjectIds;
   const merged = sortProjectRows(
-    mergeProjectCostRows(llmRows, computeRows, projectNames).filter(
+    mergeProjectCostRows(llmRows, computeRows, projectNames, storageRows).filter(
       (row) => !visible || visible.has(row.project_id),
     ),
     input.sort,
@@ -231,18 +357,6 @@ export async function listCostByProject(input: {
   };
 }
 
-export interface CostSeriesPoint {
-  day: string;
-  llm_cost: number;
-  compute_cost: number;
-  total_cost: number;
-}
-
-interface DailyCostRow {
-  day: string;
-  cost: number | string;
-}
-
 // The equally long window immediately before `window`: [from - span, from).
 // Half-open like every CostWindow. Pure so the boundary math (month/day
 // crossings, single-day windows) is unit-testable without a database.
@@ -252,65 +366,6 @@ export function previousWindow(window: CostWindow): CostWindow {
     from: new Date(window.from.getTime() - span),
     to: new Date(window.from.getTime()),
   };
-}
-
-// Gap days are emitted as zero, not omitted. A chart that silently skips
-// empty days compresses time and makes a spike look like a trend.
-export function buildCostSeries(
-  llmDays: DailyCostRow[],
-  computeDays: DailyCostRow[],
-  window: CostWindow,
-): CostSeriesPoint[] {
-  const llmByDay = new Map(llmDays.map((row) => [row.day, numberValue(row.cost)]));
-  const computeByDay = new Map(computeDays.map((row) => [row.day, numberValue(row.cost)]));
-
-  const points: CostSeriesPoint[] = [];
-  const cursor = new Date(
-    Date.UTC(window.from.getUTCFullYear(), window.from.getUTCMonth(), window.from.getUTCDate()),
-  );
-
-  while (cursor.getTime() < window.to.getTime()) {
-    const day = cursor.toISOString().slice(0, 10);
-    const llmCost = llmByDay.get(day) ?? 0;
-    const computeCost = computeByDay.get(day) ?? 0;
-    points.push({
-      day,
-      llm_cost: llmCost,
-      compute_cost: computeCost,
-      total_cost: Number((llmCost + computeCost).toFixed(10)),
-    });
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-
-  return points;
-}
-
-export interface CostSummaryTotals {
-  llm_cost: number;
-  /** Alias of `llm_cost`, retained for the additive payee breakdown. */
-  llm_kortix_cost: number;
-  /** Provider-side BYOK spend. Excluded from `llm_cost` and `total_cost`. */
-  llm_provider_cost: number;
-  compute_cost: number;
-  total_cost: number;
-  request_count: number;
-  compute_seconds: number;
-  session_count: number;
-  project_count: number;
-}
-
-export interface CostModelRow {
-  provider: string;
-  model: string;
-  cost: number;
-  request_count: number;
-}
-
-export interface CostSummary {
-  totals: CostSummaryTotals;
-  previous: { total_cost: number };
-  series: CostSeriesPoint[];
-  models: CostModelRow[];
 }
 
 // UTC day bucket for the LLM daily series, keyed off created_at (Date-mode).
@@ -356,18 +411,7 @@ export async function getCostSummary(input: {
   window: CostWindow;
 }): Promise<CostSummary> {
   const { accountId, projectId, sessionId, window } = input;
-
-  const llmScope = (w: CostWindow) => {
-    const conditions = [
-      eq(gatewayRequestLogs.accountId, accountId),
-      // createdAt is a Date-mode timestamp, so the bounds are Date objects.
-      gte(gatewayRequestLogs.createdAt, w.from),
-      lt(gatewayRequestLogs.createdAt, w.to),
-    ];
-    if (projectId) conditions.push(eq(gatewayRequestLogs.projectId, projectId));
-    if (sessionId) conditions.push(eq(gatewayRequestLogs.sessionId, sessionId));
-    return and(...conditions);
-  };
+  const llmScope: CostLlmScope = { accountId, projectId, sessionId };
 
   // Compute rows carry no project_id of their own — reaching it means
   // joining project_sessions (session_id is its primary key, as in
@@ -426,34 +470,23 @@ export async function getCostSummary(input: {
   // the cost — GROUPING SETS computes totals, the daily series, the model
   // breakdown and the distinct-project list from a single pass, keeping
   // every figure identical to the one-query-per-figure version.
-  const [llmGroupRows, llmPriorRows, computeGroupRows, computePriorRows] = await Promise.all([
-    db
-      .select({
-        setId: LLM_SET_ID,
-        provider: gatewayRequestLogs.provider,
-        model: gatewayRequestLogs.resolvedModel,
-        day: LLM_DAY_EXPRESSION,
-        projectId: gatewayRequestLogs.projectId,
-        llmCost: kortixBilledSpendSql,
-        llmKortixCost: kortixBilledSpendSql,
-        llmProviderCost: providerBilledSpendSql,
-        requestCount: sql<number>`count(*)::int`,
-        sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
-      })
-      .from(gatewayRequestLogs)
-      .where(llmScope(window))
-      .groupBy(
-        sql`grouping sets (
-          (${gatewayRequestLogs.provider}, ${gatewayRequestLogs.resolvedModel}),
-          (${LLM_DAY_EXPRESSION}),
-          (${gatewayRequestLogs.projectId}),
-          ()
-        )`,
-      ),
-    db
-      .select({ cost: kortixBilledSpendSql })
-      .from(gatewayRequestLogs)
-      .where(llmScope(previous)),
+  // Volume storage: one row per (volume, UTC day). Project scope reads its
+  // project's volumes; session scope its /workspace volume and scratch disk.
+  const storageScope = (w: CostWindow) => {
+    const days = storageDayRange(w);
+    const conditions = [
+      eq(storageCharges.accountId, accountId),
+      gte(storageCharges.usageDay, days.fromDay),
+      lt(storageCharges.usageDay, days.toDayExclusive),
+    ];
+    if (projectId) conditions.push(eq(storageCharges.projectId, projectId));
+    if (sessionId) conditions.push(eq(storageCharges.sessionId, sessionId));
+    return and(...conditions);
+  };
+
+  const [llmGroupRows, llmPriorRows, computeGroupRows, computePriorRows, storageDayRows, storagePriorRows] = await drainCostReadQueries([
+    costLlmGroupedQuery(llmScope, window),
+    costLlmPriorQuery(llmScope, previous),
     db
       .select({
         setId: COMPUTE_SET_ID,
@@ -474,118 +507,21 @@ export async function getCostSummary(input: {
         )`,
       ),
     loadComputePrior(previous),
+    db
+      .select({
+        day: sql<string>`to_char(${storageCharges.usageDay}, 'YYYY-MM-DD')`,
+        cost: sql<number>`coalesce(sum(${storageCharges.chargedUsd}), 0)::float8`,
+        gibHours: sql<number>`coalesce(sum(${storageCharges.chargedGibHours}), 0)::float8`,
+        projectIds: sql<string[]>`coalesce(array_agg(distinct ${storageCharges.projectId}) filter (where ${storageCharges.projectId} is not null), '{}')`,
+      })
+      .from(storageCharges)
+      .where(storageScope(window))
+      .groupBy(storageCharges.usageDay),
+    db
+      .select({ cost: sql<number>`coalesce(sum(${storageCharges.chargedUsd}), 0)::float8` })
+      .from(storageCharges)
+      .where(storageScope(previous)),
   ]);
 
-  // Split the grouped rows by their set label. The grand-total row is the
-  // one row whose set has no grouping column; an empty window still returns
-  // it (aggregate without GROUP BY), while every grouped set returns none —
-  // the same shapes the per-query version produced.
-  const llmTotals = llmGroupRows.find((row) => row.setId === 'totals');
-  const computeTotals = computeGroupRows.find((row) => row.setId === 'totals');
-
-  const llmDailyRows: DailyCostRow[] = [];
-  const computeDailyRows: DailyCostRow[] = [];
-  for (const row of llmGroupRows) {
-    if (row.setId === 'day' && row.day) llmDailyRows.push({ day: row.day, cost: row.llmCost });
-  }
-  for (const row of computeGroupRows) {
-    if (row.setId === 'day' && row.day) computeDailyRows.push({ day: row.day, cost: row.computeCost });
-  }
-
-  // The true union of distinct project ids across both sources, not just
-  // the LLM side's count: a project can have compute spend and zero
-  // gateway_request_logs rows in the window (a session whose compute
-  // started inside the window but whose LLM calls fell outside it, or a
-  // project on BYO keys with no gateway rows at all), and listCostByProject
-  // above already treats such a project as real (mergeProjectCostRows's
-  // compute loop calls ensure(row.projectId) same as the LLM loop). The
-  // grouping sets produce this as the rows of each source's project set;
-  // the compute side's LEFT JOIN adds a NULL group for unassigned spend,
-  // which the `row.projectId` guard drops the same way the ungrouped
-  // version's INNER JOIN never saw those rows at all.
-  const projectIds = new Set<string>();
-  for (const row of llmGroupRows) {
-    if (row.setId === 'project' && row.projectId) projectIds.add(row.projectId);
-  }
-  for (const row of computeGroupRows) {
-    if (row.setId === 'project' && row.projectId) projectIds.add(row.projectId);
-  }
-
-  // Cost descending, then provider/model descending as a deterministic
-  // tie-break — the same rule the ungrouped version ordered by in SQL.
-  // ponytail: the tie-break compares code units, not the DB collation —
-  // identical for the ASCII provider/model slugs; move the ordering back
-  // into SQL (a per-set LIMIT can't live inside GROUPING SETS) if a
-  // non-ASCII model name ever needs exact SQL tie order.
-  const models = llmGroupRows
-    .filter((row) => row.setId === 'model')
-    .map((row) => {
-      // provider and resolved_model are the grouping columns of the 'model'
-      // set and both are NOT NULL, so null here means the set marker or the
-      // schema drifted. An empty string is a real value (a prod row had
-      // provider = '' on 2026-10-17): test for null, never truthiness.
-      if (row.provider === null || row.model === null) {
-        throw new Error(`model grouping-set row without provider/model: ${JSON.stringify(row)}`);
-      }
-      return {
-        provider: row.provider,
-        model: row.model,
-        cost: numberValue(row.llmCost),
-        request_count: numberValue(row.requestCount),
-      };
-    })
-    .sort((left, right) => {
-      const byCost = right.cost - left.cost;
-      if (byCost) return byCost;
-      if (left.provider !== right.provider) return left.provider < right.provider ? 1 : -1;
-      if (left.model === right.model) return 0;
-      return left.model < right.model ? 1 : -1;
-    })
-    .slice(0, 10);
-
-  const llmCost = numberValue(llmTotals?.llmCost);
-  const computeCost = numberValue(computeTotals?.computeCost);
-
-  const totals: CostSummaryTotals = {
-    llm_cost: llmCost,
-    llm_kortix_cost: numberValue(llmTotals?.llmKortixCost),
-    llm_provider_cost: numberValue(llmTotals?.llmProviderCost),
-    compute_cost: computeCost,
-    total_cost: Number((llmCost + computeCost).toFixed(10)),
-    request_count: numberValue(llmTotals?.requestCount),
-    compute_seconds: numberValue(computeTotals?.computeSeconds),
-    // The larger of the two sources' distinct session counts — NOT the true
-    // union: a session with LLM-only spend and a different session with
-    // compute-only spend both go uncounted by Math.max the same way they
-    // would under- or over-count with either side alone. This follows
-    // mergeProjectCostRows's established convention above (same
-    // approximation, same tradeoff) rather than diverging with a more
-    // accurate but novel calculation.
-    session_count: Math.max(
-      numberValue(llmTotals?.sessionCount),
-      numberValue(computeTotals?.sessionCount),
-    ),
-    // The true union of distinct project ids across both sources, not just
-    // the LLM side's count: a project can have compute spend and zero
-    // gateway_request_logs rows in the window (a session whose compute
-    // started inside the window but whose LLM calls fell outside it, or a
-    // project on BYO keys with no gateway rows at all), and listCostByProject
-    // above already treats such a project as real (mergeProjectCostRows's
-    // compute loop calls ensure(row.projectId) same as the LLM loop). This is
-    // a separate, non-money query (projectIds), so it does not touch the
-    // total_cost completeness constraint documented on computeScope above —
-    // that constraint binds the money queries, not a distinct-id count.
-    project_count: projectIds.size,
-  };
-
-  const previousTotalCost = Number(
-    (numberValue(llmPriorRows[0]?.cost) + numberValue(computePriorRows[0]?.cost)).toFixed(10),
-  );
-
-  return {
-    totals,
-    previous: { total_cost: previousTotalCost },
-    series: buildCostSeries(llmDailyRows, computeDailyRows, window),
-    models,
-  };
+  return assembleCostSummary(window, llmGroupRows, llmPriorRows, computeGroupRows, computePriorRows, storageDayRows, storagePriorRows);
 }

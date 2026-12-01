@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_EXPERIMENTAL_COPY, ExperimentalTabView, filterFeatures, localizeFeatureFlag } from './experimental-tab';
 
 const betaFeature: FeatureFlagView = {
-  key: 'meta_agent',
+  key: 'agent_teams',
   name: 'Meta Agent',
   description: 'Coordinate agent sessions.',
   stability: 'beta',
@@ -59,7 +59,7 @@ describe('ExperimentalTabView', () => {
   test('renders the header title and description', () => {
     const out = renderToStaticMarkup(<ExperimentalTabView />);
     // "Feature flags", not "Experimental": the pane moved to
-    // `/projects/[id]/admin/feature-flags` and took the name the
+    // `/workspaces/[id]/admin/feature-flags` and took the name the
     // `CustomizeSection` id has always used.
     expect(out).toContain('Feature flags');
     expect(out).toContain('Features you can switch on before they are generally available.');
@@ -106,9 +106,9 @@ describe('ExperimentalTabView', () => {
     const out = renderToStaticMarkup(
       <ExperimentalTabView features={[betaFeature, experimentalFeature]} />,
     );
-    expect(out).toContain('id="feature-flag-meta_agent"');
+    expect(out).toContain('id="feature-flag-agent_teams"');
     expect(out).toContain('id="feature-flag-monitors"');
-    expect(out).toMatch(/role="switch"[^>]*aria-labelledby="feature-flag-meta_agent"/);
+    expect(out).toMatch(/role="switch"[^>]*aria-labelledby="feature-flag-agent_teams"/);
     expect(out).toMatch(/role="switch"[^>]*aria-labelledby="feature-flag-monitors"/);
     // Every switch in the pane is named — none may ship unlabelled.
     expect(out.match(/role="switch"/g)?.length).toBe(2);
@@ -119,32 +119,32 @@ describe('ExperimentalTabView', () => {
     // `aria-labelledby` is only a name if the target exists and holds the text.
     // A dangling id would leave the switch just as unnamed as before.
     const out = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} />);
-    expect(out).toMatch(/id="feature-flag-meta_agent"[^>]*>Meta Agent</);
+    expect(out).toMatch(/id="feature-flag-agent_teams"[^>]*>Meta Agent</);
   });
 
   test('a pending feature key disables its own switch', () => {
     const out = renderToStaticMarkup(
-      <ExperimentalTabView features={[betaFeature]} pendingKeys={['meta_agent']} canManage />,
+      <ExperimentalTabView features={[betaFeature]} pendingKeys={['agent_teams']} canManage />,
     );
-    expect(out).toMatch(/role="switch"[^>]*disabled/);
+    expect(out).toMatch(/role="switch"[^>]*\sdisabled=""/);
   });
 
   test('an operator_only flag shows "Managed by Kortix" and a disabled, checked switch even for a manager', () => {
     const managed: FeatureFlagView = { ...experimentalFeature, key: 'session_log', name: 'Session log', enabled: true, overridden: true, operator_only: true };
     const out = renderToStaticMarkup(<ExperimentalTabView features={[managed]} canManage />);
     expect(out).toContain('Managed by Kortix');
-    expect(out).not.toContain('Overridden for this project');
-    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*disabled|role="switch"[^>]*disabled[^>]*aria-checked="true"/);
+    expect(out).not.toContain('Overridden for this workspace');
+    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"[^>]*\sdisabled=""|role="switch"[^>]*\sdisabled=""[^>]*aria-checked="true"/);
     // An ordinary flag beside it stays writable.
     const mixed = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} canManage />);
-    expect(mixed).not.toMatch(/role="switch"[^>]*disabled/);
+    expect(mixed).not.toMatch(/role="switch"[^>]*\sdisabled=""/);
   });
 
   test('canManage false disables every switch, even with no pending key', () => {
     const out = renderToStaticMarkup(
       <ExperimentalTabView features={[betaFeature]} canManage={false} />,
     );
-    expect(out).toMatch(/role="switch"[^>]*disabled/);
+    expect(out).toMatch(/role="switch"[^>]*\sdisabled=""/);
   });
 
   test('renders an empty state with no features and no table markup', () => {
@@ -153,7 +153,7 @@ describe('ExperimentalTabView', () => {
     const out = renderToStaticMarkup(<ExperimentalTabView features={[]} />);
     expect(out).toContain('data-slot="empty"');
     expect(out).toContain('No experimental features');
-    expect(out).toContain('This deployment exposes no per-project feature flags.');
+    expect(out).toContain('This deployment exposes no per-workspace feature flags.');
     expect(out).not.toContain('<table');
   });
 
@@ -175,7 +175,7 @@ describe('ExperimentalTabView', () => {
     // Ported from `main`'s `feature-flags-view.test.ts`. `overridden` reports
     // WHETHER the project set a choice, not what the default was.
     const overridden = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} />);
-    expect(overridden).toContain('Overridden for this project');
+    expect(overridden).toContain('Overridden for this workspace');
 
     const inherited = renderToStaticMarkup(
       <ExperimentalTabView features={[experimentalFeature]} />,
@@ -186,6 +186,76 @@ describe('ExperimentalTabView', () => {
         <ExperimentalTabView features={[{ ...experimentalFeature, enabled: true }]} />,
       ),
     ).toContain('Default on');
+  });
+
+  test('an overridden row names the platform default and offers a reset; an inherited row does not', () => {
+    // A default-on flag switched off: the row says what the default is and
+    // gives a way back to it.
+    const overridden = renderToStaticMarkup(
+      <ExperimentalTabView features={[{ ...betaFeature, enabled: false, default_enabled: true }]} canManage />,
+    );
+    expect(overridden).toContain('Overridden for this workspace');
+    expect(overridden).toContain('Default on');
+    expect(overridden).toMatch(/<button[^>]*>Reset to default<\/button>/);
+    expect(overridden).not.toMatch(/<button[^>]* disabled=""[^>]*>Reset to default/);
+
+    expect(
+      renderToStaticMarkup(
+        <ExperimentalTabView features={[{ ...betaFeature, enabled: true, default_enabled: false }]} />,
+      ),
+    ).toContain('Default off');
+
+    const inherited = renderToStaticMarkup(
+      <ExperimentalTabView features={[{ ...experimentalFeature, default_enabled: false }]} canManage />,
+    );
+    expect(inherited).not.toContain('Reset to default');
+  });
+
+  test('an override equal to the default reads as the default and offers no reset', () => {
+    // Switching a flag off and on again stores an override that changes nothing.
+    for (const [enabled, label] of [
+      [true, 'Default on'],
+      [false, 'Default off'],
+    ] as const) {
+      const out = renderToStaticMarkup(
+        <ExperimentalTabView features={[{ ...betaFeature, enabled, default_enabled: enabled }]} canManage />,
+      );
+      expect(out).toContain(label);
+      expect(out).not.toContain('Overridden for this workspace');
+      expect(out).not.toContain('Reset to default');
+    }
+  });
+
+  test('an override from a server that sends no default keeps its reset', () => {
+    const out = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} canManage />);
+    expect(out).toContain('Overridden for this workspace');
+    expect(out).toContain('Reset to default');
+  });
+
+  test('a description renders its code spans as code, without backticks', () => {
+    const out = renderToStaticMarkup(
+      <ExperimentalTabView features={[{ ...betaFeature, description: 'Runs goals and `kortix loop`.' }]} />,
+    );
+    expect(out).toMatch(/<code[^>]*>kortix loop<\/code>\./);
+    expect(out).not.toContain('`');
+  });
+
+  test('the reset control follows the switch: disabled without the permission or while pending', () => {
+    const feature = { ...betaFeature, enabled: false, default_enabled: true };
+    for (const out of [
+      renderToStaticMarkup(<ExperimentalTabView features={[feature]} canManage={false} />),
+      renderToStaticMarkup(
+        <ExperimentalTabView features={[feature]} pendingKeys={['agent_teams']} canManage />,
+      ),
+    ]) {
+      expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Reset to default<\/button>/);
+    }
+    // An operator_only flag reads "Managed by Kortix" and offers no reset to a
+    // manager who cannot write it.
+    const managed = renderToStaticMarkup(
+      <ExperimentalTabView features={[{ ...feature, operator_only: true }]} canManage />,
+    );
+    expect(managed).not.toContain('Reset to default');
   });
 
   test('the settings-permission notice renders only when the probe has resolved to a denial', () => {
@@ -275,7 +345,7 @@ describe('filterFeatures', () => {
   });
 
   test('matches the description', () => {
-    expect(filterFeatures(all, 'coordinate agent').map((f) => f.key)).toEqual(['meta_agent']);
+    expect(filterFeatures(all, 'coordinate agent').map((f) => f.key)).toEqual(['agent_teams']);
   });
 
   test('is case-insensitive and ignores surrounding whitespace', () => {
@@ -289,8 +359,8 @@ describe('filterFeatures', () => {
 
 describe('localizeFeatureFlag', () => {
   const messages: Record<string, string> = {
-    'flags.meta_agent.name': 'Мета агент',
-    'flags.meta_agent.description': 'Координишите сесије агената.',
+    'flags.agent_teams.name': 'Мета агент',
+    'flags.agent_teams.description': 'Координишите сесије агената.',
   };
   const t = Object.assign((key: string) => messages[key] ?? key, {
     has: (key: string) => key in messages,

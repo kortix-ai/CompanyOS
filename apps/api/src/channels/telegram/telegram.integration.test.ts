@@ -35,7 +35,9 @@ import { DrizzleQueryError } from 'drizzle-orm/errors';
 import { Hono } from 'hono';
 import { deleteFromView, insertIntoView } from '../../__tests__/helpers/compat-views';
 import { projectsApp } from '../../projects/surface';
+import * as projectSurface from '../../projects/surface';
 import { registerTurnQuestionsRoutes } from '../../projects/routes/turn-questions';
+import { ASK_LIVE_WAIT_MS } from '../../projects/lib/session-asks';
 import { questionReleaseSentinel } from '../question-release';
 import { relayTurnQuestion } from '../turn-relay';
 import { ensureDefaultConnection } from '../../connectors/credentials';
@@ -57,7 +59,8 @@ import { sessionWebUrl } from '../slack/util';
 import { deleteTelegramInstall, loadTelegramInstall, recordTelegramAccessRequest, saveTelegramInstall, setTelegramAllowedUserIds } from './installs';
 import { registerChannelTelegramRoutes } from '../../projects/routes/channel-telegram';
 import { serializeProject } from '../../projects/lib/serializers';
-import { handleTelegramEvent, handleTelegramPress, telegramMessageEvent, telegramPressEvent, type TelegramMessage } from './session';
+import { handleTelegramEvent, handleTelegramPress } from './session';
+import { telegramMessageEvent, telegramPressEvent, type TelegramMessage } from './events';
 import { channelWebhookRoutes } from '../inbound/webhook-routes';
 import { telegramInbound } from './inbound';
 import { runJobBatch } from '../../shared/job-queue';
@@ -111,9 +114,8 @@ mock.module('../../projects/session-lifecycle/abort-runtime-turn', () => ({
 /** `bot: 'other'`: a call with OTHER_TOKEN. */
 type Call = { method: string; body: Record<string, unknown>; bot?: 'other' };
 const calls: Call[] = [];
-/** The id the fake gave each sent message: the next number, as Telegram numbers a chat's messages. */
+/** The id the fake gave each sent message: the next number of the count `update` takes its message ids from, as Telegram numbers a chat's messages. */
 const sentIds = new WeakMap<Call, number>();
-let lastSentId = 0;
 const waiters: Array<(call: Call) => void> = [];
 /** The next Bot API call, for a send nothing awaits (the provisioning notifier fires and forgets). */
 const nextCall = () => new Promise<Call>((resolve) => waiters.push(resolve));
@@ -183,7 +185,7 @@ const fake = Bun.serve({
       return Response.json({ ok: true, result: { file_id: id, file_path: `photos/${id}.jpg` } });
     }
     if (call.method === 'sendMessage') {
-      sentIds.set(call, ++lastSentId);
+      sentIds.set(call, updateId++);
       return Response.json({ ok: true, result: { message_id: sentIds.get(call) } });
     }
     return Response.json({ ok: true, result: call.method === 'getWebhookInfo' ? webhookInfo : { message_id: 1 } });
@@ -235,7 +237,7 @@ const claimRows = (chat: number) => db.select().from(chatEventDedup).where(eq(ch
 const holdClaim = (chat: number, expiresInMs = 60_000) =>
   db.insert(chatEventDedup).values({ eventId: claimKey(chat), expiresAt: new Date(Date.now() + expiresInMs) });
 const threadRow = async (chat: number) =>
-  (await db.select().from(chatThreads).where(and(eq(chatThreads.workspaceId, BOT_ID), eq(chatThreads.threadId, String(chat)))))[0];
+  (await db.select().from(chatThreads).where(and(eq(chatThreads.platformTeamId, BOT_ID), eq(chatThreads.threadId, String(chat)))))[0];
 const replies = () => calls.filter((c) => c.method === 'sendMessage').map((c) => String(c.body.text));
 /** The lifecycle's `create_session` row for a message, as `createSession` writes it. */
 const createCommand = (event: { id: string }, status: string, projectId = PROJECT) =>
@@ -279,6 +281,7 @@ beforeAll(async () => {
   (config as { TELEGRAM_API_URL: string }).TELEGRAM_API_URL = fake.url.origin;
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'telegram-v2-test' });
   await db.insert(projects).values({
+    splitPending: true,
     projectId: PROJECT,
     accountId: ACCOUNT,
     name: 'telegram-v2',
@@ -367,7 +370,7 @@ beforeEach(() => {
 afterAll(async () => {
   resetChannelLifecycleForTest();
   fake.stop(true);
-  await db.delete(chatThreads).where(eq(chatThreads.workspaceId, BOT_ID));
+  await db.delete(chatThreads).where(eq(chatThreads.platformTeamId, BOT_ID));
   await db.delete(chatEventDedup).where(like(chatEventDedup.eventId, `telegram:threadcreate:${PROJECT}:%`));
   await db.delete(chatEventDedup).where(like(chatEventDedup.eventId, 'channel:start-retrying:%'));
   await db.delete(chatEventDedup).where(like(chatEventDedup.eventId, `telegram:question-buttons:${PROJECT}:%`));
@@ -414,7 +417,6 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
       source: 'telegram',
       visibility: 'project',
       userId: ACTOR,
-      queuePolicy: 'on_backpressure',
       idempotencyKey: `telegram:create:${BOT_ID}:${event.id}`,
       body: { agent_name: 'default', title_source: 'summarize the release' },
       metadata: { source: 'telegram', telegram: { bot_id: BOT_ID, chat_id: 777 } },
@@ -430,6 +432,8 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
       ],
     });
     expect(created[0]!.body).not.toHaveProperty('initial_prompt');
+    // A chat message creates inline; only trigger fires queue on backpressure.
+    expect(created[0]).not.toHaveProperty('queuePolicy');
     expect(created[0]!.postCreate[1].text).toContain('kortix_telegram.send_message');
     expect((await threadRow(777))?.sessionId).toBe(createdSessions[0]);
     // The create bound the chat, so its claim is spent: the next session start never waits on it.
@@ -644,7 +648,7 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
 
   test('a create row of the same key in another project is not this message', async () => {
     const other = crypto.randomUUID();
-    await db.insert(projects).values({ projectId: other, accountId: ACCOUNT, name: 'telegram-v2-other', repoUrl: 'https://example.test/o.git' });
+    await db.insert(projects).values({ splitPending: true, projectId: other, accountId: ACCOUNT, name: 'telegram-v2-other', repoUrl: 'https://example.test/o.git' });
     try {
       const event = update('mine', ALLOWED, 934);
       await createCommand(event, 'running', other);
@@ -713,6 +717,7 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
   test('a chat create the lifecycle gives up frees the chat at once', async () => {
     const archived = crypto.randomUUID();
     await db.insert(projects).values({
+      splitPending: true,
       projectId: archived,
       accountId: ACCOUNT,
       name: 'telegram-v2-archived',
@@ -864,7 +869,7 @@ describe('Telegram notices addressed by session — migrated PostgreSQL', () => 
     await db
       .update(chatThreads)
       .set({ lastMessageAt: new Date(Date.now() - 60_000) })
-      .where(and(eq(chatThreads.workspaceId, BOT_ID), eq(chatThreads.threadId, '946')));
+      .where(and(eq(chatThreads.platformTeamId, BOT_ID), eq(chatThreads.threadId, '946')));
     await runFailed(sessionId);
     expect(calls.map((c) => c.body.chat_id)).toEqual([947]);
   });
@@ -908,7 +913,7 @@ describe('Telegram notices addressed by session — migrated PostgreSQL', () => 
     const text = String(calls[0]!.body.text);
     expect(text).toContain(reason);
     expect(text).toContain('Send /new');
-    expect(text).toContain(`/projects/${PROJECT}/sessions/${sessionId}`);
+    expect(text).toContain(`/workspaces/${PROJECT}/sessions/${sessionId}`);
   });
 
   test('a failure the provider may clear is told once, as retrying; a final failure still is', async () => {
@@ -1050,8 +1055,9 @@ describe('Telegram questions posted by the server — migrated PostgreSQL', () =
     const sessionId = await askedSession('981');
     const id = await pending(sessionId);
     expect(await relayTurnQuestion(sessionId, QUESTION as never, { pendingId: id, principal: await principalOf(sessionId) })).toEqual({ ok: true, answers: POSTED });
-    expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
-    const sent = calls[1]!.body as { chat_id: unknown; text: string; reply_markup: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } };
+    // The bot already takes presses (its claim is held): no look at the webhook.
+    expect(methods()).toEqual(['sendMessage']);
+    const sent = calls[0]!.body as { chat_id: unknown; text: string; reply_markup: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } };
     expect(sent.chat_id).toBe('981');
     expect(sent.text).toBe('Pick: Which database?\n1. Postgres\n2. SQLite\n\nTap an option, or reply to this message with your own answer.');
     expect(sent.reply_markup.inline_keyboard).toEqual([
@@ -1072,26 +1078,21 @@ describe('Telegram questions posted by the server — migrated PostgreSQL', () =
     expect(calls.at(-1)!.body).toMatchObject({ chat_id: '-100982', message_thread_id: 7 });
   });
 
-  test('two questions, a multi-select or more than six options are a numbered list to reply to', async () => {
+  test('a question with no option to tap makes the whole ask a numbered list to reply to', async () => {
     const sessionId = await askedSession('983');
-    const options = (n: number) => Array.from({ length: n }, (_, i) => ({ label: `Option ${i + 1}`, description: '' }));
     for (const questions of [
-      [QUESTION[0], { header: '', question: 'Which region?', options: options(2) }],
-      [{ header: '', question: 'Which features?', options: options(3), multiple: true }],
-      [{ header: '', question: 'Which size?', options: options(7) }],
+      [QUESTION[0], { header: '', question: 'Which region?', options: [] }],
+      [{ header: '', question: 'Which size?', options: [] }],
     ]) {
       expect(await ask(sessionId, questions)).toEqual({ ok: true, answers: questions.map(() => POSTED[0]!) });
     }
-    // No buttons, so no look at the webhook either.
-    expect(methods()).toEqual(['sendMessage', 'sendMessage', 'sendMessage']);
+    expect(methods()).toEqual(['sendMessage', 'sendMessage']);
     expect(calls.some((c) => 'reply_markup' in c.body)).toBe(false);
-    const [two, multiple, seven] = calls.map((c) => String(c.body.text));
+    const [two, open] = calls.map((c) => String(c.body.text));
     expect(two).toBe(
-      '1) Pick: Which database?\n1. Postgres\n2. SQLite\n\n2) Which region?\n1. Option 1\n2. Option 2\n\nReply to this message with your answer, each question by its number.',
+      '1) Pick: Which database?\n1. Postgres\n2. SQLite\n\n2) Which region?\n\nReply to this message with your answer, each question by its number.',
     );
-    expect(multiple).toStartWith('Which features? (pick one or more)\n1. Option 1\n');
-    expect(seven).toContain('\n7. Option 7\n');
-    expect(seven).toEndWith('\n\nReply to this message with your answer.');
+    expect(open).toBe('Which size?\n\nReply to this message with your answer.');
   });
 
   test('nothing is posted without a stored question, after /new, or into a chat of a replaced bot', async () => {
@@ -1120,7 +1121,7 @@ describe('Telegram questions posted by the server — migrated PostgreSQL', () =
     await db.update(connectors).set({ enabled: false }).where(eq(connectors.connectorId, CONNECTOR));
     expect(await posted()).toBe(false);
     // A refused post makes no Bot API call at all.
-    expect(methods()).toEqual(['getWebhookInfo', 'sendMessage', 'getWebhookInfo', 'sendMessage']);
+    expect(methods()).toEqual(['sendMessage', 'sendMessage']);
   });
 
   test("the agent's policy set decides, and a set the connector does not define refuses", async () => {
@@ -1133,7 +1134,7 @@ describe('Telegram questions posted by the server — migrated PostgreSQL', () =
       .set({ policies: [{ match: 'send_message', action: 'always_run' }] })
       .where(eq(connectorPolicySets.connectorId, CONNECTOR));
     expect((await ask(sessionId)).ok).toBe(true);
-    expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
+    expect(methods()).toEqual(['sendMessage']);
   });
 
   test("the agent's connector account decides too: a revoked account, a connector that needs sign-in, another session's principal", async () => {
@@ -1172,38 +1173,94 @@ describe('Telegram questions posted by the server — migrated PostgreSQL', () =
     expect(calls).toEqual([]);
   });
 
-  test('a bot connected before buttons is subscribed to presses on its own webhook, with its own secret', async () => {
-    const sessionId = await askedSession('988');
-    webhookInfo = { ...ownWebhook(), allowed_updates: ['message'] };
-    expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
-    expect(methods()).toEqual(['getWebhookInfo', 'setWebhook', 'sendMessage']);
-    // No drop_pending_updates: the messages Telegram still holds are delivered.
-    expect(calls[1]!.body).toEqual({ url: ownWebhook().url, secret_token: 's', allowed_updates: ['message', 'callback_query'] });
-    expect(calls[2]!.body).toHaveProperty('reply_markup');
-    // Telegram's default set (no allowed_updates) carries presses already.
-    calls.length = 0;
-    webhookInfo = { url: ownWebhook().url };
-    await ask(sessionId);
-    expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
-    expect(calls[1]!.body).toHaveProperty('reply_markup');
+  test('questions shown one at a time are checked as one message with every question: a rule on any of them keeps the ask with the agent', async () => {
+    const sessionId = await askedSession('2006');
+    const two = [
+      { header: 'Fruit', question: 'Favourite fruit?', options: [{ label: 'Apple' }, { label: 'Banana' }] },
+      { header: 'Colour', question: 'Favourite colour?', options: [{ label: 'Red' }, { label: 'Blue' }] },
+    ];
+    const posted = async () => (await ask(sessionId, two)).ok;
+    // The second question reaches the chat only by an edit of the first one's message.
+    for (const text of ['/Favourite colour/', '/Favourite fruit/']) {
+      await rule('require_approval', [{ arg: 'text', match: text }]);
+      expect(await posted()).toBe(false);
+      await clearRules();
+    }
+    expect(calls).toEqual([]);
+    await rule('require_approval', [{ arg: 'text', match: '/Favourite size/' }]);
+    expect(await posted()).toBe(true);
+    expect(String(calls[0]!.body.text)).toStartWith('Question 1 of 2 · Fruit\n');
   });
 
-  test('a webhook this project does not own, or a failed subscription, gets the question as text', async () => {
-    const sessionId = await askedSession('989');
-    for (const info of [{ url: '' }, { url: `https://example.test/v1/webhooks/telegram/${crypto.randomUUID()}`, allowed_updates: ['message'] }]) {
-      calls.length = 0;
-      webhookInfo = info;
+  test('a bot connected before buttons is subscribed to presses on its own webhook, with its own secret', async () => {
+    const sessionId = await askedSession('988');
+    const unclaimed = () => db.delete(chatEventDedup).where(eq(chatEventDedup.eventId, buttonsClaim));
+    try {
+      await unclaimed();
+      webhookInfo = { ...ownWebhook(), allowed_updates: ['message'] };
       expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
+      expect(methods()).toEqual(['getWebhookInfo', 'setWebhook', 'sendMessage']);
+      // No drop_pending_updates: the messages Telegram still holds are delivered.
+      expect(calls[1]!.body).toEqual({ url: ownWebhook().url, secret_token: 's', allowed_updates: ['message', 'callback_query'] });
+      expect(calls[2]!.body).toHaveProperty('reply_markup');
+      // Telegram's default set (no allowed_updates) carries presses already.
+      calls.length = 0;
+      await unclaimed();
+      webhookInfo = { url: ownWebhook().url };
+      await ask(sessionId);
       expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
-      expect(calls[1]!.body).not.toHaveProperty('reply_markup');
-      expect(String(calls[1]!.body.text)).toEndWith('Reply to this message with your answer.');
+      expect(calls[1]!.body).toHaveProperty('reply_markup');
+    } finally {
+      await holdButtonsClaim();
     }
-    calls.length = 0;
-    webhookInfo = { ...ownWebhook(), allowed_updates: ['message'] };
-    failing = 'setWebhook';
-    expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
-    expect(methods()).toEqual(['getWebhookInfo', 'setWebhook', 'sendMessage']);
-    expect(calls[2]!.body).not.toHaveProperty('reply_markup');
+  });
+
+  test('a webhook this project does not own gets the question as text, and the next question checks again', async () => {
+    const sessionId = await askedSession('989');
+    const claim = () => db.select().from(chatEventDedup).where(eq(chatEventDedup.eventId, buttonsClaim));
+    await db.delete(chatEventDedup).where(eq(chatEventDedup.eventId, buttonsClaim));
+    try {
+      for (const info of [{ url: '' }, { url: `https://example.test/v1/webhooks/telegram/${crypto.randomUUID()}`, allowed_updates: ['message'] }]) {
+        calls.length = 0;
+        webhookInfo = info;
+        expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
+        expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
+        expect(calls[1]!.body).not.toHaveProperty('reply_markup');
+        expect(String(calls[1]!.body.text)).toEndWith('Reply to this message with your answer.');
+        expect(await claim()).toHaveLength(0);
+      }
+    } finally {
+      await holdButtonsClaim();
+    }
+  });
+
+  test('a question post subscribes a bot connected before buttons once per bot, as its first menu does; a failed subscription posts the list and frees the claim', async () => {
+    const claim = () => db.select().from(chatEventDedup).where(eq(chatEventDedup.eventId, buttonsClaim));
+    await db.delete(chatEventDedup).where(eq(chatEventDedup.eventId, buttonsClaim));
+    try {
+      const sessionId = await askedSession('2005');
+      webhookInfo = { ...ownWebhook(), allowed_updates: ['message'] };
+      failing = 'setWebhook';
+      expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
+      expect(methods()).toEqual(['getWebhookInfo', 'setWebhook', 'sendMessage']);
+      expect(calls[2]!.body).not.toHaveProperty('reply_markup');
+      expect(await claim()).toHaveLength(0);
+
+      calls.length = 0;
+      failing = null;
+      expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
+      expect(methods()).toEqual(['getWebhookInfo', 'setWebhook', 'sendMessage']);
+      expect(calls[2]!.body).toHaveProperty('reply_markup');
+      expect(await claim()).toHaveLength(1);
+
+      // Subscribed: the next question asks Telegram nothing about the webhook.
+      calls.length = 0;
+      expect(await ask(sessionId)).toEqual({ ok: true, answers: POSTED });
+      expect(methods()).toEqual(['sendMessage']);
+      expect(calls[0]!.body).toHaveProperty('reply_markup');
+    } finally {
+      await holdButtonsClaim();
+    }
   });
 
   test('a send Telegram refuses is not posted, so the agent asks in its own words', async () => {
@@ -1287,23 +1344,23 @@ describe('POST /turn-question for a Telegram session — migrated PostgreSQL', (
 
     const member = await request({ userId: OWNER, authType: 'jwt' }, body('que_member'));
     expect(member.status).toBe(200);
-    expect(await member.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'not_relayed' });
+    expect(await member.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'not_relayed', live_wait_ms: ASK_LIVE_WAIT_MS });
     // No runtime request id: the shared `q-<session>` row names no single question.
     const unnamed = await request(sandbox, body(), tokens.get(sessionId));
-    expect(await unnamed.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'not_relayed' });
+    expect(await unnamed.json()).toEqual({ ok: true, persisted: true, answers: [], channel_error: 'not_relayed', live_wait_ms: ASK_LIVE_WAIT_MS });
     expect(calls).toEqual([]);
 
     const posted = await request(sandbox, body('que_sandbox'), tokens.get(sessionId));
     expect(posted.status).toBe(200);
-    expect(await posted.json()).toEqual({ ok: true, persisted: true, answers: POSTED });
+    expect(await posted.json()).toEqual({ ok: true, persisted: true, answers: POSTED, live_wait_ms: ASK_LIVE_WAIT_MS });
     const stored = await db
       .select({ id: sessionPendingQuestions.id, requestId: sessionPendingQuestions.requestId })
       .from(sessionPendingQuestions)
       .where(eq(sessionPendingQuestions.sessionId, sessionId));
     expect(stored.map((r) => r.requestId).sort()).toEqual(['que_member', 'que_sandbox', `q-${sessionId}`].sort());
     const id = stored.find((r) => r.requestId === 'que_sandbox')!.id;
-    expect(methods()).toEqual(['getWebhookInfo', 'sendMessage']);
-    expect(calls[1]!.body.reply_markup).toEqual({
+    expect(methods()).toEqual(['sendMessage']);
+    expect(calls[0]!.body.reply_markup).toEqual({
       inline_keyboard: [[{ text: 'Postgres', callback_data: `kq:${id}:0` }], [{ text: 'SQLite', callback_data: `kq:${id}:1` }]],
     });
   });
@@ -1474,7 +1531,7 @@ describe('Telegram question buttons — migrated PostgreSQL', () => {
 
   test('a question of another project answers nothing', async () => {
     const otherProject = crypto.randomUUID();
-    await db.insert(projects).values({ projectId: otherProject, accountId: ACCOUNT, name: 'telegram-other', repoUrl: 'file:///nonexistent/other.git' });
+    await db.insert(projects).values({ splitPending: true, projectId: otherProject, accountId: ACCOUNT, name: 'telegram-other', repoUrl: 'file:///nonexistent/other.git' });
     const sessionId = await bindChat(2013);
     const [row] = await db
       .insert(sessionPendingQuestions)
@@ -1540,6 +1597,322 @@ describe('Telegram question buttons — migrated PostgreSQL', () => {
     expect(settled.map((j) => j.status)).toEqual(['done', 'done']);
     expect(delivered.map((d) => d.sessionId)).toEqual([sessionId, sessionId]);
     expect(methods()).toContain('answerCallbackQuery');
+  });
+});
+
+describe('Telegram questions one at a time — migrated PostgreSQL', () => {
+  type Sent = { text: string; reply_markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } };
+  const opts = (...labels: string[]) => labels.map((label) => ({ label, description: '' }));
+  const THREE = [
+    { header: 'Fruit', question: 'Favourite fruit?', options: opts('Apple', 'Banana', 'Cherry') },
+    { header: 'Colour', question: 'Favourite colour?', options: opts('Red', 'Green', 'Blue', 'Yellow') },
+    { header: 'Next step', question: 'What next?', options: opts('Ship', 'Wait', 'Ask') },
+  ];
+  const DRINKS = { header: 'Drinks', question: 'Which do you want?', options: opts('Tea', 'Coffee', 'Juice'), multiple: true };
+
+  /** `questions` asked in `chat` through the relay, as the session's sandbox asks: the stored row and the sent message. */
+  async function posted(chat: number, questions: unknown[]) {
+    const sessionId = await askedSession(String(chat));
+    const [row] = await db
+      .insert(sessionPendingQuestions)
+      .values({ accountId: ACCOUNT, projectId: PROJECT, sessionId, requestId: `que_${crypto.randomUUID()}`, questions, answeredAt: new Date().toISOString() })
+      .returning({ id: sessionPendingQuestions.id });
+    expect(await relayTurnQuestion(sessionId, questions as never, { pendingId: row!.id, principal: await principalOf(sessionId) })).toMatchObject({ ok: true });
+    const sent = calls.find((c) => c.method === 'sendMessage')!;
+    calls.length = 0;
+    return { sessionId, id: row!.id, chat, message: sentIds.get(sent)!, sent: sent.body as unknown as Sent };
+  }
+  type Posted = Awaited<ReturnType<typeof posted>>;
+  const labels = (body: Sent | Record<string, unknown>) =>
+    ((body as Sent).reply_markup?.inline_keyboard ?? []).map((row) => row.map((b) => b.text));
+  const tapOn = (q: Posted, data: string, from = ALLOWED) => handleTelegramPress(press(data, { chat: q.chat, messageId: q.message, from }));
+  /** The pressed message as the last edit drew it: its text and its button labels. */
+  const lastEdit = () => {
+    const edit = calls.filter((c) => c.method === 'editMessageText').at(-1)!;
+    return { text: String(edit.body.text), buttons: labels(edit.body) };
+  };
+  const toasts = () => calls.filter((c) => c.method === 'answerCallbackQuery').map((c) => (c.body.text as string | undefined) ?? null);
+  const steps = async (id: string) =>
+    (await db.select({ steps: sessionPendingQuestions.chatSteps }).from(sessionPendingQuestions).where(eq(sessionPendingQuestions.id, id)))[0]!.steps;
+
+  test('three questions: one message shows each in turn with its buttons, and the last tap sends every answer once', async () => {
+    const q = await posted(3001, THREE);
+    expect(q.sent.text).toBe('Question 1 of 3 · Fruit\nFavourite fruit?\n1. Apple\n2. Banana\n3. Cherry\n\nTap an option, or type your own answer.');
+    expect(q.sent.reply_markup!.inline_keyboard).toEqual([
+      [{ text: 'Apple', callback_data: `kq:${q.id}:0` }],
+      [{ text: 'Banana', callback_data: `kq:${q.id}:1` }],
+      [{ text: 'Cherry', callback_data: `kq:${q.id}:2` }],
+    ]);
+
+    await tapOn(q, `kq:${q.id}:1`);
+    expect(methods()).toEqual(['answerCallbackQuery', 'editMessageText']);
+    expect(toasts()).toEqual([null]);
+    expect(calls[1]!.body).toMatchObject({ chat_id: 3001, message_id: q.message });
+    expect(lastEdit()).toEqual({
+      text: 'Question 2 of 3 · Colour\nFavourite colour?\n1. Red\n2. Green\n3. Blue\n4. Yellow\n\nTap an option, or type your own answer.',
+      buttons: [['Red'], ['Green'], ['Blue'], ['Yellow']],
+    });
+    expect(String((calls[1]!.body as unknown as Sent).reply_markup!.inline_keyboard[2]![0]!.callback_data)).toBe(`kq:${q.id}:1.2`);
+    expect(delivered).toHaveLength(0);
+
+    await tapOn(q, `kq:${q.id}:1.2`);
+    expect(lastEdit().text).toStartWith('Question 3 of 3 · Next step\nWhat next?\n1. Ship\n');
+    expect(delivered).toHaveLength(0);
+
+    calls.length = 0;
+    await tapOn(q, `kq:${q.id}:2.0`);
+    expect(methods()).toEqual(['answerCallbackQuery', 'editMessageText']);
+    expect(toasts()).toEqual(['Answered: Banana, Blue, Ship']);
+    expect(lastEdit().buttons).toEqual([]);
+    expect(lastEdit().text).toEndWith('\n\nAnswered: Banana, Blue, Ship');
+    expect(lastEdit().text).toStartWith('1) Fruit: Favourite fruit?\n');
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ sessionId: q.sessionId });
+    expect(delivered[0]!.text).toContain('You asked:\n> Favourite fruit?\nBanana\n\n> Favourite colour?\nBlue\n\n> What next?\nShip');
+  });
+
+  test('a multi-select ticks and unticks on each tap; Done takes the ticked options, and Done with none ticked changes nothing', async () => {
+    const q = await posted(3002, [DRINKS]);
+    expect(q.sent.text).toBe('Drinks: Which do you want? (pick one or more)\n1. Tea\n2. Coffee\n3. Juice\n\nTap each option you want, then Done, or type your own answer.');
+    expect(labels(q.sent)).toEqual([['Tea'], ['Coffee'], ['Juice'], ['Done ›']]);
+    expect(q.sent.reply_markup!.inline_keyboard[3]![0]!.callback_data).toBe(`kq:${q.id}:d`);
+
+    await tapOn(q, `kq:${q.id}:d`);
+    expect(methods()).toEqual(['answerCallbackQuery']);
+    expect(toasts()).toEqual(['Tap at least one option first.']);
+    expect(await steps(q.id)).toBeNull();
+
+    await tapOn(q, `kq:${q.id}:0`);
+    expect(lastEdit().buttons).toEqual([['✓ Tea'], ['Coffee'], ['Juice'], ['Done ›']]);
+    await tapOn(q, `kq:${q.id}:2`);
+    expect(lastEdit().buttons).toEqual([['✓ Tea'], ['Coffee'], ['✓ Juice'], ['Done ›']]);
+    await tapOn(q, `kq:${q.id}:0`);
+    await tapOn(q, `kq:${q.id}:1`);
+    expect(lastEdit().buttons).toEqual([['Tea'], ['✓ Coffee'], ['✓ Juice'], ['Done ›']]);
+    expect(delivered).toHaveLength(0);
+
+    await tapOn(q, `kq:${q.id}:d`);
+    expect(toasts().at(-1)).toBe('Answered: Coffee, Juice');
+    expect(lastEdit()).toEqual({ text: expect.stringMatching(/\n\nAnswered: Coffee, Juice$/), buttons: [] });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.text).toContain('You asked:\n> Which do you want?\n\nCoffee, Juice');
+  });
+
+  test('a second tap on an answered step, a retried press and an old button answer "already answered" and change nothing', async () => {
+    const q = await posted(3003, THREE);
+    const first = press(`kq:${q.id}:0`, { chat: 3003, messageId: q.message });
+    await handleTelegramPress(first);
+    const after = await steps(q.id);
+    expect(after).toMatchObject({ step: 1, picks: [{ question: 0, options: [0] }] });
+
+    calls.length = 0;
+    // A double tap, and a tap on another option of the step already answered.
+    await tapOn(q, `kq:${q.id}:0`);
+    await tapOn(q, `kq:${q.id}:2`);
+    expect(toasts()).toEqual(['This question was already answered.', 'This question was already answered.']);
+    expect(await steps(q.id)).toEqual(after);
+    // Each redraws the question on screen: an edit Telegram lost heals on the next tap.
+    expect(lastEdit().text).toStartWith('Question 2 of 3 · Colour');
+
+    calls.length = 0;
+    // The inbox runs the first press again: it was already applied.
+    await handleTelegramPress(first);
+    expect(toasts()).toEqual([null]);
+    expect(await steps(q.id)).toEqual(after);
+
+    await tapOn(q, `kq:${q.id}:1.0`);
+    await tapOn(q, `kq:${q.id}:2.1`);
+    expect(delivered).toHaveLength(1);
+    calls.length = 0;
+    // A button of the answered message: no second answer, and the buttons go.
+    await tapOn(q, `kq:${q.id}:2.2`);
+    expect(toasts()).toEqual(['This question was already answered.']);
+    expect(methods()).toEqual(['answerCallbackQuery', 'editMessageReplyMarkup']);
+    expect(delivered).toHaveLength(1);
+  });
+
+  test('two people tapping the same step at once: one pick counts, the other is told it was answered', async () => {
+    await setTelegramAllowedUserIds(PROJECT, [ALLOWED, '222']);
+    try {
+      const q = await posted(3004, THREE);
+      const a = press(`kq:${q.id}:0`, { chat: 3004, messageId: q.message });
+      const b = press(`kq:${q.id}:2`, { chat: 3004, messageId: q.message, from: '222' });
+      const settled = await Promise.allSettled([handleTelegramPress(a), handleTelegramPress(b)]);
+      // A press that lost the write asks the inbox for a retry; the retry reads the step the other moved to.
+      for (const [i, s] of settled.entries()) if (s.status === 'rejected') await handleTelegramPress([a, b][i]!);
+      const state = (await steps(q.id)) as { step: number; picks: Array<{ question: number }> };
+      expect(state.step).toBe(1);
+      expect(state.picks.map((p) => p.question)).toEqual([0]);
+      expect(toasts().filter((t) => t === 'This question was already answered.')).toHaveLength(1);
+      expect(delivered).toHaveLength(0);
+    } finally {
+      await allowSender();
+    }
+  });
+
+  test('a typed message answers the question on screen; on a question that takes no typed answer it reaches the agent as before', async () => {
+    const q = await posted(3005, THREE);
+    await tapOn(q, `kq:${q.id}:2`);
+    calls.length = 0;
+    await handleTelegramEvent(update('Purple', ALLOWED, 3005));
+    expect(delivered).toHaveLength(0);
+    expect(calls.filter((c) => c.method === 'editMessageText')).toHaveLength(1);
+    expect(lastEdit().text).toStartWith('Question 3 of 3 · Next step');
+    await tapOn(q, `kq:${q.id}:2.2`);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.text).toContain('> Favourite colour?\nPurple\n\n> What next?\nAsk');
+
+    // The last question answered by typing submits every answer, under the message's own key.
+    const typedLast = await posted(3006, [THREE[0], DRINKS]);
+    await tapOn(typedLast, `kq:${typedLast.id}:0`);
+    await tapOn(typedLast, `kq:${typedLast.id}:1.1`);
+    const message = update('and water', ALLOWED, 3006);
+    await handleTelegramEvent(message);
+    expect(delivered).toHaveLength(2);
+    expect(delivered[1]).toMatchObject({ sessionId: typedLast.sessionId, idempotencyKey: `telegram:${BOT_ID}:${message.id}` });
+    expect(delivered[1]!.text).toContain('> Which do you want?\nCoffee, and water');
+    expect(lastEdit().text).toEndWith('Answered: Apple, Coffee, and water');
+
+    const strict = await posted(3007, [THREE[0], { ...THREE[1], custom: false }, THREE[2]]);
+    await tapOn(strict, `kq:${strict.id}:0`);
+    expect(lastEdit().text).toEndWith('\n\nTap an option.');
+    calls.length = 0;
+    const purple = update('Purple', ALLOWED, 3007);
+    // The session cannot take it yet: the inbox retries, and the buttons stay until the message is delivered.
+    deliverResult = 'failed';
+    await expect(handleTelegramEvent(purple)).rejects.toThrow('follow-up failed');
+    expect(calls.filter((c) => c.method === 'editMessageText')).toEqual([]);
+    deliverResult = 'queued';
+    await handleTelegramEvent(purple);
+    expect(lastEdit()).toEqual({ text: expect.stringMatching(/\n\nAnswered in the chat\.$/), buttons: [] });
+    // Both attempts carry the answers so far, an unanswered question saying so, then the message.
+    expect(delivered.slice(-2).map((d) => d.sessionId)).toEqual([strict.sessionId, strict.sessionId]);
+    for (const { text } of delivered.slice(-2)) {
+      expect(text).toContain('You asked:\n> Favourite fruit?\nApple\n\n> Favourite colour?\n(no answer given)\n\n> What next?\n(no answer given)\n\nPurple\n');
+    }
+
+    // A message with no text (a sticker) is never an answer, and carries the answers so far too.
+    const sticker = await posted(3011, THREE);
+    await tapOn(sticker, `kq:${sticker.id}:1`);
+    await handleTelegramEvent(mediaUpdate({ sticker: { emoji: '👍' } }, { chat: 3011 }));
+    expect(lastEdit().text).toEndWith('\n\nAnswered in the chat.');
+    expect(delivered.at(-1)!.text).toContain('> Favourite fruit?\nBanana\n\n> Favourite colour?\n(no answer given)\n\n> What next?\n(no answer given)\n\n(sticker 👍)\n');
+    expect(await steps(sticker.id)).toMatchObject({ step: 1 });
+  });
+
+  test("steps another tap moved between the read and the write are read again on the inbox's last attempt, at most 3 more times", async () => {
+    const q = await posted(3015, THREE);
+    const cas = spyOn(projectSurface, 'advancePendingQuestionSteps');
+    /** The write loses: another replica's tap wrote `moved` first. */
+    const loseTo = (moved: unknown) =>
+      cas.mockImplementationOnce(async () => {
+        await db.update(sessionPendingQuestions).set({ chatSteps: moved as never }).where(eq(sessionPendingQuestions.id, q.id));
+        return false;
+      });
+    const tap = (data: string) => press(data, { chat: 3015, messageId: q.message });
+    const other = { step: 1, picks: [{ question: 0, options: [2] }], ticked: [], by: 'cbq-other', ref: String(q.message) };
+    try {
+      loseTo(other);
+      await handleTelegramPress(tap(`kq:${q.id}:0`), { finalAttempt: true });
+      expect(toasts()).toEqual(['This question was already answered.']);
+      expect(await steps(q.id)).toEqual(other);
+
+      // An attempt the inbox still retries throws, and the retry reads the steps again.
+      cas.mockImplementationOnce(async () => false);
+      await expect(handleTelegramPress(tap(`kq:${q.id}:1.0`))).rejects.toThrow('question steps moved');
+      expect(await steps(q.id)).toEqual(other);
+
+      // A typed message on the last attempt answers the step the other tap moved to.
+      loseTo({ ...other, step: 2, picks: [...other.picks, { question: 1, options: [1] }], by: 'cbq-other-2' });
+      await handleTelegramEvent(update('Plum', ALLOWED, 3015), { finalAttempt: true });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]!.text).toContain('> Favourite fruit?\nCherry\n\n> Favourite colour?\nGreen\n\n> What next?\nPlum');
+
+      // Lost 4 times in a row on the last attempt: the tap goes to the inbox's dead letters.
+      const again = await posted(3016, THREE);
+      cas.mockImplementation(async () => false);
+      const before = cas.mock.calls.length;
+      await expect(handleTelegramPress(press(`kq:${again.id}:0`, { chat: 3016, messageId: again.message }), { finalAttempt: true })).rejects.toThrow(
+        'question steps moved',
+      );
+      expect(cas.mock.calls.length - before).toBe(4);
+    } finally {
+      cas.mockRestore();
+    }
+  });
+
+  test('a message sent before the question message (a late retry) is not its answer, and leaves its buttons', async () => {
+    const early = update('Purple', ALLOWED, 3014);
+    const q = await posted(3014, THREE);
+    await handleTelegramEvent(early);
+    expect(await steps(q.id)).toBeNull();
+    expect(calls.filter((c) => c.method === 'editMessageText')).toEqual([]);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]!.text).toContain('\nPurple\n');
+    expect(delivered[0]!.text).not.toContain('You asked:');
+    // A message sent after it still answers the question on screen.
+    await handleTelegramEvent(update('Plum', ALLOWED, 3014));
+    expect(await steps(q.id)).toMatchObject({ step: 1, picks: [{ question: 0, options: [], text: 'Plum' }] });
+  });
+
+  test('a session deleted in the web takes no typed answer: the message starts a new session', async () => {
+    const q = await posted(3012, THREE);
+    await tapOn(q, `kq:${q.id}:0`);
+    await db.update(projectSessions).set({ metadata: { deletedAt: new Date().toISOString() } }).where(eq(projectSessions.sessionId, q.sessionId));
+    // What the delivery answers for a deleted session (follow-up-delivery.ts).
+    deliverResult = 'no-session';
+    await handleTelegramEvent(update('Purple', ALLOWED, 3012));
+    expect(created).toHaveLength(1);
+    expect(await steps(q.id)).toMatchObject({ step: 1, picks: [{ question: 0, options: [0] }] });
+  });
+
+  test('a question answered another way (the web) takes no typed answer: the message reaches the agent as itself', async () => {
+    const q = await posted(3013, THREE);
+    await tapOn(q, `kq:${q.id}:0`);
+    await db.update(sessionPendingQuestions).set({ answers: [['Cherry'], ['Red'], ['Ship']] }).where(eq(sessionPendingQuestions.id, q.id));
+    calls.length = 0;
+    await handleTelegramEvent(update('Purple', ALLOWED, 3013));
+    expect(await steps(q.id)).toMatchObject({ step: 1 });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ sessionId: q.sessionId });
+    expect(delivered[0]!.text).not.toContain('You asked:');
+    expect(lastEdit()).toEqual({ text: expect.stringMatching(/\n\nAnswered in the chat\.$/), buttons: [] });
+  });
+
+  test('a press from someone not on the allow-list gets an alert and moves nothing', async () => {
+    const q = await posted(3008, THREE);
+    await tapOn(q, `kq:${q.id}:0`, '999');
+    expect(methods()).toEqual(['answerCallbackQuery']);
+    expect(calls[0]!.body).toMatchObject({ show_alert: true });
+    expect(await steps(q.id)).toBeNull();
+  });
+
+  test('more options than six turn pages with More and Back; a tick keeps its page', async () => {
+    const eight = opts('O1', 'O2', 'O3', 'O4', 'O5', 'O6', 'O7', 'O8');
+    const one = await posted(3009, [{ header: '', question: 'Which size?', options: eight }]);
+    expect(one.sent.text).toContain('\n8. O8\n');
+    expect(labels(one.sent)).toEqual([['O1'], ['O2'], ['O3'], ['O4'], ['O5'], ['O6'], ['More ›']]);
+    expect(one.sent.reply_markup!.inline_keyboard[6]![0]!.callback_data).toBe(`kq:${one.id}:p1`);
+    await tapOn(one, `kq:${one.id}:p1`);
+    expect(lastEdit().buttons).toEqual([['O7'], ['O8'], ['‹ Back']]);
+    expect(toasts()).toEqual([null]);
+    await tapOn(one, `kq:${one.id}:p0`);
+    expect(lastEdit().buttons[0]).toEqual(['O1']);
+    await tapOn(one, `kq:${one.id}:7`);
+    expect(toasts().at(-1)).toBe('Answered: O8');
+    expect(delivered).toHaveLength(1);
+
+    const many = await posted(3010, [THREE[0], { header: 'Sizes', question: 'Which sizes?', options: eight, multiple: true }]);
+    await tapOn(many, `kq:${many.id}:0`);
+    expect(lastEdit().buttons).toEqual([['O1'], ['O2'], ['O3'], ['O4'], ['O5'], ['O6'], ['More ›'], ['Done ›']]);
+    await tapOn(many, `kq:${many.id}:1.p1`);
+    await tapOn(many, `kq:${many.id}:1.6`);
+    expect(lastEdit().buttons).toEqual([['✓ O7'], ['O8'], ['‹ Back'], ['Done ›']]);
+    await tapOn(many, `kq:${many.id}:1.d`);
+    expect(delivered.at(-1)!.text).toContain('> Which sizes?\nO7');
+    for (const row of [...one.sent.reply_markup!.inline_keyboard, ...many.sent.reply_markup!.inline_keyboard]) {
+      for (const button of row) expect(Buffer.byteLength(button.callback_data)).toBeLessThanOrEqual(64);
+    }
   });
 });
 
@@ -1651,6 +2024,20 @@ describe('Telegram files — migrated PostgreSQL', () => {
     expect(delivered[0]!.text).not.toContain('speech-to-text');
     expect(imageTurns).toEqual([]);
     expect(delivered.filter((d) => 'overrides' in d)).toEqual([]);
+  });
+
+  test('with voice calls on, a voice note points the agent at its voice_transcribe tool, not an install', async () => {
+    await db.update(projects).set({ metadata: { telegram: { allowedUserIds: [ALLOWED] }, experimental: { voice_call: true } } }).where(eq(projects.projectId, PROJECT));
+    try {
+      await bindChat(6044);
+      stored.set('voice-2', { bytes: new Uint8Array([0x4f, 0x67, 0x67, 0x53]) });
+      await handleTelegramEvent(mediaUpdate({ voice: { file_id: 'voice-2', mime_type: 'audio/ogg; codecs=opus', duration: 4 } }, { chat: 6044 }));
+      expect(delivered[0]!.parts[1]).toMatchObject({ type: 'file', mime: 'audio/ogg', filename: 'voice_message.ogg' });
+      expect(delivered[0]!.text).toContain('transcribe it with your voice_transcribe tool');
+      expect(delivered[0]!.text).not.toContain('No speech-to-text tool is preinstalled');
+    } finally {
+      await allowSender();
+    }
   });
 
   test('a declared size over 8 MiB is not fetched: the agent is told, and the text goes', async () => {
@@ -1830,7 +2217,7 @@ describe('Telegram files — migrated PostgreSQL', () => {
 describe("a Telegram chat's model goes with every message — migrated PostgreSQL", () => {
   /** The chat's settings row, as `/model` or the Channels page writes it. */
   const seedChoice = (chat: number, model: string) =>
-    db.insert(chatChannelBindings).values({ platform: 'telegram', workspaceId: BOT_ID, channelId: String(chat), projectId: PROJECT, model });
+    db.insert(chatChannelBindings).values({ platform: 'telegram', platformTeamId: BOT_ID, channelId: String(chat), projectId: PROJECT, model });
   /** Every model reads as servable (or none does), with nothing in the catalog to replace one. */
   const servable = (answer: boolean) => [
     spyOn(defaultModel, 'isModelServableForAccount').mockResolvedValue(answer),
@@ -1843,7 +2230,7 @@ describe("a Telegram chat's model goes with every message — migrated PostgreSQ
     try {
       await handleTelegramEvent(update('first task', ALLOWED, 7012));
       expect(created).toHaveLength(1);
-      expect(created[0]!.body).toMatchObject({ agent_name: 'default', opencode_model: 'cmd-c1' });
+      expect(created[0]!.body).toMatchObject({ agent_name: 'default', model: 'cmd-c1' });
       expect(created[0]!.postCreate[1]).not.toHaveProperty('overrides');
     } finally {
       for (const spy of spies) spy.mockRestore();
@@ -1868,7 +2255,7 @@ describe("a Telegram chat's model goes with every message — migrated PostgreSQ
 
   test("with no choice, a follow-up carries the session's own model, so an earlier turn's model does not stick", async () => {
     const sessionId = await bindChat(7014);
-    await db.update(projectSessions).set({ metadata: { opencode_model: 'cmd-p1' } }).where(eq(projectSessions.sessionId, sessionId));
+    await db.update(projectSessions).set({ metadata: { model: 'cmd-p1' } }).where(eq(projectSessions.sessionId, sessionId));
     const spies = servable(true);
     try {
       await handleTelegramEvent(update('carry on', ALLOWED, 7014));
@@ -1880,7 +2267,7 @@ describe("a Telegram chat's model goes with every message — migrated PostgreSQ
 
   test("a button's answer carries the session's model too", async () => {
     const sessionId = await bindChat(7016);
-    await db.update(projectSessions).set({ metadata: { opencode_model: 'cmd-p2' } }).where(eq(projectSessions.sessionId, sessionId));
+    await db.update(projectSessions).set({ metadata: { model: 'cmd-p2' } }).where(eq(projectSessions.sessionId, sessionId));
     const spies = servable(true);
     try {
       await handleTelegramPress(press(`kq:${await pending(sessionId)}:0`, { chat: 7016 }));
@@ -1908,10 +2295,10 @@ describe("a Telegram chat's model goes with every message — migrated PostgreSQ
 
 describe('Telegram commands — migrated PostgreSQL', () => {
   const HELP = [
-    'Kortix project telegram-v2. The agent answers in this chat.',
+    'Kortix workspace telegram-v2. The agent answers in this chat.',
     "/new — Start a new conversation and stop this chat's run",
     "/stop — Stop the agent's current run in this chat",
-    "/status — Show this chat's project, agent, model and session",
+    "/status — Show this chat's workspace, agent, model and session",
     '/model [id] — List the models, or switch this chat to one',
     '/agent [name] — List the agents, or switch this chat to one',
     '/help — List the commands',
@@ -1919,7 +2306,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
   ].join('\n');
   /** The chat's settings row, or undefined. */
   const settingsRow = async (chat: string) =>
-    (await db.select().from(chatChannelBindings).where(and(eq(chatChannelBindings.platform, 'telegram'), eq(chatChannelBindings.workspaceId, BOT_ID), eq(chatChannelBindings.channelId, chat))))[0];
+    (await db.select().from(chatChannelBindings).where(and(eq(chatChannelBindings.platform, 'telegram'), eq(chatChannelBindings.platformTeamId, BOT_ID), eq(chatChannelBindings.channelId, chat))))[0];
   /** A running turn as forwarding records it: `source` is the source of the prompt it delivered, null when none. */
   const liveTurn = (token: string, startedAtMs: number, source: string | null) => ({ token, state: 'active', messageId: `msg_${token}`, startedAtMs, source });
   /** A session of the chat in `status`; with `source`, a running turn whose prompt came from there. */
@@ -1968,7 +2355,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
   const row = (text: string, data: string) => [[text, data]];
   const lastSent = () => calls.filter((c) => c.method === 'sendMessage').at(-1)!;
   /** No /model <id> hint: a button shows a model's name, never its id. */
-  const MODELS_USAGE = 'Tap a model to use it in this chat. Only models and keys the whole project shares work here.';
+  const MODELS_USAGE = 'Tap a model to use it in this chat. Only models and keys the whole Kortix workspace shares work here.';
   /** 201 models the project shares, 26 pages; only cmd-m1 is servable. */
   const modelSpies = () => {
     const models = Object.fromEntries([
@@ -2005,9 +2392,9 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     expect(replies()).toEqual([
       [
         'This chat in Kortix',
-        'Project: telegram-v2',
-        'Agent: project default',
-        'Model: project default',
+        'Workspace: telegram-v2',
+        'Agent: workspace default',
+        'Model: workspace default',
         'Session: none yet: your next message starts one',
         projectWebUrl(appConfig.FRONTEND_URL, PROJECT),
       ].join('\n'),
@@ -2017,7 +2404,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     expect(replies().at(-1)).toContain("Session: • starting: Kortix is creating this chat's session");
     const ready = await chatSession(7024, 'running', '');
     await handleTelegramEvent(update('/status', ALLOWED, 7024));
-    expect(replies().at(-1)).toContain('Agent: default\nModel: project default\nSession: • ready · started just now');
+    expect(replies().at(-1)).toContain('Agent: default\nModel: workspace default\nSession: • ready · started just now');
     expect(replies().at(-1)).toEndWith(sessionWebUrl(appConfig.FRONTEND_URL, PROJECT, ready));
     await chatSession(7025, 'running', 'telegram');
     await handleTelegramEvent(update('/status', ALLOWED, 7025));
@@ -2030,7 +2417,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const catalog = (models: Record<string, unknown>) =>
       spyOn(servableCatalog, 'servableProjectCatalog').mockResolvedValue({ models, modelOverrides: {}, defaultModel: undefined, usingDefaults: true } as never);
     // No session, and the chat's model cannot run with nothing to replace it: the create refuses every message.
-    await db.insert(chatChannelBindings).values({ platform: 'telegram', workspaceId: BOT_ID, channelId: '7047', projectId: PROJECT, model: 'cmd-gone-s' });
+    await db.insert(chatChannelBindings).values({ platform: 'telegram', platformTeamId: BOT_ID, channelId: '7047', projectId: PROJECT, model: 'cmd-gone-s' });
     let spies = [spyOn(defaultModel, 'isModelServableForAccount').mockResolvedValue(false), catalog({})];
     try {
       await handleTelegramEvent(update('/status', ALLOWED, 7047));
@@ -2043,7 +2430,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     }
     // A session pinned to a model the shared keys cannot run: its follow-ups run a replacement, and /status names it.
     const sessionId = await chatSession(7048, 'running');
-    await db.update(projectSessions).set({ metadata: { opencode_model: 'kortix/codex/pin-s' } }).where(eq(projectSessions.sessionId, sessionId));
+    await db.update(projectSessions).set({ metadata: { model: 'kortix/codex/pin-s' } }).where(eq(projectSessions.sessionId, sessionId));
     spies = [
       spyOn(defaultModel, 'isModelServableForAccount').mockImplementation(async ({ model }) => model === 'repl-s'),
       catalog({ 'repl-s': { name: 'Repl S', provider: 'kortix', enabled: true } }),
@@ -2161,7 +2548,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       await handleTelegramEvent(update('/models', ALLOWED, 7034));
       expect(replies().at(-1)).toBe(`Models for this chat (page 1 of 26)\n${MODELS_USAGE}`);
       expect(keyboard(lastSent())).toEqual([
-        row('✓ Project default', 'kc:model:=d'),
+        row('✓ Workspace default', 'kc:model:=d'),
         row('Model One', `kc:model:=${choiceRef('cmd-m1')}`),
         ...Array.from({ length: 7 }, (_, i) => row(`Synthetic 00${i}`, `kc:model:=${choiceRef(`cmd-f${i}`)}`)),
         row('More ›', 'kc:model:p1'),
@@ -2171,15 +2558,15 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       expect(replies().at(-1)).toBe('Model for this chat set to cmd-m1. Messages you send after this reply use it.');
       expect(await settingsRow('7035')).toMatchObject({ projectId: PROJECT, model: 'cmd-m1', agentName: null, channelType: 'private' });
       await handleTelegramEvent(update('/model', ALLOWED, 7035));
-      expect(keyboard(lastSent()).slice(0, 2)).toEqual([row('Project default', 'kc:model:=d'), row('✓ Model One', `kc:model:=${choiceRef('cmd-m1')}`)]);
+      expect(keyboard(lastSent()).slice(0, 2)).toEqual([row('Workspace default', 'kc:model:=d'), row('✓ Model One', `kc:model:=${choiceRef('cmd-m1')}`)]);
 
       await handleTelegramEvent(update('/model a b', ALLOWED, 7035));
       expect(replies().at(-1)).toBe('a b is not a model id. Send /model to see the list.');
       await handleTelegramEvent(update('/model cmd-f1', ALLOWED, 7035));
-      expect(replies().at(-1)).toBe('cmd-f1 is not available in this chat. Only models and keys the whole project shares work here. Send /model to see them.');
+      expect(replies().at(-1)).toBe('cmd-f1 is not available in this chat. Only models and keys the whole Kortix workspace shares work here. Send /model to see them.');
       expect((await settingsRow('7035'))?.model).toBe('cmd-m1');
       await handleTelegramEvent(update('/model default', ALLOWED, 7035));
-      expect(replies().at(-1)).toBe('Model for this chat reset to the project default.');
+      expect(replies().at(-1)).toBe('Model for this chat reset to the workspace default.');
       expect((await settingsRow('7035'))?.model).toBeNull();
 
       await handleTelegramEvent(topicUpdate('/model@synthetic_bot cmd-m1', -1007036));
@@ -2206,7 +2593,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     try {
       await handleTelegramEvent(update('/agents', ALLOWED, 7040));
       expect(replies().at(-1)).toBe('Agents for this chat\nTap an agent to use it for new sessions in this chat, or send /agent <name>.');
-      expect(keyboard(lastSent())).toEqual([row('✓ Project default', 'kc:agent:=d'), row('reviewer — Reviews changes', `kc:agent:=${choiceRef('reviewer')}`)]);
+      expect(keyboard(lastSent())).toEqual([row('✓ Workspace default', 'kc:agent:=d'), row('reviewer — Reviews changes', `kc:agent:=${choiceRef('reviewer')}`)]);
       await handleTelegramEvent(update('/agent reviewer', ALLOWED, 7040));
       expect(replies().at(-1)).toBe('Agent for this chat set to reviewer. Your next message starts a session with it.');
       expect((await settingsRow('7040'))?.agentName).toBe('reviewer');
@@ -2227,7 +2614,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
   });
 
   test('/agent and /model default while Kortix still creates the chat\'s session say that session keeps its own', async () => {
-    await db.insert(chatChannelBindings).values({ platform: 'telegram', workspaceId: BOT_ID, channelId: '7049', projectId: PROJECT, model: 'cmd-held' });
+    await db.insert(chatChannelBindings).values({ platform: 'telegram', platformTeamId: BOT_ID, channelId: '7049', projectId: PROJECT, model: 'cmd-held' });
     await holdClaim(7049);
     const spies: Array<{ mockRestore(): void }> = [
       spyOn(selection, 'listProjectAgents').mockResolvedValue([{ name: 'reviewer', description: 'Reviews changes', mode: null }]),
@@ -2241,7 +2628,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       );
       await handleTelegramEvent(update('/model default', ALLOWED, 7049));
       expect(replies().at(-1)).toBe(
-        "Model for this chat reset to the project default for new sessions. Kortix is still creating this chat's session, which keeps its own model; send /new after it answers to start on the default.",
+        "Model for this chat reset to the workspace default for new sessions. Kortix is still creating this chat's session, which keeps its own model; send /new after it answers to start on the default.",
       );
       expect(await settingsRow('7049')).toMatchObject({ agentName: 'reviewer', model: null });
     } finally {
@@ -2264,7 +2651,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const keys = spyOn(modelAccess, 'applyChannelSessionKeys');
     try {
       await handleTelegramEvent(update('/model cmd-gone-row', ALLOWED, 7051));
-      expect(replies().at(-1)).toBe('This bot is no longer connected to this Kortix project.');
+      expect(replies().at(-1)).toBe('This bot is no longer connected to this Kortix workspace.');
       expect(keys.mock.calls.filter(([input]) => input.sessionId === sessionId)).toEqual([]);
       expect(await settingsRow('7051')).toBeUndefined();
     } finally {
@@ -2277,7 +2664,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const deleted = await chatSession(7054, 'running', 'telegram');
     await db
       .update(projectSessions)
-      .set({ metadata: { deletedAt: new Date().toISOString(), opencode_model: 'cmd-deleted-pin' } })
+      .set({ metadata: { deletedAt: new Date().toISOString(), model: 'cmd-deleted-pin' } })
       .where(eq(projectSessions.sessionId, deleted));
     const spies: Array<{ mockRestore(): void }> = [
       spyOn(selection, 'listProjectAgents').mockResolvedValue([{ name: 'reviewer', description: 'Reviews changes', mode: null }]),
@@ -2289,9 +2676,9 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       expect(replies().at(-1)).toBe(
         [
           'This chat in Kortix',
-          'Project: telegram-v2',
-          'Agent: project default',
-          'Model: project default',
+          'Workspace: telegram-v2',
+          'Agent: workspace default',
+          'Model: workspace default',
           'Session: none yet: your next message starts one',
           projectWebUrl(appConfig.FRONTEND_URL, PROJECT),
         ].join('\n'),
@@ -2302,7 +2689,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       await handleTelegramEvent(update('/agent reviewer', ALLOWED, 7054));
       expect(replies().at(-1)).toBe('Agent for this chat set to reviewer. Your next message starts a session with it.');
       await handleTelegramEvent(update('/model default', ALLOWED, 7054));
-      expect(replies().at(-1)).toBe('Model for this chat reset to the project default.');
+      expect(replies().at(-1)).toBe('Model for this chat reset to the workspace default.');
       // What the delivery answers for a deleted session (follow-up-delivery.ts): the message starts a new one.
       deliverResult = 'no-session';
       await handleTelegramEvent(update('next task', ALLOWED, 7054));
@@ -2332,8 +2719,8 @@ describe('Telegram commands — migrated PostgreSQL', () => {
 
     test("a row another project left on the chat (a bot reused across projects) is taken over with both of its choices cleared", async () => {
       const other = crypto.randomUUID();
-      await db.insert(projects).values({ projectId: other, accountId: ACCOUNT, name: 'telegram-other', repoUrl: 'file:///nonexistent/telegram-other.git' });
-      const left = { platform: 'telegram', workspaceId: BOT_ID, projectId: other, agentName: 'other-agent', model: 'other-model' };
+      await db.insert(projects).values({ splitPending: true, projectId: other, accountId: ACCOUNT, name: 'telegram-other', repoUrl: 'file:///nonexistent/telegram-other.git' });
+      const left = { platform: 'telegram', platformTeamId: BOT_ID, projectId: other, agentName: 'other-agent', model: 'other-model' };
       await db.insert(chatChannelBindings).values([{ ...left, channelId: '7058' }, { ...left, channelId: '7059' }]);
       try {
         await handleTelegramEvent(update('/model cmd-taken', ALLOWED, 7058));
@@ -2375,7 +2762,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
   });
 
   test("a connect with another bot drops the chats' settings", async () => {
-    await db.insert(chatChannelBindings).values({ platform: 'telegram', workspaceId: BOT_ID, channelId: '7090', projectId: PROJECT, model: 'cmd-m1' });
+    await db.insert(chatChannelBindings).values({ platform: 'telegram', platformTeamId: BOT_ID, channelId: '7090', projectId: PROJECT, model: 'cmd-m1' });
     const otherBot = String(Number(BOT_ID) + 1);
     try {
       await saveTelegramInstall({ projectId: PROJECT, botId: otherBot, username: 'other_bot', token: `${otherBot}:${'B'.repeat(35)}`, webhookSecret: 's' });
@@ -2512,7 +2899,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
 
         calls.length = 0;
         // Project default would clear the row's model: it stays.
-        await handleTelegramPress(tap(menu, '✓ Project default'));
+        await handleTelegramPress(tap(menu, '✓ Workspace default'));
         await handleTelegramPress(pick);
         expect(methods()).toEqual(['answerCallbackQuery', 'answerCallbackQuery']);
         expect(calls.map((c) => c.body.text)).toEqual([OUT_OF_DATE, OUT_OF_DATE]);
@@ -2634,13 +3021,13 @@ describe('Telegram commands — migrated PostgreSQL', () => {
         calls.length = 0;
         await handleTelegramPress(tap(menu, 'Status'));
         menu = calls.at(-1)!;
-        expect(menu.body.text).toStartWith('This chat in Kortix\nProject: telegram-v2\n');
+        expect(menu.body.text).toStartWith('This chat in Kortix\nWorkspace: telegram-v2\n');
         expect(keyboard(menu)).toEqual([[['New conversation', 'kc:new'], ['Change model', 'kc:model']], [['Change agent', 'kc:agent']]]);
         await handleTelegramPress(tap(menu, 'Change model'));
         menu = calls.at(-1)!;
         expect(menu.body.text).toBe(`Models for this chat (page 1 of 26)\n${MODELS_USAGE}`);
-        await handleTelegramPress(tap(menu, '✓ Project default'));
-        expect(calls.at(-1)!.body).toMatchObject({ text: 'Model for this chat reset to the project default.', reply_markup: { inline_keyboard: [] } });
+        await handleTelegramPress(tap(menu, '✓ Workspace default'));
+        expect(calls.at(-1)!.body).toMatchObject({ text: 'Model for this chat reset to the workspace default.', reply_markup: { inline_keyboard: [] } });
         expect(methods()).toEqual(Array(3).fill(['answerCallbackQuery', 'editMessageText']).flat());
         expect(calls.filter((c) => c.method === 'editMessageText').map((c) => [c.body.chat_id, c.body.message_id])).toEqual(Array(3).fill([7112, id]));
       } finally {
@@ -2897,7 +3284,7 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
     expect(Object.keys(entry).sort()).toEqual(['first_name', 'id', 'last_name', 'last_seen', 'username']);
     expect(entry).toMatchObject({ id: '4001', username: 'synthetic_requester', first_name: 'Synthetic', last_name: 'Requester' });
     expect(JSON.stringify(await telegramMetadata())).not.toContain('secret plan');
-    expect(replies()).toEqual([expect.stringContaining('Your request is waiting for a project admin')]);
+    expect(replies()).toEqual([expect.stringContaining('Your request is waiting for a workspace admin')]);
     expect(replies()[0]).toContain('Customize → Connectors → Channels → Telegram');
     expect(replies()[0]).toContain('4001');
     // The pairing reply is the only Telegram call: recording asks Telegram nothing.
@@ -2908,7 +3295,7 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
       await handleTelegramEvent(message('again', from));
       // The loaded install already shows the request: no row lock, no write.
       expect(transaction).not.toHaveBeenCalled();
-      expect(replies()[1]).toContain('Your request is waiting for a project admin');
+      expect(replies()[1]).toContain('Your request is waiting for a workspace admin');
     } finally {
       transaction.mockRestore();
     }
@@ -2938,7 +3325,7 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
       transaction.mockRestore();
       warn.mockRestore();
     }
-    expect(replies()).toEqual([expect.stringContaining('Ask a project admin to allow your Telegram user ID 4090 under')]);
+    expect(replies()).toEqual([expect.stringContaining('Ask a workspace admin to allow your Telegram user ID 4090 under')]);
     expect(replies()[0]).not.toContain('waiting');
     expect(replies()[0]).not.toContain('message this bot privately');
     expect(await storedIds()).toEqual([]);
@@ -3170,6 +3557,8 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
       expect(calls.filter((c) => !c.bot).map((c) => c.method)).toEqual(['getWebhookInfo', 'deleteWebhook', 'getMyCommands', 'setMyCommands']);
       expect(botMenu).toEqual([weather]);
       expect(otherMenu).toEqual(commandMenu());
+      // The route releases the old bot in the background; the claim delete runs after setMyCommands answers.
+      for (let i = 0; i < 200 && (await menuClaimRows()).length; i++) await Bun.sleep(10);
       expect(await menuClaimRows()).toEqual([]);
     } finally {
       await saveTelegramInstall({ projectId: PROJECT, botId: BOT_ID, username: 'synthetic_bot', token: TOKEN, webhookSecret: 's' });
@@ -3190,7 +3579,7 @@ describe('Telegram allowed users and access requests — migrated PostgreSQL', (
       webhookInfo = webhook;
       botMenu = kortixAndOwn;
       calls.length = 0;
-      await db.insert(chatChannelBindings).values({ platform: 'telegram', workspaceId: BOT_ID, channelId: '7091', projectId: PROJECT, model: 'cmd-m1' });
+      await db.insert(chatChannelBindings).values({ platform: 'telegram', platformTeamId: BOT_ID, channelId: '7091', projectId: PROJECT, model: 'cmd-m1' });
       try {
         const res = await api('DELETE', '');
         const settings = await db.select().from(chatChannelBindings).where(and(eq(chatChannelBindings.platform, 'telegram'), eq(chatChannelBindings.projectId, PROJECT)));

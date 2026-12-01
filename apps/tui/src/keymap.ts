@@ -29,6 +29,8 @@ import { APPS_KEYS } from './features/apps/keys.ts';
 import { ARTIFACTS_KEYS } from './features/artifacts/keys.ts';
 import { AUDIT_KEYS } from './features/audit/keys.ts';
 import { CUSTOMIZE_KEYS } from './features/customize/keys.ts';
+import { PROVIDERS_KEYS } from './features/providers/keys.ts';
+import { CONNECT_KEYS, CONNECTORS_KEYS } from './features/connectors/keys.ts';
 import { DRIVE_KEYS } from './features/drive/keys.ts';
 import { FILES_KEYS } from './features/files/keys.ts';
 import { GOALS_KEYS } from './features/goals/keys.ts';
@@ -40,9 +42,9 @@ import { MEMORY_KEYS } from './features/memory/keys.ts';
 import { PORTS_KEYS } from './features/ports/keys.ts';
 import { REPO_KEYS } from './features/repo/keys.ts';
 import { REVIEW_KEYS } from './features/review/keys.ts';
-import { ROOMS_KEYS } from './features/rooms/keys.ts';
 import { COMPOSER_KEYMAP } from './features/session/composer/keys.ts';
 import { TRANSCRIPT_KEYS } from './features/session/transcript/keys.ts';
+import { AGENTS_KEYS } from './features/agents/keys.ts';
 import { SIDEBAR_KEYS } from './features/sidebar/keys.ts';
 import { SPACES_KEYS } from './features/spaces/keys.ts';
 import { TERMINAL_KEYMAP } from './features/terminal/keys.ts';
@@ -57,6 +59,7 @@ import { TERMINAL_KEYMAP } from './features/terminal/keys.ts';
  */
 export type KeyScope =
   | 'global'
+  | 'agents'
   | 'sidebar'
   | 'transcript'
   | 'composer'
@@ -70,12 +73,14 @@ export type KeyScope =
   | 'goals'
   | 'memory'
   | 'spaces'
-  | 'rooms'
   | 'loops'
   | 'audit'
   | 'review'
   | 'apps'
   | 'customize'
+  | 'providers'
+  | 'connectors'
+  | 'connect'
   | 'login'
   | 'account'
   | 'ports'
@@ -85,6 +90,7 @@ export type KeyScope =
 /** Help-overlay section titles, in the order the overlay prints them. */
 export const SCOPE_ORDER: readonly KeyScope[] = [
   'global',
+  'agents',
   'sidebar',
   'transcript',
   'composer',
@@ -98,12 +104,14 @@ export const SCOPE_ORDER: readonly KeyScope[] = [
   'goals',
   'memory',
   'spaces',
-  'rooms',
   'loops',
   'audit',
   'review',
   'apps',
   'customize',
+  'providers',
+  'connectors',
+  'connect',
   'account',
   'login',
   'ports',
@@ -113,6 +121,7 @@ export const SCOPE_ORDER: readonly KeyScope[] = [
 
 export const SCOPE_TITLE: Record<KeyScope, string> = {
   global: 'Anywhere',
+  agents: 'Agents panel',
   sidebar: 'Sidebar',
   transcript: 'Transcript',
   composer: 'Composer',
@@ -126,13 +135,15 @@ export const SCOPE_TITLE: Record<KeyScope, string> = {
   goals: 'Goals',
   memory: 'Company memory',
   spaces: 'Channels and DMs',
-  rooms: 'Rooms',
   loops: 'Loops',
   audit: 'Session audit',
   review: 'Review',
   apps: 'Apps',
   customize: 'Customize',
-  account: 'Account',
+  providers: 'Model providers',
+  connectors: 'Connectors',
+  connect: 'Connect',
+  account: 'Workspace members',
   login: 'Login',
   ports: 'Ports panel',
   links: 'Links panel',
@@ -281,7 +292,7 @@ export const KEYMAP: readonly Binding[] = [
     id: 'screen.account',
     scope: 'global',
     chords: [chord('u', { alt: true })],
-    description: 'Open the account screen: members, invites, billing.',
+    description: 'Open the workspace members screen: members, invites, billing.',
   },
   {
     // `Alt+H` is FIRST because `Ctrl+H` is the ASCII backspace byte (0x08).
@@ -337,6 +348,7 @@ let byId: Map<string, Binding> | null = null;
  */
 function featureTables(): readonly (readonly Binding[])[] {
   return [
+    AGENTS_KEYS,
     SIDEBAR_KEYS,
     TRANSCRIPT_KEYS,
     COMPOSER_KEYMAP,
@@ -350,12 +362,14 @@ function featureTables(): readonly (readonly Binding[])[] {
     GOALS_KEYS,
     MEMORY_KEYS,
     SPACES_KEYS,
-    ROOMS_KEYS,
     LOOPS_KEYS,
     AUDIT_KEYS,
     REVIEW_KEYS,
     APPS_KEYS,
     CUSTOMIZE_KEYS,
+    PROVIDERS_KEYS,
+    CONNECTORS_KEYS,
+    CONNECT_KEYS,
     ACCOUNT_KEYS,
     LOGIN_KEYS,
     PORTS_KEYS,
@@ -480,7 +494,11 @@ export function matchesChord(event: KeyEvent, target: Chord): boolean {
   const wanted = normalizeKey(target.key, Boolean(target.shift));
   if (pressed.key !== wanted.key) return false;
   if (Boolean(target.ctrl) !== Boolean(event.ctrl)) return false;
-  if (Boolean(target.alt) !== altPressed(event)) return false;
+  // An Esc can arrive with meta set: a doubled ESC (`ESC ESC`, a quick double tap, or a
+  // terminal with Option-as-Meta) parses as meta+escape. No binding means Alt+Esc, so it is Esc;
+  // refusing it left every panel open with nothing on screen saying why.
+  const metaEscape = wanted.key === 'escape' && !target.alt;
+  if (!metaEscape && Boolean(target.alt) !== altPressed(event)) return false;
   if (shiftIsSignificant(wanted.key) && pressed.shift !== wanted.shift) return false;
   return true;
 }

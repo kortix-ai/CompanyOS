@@ -13,10 +13,11 @@ import {
 } from '../secrets';
 import { recordAuditEvent } from '../../shared/audit';
 import { bindAuditPrincipal } from '../../shared/audit-scope';
-import { accountGithubInstallationStates, accountGithubInstallations, accountTokens, readStoredAgentGrant, projectGitConnections, projectGitCredentials, projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { accountGithubInstallationStates, accountGithubInstallations, accountTokens, readStoredAgentGrant, projectGitConnections, projectGitCredentials, projectSessions, sessionSandboxes } from '@kortix/db';
 import type { AgentGrant } from '@kortix/db';
 import { and, countDistinct, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { errorMessage } from '../../shared/error-message';
 // Imported from the leaf modules, not the `../../iam` barrel: this file is
 // pulled in by most of the project surface, and several suites mock the barrel
 // with a partial shape — a barrel import here turns those into module-load
@@ -30,8 +31,10 @@ import { PROJECT_GIT_AUTH_SECRET_NAME, ProjectGitConnectionRow, ProjectGitCreden
 import { normalizeJsonObject } from '../../shared/json';
 import type { GitPrincipal } from '../../git-proxy/ref-policy';
 import {
-  workspaceMetadataAllowsRepositoryAccess,
+  SESSION_REPOSITORY_ACCESS_DENIED_HINT,
+  SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
 } from './session-workspace-access';
+import { refreshSessionRepositoryAccess } from './session-repository-access';
 import { repositoryGeneration } from './repository-generation';
 import { logger } from '../../lib/logger';
 import {
@@ -43,6 +46,7 @@ import {
   type GitHealth,
   type RepositoryDisconnectedReason,
 } from '../../shared/repository-health';
+import { projectsView } from '../../workspaces/rows';
 
 /**
  * Every account connection, NEWEST first. The order is explicit because
@@ -324,7 +328,7 @@ export async function resolveGitHubRepoAuth(accountId: string, installationId?: 
 }
 
 
-export interface ProjectGitRemote {
+interface ProjectGitRemote {
   /** github | gitlab | bitbucket | generic */
   provider: string;
   /** managed | github_app | pat | project_credential | none */
@@ -444,7 +448,7 @@ export async function upsertProjectGitConnection(input: {
 }
 
 
-export async function getProjectGitCredential(
+async function getProjectGitCredential(
   projectId: string,
   provider: string,
 ): Promise<ProjectGitCredentialRow | null> {
@@ -489,7 +493,7 @@ export async function upsertProjectGitCredential(input: {
 }
 
 
-export function emptyGitRemote(): ProjectGitRemote {
+function emptyGitRemote(): ProjectGitRemote {
   return {
     provider: 'generic',
     authMethod: 'none',
@@ -602,7 +606,7 @@ export function getProjectGitRemote(project: ProjectRow, connection?: ProjectGit
  * pre-refactor project, where repoUrl IS the real URL.
  */
 
-export function resolveUpstreamUrl(project: ProjectRow, remote: ProjectGitRemote): string {
+function resolveUpstreamUrl(project: ProjectRow, remote: ProjectGitRemote): string {
   if (remote.upstreamUrl) return remote.upstreamUrl;
   if (remote.provider === 'github' && remote.repoOwner && remote.repoName) {
     return `https://github.com/${remote.repoOwner}/${remote.repoName}.git`;
@@ -736,7 +740,7 @@ export async function expireAccountGitHealth(accountId: string): Promise<void> {
     .where(and(eq(projectGitConnections.accountId, accountId), eq(projectGitConnections.status, 'error')));
 }
 
-export type ProjectGitAuth = {
+type ProjectGitAuth = {
   auth?: GitHubAuthContext;
   authSource: 'app_installation' | 'pat' | 'managed' | 'project_credential' | 'none';
   reason?: GitAuthUnavailableReason;
@@ -881,7 +885,7 @@ export async function resolveProjectGitAuth(project: ProjectRow): Promise<Projec
         logger.warn('[projects] GitHub App installation token mint failed', {
           projectId: project.projectId,
           installationId,
-          error: err instanceof Error ? err.message : String(err),
+          error: errorMessage(err),
         });
         return { authSource: 'none', reason: 'installation_unusable' };
       }
@@ -1163,7 +1167,7 @@ export async function authorizeGitProxy(
 }
 
 async function currentGitProxyProject(projectId: string): Promise<ProjectRow | null> {
-  const [project] = await db.select().from(projects).where(eq(projects.projectId, projectId)).limit(1);
+  const [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   return project?.status === 'archived' ? null : (project ?? null);
 }
 
@@ -1182,8 +1186,8 @@ async function authorizeGitProxyUncached(
   // instead of paying two sequential cross-region round trips.
   const projectPromise = db
     .select()
-    .from(projects)
-    .where(eq(projects.projectId, projectId))
+    .from(projectsView)
+    .where(eq(projectsView.projectId, projectId))
     .limit(1)
     .then((rows) => rows[0]);
   const tokenPromise: Promise<
@@ -1235,6 +1239,27 @@ async function authorizeGitProxyUncached(
     return verdict.allowed;
   };
 
+  /**
+   * May this SESSION use the repository at all? A session never gets a checkout
+   * at boot (2026-11-08), so this is the whole repository boundary: the
+   * session's actor (its owner's project role ∩ its agent's grant) must hold
+   * `project.gitops.read`. A push is further bounded to the session's own
+   * branch by the ref policy (git-proxy/ref-policy.ts). An agent with
+   * `kortix_permissions: none` cannot clone, whatever token it holds.
+   */
+  const sessionMayUseRepository = async (
+    userId: string | null | undefined,
+    actingTokenId: string | null | undefined,
+  ): Promise<boolean> => {
+    if (!userId) return false;
+    const verdict = await authorize(
+      await actorForToken(userId, project.accountId, actingTokenId ?? undefined, { ctx: requestCtx }),
+      PROJECT_ACTIONS.PROJECT_GITOPS_READ,
+      { type: 'project', id: projectId },
+    );
+    return verdict.allowed;
+  };
+
   // CLI PAT first — `isKortixToken` also matches the `kortix_pat_` prefix, so
   // the account-token check MUST run before the API-key check (mirrors the auth
   // middleware ordering).
@@ -1267,6 +1292,8 @@ async function authorizeGitProxyUncached(
           sessionId: projectSessions.sessionId,
           branchName: projectSessions.branchName,
           sessionMetadata: projectSessions.metadata,
+          agentName: projectSessions.agentName,
+          createdBy: projectSessions.createdBy,
         })
         .from(projectSessions)
         .where(
@@ -1277,15 +1304,31 @@ async function authorizeGitProxyUncached(
           ),
         )
         .limit(1);
-      if (!sessionRow || !workspaceMetadataAllowsRepositoryAccess(sessionRow.sessionMetadata)) {
+      if (
+        !sessionRow ||
+        !(await refreshSessionRepositoryAccess(
+          {
+            sessionId: sessionRow.sessionId,
+            projectId,
+            accountId: result.accountId,
+            agentName: sessionRow.agentName ?? null,
+            createdBy: sessionRow.createdBy ?? null,
+            metadata: sessionRow.sessionMetadata,
+          },
+          { only: 'grant' },
+        ))
+      ) {
         return {
           ok: false,
           status: 403,
-          message: 'session workspace does not allow repository access',
+          message: `${SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE}: ${SESSION_REPOSITORY_ACCESS_DENIED_HINT}`,
         };
       }
       if (!sessionRow.branchName) {
         return { ok: false, status: 403, message: 'session has no branch to push' };
+      }
+      if (!(await sessionMayUseRepository(result.userId, result.tokenId))) {
+        return { ok: false, status: 403, message: 'session is not authorized for repository access' };
       }
       sessionPrincipal = {
         kind: 'session',
@@ -1305,7 +1348,7 @@ async function authorizeGitProxyUncached(
       // Thread the acting token so the agent-grant fold fires (userRole ∩ grant)
       // — a bare authorize() would silently skip it.
       if (!(await grantedByProjectRole(result.userId, result.tokenId, sessionPrincipal !== null))) {
-        return { ok: false, status: 403, message: 'token is not authorized for this project' };
+        return { ok: false, status: 403, message: 'token is not authorized for this workspace' };
       }
     }
     return {
@@ -1357,6 +1400,8 @@ async function authorizeGitProxyUncached(
           sessionId: projectSessions.sessionId,
           branchName: projectSessions.branchName,
           sessionMetadata: projectSessions.metadata,
+          agentName: projectSessions.agentName,
+          createdBy: projectSessions.createdBy,
         })
         .from(sessionSandboxes)
         .innerJoin(
@@ -1375,10 +1420,22 @@ async function authorizeGitProxyUncached(
         ))
         .limit(1);
       if (!sandbox) {
-        return { ok: false, status: 403, message: 'sandbox token is not scoped to this project' };
+        return { ok: false, status: 403, message: 'sandbox token is not scoped to this workspace' };
       }
-      if (!workspaceMetadataAllowsRepositoryAccess(sandbox.sessionMetadata)) {
-        return { ok: false, status: 403, message: 'sandbox workspace does not allow Git access' };
+      if (
+        !(await refreshSessionRepositoryAccess(
+          {
+            sessionId: sandbox.sessionId,
+            projectId,
+            accountId: result.accountId,
+            agentName: sandbox.agentName ?? null,
+            createdBy: sandbox.createdBy ?? null,
+            metadata: sandbox.sessionMetadata,
+          },
+          { only: 'grant' },
+        ))
+      ) {
+        return { ok: false, status: 403, message: `sandbox workspace does not allow Git access: ${SESSION_REPOSITORY_ACCESS_DENIED_HINT}` };
       }
       // A session's git authority is its own branch and nothing else — see
       // git-proxy/ref-policy.ts. Refuse rather than widen if the row somehow
@@ -1408,6 +1465,9 @@ async function authorizeGitProxyUncached(
           ),
         )
         .limit(1);
+      if (!(await sessionMayUseRepository(grantRow?.userId, grantRow?.tokenId))) {
+        return { ok: false, status: 403, message: 'session is not authorized for repository access' };
+      }
       return {
         ok: true,
         project,
@@ -1425,7 +1485,7 @@ async function authorizeGitProxyUncached(
     // carries no user identity, so there is no principal to evaluate project
     // grants against — account ownership stays the only rule.
     if (result.accountId !== project.accountId) {
-      return { ok: false, status: 403, message: 'token does not own this project' };
+      return { ok: false, status: 403, message: 'token does not own this workspace' };
     }
     return { ok: true, project, principal: { kind: 'user', userId: null }, agentGrant: null };
   }
@@ -1567,8 +1627,8 @@ export async function resolveProjectGitAccessById(projectId: string): Promise<{
   try {
     const [row] = await db
       .select()
-      .from(projects)
-      .where(eq(projects.projectId, projectId))
+      .from(projectsView)
+      .where(eq(projectsView.projectId, projectId))
       .limit(1);
     if (!row) return null;
     const resolved = await withProjectGitAuth(row);

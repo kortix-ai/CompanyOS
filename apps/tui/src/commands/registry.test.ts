@@ -143,3 +143,63 @@ describe('project commands', () => {
     expect(menuEntries('', FULL, { bogus: true } as never).length).toBe(COMMANDS.length);
   });
 });
+
+describe('multi-agent commands', () => {
+  test('/agents and its aliases open the agents panel; /agent still picks the agent', () => {
+    expect(findCommand('agents')?.name).toBe('agents');
+    expect(findCommand('subagents')?.name).toBe('agents');
+    expect(findCommand('team')?.name).toBe('agents');
+    expect(findCommand('agent')?.name).toBe('agent');
+    expect(menuEntries('agent', FULL)[0]?.name).toBe('agent');
+  });
+
+  test('/workflows, /runs, /tasks and /parent parse and resolve', () => {
+    expect(findCommand(parseSlash('/workflows')?.name ?? '')?.name).toBe('workflows');
+    expect(findCommand('runs')?.name).toBe('workflows');
+    expect(findCommand('tasks')?.name).toBe('tasks');
+    expect(findCommand('parent')?.name).toBe('parent');
+  });
+
+  test('every one needs an open session; /tasks is off where agent teams are off', () => {
+    for (const name of ['agents', 'workflows', 'tasks', 'parent']) {
+      const spec = findCommand(name);
+      if (!spec) throw new Error(`${name} missing`);
+      expect(unavailableReason(spec, EMPTY)).toBe('needs an open session');
+    }
+    const tasks = findCommand('tasks');
+    if (!tasks) throw new Error('tasks missing');
+    expect(unavailableReason(tasks, { ...FULL, flags: { agent_teams: false } })).toBe(
+      'turned off for this workspace',
+    );
+    expect(unavailableReason(tasks, { ...FULL, flags: { agent_teams: true } })).toBeNull();
+  });
+});
+
+describe('workspaces', () => {
+  test('/workspaces is the command; /projects, /project, /accounts and /org still open it', () => {
+    for (const word of ['workspaces', 'workspace', 'projects', 'project', 'accounts', 'org']) {
+      expect(findCommand(word)?.name).toBe('workspaces');
+    }
+    expect(menuEntries('workspa', FULL)[0]?.name).toBe('workspaces');
+  });
+
+  test('the members screen keeps /account as an alias', () => {
+    expect(findCommand('members')?.name).toBe('members');
+    expect(findCommand('account')?.name).toBe('members');
+  });
+
+  test('a command that needs a workspace says so and names /workspaces', () => {
+    const none = { ...FULL, hasProject: false, hasAccount: false };
+    const spec = findCommand('new');
+    expect(spec && unavailableReason(spec, none)).toBe('needs a workspace: /workspaces');
+    const members = findCommand('members');
+    expect(members && unavailableReason(members, none)).toBe('needs a workspace: /workspaces');
+  });
+
+  test('no command name, alias or description says "project"', () => {
+    for (const spec of COMMANDS) {
+      expect(spec.description).not.toMatch(/\bproject/i);
+      expect(spec.name).not.toMatch(/project|account/);
+    }
+  });
+});

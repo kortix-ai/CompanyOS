@@ -10,7 +10,8 @@
 // ============================================================================
 
 
-import { isQuestionTool } from '@kortix/sdk';
+import { STALE_RUNTIME_DELIVERY_ERROR } from '@kortix/shared';
+import { isQuestionTool, replyMessageKey, threadMessageKey } from '@kortix/sdk';
 
 import { UnifiedMarkdown } from '../../markdown/unified-markdown';
 import { detectCommandFromText } from './detect-command';
@@ -22,6 +23,7 @@ import {
   type SessionLogCompaction,
   type SessionLogMessage,
   type SessionLogSegment,
+  type SessionLogAgentRun,
   type SessionLogTurn,
   type SessionMessageAuthor,
   type SessionPrompt,
@@ -37,8 +39,11 @@ import {
   sessionLogTurnSegments,
   sessionPromptActions,
   splitSessionLogTurnWork,
+  isNoGroupActivityTool,
   toolCallMetadata,
+  toolCallConnectorSignIns,
   toolKind,
+  normalizeActivityToolName,
 } from '@kortix/sdk';
 import {
   WarningIcon as AlertTriangle,
@@ -49,11 +54,13 @@ import {
   StopCircleIcon,
 } from '@phosphor-icons/react';
 import { AnimatePresence, m } from 'motion/react';
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AfterFirstPromptContext } from './after-first-prompt';
-import { TranscriptRowsContext } from './transcript-rows';
+import { type TranscriptAuthor, TranscriptRowsContext } from './transcript-rows';
+import { messageWorkerIds, WorkerStatusRows } from './show-work';
+import { TypingIndicator } from './typing-indicator';
 import { AgentBusyRow } from './thread-boot-rows';
-import { MessageRow } from '../turn/message-row';
+import { MESSAGE_TEXT_CLASS, MessageRow } from '../turn/message-row';
 import { agentDisplayLabel } from '../composer/agent-selector';
 import { participantLabel } from '../participants/session-participants';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -63,9 +70,9 @@ import {
   parseSystemNotifications,
   stripSystemPtyText,
 } from './message-parsing';
-import { ActivityBurst } from '../turn/activity-burst';
-import { TurnWorkAccordion } from '../turn/turn-work-accordion';
-import { CompactionFailedRow, CompactionMarker } from '../turn/compaction-card';
+import { ActivityBurst, LiveStepsContext, burstDrawsRow } from '../turn/activity-burst';
+import { TurnWorkFold, WorkFoldContext } from '../turn/turn-work-accordion';
+import { CompactionFailedRow, CompactionMarker, compactionReset } from '../turn/compaction-card';
 import { ExpandableOutput } from '../turn/expandable-output';
 import { isPlanWriteTool } from '../turn/plan-anchor';
 import { TurnFallbackRows } from '../turn/fallback-row';
@@ -75,6 +82,7 @@ import {
   type QueuedPromptState,
   QueuedPromptFailure,
   QueuedPromptProgress,
+  QueuedPromptRecovery,
   type QueuedPromptStatusState,
 } from '../turn/queued-prompt-bubbles';
 import { ShowGroupRenderer } from '../tool/show-group-renderer';
@@ -83,6 +91,8 @@ import { ThrottledMarkdown } from '../turn/throttled-markdown';
 import { TurnViewport } from '../turn/turn-viewport';
 import { UserMessage } from '../turn/user-message';
 import { useOptionalSessionPanel } from '../panel/session-panel-provider';
+import { deriveTurnSources, type TurnSource } from '../panel/shared/derive-panels';
+import { TurnSourcesButton } from '../turn/turn-sources';
 import { Composer as SessionChatInput } from '../composer/composer';
 import { ConnectProviderDialog } from '../models/model-selector';
 import { TurnOutcomes } from '../outcomes/turn-outcomes';
@@ -94,8 +104,8 @@ import type {
 } from '../turn/user-message';
 import type { TurnServedModel } from '../turn/served-model';
 import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { useAnswerStreaming } from '../turn/answer-streaming';
 import { SessionTurnMeta } from './session-turn-meta';
-import { TurnShareButton } from './turn-share';
 import {
   sessionTurnDurationMs,
   sessionTurnEndedAt,
@@ -109,6 +119,9 @@ import { SubagentDialog } from '../agents/subagent-view';
 import { parseNoticeBatch, parseSubagentNotice, type NoticeBatchItem, type SubagentNotice } from '../turn/subagent-notice';
 import { SubagentNoticeRow } from '../turn/subagent-notice-row';
 import { NoticeBatchGroup } from '../turn/notice-batch-group';
+import { PeerMessageRow } from '../turn/peer-message-row';
+import { ParkedAnswerRow, parseParkedQuestionAnswer, type ParkedQuestionAnswer } from '../turn/answered-question-step';
+import { parsePeerMessagePrompt, SPACE_POST_SUMMARY, type PeerMessagePromptInfo } from '@kortix/shared';
 import { ToolPartRenderer, TurnLiveContext } from '../tool/tool-renderers';
 import {
   ImageGenDigestsContext,
@@ -148,7 +161,7 @@ import {
   type TurnEndNotice,
 } from '@kortix/sdk';
 import type { ProviderListResponse } from '@kortix/sdk/react';
-import { isOptimisticSessionPrompt, useSessionWorking } from '@kortix/sdk/react';
+import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessionUnsentPrompts, useSessionWorking } from '@kortix/sdk/react';
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
@@ -420,8 +433,7 @@ interface SessionTurnProps {
   isLast: boolean;
   ownsPlan: boolean;
   sessionId: string;
-  /** The Kortix project and project-session ids. With both, a settled turn
-   *  offers Share (`TurnShareButton`). Absent (a child session): no Share. */
+  /** The Kortix project and project-session ids. */
   projectId?: string;
   projectSessionId?: string;
   sessionStatus: import('../../internal/session-types').SessionStatus | undefined;
@@ -439,7 +451,7 @@ interface SessionTurnProps {
   sessionWorking: boolean;
   /**
    * This turn is the one the agent is on — see `resolveWorkingTurn`. It used
-   * to be `isLast` by definition; a prompt queued mid-turn broke that: OpenCode
+   * to be `isLast` by definition; a prompt queued mid-turn broke that: the runtime
    * persists it as the last user message while the agent is still streaming
    * the turn before, so the shimmer sat under a bubble nobody had started and
    * the live turn looked settled.
@@ -470,7 +482,7 @@ interface SessionTurnProps {
   /**
    * A user message the agent has not reached yet — after the working turn,
    * with no assistant content. Drawn dimmed, like a queued prompt (it IS one:
-   * the server forwarded it and OpenCode holds it until the next step), and
+   * the server forwarded it and the runtime holds it until the next step), and
    * it fades up to full opacity the moment the agent takes it.
    */
   pending: boolean;
@@ -532,6 +544,81 @@ interface SessionTurnProps {
   onEditCancel?: () => void;
   /** Commit the edit: rewind the session at `messageId`, send `text` and the `kept` attachments. */
   onEditSend?: (messageId: string, text: string, kept: NormalizedAttachment[]) => void;
+  /**
+   * This turn answers an agent run (`sessionLogAgentRuns`, KRTX-4732): its "Worked for" row is
+   * the run's row ("Worked for 5m · 3 agents") and folds the run's reports and work. Every answer
+   * of the run stays in view under the row, in order: an agent may give the full answer before
+   * the last report arrives, so no answer is folded away.
+   */
+  agentRun?: SessionLogAgentRun;
+  /** The run's other turns, in order: the host draws no row for them. Keep its identity stable. */
+  runTurns?: readonly SessionLogTurn[];
+  /** Every agent this turn started has reported (`settledLaunches`): its agent rows fold too. */
+  foldStartedWork?: boolean;
+  /** A run's other turn, drawn whole under the turn that started the agents. */
+  runMember?: boolean;
+}
+
+/** A `send_message` call: the agent relaying between colleagues. Inside a run it is noise. */
+function isRelayCall(block: SessionLogBlock): boolean {
+  return block.type === 'tool_call' && block.name.toLowerCase().replace(/[^a-z]/g, '') === 'sendmessage';
+}
+
+/** The segments without the relay calls (`isRelayCall`); the same array when there is none. */
+function withoutRelayCalls(segments: TurnSegments): TurnSegments {
+  let changed = false;
+  const kept = segments.flatMap((segment): TurnSegments => {
+    if (segment.kind === 'standalone' && isRelayCall(segment.block)) {
+      changed = true;
+      return [];
+    }
+    if (segment.kind === 'burst') {
+      const blocks = segment.blocks.filter((block) => !isRelayCall(block));
+      if (blocks.length !== segment.blocks.length) {
+        changed = true;
+        return blocks.length ? [{ ...segment, blocks }] : [];
+      }
+    }
+    return [segment];
+  });
+  return changed ? kept : segments;
+}
+
+/** Agent orchestration besides the `task` / `delegate` kinds: messaging, listing and stopping agents. */
+const AGENT_STEP_TOOLS: ReadonlySet<string> = new Set(['send_message', 'list_agents', 'task_stop']);
+
+/** A call that starts, messages, checks or stops an agent. */
+function isAgentStepCall(block: ToolCallBlock): boolean {
+  const kind = toolKind(block.name);
+  return kind === 'task' || kind === 'delegate' || AGENT_STEP_TOOLS.has(normalizeActivityToolName(block.name));
+}
+
+/**
+ * Kortix grouping (KRTX-5238): a turn's agent orchestration is work like any other step. Each
+ * call that starts, messages, checks or stops an agent joins the run of steps around it, so a
+ * turn that starts four agents and runs six commands reads as one row, the way Claude Code
+ * groups a turn. The run's row says while its agents still work (`AgentsWorkingContext`). A
+ * call waiting on the person keeps its own row. Web only: the SDK's segments stay as they are
+ * for the other hosts.
+ */
+function groupAgentSteps(segments: TurnSegments, permissions: PermissionRequest[]): TurnSegments {
+  let changed = false;
+  const out: TurnSegments = [];
+  for (const segment of segments) {
+    let next = segment;
+    if (segment.kind === 'standalone' && isAgentStepCall(segment.block) && !getPermissionForTool(permissions, segment.block.call_id)) {
+      next = { kind: 'burst', blocks: [segment.block] };
+      changed = true;
+    }
+    const prev = out.at(-1);
+    if (next.kind === 'burst' && prev?.kind === 'burst') {
+      out[out.length - 1] = { kind: 'burst', blocks: [...prev.blocks, ...next.blocks] };
+      changed = true;
+    } else {
+      out.push(next);
+    }
+  }
+  return changed ? out : segments;
 }
 
 /**
@@ -619,6 +706,9 @@ export function resolveTurnError(turn: SessionLogTurn): string | undefined {
   }
   return undefined;
 }
+
+/** How kortixd's `PARKED_QUESTION_RESULT` starts: a question nobody answered live. */
+const PARKED_QUESTION_PREFIX = 'Nobody answered yet.';
 
 /** The text a call's result carries (a v1 part's `output` or `error`). */
 function resultText(call: ToolCallBlock): string {
@@ -750,6 +840,12 @@ export function openTextBlock(
 
 /** The turn's reply blocks, each call in its open shape (`sessionLogOpenCall`). One array per turn object. */
 const openBlocks = new WeakMap<SessionLogTurn, SessionLogBlock[]>();
+
+const NO_SOURCES: TurnSource[] = [];
+
+function isToolCallBlock(block: SessionLogBlock): block is ToolCallBlock {
+  return block.type === 'tool_call';
+}
 function turnBlocks(turn: SessionLogTurn): SessionLogBlock[] {
   let list = openBlocks.get(turn);
   if (!list) {
@@ -778,7 +874,13 @@ function useTurnQueueTone({
   pending,
   pendingPrompt,
   interruptedBeforeRun,
-}: Pick<SessionTurnProps, 'pending' | 'pendingPrompt' | 'interruptedBeforeRun'>) {
+  sessionId,
+  projectSessionId,
+}: Pick<SessionTurnProps, 'pending' | 'pendingPrompt' | 'interruptedBeforeRun' | 'sessionId' | 'projectSessionId'>) {
+// A prompt sent while offline: its POST waits for the network, so it is not
+// "sending" yet (finding 07). The SDK keys unsent sends by the project session
+// (the id the prompt was posted to), not the runtime `ses_…` id of the turn.
+const unsentIds = useSessionUnsentPrompts(projectSessionId ?? sessionId);
 // A Stop ended the turn before a step opened under this message, or the
 // prompt still waits for delivery. Both keep the queue tone on the bubble;
 // only a delivery failure adds text.
@@ -792,9 +894,14 @@ const queuedStatus: QueuedPromptStatusState | null =
       : pendingPrompt?.reason === 'held'
         ? 'held'
         : pendingPrompt &&
-            (isOptimisticSessionPrompt(pendingPrompt) || pendingPrompt.state === 'delivering')
-          ? 'sending'
-          : statusState;
+            isOptimisticSessionPrompt(pendingPrompt) &&
+            // The SDK lists a held send by its wire message id, else its client id.
+            unsentIds.includes(pendingPrompt.message_id ?? pendingPrompt.client_message_id)
+          ? 'unsent'
+          : pendingPrompt &&
+              (isOptimisticSessionPrompt(pendingPrompt) || pendingPrompt.state === 'delivering')
+            ? 'sending'
+            : statusState;
   return { queueState, statusState, queuedStatus };
 }
 
@@ -813,7 +920,7 @@ const turnError = useMemo(() => resolveTurnError(turn), [turn]);
  * renders nothing, hides what really went wrong. The identity is right here
  * on the message; read it
  * through the SDK's single `isAbortError` classifier, which recognizes both
- * real producers: the opencode wire's `MessageAbortedError` and the client's
+ * real producers: the runtime wire's `MessageAbortedError` and the client's
  * synthesized `AbortError` patch applied when the user hits Stop.
  */
 const turnErrorIsAbort = useMemo(() => deriveTurnErrorAbortState(turn).isAbort, [turn]);
@@ -909,6 +1016,10 @@ function collectAnsweredQuestions(
     // evidence it was already answered (no subsequent content).
     if (isPending && !hasSubsequentContent) continue;
 
+    // A parked question was not answered in this turn: it waits in Review, and
+    // its answer later draws as its own row (`ParkedAnswerRow`). The tool sets
+    // `parked` (kortixd tools.ts); its text says nobody answered yet.
+    if (toolCallMetadata(call).parked === true || resultText(call).startsWith(PARKED_QUESTION_PREFIX)) continue;
     const serverAnswers = toolCallMetadata(call).answers as unknown[] | undefined;
     const cached = optimisticAnswersCache.get(call.id);
     const toolOutput = call.status === 'complete' ? resultText(call) : undefined;
@@ -1015,6 +1126,24 @@ type PromptText = { text: string; synthetic: boolean; ignored: boolean };
  * A user message's text as its v1 text parts held it: a text block, or an
  * `ignored` text (a model-invisible `harness` block whose data is the part).
  */
+/**
+ * Whether a turn's prompt is a notice from another agent, not something a
+ * person wrote: a peer message (`send_message`), a subagent or teammate that
+ * finished, or a batch of those. The agent's work continues across it, so the
+ * thread spaces it like a continuation, not like a new prompt.
+ */
+export function isAgentNoticeTurn(turn: Pick<SessionLogTurn, 'user'>): boolean {
+  // A stream delta remakes the turns, not the prompt: read each prompt once.
+  const known = agentNoticeOf.get(turn.user);
+  if (known !== undefined) return known;
+  const notice = promptTexts(turn.user).some(
+    (t) => !!parsePeerMessagePrompt(t.text) || !!parseSubagentNotice(t.text) || (parseNoticeBatch(t.text)?.length ?? 0) > 1,
+  );
+  agentNoticeOf.set(turn.user, notice);
+  return notice;
+}
+const agentNoticeOf = new WeakMap<SessionLogMessage, boolean>();
+
 export function promptTexts(message: SessionLogMessage): PromptText[] {
   return message.blocks.flatMap((b): PromptText[] => {
     if (b.type === 'text') return [{ text: b.text, synthetic: b.synthetic === true, ignored: false }];
@@ -1059,6 +1188,30 @@ const subagentNotice = useMemo<SubagentNotice | null>(() => {
   for (const t of texts) {
     const notice = parseSubagentNotice(t.text);
     if (notice) return notice;
+  }
+  return null;
+}, [texts, sessionReport, noticeBatch]);
+// A message from another Kortix session (`send_message`). The API delivers it as
+// harness context (`synthetic`), so the bubble, which draws only what a person
+// typed, never shows it: its row is drawn here. A typed one stays the bubble's.
+const peerMessage = useMemo<PeerMessagePromptInfo | null>(() => {
+  if (sessionReport || noticeBatch) return null;
+  for (const t of texts) {
+    if (!t.synthetic) continue;
+    const info = parsePeerMessagePrompt(t.text);
+    if (info) return info;
+  }
+  return null;
+}, [texts, sessionReport, noticeBatch]);
+// The answer to a question that parked (session-asks): the API delivers it as
+// harness context, so it is never a bubble. It draws as the answered-question
+// row the turn showed before parking existed.
+const parkedAnswer = useMemo<ParkedQuestionAnswer | null>(() => {
+  if (sessionReport || noticeBatch) return null;
+  for (const t of texts) {
+    if (!t.synthetic) continue;
+    const answer = parseParkedQuestionAnswer(t.text);
+    if (answer) return answer;
   }
   return null;
 }, [texts, sessionReport, noticeBatch]);
@@ -1116,7 +1269,7 @@ const commandOutput = useMemo(() => {
   const source = Array.isArray(commands) ? commands.find((c) => c.name === commandForTurn.name)?.source : undefined;
   return source === 'skill' ? undefined : commandForTurn;
 }, [commandForTurn, commands]);
-  return { sessionReport, noticeBatch, subagentNotice, systemMessages, hasVisibleUserContent, userMessageText, commandForTurn, commandOutput };
+  return { sessionReport, noticeBatch, subagentNotice, peerMessage, parkedAnswer, systemMessages, hasVisibleUserContent, userMessageText, commandForTurn, commandOutput };
 }
 
 /** The throttled working status of the working turn: one status change per
@@ -1296,16 +1449,6 @@ function useTurnSettledMeta({
 // now SessionTurnMeta's job, from turnDurationMs.
 const turnEndedAt = useMemo(() => sessionTurnEndedAt(turn), [turn]);
 const turnDurationMs = useMemo(() => sessionTurnDurationMs(turn), [turn]);
-const [liveDuration, setLiveDuration] = useState('');
-useEffect(() => {
-  if (!working) return;
-  const { startedAt } = sessionTurnSpan(turn);
-  if (startedAt == null) return;
-  const update = () => setLiveDuration(formatDuration(Date.now() - startedAt));
-  update();
-  const timer = setInterval(update, 1000);
-  return () => clearInterval(timer);
-}, [working, turn]);
 // Cost info (only when not working): the turn's cost, priced by the
 // transcript's `sessionLogTurns` call with the model pricing lookup.
 const costInfo = !working ? (turn.cost ?? undefined) : undefined;
@@ -1416,7 +1559,7 @@ const segments = useMemo(() => {
 
 /**
  * Shell mode — a live shell tool replaces the whole turn scaffold.
- * @deprecated Renders an OpenCode shell turn (session.shell; pi has none). OpenCode is sunset (2026-10-23): no new code; delete with OpenCode.
+ * @deprecated Renders an OpenCode shell turn (session.shell; pi has none). Only a transcript OpenCode wrote holds one; this keeps it readable. No new code.
  */
 function TurnShellMode(
   props: Pick<SessionTurnProps, 'sessionId' | 'disableToolNavigation' | 'onPermissionReply' | 'providers' | 'permissions'> & {
@@ -1496,6 +1639,7 @@ const openCompactionSummary = useCallback(() => {
           running={compactionRunning}
           summary={response}
           onOpenSummary={onOpenCompactionSummary ? openCompactionSummary : undefined}
+          reset={compactionReset(compactionInfo.block)}
         />
       </div>
     );
@@ -1536,27 +1680,37 @@ function TurnSessionReport({ report }: { report: SessionReport }) {
 /** The user side of a turn: the report card, the system-pill line, and the
  *  user bubble (hidden for notification-only turns). */
 function TurnUserBlock(
-  props: Pick<SessionTurnProps, 'turn' | 'author' | 'showAuthor' | 'pending' | 'interruptedBeforeRun' | 'pendingPrompt' | 'onRetryQueued' | 'onRemoveQueued' | 'queuedPromptViewer' | 'pendingAttachments' | 'uploadStatus' | 'pendingText' | 'agentNames' | 'commandMessages' | 'commands' | 'sessionId' | 'ownsPlan' | 'onRewind' | 'rewindDisabled' | 'editingText' | 'editPending' | 'onEditCancel' | 'onEditSend' | 'onOpenPastedContent'> & {
+  props: Pick<SessionTurnProps, 'turn' | 'author' | 'showAuthor' | 'pending' | 'interruptedBeforeRun' | 'pendingPrompt' | 'onRetryQueued' | 'onRemoveQueued' | 'queuedPromptViewer' | 'pendingAttachments' | 'uploadStatus' | 'pendingText' | 'agentNames' | 'commandMessages' | 'commands' | 'sessionId' | 'projectId' | 'ownsPlan' | 'onRewind' | 'rewindDisabled' | 'editingText' | 'editPending' | 'onEditCancel' | 'onEditSend' | 'onOpenPastedContent'> & {
     model: TurnModelState;
     queueTone: TurnQueueTone;
     userContent: TurnUserContentState;
+    /** True when the turn's notice row renders in the work fold instead (KRTX-4732). */
+    noticeInWork?: boolean;
   },
 ) {
-  const { userContent } = props;
-  const { sessionReport, noticeBatch, subagentNotice, systemMessages, hasVisibleUserContent } = userContent;
+  const { userContent, noticeInWork } = props;
+  const { sessionReport, noticeBatch, subagentNotice, peerMessage, parkedAnswer, systemMessages, hasVisibleUserContent } = userContent;
   // P5.6: the note a partial restore left for the agent is a notice, not a person's prompt.
   if (isSessionLogRestoreNote(props.turn.user)) return <RestoreNoteMarker />;
   return (
     <>
-      {noticeBatch ? (
+      {/* A notice turn's row folds into the work fold (`workNotice`), so the
+          parent's answer is the only top-level message (KRTX-4732). A parked
+          answer and a session report cannot coexist with a notice row, so the
+          fold never hides one of those. */}
+      {!noticeInWork && (noticeBatch ? (
         <NoticeBatchGroup items={noticeBatch} />
       ) : subagentNotice ? (
         <SubagentNoticeRow notice={subagentNotice} />
+      ) : peerMessage ? (
+        <PeerMessageRow info={peerMessage} />
+      ) : parkedAnswer ? (
+        <ParkedAnswerRow answer={parkedAnswer} />
       ) : (
         sessionReport && <TurnSessionReport report={sessionReport} />
-      )}
+      ))}
       {/* ── System message indicator — shown for kortix_system-only messages ── */}
-      {!hasVisibleUserContent && !sessionReport && !noticeBatch && systemMessages.length > 0 && (
+      {!hasVisibleUserContent && !sessionReport && !noticeBatch && !peerMessage && !parkedAnswer && systemMessages.length > 0 && (
         <SystemMessageIndicator messages={systemMessages} />
       )}
       {hasVisibleUserContent && <TurnUserBubble {...props} />}
@@ -1566,16 +1720,18 @@ function TurnUserBlock(
 
 /** The user message bubble — dimmed while the prompt waits in the queue. */
 function TurnUserBubble(
-  props: Pick<SessionTurnProps, 'turn' | 'author' | 'showAuthor' | 'pending' | 'interruptedBeforeRun' | 'pendingPrompt' | 'onRetryQueued' | 'onRemoveQueued' | 'queuedPromptViewer' | 'pendingAttachments' | 'uploadStatus' | 'pendingText' | 'agentNames' | 'commandMessages' | 'commands' | 'sessionId' | 'ownsPlan' | 'onRewind' | 'rewindDisabled' | 'editingText' | 'editPending' | 'onEditCancel' | 'onEditSend' | 'onOpenPastedContent'> & {
+  props: Pick<SessionTurnProps, 'turn' | 'author' | 'showAuthor' | 'pending' | 'interruptedBeforeRun' | 'pendingPrompt' | 'onRetryQueued' | 'onRemoveQueued' | 'queuedPromptViewer' | 'pendingAttachments' | 'uploadStatus' | 'pendingText' | 'agentNames' | 'commandMessages' | 'commands' | 'sessionId' | 'projectId' | 'ownsPlan' | 'onRewind' | 'rewindDisabled' | 'editingText' | 'editPending' | 'onEditCancel' | 'onEditSend' | 'onOpenPastedContent'> & {
     queueTone: TurnQueueTone;
     userContent: TurnUserContentState;
+    /** The host's toolbar actions for this message (`TranscriptRows.messageActions`), given its text. */
+    rowActions?: (text: string) => { lead?: ReactNode; trail?: ReactNode } | undefined;
   },
 ) {
   const { hasVisibleUserContent } = props.userContent;
   const {
     turn, author, showAuthor, pending, pendingPrompt, interruptedBeforeRun,
     pendingAttachments, uploadStatus, pendingText, agentNames,
-    commandMessages, commands, sessionId, ownsPlan, onRewind, rewindDisabled,
+    commandMessages, commands, sessionId, projectId, ownsPlan, onRewind, rewindDisabled,
     editingText, editPending, onEditCancel, onEditSend,
     onRetryQueued, onRemoveQueued, queuedPromptViewer, onOpenPastedContent,
   } = props;
@@ -1616,8 +1772,11 @@ function TurnUserBubble(
           onEditCancel={onEditCancel}
           onEditSend={onEditSend}
           onOpenPastedContent={onOpenPastedContent}
+          rowActions={props.rowActions}
           deliveryStatus={
-            queuedStatus === 'failed' ? (
+            pendingPrompt?.last_error === STALE_RUNTIME_DELIVERY_ERROR ? (
+              <QueuedPromptRecovery projectId={projectId} onRemove={onRemoveQueued && promptActions.removable ? () => onRemoveQueued(pendingPrompt.prompt_id) : undefined} />
+            ) : queuedStatus === 'failed' ? (
               <QueuedPromptFailure
                 lastError={pendingPrompt?.last_error}
                 onRetry={
@@ -1631,7 +1790,7 @@ function TurnUserBubble(
                     : undefined
                 }
               />
-            ) : queuedStatus === 'sending' || queuedStatus === 'queued' || queuedStatus === 'interrupted' ? (
+            ) : queuedStatus === 'sending' || queuedStatus === 'queued' || queuedStatus === 'interrupted' || queuedStatus === 'unsent' ? (
               <QueuedPromptProgress state={queuedStatus} />
             ) : undefined
           }
@@ -1652,27 +1811,37 @@ function TurnToolBlocks(
     model: TurnModelState;
     segments: TurnSegments;
     conversationDensity: ConversationDensity;
-    /** False keeps today's flat render (inline text-and-questions mode). */
-    fold: boolean;
-    durationMs: number | null;
+    /** The turn's notice row (a sub-agent's report, a teammate's update), first, before the work it led to (KRTX-4732). */
+    workNotice?: ReactNode;
+    /** The error rows, before the segment at `index` (`turnErrorSegmentIndex`): the turn failed and went on. */
+    errorRow?: { index: number; node: ReactNode };
   },
 ) {
-  const {
-    turn, sessionId, permissions, onPermissionReply, disableToolNavigation,
-    model, segments, conversationDensity, fold, durationMs,
-  } = props;
+  const { turn, sessionId, permissions, onPermissionReply, disableToolNavigation, model, segments, conversationDensity, workNotice, errorRow } = props;
   const { working, hasSteps, hasReasoning } = model;
-  // KRTX-2113: a settled turn folds its work behind one "Worked for" row and
-  // keeps the `show` deliverables and the final text below it. Segments that
-  // render nothing (a hidden tool, a plumbing-only burst) are dropped first,
-  // so they can neither be the only "work" nor stand between the final text
-  // and the end of the turn.
-  // Settled turns only: while working the split is null anyway, and the
-  // filter re-runs the burst steps on every SSE frame.
-  const split = useMemo(
-    () => (fold && !working ? splitSessionLogTurnWork(segments.filter(segmentRendersSomething), { working }) : null),
-    [fold, segments, working],
+  // The turn reads in call order, the way Claude.ai draws one: the agent's words in full, and
+  // each run of steps between them as one closed row that only the reader opens. No row over
+  // the whole turn folds the work or the words away (KRTX-5238).
+  // A turn whose only work started agents has no steps, but its agent rows are what the
+  // person tracks: they draw.
+  const startedWork = useMemo(
+    () =>
+      segments.some((segment) =>
+        segment.kind === 'standalone'
+          ? toolKind(segment.block.name) === 'task'
+          : segment.kind === 'burst' && segment.blocks.some((block) => block.type === 'tool_call' && toolKind(block.name) === 'task'),
+      ),
+    [segments],
   );
+  // "Fold finished work" (Appearance): a settled turn's steps and interim words fold under one
+  // "Worked for" line; its deliverables and its final words stay open. Off by default.
+  const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
+  const workSplit = useMemo(
+    () => (foldFinishedWork ? splitSessionLogTurnWork(segments, { working }) : null),
+    [foldFinishedWork, segments, working],
+  );
+  const folded = useMemo(() => new Set(workSplit?.work ?? []), [workSplit]);
+  const [workOpen, setWorkOpen] = useState(false);
   // Settled turns only: while the turn runs, the next step has not happened yet.
   const recovered = useMemo(
     () => (working ? NO_RECOVERED_CALLS : recoveredShellFailures(turnBlocks(turn))),
@@ -1733,7 +1902,7 @@ function TurnToolBlocks(
 			      questions are dropped entirely. Additionally, answered
 			      questions are dropped when rendering inline content (below),
 			      since that mode shows them already, in natural order. */}
-    {(working || hasSteps || hasReasoning) && turn.assistant.length > 0 && (
+    {(working || hasSteps || hasReasoning || startedWork || !!workNotice) && (turn.assistant.length > 0 || !!workNotice) ? (
       // Every tool row below — the bursts' rows and the standalone ones —
       // reads this to tell a call that has not spoken YET from one that never
       // will. Provided here rather than per-row because `working` is a fact
@@ -1745,22 +1914,39 @@ function TurnToolBlocks(
        <ImageGenDigestsContext.Provider value={imageGenDigests}>
        <ImageGenRunsContext.Provider value={imageGenRuns}>
        <InTranscriptTurnContext.Provider value>
-        <div className="space-y-3">
-          {/* One keyed array in both states, so the hoisted deliverables and
-              the final text keep their instances at settle: a `show` iframe
-              does not reload and the final markdown does not re-parse. While
-              working (or settled with nothing to fold) it is the plain stream.
-              Settled, the work leaves for the "Worked for" row, which mounts
-              closed. The cost: the work disappears at once, not in a fold. */}
-          {split
-            ? [
-                <TurnWorkAccordion key="turn-work" durationMs={durationMs}>
-                  {split.work.map(renderSegment)}
-                </TurnWorkAccordion>,
-                ...split.hoisted.map(renderSegment),
-                ...split.final.map(renderSegment),
-              ]
-            : segments.map(renderSegment)}
+        {/* `gap`, not `space-y`: a hidden work segment takes no gap. */}
+        <div className="flex flex-col gap-3 empty:hidden">
+          {/* One keyed list in both states: each segment keeps its wrapper and its position, so
+              nothing remounts when the turn ends, a `show` iframe does not reload, and a row the
+              reader opened stays open. The notice row the turn's prompt carried reads first. */}
+          {workNotice && (
+            <div key="turn-notice" className="min-w-0">
+              <WorkFoldContext.Provider value={!working}>{workNotice}</WorkFoldContext.Provider>
+            </div>
+          )}
+          {segments.map((segment, index) => {
+            const node = renderSegment(segment);
+            const failedHere = errorRow?.index === index ? <Fragment key="turn-error">{errorRow.node}</Fragment> : null;
+            if (!node) return failedHere;
+            const isWork = folded.has(segment);
+            return (
+              <Fragment key={node.key}>
+                {failedHere}
+                {segment === workSplit?.work[0] && (
+                  <TurnWorkFold
+                    durationMs={sessionTurnDurationMs(turn)}
+                    open={workOpen}
+                    onToggle={() => setWorkOpen((open) => !open)}
+                  />
+                )}
+                {/* Folded work stays mounted, hidden: a toggle remounts nothing. */}
+                <div className={cn('min-w-0', isWork && !workOpen && 'hidden')}>
+                  {/* A run of steps names what it did ("Ran 9 commands, read 2 files"). */}
+                  <WorkFoldContext.Provider value={segment.kind !== 'text'}>{node}</WorkFoldContext.Provider>
+                </div>
+              </Fragment>
+            );
+          })}
         </div>
        </InTranscriptTurnContext.Provider>
        </ImageGenRunsContext.Provider>
@@ -1768,6 +1954,9 @@ function TurnToolBlocks(
        </ImageGenPathsContext.Provider>
        </RecoveredCallsContext.Provider>
       </TurnLiveContext.Provider>
+    ) : (
+      // No steps section (a text-only turn): the error still sits before the later reply's words.
+      errorRow?.node ?? null
     )}
     </>
   );
@@ -1791,6 +1980,54 @@ function turnSegmentKey(segment: SessionLogSegment): string | null {
 function segmentRendersSomething(segment: SessionLogSegment): boolean {
   if (segment.kind === 'burst') return sessionLogBurstSteps(segment.blocks).length > 0;
   return turnSegmentKey(segment) !== null;
+}
+
+/**
+ * The segments a messages-only thread (`TranscriptRows.messagesOnly`) draws:
+ * the agent's words and the deliverables it showed on purpose (`show`,
+ * `image_gen`), plus a call that waits on the person's permission or started a
+ * connector sign-in (its Connect card). Never a
+ * burst (tools, thinking) or another standalone call (a sub-agent card).
+ * Settled, the agent's sentences between its steps stay, in order, before the
+ * deliverables and the final text: a chat keeps what was said to you.
+ * Exported for its test.
+ */
+export function messageOnlySegments(
+  segments: TurnSegments,
+  options: { working: boolean; permissions: readonly PermissionRequest[] },
+): TurnSegments {
+  const visible = segments.filter(segmentRendersSomething);
+  const kept = (segment: SessionLogSegment) => {
+    if (segment.kind === 'burst') return false;
+    // A blank text segment (the router's empty text before a hand-off) renders an empty
+    // element, and the words after it took the column's gap: a blank line above short answers.
+    if (segment.kind === 'text') return segment.block.text.trim() !== '';
+    if (segment.kind === 'show-group') return true;
+    return (
+      isNoGroupActivityTool(segment.block.name) ||
+      !!getPermissionForTool(options.permissions, segment.block.call_id) ||
+      // The call that started a connector sign-in: its Connect card waits on the person.
+      toolCallConnectorSignIns(segment.block).length > 0
+    );
+  };
+  // Settled: the agent's own words stay where it said them (the sentences between its steps), then
+  // the cards, then the final answer. Only text and the kinds above pass `kept`: no tool rows.
+  const split = options.working ? null : splitSessionLogTurnWork(visible, { working: false });
+  return (split ? [...split.work, ...split.hoisted, ...split.final] : visible).filter(kept);
+}
+
+/**
+ * Under a messages-only thread's agent message: while a worker the turn
+ * started still runs, who it is and for how long. The work itself stays out
+ * of the chat (no "Show work"); the full session shows it. Exported for its test.
+ */
+export function TurnMessageWork(
+  props: Pick<SessionTurnProps, 'turn'> & { front: boolean },
+) {
+  const { turn, front } = props;
+  // Any turn: a follow-up sent while a worker runs must not hide it. A row shows only while its worker works.
+  const started = useMemo(() => (front ? messageWorkerIds(turnBlocks(turn), []) : []), [front, turn]);
+  return started.length > 0 ? <WorkerStatusRows sessionIds={started} /> : null;
 }
 
 function TurnSegment({
@@ -1890,13 +2127,6 @@ export function TurnAssistantBlock(
   const { shouldUseInlineContent, inlineContentParts } = answered;
   return (
     <>
-    {/* ── Screen reader ──
-        Announce COMPLETION only. Mirroring the full response here duplicated
-        every turn in the DOM, so select-all across the transcript copied each
-        answer twice. The visible markdown is already in the a11y tree. */}
-    <div className="sr-only" aria-live="polite">
-      {!working && response && !stopped ? tHardcodedUi.raw('i18nComplete.text7889d06f7235') : ''}
-    </div>
     {/* Inline content: text and answered questions rendered in natural order.
 			    Works both during streaming and after completion. */}
       {shouldUseInlineContent ? (
@@ -1912,6 +2142,16 @@ export function TurnAssistantBlock(
           answeredQuestionCalls={answered.answeredQuestionCalls}
         />
       )}
+    {/* ── Screen reader ──
+        Announce COMPLETION only. Mirroring the full response here duplicated
+        every turn in the DOM, so select-all across the transcript copied each
+        answer twice. The visible markdown is already in the a11y tree.
+        Last, not first: in its parent's `space-y-*` column a first child that
+        takes no space still pushed the text below it down by the gap (a blank
+        line above every short answer). */}
+    <div className="sr-only" aria-live="polite">
+      {!working && response && !stopped ? tHardcodedUi.raw('i18nComplete.text7889d06f7235') : ''}
+    </div>
     </>
   );
 }
@@ -2058,12 +2298,79 @@ function TurnAutoRetryNote({ count }: { count: number }) {
   );
 }
 
+/**
+ * Where a turn's error row goes among its steps: before the first segment a LATER reply drew, or
+ * after it when that segment is a run of steps that also holds the failed attempt's steps.
+ * A turn that failed and then went on (another attempt, a follow-up reply) shows the failure
+ * where it happened, not under the work that came after it. Null: the failed reply is the last
+ * one, or nothing after it drew, so the row goes after the turn's steps and answer.
+ */
+export function turnErrorSegmentIndex(
+  turn: Pick<SessionLogTurn, 'assistant'>,
+  segments: ReadonlyArray<SessionLogSegment>,
+): number | null {
+  const failed = turn.assistant.findIndex((message) => message.error);
+  if (failed < 0 || failed === turn.assistant.length - 1) return null;
+  const later = new Set<SessionLogBlock>(turn.assistant.slice(failed + 1).flatMap((message) => message.blocks));
+  const blocksOf = (segment: SessionLogSegment) => (segment.kind === 'burst' || segment.kind === 'show-group' ? segment.blocks : [segment.block]);
+  const index = segments.findIndex((segment) => blocksOf(segment).some((block) => later.has(block)));
+  if (index < 0) return null;
+  // A run of steps that spans the failure (the failed attempt's steps and the next one's) reads
+  // as one row: the error goes after it, before the words that followed.
+  const spans = blocksOf(segments[index]!).some((block) => !later.has(block));
+  if (!spans) return index;
+  return index + 1 < segments.length ? index + 1 : null;
+}
+
+/** The turn's error rows: the failure (or a space thread's calm line) and the auto-retry note.
+ *  An automatic provider-error recovery chain (KRTX-2597) renders ONE terminal row: a turn whose
+ *  failure the harness already continued (`turn.autoRetry?.continued`) yields its row to the
+ *  continuation's outcome, and the chain's end annotates how many automatic retries ran. */
+function TurnErrorRows({
+  turn,
+  errors,
+  quietBusy,
+  modelOptions,
+  projectId,
+  projectSessionId,
+}: Pick<SessionTurnProps, 'turn' | 'modelOptions' | 'projectId' | 'projectSessionId'> & { errors: TurnErrorState; quietBusy?: boolean }) {
+  const { turnErrorRow, turnErrorRowDetails, turnErrorRaw } = errors;
+  if (!turnErrorRow.text || turn.autoRetry?.continued) return null;
+  return (
+    <>
+      {quietBusy ? (
+        // A space's thread (messages only): one calm line with Retry; a stop has its own "Stopped" line.
+        turnErrorRow.isAbort ? null : (
+          <TurnFailedLine projectId={projectId} projectSessionId={projectSessionId} turn={turn} errorText={turnErrorRow.text} />
+        )
+      ) : (
+        <TurnErrorDisplay
+          errorText={turnErrorRow.text}
+          errorDetails={turnErrorRowDetails}
+          errorRaw={turnErrorRaw}
+          isAbort={turnErrorRow.isAbort}
+          modelOptions={modelOptions}
+        />
+      )}
+      {!turnErrorRow.isAbort && !!turn.autoRetry?.retries && <TurnAutoRetryNote count={turn.autoRetry.retries} />}
+    </>
+  );
+}
+
 /** The turn's footer: the working row, the error banner, the outcomes, the
  *  action bar, the connect-provider dialog, and who stopped the turn. */
 function TurnFooter(
   props: Pick<SessionTurnProps, 'turn' | 'sessionId' | 'projectId' | 'projectSessionId' | 'suppressBusyIndicator' | 'awaitingUser' | 'providers' | 'servedModel' | 'stoppedBy' | 'modelOptions'> & {
     /** The row's floating toolbar draws the action bar instead (`TranscriptRowsContext`). */
     hideActionBar?: boolean;
+    /** The busy line says only that the agent works, never which tool runs (`messagesOnly`). */
+    quietBusy?: boolean;
+    /** The turn's live run of steps draws the live line (`LiveStepsContext`): no busy row under it. */
+    liveInSteps?: boolean;
+    /** The web pages this response read (`deriveTurnSources`). */
+    sources: TurnSource[];
+    /** The caller drew the error rows where the turn failed (`TurnErrorRows`). */
+    errorPlaced?: boolean;
     model: TurnModelState;
     errors: TurnErrorState;
     answered: TurnAnsweredState;
@@ -2081,7 +2388,7 @@ function TurnFooter(
     projectId, projectSessionId,
   } = props;
   const { working, response } = model;
-  const { turnError, turnErrorRow, turnErrorRowDetails, turnErrorRaw } = errors;
+  const { turnError } = errors;
   const { statusPhrase, statusElapsedLabel } = status;
   const { retryInfo, retryMessage, retrySecondsLeft } = retry;
   const { turnEndedAt, turnDurationMs, costInfo } = meta;
@@ -2092,24 +2399,12 @@ function TurnFooter(
         working={working}
         turnError={turnError}
         tHardcodedUi={tHardcodedUi}
+        hasText={model.response.trim() !== ''}
+        openText={model.openText?.block.text}
       />
-    {/* ── Error (abort / failure banner) ──
-        An automatic provider-error recovery chain (KRTX-2597) renders ONE
-        terminal row: a turn whose failure the harness already continued
-        (`turn.autoRetry?.continued`) yields its row to the continuation's
-        outcome, and the chain's end annotates how many automatic retries
-        already ran. */}
-    {turnErrorRow.text && !turn.autoRetry?.continued && (
-      <TurnErrorDisplay
-        errorText={turnErrorRow.text}
-        errorDetails={turnErrorRowDetails}
-        errorRaw={turnErrorRaw}
-        isAbort={turnErrorRow.isAbort}
-        modelOptions={modelOptions}
-      />
-    )}
-    {turnErrorRow.text && !turnErrorRow.isAbort && !turn.autoRetry?.continued && !!turn.autoRetry?.retries && (
-      <TurnAutoRetryNote count={turn.autoRetry.retries} />
+    {/* The error sits where the turn failed (`TurnErrorRows`), unless the caller placed it. */}
+    {!props.errorPlaced && (
+      <TurnErrorRows turn={turn} errors={errors} quietBusy={props.quietBusy} modelOptions={modelOptions} projectId={projectId} projectSessionId={projectSessionId} />
     )}
     {/* A stopped turn remains distinct from a completed answer, including an own stop. */}
     {!working && !turn.autoRetry?.continued && (stoppedBy || errors.turnErrorIsAbort) && <TurnStoppedBy name={stoppedBy ?? undefined} />}
@@ -2121,7 +2416,7 @@ function TurnFooter(
         Gated on `!working` for the same reason the action bar is — an
         outcome is a settled fact, and a card that appears mid-stream would
         claim a change request exists before the server has one. */}
-      {!working && <TurnOutcomes turnKey={turn.id} />}
+      {!working && <TurnOutcomes turnKey={turn.id} text={response} />}
 
       {/* ── Action bar (copy + turn meta) ──
           Gated on `!working` only. A turn that ends in tool calls has no closing
@@ -2134,8 +2429,12 @@ function TurnFooter(
           On touch there is no hover, so Copy and the turn's finished-at /
           duration / cost would be permanently invisible, and tap-emulated
           `:hover` would leave exactly one arbitrary turn's bar lit. */}
-      {!working && !props.hideActionBar && (
+      {/* A turn that ended in tool calls alone ("Worked for 13s") has nothing to
+          copy: no bar, so no empty hover band under it. */}
+      {!working && !props.hideActionBar && hasCopyableResponse(response, answered.inlineContentParts) && (
         <TurnActionBar
+          turnId={turn.id}
+          sources={props.sources}
           response={response}
           inlineContentParts={answered.inlineContentParts}
           turnEndedAt={turnEndedAt}
@@ -2143,17 +2442,6 @@ function TurnFooter(
           costInfo={costInfo}
           servedModel={servedModel}
           tHardcodedUi={tHardcodedUi}
-          // A continuation turn's id names a compaction marker, not a user
-          // message, so it has no response of its own to share.
-          share={
-            turn.continues
-              ? undefined
-              : {
-                  projectId,
-                  sessionId: projectSessionId,
-                  turnId: turn.id,
-                }
-          }
         />
       )}
     <ConnectProviderDialog
@@ -2165,6 +2453,52 @@ function TurnFooter(
   );
 }
 
+/**
+ * A failed turn in a messages-only thread: "Something went wrong · Retry".
+ * Retry runs the turn's own prompt again through the inbox's one retry
+ * primitive (the queue's source of truth). The error text is the hover title;
+ * no Retry when the prompt is not in the inbox (an older turn).
+ */
+function TurnFailedLine({
+  projectId,
+  projectSessionId,
+  turn,
+  errorText,
+}: {
+  projectId: string | undefined;
+  projectSessionId: string | undefined;
+  turn: SessionLogTurn;
+  errorText: string;
+}) {
+  const t = useTranslations('sessionUi.turn');
+  const inbox = useSessionPrompts(projectId, projectSessionId);
+  const userId = turn.user.message_id;
+  const prompt = inbox.prompts.find((row) => row.message_id === userId || row.wire_message_id === userId);
+  const [pending, setPending] = useState(false);
+  return (
+    <p role="status" className="text-muted-foreground flex items-center gap-1.5 text-xs" title={errorText}>
+      <span>{t('somethingWrong')}</span>
+      {prompt ? (
+        <>
+          <span aria-hidden>·</span>
+          <button
+            type="button"
+            disabled={pending}
+            aria-busy={pending || undefined}
+            onClick={() => {
+              setPending(true);
+              void inbox.retry(prompt.prompt_id).finally(() => setPending(false));
+            }}
+            className="text-foreground focus-visible:ring-ring rounded-sm font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 disabled:opacity-50"
+          >
+            {t('retry')}
+          </button>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 /** The working turn's waiting row: the retry banner and the busy indicator. */
 function TurnBusyRow(
   props: Pick<SessionTurnProps, 'sessionId' | 'suppressBusyIndicator' | 'awaitingUser'> & {
@@ -2173,15 +2507,30 @@ function TurnBusyRow(
     retry: TurnRetryState;
     status: TurnStatusState;
     tHardcodedUi: ReturnType<typeof useTranslations>;
+    /** Messages only: the agent's dots and its current step ("Searching the web · 3:19"), no tool rows. */
+    quietBusy?: boolean;
+    /** The turn's live run of steps draws the live line: this row stands down, except for a retry. */
+    liveInSteps?: boolean;
+    /** The answer already streams text: the dots are gone (the words are the signal). */
+    hasText?: boolean;
+    /** The open text block's text (`openTextBlock`): while it grows, the row hides. */
+    openText?: string;
   },
 ) {
-  const { working, turnError, suppressBusyIndicator, awaitingUser, sessionId, retry, status, tHardcodedUi } = props;
+  const { working, turnError, suppressBusyIndicator, awaitingUser, sessionId, retry, status, tHardcodedUi, quietBusy } = props;
   const { retryInfo, retryMessage, retrySecondsLeft } = retry;
   const { statusPhrase, statusElapsedLabel } = status;
+  const rows = useContext(TranscriptRowsContext);
+  const tTurn = useTranslations('sessionUi.turn');
+  // The thread's computer is not up yet: the wait is a start, not work.
+  const runtimeReady = useRuntimeReady();
+  // The words streaming in are the busy signal: no "Gathering thoughts..." row
+  // glued under them. It returns when the block closes or the text goes quiet.
+  const answerStreaming = useAnswerStreaming(props.openText);
   return (
     <>
-    {showTurnBusyIndicator({
-      working: working && !suppressBusyIndicator,
+    {!(answerStreaming && !quietBusy && !retryInfo) && showTurnBusyIndicator({
+      working: working && !suppressBusyIndicator && !(props.liveInSteps && !retryInfo),
       hasError: !!turnError,
       isRetrying: !!retryInfo,
       awaitingUser,
@@ -2195,18 +2544,40 @@ function TurnBusyRow(
             details={retryInfo.details}
           />
         )}
-        <SessionBusyIndicator
-          sessionId={sessionId}
-          statusText={statusPhrase || undefined}
-          elapsedLabel={statusElapsedLabel}
-          retryLabel={
-            retryInfo
-              ? String(
-                  tHardcodedUi.raw('componentsSessionSessionChat.line3820JsxTextWaitingToRetry'),
-                )
-              : undefined
-          }
-        />
+        {quietBusy && rows && !retryInfo ? (
+          // While new words stream in, the words are the signal. Otherwise the agent's dots and what it
+          // does right now ("Searching the web · 3:19"), so a long turn never reads as finished or frozen.
+          answerStreaming ? null : (
+            <TypingIndicator
+              name={rows.agent}
+              detail={
+                !runtimeReady
+                  ? tTurn('starting')
+                  : statusPhrase && status.statusElapsedLabel
+                    ? `${statusPhrase} · ${status.statusElapsedLabel}`
+                    : statusPhrase
+                      ? statusPhrase
+                      : status.statusElapsedLabel
+                        ? tTurn('workingFor', { time: status.statusElapsedLabel })
+                        : null
+              }
+              detailDelayMs={runtimeReady ? 0 : 2000}
+            />
+          )
+        ) : (
+          <SessionBusyIndicator
+            sessionId={sessionId}
+            statusText={quietBusy ? undefined : statusPhrase || undefined}
+            elapsedLabel={quietBusy ? undefined : statusElapsedLabel}
+            retryLabel={
+              retryInfo
+                ? String(
+                    tHardcodedUi.raw('componentsSessionSessionChat.line3820JsxTextWaitingToRetry'),
+                  )
+                : undefined
+            }
+          />
+        )}
       </div>
     )}
     </>
@@ -2215,6 +2586,12 @@ function TurnBusyRow(
 
 /** Copy + the turn's settled meta row — the hover-revealed bar at the end of
  *  a settled turn. Owns the copy state: it is the only consumer. */
+/** Whether the turn wrote any text: the response, or a text item of its inline content. */
+function hasCopyableResponse(response: string, inlineContentParts: TurnAnsweredState['inlineContentParts']): boolean {
+  if (response.trim()) return true;
+  return !!inlineContentParts?.some((item) => item.type === 'text' && item.block.text.trim());
+}
+
 function TurnActionBar({
   response,
   inlineContentParts,
@@ -2224,10 +2601,20 @@ function TurnActionBar({
   servedModel,
   tHardcodedUi,
   inToolbar = false,
-  share,
+  turnId,
+  sources,
+  lead,
+  trail,
 }: {
   /** Inside a message row's toolbar, which owns the hover reveal. */
   inToolbar?: boolean;
+  /** The host's actions before the bar's own (a channel thread's quick reactions, `TranscriptRows.messageActions`). */
+  lead?: ReactNode;
+  /** The host's actions after the bar's own, before the details (copy the thread's link, More). */
+  trail?: ReactNode;
+  turnId: string;
+  /** The web pages this response read: the bar's Sources button. */
+  sources: TurnSource[];
   response: string;
   inlineContentParts: TurnAnsweredState['inlineContentParts'];
   turnEndedAt: TurnSettledMeta['turnEndedAt'];
@@ -2235,7 +2622,6 @@ function TurnActionBar({
   costInfo: TurnSettledMeta['costInfo'];
   servedModel?: TurnServedModel;
   tHardcodedUi: ReturnType<typeof useTranslations>;
-  share?: { projectId?: string; sessionId?: string; turnId: string };
 }) {
   const [copied, setCopied] = useState(false);
 // ---- Copy response ----
@@ -2263,10 +2649,15 @@ const handleCopy = async () => {
     <div
       className={cn(
         'flex items-center gap-0.5',
+        // Under the answer, the first glyph sits on the text's left edge: each
+        // icon is centred in a `size-7` button, so pull the row left by the
+        // glyph's inset, (button − 1.05rem icon) / 2 ≈ 4.5px.
+        !inToolbar && '-ml-[calc((var(--spacing)*7-1.05rem)/2)]', // audit:allow optical alignment: icon inset inside its hit area
         !inToolbar &&
           'duration-normal opacity-0 transition-opacity group-hover/turn:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 max-md:opacity-100',
       )}
     >
+      {lead}
       {response ? (
           <Button
             variant="ghost"
@@ -2286,19 +2677,20 @@ const handleCopy = async () => {
                   className="absolute inset-0 inline-flex items-center justify-center"
                 >
                   {copied ? (
-                    <CheckIcon className={cn('text-muted-foreground', inToolbar ? 'size-3.5' : 'size-[1.05rem]')} />
+                    <CheckIcon className={cn(inToolbar ? 'size-4' : 'text-muted-foreground size-[1.05rem]')} />
                   ) : (
-                    <Copy className={cn('text-muted-foreground', inToolbar ? 'size-3.5' : 'size-[1.05rem]')} />
+                    <Copy className={cn(inToolbar ? 'size-4' : 'text-muted-foreground size-[1.05rem]')} />
                   )}
                 </m.span>
               </AnimatePresence>
             </span>
           </Button>
       ) : null}
-      {response && share ? (
-        <TurnShareButton projectId={share.projectId} sessionId={share.sessionId} turnId={share.turnId} />
-      ) : null}
+        <TurnSourcesButton turnId={turnId} sources={sources} />
+        {trail}
         <SessionTurnMeta
+          // Beside the host's More (⋯), the turn's details take the info glyph.
+          icon={trail ? 'info' : 'dots'}
           endedAt={turnEndedAt}
           durationMs={turnDurationMs}
           cost={costInfo}
@@ -2330,6 +2722,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     providers, commandMessages, commands,
   } = props;
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tTurnRows = useTranslations('sessionUi.turn');
   const locale = useLocale();
   const afterFirstPrompt = useContext(AfterFirstPromptContext);
   const rows = useContext(TranscriptRowsContext);
@@ -2341,13 +2734,40 @@ function SessionTurnImpl(props: SessionTurnProps) {
   );
 
   const model = useTurnModelState({ turn, isWorkingTurn, sessionWorking, awaitingUser });
-  const queueTone = useTurnQueueTone({ pending, pendingPrompt, interruptedBeforeRun });
+  const queueTone = useTurnQueueTone({ pending, pendingPrompt, interruptedBeforeRun, sessionId, projectSessionId: props.projectSessionId });
   const errors = useTurnErrorState({ turn, turnOutcome });
   const answered = useAnsweredQuestionState({ turn, questions, sessionId, blocks: model.blocks, hasSteps: model.hasSteps });
   const userContent = useTurnUserContent({ turn, commandMessages, commands });
+  // A turn whose prompt is another agent's notice (a sub-agent's report, a
+  // teammate's update) folds that row into its work fold (KRTX-4732): the
+  // parent's answer is the only top-level message. A settled turn with no
+  // answer at all keeps the row at the top level, where it stays reachable;
+  // the main transcript only — space threads hide notices already.
+  const noticeRow = userContent.noticeBatch
+    ? <NoticeBatchGroup items={userContent.noticeBatch} />
+    : userContent.subagentNotice
+      ? <SubagentNoticeRow notice={userContent.subagentNotice} />
+      : userContent.peerMessage
+        ? <PeerMessageRow info={userContent.peerMessage} />
+        : undefined;
+  // A run's anchor folds its own notice too, answered or not: the run's row keeps it reachable.
+  const workNotice = rows
+    ? undefined
+    : isAgentNoticeTurn(turn) && (model.working || turn.assistant.length > 0 || !!props.agentRun)
+      ? noticeRow
+      : undefined;
   const status = useTurnLiveStatus({ turn, blocks: model.blocks, agentWorking: model.agentWorking });
   const retry = useTurnRetryState({ sessionStatus, isWorkingTurn });
   const meta = useTurnSettledMeta({ working: model.working, turn });
+  // The pages this response read, for its Sources button. Only a settled turn shows the bar.
+  // A run's report turns draw no bar of their own (KRTX-5238): their pages count on the host's.
+  const sources = useMemo(
+    () =>
+      model.working
+        ? NO_SOURCES
+        : deriveTurnSources([model.blocks, ...(props.runTurns ?? []).map(turnBlocks)].flat().filter(isToolCallBlock)),
+    [model.working, model.blocks, props.runTurns],
+  );
   const segments = useTurnSegments({
     blocks: model.blocks,
     answeredQuestionCallsById: answered.answeredQuestionCallsById,
@@ -2355,6 +2775,47 @@ function SessionTurnImpl(props: SessionTurnProps) {
     permissions,
     sessionId,
   });
+  // Inside an agent run, the agent's relays between colleagues (`send_message`) are noise:
+  // the reports say what happened (KRTX-4732).
+  const inRun = !!props.agentRun || !!props.runMember;
+  const turnSegments = useMemo(
+    () => groupAgentSteps(inRun ? withoutRelayCalls(segments) : segments, permissions),
+    [inRun, segments, permissions],
+  );
+  // While a run of steps is the turn's last segment and the agent works, that run's row is the
+  // turn's one live line (`LiveStepsContext`): the busy row under it stands down (KRTX-5238).
+  const lastSegment = turnSegments.at(-1);
+  const liveLabel = status.statusPhrase.replace(/(\.\.\.|…)$/, '');
+  const liveInSteps = model.agentWorking && !!liveLabel && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
+  // The live line's clock is the turn's, from the server's start time: it agrees with every step
+  // under it after a reload, and only the line's own clock ticks (`LiveElapsed`), not the turn.
+  const liveStartedAt = model.working ? sessionTurnSpan(turn).startedAt : null;
+  const liveSteps = useMemo(
+    () => (liveInSteps ? { sessionId, label: liveLabel, startedAt: liveStartedAt } : null),
+    [liveInSteps, sessionId, liveLabel, liveStartedAt],
+  );
+  const { runTurns, agentRun } = props;
+  // The run's report turns, after this turn's own, each whole and in call order: its notice, its
+  // steps and its words (KRTX-4732, KRTX-5238). Memoized members only need a shallow prop
+  // comparison when their host streams. The turn working on a report draws its own live line.
+  const memberTurn = (member: SessionLogTurn) => (
+    <SessionTurn
+      {...props}
+      turn={member}
+      runMember
+      agentRun={undefined}
+      runTurns={undefined}
+      foldStartedWork={false}
+      isWorkingTurn={member.live}
+      pending={false}
+      pendingPrompt={undefined}
+      interruptedBeforeRun={false}
+      isFirstTurn={false}
+      isLast={false}
+      ownsPlan={false}
+    />
+  );
+  const runContent = agentRun && runTurns?.length ? runTurns.map((member) => ({ key: member.id, node: memberTurn(member) })) : null;
   // A compaction turn's message-state — `inFlight` (the marker still
   // streams its summary) is the half of "is this compaction running" the
   // working projection cannot see, because it deliberately knows nothing
@@ -2369,6 +2830,31 @@ function SessionTurnImpl(props: SessionTurnProps) {
     [genuiScope, genuiModel],
   );
 
+  // The error sits where the turn failed: among its steps when a later reply went on, else after
+  // its answer and before its agents' reports (KRTX-5238). Never under work that came after it.
+  const errorIndex = useMemo(() => turnErrorSegmentIndex(turn, turnSegments), [turn, turnSegments]);
+  const errorNode = (
+    <TurnErrorRows turn={turn} errors={errors} modelOptions={props.modelOptions} projectId={props.projectId} projectSessionId={props.projectSessionId} />
+  );
+  const errorRow = errorIndex === null ? undefined : { index: errorIndex, node: errorNode };
+  // A run member (KRTX-4732): its report, the work it led to and its words, under the turn that
+  // started the agents.
+  if (props.runMember) {
+    return (
+      <div data-testid="agent-run-member" className="flex min-w-0 flex-col gap-3">
+        {noticeRow}
+        <GenuiTelemetryContext.Provider value={genuiTelemetry}>
+          <LiveStepsContext.Provider value={liveSteps}>
+            <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} errorRow={errorRow} />
+          </LiveStepsContext.Provider>
+          <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
+        </GenuiTelemetryContext.Provider>
+        {!errorRow && errorNode}
+        {/* One action bar per run: the host's, under the last reply (KRTX-5238). */}
+        <TurnFooter {...props} sources={sources} errorPlaced hideActionBar liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+      </div>
+    );
+  }
   // Shell mode: a synthetic prompt answered by one bare `bash` call.
   if (turn.shell) {
     return (
@@ -2383,6 +2869,8 @@ function SessionTurnImpl(props: SessionTurnProps) {
     );
   }
   if (isCompaction && compactionInfo) {
+    // A messages-only thread draws no session notice; the compaction marker is one.
+    if (rows?.messagesOnly) return null;
     return (
       <TurnCompactionOutcome
         {...props}
@@ -2410,43 +2898,118 @@ function SessionTurnImpl(props: SessionTurnProps) {
       ? { name: author.name, email: author.email, avatarUrl: author.avatar_url ?? null }
       : rows.owner;
     const personName = person ? participantLabel(person) : '';
-    const showAnswer = turn.assistant.length > 0 || model.working || !!errors.turnErrorRow.text;
+    const messagesOnly = rows.messagesOnly === true;
+    // Messages only: the agent's words and deliverables, never its work.
+    const shownSegments = messagesOnly
+      ? messageOnlySegments(segments, { working: model.working, permissions })
+      : segments;
+    const showAnswer = messagesOnly
+      ? model.working ||
+        !!errors.turnErrorRow.text ||
+        (!model.hasSteps && model.response.trim() !== '') ||
+        hasCopyableResponse('', answered.inlineContentParts) ||
+        shownSegments.length > 0
+      : turn.assistant.length > 0 || model.working || !!errors.turnErrorRow.text;
+    // Messages only: a person's prompt, never a notice, a report, a peer message or a restore note.
+    // An agent's post into this space thread (`SPACE_POST_SUMMARY`) is a message; other peer messages are work.
+    const spacePost = userContent.peerMessage?.summary === SPACE_POST_SUMMARY;
+    const showUser = messagesOnly
+      ? spacePost ||
+        (userContent.hasVisibleUserContent &&
+          !userContent.sessionReport &&
+          !userContent.noticeBatch &&
+          !userContent.subagentNotice &&
+          !userContent.peerMessage &&
+          !isSessionLogRestoreNote(turn.user))
+      : userContent.hasVisibleUserContent || userContent.sessionReport || userContent.noticeBatch || userContent.peerMessage || userContent.parkedAnswer || userContent.systemMessages.length > 0;
+    // The host's person or agent card around the row's avatar and name (`TranscriptRows.author`).
+    const userAuthor: TranscriptAuthor | null =
+      sender || (messagesOnly && spacePost)
+        ? author?.kind === 'session' && author.agent
+          ? { kind: 'agent', name: author.agent }
+          : null
+        : person
+          ? {
+              kind: 'person',
+              userId: author?.kind === 'member' ? author.user_id : (rows.owner?.id ?? null),
+              name: personName || rows.unknownAuthor,
+              email: person.email ?? null,
+              avatarUrl: person.avatarUrl ?? null,
+            }
+          : null;
+    const wrap = (who: TranscriptAuthor | null, node: ReactNode, part: 'avatar' | 'name' = 'name') =>
+      who && rows.author ? rows.author(who, node, part) : node;
+    const agentAuthor: TranscriptAuthor = { kind: 'agent', name: rows.agentSlug ?? DEFAULT_AGENT_SLUG };
+    // A channel thread's reactions: the thread's first message is `root`, the
+    // channel row's own key; a later prompt and each reply keep their own.
+    const userKey = props.isFirstTurn ? 'root' : threadMessageKey(turn.user.message_id);
+    const replyKey = replyMessageKey(turn.id);
+    // ✅ / ❌ answer yes or no only on the reply the thread is waiting on.
+    const replyActions = rows.messageActions?.({
+      key: replyKey,
+      text: model.response,
+      confirm: props.isLast && !sessionWorking && !model.working,
+    });
+    const userActions = rows.messageActions
+      ? (text: string) => rows.messageActions?.({ key: userKey, text, confirm: false })
+      : undefined;
     return (
       <div className="text-factor-[2]">
-        {userContent.hasVisibleUserContent || userContent.sessionReport || userContent.noticeBatch || userContent.systemMessages.length > 0 ? (
+        {showUser ? (
           <MessageRow
             // The first message's turn clips its toolbar's overhang: it sits inside the row.
             className={cn('group/turn', props.isFirstTurn && '[&_[data-slot=row-toolbar]]:top-0.5')}
-            avatar={
-              sender ? (
+            avatar={wrap(
+              userAuthor,
+              sender || (messagesOnly && spacePost) ? (
                 // 36px, the `lg` avatar column (`w-10`).
                 <AgentMark
                   slug={author?.kind === 'session' && author.agent ? author.agent : DEFAULT_AGENT_SLUG}
                   size={28}
                   tile={36}
-                  label={sender}
+                  label={sender ?? userContent.peerMessage?.from ?? ''}
                 />
               ) : (
-                <UserAvatar email={person?.email ?? ''} name={personName} avatarUrl={person?.avatarUrl} size="lg" />
-              )
-            }
-            name={sender ?? (personName || rows.unknownAuthor)}
+                <UserAvatar
+                  email={person?.email ?? ''}
+                  name={personName}
+                  avatarUrl={person?.avatarUrl}
+                  // A space's thread keys the colour on the user id, as the space's timeline does.
+                  colorKey={userAuthor?.kind === 'person' ? userAuthor.userId : null}
+                  size="lg"
+                />
+              ),
+              'avatar',
+            )}
+            name={wrap(userAuthor, sender ?? (spacePost ? userContent.peerMessage!.from : personName || rows.unknownAuthor))}
             time={rowTime(userAt, locale)}
           >
-            <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} />
+            {messagesOnly && spacePost ? (
+              // The agent's post as its own words, without the "Message from" frame.
+              <p className={cn(MESSAGE_TEXT_CLASS, 'text-pretty whitespace-pre-wrap wrap-anywhere')}>{userContent.peerMessage!.text}</p>
+            ) : messagesOnly ? (
+              <TurnUserBubble {...props} queueTone={queueTone} userContent={userContent} rowActions={userActions} />
+            ) : (
+              <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} />
+            )}
+            {rows.messageReactions?.(userKey)}
           </MessageRow>
         ) : null}
         {props.isFirstTurn ? afterFirstPrompt : null}
         {showAnswer ? (
           <MessageRow
             className="group/turn"
-            avatar={<AgentMark slug={rows.agentSlug ?? DEFAULT_AGENT_SLUG} size={28} tile={36} label={rows.agent} />}
-            name={rows.agent}
+            avatar={wrap(agentAuthor, <AgentMark slug={rows.agentSlug ?? DEFAULT_AGENT_SLUG} size={28} tile={36} label={rows.agent} />, 'avatar')}
+            name={wrap(agentAuthor, rows.agent)}
             time={rowTime(answerAt, locale)}
             toolbar={
               model.working ? null : (
                 <TurnActionBar
                   inToolbar
+                  turnId={turn.id}
+                  lead={replyActions?.lead}
+                  trail={replyActions?.trail}
+                  sources={sources}
                   response={model.response}
                   inlineContentParts={answered.inlineContentParts}
                   turnEndedAt={meta.turnEndedAt}
@@ -2454,29 +3017,36 @@ function SessionTurnImpl(props: SessionTurnProps) {
                   costInfo={meta.costInfo}
                   servedModel={props.servedModel}
                   tHardcodedUi={tHardcodedUi}
-                  share={
-                    turn.continues
-                      ? undefined
-                      : { projectId: props.projectId, sessionId: props.projectSessionId, turnId: turn.id }
-                  }
                 />
               )
             }
           >
-            <div className="mt-0.5 space-y-2.5">
-              <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
+            {/* No top margin: the answer starts right under its name, on the line a person's message starts on. */}
+            <div className="space-y-2.5">
+              {messagesOnly ? null : <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />}
               <GenuiTelemetryContext.Provider value={genuiTelemetry}>
-                <TurnToolBlocks
-                  {...props}
-                  model={model}
-                  segments={segments}
-                  conversationDensity={conversationDensity}
-                  fold={!answered.shouldUseInlineContent}
-                  durationMs={meta.turnDurationMs}
-                />
+                {/* Messages only, no steps: the response block draws the words, and the
+                    text segments would only leave an empty element first in the column
+                    (the column's gap then read as a blank line above the answer). */}
+                {messagesOnly && !model.hasSteps && shownSegments.every((segment) => segment.kind === 'text') ? null : (
+                  <TurnToolBlocks
+                    {...props}
+                    model={model}
+                    segments={shownSegments}
+                    conversationDensity={conversationDensity}
+                  />
+                )}
                 <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
               </GenuiTelemetryContext.Provider>
-              <TurnFooter {...props} hideActionBar model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+              {/* Stopped before it said anything: one quiet line, never an empty row. */}
+              {messagesOnly && !model.working && errors.turnErrorIsAbort && model.response.trim() === '' && shownSegments.length === 0 ? (
+                <p className="text-muted-foreground text-sm">{tTurnRows('stopped')}</p>
+              ) : null}
+              <TurnFooter {...props} sources={sources} hideActionBar quietBusy={messagesOnly} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+              {messagesOnly && !model.working ? (
+                <TurnMessageWork turn={props.turn} front={rows.front === true} />
+              ) : null}
+              {rows.messageReactions?.(replyKey)}
             </div>
           </MessageRow>
         ) : null}
@@ -2485,26 +3055,32 @@ function SessionTurnImpl(props: SessionTurnProps) {
   }
   return (
     <div className="group/turn text-factor-[2] space-y-2.5">
-      <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} />
+      <TurnUserBlock {...props} model={model} queueTone={queueTone} userContent={userContent} noticeInWork={!!workNotice} />
       {props.isFirstTurn ? afterFirstPrompt : null}
       {/* Model switches happened while the turn worked, so they sit above
           its work and its answer, not under the answer. */}
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
       <GenuiTelemetryContext.Provider value={genuiTelemetry}>
-        <TurnToolBlocks
-          {...props}
-          model={model}
-          segments={segments}
-          conversationDensity={conversationDensity}
-          fold={!answered.shouldUseInlineContent}
-          durationMs={meta.turnDurationMs}
-        />
+        <LiveStepsContext.Provider value={liveSteps}>
+          <TurnToolBlocks {...props} model={model} segments={turnSegments} conversationDensity={conversationDensity} workNotice={workNotice} errorRow={errorRow} />
+        </LiveStepsContext.Provider>
         <TurnAssistantBlock {...props} model={model} answered={answered} userContent={userContent} tHardcodedUi={tHardcodedUi} />
+        {!errorRow && errorNode}
+        {/* The run's report turns, after this turn's answer and in order (KRTX-4732, KRTX-5238).
+            Content only ever appends under the turn. */}
+        {runContent?.map((member) => (
+          <Fragment key={member.key}>{member.node}</Fragment>
+        ))}
       </GenuiTelemetryContext.Provider>
-      <TurnFooter {...props} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
+      {/* The busy row says the agent itself works. While only its agents work, their rows say so:
+          a busy row under a finished answer read as the agent still working. */}
+      <TurnFooter {...props} sources={sources} errorPlaced liveInSteps={liveInSteps} model={model} errors={errors} answered={answered} status={status} retry={retry} meta={meta} tHardcodedUi={tHardcodedUi} connectProviderOpen={connectProviderOpen} onConnectProviderOpenChange={setConnectProviderOpen} />
     </div>
   );
 }
+
+
+/** A run member's half draws inside its host's fold, which owns the open state. */
 
 /**
  * The boundary that stops the transcript re-rendering with the stream.
@@ -2566,13 +3142,14 @@ export const TranscriptTurnRow = memo(function TranscriptTurnRow({
   onLoadFullText,
   ...turnProps
 }: TranscriptTurnRowProps) {
+  const rows = useContext(TranscriptRowsContext);
   return (
     <TurnViewport
       turnId={turnId}
       className={viewportClassName}
       continues={turnProps.turn.compaction !== null || turnProps.turn.continues !== null}
     >
-      {continuedWith && (
+      {continuedWith && !rows?.messagesOnly && (
         <div className="mb-6">
           <HarnessSwitchMarker harness={continuedWith} />
         </div>

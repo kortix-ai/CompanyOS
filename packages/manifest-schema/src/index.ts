@@ -21,9 +21,12 @@
  */
 
 import { Cron } from 'croner';
+import { parseTriggerReaders } from './trigger-readers';
+export { parseTriggerReaders, type TriggerReaders } from './trigger-readers';
 import { normalizeTriggerList } from './trigger-shape';
 import { Document, isMap, LineCounter, parseDocument } from 'yaml';
 import { type AppliedFix, applyDeprecations, DEPRECATIONS } from './deprecations';
+import { MANIFEST_SYNTAX_ISSUE_PATH, yamlErrorSummary } from './format';
 import { legacyFormatMessage, legacyFormatOf } from './legacy';
 import { areValidConditions, isValidMatcher, MAX_CONDITIONS_PER_POLICY } from './policy-rules';
 import { parseConnectorHeaders } from './connector-headers';
@@ -32,6 +35,7 @@ import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } fro
 import { appReleaseInputFromBlock } from './app-config';
 import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
 import { validateManifestBody } from './index.v3';
+export { normalizeEvalConfig, readEvalSuites, validateEvals, type EvalConfigIssue, type EvalSuiteDeclaration } from './evals';
 import { validateAgentPolicySetRefs, validateConnectorPolicySets } from './policy-sets';
 import {
   CHANNEL_PLATFORMS,
@@ -42,11 +46,18 @@ import {
   type ConnectorProvider,
   ENV_NAME_RE,
   GRANTABLE_KORTIX_PERMISSIONS,
+  SECRET_NAME_RE,
+  isGrantableKortixPermission,
+  isKortixPermissionGroup,
+  isHumanOnlyKortixPermission,
   LEGACY_SANDBOX_KEYS,
   LEGACY_TOLERATED_KORTIX_PERMISSIONS,
+  RETIRED_KORTIX_PERMISSIONS,
   DEPRECATED_KORTIX_PERMISSION_ALIASES,
   reservedEnvNameReason,
   TRIGGER_MIN_MAX_LATENESS_SECONDS,
+  TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS,
+  TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS,
   DEFAULT_TRIGGER_MAX_RUNS_PER_HOUR,
   EVENT_FORBIDDEN_KEYS,
   RESERVED_SANDBOX_SLUG,
@@ -70,8 +81,30 @@ export const CRON_MIN_INTERVAL_SECONDS = 60;
 /** Fires sampled for the shortest gap: enough for an irregular list such as `0,1 0 * * * *`. */
 const CRON_INTERVAL_SAMPLE = 32;
 
-/** Why `cron` fires more than once a minute, or null. `cron` must parse. */
+/** Answers of `cronIntervalError`, by timezone and cron. Bounded: cleared when full. */
+const cronIntervalAnswers = new Map<string, string | null>();
+const CRON_INTERVAL_ANSWERS_MAX = 1_000;
+
+/**
+ * Why `cron` fires more than once a minute, or null. `cron` must parse.
+ *
+ * Memoized by (timezone, cron). Sampling 32 fires costs about 3 ms per cron,
+ * and every manifest read validates every trigger: a project with 32 cron
+ * triggers paid about 90 ms per connector call after #11236 (prod v0.14.13).
+ * The answer depends only on the cron and the timezone: a DST change moves
+ * fires by an hour, never under a minute.
+ */
 export function cronIntervalError(cron: string, timezone = 'UTC'): string | null {
+  const key = `${timezone}\u0000${cron}`;
+  const known = cronIntervalAnswers.get(key);
+  if (known !== undefined) return known;
+  const answer = sampleCronInterval(cron, timezone);
+  if (cronIntervalAnswers.size >= CRON_INTERVAL_ANSWERS_MAX) cronIntervalAnswers.clear();
+  cronIntervalAnswers.set(key, answer);
+  return answer;
+}
+
+function sampleCronInterval(cron: string, timezone: string): string | null {
   const runs = new Cron(cron, { paused: true, timezone }).nextRuns(CRON_INTERVAL_SAMPLE);
   for (let i = 1; i < runs.length; i++) {
     if (runs[i]!.getTime() - runs[i - 1]!.getTime() < CRON_MIN_INTERVAL_SECONDS * 1000) {
@@ -95,6 +128,10 @@ export {
 
 export {
   MANIFEST_FILENAME,
+  MANIFEST_SYNTAX_ISSUE_PATH,
+  ManifestSyntaxError,
+  isManifestSyntaxError,
+  yamlErrorSummary,
   manifestCandidatePaths,
   parseManifestText,
   serializeManifestObject,
@@ -114,7 +151,15 @@ export {
   renderManifest,
   splitFrontmatter,
 } from './legacy';
-export { type AppliedFix, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
+export { type AppliedFix, CANONICAL_REWRITES, type Deprecation, DEPRECATIONS, applyDeprecations, fixManifestText, rewriteManifestText } from './deprecations';
+export {
+  declaredEnvironments,
+  ENVIRONMENT_KEYS,
+  type EnvironmentRepoV3,
+  type EnvironmentStepV3,
+  type EnvironmentV3,
+  resolveAgentEnvironment,
+} from './environments';
 export {
   type PolicyArgCondition,
   FORBIDDEN_ARG_SEGMENTS,
@@ -196,11 +241,18 @@ export {
   type ConnectorProvider,
   ENV_NAME_RE,
   GRANTABLE_KORTIX_PERMISSIONS,
+  GRANTABLE_KORTIX_WORKSPACE_PERMISSIONS,
+  KORTIX_PERMISSION_GROUPS,
+  isKortixPermissionGroup,
+  expandKortixPermissionGroup,
+  isGrantableKortixPermission,
+  isHumanOnlyKortixPermission,
   HEX_COLOR_RE_V2,
   PI_PACKAGE_NPM_RE,
   PI_PACKAGE_PATH_RE,
   LEGACY_SANDBOX_KEYS,
   LEGACY_TOLERATED_KORTIX_PERMISSIONS,
+  RETIRED_KORTIX_PERMISSIONS,
   DEPRECATED_KORTIX_PERMISSION_ALIASES,
   isReservedEnvName,
   NEVER_DELIVERED_ENV_NAMES,
@@ -212,6 +264,8 @@ export {
   RESERVED_SANDBOX_SLUG,
   RESERVED_SLUG_PROVIDERS,
   TRIGGER_MIN_MAX_LATENESS_SECONDS,
+  TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS,
+  TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS,
   DEFAULT_TRIGGER_MAX_RUNS_PER_HOUR,
   EVENT_FORBIDDEN_KEYS,
   DURATION_RE,
@@ -233,18 +287,21 @@ export {
   TRIGGER_TYPES,
   MONITOR_REMOVED_MESSAGE,
   V2_RUNTIME_VALUES,
-  WORKSPACE_MODES_V2,
   CODEMODE_VALUES,
+  CONTEXT_VALUES,
   EXTENSION_HARNESSES,
   KORTIX_SKILL_NAMES,
   KORTIX_SKILL_PREFIX,
-  OPENCODE_BUILTIN_AGENTS_V3,
+  RUNTIME_BUILTIN_AGENTS,
   REGISTRY_NAME_MAX,
   REGISTRY_NAME_RE,
 } from './constants';
 
 export {
   AGENT_BLOCK_KEYS_V3,
+  AGENT_TITLE_MAX_LENGTH,
+  AGENT_RUN_TIMEOUT_DEFAULT_SECONDS,
+  AGENT_RUN_TIMEOUT_MAX_SECONDS,
   type AgentBlockV3,
   type AgentToolsV3,
   type CodemodeV3,
@@ -271,9 +328,6 @@ export {
 // cycle that `constants.ts` had to break.
 export {
   type AgentModeV2,
-  type AgentWorkspaceV2,
-  type ProjectRepositoryResult,
-  resolveProjectRepository,
   type RuntimeV2,
   type PermissionActionV2,
   type PermissionRuleV2,
@@ -283,7 +337,12 @@ export {
   type AppBlockV2,
   type AppResourcesV2,
   type PiPackageEntryV2,
+  EVERY_GRANT,
+  isEveryGrant,
+  normalizePermissionAction,
+  normalizePermissionConfig,
   resolveGrantSet,
+  TOOLS_SHAPE_ERROR,
   validatePermissionConfig,
   validateAgentMdFrontmatter,
 } from './index.v2';
@@ -329,19 +388,21 @@ export interface ManifestIssue {
 /** Collections whose entries a running project turns off (`enabled: false`) on an error. */
 const OFF_COLLECTIONS = new Set(['agents', 'triggers']);
 /** Collections whose entries a running project drops on an error. */
-const DROP_COLLECTIONS = new Set(['connectors', 'apps', 'skills', 'tools', 'commands', 'extensions', 'spaces', 'sandbox.templates']);
+const DROP_COLLECTIONS = new Set(['connectors', 'apps', 'skills', 'tools', 'commands', 'extensions', 'spaces', 'environments']);
 /** Settings a running project resets to their default on an error. None of them grants access. */
-const RESET_KEYS = new Set(['project', 'default_agent', 'runtime']);
+const RESET_KEYS = new Set(['project', 'default_agent', 'default_environment', 'runtime']);
 
 /**
  * What a running project applies, given the validator's issues. A key the
  * format does not have is ignored. An agent or trigger with an error is turned
- * off; a connector, app, skill, tool, command, extension, space or sandbox
- * template with an error is dropped. Each of these only takes access away.
- * `project`, `default_agent` and `runtime` fall back to their defaults. An
- * error anywhere else (`sandbox`, `env`, `approvals`, `policy`, `imports`, a
- * retired format, …) returns `{}`: the project runs its built-in agents only,
- * so My Kortix can still start and fix the file. Pure: `raw` is not changed.
+ * off; a connector, app, skill, tool, command, extension, space or
+ * environment with an error is dropped. Each of these only takes access away:
+ * an agent whose environment is dropped is turned off too, so a broken
+ * `network` never falls back to open internet. `project`, `default_agent`,
+ * `default_environment` and `runtime` fall back to their defaults. An
+ * error anywhere else (`env`, `approvals`, `policy`, `imports`, a
+ * retired format, …) returns `{}`: the project runs only the built-in agents
+ * the file turns on, so My Kortix (`builtin_agents.my_kortix: true`) can fix it. Pure: `raw` is not changed.
  */
 export function usableManifest(raw: Record<string, unknown> | null, issues: readonly ManifestIssue[]): Record<string, unknown> {
   // A legacy file is usable only once converted (`convertLegacyManifest`); unconverted it means nothing here.
@@ -350,25 +411,35 @@ export function usableManifest(raw: Record<string, unknown> | null, issues: read
   const drop = new Map<string, Set<string>>();
   for (const issue of issues) {
     if (issue.severity !== 'error' || issue.unknownKey) continue;
-    const m = /^(?:(sandbox)\.)?([a-z_]+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(issue.path);
-    const collection = m ? (m[1] ? `${m[1]}.${m[2]}` : m[2]!) : '';
+    const m = /^()([a-z_]+)(?:\.([^.[]+)|\[(\d+)\])?/.exec(issue.path);
+    const collection = m?.[2] ?? '';
     const id = m?.[3] ?? m?.[4];
-    const container = collection === 'sandbox.templates' ? (out.sandbox as Record<string, unknown> | undefined)?.templates : out[collection];
+    const container = out[collection];
     const entry = id !== undefined && container && typeof container === 'object' ? (container as Record<string, unknown>)[id] : undefined;
     if (OFF_COLLECTIONS.has(collection) && isTable(entry)) {
       entry.enabled = false;
     } else if (DROP_COLLECTIONS.has(collection) && entry !== undefined) {
       if (!drop.has(collection)) drop.set(collection, new Set());
       drop.get(collection)!.add(id!);
-    } else if (!m?.[1] && RESET_KEYS.has(m?.[2] ?? '')) {
+    } else if (RESET_KEYS.has(collection)) {
       delete out[m![2]!];
     } else {
       return {};
     }
   }
+  // An agent never runs in a looser environment than the one it names: one whose environment is dropped is off.
+  const droppedEnvironments = drop.get('environments');
+  if (droppedEnvironments && isTable(out.agents)) {
+    const fallback = typeof out.default_environment === 'string' ? out.default_environment.trim() : '';
+    for (const block of Object.values(out.agents)) {
+      if (!isTable(block)) continue;
+      const named = typeof block.environment === 'string' && block.environment.trim() ? block.environment.trim() : fallback;
+      if (named && droppedEnvironments.has(named)) block.enabled = false;
+    }
+  }
   for (const [collection, ids] of drop) {
-    const holder = collection === 'sandbox.templates' ? (out.sandbox as Record<string, unknown>) : out;
-    const key = collection === 'sandbox.templates' ? 'templates' : collection;
+    const holder = out;
+    const key = collection;
     const value = holder[key];
     holder[key] = Array.isArray(value)
       ? value.filter((_, index) => !ids.has(String(index)))
@@ -398,7 +469,7 @@ export function validateManifest(input: string | Record<string, unknown>): Manif
     const error = doc.errors[0];
     if (error) {
       const pos = error.linePos?.[0];
-      issues.push({ path: '<yaml>', message: `Syntax error: ${error.message}`, severity: 'error', line: pos?.line, column: pos?.col });
+      issues.push({ path: MANIFEST_SYNTAX_ISSUE_PATH, message: `Syntax error: ${yamlErrorSummary(error.message)}.`, severity: 'error', line: pos?.line, column: pos?.col });
       return { valid: false, parsed: null, issues };
     }
   } else {
@@ -472,7 +543,7 @@ function listSectionHint(key: string): string {
 // ─── Section validators ───────────────────────────────────────────────────
 
 /**
- * Validate a `connectors` / `kortix_permissions` grant value (array | "all" | "none").
+ * Validate a `connectors` / `kortix_permissions` grant value (array | "*" | "all" | "none").
  *
  * `version` only changes how a `kortix_permissions` entry from
  * `LEGACY_TOLERATED_KORTIX_PERMISSIONS` is treated (only reachable when
@@ -500,7 +571,7 @@ export function validateGrantList(
     if (v !== '' && v !== 'all' && v !== '*' && v !== 'none') {
       issues.push({
         path: where,
-        message: `${label} string must be "all", "*" or "none" (or an array of names).`,
+        message: `${label} must be "*" (every name; alias all), "none", or a list of names.`,
         severity: 'error',
       });
     }
@@ -509,7 +580,7 @@ export function validateGrantList(
   if (!Array.isArray(value)) {
     issues.push({
       path: where,
-      message: `${label} must be an array of strings, "all", or "none".`,
+      message: `${label} must be "*" (every name; alias all), "none", or a list of names.`,
       severity: 'error',
     });
     return;
@@ -524,7 +595,8 @@ export function validateGrantList(
       return;
     }
     const s = item.trim();
-    if (checkAction && s !== '*' && !GRANTABLE_KORTIX_PERMISSIONS.includes(s)) {
+    // Either name is grantable: `project.session.start` or `workspace.session.start`.
+    if (checkAction && s !== '*' && !isGrantableKortixPermission(s) && !isKortixPermissionGroup(s)) {
       const renamedTo = DEPRECATED_KORTIX_PERMISSION_ALIASES[s];
       if (renamedTo) {
         // A RENAMED action, not a dead one: it still resolves to a real
@@ -538,6 +610,21 @@ export function validateGrantList(
           message: `"${s}" was renamed to "${renamedTo.join('", "')}" — the grant still applies, but update the manifest.`,
           severity: 'warning',
         });
+      } else if (RETIRED_KORTIX_PERMISSIONS.includes(s)) {
+        // Its feature is gone: the grant holds nothing, so a warning, never a failed parse.
+        issues.push({
+          path: `${where}[${k}]`,
+          message: `"${s}" belongs to a removed feature and grants nothing. Remove it from the manifest.`,
+          severity: 'warning',
+        });
+      } else if (isHumanOnlyKortixPermission(s)) {
+        // HUMAN_ONLY: no agent ever holds it. A warning, never a failed parse:
+        // a manifest that fails gives its agent an EMPTY grant.
+        issues.push({
+          path: `${where}[${k}]`,
+          message: `"${s}" is reserved for people (minting credentials or moving money): no agent ever holds it, so the entry grants nothing. Remove it from the manifest.`,
+          severity: 'warning',
+        });
       } else if (LEGACY_TOLERATED_KORTIX_PERMISSIONS.includes(s)) {
         issues.push({
           path: `${where}[${k}]`,
@@ -547,7 +634,7 @@ export function validateGrantList(
       } else {
         issues.push({
           path: `${where}[${k}]`,
-          message: `"${s}" is not a grantable Kortix permission (allowed: project.*; account-scoped actions can never be granted to an agent).`,
+          message: `"${s}" is not a Kortix permission (allowed: a registered action or terminal group.* pattern, e.g. workspace.session.* or session.*; see kortix validate --scopes).`,
           severity: 'error',
         });
       }
@@ -938,7 +1025,7 @@ function validateSandboxTemplates(node: unknown, path: string, issues: ManifestI
  * manifest cannot know: a template that asks for it always gets the warning
  * that its sessions do not start where no residential IP is offered.
  */
-function validateResidentialProxy(value: unknown, path: string, issues: ManifestIssue[]): void {
+export function validateResidentialProxy(value: unknown, path: string, issues: ManifestIssue[]): void {
   if (value === undefined || value === false) return;
   if (value !== true && !isTable(value)) {
     issues.push({ path, message: '`residential_proxy` must be true, false, or a table with `country`.', severity: 'error' });
@@ -1169,7 +1256,7 @@ export function validateAppsV2(node: unknown, path: string, issues: ManifestIssu
 }
 
 /**
- * A duration-literal field on a monitor (`interval`, `expect_event_within`).
+ * A duration-literal field (`every`, `max_lateness`, an app trigger's `expect_event_within`).
  * Returns the parsed seconds, or null when the value is absent/rejected.
  */
 function validateMonitorDuration(
@@ -1333,7 +1420,18 @@ function validateOnRunShape(entry: Record<string, unknown>, where: string, issue
   if (entry.type !== undefined) push('type', 'is implied by `on`; remove it.');
 }
 
-export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[]): void {
+/** What the trigger checks need from the agents: who runs code instead of a model. */
+export interface TriggerAgentContext {
+  /** Agents with `run`: their trigger needs no prompt. */
+  programAgents: ReadonlySet<string>;
+  /** `default_agent`: the agent of a trigger that names none. */
+  defaultAgent?: string;
+}
+
+/** The longest static `run.payload` of an agent run, as JSON. Same cap as an App target's payload. */
+const TRIGGER_RUN_PAYLOAD_MAX_BYTES = 64 * 1024;
+
+export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[], agents?: TriggerAgentContext): void {
   if (rawNode == null) return;
   if (Array.isArray(rawNode)) rawNode.forEach((entry, i) => { if (isTable(entry)) validateOnRunShape(entry, `${path}[${i}]`, issues); });
   // One set of rules for both shapes: an `on:` / `run:` entry is checked as the flat fields it means.
@@ -1392,13 +1490,29 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
         : typeof entry.prompt_template === 'string'
           ? entry.prompt_template
           : '';
-    // An App target receives the payload, not a prompt.
-    if (!promptRaw.trim() && entry.target === undefined) {
+    // An App target receives the payload, not a prompt; so does a program agent (its stdin is the payload).
+    const agentName = typeof entry.agent === 'string' && entry.agent.trim() ? entry.agent.trim() : agents?.defaultAgent;
+    const programTarget = !!agentName && !!agents?.programAgents.has(agentName);
+    if (entry.payload !== undefined && entry.target === undefined) {
+      if (!isTable(entry.payload)) {
+        issues.push({ path: `${where}.payload`, message: 'must be a table: static input merged under each fire\'s payload.', severity: 'error' });
+      } else if (JSON.stringify(entry.payload).length > TRIGGER_RUN_PAYLOAD_MAX_BYTES) {
+        issues.push({ path: `${where}.payload`, message: 'must be at most 64 KiB as JSON.', severity: 'error' });
+      }
+    }
+    if (!promptRaw.trim() && entry.target === undefined && !programTarget) {
       issues.push({
         path: `${where}.prompt`,
         message: 'prompt is required and may not be empty.',
         severity: 'error',
       });
+    }
+    if (entry.hard_run_caps !== undefined && typeof entry.hard_run_caps !== 'boolean') {
+      issues.push({ path: `${where}.hard_run_caps`, message: 'hard_run_caps must be a boolean.', severity: 'error' });
+    }
+    if (entry.session_readers !== undefined) {
+      const parsed = parseTriggerReaders(entry.session_readers);
+      if ('error' in parsed) issues.push({ path: `${where}.session_readers`, message: parsed.error, severity: 'error' });
     }
     // Run caps (KRTX-1721): any trigger type, a whole number of at least 1.
     for (const field of ['max_runs_per_hour', 'max_runs_per_day'] as const) {
@@ -1423,6 +1537,17 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
         validateMonitorDuration(entry.max_lateness, `${where}.max_lateness`, TRIGGER_MIN_MAX_LATENESS_SECONDS, issues);
       } else {
         issues.push({ path: `${where}.max_lateness`, message: 'max_lateness is only valid on a cron trigger.', severity: 'error' });
+      }
+    }
+    // The silence alert: app triggers only, a duration of at least 5m.
+    if (entry.expect_event_within !== undefined) {
+      if (type === 'app') {
+        const seconds = validateMonitorDuration(entry.expect_event_within, `${where}.expect_event_within`, TRIGGER_MIN_EXPECT_EVENT_WITHIN_SECONDS, issues);
+        if (seconds !== null && seconds > TRIGGER_MAX_EXPECT_EVENT_WITHIN_SECONDS) {
+          issues.push({ path: `${where}.expect_event_within`, message: 'must be at most 30d.', severity: 'error' });
+        }
+      } else {
+        issues.push({ path: `${where}.expect_event_within`, message: 'expect_event_within is only valid on an app trigger.', severity: 'error' });
       }
     }
     if (type === 'cron') {
@@ -1805,11 +1930,13 @@ export function validateConnectors(node: unknown, path: string, issues: Manifest
             severity: 'error',
           });
         }
-        if (auth.secret !== undefined) {
+        // The platform's secret binding writes the NAME of a project secret
+        // here; its value lives in Secrets, never in this file. Same rule as
+        // the runtime parser.
+        if (auth.secret !== undefined && !(typeof auth.secret === 'string' && SECRET_NAME_RE.test(auth.secret))) {
           issues.push({
             path: `${where}.auth.secret`,
-            message:
-              'auth.secret is no longer supported; set connector credentials in the platform.',
+            message: 'auth.secret must be the name of a project secret (^[A-Z_][A-Z0-9_]{0,63}$); its value lives in Secrets.',
             severity: 'error',
           });
         }
@@ -1863,7 +1990,7 @@ export function expectStringOrAbsent(value: unknown, path: string, issues: Manif
   }
 }
 
-function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
+export function expectRelativePathOrAbsent(value: unknown, path: string, issues: ManifestIssue[]): void {
   if (value === undefined || value === null) return;
   if (typeof value !== 'string') {
     issues.push({ path, message: 'must be a string path.', severity: 'error' });
@@ -1891,7 +2018,7 @@ function expectRelativePathOrAbsent(value: unknown, path: string, issues: Manife
   }
 }
 
-function expectBoundedIntOrAbsent(
+export function expectBoundedIntOrAbsent(
   value: unknown,
   path: string,
   bounds: { min: number; max: number },

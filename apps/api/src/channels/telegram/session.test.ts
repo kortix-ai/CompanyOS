@@ -3,7 +3,9 @@ import { channelPromptText, parseChannelMessage } from '@kortix/shared';
 import { config } from '../../config';
 import type { TurnErrorInfo } from '../slack/errors';
 import { sessionWebUrl } from '../slack/util';
-import { telegramEnvelope, telegramFileOf, telegramMessageEvent, telegramNotice, telegramQuestionText, telegramThreadId, type TelegramMessage } from './session';
+import { telegramEnvelope, telegramFileOf, telegramMessageEvent, type TelegramMessage, telegramThreadId } from './events';
+import { telegramQuestionText } from './render';
+import { telegramNotice } from './session';
 
 const message: TelegramMessage = {
   message_id: 7,
@@ -46,6 +48,15 @@ describe('telegram inbox envelope', () => {
     expect(prompt).toContain('status?');
     // Every Kortix command, not only /new: the agent must not offer one it never receives.
     expect(prompt).toContain('Kortix answers /new, /stop, /status, /model, /agent and /help in the chat itself; those commands never reach you.');
+  });
+
+  test('the prompt tells the agent to ask every choice and question with its question tool, never as a text list', () => {
+    const prompt = channelPromptText(telegramEnvelope(message));
+    expect(prompt).toContain(
+      'Whenever you need the user to choose or to answer, call your question tool, with every question in one call: Kortix shows them in this chat as buttons, one question at a time.',
+    );
+    expect(prompt).toContain('Never list choices or questions as plain text. Ask in plain words only when the tool result says the question could not be posted.');
+    expect(prompt).not.toContain('buttons for a single choice');
   });
 
   test("the session view reads the prompt back as the person's message (the shared channel parser)", () => {
@@ -127,7 +138,7 @@ describe('telegram notices for a session (run errors)', () => {
 
   const cases: Array<[TurnErrorInfo | undefined, string, string]> = [
     [{ name: 'APIError', statusCode: 402, message: 'Payment Required: Insufficient credits. Balance: -6 credits' }, 'Out of credits', 'A workspace admin can top up credits in Kortix. Then send your message again.'],
-    [{ name: 'APIError', statusCode: 429, message: 'rate limited' }, 'Usage limit reached', 'Wait, then send your message again. A project admin can also pick another model in Kortix.'],
+    [{ name: 'APIError', statusCode: 429, message: 'rate limited' }, 'Usage limit reached', 'Wait, then send your message again. A workspace admin can also pick another model in Kortix.'],
     [{ name: 'MessageOutputLengthError', message: '' }, 'Response too long', 'Ask the agent to continue, or narrow the request.'],
     [{ name: 'ContextOverflowError', message: '' }, 'Conversation too long', 'Send /new to start a new conversation.'],
     [{ name: 'APIError', statusCode: 503, message: 'upstream unavailable' }, 'Provider unavailable', 'Send your message again to retry.'],
@@ -148,7 +159,7 @@ describe('telegram notices for a session (run errors)', () => {
 
   test('a failed start says so, with the classified reason when there is one, and asks for /new', () => {
     const reason = "Couldn't access the project's Git repository. Check the project's Git credentials and try again.";
-    const tail = ['Send /new, then send your message again. If it fails again, a project admin can check the session in Kortix.', details];
+    const tail = ['Send /new, then send your message again. If it fails again, a workspace admin can check the session in Kortix.', details];
     expect(telegramNotice(target, { kind: 'start_failed', sessionId: 's1', reason })).toBe(
       [`Kortix could not start this chat's session, so the agent did not run. ${reason}`, ...tail].join('\n'),
     );

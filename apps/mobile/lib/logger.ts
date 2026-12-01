@@ -1,15 +1,12 @@
 /**
  * Structured logger with queryable format for easy filtering and parsing
  * 
- * Format: [KTX] [USER:abc123] [LEVEL:info] [COMPONENT:RC] message
+ * Format: [KTX] [USER:abc123] [LEVEL:info] message
  * 
  * Usage:
  *   import { log, setLoggerUserId } from '@/lib/logger';
  *   log.info('Something happened');
  *   // Output: [KTX] [USER:abc12345] [LEVEL:info] Something happened
- * 
- *   log.rc('SDK initialized');
- *   // Output: [KTX] [USER:abc12345] [LEVEL:info] [COMPONENT:RC] SDK initialized
  * 
  *   log.error('Failed!', error);
  *   // Output: [KTX] [USER:abc12345] [LEVEL:error] Failed! <error>
@@ -24,9 +21,6 @@
  * 
  *   # Filter by level
  *   idevicesyslog | grep "\[LEVEL:error\]"
- * 
- *   # Filter by component
- *   idevicesyslog | grep "\[COMPONENT:RC\]"
  * 
  *   # Filter by user AND level
  *   idevicesyslog | grep "\[USER:abc12345\]" | grep "\[LEVEL:error\]"
@@ -47,13 +41,6 @@ let currentUserId: string | null = null;
  */
 export function setLoggerUserId(userId: string | null): void {
   currentUserId = userId;
-}
-
-/**
- * Get the current user ID (for testing/debugging)
- */
-export function getLoggerUserId(): string | null {
-  return currentUserId;
 }
 
 /**
@@ -120,58 +107,30 @@ function format(args: unknown[]): unknown[] {
   return formatArgs(args, __DEV__ ? DEV_ARG_MAX_CHARS : RELEASE_ARG_MAX_CHARS);
 }
 
+type Sink = 'log' | 'info' | 'debug' | 'warn' | 'error';
+
+/**
+ * One `log` entry: `console[sink]` behind the structured prefix. Only the
+ * error sink still writes in release builds; every other entry returns early.
+ */
+function make(sink: Sink, level: string, component?: string) {
+  return (...args: unknown[]) => {
+    if (sink !== 'error' && !__DEV__) return;
+    console[sink](buildPrefix(level, component), ...format(args));
+  };
+}
+
 export const log = {
   /** Standard log (level: info) */
-  log: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.log(buildPrefix('info'), ...format(args));
-  },
-
+  log: make('log', 'info'),
   /** Info level */
-  info: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.info(buildPrefix('info'), ...format(args));
-  },
-
+  info: make('info', 'info'),
   /** Debug level */
-  debug: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.debug(buildPrefix('debug'), ...format(args));
-  },
-
+  debug: make('debug', 'debug'),
   /** Warning level */
-  warn: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.warn(buildPrefix('warn'), ...format(args));
-  },
-
+  warn: make('warn', 'warn'),
   /** Error level */
-  error: (...args: unknown[]) => {
-    console.error(buildPrefix('error'), ...format(args));
-  },
-
-  /** RevenueCat-specific logs (level: info) */
-  rc: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.log(buildPrefix('info', 'RC'), ...format(args));
-  },
-
-  /** RevenueCat debug */
-  rcDebug: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.debug(buildPrefix('debug', 'RC'), ...format(args));
-  },
-
-  /** RevenueCat warning */
-  rcWarn: (...args: unknown[]) => {
-    if (!__DEV__) return;
-    console.warn(buildPrefix('warn', 'RC'), ...format(args));
-  },
-
-  /** RevenueCat error */
-  rcError: (...args: unknown[]) => {
-    console.error(buildPrefix('error', 'RC'), ...format(args));
-  },
+  error: make('error', 'error'),
 };
 
 export default log;

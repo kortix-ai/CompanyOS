@@ -47,7 +47,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   'react-native': { View: host('View'), Pressable: host('Pressable'), ScrollView: host('ScrollView') },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
-  '@gorhom/bottom-sheet': { BottomSheetScrollView: host('SheetScroll'), BottomSheetTextInput: host('SheetInput') },
+  '@/components/kortix/sheet-parts': { SheetScrollView: host('SheetScroll'), SheetRawTextInput: host('SheetInput') },
   '@kortix/sdk/react': {
     useCans: (target: unknown, actions: readonly string[]) => {
       probes.push({ target, actions });
@@ -112,7 +112,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     THEME: {
       light: { background: 'b', foreground: 'f', mutedForeground: 'm', destructive: 'd' },
       dark: { background: 'b', foreground: 'f', mutedForeground: 'm', destructive: 'd' },
-      accent: { orange: 'o' },
+      accent: { light: { orange: 'o' }, dark: { orange: 'o' } },
     },
     withAlpha: (color: string) => color,
   },
@@ -148,7 +148,7 @@ function openAs(next: Record<string, Can>) {
   pickers = [];
   prompt = undefined;
   act(() => {
-    tree = create(<SchedulesPage page={{ id: 'page:schedules', label: 'Schedules' }} projectId="proj-1" />);
+    tree = create(<SchedulesPage page={{ id: 'page:schedules', label: 'Trigger' }} projectId="proj-1" />);
   });
   act(() => rows.find((r) => r.label === TRIGGER.name)!.onPress!());
 }
@@ -230,7 +230,7 @@ describe('Schedules sheet characterization', () => {
   test('create renders recurring presets, timezone, name and prompt fields before a schedule is selected', () => {
     cans = {};
     act(() => {
-      tree = create(<SchedulesPage page={{ id: 'page:schedules', label: 'Schedules' }} projectId="proj-1" />);
+      tree = create(<SchedulesPage page={{ id: 'page:schedules', label: 'Trigger' }} projectId="proj-1" />);
     });
     const rendered = JSON.stringify(tree.toJSON());
     for (const label of ['Recurring', 'Run once', 'Custom cron', 'Timezone', 'Name', 'Prompt', 'Create schedule', 'Every 5 minutes', 'Every 15 minutes', 'Hourly', 'Daily at 9:00', 'Weekdays at 9:00', 'Mondays at 9:00']) {

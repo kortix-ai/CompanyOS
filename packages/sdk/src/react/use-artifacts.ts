@@ -1,36 +1,22 @@
 'use client';
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { ApiError } from '../core/http/api-client';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   createArtifact,
-  createArtifactComment,
+  listArtifactFolders, createArtifactFolder, updateArtifactFolder, deleteArtifactFolder,
+  type ArtifactFolderInput,
   deleteArtifact,
-  deleteArtifactComment,
-  editArtifactComment,
   getArtifact,
-  getArtifactCommentContext,
   listArtifactTypes,
-  listArtifactComments,
-  listArtifactActivity,
   listArtifactVersions,
   listArtifacts,
   readArtifactFile,
-  readArtifactCommentScreenshot,
-  replyArtifactComment,
   saveArtifact,
   shareArtifactPath,
   restoreArtifactVersion,
   setArtifactPinned,
-  setArtifactCommentStatus,
-  sendArtifactComments,
   updateArtifact,
   type ArtifactDetail,
-  type ArtifactCommentStatus,
-  type ArtifactCommentBodyInput,
-  type ReplyArtifactCommentInput,
-  type CreateArtifactCommentInput,
-  type SendArtifactCommentsInput,
   type ListArtifactsOptions,
   type PublishArtifactInput,
   type SaveArtifactInput,
@@ -40,164 +26,7 @@ import {
 import { contract } from './query-contracts';
 import { qk } from './query-keys';
 
-function commentScope(projectId: string | null | undefined, artifactId: string | null | undefined): [string, string] {
-  if (!projectId || !artifactId) throw new Error('An Artifact comment needs a project and Artifact id');
-  return [projectId, artifactId];
-}
-
-/** Private image bytes are fetched for this mounted comment and discarded on unmount. */
-export function useArtifactCommentScreenshot(
-  projectId: string | null | undefined,
-  artifactId: string | null | undefined,
-  commentId: string | null | undefined,
-  options: { enabled?: boolean } = {},
-) {
-  return useQuery({
-    queryKey: [
-      ...qk.project.artifactComments(projectId ?? "", artifactId ?? ""),
-      "screenshot",
-      commentId ?? "",
-    ],
-    queryFn: ({ signal }) =>
-      readArtifactCommentScreenshot(
-        ...commentScope(projectId, artifactId),
-        commentId!,
-        { signal },
-      ),
-    enabled:
-      options.enabled !== false && !!projectId && !!artifactId && !!commentId,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-}
-
-/** Threads and their writes. Each successful write refreshes both mounted tabs. */
-export function useArtifactComments(
-  projectId: string | null | undefined,
-  artifactId: string | null | undefined,
-  options: { status?: ArtifactCommentStatus | 'all'; version?: string; enabled?: boolean } = {},
-) {
-  const client = useQueryClient();
-  const status = options.status ?? 'open';
-  const query = useQuery({
-    queryKey: qk.project.artifactComments(projectId ?? '', artifactId ?? '', status, options.version),
-    queryFn: () => listArtifactComments(...commentScope(projectId, artifactId), { status, ...(options.version ? { version: options.version } : {}) }),
-    enabled: options.enabled !== false && !!projectId && !!artifactId,
-    ...contract('inventory'),
-    refetchInterval: 10_000,
-    refetchIntervalInBackground: false,
-  });
-  const refresh = () => Promise.all([
-    client.invalidateQueries({ queryKey: qk.project.artifactComments(projectId ?? '', artifactId ?? '') }),
-    client.invalidateQueries({ queryKey: qk.project.artifactActivity(projectId ?? '', artifactId ?? '') }),
-  ]);
-  const writeScope = (): [string, string] => {
-    if (options.version) throw new ApiError('Historical Artifact comments are read-only', { status: 403, code: 'artifact_comments_read_only' });
-    return commentScope(projectId, artifactId);
-  };
-  const create = useMutation({
-    mutationFn: (input: CreateArtifactCommentInput) => createArtifactComment(...writeScope(), input),
-    onSuccess: refresh,
-  });
-  const reply = useMutation({
-    mutationFn: ({ threadId, input }: { threadId: string; input: ReplyArtifactCommentInput }) =>
-      replyArtifactComment(...writeScope(), threadId, input),
-    onSuccess: refresh,
-  });
-  const setStatus = useMutation({
-    mutationFn: ({ threadId, status }: { threadId: string; status: ArtifactCommentStatus }) =>
-      setArtifactCommentStatus(...writeScope(), threadId, status),
-    onSuccess: refresh,
-  });
-  const edit = useMutation({
-    mutationFn: ({ threadId, commentId, input }: { threadId: string; commentId: string; input: ArtifactCommentBodyInput }) =>
-      editArtifactComment(...writeScope(), threadId, commentId, input),
-    onSuccess: refresh,
-  });
-  const remove = useMutation({
-    mutationFn: ({ threadId, commentId }: { threadId: string; commentId: string }) =>
-      deleteArtifactComment(...writeScope(), threadId, commentId),
-    onSuccess: refresh,
-  });
-  const send = useMutation({
-    mutationFn: (input: SendArtifactCommentsInput) => sendArtifactComments(...writeScope(), input),
-    onSuccess: refresh,
-  });
-  return {
-    ...query,
-    create: create.mutateAsync,
-    reply: (threadId: string, input: ReplyArtifactCommentInput) => reply.mutateAsync({ threadId, input }),
-    setStatus: (threadId: string, status: ArtifactCommentStatus) => setStatus.mutateAsync({ threadId, status }),
-    edit: (threadId: string, commentId: string, input: ArtifactCommentBodyInput) => edit.mutateAsync({ threadId, commentId, input }),
-    remove: (threadId: string, commentId: string) => remove.mutateAsync({ threadId, commentId }),
-    send: send.mutateAsync,
-    isWriting: create.isPending || reply.isPending || setStatus.isPending || edit.isPending || remove.isPending || send.isPending,
-  };
-}
-
-/** Permissions and mention choices share the comments cache prefix, so writes refresh their counts and target. */
-export function useArtifactCommentContext(
-  projectId: string | null | undefined,
-  artifactId: string | null | undefined,
-  options: { version?: string; agent?: string; enabled?: boolean } = {},
-) {
-  const params = { ...(options.version ? { version: options.version } : {}), ...(options.agent ? { agent: options.agent } : {}) };
-  return useQuery({
-    queryKey: qk.project.artifactCommentContext(projectId ?? '', artifactId ?? '', params),
-    queryFn: () => getArtifactCommentContext(...commentScope(projectId, artifactId), params),
-    enabled: options.enabled !== false && !!projectId && !!artifactId,
-    ...contract('inventory'),
-    refetchInterval: 10_000,
-    refetchIntervalInBackground: false,
-  });
-}
-
-/** Cursor pages stay in the SDK cache. Comment writes refresh the loaded pages through their shared prefix. */
-export function useInfiniteArtifactActivity(
-  projectId: string | null | undefined,
-  artifactId: string | null | undefined,
-  options: { limit?: number; enabled?: boolean } = {},
-) {
-  const limit = options.limit ?? 50;
-  const query = useInfiniteQuery({
-    queryKey: qk.project.artifactActivityInfinite(projectId ?? '', artifactId ?? '', limit),
-    queryFn: ({ pageParam }) => listArtifactActivity(...commentScope(projectId, artifactId), { limit, ...(pageParam ? { cursor: pageParam } : {}) }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
-    enabled: options.enabled !== false && !!projectId && !!artifactId,
-    ...contract('inventory'),
-    refetchInterval: 10_000,
-    refetchIntervalInBackground: false,
-  });
-  const seen = new Set<string>();
-  const items = (query.data?.pages.flatMap((page) => page.items) ?? []).filter((item) => {
-    if (seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
-  return { ...query, items, olderVersions: query.data?.pages.some((page) => page.older_versions) ?? false };
-}
-
-/** One page of activity. Polls while mounted until realtime change pings are available. */
-export function useArtifactActivity(
-  projectId: string | null | undefined,
-  artifactId: string | null | undefined,
-  options: { limit?: number; cursor?: string; enabled?: boolean } = {},
-) {
-  const page = { ...(options.limit === undefined ? {} : { limit: options.limit }), ...(options.cursor === undefined ? {} : { cursor: options.cursor }) };
-  return useQuery({
-    queryKey: qk.project.artifactActivity(projectId ?? '', artifactId ?? '', page),
-    queryFn: () => listArtifactActivity(...commentScope(projectId, artifactId), page),
-    enabled: options.enabled !== false && !!projectId && !!artifactId,
-    ...contract('inventory'),
-    refetchInterval: 10_000,
-    refetchIntervalInBackground: false,
-  });
-}
-
-/** The project's artifacts the caller may view (flag `artifacts`), newest change first. */
+/** The project's artifacts the caller may view, newest change first. */
 export function useArtifacts(
   projectId: string | null | undefined,
   filter: ListArtifactsOptions = {},
@@ -207,7 +36,13 @@ export function useArtifacts(
     queryFn: () => listArtifacts(projectId as string, filter),
     enabled: !!projectId,
     // A new filter keeps the cards (and their loaded previews) until the next list arrives.
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previousQuery) => {
+      const previousFilter = previousQuery?.queryKey.at(-1);
+      if (typeof previousFilter !== 'string') return undefined;
+      const previousFolder = JSON.parse(previousFilter).folder_id;
+      const rootScope = (folder: string | undefined) => folder === undefined || folder === 'root';
+      return previousFolder === filter.folder_id || (rootScope(previousFolder) && rootScope(filter.folder_id)) ? prev : undefined;
+    },
     ...contract('inventory'),
   });
 }
@@ -344,5 +179,25 @@ export function useArtifactMutations(projectId: string) {
       mutationFn: ({ artifactId, version }: { artifactId: string; version: string }) => restoreArtifactVersion(projectId, artifactId, version),
       ...opts,
     }),
+  };
+}
+
+/** Workspace-visible gallery folders, separate from Files paths. */
+/** `projectId` null: no request (a host that has not confirmed Artifacts yet fails closed). */
+export function useArtifactFolders(projectId: string | null | undefined) {
+  return useQuery({
+    queryKey: [...qk.project.artifacts(projectId ?? ''), 'folders'],
+    queryFn: () => listArtifactFolders(projectId as string),
+    enabled: !!projectId,
+    ...contract('inventory'),
+  });
+}
+export function useArtifactFolderMutations(projectId: string) {
+  const qc = useQueryClient();
+  const onSuccess = () => qc.invalidateQueries({ queryKey: qk.project.artifacts(projectId) });
+  return {
+    create: useMutation({ mutationFn: (input: ArtifactFolderInput) => createArtifactFolder(projectId, input), onSuccess }),
+    update: useMutation({ mutationFn: ({ folderId, ...input }: Partial<ArtifactFolderInput> & { folderId: string }) => updateArtifactFolder(projectId, folderId, input), onSuccess }),
+    remove: useMutation({ mutationFn: (folderId: string) => deleteArtifactFolder(projectId, folderId), onSuccess }),
   };
 }

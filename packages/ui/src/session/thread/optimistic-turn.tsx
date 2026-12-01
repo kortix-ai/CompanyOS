@@ -31,7 +31,9 @@ import { useProjectSessionHref } from '../../internal/lib/navigation/session-hre
 import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';
 import { openTabAndNavigate } from '../../internal/stores/tab-store';
-import { useUiShallowNavigate } from '../../providers/ui-provider';
+import { useUiShallowNavigate, useUiViewer } from '../../providers/ui-provider';
+import { MessageSenderAbove } from '../participants/session-participants';
+import { viewerAuthor } from '../turn/message-author';
 
 // `BUBBLE_SURFACE` / `BUBBLE_TEXT` are imported from `turn/user-message.tsx`,
 // not redeclared here. A local copy drifted twice already — first the dark
@@ -152,16 +154,16 @@ function OptimisticUserBubble({
   // Strip every ref block the composer folded into the prompt, in the order it
   // folded them in, so the bubble shows the sentence the user typed and the
   // attachments as tiles — never raw XML.
-  const { quotes, files, cleanText, pastes, sessions } = useMemo(() => {
+  const { quotes, files, cleanText, pastes, sessions, drives } = useMemo(() => {
     // Pastes first, as on the sent turn: a ref inside a paste is paste text.
     const { text: afterPastes, pastes } = splitPastedContent(text);
     const { cleanText: afterReply, quotes } = parseReplyContexts(afterPastes);
     const { cleanText: afterFiles, files } = parseFileReferences(afterReply);
     const { cleanText: afterProjects } = parseProjectReferences(afterFiles);
-    const { cleanText: afterFileMentions } = parseFileMentionReferences(afterProjects);
+    const { cleanText: afterFileMentions, drives } = parseFileMentionReferences(afterProjects);
     const { cleanText: afterAgentMentions } = parseAgentMentionReferences(afterFileMentions);
     const { cleanText, sessions } = parseSessionReferences(afterAgentMentions);
-    return { quotes, files, cleanText, pastes, sessions };
+    return { quotes, files, cleanText, pastes, sessions, drives };
   }, [text]);
 
   // Quotes are drawn where they were written, by the same component the sent
@@ -204,36 +206,48 @@ function OptimisticUserBubble({
     return [...pastes.map(pastedAttachment), ...fromText, ...fromStaged];
   }, [pastes, files, deferPreview, staged]);
 
+  // This tab sent the prompt: the viewer's avatar sits above it, as on the
+  // server turn that replaces it (`MessageSenderAbove`).
+  const viewer = useUiViewer();
+  const sender = useMemo(() => {
+    const author = viewerAuthor(viewer);
+    return author?.kind === 'member' ? author : null;
+  }, [viewer]);
+
   return (
     <div className="ml-auto flex w-full max-w-[80%] flex-col items-end gap-2 self-end">
       {attachments.length > 0 && (
         <MessageAttachments attachments={attachments} status={uploadStatus} />
       )}
       {(cleanText || quotedPieces) && (
-        <div className={cn(BUBBLE_SURFACE, 'w-fit overflow-hidden')}>
-          {quotedPieces ? (
-            <QuotedMessageBody
-              pieces={quotedPieces}
-              renderText={(runText) => (
+        <MessageSenderAbove sender={sender} reserve>
+          <div className={cn(BUBBLE_SURFACE, 'w-fit overflow-hidden rounded-tr-[calc(var(--radius)-6px)]')}>
+            {quotedPieces ? (
+              <QuotedMessageBody
+                pieces={quotedPieces}
+                renderText={(runText) => (
+                  <HighlightMentions
+                    text={runText}
+                    sessions={sessions}
+                    drives={drives}
+                    agentNames={agentNames}
+                    onFileClick={onFileClick}
+                  />
+                )}
+              />
+            ) : (
+              <p className={BUBBLE_TEXT}>
                 <HighlightMentions
-                  text={runText}
+                  text={cleanText}
                   sessions={sessions}
+                  drives={drives}
                   agentNames={agentNames}
                   onFileClick={onFileClick}
                 />
-              )}
-            />
-          ) : (
-            <p className={BUBBLE_TEXT}>
-              <HighlightMentions
-                text={cleanText}
-                sessions={sessions}
-                agentNames={agentNames}
-                onFileClick={onFileClick}
-              />
-            </p>
-          )}
-        </div>
+              </p>
+            )}
+          </div>
+        </MessageSenderAbove>
       )}
       {/* The same row the server turn renders, for the same reason the
           attachments strip is shared: anything shaped differently on one side
@@ -269,6 +283,7 @@ function OptimisticUserBubble({
 export function HighlightMentions({
   text,
   sessions: parsedSessions,
+  drives: parsedDrives,
   agentNames,
   onFileClick,
 }: {
@@ -276,14 +291,16 @@ export function HighlightMentions({
   /** The session refs the caller already stripped from `text`. Then `text` is
    *  not parsed again: a second parse finds no refs and loses every title. */
   sessions?: ReturnType<typeof parseSessionReferences>['sessions'];
+  /** The Drive refs the caller already stripped, for the same reason. */
+  drives?: ReturnType<typeof parseFileMentionReferences>['drives'];
   agentNames?: string[];
   onFileClick?: (path: string) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   // Strip every ref block (project/file/agent/session) before processing
   // inline @ mentions so the visible text never shows raw XML.
-  const { cleanText, sessions } = useMemo(() => {
-    if (parsedSessions) return { cleanText: text, sessions: parsedSessions };
+  const { cleanText, sessions, drives } = useMemo(() => {
+    if (parsedSessions) return { cleanText: text, sessions: parsedSessions, drives: parsedDrives ?? [] };
     const a = parseProjectReferences(text);
     const b = parseFileMentionReferences(a.cleanText);
     const c = parseAgentMentionReferences(b.cleanText);
@@ -291,13 +308,15 @@ export function HighlightMentions({
     return {
       cleanText: d.cleanText,
       sessions: d.sessions,
+      drives: b.drives,
     };
-  }, [text, parsedSessions]);
+  }, [text, parsedSessions, parsedDrives]);
 
   const sessionTitles = useMemo(() => sessions.map((s) => s.title), [sessions]);
+  const driveNames = useMemo(() => drives.map((d) => d.name), [drives]);
 
   const segments = useMemo(() => {
-    const built = buildMentionSegments({ text: cleanText, sessionTitles, agentNames });
+    const built = buildMentionSegments({ text: cleanText, sessionTitles, driveNames, agentNames });
     // Key each segment by its source offset in the text — content-derived and
     // unique per segment, even when the same mention appears twice.
     let offset = 0;
@@ -306,13 +325,13 @@ export function HighlightMentions({
       offset += seg.text.length;
       return { ...seg, key };
     });
-  }, [cleanText, sessionTitles, agentNames]);
+  }, [cleanText, sessionTitles, driveNames, agentNames]);
 
   const sessionHref = useProjectSessionHref();
   const shallowNavigate = useUiShallowNavigate();
 
   const openSessionMention = (raw: string) => {
-    // `/projects/<id>/sessions/<id>`, not `/sessions/<id>`: the latter is not a
+    // `/workspaces/<id>/sessions/<id>`, not `/sessions/<id>`: the latter is not a
     // route, so the URL it wrote into history 404'd on reload or Back even
     // though the mounted tab looked fine. See `session-href.ts`.
     // Direct session ID (ses_...) — navigate without title lookup
@@ -361,6 +380,8 @@ export function HighlightMentions({
           />
         ) : seg.type === 'agent' ? (
           <MentionChip key={seg.key} kind="agent" label={seg.text.replace(/^@/, '')} />
+        ) : seg.type === 'drive' ? (
+          <MentionChip key={seg.key} kind="drive" label={seg.text.replace(/^@/, '')} />
         ) : (
           <span key={seg.key}>{seg.text}</span>
         ),

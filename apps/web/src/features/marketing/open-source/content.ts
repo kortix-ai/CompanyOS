@@ -56,13 +56,9 @@
  *     (`apps/cli/src/commands/hosts.ts:240`, which prints the exact string
  *     "Active host is now <host>"). This section now shows neither.
  *  8. Do NOT claim you can fork someone else's company / project, or publish
- *     your own. The `registry:project` machinery ships, but the catalog holds
- *     exactly one project item — Kortix's own starter
- *     (`apps/api/src/marketplace/catalog.ts:487` `buildStarterKitProjectItem`;
- *     `packages/starter/src/index.test.ts:459` pins the template list to `[]`),
- *     and there is no publish route at all
- *     (`apps/api/src/marketplace/index.ts` is read-only + admin source
- *     registration). This section makes neither claim.
+ *     your own. A new workspace starts from Kortix's own starter
+ *     (`packages/starter`); there is no catalog to fork from and no publish
+ *     route. This section makes neither claim.
  *  9. Do NOT write that secrets are invisible to the model. A granted runtime
  *     secret is a real env value any command in the session can read.
  *     This section claims nothing
@@ -76,7 +72,7 @@ export const openSource = {
   /** The one number on this section. Read live; never hardcoded. */
   stars: {
     /** Sits under the digits, and is the accessible label with them. */
-    caption: 'GitHub stars on kortix-ai/suna',
+    caption: 'GitHub stars on kortix-ai/CompanyOS',
   },
 
   /**
@@ -91,5 +87,5 @@ export const openSource = {
 
   /** Secondary: the proof the number is about something real. */
   repoLabel: 'Read the source',
-  repoHref: 'https://github.com/kortix-ai/suna',
+  repoHref: 'https://github.com/kortix-ai/CompanyOS',
 } as const;

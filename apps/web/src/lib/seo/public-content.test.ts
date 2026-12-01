@@ -50,6 +50,20 @@ afterEach(() => {
 });
 
 describe('public SEO/AEO content coverage', () => {
+  test('removed use cases have no public records, sitemap entries or Markdown twins', () => {
+    const records = getPublicContentRecords({ includeUseCases: true });
+    const urls = sitemap().map((entry) => new URL(entry.url).pathname);
+    for (const slug of ['phishing-triage', 'compliance-monitoring']) {
+      expect(records.some((record) => record.htmlPath === `/use-cases/${slug}`)).toBe(false);
+      expect(urls).not.toContain(`/use-cases/${slug}`);
+      expect(urls).not.toContain(`/markdown/use-cases/${slug}.md`);
+      expect(resolvePublicMarkdown(['use-cases', `${slug}.md`])).toBeNull();
+    }
+    for (const slug of ['access-requests', 'employee-offboarding']) {
+      expect(records.some((record) => record.htmlPath === `/use-cases/${slug}`)).toBe(true);
+    }
+  });
+
   test('leaves blog posts to the blog app and points crawlers at its indexes', () => {
     // The blog is its own app served at /blog (next.config.ts rewrite), with
     // its own sitemap, llms.txt and Markdown twins. None of it is listed here.
@@ -139,7 +153,7 @@ describe('public SEO/AEO content coverage', () => {
   test('renders MDX source documents as clean agent-readable Markdown', () => {
     const resolved = resolvePublicMarkdown(['docs', 'guide.md']);
     expect(resolved?.markdown).toContain(
-      'A plain-language guide to Kortix',
+      'What each part of Kortix CompanyOS does',
     );
     // The developer reference is its own page, apart from the Guide.
     expect(resolvePublicMarkdown(['docs', 'developers.md'])?.markdown).toContain('## Quickstart');
@@ -260,12 +274,16 @@ Run the install script.
     const urls = new Set(sitemap().map((entry) => entry.url));
     const records = getPublicContentRecords({ includeUseCases: true });
     for (const record of records) {
-      // /services and /case-studies stay out while SERVICES_PAGES_ENABLED is off.
+      // /services stays out while SERVICES_PAGES_ENABLED is off; /case-studies is always in.
       const listed = showsMarketingLink(record.htmlPath);
       expect(urls.has(absoluteUrl(record.htmlPath))).toBe(listed);
       if (record.markdownPath) expect(urls.has(absoluteUrl(record.markdownPath))).toBe(listed);
     }
     expect(showsMarketingLink('/services')).toBe(false);
+    expect(urls.has(absoluteUrl('/case-studies'))).toBe(true);
+    // The two public pages that are not content records.
+    expect(urls.has(absoluteUrl('/a1o'))).toBe(true);
+    expect(urls.has(absoluteUrl('/changelog/releases'))).toBe(true);
     expect(
       [...urls].every((url) => url.startsWith(CANONICAL_ORIGIN) && !url.includes('www.')),
     ).toBe(true);

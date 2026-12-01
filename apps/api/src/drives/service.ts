@@ -18,11 +18,13 @@
 // resolveSessionPlacement): a box mounts only a volume of its own region.
 
 import { logger } from '../lib/logger';
-import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, projects, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
-import { spaceDriveFolders } from '@kortix/shared';
+import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles, projectSessionGroups, projectSessions, projectSpaceLinks, projectSpaceMembers, projectSpaces, roleAssignments, serviceAccounts, sessionSandboxes } from '@kortix/db';
+import { SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
+import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
 import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
+import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveSessionSandboxRegion } from '../platform/services/sandbox-region';
 import { SYSTEM_ACTOR, assignRole, revokeAssignment } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
@@ -30,8 +32,6 @@ import { config } from '../config';
 import { db, withDbTransaction } from '../shared/db';
 import { driveVolumeName, skippedDrivesMessage } from './access';
 import {
-  COMPANY_DIR,
-  COMPANY_MEMORY_DIR,
   DESKTOP_MOUNT_PATH,
   DRIVES_ROOT,
   type FolderAccess,
@@ -63,6 +63,7 @@ import {
   execInSandbox,
   getDriveVolume,
   isMissingVolume,
+  knownVolumeType,
   moveVolumeFile,
   openDriveVolume,
   sandboxMountLimit,
@@ -74,6 +75,8 @@ import {
 } from './volumes';
 import { isDriveSyncBox } from './sync';
 import { moveFolderGrants } from './queries';
+import { projectsView } from '../workspaces/rows';
+import { objectGrantScoped } from '../iam/workspace-scope';
 
 export type DriveRow = typeof drives.$inferSelect;
 
@@ -86,6 +89,7 @@ export interface DriveJson {
   kind: 'project';
   name: string;
   sizeBytes: number | null;
+  /** What the project's Files may hold (drives/limits.ts); null when unknown. */
   sizeLimitBytes: number | null;
   fileCount: number | null;
   lastChangeAt: string | null;
@@ -101,9 +105,17 @@ export interface DriveJson {
 
 export function toDriveJson(
   drive: DriveRow,
-  extra: { access: FolderAccess; personalFolder: string | null; openConflicts?: number; stats?: VolumeInfo | null },
+  extra: {
+    access: FolderAccess;
+    personalFolder: string | null;
+    openConflicts?: number;
+    stats?: VolumeInfo | null;
+    /** The project's Files limit (drives/limits.ts); else the volume's own size. */
+    limitBytes?: number | null;
+  },
 ): DriveJson {
   const stats = extra.stats;
+  const volumeLimit = stats?.size_limit_bytes != null ? Number(stats.size_limit_bytes) : null;
   return {
     driveId: drive.driveId,
     accountId: drive.accountId,
@@ -111,7 +123,7 @@ export function toDriveJson(
     kind: 'project',
     name: drive.name,
     sizeBytes: stats ? Number(stats.logical_bytes ?? 0) : null,
-    sizeLimitBytes: stats?.size_limit_bytes != null ? Number(stats.size_limit_bytes) : null,
+    sizeLimitBytes: extra.limitBytes ?? volumeLimit,
     fileCount: stats ? Number(stats.file_count ?? 0) : null,
     lastChangeAt: stats?.last_commit_at ?? null,
     createdAt: drive.createdAt.toISOString(),
@@ -189,16 +201,17 @@ export async function findProjectDrive(projectId: string): Promise<DriveRow | nu
 }
 
 /**
- * The project's drive, created on first use with its one default grant:
- * everyone who works in the project may write `/Company`. Its volume lives
- * where the project's sessions run now (the `us_region` flag), for good: a
- * later flag change moves the sessions to the drive, never the drive.
+ * The project's drive, created on first use. It shares nothing: a person
+ * reaches their own folder and the Drives of the agents they may use. Its
+ * volume lives where the project's sessions run now (the `us_region` flag),
+ * for good: a later flag change moves the sessions to the drive, never the
+ * drive.
  */
 export async function ensureProjectDrive(accountId: string, projectId: string): Promise<DriveRow> {
   const existing = await findProjectDrive(projectId);
   if (existing) return existing;
   const driveId = crypto.randomUUID();
-  const [project] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, projectId)).limit(1);
+  const [project] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   const [created] = await db
     .insert(drives)
     .values({
@@ -218,14 +231,6 @@ export async function ensureProjectDrive(accountId: string, projectId: string): 
     if (!raced) throw new Error('project drive vanished after a conflicting insert');
     return raced;
   }
-  await setFolderGrant({
-    drive: created,
-    path: COMPANY_DIR,
-    principal: { type: 'project', id: projectId },
-    level: 'write',
-    grantedBy: null,
-    source: 'system',
-  });
   // Private channels made before the drive: their members' grants.
   await syncPrivateChannelGrants(created);
   return created;
@@ -233,14 +238,14 @@ export async function ensureProjectDrive(accountId: string, projectId: string): 
 
 /**
  * Open (create when missing) the drive's volume in its region and return the
- * volume every storage call uses. The first open lays out the folders
- * everyone expects.
+ * volume every storage call uses. A drive that never had a volume gets a
+ * shared one when KORTIX_SHARED_DRIVES is on and storage serves shared
+ * volumes, else a block volume as before (drives/volumes.ts openDriveVolume).
  */
 export async function openVolumeFor(drive: DriveRow, signal?: AbortSignal): Promise<DriveVolume> {
   const volume = driveVolume(drive);
-  const vol = await openDriveVolume(volume, signal);
+  const vol = await openDriveVolume(volume, signal, { preferShared: config.KORTIX_SHARED_DRIVES && !drive.platinumVolumeId });
   if (drive.platinumVolumeId !== vol.id) {
-    const first = !drive.platinumVolumeId;
     // Only while the row still names this volume: a row read before a region
     // move swapped it must not put an old volume's id on the moved row.
     await db
@@ -248,11 +253,6 @@ export async function openVolumeFor(drive: DriveRow, signal?: AbortSignal): Prom
       .set({ platinumVolumeId: vol.id, updatedAt: new Date() })
       .where(and(eq(drives.driveId, drive.driveId), eq(drives.platinumVolumeName, volume.name)));
     drive.platinumVolumeId = vol.id;
-    if (first && drive.kind === 'project') {
-      await writeVolumeFile(volume, `${COMPANY_MEMORY_DIR}/.keep`, new Uint8Array(), {
-        overwrite: false,
-      }).catch(() => undefined);
-    }
   }
   return volume;
 }
@@ -293,11 +293,18 @@ const ROLE_BY_LEVEL: Record<FolderLevel, string> = {
 };
 
 /** How the grant store names a principal kind. */
-function storePrincipalType(type: FolderPrincipalType): 'user' | 'group' | 'service_account' | 'project' {
+function storePrincipalType(type: FolderPrincipalType): 'user' | 'group' | 'service_account' {
   return type === 'agent' ? 'service_account' : type;
 }
 
-/** Every live folder grant of a project's drive. */
+/**
+ * Every live folder grant of a project's drive that counts: grants to agents,
+ * and the ones Kortix made for people (their own folder, a private channel's
+ * members). A grant to the whole project, or one a person made for another
+ * person or team (before 2026-11-03), reaches nobody: Drive is agent-first,
+ * so a person reaches a folder only through an agent they may use. Those rows
+ * stay in `role_assignments`, inert, until a cleanup removes them.
+ */
 export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
   const rows = await db
@@ -314,7 +321,7 @@ export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> 
     .where(
       and(
         eq(roleAssignments.accountId, drive.accountId),
-        eq(roleAssignments.scopeType, 'project'),
+        objectGrantScoped(),
         eq(roleAssignments.scopeId, drive.projectId),
         eq(roleAssignments.objectType, 'folder'),
         isNull(iamRoles.accountId),
@@ -328,10 +335,11 @@ export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> 
     const principalType: FolderPrincipalType | null =
       r.principalType === 'service_account'
         ? 'agent'
-        : r.principalType === 'user' || r.principalType === 'group' || r.principalType === 'project'
+        : r.principalType === 'user' || r.principalType === 'group'
           ? r.principalType
           : null;
     if (!principalType) return [];
+    if (principalType !== 'agent' && r.source !== 'system') return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
 }
@@ -367,7 +375,7 @@ export async function setFolderGrant(input: {
     .where(
       and(
         eq(roleAssignments.accountId, drive.accountId),
-        eq(roleAssignments.scopeType, 'project'),
+        objectGrantScoped(),
         eq(roleAssignments.scopeId, drive.projectId),
         eq(roleAssignments.objectType, 'folder'),
         eq(roleAssignments.objectId, input.path),
@@ -434,10 +442,11 @@ export interface DriveCaller {
 
 /**
  * The person behind a request, as the folder rules see them: a project
- * admin (`may('write')`) manages every folder but people's own; who may run
- * sessions in the project (`may('session')`) reaches grants to the whole
- * project; and grants to them or their teams. Makes their own folder when
- * they have none. The Drive routes and the memory routes share it.
+ * admin (`may('write')`) manages every folder but people's own; everyone
+ * writes their own folder (made when they have none). With `shared_drives`
+ * on, they also reach the shared Drives added to an agent they may use
+ * (`usableAgents`, the IAM answer); a session-bound credential reaches only
+ * its own agent's. The Drive routes and the memory routes share it.
  */
 export async function driveSubjectFor(
   drive: DriveRow,
@@ -445,11 +454,25 @@ export async function driveSubjectFor(
   may: (action: 'session' | 'write') => Promise<boolean>,
   /** The session-bound credential's session (`callerKortixSessionId`), null for a person. */
   bound: string | null = null,
+  /**
+   * A person's own credential (browser login or PAT, no session binding,
+   * `isHumanCaller`): an admin then reaches people's own folders too. Never a
+   * session's or an agent's.
+   */
+  human = false,
+  /** The agents the person may use (`filterAccessibleObjects`); absent: none. */
+  usableAgents: () => Promise<readonly string[]> = async () => [],
 ): Promise<DriveCaller> {
-  const [projectMember, admin, groupIds] = await Promise.all([may('session'), may('write'), groupIdsOf(userId, drive.accountId)]);
+  const shared = await sharedDrivesOn(drive.projectId!);
+  const [admin, groupIds, agents] = await Promise.all([
+    may('write'),
+    groupIdsOf(userId, drive.accountId),
+    !shared ? [] : bound ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : usableAgents(),
+  ]);
   let grants = await listFolderGrants(drive);
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
   if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive);
+  const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
   // caller may not see (left, removed, a session token of another thread)
@@ -458,6 +481,12 @@ export async function driveSubjectFor(
   // is an ordinary folder.
   const folders = await privateChannelFoldersFor(drive.projectId!, userId, bound);
   grants = onlyVisiblePrivateGrants(grants, folders);
+  // Seeing a Space is the key to its folder: a grant computed now, never
+  // stored, so sharing and unsharing take effect on the next request.
+  for (const folder of folders.visible) {
+    if (!folder.startsWith(`${SESSION_GROUPS_DIR}/`)) continue;
+    grants = [...grants, { path: folder, level: 'write', principalType: 'user', principalId: userId, source: 'system' }];
+  }
   const privateChannelFolders = folders.all;
   // A private channel's thread writes only its channel's folder (the twin of
   // `sessionMountCandidates`): its person's write elsewhere, admin included, is read here.
@@ -467,10 +496,15 @@ export async function driveSubjectFor(
       userId,
       grants: readOnlyOutside(grants, channelFolder),
       personalFolder,
-      subject: { userId, groupIds, projectMember, admin: false, privateChannelFolders },
+      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders },
     };
   }
-  return { userId, grants, personalFolder, subject: { userId, groupIds, projectMember, admin, privateChannelFolders } };
+  return {
+    userId,
+    grants,
+    personalFolder,
+    subject: { userId, groupIds, agentIds, admin, adminPeople: admin && human && bound === null, privateChannelFolders },
+  };
 }
 
 /** Every grant outside `channelFolder` at most `read`: what a private channel's thread may do with its person's access. */
@@ -510,9 +544,13 @@ function privateFolderOfSpace(spaceId: string): string | null {
  * session-bound credential (`bound`). One read, memoized with `hiddenSpaceIds`.
  */
 export async function privateChannelFoldersFor(projectId: string, userId: string, bound: string | null): Promise<PrivateChannelFolderAccess> {
-  const { all, hidden } = await privateChannelAccess(projectId, userId, bound);
-  const allFolders = new Set<string>();
-  const visible = new Set<string>();
+  const [{ all, hidden }, spaces] = await Promise.all([
+    privateChannelAccess(projectId, userId, bound),
+    groupFolderAccess(projectId, userId, bound, (accountId) => hasAccountSessionOversight(userId, accountId)),
+  ]);
+  // A Space's folder (`/Spaces/<group_id>`) is reserved the same way: only the people who see the space reach it.
+  const allFolders = new Set<string>(spaces.all);
+  const visible = new Set<string>(spaces.visible);
   for (const spaceId of all) {
     const folder = privateFolderOfSpace(spaceId);
     if (!folder) continue;
@@ -524,7 +562,17 @@ export async function privateChannelFoldersFor(projectId: string, userId: string
 
 /** The project's private channel folders, read now (no memo): for mounts and grant sync. */
 export async function projectPrivateChannelFolders(projectId: string): Promise<Set<string>> {
-  return new Set((await privateChannelRows(projectId)).flatMap((row) => (row.folder ? [row.folder] : [])));
+  const [channels, groups] = await Promise.all([
+    privateChannelRows(projectId),
+    db.select({ groupId: projectSessionGroups.groupId }).from(projectSessionGroups).where(eq(projectSessionGroups.projectId, projectId)),
+  ]);
+  return new Set([
+    ...channels.flatMap((row) => (row.folder ? [row.folder] : [])),
+    ...groups.flatMap((row) => {
+      const folder = sessionGroupDriveFolder(row.groupId);
+      return folder ? [folder] : [];
+    }),
+  ]);
 }
 
 /** The project's private channels (archived included) with their folder (`/Channels/<space_id>`) and slug. */
@@ -592,6 +640,130 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
   return privateFolderOfSpace(row.spaceId);
 }
 
+/**
+ * With `chat` on, the files folder of the public channel or DM the session is
+ * filed in: `/Company/Channels/<slug>`, or the DM owner's `<person>/Agents/<agent>`
+ * (only in a session the DM's owner started). The thread's sessions share
+ * their thread files there (`memory/thread-files.ts`). Null for a private
+ * channel (`sessionPrivateChannelFolder` mounts it), no space, or `chat` off.
+ */
+export async function sessionSpaceFolder(projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
+  const [row] = await db
+    .select({
+      kind: projectSpaces.kind,
+      slug: projectSpaces.slug,
+      visibility: projectSpaces.visibility,
+      dmUserId: projectSpaces.dmUserId,
+      dmAgentName: projectSpaces.dmAgentName,
+      createdBy: projectSessions.createdBy,
+    })
+    .from(projectSessions)
+    .innerJoin(projectSpaces, and(eq(projectSpaces.spaceId, projectSessions.spaceId), eq(projectSpaces.projectId, projectSessions.projectId)))
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
+    .limit(1);
+  if (!row || (row.kind === 'channel' && row.visibility === 'private')) return null;
+  if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
+  if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
+  if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
+  const personal = personalFolderFor(grants, row.dmUserId);
+  return personal ? (spaceDriveFolders('dm', row.dmAgentName, personal)?.files ?? null) : null;
+}
+
+/**
+ * The session's space is filed in, with `session_groups` on: its own group, or
+ * for a session another session started, its parent's (a child is never filed
+ * itself). Null for no group, the flag off, or a session whose owner
+ * (`created_by`) no longer sees the group (`ownerSeesGroup`): a person removed
+ * from a private space keeps their sessions, but their boxes no longer mount
+ * its folder. Also null for a session of a private space that reaches people
+ * beyond its owner (`spaceFolderMountable`: shared with the project or named
+ * people). Read when the box's mounts are planned (`planSessionDrives`).
+ */
+export async function sessionGroupOf(projectId: string, sessionId: string): Promise<{ groupId: string; name: string; description: string | null } | null> {
+  if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return null;
+  const rows = (await db.execute(sql`
+    SELECT g.group_id, g.name, g.description, g.visibility, g.created_by AS group_created_by,
+           s.created_by AS owner_id, s.account_id,
+           s.visibility::text AS session_visibility, p.visibility::text AS parent_visibility,
+           (s.created_by IS NOT NULL AND EXISTS (
+              SELECT 1 FROM kortix.project_session_group_members m WHERE m.group_id = g.group_id AND m.user_id = s.created_by
+           )) AS owner_is_member
+      FROM kortix.project_sessions s
+      LEFT JOIN kortix.project_sessions p
+        ON p.project_id = s.project_id
+       AND p.session_id = coalesce(s.parent_session_id, s.metadata->>'spawned_by_session')
+      JOIN kortix.project_session_groups g
+        ON g.project_id = s.project_id
+       AND g.group_id = coalesce(s.group_id, p.group_id)
+     WHERE s.session_id = ${sessionId} AND s.project_id = ${projectId}
+     LIMIT 1
+  `)) as unknown as Array<{
+    group_id: string;
+    name: string;
+    description: string | null;
+    visibility: string;
+    group_created_by: string | null;
+    owner_id: string | null;
+    account_id: string;
+    owner_is_member: boolean;
+    session_visibility: string | null;
+    parent_visibility: string | null;
+  }>;
+  const row = rows[0];
+  if (!row) return null;
+  const audience = { groupVisibility: row.visibility, sessionVisibility: row.session_visibility, parentVisibility: row.parent_visibility };
+  if (!spaceFolderMountable(audience)) return null;
+  const seen = await ownerSeesGroup({ visibility: row.visibility, createdBy: row.group_created_by }, row.owner_id, !!row.owner_is_member, () =>
+    hasAccountSessionOversight(row.owner_id!, row.account_id).catch(() => false),
+  );
+  if (!seen) return null;
+  return { groupId: row.group_id, name: row.name, description: row.description };
+}
+
+/** The Files folder of the session's space (`sessionGroupOf`), which its box mounts read-write; null for none. */
+export async function sessionGroupFolder(projectId: string, sessionId: string): Promise<string | null> {
+  const group = await sessionGroupOf(projectId, sessionId);
+  return group ? sessionGroupDriveFolder(group.groupId) : null;
+}
+
+/** Each space's folder (`sessionGroupDriveFolder`) and the space's name, for the Files listing of `/Spaces`. */
+export async function sessionGroupFolderNames(projectId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ groupId: projectSessionGroups.groupId, name: projectSessionGroups.name })
+    .from(projectSessionGroups)
+    .where(eq(projectSessionGroups.projectId, projectId));
+  return new Map(rows.flatMap((row) => {
+    const folder = sessionGroupDriveFolder(row.groupId);
+    return folder ? [[folder, row.name] as const] : [];
+  }));
+}
+
+/** The session is filed in a channel (`chat` on) or a space (`session_groups` on), so its box mounts that folder. */
+export async function sessionMountsSpaceFiles(projectId: string, sessionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ spaceId: projectSessions.spaceId })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
+    .limit(1);
+  if (row?.spaceId && (await projectFeatureFlagEnabled(projectId, 'chat'))) return true;
+  return (await sessionGroupFolder(projectId, sessionId)) !== null;
+}
+
+/** The project's `shared_drives` flag: off, nothing but people's own folders (and private channels') reaches anyone. */
+export function sharedDrivesOn(projectId: string): Promise<boolean> {
+  return projectFeatureFlagEnabled(projectId, 'shared_drives');
+}
+
+/** The service accounts of `agentNames` that have one (a grant to the agent made it). */
+export async function agentServiceAccountIds(accountId: string, projectId: string, agentNames: readonly string[]): Promise<Set<string>> {
+  if (agentNames.length === 0) return new Set();
+  const rows = await db
+    .select({ id: serviceAccounts.serviceAccountId })
+    .from(serviceAccounts)
+    .where(and(eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.projectId, projectId), inArray(serviceAccounts.agentName, [...agentNames])));
+  return new Set(rows.map((r) => r.id));
+}
+
 /** The agent's service account, when it has one (a grant to an agent made it). */
 export async function agentServiceAccountId(accountId: string, projectId: string, agentName: string): Promise<string | null> {
   const [row] = await db
@@ -629,6 +801,8 @@ export interface RecordedDriveMount {
   role?: 'me' | 'drive';
   /** Reached through the session's person (their folder or a share with them), not its agent or project. */
   viaPerson?: boolean;
+  /** The drive's volume is shared: every write is live in every mount, with no merge and no conflict copy. */
+  live?: true;
 }
 
 export interface SkippedDrive {
@@ -638,9 +812,17 @@ export interface SkippedDrive {
   /**
    * Why: absent = it did not fit in the sandbox's mount slots; `region` = the
    * files live in another region than the sandbox; `moving` = the files were
-   * moving to another region when the sandbox booted.
+   * moving to another region when the sandbox booted; `unavailable` =
+   * storage refused the mount (its folder image was not ready, the volume was
+   * busy) and the drive worker attaches it to the running box once it can;
+   * `too_large` = the folder is larger than a folder mount allows.
    */
-  reason?: 'region' | 'moving';
+  reason?: 'region' | 'moving' | 'unavailable' | 'too_large';
+  /** Storage's own words for `unavailable` and `too_large`. */
+  detail?: string;
+  /** For `too_large`: what the folder holds, and the largest folder a session mounts. */
+  bytes?: number;
+  maxBytes?: number;
 }
 
 export interface SessionDriveMounts {
@@ -703,6 +885,7 @@ export class DriveMountError extends Error {
 }
 
 export interface SessionFacts {
+  projectId: string;
   createdBy: string | null;
   visibility: string;
   origin: string;
@@ -713,6 +896,7 @@ export interface SessionFacts {
 async function sessionFacts(sessionId: string): Promise<SessionFacts | null> {
   const [row] = await db
     .select({
+      projectId: projectSessions.projectId,
       createdBy: projectSessions.createdBy,
       visibility: projectSessions.visibility,
       origin: projectSessions.origin,
@@ -742,21 +926,26 @@ export function isPersonalSession(session: SessionFacts | null, bootingUserId: s
 }
 
 /**
- * Why a session token may not make this Files call, or null when it may. The
- * token acts as the person who started the session, with that person's folder
- * access, so only in that person's own private session: a shared, chat or
- * unattended session gets none of their folders (as `planSessionDrives` mounts
- * none), and a move or delete there could change who reaches a folder.
+ * How a session token reaches Files. `person`: in its person's own private
+ * session, as that person, with their folder access. `session`: in any other
+ * session (shared, chat, scheduled, triggered, or a turn another member
+ * prompted), exactly the folders the session mounts (`planSessionDrives` with
+ * no person), so an unattended run reaches what its agent was granted and
+ * never a person's folders. null: no such session.
  */
-export function sessionFilesRefusal(session: SessionFacts | null, tokenUserId: string | null): string | null {
-  if (!session?.createdBy || session.createdBy !== tokenUserId) return 'Only a session a person started can use Files';
-  if (!isPersonalSession(session, tokenUserId)) return 'Only your own private session can use Files';
-  return null;
+export function sessionFilesScope(session: SessionFacts | null, tokenUserId: string | null): 'person' | 'session' | null {
+  if (!session) return null;
+  return isPersonalSession(session, tokenUserId) ? 'person' : 'session';
 }
 
-/** {@link sessionFilesRefusal} for a session by id. */
-export async function sessionFilesRefusalFor(sessionId: string, tokenUserId: string | null): Promise<string | null> {
-  return sessionFilesRefusal(await sessionFacts(sessionId), tokenUserId);
+/** {@link sessionFilesScope} for a session by id, with the session's facts. */
+export async function sessionFilesScopeFor(
+  sessionId: string,
+  tokenUserId: string | null,
+): Promise<{ scope: 'person' | 'session'; session: SessionFacts } | null> {
+  const session = await sessionFacts(sessionId);
+  const scope = sessionFilesScope(session, tokenUserId);
+  return scope && session ? { scope, session } : null;
 }
 
 /** Whether the session is the caller's own (its person's folder mounts in it). */
@@ -780,11 +969,10 @@ export interface SessionFolderPlan {
 }
 
 /**
- * The folders a new sandbox of this session mounts. The session acts as its
- * agent, as the project (grants to everyone in it), and, in a personal
- * session (see {@link isPersonalSession}), as its person: their own folder
- * mounts read-write at /drives/me, plus what was shared with them or their
- * teams. Project admins get no folder by role here: a session sees only what
+ * The folders a new sandbox of this session mounts: in a personal session
+ * (see {@link isPersonalSession}) its person's own folder read-write at
+ * /drives/me, and with `shared_drives` on the shared Drives added to its
+ * agent. Nothing through the project. Project admins get no folder by role here: a session sees only what
  * a grant gives it, so nobody's private folder lands in an admin's session.
  */
 export async function planSessionDrives(input: {
@@ -806,16 +994,25 @@ export async function planSessionDrives(input: {
     await ensurePersonalFolder(drive, owner, grants);
     grants = await listFolderGrants(drive);
   }
-  const [agentId, groupIds, channelFolder, privateChannelFolders] = await Promise.all([
-    agentServiceAccountId(accountId, projectId, agentName),
+  // `shared_drives` off: no folder mounts through the agent, only the person's own (and a private channel's).
+  const [agentId, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
+    sharedDrivesOn(projectId).then((on) => (on ? agentServiceAccountId(accountId, projectId, agentName) : null)),
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
+    sessionSpaceFolder(projectId, sessionId, grants),
+    sessionGroupFolder(projectId, sessionId),
   ]);
+  // A channel's folder wins over a space's: a session in both mounts the channel's.
+  const spaceFolder = channelSpaceFolder ?? groupFolder;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // A private channel's folder mounts only in that channel's threads (and
   // their subagents, which inherit the channel), never through a member's grant.
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders });
+  // With `chat` on, a public channel's or a DM's folder mounts in its threads
+  // and their workers the same way (`spaceFolder`).
+  // With `session_groups` on, a space's folder mounts in its sessions and
+  // their children the same way.
+  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, spaceFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
   return { drive, mounts: plan.mounts, skipped: plan.skipped };
 }
@@ -831,6 +1028,7 @@ function toRecorded(drive: DriveRow, p: PlannedFolderMount, mountPath = p.mountP
     subdir: p.path,
     role: p.desktop ? 'me' : 'drive',
     ...(p.viaPerson ? { viaPerson: true } : {}),
+    ...(knownVolumeType(drive.platinumVolumeName) === 'sharedfs' ? { live: true as const } : {}),
   };
 }
 
@@ -851,7 +1049,7 @@ export async function sessionVolumeMounts(input: {
   /** Mount slots the box's other volumes take (its /workspace volume). */
   reservedSlots?: number;
 }): Promise<SessionDriveMounts | undefined> {
-  if (!(await sessionDrivesEnabled(input.projectId))) return undefined;
+  if (!sessionDriveMountEnabled()) return undefined;
   const slots = Math.max(0, (await sandboxMountLimit()) - (input.reservedSlots ?? 0));
   const plan = await planSessionDrives({ ...input, slots });
   const region = plan.drive.platinumVolumeRegion ?? null;
@@ -892,13 +1090,9 @@ export async function sessionVolumeMounts(input: {
   for (const p of plan.mounts) {
     planned.volumes[p.mountPath] = { volume: volume.name, ...(p.readOnly ? { read_only: true } : {}), subdir: p.path, share: 'node' };
   }
+  // The open just read the volume's type: the mounts recorded before it say it now.
+  if (knownVolumeType(volume.name) === 'sharedfs') planned.mounts = planned.mounts.map((m) => ({ ...m, live: true as const }));
   return planned;
-}
-
-/** Files mount in this project's sessions: storage configured, the operator override not set, the project's Volumes flag on. */
-export async function sessionDrivesEnabled(projectId: string): Promise<boolean> {
-  if (!sessionDriveMountEnabled()) return false;
-  return projectFeatureFlagEnabled(projectId, 'drives');
 }
 
 /**
@@ -959,6 +1153,8 @@ export interface SessionDriveView extends RecordedDriveMount {
   /** The folder's name, for people. */
   name: string;
   openConflicts: number;
+  /** When the newest of `openConflicts` was detected (ISO 8601), or null with none. */
+  latestConflictAt: string | null;
 }
 
 /** The folders the session's current sandbox mounts, with their open conflicts. */
@@ -968,14 +1164,19 @@ export async function readSessionDriveMounts(sessionId: string): Promise<Session
   if (!mounts.length) return [];
   const driveIds = [...new Set(mounts.map((m) => m.driveId))];
   const open = await db
-    .select({ driveId: driveConflicts.driveId, path: driveConflicts.path })
+    .select({ driveId: driveConflicts.driveId, path: driveConflicts.path, detectedAt: driveConflicts.detectedAt })
     .from(driveConflicts)
     .where(and(inArray(driveConflicts.driveId, driveIds), isNull(driveConflicts.resolvedAt), isNull(driveConflicts.dismissedAt)));
-  return mounts.map((m) => ({
-    ...m,
-    name: m.subdir && m.subdir !== '/' ? m.subdir.split('/').filter(Boolean).join(' / ') : PROJECT_DRIVE_NAME,
-    openConflicts: open.filter((c) => c.driveId === m.driveId && pathWithinFolder(c.path, m.subdir || '/')).length,
-  }));
+  return mounts.map((m) => {
+    const mine = open.filter((c) => c.driveId === m.driveId && pathWithinFolder(c.path, m.subdir || '/'));
+    const latest = mine.reduce<Date | null>((at, c) => (!at || c.detectedAt > at ? c.detectedAt : at), null);
+    return {
+      ...m,
+      name: m.subdir && m.subdir !== '/' ? m.subdir.split('/').filter(Boolean).join(' / ') : PROJECT_DRIVE_NAME,
+      openConflicts: mine.length,
+      latestConflictAt: latest ? latest.toISOString() : null,
+    };
+  });
 }
 
 /** Folders the session's current sandbox should have but does not mount, and the message for them. */
@@ -991,11 +1192,18 @@ export async function readSkippedSessionDrives(
   const mounted = new Set(recordedDriveMounts(md).map((m) => m.subdir));
   const skipped = recorded.filter((d) => !mounted.has(d.name));
   if (!skipped.length) return { skipped, message: null };
+  const named = (reason: SkippedDrive['reason']) => skipped.filter((d) => d.reason === reason).map((d) => d.name).join(', ');
+  if (skipped.some((d) => d.reason === 'too_large')) {
+    return { skipped, message: `These folders are too large to mount in a session: ${named('too_large')}. The session runs without them. Move large files out of them, or share a smaller folder.` };
+  }
+  if (skipped.some((d) => d.reason === 'unavailable')) {
+    return { skipped, message: `These folders are not mounted yet: ${named('unavailable')}. File storage could not mount them when the session started. The session runs without them, and they mount as soon as storage can.` };
+  }
   if (skipped.some((d) => d.reason === 'region')) {
-    return { skipped, message: 'This session runs in another region than the project’s files, so its folders are not mounted. A new session mounts them.' };
+    return { skipped, message: 'This session runs in another region than the workspace’s files, so its folders are not mounted. A new session mounts them.' };
   }
   if (skipped.some((d) => d.reason === 'moving')) {
-    return { skipped, message: 'The project’s files were moving to another region when this session started, so its folders are not mounted. A new session mounts them.' };
+    return { skipped, message: 'The workspace’s files were moving to another region when this session started, so its folders are not mounted. A new session mounts them.' };
   }
   const slots = Number(md?.[DRIVE_SLOTS_METADATA_KEY]);
   return {
@@ -1170,22 +1378,58 @@ async function applyDriveToRunningSandbox(input: {
       await unreachable('region');
     } else {
       const volume = await openVolumeFor(plan.drive, AbortSignal.timeout(OPEN_TIMEOUT_MS));
+      const tooLarge: SkippedDrive[] = [];
+      const refused: SkippedDrive[] = [];
+      let firstRefusal: unknown;
+      let elsewhere = false;
       for (const m of placed) {
         try {
           await attachDriveMount(box.externalId, m, volume);
         } catch (err) {
+          const code = err instanceof DriveStorageError ? err.code : undefined;
+          const detail = err instanceof Error ? err.message.slice(0, 300) : undefined;
+          if (code === 'sub_path_too_large') {
+            // Retrying cannot shrink the folder: recorded, and tried again at the next change of the session's folders.
+            logger.info(`[drives] session ${input.sessionId}: folder ${m.subdir} is too large to mount`);
+            const numbers = err instanceof DriveStorageError ? err.detail : undefined;
+            tooLarge.push({
+              driveId: m.driveId,
+              name: m.subdir,
+              reason: 'too_large',
+              detail,
+              ...(numbers?.used !== undefined ? { bytes: numbers.used } : {}),
+              ...(numbers?.max !== undefined ? { maxBytes: numbers.max } : {}),
+            });
+            continue;
+          }
           // The box's control plane names the volume's region, or, before its
           // volume directory learned of a new volume, does not find it at all:
           // the volume was just opened in its own region, so both mean the box
           // runs elsewhere.
-          const code = err instanceof DriveStorageError ? err.code : undefined;
-          if (code !== 'volume_in_other_region' && code !== 'volume_not_found' && code !== 'drive_moving') throw err;
-          await unreachable(code === 'drive_moving' ? 'moving' : 'region');
-          break;
+          if (code === 'volume_in_other_region' || code === 'volume_not_found' || code === 'drive_moving') {
+            await unreachable(code === 'drive_moving' ? 'moving' : 'region');
+            elsewhere = true;
+            break;
+          }
+          // One folder storage refuses does not keep the others out: the rest
+          // are attached, and the drive worker retries this one.
+          firstRefusal ??= err;
+          refused.push({ driveId: m.driveId, name: m.subdir, reason: 'unavailable', detail });
+          continue;
         }
         kept = [...kept, m];
         await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
       }
+      if (!elsewhere) {
+        // Every folder was tried: it mounted, it is too large, or storage still refuses it.
+        const before = Array.isArray((box.metadata as Record<string, unknown> | null)?.[DRIVE_SKIPPED_METADATA_KEY])
+          ? ((box.metadata as Record<string, unknown>)[DRIVE_SKIPPED_METADATA_KEY] as SkippedDrive[])
+          : [];
+        const settled = before.filter((d) => d.reason !== 'unavailable' && d.reason !== 'too_large');
+        const next = [...settled, ...tooLarge, ...refused];
+        if (next.length !== before.length || tooLarge.length || refused.length) await writeSkippedMounts(box.sandboxId, next);
+      }
+      if (firstRefusal) throw firstRefusal;
     }
   }
   // Awaited: the ownership pass inside makes a newly writable mount writable
@@ -1210,7 +1454,7 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
       .from(projectSessions)
       .where(eq(projectSessions.sessionId, sessionId))
       .limit(1);
-    if (!row || !(await sessionDrivesEnabled(row.projectId))) return;
+    if (!row || !sessionDriveMountEnabled()) return;
     const drive = await ensureProjectDrive(row.accountId, row.projectId);
     await applyDriveToRunningSandbox({
       accountId: row.accountId,
@@ -1281,19 +1525,24 @@ export function renderDriveNotes(
   conflicts: Array<{ mountPath: string; path: string }>,
   skippedMessage?: string | null,
   spaceLines: readonly string[] = [],
-  /** A private channel's thread: every fact stays in the channel's folder, never Company or the user's folder. */
+  /** A private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder. */
   opts: { privateChannel?: boolean } = {},
 ): string {
+  // A shared volume is live: no merge, so no conflict copy. Mounts of one session are all of the project's one drive.
+  const live = mounts.some((m) => m.live);
   const lines = [
     '# Files in this session',
     '',
-    'Folders of this project’s Files, synced both ways within seconds with the Kortix web app and every other session that mounts them.',
+    live
+      ? 'Folders of this workspace’s Files, shared live with the Kortix web app and every other session that mounts them.'
+      : 'Folders of this workspace’s Files, synced both ways within seconds with the Kortix web app and every other session that mounts them.',
     'Files here outlive this sandbox. Generated by Kortix; do not edit.',
     '',
     '| Path | Folder | Access |',
     '| --- | --- | --- |',
     ...mounts.map(
-      (m) => `| ${m.mountPath} | ${m.subdir}${m.role === 'me' ? ' (the user’s own folder, their desktop)' : ''} | ${m.readOnly ? 'read-only' : 'read-write'} |`,
+      (m) =>
+        `| ${m.mountPath} | ${m.subdir}${m.role === 'me' ? ' (the user’s own folder, their desktop)' : ' (a shared Drive: everyone who may use this agent sees it)'} | ${m.readOnly ? 'read-only' : 'read-write'} |`,
     ),
     '',
   ];
@@ -1304,19 +1553,31 @@ export function renderDriveNotes(
       '',
     );
   } else if (me) {
-    const team = `what the whole team should know goes in Company/${MEMORY_DIR_NAME}/ when that folder is mounted.`;
+    const shared = mounts.find((m) => m.role !== 'me');
     lines.push(
-      `${me.mountPath} is the user’s own folder (also at ~/Desktop). Save files you make for the user there.`,
-      `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill); ${team}`,
+      `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
+      `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
+      ...(shared
+        ? [
+            'A shared Drive is seen by everyone who may use this agent. Put work there only when it is meant for them; never copy the user’s own files there unless the user asks.',
+          ]
+        : []),
       '',
     );
   }
   lines.push(...spaceLines);
   lines.push(
-    'A folder that is not listed here is not available to this session. Ask the user to share it with you in Files.',
+    'A folder that is not listed here is not available to this session. A workspace admin can grant a folder to this agent in Files.',
     '',
-    'When two writers change the same file at the same time, both versions are kept: the other one is saved beside it as',
-    '"<name> (conflict <date> <time>)<ext>". Nothing is lost. Tell the user about a conflict copy you see; do not delete it on your own.',
+    ...(live
+      ? [
+          'These folders are live: a write here reaches the Kortix web app and every other session that mounts the folder within seconds.',
+          'There is nothing to save, sync or commit. When two writers change the same file, the last write wins: write a file whole, and re-read a file another writer may change before you edit it.',
+        ]
+      : [
+          'When two writers change the same file at the same time, both versions are kept: the other one is saved beside it as',
+          '"<name> (conflict <date> <time>)<ext>". Nothing is lost. Tell the user about a conflict copy you see; do not delete it on your own.',
+        ]),
     '',
   );
   if (skippedMessage) {
@@ -1356,7 +1617,7 @@ export async function sessionDriveNotes(sessionId: string): Promise<{ mounts: Se
   return { mounts, text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel }) };
 }
 
-/** The channel or DM a session is a thread of (a channel with its newest pinned links), with `project_channels` on; else null. */
+/** The channel or DM a session is a thread of (a channel with its newest pinned links), with `chat` on; else null. */
 async function sessionNotesSpace(
   sessionId: string,
 ): Promise<{ kind: 'channel' | 'dm'; name: string; links: SpaceNotesLink[]; visibility: 'public' | 'private'; spaceId: string } | null> {
@@ -1374,7 +1635,7 @@ async function sessionNotesSpace(
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
   const name = row?.kind === 'channel' ? row.slug : row?.agent;
-  if (!row || !name || !(await projectFeatureFlagEnabled(row.projectId, 'project_channels'))) return null;
+  if (!row || !name || !(await projectFeatureFlagEnabled(row.projectId, 'chat'))) return null;
   const links =
     row.kind === 'channel'
       ? await db
@@ -1543,7 +1804,7 @@ export async function enforceDriveMounts(
     );
   };
   const bringInLine = async (row: (typeof rows)[number]): Promise<void> => {
-    if (!(await sessionDrivesEnabled(row.projectId))) return;
+    if (!sessionDriveMountEnabled()) return;
     const base = {
       accountId: row.accountId,
       projectId: row.projectId,
@@ -1615,6 +1876,15 @@ async function recordMountRevocation(sandboxId: string, error: string): Promise<
         notBefore: sql`now() + least(${REVOCATION_MAX_BACKOFF_MS}::int, ${REVOCATION_RETRY_MS}::int * power(2, least(${driveMountRevocations.attempts}, 10))::int) * interval '1 millisecond'`,
       },
     });
+}
+
+/**
+ * A box booted without folders storage refused at its create (reason
+ * `unavailable`): the drive worker attaches them to the running box, with
+ * backoff, until they land.
+ */
+export async function queueDriveAttach(sandboxId: string, why: string): Promise<void> {
+  await recordMountRevocation(sandboxId, `attach: ${why}`);
 }
 
 async function clearMountRevocation(sandboxId: string): Promise<void> {

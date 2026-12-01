@@ -12,7 +12,7 @@ import { parseCustomModel } from '../commands/providers.ts';
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
 const PROJECT_ID = 'proj-test-1234';
-const BASE = `/v1/projects/${PROJECT_ID}`;
+const BASE = `/v1/workspaces/${PROJECT_ID}`;
 
 const SAVED = {
   id: 'my-vllm',
@@ -87,7 +87,8 @@ beforeAll(() => {
       if (url.pathname === `${BASE}/secrets` && req.method === 'POST') {
         return json({ identifier: body.name, name: body.name });
       }
-      if (url.pathname.startsWith(`/v1/accounts/${ACCOUNT_ID}/secret-resources`)) {
+      // `/workspaces/:id/secret-resources`: the account key or a workspace id (`--project`).
+      if (/^\/v1\/workspaces\/[^/]+\/secret-resources/.test(url.pathname)) {
         resourceRequests.push({ method: req.method, url });
         if (req.method === 'POST') return json({ ...COOLING, cooldown_until: null });
         // Like the API: without project_id only account-wide (null-project) rows.
@@ -139,22 +140,23 @@ describe('parseCustomModel', () => {
 });
 
 describe('kortix providers custom', () => {
-  test('set PUTs the definition, then writes the stdin key as a gateway broker secret', async () => {
+  test('set writes the stdin key as a gateway broker secret, then PUTs the definition', async () => {
     const { code, stdout, calls } = await runCli(
       ['set', 'my-vllm', '--name', 'My vLLM', '--base-url', SAVED.base_url, '--model', 'qwen-3=Qwen 3', '--model', 'llama-5', '--key-stdin'],
       'sk-synthetic\n',
     );
     expect(code).toBe(0);
+    // The key first: the save reads the endpoint's GET /models with it.
     expect(calls).toEqual([
-      {
-        method: 'PUT',
-        path: `${BASE}/custom-providers/my-vllm`,
-        body: { name: 'My vLLM', base_url: SAVED.base_url, models: SAVED.models },
-      },
       {
         method: 'POST',
         path: `${BASE}/secrets`,
         body: { name: 'CUSTOM_MY_VLLM_API_KEY', value: 'sk-synthetic', strategy: 'broker', consumer: 'llm_gateway' },
+      },
+      {
+        method: 'PUT',
+        path: `${BASE}/custom-providers/my-vllm`,
+        body: { name: 'My vLLM', base_url: SAVED.base_url, models: SAVED.models },
       },
     ]);
     expect(stdout).toContain('Saved my-vllm');
@@ -169,6 +171,12 @@ describe('kortix providers custom', () => {
     expect(calls.map((c) => c.method)).toEqual(['PUT']);
     expect(calls[0]?.body).toEqual({ name: 'my-vllm', base_url: SAVED.base_url, models: [{ id: 'qwen-3', name: 'qwen-3' }] });
     expect(JSON.parse(stdout)).toEqual(SAVED);
+  });
+
+  test('set --import-models sends import_models and needs no --model', async () => {
+    const { code, calls } = await runCli(['set', 'my-vllm', '--base-url', SAVED.base_url, '--import-models', '--json']);
+    expect(code).toBe(0);
+    expect(calls[0]?.body).toEqual({ name: 'my-vllm', base_url: SAVED.base_url, models: [], import_models: true });
   });
 
   test('set without --base-url or --model fails before any request', async () => {
@@ -272,15 +280,16 @@ describe('kortix providers retry', () => {
     expect(r.code).toBe(0);
     expect(resourceRequests[0]?.url.searchParams.get('project_id')).toBe(PROJECT_ID);
     expect(resourceRequests.map((q) => `${q.method} ${q.url.pathname}`)).toEqual([
-      `GET /v1/accounts/${ACCOUNT_ID}/secret-resources`,
-      `POST /v1/accounts/${ACCOUNT_ID}/secret-resources/sec-1/retry`,
+      `GET /v1/workspaces/${ACCOUNT_ID}/secret-resources`,
+      `POST /v1/workspaces/${ACCOUNT_ID}/secret-resources/sec-1/retry`,
     ]);
     expect(r.stdout).toContain('ChatGPT (codex) is usable again');
   });
 
-  test('--project names the project to read', async () => {
+  test('--project names the workspace to read, ahead of the hidden --account alias', async () => {
     const r = await runRetry(['--project', 'proj-other']);
     expect(r.code).toBe(0);
+    expect(resourceRequests[0]?.url.pathname).toBe('/v1/workspaces/proj-other/secret-resources');
     expect(resourceRequests[0]?.url.searchParams.get('project_id')).toBe('proj-other');
   });
 });

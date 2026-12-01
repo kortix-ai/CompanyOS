@@ -30,9 +30,18 @@ export interface ConnectorPrincipal {
    *  agent may call. Null = no restriction (non-agent token). */
   agentGrant?: AgentGrant | null;
   /** Canonical slugs of the channel connector(s) that CREATED this session
-   *  (Slack/Teams/email). Always reachable, whatever the grant says — see
-   *  `principalMayUseConnector`. Empty for a session no channel created. */
+   *  (Slack/Teams/email), or that created the nearest session on its spawn
+   *  line. Always reachable, whatever the grant says — see
+   *  `principalMayUseConnector`. Empty for a session whose line no channel
+   *  created. */
   channelConnectorSlugs?: string[];
+  /** The stored agent grant of every ancestor on this session's spawn line,
+   *  nearest parent first (`sessionConnectorLineage`). A spawned session — a
+   *  subagent, a fork, a colleague — inherits what the line above it could
+   *  reach, so a delegate of a session that holds a connector can call it too
+   *  (KRTX-4643). An inherited call runs under the same policy set the
+   *  ancestor's own calls run under (`callPolicySetOf`). */
+  inheritedGrants?: (AgentGrant | null)[];
   /**
    * The account THIS call asked to run as (`account` in the call body), by
    * connection label or id. A per-request value, carried on the principal
@@ -78,7 +87,7 @@ export interface CatalogAccount {
   owner_type: string;
   is_default: boolean;
 }
-import type { RulesMatrix } from './agent-rules-matrix';
+import type { ConnectorAgentReach, RulesMatrix } from './agent-rules-matrix';
 
 export interface CatalogConnector {
   slug: string;
@@ -210,6 +219,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
    * decide what the gated routes see rather than silently opening them.
    */
   featureFlagEnabled(projectId: string, key: FeatureFlagKey): Promise<boolean>;
+  /** The deployment has the Kortix Discord application. Absent: Discord is listed. */
+  discordAvailable?(): boolean;
   /**
    * `actingUserId`: whose own credentialed accounts count toward "connected"
    * for a connector with no project-wide shared credential (connection-access.ts
@@ -317,6 +328,9 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
   ): Promise<CrudOutcome>;
   /** Every declared agent × every connector: granted and its rule set (`agent-rules-matrix.ts`). */
   getRulesMatrix?(projectId: string): Promise<RulesMatrix | null>;
+  /** One connector's shared accounts, their allowlists, and the accounts each
+   *  named agent may use in every session of the agent (`agent-rules-matrix.ts`). */
+  getConnectorAgentReach?(projectId: string, slug: string, agents: readonly string[]): Promise<ConnectorAgentReach | null>;
   /** Delete a policy set; 409 `policy_set_in_use` while an agent uses it. */
   deleteConnectorPolicySet?(
     projectId: string,
@@ -402,6 +416,10 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
       label: string;
       owner_type: string;
       is_default: boolean;
+      /** `connected`: a call can run as it. `sign_in_not_finished`: its sign-in
+       *  started and did not finish; finish it, do not add another account.
+       *  Absent: `connected`. */
+      status?: 'connected' | 'sign_in_not_finished';
       /** Who the account was authorized as. `null` when unknown. */
       connected_as?: string | null;
       /** When the upstream first answered 401 to this account's stored
@@ -446,6 +464,10 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     connectionId?: string;
     connected?: boolean;
     isNoAuth?: boolean;
+    /** The connector takes a key the person saves, not a sign-in (an `api_key` MCP server). */
+    needsCredential?: boolean;
+    /** With `needsCredential`: the connector's `auth.type`. */
+    authType?: string;
   } | null>;
   connectorFinalize?(
     projectId: string,
@@ -466,11 +488,13 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     label?: string;
   } | null>;
   /** Connectors this session's agent asked a human to authorize, and whether
-   *  each is connected yet. Drives the in-session Connect button. */
+   *  each is connected yet. Drives the in-session Connect card. `userId` is
+   *  the caller: another member's private account is not listed. */
   listSessionConnectRequests?(
     projectId: string,
     sessionId: string,
-  ): Promise<Array<{ slug: string; app: string; provider: string; connected: boolean }>>;
+    userId: string,
+  ): Promise<SessionConnectRequestRow[]>;
   connectStatus?(): Promise<{ configured: boolean; provider: string | null; providers?: string[] }>;
   /** API/MCP catalogue id by app join key, for the managed listings' `directId`. */
   catalogDirectIds?(): Promise<ReadonlyMap<string, string>>;
@@ -565,6 +589,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
   /** Every profile's slug and the way in it is (`connectorIdentity`): install
    *  answers an existing profile and the catalogue marks `installed`. */
   listConnectorIdentities?(projectId: string): Promise<Array<{ slug: string; identity: string | null }>>;
+  /** The catalogue publishes this MCP server URL (a registry record or a Kortix app). */
+  catalogPublishesMcpUrl?(url: string): Promise<boolean>;
   /** The web page where a person reviews and adds a custom server an agent asked for. */
   customConnectorSetupUrl?(projectId: string, draft: Record<string, unknown>): string;
   /** The tools one way to connect offers, before install (`catalog-tools.ts`). */
@@ -578,4 +604,21 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     policies: ProjectPolicyView[],
     defaultMode: DefaultMode,
   ): Promise<CrudOutcome>;
+}
+
+/** One account a session's agent asked a person to sign in (`GET .../sessions/:id/connect-requests`). */
+export interface SessionConnectRequestRow {
+  slug: string;
+  /** The connector's display name ("Gmail"). */
+  name: string;
+  app: string;
+  provider: string;
+  connected: boolean;
+  /** The account row the sign-in lands on. */
+  connection_id: string;
+  /** `project`: shared; `member`: the caller's own. */
+  owner_type: string;
+  label: string;
+  /** Who the account was signed in as, once known. */
+  connected_as: string | null;
 }

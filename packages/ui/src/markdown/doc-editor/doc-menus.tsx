@@ -5,12 +5,9 @@
  * quote, table rows) and a `+` menu on an empty line (blocks). Markdown
  * shortcuts (`# `, `- `, `1. `, `[ ] `, `> `, ``` ```) work without them.
  * `blockMenu={false}` drops the `+` menu, for an editor with a `/` block menu.
- * `canComment` adds a Comment button over selected text; with `editable={false}`
- * it is the only button.
  */
 
 import {
-  ChatCircleIcon,
   CheckSquareIcon,
   CodeBlockIcon,
   CodeIcon,
@@ -30,13 +27,25 @@ import {
   TextStrikethroughIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
-import { TextSelection } from '@tiptap/pm/state';
+import { type EditorState, TextSelection } from '@tiptap/pm/state';
 import { type Editor, useEditorState } from '@tiptap/react';
 import { BubbleMenu, FloatingMenu } from '@tiptap/react/menus';
 
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
+
+/** Selected text to format: a non-blank text range, not an image or a video. */
+function textSelected(editor: Editor, state: EditorState): boolean {
+  const { selection } = state;
+  return (
+    selection instanceof TextSelection &&
+    selection.from !== selection.to &&
+    !!state.doc.textBetween(selection.from, selection.to).trim() &&
+    !editor.isActive('image') &&
+    !editor.isActive('video')
+  );
+}
 
 function MenuButton({
   icon: IconCmp,
@@ -78,16 +87,10 @@ export function DocMenus({
   editor,
   blockMenu = true,
   editable = true,
-  canComment = false,
-  commenting = false,
-  onComment,
 }: {
   editor: Editor;
   blockMenu?: boolean;
   editable?: boolean;
-  canComment?: boolean;
-  commenting?: boolean;
-  onComment?: () => void;
 }) {
   const t = useTranslations('artifacts');
   const state = useEditorState({
@@ -119,14 +122,7 @@ export function DocMenus({
       <BubbleMenu
         editor={editor}
         options={{ placement: 'top' }}
-        shouldShow={({ editor: e, state: s, from, to }) =>
-          (editable || canComment) &&
-          s.selection instanceof TextSelection &&
-          from !== to &&
-          !!s.doc.textBetween(from, to).trim() &&
-          !e.isActive('image') &&
-          !e.isActive('video')
-        }
+        shouldShow={({ editor: e, state: s }) => editable && textSelected(e, s)}
       >
         <div className={MENU}>
           {editable ? (
@@ -150,12 +146,6 @@ export function DocMenus({
                   <MenuButton icon={TrashIcon} label={t('deleteTable')} onClick={() => chain().deleteTable().run()} />
                 </>
               ) : null}
-            </>
-          ) : null}
-          {canComment && onComment ? (
-            <>
-              {editable ? <span className="bg-border mx-0.5 h-5 w-px" /> : null}
-              <MenuButton icon={ChatCircleIcon} label={t('discussion.commentSelection')} onClick={onComment} disabled={commenting} />
             </>
           ) : null}
         </div>

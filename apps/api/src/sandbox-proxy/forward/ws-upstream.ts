@@ -1,3 +1,4 @@
+import { sessionSharedThroughSpace } from '../../projects/surface';
 import { ingressTargetUrl } from '../../platform/providers/ingress-url';
 import { KORTIX_USER_CONTEXT_HEADER } from '../../shared/kortix-user-context';
 import { canAccessPreviewSandbox, canAccessSandboxSession } from '../../shared/preview-ownership';
@@ -39,7 +40,8 @@ export async function resolvePreviewWsUpstream(opts: {
   | { ok: true; url: string; headers: Record<string, string>; accessCheck: () => Promise<boolean> }
   | { ok: false; status: number; message: string }
 > {
-  const { sandboxId, userId, queryString } = opts;
+  const { userId, queryString } = opts;
+  let sandboxId = opts.sandboxId;
   // Same single spelling as the HTTP forwarder (`../proxy-path.ts`).
   const remainingPath = canonicalProxyPath(opts.remainingPath, carriesSessionData(opts.upstreamPort));
   if (remainingPath === null) return { ok: false, status: 400, message: 'invalid request path' };
@@ -48,6 +50,7 @@ export async function resolvePreviewWsUpstream(opts: {
 
   let record = await loadSandbox(sandboxId);
   if (!record) return { ok: false, status: 404, message: 'sandbox not found' };
+  sandboxId = record.externalId;
 
   const ingressRequest = {
     port: opts.upstreamPort,
@@ -64,6 +67,7 @@ export async function resolvePreviewWsUpstream(opts: {
   // opencode WebSockets to :4096 on Daytona, so keying on 8000 alone left the
   // PTY/opencode WS leg ungated there — the same hole this PR closes on the HTTP
   // side, one function further down the file.
+  const { projectId: spaceProjectId, sessionId: spaceSessionId } = record;
   if (
     !(await canAccessSandboxSession({
       sessionId: record.sessionId,
@@ -72,6 +76,7 @@ export async function resolvePreviewWsUpstream(opts: {
       userId,
       callerSessionId: callerSessionId ?? null,
       boundCredentialSessionId,
+      sharedThroughSpace: () => sessionSharedThroughSpace(spaceProjectId, userId, spaceSessionId),
     }))
   ) {
     return {
@@ -137,6 +142,7 @@ export async function resolvePreviewWsUpstream(opts: {
       userId,
       callerSessionId: callerSessionId ?? null,
       boundCredentialSessionId,
+      sharedThroughSpace: () => sessionSharedThroughSpace(record.projectId, userId, record.sessionId),
     }),
   );
   return { ok: true, url: upstreamUrl.toString(), headers, accessCheck };

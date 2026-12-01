@@ -20,12 +20,12 @@ variable "public_subnet_ids" {
 }
 
 variable "private_subnet_ids" {
-  description = "Subnets for the Fargate tasks (private; egress via NAT)."
+  description = "Subnets for the Fargate tasks: private subnets (all egress via NAT) or the network module's egress subnets with assign_public_ip = true."
   type        = list(string)
 }
 
 variable "assign_public_ip" {
-  description = "Give tasks public IPs. Keep false when tasks run in private subnets with a NAT."
+  description = "Give tasks public IPs. true in egress subnets (internet direct, GitHub via NAT); false in private subnets."
   type        = bool
   default     = false
 }
@@ -343,7 +343,7 @@ variable "worker" {
 
     task_cpu / task_memory  Fargate size of the worker task.
     command                 Container command. Default ["bun","run","src/worker.ts"].
-    alarm_topic_arn         SNS topic for the two worker alarms. null = no alarms.
+    alarm_topic_arn         SNS topic for the worker alarms. null = no alarms.
     metric_environment      Environment dimension of Kortix/Worker StaleJobs
                             (the environment's INTERNAL_KORTIX_ENV). Required
                             when alarm_topic_arn is set.

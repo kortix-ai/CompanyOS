@@ -17,6 +17,8 @@ export type AttachedFile =
       file: File;
       localUrl: string;
       isImage: boolean;
+      /** Staged from the project's Drive by an `@` pick: the file's Drive path. */
+      drivePath?: string;
     }
   | {
       kind: 'remote';
@@ -38,9 +40,15 @@ export type AttachedFile =
       /** Bytes on the server: the tray counts them toward the message limits. */
       size: number;
       isImage: boolean;
+      /** Staged from the project's Drive by an `@` pick: the file's Drive path. */
+      drivePath?: string;
     };
 
-export type MentionKind = 'file' | 'agent' | 'session';
+/**
+ * `person`: a member of a space (`@` menu inside a space only); it leaves the composer as plain `@token` text.
+ * `drive`: a file in the project's Drive. `label` is its name, `value` its Drive path.
+ */
+export type MentionKind = 'file' | 'agent' | 'session' | 'person' | 'drive';
 
 /**
  * Every kind of chip the editor document can hold.
@@ -64,5 +72,5 @@ export interface MentionItem {
 export interface TrackedMention {
   kind: MentionKind;
   label: string;
-  value?: string; // session ID for session mentions
+  value?: string; // session ID for session mentions, Drive path for drive mentions
 }

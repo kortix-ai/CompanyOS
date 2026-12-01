@@ -9,14 +9,13 @@ import {
   takeFlagValue,
 } from '../command-helpers.ts';
 import {
-  appendArrayBlock,
-  arrayEntryExists,
-  removeArrayBlock,
-  setScalarInArrayBlock,
+  editEnvironment,
+  environmentExists,
 } from '../manifest-edit.ts';
 import { C, help, pad, status, trim } from '../style.ts';
 import { runSandboxBuildLocal } from './sandboxes-local.ts';
 import { sandboxProvider } from './sandboxes-pin.ts';
+import { currentBuildIds, reconcileTemplates, waitForTemplate } from './sandboxes-build.ts';
 
 type Client = NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>['client'];
 
@@ -57,10 +56,13 @@ interface SnapshotBuild {
 
 const HELP = help`Usage: kortix sandboxes <subcommand> [options]
 
-Manage the project's sandbox images — the same surface as the dashboard's
+Manage the workspace's sandbox images — the same surface as the dashboard's
 Customize → Sandbox images. A template is a definition (image OR Dockerfile +
 resources); a build produces the actual snapshot the platform boots sessions
-from. Templates also come from \`sandbox.templates\` in kortix.yaml.
+from. Templates also come from \`environments\` in kortix.yaml: each environment
+that sets an image, a Dockerfile or a machine size is built as a template named
+after it. Its network, repos and setup apply per session (\`kortix sessions
+network\` shows a session's network).
 
 Subcommands:
   ls [--json]                       List templates + live provider state.
@@ -70,14 +72,19 @@ Subcommands:
                                     Create a custom template (kicks a build).
   update <slug> [--name ...] [--image ...] [--dockerfile ...] [--cpu n] [--memory n] [--disk n]
                                     Update a UI-created template.
-  build <slug>                      Trigger a rebuild for a template.
+  build <slug> [--wait] [--timeout <sec>]
+                                    Start the cloud build of a template. With
+                                    --wait, follow it: exit 0 when the template
+                                    is ready, 1 when the build fails or the
+                                    timeout passes (default 1200s). A build
+                                    already running is joined, not restarted.
   build --local [slug]              Build the image HERE, on your Docker, before
                                     you push. See "Local build" below.
   rebuild <slug>                    Force-rebuild (delete existing snapshot first).
   rm <slug>                         Delete a UI-created template.
   fix                               Start a session seeded with the last failed
                                     build log so an agent can repair it.
-  provider [--json]                 Show the project's sandbox-provider pin and
+  provider [--json]                 Show the workspace's sandbox-provider pin and
                                     which providers this host offers.
   provider <name> [--timeout <sec>] Pin every new session to one provider. If
                                     the target needs its snapshot built first
@@ -89,7 +96,7 @@ Subcommands:
 Local build (build --local):
   Renders your Dockerfile + the Kortix toolchain layer and builds it with an
   EMPTY context — the same repo-less constraint the cloud builds under. Needs
-  no login and no linked project, just Docker. For the checks that need neither,
+  no login and no linked workspace, just Docker. For the checks that need neither,
   run \`kortix validate\` (it lints these Dockerfiles statically).
 
   Slug: the positional, else \`sandbox.default\`, else your only template.
@@ -110,14 +117,16 @@ Options:
   --cpu <n>            vCPUs.   --memory <n>  GiB RAM.   --disk <n>  GiB disk.
   --clear              provider: remove the pin instead of setting one.
   --timeout <sec>      provider: how long to follow a preparation (default 600).
-  --project <id>       Operate on this project id (default: linked).
+                       build --wait: how long to wait for the build (default 1200).
+  --wait               build: wait until the template is ready or the build fails.
+  --workspace <id>     Operate on this workspace id (default: linked).
   --host <name>        Operate against a non-default Kortix host.
   -h, --help           Show this help.
 
 Pinning a provider needs the \`project.settings.write\` permission and is a person's
 action: an agent session (a session-bound or agent-grant token) is always refused.
 A session that needs a different runtime passes \`provider\` on session create instead —
-that changes only its own session, not the project.
+that changes only its own session, not the workspace.
 `;
 
 /** The `sandboxes` flags. Values arrive as strings; each use parses its own. */
@@ -134,6 +143,7 @@ interface Flags {
   json: boolean;
   local: boolean;
   clear: boolean;
+  wait: boolean;
 }
 
 export async function runSandboxes(argv: string[]): Promise<number> {
@@ -154,8 +164,9 @@ export async function runSandboxes(argv: string[]): Promise<number> {
       json: takeFlagBool(rest, ['--json']),
       local: takeFlagBool(rest, ['--local']),
       clear: takeFlagBool(rest, ['--clear', '--unpin']),
+      wait: takeFlagBool(rest, ['--wait']),
       timeout: takeFlagValue(rest, ['--timeout']),
-      project: takeFlagValue(rest, ['--project']),
+      project: takeFlagValue(rest, ['--project', '--workspace']),
       host: takeFlagValue(rest, ['--host']),
       image: takeFlagValue(rest, ['--image']),
       dockerfile: takeFlagValue(rest, ['--dockerfile']),
@@ -188,10 +199,11 @@ export async function runSandboxes(argv: string[]): Promise<number> {
   // rebuild --local` silently rebuilding a live snapshot is not a mistake
   // anyone should be able to make by typo.
   if (f.local) return fail(`--local only applies to \`sandboxes build\`, not "${sub}".`);
+  if (f.wait && sub !== 'build') return fail(`--wait only applies to \`sandboxes build\`, not "${sub}".`);
 
   const ctx = await resolveProjectContext({ projectArg: f.project, hostArg: f.host });
   if (!ctx) return 1;
-  const base = `/projects/${ctx.projectId}`;
+  const base = `/workspaces/${ctx.projectId}`;
 
   try {
     switch (sub) {
@@ -204,7 +216,11 @@ export async function runSandboxes(argv: string[]): Promise<number> {
       case 'health':
         return await sandboxesHealth(ctx.client, base, f.json);
       case 'build':
-        return sandboxesBuild(ctx.client, base, positional[0]);
+        return await sandboxesBuild(ctx.client, base, positional[0], {
+          wait: f.wait,
+          json: f.json,
+          timeoutSec: f.timeout ? Number(f.timeout) : 1200,
+        });
       case 'rebuild':
         return sandboxesRebuild(ctx.client, base, positional[0]);
       case 'provider':
@@ -259,7 +275,7 @@ async function sandboxesLs(client: Client, base: string, json: boolean): Promise
     );
   }
   process.stdout.write(
-    `\n  ${C.dim}${resp.items.length} template${resp.items.length === 1 ? '' : 's'} · default: ${resp.default_slug ?? '—'}${C.reset}\n\n`,
+    `\n  ${C.dim}${resp.items.length} template${resp.items.length === 1 ? '' : 's'} · default: ${resp.default_slug === 'default' ? 'default (platform image)' : (resp.default_slug ?? '—')}${C.reset}\n\n`,
   );
   return 0;
 }
@@ -337,20 +353,32 @@ async function sandboxesBuild(
   client: Client,
   base: string,
   slug: string | undefined,
+  opts: { wait: boolean; json: boolean; timeoutSec: number },
 ): Promise<number> {
   if (!slug) return missing('a template slug');
+  if (!Number.isFinite(opts.timeoutSec) || opts.timeoutSec < 0) return fail('--timeout must be a number of seconds.');
   // Resolve a slug to a project-scoped template_id (needed for PATCH/DELETE/build).
-  const id =
-    (await client.get<{ items: SandboxTemplate[] }>(`${base}/sandbox-templates`)).items.find(
-      (t) => t.slug === slug,
-    )?.template_id ?? null;
+  const findId = async () =>
+    (await client.get<{ items: SandboxTemplate[] }>(`${base}/sandbox-templates`)).items.find((t) => t.slug === slug)
+      ?.template_id ?? null;
+  let id = await findId();
   if (!id) {
-    process.stderr.write(`${status.err(`No project-scoped template "${slug}" to build.`)}\n`);
+    // A template just pushed: the list serves a warm mirror. The reconcile
+    // fetches the tip and registers what kortix.yaml declares there.
+    if ((await reconcileTemplates(client, base)) !== null) id = await findId();
+  }
+  if (!id) {
+    process.stderr.write(`${status.err(`No workspace-scoped template "${slug}" to build.`)}\n`);
     return 1;
   }
+  const known = opts.wait ? await currentBuildIds(client, base) : new Set<string>();
   await client.post(`${base}/sandbox-templates/${id}/build`);
-  process.stdout.write(`${status.ok(`Build started for ${C.bold}${slug}${C.reset}`)}\n`);
-  return 0;
+  if (!opts.wait) {
+    process.stdout.write(`${status.ok(`Build started for ${C.bold}${slug}${C.reset}`)}\n`);
+    return 0;
+  }
+  if (!opts.json) process.stdout.write(`${status.ok(`Build started for ${C.bold}${slug}${C.reset}; waiting up to ${opts.timeoutSec}s`)}\n`);
+  return waitForTemplate(client, base, slug, { knownBuildIds: known, timeoutSec: opts.timeoutSec, json: opts.json });
 }
 
 async function sandboxesRebuild(
@@ -369,29 +397,27 @@ async function sandboxesRebuild(
   return 0;
 }
 
-// ── Local kortix.yaml `[[sandbox.templates]]` edits (source of truth) ────────────────
+// ── Local kortix.yaml `environments` edits (source of truth) ────────────────
 
 function sandboxAddLocal(slug: string | undefined, f: Flags): number {
-  if (!slug) return missing('a template slug');
+  if (!slug) return missing('an environment name');
   if (!f.image && !f.dockerfile) return missing('--image or --dockerfile');
   if (f.image && f.dockerfile) return fail('Pass only one of --image / --dockerfile.');
   try {
-    if (arrayEntryExists('sandbox.templates', 'slug', slug)) {
-      process.stderr.write(
-        `${status.err(`A sandbox template "${slug}" already exists in kortix.yaml.`)}\n`,
-      );
+    if (environmentExists(slug)) {
+      process.stderr.write(`${status.err(`An environment "${slug}" already exists in kortix.yaml.`)}\n`);
       return 1;
     }
-    const fields: Record<string, unknown> = { slug };
-    if (f.name) fields.name = f.name;
-    if (f.image) fields.image = f.image;
-    if (f.dockerfile) fields.dockerfile = f.dockerfile;
-    if (f.cpu) fields.cpu = Number(f.cpu);
-    if (f.memory) fields.memory = Number(f.memory);
-    if (f.disk) fields.disk = Number(f.disk);
-    appendArrayBlock('sandbox.templates', fields);
+    editEnvironment(slug, {
+      name: f.name || undefined,
+      image: f.image || undefined,
+      dockerfile: f.dockerfile || undefined,
+      cpu: f.cpu ? Number(f.cpu) : undefined,
+      memory: f.memory ? Number(f.memory) : undefined,
+      disk: f.disk ? Number(f.disk) : undefined,
+    });
     process.stdout.write(
-      `${status.ok(`Added sandbox template ${C.bold}${slug}${C.reset} to kortix.yaml`)} ${C.dim}— \`kortix ship\` builds it.${C.reset}\n`,
+      `${status.ok(`Added environment ${C.bold}${slug}${C.reset} to kortix.yaml`)} ${C.dim}— \`kortix ship\` builds its image. Point an agent at it with \`environment: ${slug}\`.${C.reset}\n`,
     );
     return 0;
   } catch (err) {
@@ -401,25 +427,23 @@ function sandboxAddLocal(slug: string | undefined, f: Flags): number {
 }
 
 function sandboxUpdateLocal(slug: string | undefined, f: Flags): number {
-  if (!slug) return missing('a template slug');
+  if (!slug) return missing('an environment name');
   try {
-    if (!arrayEntryExists('sandbox.templates', 'slug', slug)) {
-      process.stderr.write(
-        `${status.err(`No sandbox template "${slug}" in kortix.yaml (platform/UI templates aren't file-based).`)}\n`,
-      );
+    if (!environmentExists(slug)) {
+      process.stderr.write(`${status.err(`No environment "${slug}" in kortix.yaml (platform and dashboard templates are not in the file).`)}\n`);
       return 1;
     }
-    const updates: Array<[string, string | number]> = [];
-    if (f.name) updates.push(['name', f.name]);
-    if (f.image) updates.push(['image', f.image]);
-    if (f.dockerfile) updates.push(['dockerfile', f.dockerfile]);
-    if (f.cpu) updates.push(['cpu', Number(f.cpu)]);
-    if (f.memory) updates.push(['memory', Number(f.memory)]);
-    if (f.disk) updates.push(['disk', Number(f.disk)]);
-    if (updates.length === 0) return missing('at least one field to update');
-    for (const [k, v] of updates) setScalarInArrayBlock('sandbox.templates', 'slug', slug, k, v);
+    const updates: Record<string, unknown> = {};
+    if (f.name) updates.name = f.name;
+    if (f.image) Object.assign(updates, { image: f.image, dockerfile: undefined, dockerfile_inline: undefined });
+    if (f.dockerfile) Object.assign(updates, { dockerfile: f.dockerfile, image: undefined, dockerfile_inline: undefined });
+    if (f.cpu) updates.cpu = Number(f.cpu);
+    if (f.memory) updates.memory = Number(f.memory);
+    if (f.disk) updates.disk = Number(f.disk);
+    if (Object.keys(updates).length === 0) return missing('at least one field to update');
+    editEnvironment(slug, updates);
     process.stdout.write(
-      `${status.ok(`Updated sandbox template ${C.bold}${slug}${C.reset}`)} ${C.dim}— \`kortix ship\` to apply.${C.reset}\n`,
+      `${status.ok(`Updated environment ${C.bold}${slug}${C.reset}`)} ${C.dim}— \`kortix ship\` to apply.${C.reset}\n`,
     );
     return 0;
   } catch (err) {
@@ -429,14 +453,14 @@ function sandboxUpdateLocal(slug: string | undefined, f: Flags): number {
 }
 
 function sandboxRmLocal(slug: string | undefined): number {
-  if (!slug) return missing('a template slug');
+  if (!slug) return missing('an environment name');
   try {
-    if (!removeArrayBlock('sandbox.templates', 'slug', slug)) {
-      process.stderr.write(`${status.err(`No sandbox template "${slug}" in kortix.yaml.`)}\n`);
+    if (editEnvironment(slug, null) === 'absent') {
+      process.stderr.write(`${status.err(`No environment "${slug}" in kortix.yaml.`)}\n`);
       return 1;
     }
     process.stdout.write(
-      `${status.ok(`Removed sandbox template ${C.bold}${slug}${C.reset}`)} ${C.dim}— \`kortix ship\` to apply.${C.reset}\n`,
+      `${status.ok(`Removed environment ${C.bold}${slug}${C.reset}`)} ${C.dim}— agents that name it fail validation until they name another. \`kortix ship\` to apply.${C.reset}\n`,
     );
     return 0;
   } catch (err) {

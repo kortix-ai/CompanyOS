@@ -65,11 +65,11 @@ export function removeClip(uri: string | null | undefined): Promise<void> {
   );
 }
 
-/** Sign-out: the user's kept clips go (every user's without an id), so the next person on the phone never gets them. */
-export async function removeAllClips(userId?: string): Promise<void> {
+/** Sign-out and account deletion: every kept clip goes, so the next person on the phone never gets one. */
+export async function removeAllClips(): Promise<void> {
   try {
     const names = await listClipDirectory();
-    await Promise.all(names.filter((name) => name.startsWith(userId ? `${PREFIX}${userId}-` : PREFIX)).map((name) => removeClip(clipDirectory() + name)));
+    await Promise.all(names.filter((name) => name.startsWith(PREFIX)).map((name) => removeClip(clipDirectory() + name)));
   } catch (error) {
     log.warn('[dictation] could not clear kept clips', error);
   }

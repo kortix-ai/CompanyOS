@@ -977,11 +977,10 @@ export function useAuth() {
       // query client clear below would otherwise schedule one more write.
       await queryCachePersistence.release();
       await releaseSavedCopies();
-      if (authState.user?.id) {
-        await releaseDictation(authState.user.id);
-        await settleDictationDraftWrites();
-        await removeAllClips(authState.user.id);
-      }
+      if (authState.user?.id) await releaseDictation(authState.user.id);
+      await settleDictationDraftWrites();
+      // Every kept clip goes: an ended login has already set `user` to null here.
+      await removeAllClips();
 
       // Delete this device's push token row while the auth token still works.
       // Bounded (3 s) and never throws: sign-out does not wait on it failing.

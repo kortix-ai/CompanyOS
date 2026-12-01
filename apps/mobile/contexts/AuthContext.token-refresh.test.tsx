@@ -60,11 +60,16 @@ mock.module('@/lib/utils/i18n', () => ({ applyProfileLocale: async () => {} }));
 mock.module('@/lib/notifications/registration', () => ({ unregisterPushOnSignOut: async () => {} }));
 mock.module('@/lib/query/query-cache', () => ({ queryCachePersistence: { release: async () => {} } }));
 mock.module('@/lib/session/saved-copy-registry', () => ({ releaseSavedCopies: async () => {} }));
-mock.module('@/lib/session/dictation-clips', () => ({ removeAllClips: async () => {} }));
+let clipRemovals = 0;
+mock.module('@/lib/session/dictation-clips', () => ({
+  removeAllClips: async () => {
+    clipRemovals += 1;
+  },
+}));
 mock.module('@/lib/analytics', () => ({
   analytics: { setUser: noop, authStarted: noop, authRejected: noop, track: noop, screen: noop },
 }));
-// Sign-out resets these; this file never signs out through `signOut()`.
+// Sign-out resets these.
 const store = { getState: () => ({ reset: noop, clear: noop }) };
 for (const name of [
   'tab-store:useTabStore',
@@ -166,6 +171,16 @@ test('sign-out reaches every consumer', async () => {
   await emit('SIGNED_OUT', null);
   expect(seen.at(-1)?.user).toBeNull();
   expect(seen.at(-1)?.isAuthenticated).toBe(false);
+});
+
+test('signing out after the session already ended still deletes every kept dictation clip', async () => {
+  // An expired login nulls the user first; "Sign in again" then signs out.
+  await emit('SIGNED_OUT', null);
+  clipRemovals = 0;
+  await act(async () => {
+    await seen.at(-1)?.signOut();
+  });
+  expect(clipRemovals).toBe(1);
 });
 
 function token(aal: string) {

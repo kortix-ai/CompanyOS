@@ -16,7 +16,7 @@ import { SmoothHeight } from './smooth-height';
  * The notice bar while an ask is docked: a square middle row of the muted
  * tray, between the ask and the card.
  */
-const DOCKED_MIDDLE_LAYER_CLASS = 'rounded-none';
+const DOCKED_MIDDLE_LAYER_CLASS = 'rounded-none border-0';
 
 /**
  * The composer's stack ABOVE the card: the `'above'` `/` dock anchor, the
@@ -133,7 +133,7 @@ export function ComposerAboveCard({
               COMPOSER_INPUT_SLOT_CLASS,
               // Docked: this strip is the top of the tray around the card
               // (`COMPOSER_DOCK_TRAY_BOTTOM_CLASS` in `ComposerCard` is the rest).
-              questionActive && 'pb-0',
+              questionActive && 'border-0 pb-0',
             )}
           >
             {inputSlot}

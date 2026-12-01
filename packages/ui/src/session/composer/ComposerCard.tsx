@@ -356,9 +356,9 @@ export function ComposerCard({
         !questionActive && notice && 'rounded-t-none',
         !questionActive &&
           '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
-        // Docked ask: the card floats inset on the muted tray
+        // Docked ask: the card sits inset on the muted tray
         // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-lg shadow-xs',
+        questionActive && 'rounded-lg',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said

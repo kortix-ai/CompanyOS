@@ -400,7 +400,7 @@ function AskCard({
         ) : null}
       </div>
       {/* The composer card under it: the answer line for a question, where it was asked for both. */}
-      <div className="bg-background border-border flex w-full flex-col rounded-lg border shadow-xs">
+      <div className="bg-background border-border flex w-full flex-col rounded-lg border">
         {question ? (
           <div className="flex items-end gap-2 px-3 pt-3 pb-2">
             <textarea

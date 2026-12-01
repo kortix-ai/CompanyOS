@@ -12,7 +12,8 @@ const EVENTS = '/v1/workspaces/:projectId/events';
 const ONE = '/v1/workspaces/:projectId/events/:eventId';
 const TYPES = '/v1/workspaces/:projectId/events/types';
 
-type Emitted = { id: string; position: number; type: string; depth: number; deduped: boolean };
+type Emitted = { id: string; position: number; type: string; depth: number; deduped: boolean; handlers: number };
+type Detail = { event: Event; handled: string; handlers: Array<{ trigger: string; source: string; status: string }> };
 type Event = { id: string; position: number; type: string; source: string; subject: string | null; actor: { type: string } | null; data: Record<string, unknown> };
 
 flow(
@@ -38,10 +39,6 @@ flow(
     const owner = ctx.client.as(ctx.P.OWNER);
     const params = { projectId: project.id };
     try {
-      await ctx.step('with the flag off the log answers 403 feature_disabled', async () => {
-        (await owner.get(EVENTS, { params })).status(403).body().has('$.code', 'feature_disabled');
-      });
-      await world.setFeature('event_log', true);
       await world.writeManifest(manifest('runtime-triggers'), 'ke2e: events agent');
       const session = await world.mintAgentSession({ agent: 'kortix', launcher: ctx.P.OWNER });
       let first: Emitted | undefined;
@@ -70,9 +67,10 @@ flow(
         if (tail[0]?.id !== first!.id) throw new Error(`tail does not start at the event: ${JSON.stringify(tail[0])}`);
       });
 
-      await ctx.step('one event reads with its causes and effects; an unknown id is 404', async () => {
+      await ctx.step('one event reads with its causes, effects and handled state; no handler names it: ignored; an unknown id is 404', async () => {
         (await owner.get(ONE, { params: { ...params, eventId: first!.id } })).status(200)
-          .body().has('$.event.id', first!.id).has('$.causes.length', 0).has('$.effects.length', 0);
+          .body().has('$.event.id', first!.id).has('$.causes.length', 0).has('$.effects.length', 0)
+          .has('$.handled', 'ignored').has('$.handlers.length', 0);
         (await owner.get(ONE, { params: { ...params, eventId: crypto.randomUUID() } })).status(404);
       });
 
@@ -81,12 +79,14 @@ flow(
         if (!types.some((t) => t.type === 'deal.stage.changed' && t.count >= 1)) throw new Error(`types: ${JSON.stringify(types)}`);
       });
 
+      let handlerSlug = '';
       await ctx.step('an agent session wires its own handler: a runtime trigger on the log', async () => {
         const agent = ctx.client.as({ ...ctx.P.OWNER, label: 'EVT1_AGENT_SESSION', auth: { mode: 'bearer', token: session.secret } });
         const created = (await agent.post('/v1/workspaces/:projectId/triggers/runtime', {
           prompt: 'A deal moved: {{ event.data.stage }}', source: { type: 'log', event: 'deal.*' }, target: { session_id: session.sessionId },
-        }, { params })).status(201).json<{ source: { type: string; events?: string[] } }>();
+        }, { params })).status(201).json<{ id: string; source: { type: string; events?: string[] } }>();
         if (created.source.type !== 'log' || created.source.events?.[0] !== 'deal.*') throw new Error(`runtime trigger source: ${JSON.stringify(created.source)}`);
+        handlerSlug = created.id;
       });
 
       await ctx.step('the real CLI emits as the session and reads the log back', async () => {
@@ -94,6 +94,12 @@ flow(
         const emitted = await sandbox.run(['events', 'emit', 'deal.stage.changed', '--subject', 'deal-8', '--data', '{"stage":"lost"}', '--json'], { env });
         if (emitted.exitCode !== 0) throw new Error(`emit exit ${emitted.exitCode}: ${emitted.all.slice(0, 600)}`);
         const event = JSON.parse(emitted.stdout) as Emitted;
+        // The handler the session wired hears it: one run, queued in the same transaction as the event.
+        if (event.handlers !== 1) throw new Error(`the deal.* handler did not get a run: ${emitted.stdout.slice(0, 400)}`);
+        const detail = (await owner.get(ONE, { params: { ...params, eventId: event.id } })).status(200).json<Detail>();
+        if (detail.handled === 'ignored' || detail.handlers[0]?.trigger !== handlerSlug || detail.handlers[0]?.source !== 'log') {
+          throw new Error(`handled state: ${JSON.stringify({ handled: detail.handled, handlers: detail.handlers })}`);
+        }
         const listed = await sandbox.run(['events', 'ls', '--type', 'deal.*', '--json'], { env });
         if (listed.exitCode !== 0) throw new Error(`ls exit ${listed.exitCode}: ${listed.all.slice(0, 600)}`);
         const row = (JSON.parse(listed.stdout) as { events: Event[] }).events.find((e) => e.id === event.id);

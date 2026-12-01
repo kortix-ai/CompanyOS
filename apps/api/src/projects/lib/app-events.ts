@@ -446,8 +446,12 @@ export async function listAppEventLog(input: {
     limit ${input.limit + 1}`)) as unknown as LogRow[];
   const page = rows.slice(0, input.limit);
   const last = page.at(-1);
+  // Why an event ran nothing, from the App's triggers as they are now.
+  const unmatched = page.some((row) => row.status === 'unmatched')
+    ? unmatchedReason(app.slug, (await appTriggers(input.projectId, app.slug)).filter((row) => !row.enabled).map((row) => row.spec.slug))
+    : null;
   return {
-    events: page.map(appEventLogEntry),
+    events: page.map((row) => appEventLogEntry(row.status === 'unmatched' ? { ...row, reason: unmatched } : row)),
     next_cursor: rows.length > input.limit && last ? encodeAppEventCursor({ receivedAt: new Date(last.received_at), logId: last.log_id }) : null,
   };
 }

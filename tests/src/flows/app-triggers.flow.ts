@@ -133,18 +133,22 @@ flow(
       (await anon.post(testPath, { name: "reply.received" }, { params: { ...params, appId } })).status(401);
     });
 
-    await ctx.step("the event waits in the trigger's event log for the drain: one pending row per trigger", async () => {
+    await ctx.step("the event is one workspace event app.<app>.reply.received with one queued run of the trigger", async () => {
       // The local profile runs no scheduler (KORTIX_TRIGGER_SCHEDULER_ENABLED=false), so the
       // drain that fires it is covered by apps/api/src/projects/lib/app-events.integration.test.ts.
       if (!ctx.env.capabilities.database) return;
       const rows = await withDb(ctx, (db) =>
         db.query(
-          "SELECT slug, status, kind, line FROM kortix.project_monitor_events WHERE project_id = $1 AND box_epoch = $2 AND line->>'id' = 'msg-1'",
-          [project.id, `app:${appId}`],
+          `SELECT e.type, e.source, e.data, x.slug, x.source AS run_source, x.status
+             FROM kortix.workspace_events e
+             JOIN kortix.project_trigger_executions x ON x.project_id = e.project_id AND x.event_id = e.event_id
+            WHERE e.project_id = $1 AND e.data->>'app' = $2 AND e.data->>'id' = 'msg-1'`,
+          [project.id, appSlug],
         ),
       );
-      const row = rows.rows[0] as { slug: string; status: string; kind: string; line: { name: string; id: string; data: { subject: string } } } | undefined;
-      if (rows.rowCount !== 1 || row?.slug !== slug || row.status !== "pending" || row.kind !== "event" || row.line.name !== "reply.received" || row.line.data.subject !== "Term sheet") {
+      const row = rows.rows[0] as { type: string; source: string; data: { name: string; payload: { subject: string } }; slug: string; run_source: string; status: string } | undefined;
+      if (rows.rowCount !== 1 || row?.type !== `app.${appSlug}.reply.received` || row.source !== `app:${appSlug}` || row.slug !== slug
+        || row.run_source !== "app" || row.status !== "queued" || row.data.name !== "reply.received" || row.data.payload.subject !== "Term sheet") {
         throw new Error(`event log: ${JSON.stringify(rows.rows)}`);
       }
     });

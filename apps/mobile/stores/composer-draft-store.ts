@@ -18,6 +18,7 @@ import {
   applyDraftWrite,
   createKeyedDebouncer,
   DRAFT_WRITE_DELAY_MS,
+  MAX_DRAFT_CHARS,
   readDraftText,
   type DraftMap,
 } from '@/lib/session/composer-draft';
@@ -110,6 +111,7 @@ export function flushComposerDrafts(): void {
 
 /** Persist dictated words through the existing draft store and await its device-storage write. */
 export async function persistDictationDraft(key: string, text: string, uri: string): Promise<void> {
+  if (!text.trim() || text.length > MAX_DRAFT_CHARS) throw new Error('Dictated words exceed the saved draft limit.');
   debouncer.cancel(key);
   const previous = useComposerDraftStore.getState().drafts;
   useComposerDraftStore.getState().commitDictation(key, text, uri);

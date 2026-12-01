@@ -48,3 +48,9 @@ test('a rejected first write rolls back both words and completion before a succe
     expect(saved).not.toContain('unacknowledged words');
   } finally { AsyncStorage.setItem = original; }
 });
+
+test('an oversized draft cannot acknowledge consumption of recoverable audio', async () => {
+  await expect(persistDictationDraft('oversized-key', 'x'.repeat(20_001), 'oversized-clip')).rejects.toThrow('saved draft limit');
+  expect(readComposerDraft('oversized-key')).toBe('');
+  expect(useComposerDraftStore.getState().consumedDictation['oversized-clip']).toBeUndefined();
+});

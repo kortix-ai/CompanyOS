@@ -83,6 +83,10 @@ function flushBucket(accountId: string, userId: string, context: string): void {
   }
 }
 
+/** Target types the batch route reports by id; a string set because the
+ *  server also knows 'workspace', which untyped callers can pass. */
+const ID_TARGETS: ReadonlySet<string> = new Set(['project', 'workspace']);
+
 /** One probe on the single GET route — the fallback for a batch rejected for
  *  its content. iamGet reads with showErrors:false, like the coalesced POST. */
 async function probeAlone(
@@ -100,8 +104,10 @@ async function probeAlone(
     ),
   );
   // The single route omits resource_id. The batch route reports the target id
-  // of a project probe and null for every other target (probeObject, members.ts).
-  return { ...answer, resource_id: args.resourceType === 'project' ? args.resourceId : null };
+  // of a project or workspace probe and null for every other target, which the
+  // server resolves to the account (probeObject, members.ts).
+  const byId = args.resourceType !== undefined && ID_TARGETS.has(args.resourceType);
+  return { ...answer, resource_id: byId ? (args.resourceId ?? null) : null };
 }
 
 /**

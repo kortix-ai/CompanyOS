@@ -13,7 +13,7 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
 import { probeEffectivePermission, probeEffectivePermissions } from './iam-probe';
-import type { PermissionProbeResult } from './iam-probe';
+import type { PermissionProbeInput, PermissionProbeResult } from './iam-probe';
 
 type Call = { url: string; method: string; body?: unknown };
 
@@ -218,8 +218,11 @@ test('the direct batch API keeps its noisy default — a failure calls onError',
 // KRTX-4042 — the batch route 400s the WHOLE batch when one probe is invalid
 // (apps/api/src/accounts/iam/members.ts), while the single GET answers each
 // probe alone. This mock follows both routes' validation rules: the server
-// knows only 'account' and 'project' (apps/api/src/iam/actions.ts).
-const SERVER_RESOURCE_TYPES = ['account', 'project'];
+// knows 'account' and 'project' (apps/api/src/iam/actions.ts) plus 'workspace'
+// (isResourceType, apps/api/src/accounts/iam/app.ts).
+const SERVER_RESOURCE_TYPES = ['account', 'project', 'workspace'];
+/** Targets the batch route reports by id (probeObject, members.ts). */
+const ID_TARGETS = ['project', 'workspace'];
 
 type WireProbe = { action: string; resourceType?: string; resourceId?: string };
 
@@ -240,7 +243,13 @@ function invalidReason(probe: WireProbe, route: 'single' | 'batch'): string | nu
 }
 
 function serveByServerRules(allowedActions: string[]): void {
-  const answer = (probe: WireProbe) => verdict(allowedActions.includes(probe.action), probe.action);
+  const answer = (probe: WireProbe): PermissionProbeResult => ({
+    ...verdict(allowedActions.includes(probe.action), probe.action),
+    resource_id:
+      probe.resourceType && ID_TARGETS.includes(probe.resourceType)
+        ? (probe.resourceId ?? null)
+        : null,
+  });
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   serveFetch(async (input, init) => {
@@ -335,6 +344,26 @@ test('a valid project probe answered by the fallback keeps its resource_id', asy
     status: 'fulfilled',
     value: { ...verdict(true, 'project.write'), resource_id: 'p-1' },
   });
+});
+
+test('a workspace probe answered by the fallback keeps its resource_id, like the batch', async () => {
+  serveByServerRules(['workspace.read']);
+  // useCan forwards a raw resource string the same way (packages/sdk/src/react/use-can.ts).
+  const raw: WireProbe = { action: 'workspace.read', resourceType: 'workspace', resourceId: 'w-1' };
+  const workspaceProbe = raw as PermissionProbeInput;
+
+  const [batched] = await Promise.all([probeEffectivePermission('acc-1', 'u1', workspaceProbe)]);
+  const settled = await Promise.allSettled([
+    probeEffectivePermission('acc-1', 'u1', workspaceProbe),
+    probeEffectivePermission('acc-1', 'u1', {
+      action: 'project.read',
+      resourceType: 'project',
+      resourceId: '',
+    }),
+  ]);
+
+  expect(batched.resource_id).toBe('w-1');
+  expect(settled[0]).toEqual({ status: 'fulfilled', value: batched });
 });
 
 test('a batch 5xx does not fan out to single GETs — every waiter fails closed', async () => {

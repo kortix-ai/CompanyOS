@@ -66,6 +66,8 @@ export interface MenuRowProps {
   onHover?: () => void;
   children: React.ReactNode;
   className?: string;
+  /** Native tooltip, e.g. a file row's full path. */
+  title?: string;
 }
 
 /**
@@ -100,7 +102,7 @@ export interface MenuRowProps {
  * "hovering", and repainting the `/` menu's detail pane under the drag would
  * be pure noise.
  */
-export function MenuRow({ id, selected, onSelect, onHover, children, className }: MenuRowProps) {
+export function MenuRow({ id, selected, onSelect, onHover, children, className, title }: MenuRowProps) {
   const ref = useRef<HTMLButtonElement | null>(null);
   /**
    * The other half of the same fight. A hovered row must NOT scroll itself
@@ -123,6 +125,7 @@ export function MenuRow({ id, selected, onSelect, onHover, children, className }
     <button
       ref={ref}
       id={id}
+      title={title}
       role="option"
       aria-selected={selected}
       type="button"

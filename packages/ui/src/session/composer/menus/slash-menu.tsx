@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Kbd } from '../../../primitives/kbd';
-import { cn } from '../../../lib/utils';
 import { getFileIcon } from '../../../files/project/components/file-icon';
+import { cn } from '../../../lib/utils';
 import {
   ArrowsClockwiseIcon,
   BrainIcon,
@@ -158,6 +158,10 @@ function useViewportFitHeight(mounted: boolean) {
  * The detail card sits out of flow beside the list, so its height never moves
  * the rows. The dock says which way it hangs (`data-placement`).
  *
+ * The floating mount (no dock) is list-only: its container is the list's own
+ * 22rem, under the 36rem the detail card needs. A file row carries its full
+ * path as a native tooltip, so a narrow dock still tells two `index.ts` apart.
+ *
  * The detail card is a container query on the dock, not a viewport
  * breakpoint: the composer can be narrow on a wide window (a side panel is
  * open), and a second card squeezed next to the list would truncate both.
@@ -252,6 +256,7 @@ export function SlashMenu({
                       selected={row.index === selectedIndex}
                       onSelect={() => onSelect(row)}
                       onHover={() => onHover?.(row)}
+                      title={row.type === 'file' ? row.description : undefined}
                     >
                       <SlashRowIcon
                         row={row}
@@ -288,14 +293,14 @@ export function SlashMenu({
               'group-data-[placement=above]/slash-dock:top-auto group-data-[placement=above]/slash-dock:bottom-0',
             )}
           >
-            <p className="text-foreground text-sm font-medium break-words">{active.row.name}</p>
+            {/* No name line: the highlighted row beside it already names it. */}
             {active.row.description && (
-              <p className="text-muted-foreground mt-1 text-xs text-pretty break-words">
+              <p className="text-muted-foreground text-xs text-pretty break-words">
                 {active.row.description}
               </p>
             )}
             {activeUsage && (
-              <div className="mt-3 border-t pt-3">
+              <div className={cn(active.row.description && 'mt-3 border-t pt-3')}>
                 {/* `interactive={false}`: Enter on the row already opens the context modal. */}
                 <ContextUsageCard
                   breakdown={activeUsage.breakdown}

@@ -104,13 +104,13 @@ export function MentionMenu({
                 ) : (
                   <>
                     <RowIcon row={row} />
-                    <span className="min-w-0 truncate text-sm">{rowTitle(row)}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm">{rowTitle(row)}</span>
                     {row.description && (
                       <span
                         className={cn(
-                          'text-muted-foreground ml-auto truncate text-xs',
-                          // A Drive file's folder can be long: it gives way, the name does not.
-                          row.kind === 'drive' ? 'min-w-0' : 'shrink-0',
+                          'text-muted-foreground shrink-0 truncate text-xs',
+                          // A Drive file's folder can be long: capped so the name keeps its room.
+                          row.kind === 'drive' && 'max-w-[8rem]',
                         )}
                         title={row.kind === 'drive' ? row.value : undefined}
                       >

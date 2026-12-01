@@ -522,6 +522,7 @@ export function SessionChat({
   hostQuote,
 }: SessionChatProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tQuestionPrompt = useTranslations('questionPrompt');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
   const composerAutoFocus = useContext(ComposerAutoFocusContext);
@@ -5403,8 +5404,13 @@ export function SessionChat({
                 // says so while there is something to take.
                 onArrowUpAtStart={() => queueEdit.takeBack()}
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
+                // While a question is open, composer text is its answer: the placeholder says so.
                 hint={
-                  canTakeBackQueue ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa') : composerPlaceholder
+                  questionLock
+                    ? tQuestionPrompt('customPlaceholder')
+                    : canTakeBackQueue
+                      ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa')
+                      : composerPlaceholder
                 }
                 // Editing a queued message: the send saves it back into the
                 // queue, so the control says Submit, never Stop.

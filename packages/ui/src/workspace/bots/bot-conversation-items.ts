@@ -2,6 +2,7 @@ import { parseNoticeBatch, parseSubagentNotice, toolKind, type SessionLogMessage
 import { parsePeerMessagePrompt } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
  * The Bot chat as a conversation: what the person typed and what the Bot
@@ -205,4 +206,68 @@ export function lastPersonText(items: readonly ConversationItem[]): string | nul
     if (item.kind === 'person') return item.text;
   }
   return null;
+}
+
+// ── Replies ─────────────────────────────────────────────────────────────────
+//
+// A reply carries the message it answers as a leading `<reply_context>` block,
+// the wire format the session page's Reply writes (`reply-context.ts`):
+//
+//   <reply_context>the replied message, plain text</reply_context>
+//   the person's own text
+//
+// One format for both surfaces: the session page ("View work") draws a Bot
+// chat reply as a quote, and the model reads the block as the message it
+// answers. The quote is an excerpt, at most `REPLY_EXCERPT_MAX` characters.
+
+/** The longest quote a reply carries (characters); a longer message is cut and ends in "…". */
+export const REPLY_EXCERPT_MAX = 400;
+
+/**
+ * The quote a reply carries for `text` (plain text, markdown already
+ * stripped): trimmed, blank-line runs collapsed, and cut to `max` characters
+ * with "…" at the end. Pure.
+ */
+export function replyExcerpt(text: string, max = REPLY_EXCERPT_MAX): string {
+  const plain = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  // By code point, so a cut never splits an emoji.
+  const chars = Array.from(plain);
+  if (chars.length <= max) return plain;
+  return `${chars.slice(0, max - 1).join('').trimEnd()}…`;
+}
+
+/** `text` as a reply to `quote`: the quote's excerpt as a leading `<reply_context>` line. Pure. */
+export function withReply(quote: string, text: string): string {
+  const excerpt = replyExcerpt(quote);
+  if (!excerpt) return text;
+  return text ? `${serializeReplyContext(excerpt)}\n${text}` : serializeReplyContext(excerpt);
+}
+
+/**
+ * A person message split into the message it replies to and the person's own
+ * text. No `<reply_context>` block: `quote` is null and `text` is unchanged.
+ * More than one block (a message sent from the session page) reads as one
+ * quote, the blocks in order. Pure.
+ */
+export function parseReply(text: string): { quote: string | null; text: string } {
+  const { quotes } = parseReplyContexts(text);
+  if (quotes.length === 0) return { quote: null, text };
+  const quote = quotes.filter(Boolean).join('\n');
+  return { quote: quote || null, text: stripReplyContexts(text) };
+}
+
+/**
+ * The corners of one bubble in a run from the same side: the run's outer
+ * corners are round (`rounded-xl`), the joins between bubbles small
+ * (`rounded-sm`). A bubble on its own is round all over.
+ */
+export function bubbleCorners(index: number, count: number): string {
+  if (count <= 1) return 'rounded-xl';
+  if (index === 0) return 'rounded-t-xl rounded-b-sm';
+  if (index === count - 1) return 'rounded-t-sm rounded-b-xl';
+  return 'rounded-sm';
 }

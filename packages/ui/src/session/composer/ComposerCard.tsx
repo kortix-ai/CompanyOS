@@ -331,6 +331,9 @@ export function ComposerCard({
     <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
     <div
       ref={cardRef}
+      // `inline` only: the card is one row (attach, text, send). A host styles the
+      // two shapes through `cardClassName` (`data-[composer-collapsed]:…`).
+      data-composer-collapsed={collapsed ? '' : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}

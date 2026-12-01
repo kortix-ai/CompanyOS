@@ -11366,7 +11366,11 @@ const catalog = {
       "rememberThis": "Remember this",
       "remembered": "Saved to memory",
       "rememberFailed": "Could not save to memory",
-      "sendFailed": "Could not send the message"
+      "sendFailed": "Could not send the message",
+      "reply": "Reply",
+      "replyingTo": "Replying to {name}",
+      "replyingToYourself": "Replying to yourself",
+      "cancelReply": "Cancel reply"
     },
     "panel": {
       "label": "{name} details",

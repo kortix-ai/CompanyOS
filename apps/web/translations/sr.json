@@ -28217,7 +28217,11 @@
       "rememberThis": "Запамти ово",
       "remembered": "Сачувано у меморији",
       "rememberFailed": "Није могуће сачувати у меморији",
-      "sendFailed": "Poruka nije poslata"
+      "sendFailed": "Poruka nije poslata",
+      "reply": "Одговори",
+      "replyingTo": "Одговор за {name}",
+      "replyingToYourself": "Одговор себи",
+      "cancelReply": "Откажи одговор"
     },
     "panel": {
       "label": "Детаљи за {name}",

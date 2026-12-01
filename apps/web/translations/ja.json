@@ -28217,7 +28217,11 @@
       "rememberThis": "これを覚える",
       "remembered": "メモリに保存しました",
       "rememberFailed": "メモリに保存できませんでした",
-      "sendFailed": "メッセージを送信できませんでした"
+      "sendFailed": "メッセージを送信できませんでした",
+      "reply": "返信",
+      "replyingTo": "{name} に返信",
+      "replyingToYourself": "自分に返信",
+      "cancelReply": "返信をキャンセル"
     },
     "panel": {
       "label": "{name} の詳細",

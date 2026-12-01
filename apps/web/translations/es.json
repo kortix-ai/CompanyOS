@@ -28217,7 +28217,11 @@
       "rememberThis": "Recordar esto",
       "remembered": "Guardado en la memoria",
       "rememberFailed": "No se pudo guardar en la memoria",
-      "sendFailed": "No se pudo enviar el mensaje"
+      "sendFailed": "No se pudo enviar el mensaje",
+      "reply": "Responder",
+      "replyingTo": "Respondiendo a {name}",
+      "replyingToYourself": "Respondiéndote a ti",
+      "cancelReply": "Cancelar respuesta"
     },
     "panel": {
       "label": "Detalles de {name}",

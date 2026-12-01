@@ -28217,7 +28217,11 @@
       "rememberThis": "Merken",
       "remembered": "Im Gedächtnis gespeichert",
       "rememberFailed": "Konnte nicht gespeichert werden",
-      "sendFailed": "Die Nachricht konnte nicht gesendet werden"
+      "sendFailed": "Die Nachricht konnte nicht gesendet werden",
+      "reply": "Antworten",
+      "replyingTo": "Antwort an {name}",
+      "replyingToYourself": "Antwort an dich selbst",
+      "cancelReply": "Antwort abbrechen"
     },
     "panel": {
       "label": "Details zu {name}",

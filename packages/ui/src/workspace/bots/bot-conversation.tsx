@@ -12,7 +12,6 @@ import { cn } from '../../lib/utils';
 import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
-import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { STATUS_TEXT } from '../../primitives/status';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -23,12 +22,16 @@ import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
 import '../../session/tool/tools/register';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
-import { BotComposer, type BotOutgoing } from './bot-composer';
+import { markdownToPlainText } from '../spaces/space-timeline';
+import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
+  bubbleCorners,
   conversationItems,
   conversationRows,
   lastPersonText,
   messageTime,
+  parseReply,
+  replyExcerpt,
   type ConversationItem,
   type ConversationRow,
 } from './bot-conversation-items';
@@ -59,6 +62,7 @@ const REPLY_CLASS = cn(
 const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
+/** Every chat bubble is fully round, both sides: no squared corner toward the speaker. Cards keep their own radius. */
 
 /**
  * The Bot chat as a plain conversation: the person's messages in bubbles on
@@ -187,6 +191,24 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     [submit, follow, personCount],
   );
 
+  // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
+  const [replyTo, setReplyTo] = useState<BotReplyTarget | null>(null);
+  const startReply = useCallback(
+    (item: ConversationItem) => {
+      if (item.kind !== 'person' && item.kind !== 'bot') return;
+      const own = item.kind === 'bot' ? markdownToPlainText(item.text) : parseReply(item.text).text;
+      const quote = replyExcerpt(own);
+      if (!quote) return;
+      setReplyTo({
+        key: item.key,
+        author: item.kind === 'bot' ? bot.name : null,
+        quote,
+      });
+      focusBotComposer();
+    },
+    [bot.name],
+  );
+
   // An example the person picked from the empty chat: it fills the composer, it does not send.
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
@@ -230,6 +252,7 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     enter,
     workHref,
     runtimeSessionId: session.runtimeSessionId ?? undefined,
+    onReply: canChat ? startReply : undefined,
   };
 
   return (
@@ -268,6 +291,8 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
             placeholder={t('chat.placeholder', { name: bot.name })}
             onSend={fromComposer}
             prefill={draft}
+            replyTo={replyTo}
+            onReplyChange={setReplyTo}
             onStop={session.isBusy && session.canStop ? () => void session.cancel() : undefined}
           />
         ) : (
@@ -334,6 +359,8 @@ interface GroupProps {
   /** Resend the person's last message (a reply that failed). */
   retry?: () => void;
   unread: UnreadMarker;
+  /** Reply to a message (absent when the viewer cannot write). */
+  onReply?: (item: ConversationItem) => void;
 }
 
 function RowView({
@@ -348,7 +375,9 @@ function RowView({
 }) {
   if (row.type === 'time') return <TimeLine at={row.at} />;
   if (row.side === 'person') {
-    return <PersonGroup items={row.items} enter={props.enter} unsent={unsent} unread={props.unread} resend={resend} />;
+    return (
+      <PersonGroup items={row.items} enter={props.enter} unsent={unsent} unread={props.unread} resend={resend} onReply={props.onReply} />
+    );
   }
   return <BotGroup {...props} items={row.items} />;
 }
@@ -378,6 +407,7 @@ function BotGroup({
   typing,
   retry,
   unread,
+  onReply,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
   return (
@@ -390,15 +420,17 @@ function BotGroup({
           <BotItem
             key={item.key}
             item={item}
+            shape={bubbleCorners(index, items.length + (typing ? 1 : 0))}
             entering={enter.has(item.key)}
             workHref={workHref}
             runtimeSessionId={runtimeSessionId}
             retry={item === last ? retry : undefined}
+            onReply={onReply}
           />,
         ),
       )}
       {typing ? (
-        <Bubble variant="secondary" align="start" className={ENTER}>
+        <Bubble variant="secondary" align="start" className={cn(bubbleCorners(items.length, items.length + 1), ENTER)}>
           <TypingIndicator name={botName} />
         </Bubble>
       ) : null}
@@ -408,16 +440,21 @@ function BotGroup({
 
 function BotItem({
   item,
+  shape,
   entering,
   workHref,
   runtimeSessionId,
   retry,
+  onReply,
 }: {
   item: ConversationItem;
+  /** This bubble's corners in its run (`bubbleCorners`). */
+  shape: string;
   entering: boolean;
   workHref: string;
   runtimeSessionId?: string;
   retry?: () => void;
+  onReply?: (item: ConversationItem) => void;
 }) {
   const t = useTranslations('botPage');
   if (item.kind === 'result') {
@@ -433,22 +470,30 @@ function BotItem({
   if (item.kind !== 'bot') return null;
   return (
     <div className={cn('group/message flex w-full items-center gap-1', entering && ENTER)}>
-      <Hint label={<FullTime at={item.at} />} side="top" align="start" alignOffset={0}>
-        <Bubble variant="secondary" align="start" className={cn('mr-0', BUBBLE_WIDTH)}>
-          <div className={REPLY_CLASS}>
-            <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
-          </div>
-        </Bubble>
-      </Hint>
-      {item.streaming ? null : <BotMessageActions text={item.text} reply workHref={workHref} />}
+      <Bubble variant="secondary" align="start" className={cn('mr-0', shape, BUBBLE_WIDTH)}>
+        <div className={REPLY_CLASS}>
+          <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
+        </div>
+      </Bubble>
+      {item.streaming ? null : (
+        <BotMessageActions
+          text={item.text}
+          reply
+          workHref={workHref}
+          onReply={onReply ? () => onReply(item) : undefined}
+          time={<FullTime at={item.at} />}
+        />
+      )}
     </div>
   );
 }
 
 /**
  * One run of the person's messages: filled bubbles on the column's right
- * edge, stacked tight, Copy on each bubble's left on hover. A message that
- * did not send says so under its bubble, with Retry.
+ * edge, stacked tight, Reply and Copy on each bubble's left on hover. A
+ * reply opens with the message it answers as a quote strip; Copy copies the
+ * person's own text only. A message that did not send says so under its
+ * bubble, with Retry.
  */
 function PersonGroup({
   items,
@@ -456,6 +501,7 @@ function PersonGroup({
   unsent,
   unread,
   resend,
+  onReply,
 }: {
   items: ConversationItem[];
   enter: ReadonlySet<string>;
@@ -463,9 +509,11 @@ function PersonGroup({
   unread: UnreadMarker;
   /** Send a message again (one that did not send). */
   resend?: (text: string) => void;
+  onReply?: (item: ConversationItem) => void;
 }) {
   const t = useTranslations('botPage');
   const last = items[items.length - 1];
+  const people = items.filter((item) => item.kind === 'person');
   return (
     <div className="flex flex-col items-end gap-1">
       {items.map((item, index) =>
@@ -474,20 +522,48 @@ function PersonGroup({
               item,
               index,
               unread,
-              <div key={item.key} className={cn('group/message flex w-full items-center justify-end gap-1', enter.has(item.key) && ENTER)}>
-                <BotMessageActions text={item.text} />
-                <Hint label={<FullTime at={item.at} />} side="top" align="end" alignOffset={0}>
-                  <Bubble align="end" className={cn('ml-0', BUBBLE_WIDTH)}>
-                    <BubbleContent className={MESSAGE_TEXT_CLASS}>{item.text}</BubbleContent>
-                  </Bubble>
-                </Hint>
-              </div>,
+              <PersonItem
+                key={item.key}
+                item={item}
+                shape={bubbleCorners(people.indexOf(item), people.length)}
+                entering={enter.has(item.key)}
+                onReply={onReply}
+              />,
             )
           : null,
       )}
       {last && unsent && unsent === (last.kind === 'person' ? last.text : null) ? (
         <FailedLine label={t('chat.notSent')} retry={resend ? () => resend(unsent) : undefined} />
       ) : null}
+    </div>
+  );
+}
+
+/** One message of the person: the quote strip when it is a reply, then their own text. */
+function PersonItem({
+  item,
+  shape,
+  entering,
+  onReply,
+}: {
+  item: Extract<ConversationItem, { kind: 'person' }>;
+  /** This bubble's corners in its run (`bubbleCorners`). */
+  shape: string;
+  entering: boolean;
+  onReply?: (item: ConversationItem) => void;
+}) {
+  const { quote, text } = parseReply(item.text);
+  return (
+    <div className={cn('group/message flex w-full items-center justify-end gap-1', entering && ENTER)}>
+      <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />
+      <Bubble align="end" className={cn('ml-0', shape, BUBBLE_WIDTH)}>
+        {quote ? (
+          <blockquote className="bg-background mb-1.5 rounded-lg px-2.5 py-1.5">
+            <p className="text-muted-foreground line-clamp-2 text-sm leading-5 wrap-break-word">{quote}</p>
+          </blockquote>
+        ) : null}
+        {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
+      </Bubble>
     </div>
   );
 }

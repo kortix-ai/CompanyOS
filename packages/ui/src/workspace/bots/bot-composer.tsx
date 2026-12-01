@@ -1,18 +1,22 @@
 'use client';
 
 import type { UseSessionResult } from '@kortix/sdk/react';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
+import { Button } from '../../primitives/button';
 import { errorToast } from '../../primitives/toast';
 import { useSteerSession } from '../../session/agents/steer-session';
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
+import { COMPOSER_EDITOR_SELECTOR } from '../../session/composer/esc-to-stop';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
 import { SessionApprovalPrompt } from '../../session/prompts/session-approval-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
+import { withReply } from './bot-conversation-items';
+import { Close } from '../../icons/close';
 
 /** A message the composer handed over: its text, with mention refs appended. */
 export interface BotOutgoing {
@@ -23,6 +27,21 @@ export interface BotOutgoing {
    * Absent for a text-only message, which the host sends itself.
    */
   deliver?: () => Promise<void>;
+}
+
+/** The message a reply answers, as the composer's reply chip shows it. */
+export interface BotReplyTarget {
+  /** The conversation item's key: a new key replaces the chip. */
+  key: string;
+  /** Who wrote it: the Bot's name, or null for the person's own message. */
+  author: string | null;
+  /** The quote the reply carries: plain text, already an excerpt (`replyExcerpt`). */
+  quote: string;
+}
+
+/** The composer's own focus request (`useComposerFocus`). */
+export function focusBotComposer(): void {
+  window.dispatchEvent(new CustomEvent('focus-session-textarea'));
 }
 
 /**
@@ -38,8 +57,14 @@ export interface BotOutgoing {
  * approval), the ask docks above the card the way the session page docks it,
  * and the person answers in place.
  *
- * Esc in the field stops a running turn. Text typed with nothing focused goes
- * to the field (the composer's own `useComposerFocus`).
+ * A reply shows as a muted row directly above the card, outside it, so the
+ * card keeps its size and shape: who it answers and one line of the message. The send carries the quote as a leading
+ * `<reply_context>` block (`withReply`) and clears the chip; a send that
+ * fails puts it back.
+ *
+ * Esc in an empty field cancels a reply first; otherwise Esc stops a running
+ * turn. Text typed with nothing focused goes to the field (the composer's own
+ * `useComposerFocus`).
  */
 export function BotComposer({
   session,
@@ -47,6 +72,8 @@ export function BotComposer({
   onSend,
   onStop,
   prefill,
+  replyTo = null,
+  onReplyChange,
 }: {
   session: UseSessionResult;
   placeholder: string;
@@ -56,6 +83,10 @@ export function BotComposer({
   onStop?: () => void;
   /** A text to put in the field (an example the person picked); a new `id` replaces the draft once. */
   prefill?: { id: number; text: string } | null;
+  /** The message the next send replies to, or null. */
+  replyTo?: BotReplyTarget | null;
+  /** Set or clear the reply (the chip's X, Esc, a send). */
+  onReplyChange?: (target: BotReplyTarget | null) => void;
 }) {
   const t = useTranslations('botPage');
   const tQuestion = useTranslations('questionPrompt');
@@ -65,9 +96,9 @@ export function BotComposer({
   // the Bot's computer starts is not held back.
   const steer = useSteerSession(projectId);
 
-  const handleSend = useCallback(
-    async (text: string, files?: AttachedFile[], mentions?: TrackedMention[], attachments?: AttachmentSubmission) => {
-      const message = appendMentionRefs(text.trim(), mentions);
+  // The words and the files as one post: a text-only message the host sends itself.
+  const post = useCallback(
+    async (message: string, files?: AttachedFile[], attachments?: AttachmentSubmission) => {
       if (!files?.length) {
         await onSend({ text: message });
         attachments?.release();
@@ -88,6 +119,22 @@ export function BotComposer({
       });
     },
     [onSend, steer, sessionId, t],
+  );
+
+  const handleSend = useCallback(
+    async (text: string, files?: AttachedFile[], mentions?: TrackedMention[], attachments?: AttachmentSubmission) => {
+      const own = appendMentionRefs(text.trim(), mentions);
+      if (!replyTo) return post(own, files, attachments);
+      // The chip goes with the send; a send that fails gives it back with the draft.
+      onReplyChange?.(null);
+      try {
+        await post(withReply(replyTo.quote, own), files, attachments);
+      } catch (error) {
+        onReplyChange?.(replyTo);
+        throw error;
+      }
+    },
+    [post, replyTo, onReplyChange],
   );
 
   // The ask the Bot waits on, docked above the card as on the session page.
@@ -140,16 +187,30 @@ export function BotComposer({
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId }), [sessionId]);
   const docked = !!question || approvalDocked || permissions.length > 0;
 
-  // Esc stops a running turn. A menu in the editor (`@`) that takes the Esc marks it handled.
+  // Esc in an empty field cancels a reply first. ProseMirror marks every Esc in the
+  // editor handled, so this reads the field, not `defaultPrevented`: an open `@` menu
+  // means the field has text. Otherwise Esc stops a running turn; a menu that takes
+  // the Esc marks it handled.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !onStop) return;
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+    if (replyTo && onReplyChange && isEmptyField(event.target)) {
+      event.preventDefault();
+      onReplyChange(null);
+      return;
+    }
+    if (event.defaultPrevented || !onStop) return;
     event.preventDefault();
     onStop();
   };
 
   return (
     <div onKeyDown={onKeyDown}>
+      {/* Outside the composer: a reply never moves, narrows or reshapes the card. */}
+      {replyTo && onReplyChange ? <ReplyChip key={replyTo.key} target={replyTo} onCancel={() => onReplyChange(null)} /> : null}
       <SessionChatInput
+        // One row (attach, field, mic, send) that grows into a card as text wraps.
+        inline
+        cardClassName={docked ? BOT_CARD_DOCKED_CLASS : BOT_CARD_CLASS}
         projectId={projectId}
         sessionId={sessionId}
         draftScope={draftScope}
@@ -180,3 +241,53 @@ export function BotComposer({
     </div>
   );
 }
+
+/** The event came from the composer's editor and the editor holds no text. */
+function isEmptyField(target: EventTarget): boolean {
+  if (!(target instanceof Element)) return false;
+  const editor = target.closest(COMPOSER_EDITOR_SELECTOR);
+  return !!editor && !editor.textContent?.trim();
+}
+
+/**
+ * The Bot card: a pill while it is one row, the card's own `rounded-xl` once
+ * the text wraps (`data-composer-collapsed` is the shared card's one-row
+ * state). The attach button takes the round shape of the mic and send
+ * buttons beside it: three `size-8` circles with `size-4` glyphs on one line.
+ */
+const BOT_CARD_CLASS =
+  'data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full';
+/** A docked ask keeps the tray's inset `rounded-lg` card: no pill inside it. */
+const BOT_CARD_DOCKED_CLASS = '[&_.kortix-composer-underbar_button]:rounded-full';
+
+/**
+ * The reply waiting to go out, directly above the card: who it answers, one
+ * line of the message, and an X. A keyboard press on the X sends focus to
+ * the field, since the X unmounts with the chip; a pointer press leaves
+ * focus alone.
+ */
+function ReplyChip({ target, onCancel }: { target: BotReplyTarget; onCancel: () => void }) {
+  const t = useTranslations('botPage');
+  const cancel = (event: MouseEvent<HTMLButtonElement>) => {
+    onCancel();
+    if (event.detail === 0) focusBotComposer();
+  };
+  // A muted pill the card's width (the dock tray's `bg-sidebar`), no border, no rule.
+  return (
+    <div className="bg-sidebar mb-1.5 flex w-full items-center gap-2 rounded-full py-1 pr-1 pl-4" title={target.quote}>
+      <p className="min-w-0 flex-1 truncate text-sm leading-5">
+        <span className="text-foreground">
+          {target.author ? t('chat.replyingTo', { name: target.author }) : t('chat.replyingToYourself')}
+        </span>
+        <span className="text-muted-foreground">{` ${target.quote.replace(/\s+/g, ' ')}`}</span>
+      </p>
+      <button type="button" className={REPLY_ICON_BUTTON} aria-label={t('chat.cancelReply')} onClick={cancel}>
+        <Close className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** The question tray's icon button, round to sit concentric in the pill. */
+const REPLY_ICON_BUTTON =
+  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors';

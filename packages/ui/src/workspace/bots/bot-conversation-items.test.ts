@@ -1,15 +1,7 @@
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import {
-  conversationItems,
-  conversationRows,
-  GROUP_GAP_MS,
-  lastPersonText,
-  messageTime,
-  personText,
-  type ConversationItem,
-} from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, withReply, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -320,5 +312,69 @@ describe('lastPersonText', () => {
     ];
     expect(lastPersonText(items)).toBe('Second');
     expect(lastPersonText([])).toBeNull();
+  });
+});
+
+describe('replies', () => {
+  test('a reply parses into the quote and the person text', () => {
+    expect(parseReply('<reply_context>Your flight is at 9.</reply_context>\nMove it to noon')).toEqual({
+      quote: 'Your flight is at 9.',
+      text: 'Move it to noon',
+    });
+  });
+
+  test('a message with no reply block is unchanged, whitespace included', () => {
+    const plain = '  just a message\n\nwith lines  ';
+    expect(parseReply(plain)).toEqual({ quote: null, text: plain });
+  });
+
+  test('a multi-line quote keeps its lines', () => {
+    const sent = withReply('First line\nSecond line', 'Thanks');
+    expect(sent).toBe('<reply_context>First line\nSecond line</reply_context>\nThanks');
+    expect(parseReply(sent)).toEqual({ quote: 'First line\nSecond line', text: 'Thanks' });
+  });
+
+  test('a long quote is cut to the excerpt limit and ends in an ellipsis', () => {
+    const excerpt = replyExcerpt('a'.repeat(REPLY_EXCERPT_MAX + 50));
+    expect(Array.from(excerpt)).toHaveLength(REPLY_EXCERPT_MAX);
+    expect(excerpt.endsWith('…')).toBe(true);
+    expect(parseReply(withReply('a'.repeat(1000), 'ok')).quote).toBe(excerpt);
+  });
+
+  test('a quote at the limit is not cut, and the cut never splits an emoji', () => {
+    expect(replyExcerpt('b'.repeat(REPLY_EXCERPT_MAX))).toBe('b'.repeat(REPLY_EXCERPT_MAX));
+    const emoji = replyExcerpt('😀'.repeat(REPLY_EXCERPT_MAX + 1));
+    expect(Array.from(emoji)).toHaveLength(REPLY_EXCERPT_MAX);
+    expect(emoji).toBe(`${'😀'.repeat(REPLY_EXCERPT_MAX - 1)}…`);
+  });
+
+  test('blank-line runs in a quote collapse; a blank quote sends the text alone', () => {
+    expect(replyExcerpt('  one\n\n\n\ntwo  ')).toBe('one\n\ntwo');
+    expect(withReply('   ', 'hello')).toBe('hello');
+  });
+
+  test('a closing tag inside the quote survives the round trip', () => {
+    const sent = withReply('see </reply_context> here', 'ok');
+    expect(parseReply(sent)).toEqual({ quote: 'see </reply_context> here', text: 'ok' });
+  });
+
+  test('a reply reaches the conversation as the full person text', () => {
+    const sent = withReply('Done.', 'Next one');
+    const items = conversationItems([message('u', 'user', [text('t', sent)])]);
+    expect(items).toMatchObject([{ kind: 'person', text: sent }]);
+  });
+});
+
+describe('bubbleCorners', () => {
+  test('a bubble on its own is round all over', () => {
+    expect(bubbleCorners(0, 1)).toBe('rounded-xl');
+  });
+  test('a run keeps its outer corners round and its joins small', () => {
+    expect([0, 1, 2].map((i) => bubbleCorners(i, 3))).toEqual([
+      'rounded-t-xl rounded-b-sm',
+      'rounded-sm',
+      'rounded-t-sm rounded-b-xl',
+    ]);
+    expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-xl rounded-b-sm', 'rounded-t-sm rounded-b-xl']);
   });
 });

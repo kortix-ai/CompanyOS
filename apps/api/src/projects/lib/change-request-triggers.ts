@@ -2,7 +2,7 @@
  * A merged change request is an event (`change_request.merged`, one per
  * request however often the merge hook is retried). The router matches it to
  * every enabled `type: change_request` trigger, runtime rows and kortix.yaml
- * entries alike (projects/events/router.ts); the runs fire from the handler-run
+ * entries alike (projects/events/match.ts); the runs fire from the handler-run
  * queue. The merge route calls this after the merge is durable; it never
  * fails the merge.
  */

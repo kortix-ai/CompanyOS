@@ -1,7 +1,7 @@
 /**
  * `emit`: the one way an occurrence enters a workspace and reaches its
  * handlers. In one transaction it appends the events (events/log.ts) and
- * queues the handler runs they cause (router.ts, handler-runs.ts). The runs
+ * queues the handler runs they cause (match.ts, handler-runs.ts). The runs
  * fire from the durable queue (lib/trigger-execution-run.ts): on the leader's
  * 1 s drain, or at once when the producer runs them itself (`runHandlersNow`),
  * as a webhook does to answer its caller.
@@ -16,7 +16,7 @@ import type { EventInput } from '../../events/envelope';
 import { db, withDbTransaction } from '../../shared/db';
 import type { TriggerExecutionRow } from '../trigger-execution-store';
 import { eventHandlerRuns, queueHandlerRuns, type HandlerRun } from './handler-runs';
-import { loadMatchedHandlers, matchEvent } from './router';
+import { loadMatchedHandlers, matchEvent } from './match';
 
 export interface Emission {
   event: EventInput;

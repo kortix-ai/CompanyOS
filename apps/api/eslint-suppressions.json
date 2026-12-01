@@ -325,6 +325,11 @@
       "count": 1
     }
   },
+  "src/channels/core/install-secrets.ts": {
+    "kortix-api/projects-surface": {
+      "count": 1
+    }
+  },
   "src/channels/core/signed-state.ts": {
     "kortix-api/replica-local": {
       "count": 1
@@ -349,11 +354,6 @@
     }
   },
   "src/channels/email/session.ts": {
-    "kortix-api/projects-surface": {
-      "count": 1
-    }
-  },
-  "src/channels/core/install-secrets.ts": {
     "kortix-api/projects-surface": {
       "count": 1
     }
@@ -1630,7 +1630,7 @@
   },
   "src/projects/lib/trigger-scheduler.ts": {
     "no-console": {
-      "count": 8
+      "count": 6
     }
   },
   "src/projects/lib/turn-start-convergence.ts": {

@@ -13,7 +13,8 @@ import { accountMembers, accounts, projectSessions, projectTriggerExecutions, pr
 import { and, eq, sql } from 'drizzle-orm';
 
 import { newRuntimeTriggerId, parseRuntimeTriggerBody, runtimeTriggerSpec, runtimeWebhookSpec, listRuntimeAgentTriggers, serializeRuntimeTrigger } from '../projects/lib/runtime-triggers';
-import { fireChangeRequestMergedTriggers } from '../projects/lib/change-request-triggers';
+import { emitChangeRequestsMerged } from '../projects/lib/change-request-triggers';
+import { drainTriggerExecutionQueue } from '../projects/lib/trigger-scheduler';
 import { countActiveSessionReminders, insertSessionReminder } from '../projects/lib/session-reminders';
 import { fireGitTrigger } from '../projects/lib/trigger-fire';
 import { withRuntimeEventSpecs } from '../projects/trigger-events/subscriptions';
@@ -172,9 +173,10 @@ describe('runtime triggers', () => {
     const project = await projectRow();
     const cr = { cr_id: CR, number: 7, title: 'Fix', base_ref: 'main', head_ref: 'fix', merge_commit_sha: 'abc' };
 
-    expect(await fireChangeRequestMergedTriggers(project, [cr])).toBe(1);
-    // A retried hook for the same merge queues nothing new (one key per merge and trigger).
-    await fireChangeRequestMergedTriggers(project, [cr]);
+    expect(await emitChangeRequestsMerged(project, [cr])).toBe(1);
+    // A retried hook for the same merge queues nothing new (one event per merge).
+    expect(await emitChangeRequestsMerged(project, [cr])).toBe(0);
+    await drainTriggerExecutionQueue(new Date());
 
     const commands = await commandsOf(sessionId);
     expect(commands).toHaveLength(1);
@@ -183,8 +185,7 @@ describe('runtime triggers', () => {
     expect(text).toContain('CR #7 merged into main');
     expect(await commandsOf(other)).toHaveLength(0);
     const runs = await db.select().from(projectTriggerExecutions).where(and(eq(projectTriggerExecutions.projectId, PROJECT), eq(projectTriggerExecutions.slug, spec.slug)));
-    expect(runs.map((run) => run.source)).toEqual(['change_request', 'change_request']);
-    expect(runs.map((run) => run.status).sort()).toEqual(['skipped', 'succeeded']);
+    expect(runs.map((run) => [run.source, run.status])).toEqual([['change_request', 'succeeded']]);
   });
 
   test('a kortix.yaml change_request trigger fires on a merge into its base branch, and only that one', async () => {
@@ -220,7 +221,8 @@ describe('runtime triggers', () => {
     await reconcileProjectTriggerRuntime(PROJECT, specs);
 
     const cr = { cr_id: crypto.randomUUID(), number: 9, title: 'Ship', base_ref: 'main', head_ref: 'ship', merge_commit_sha: 'def' };
-    expect(await fireChangeRequestMergedTriggers(await projectRow(), [cr])).toBe(1);
+    expect(await emitChangeRequestsMerged(await projectRow(), [cr])).toBe(1);
+    await drainTriggerExecutionQueue(new Date());
 
     const runs = await db.select().from(projectTriggerExecutions).where(eq(projectTriggerExecutions.projectId, PROJECT));
     expect(runs.filter((run) => run.slug === 'merged-main').map((run) => run.source)).toEqual(['change_request']);

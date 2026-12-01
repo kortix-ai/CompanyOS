@@ -37,7 +37,7 @@ const interest = new Map<string, { patterns: string[]; at: number }>();
 export async function eventTypeWanted(projectId: string, type: string): Promise<boolean> {
   let entry = interest.get(projectId);
   if (!entry || Date.now() - entry.at >= INTEREST_TTL_MS) {
-    const { loadMatchedHandlers } = await import('./router');
+    const { loadMatchedHandlers } = await import('./match');
     const handlers = await loadMatchedHandlers(projectId);
     entry = { patterns: handlers.flatMap((handler) => (handler.spec.type === 'log' ? (handler.spec.log?.types ?? []) : [])), at: Date.now() };
     interest.set(projectId, entry);
@@ -216,7 +216,7 @@ export function connectorEvent(input: {
   };
 }
 
-/** An App's event. `eventData` is the stored shape (projects/events/router.ts `AppEventData`). */
+/** An App's event. `eventData` is the stored shape (projects/events/match.ts `AppEventData`). */
 export function appEvent(input: {
   appSlug: string;
   appId: string;

@@ -1,7 +1,7 @@
 /**
  * App events: an App of the project POSTs named events, and each is a
  * workspace event `app.<app>.<event>` (deduplicated by the App's own id). The
- * router (projects/events/router.ts) matches it to every enabled `type: app`
+ * router (projects/events/match.ts) matches it to every enabled `type: app`
  * trigger on the App: the event rate limit, the trigger's filter and the loop
  * guard apply there; the runs fire from the handler-run queue.
  *
@@ -17,7 +17,7 @@ import { isUuid } from '../../shared/validate';
 import { emit } from '../events/emit';
 import { queueHandlerRuns, type HandlerRun } from '../events/handler-runs';
 import { appEvent, typeSegment } from '../events/producers';
-import { appEventPayload, appTriggerMatches, type AppEventData } from '../events/router';
+import { appEventPayload, appTriggerMatches, type AppEventData } from '../events/match';
 import type { GitTriggerSpec } from '../trigger-types';
 import { APP_PLATFORM_EVENTS, isAppPlatformEventName, type AppPlatformEventName } from './app-platform-events';
 import { MONITOR_INGEST_MAX_EVENTS, truncateMonitorLine } from './monitor-events';

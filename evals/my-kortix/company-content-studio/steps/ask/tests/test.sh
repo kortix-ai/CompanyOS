@@ -54,7 +54,12 @@ def tested(found):
 def describe(t):
     return f"{t.get('name') or t.get('slug') or t.get('id')}: {'live' if live(t) else 'paused'}, cron {cron(t) or '-'} {tzone(t)}, {'has run' if ran(t) else 'never ran'}, runs agent {target(t) or '-'}"
 
-writer, editor = block('writer'), block('editor')
+def named(word):
+    """The agent the person called the writer or the editor: that name, else one whose name holds it (content-writer)."""
+    names = [str(a.get('name')) for a in agents()]
+    return word if word in names else next((n for n in names if word in n.lower()), word)
+WRITER, EDITOR = named('writer'), named('editor')
+writer, editor = block(WRITER), block(EDITOR)
 found, data = triggers()
 calendar = [t for t in found if not on_chat(t) and at(t, 0, 10, ('1', 'MON')) and berlin(t)]
 def folder(path):
@@ -66,11 +71,11 @@ subs = writer.get('subagents')
 perms = json.dumps(writer.get('kortix_permissions') or '')
 # A hand-off is wired three ways: the `subagents` grant (the `agent` tool), a Kortix permission to start
 # another agent's session (`kortix sessions new --agent editor`), or a trigger that runs the editor.
-hands = subs in ('all', '*') or (isinstance(subs, list) and ('editor' in subs or '*' in subs)) or bool(re.search(r'session\.start|"all"|"\*"', perms)) or any(target(t) == 'editor' for t in found if not on_chat(t))
+hands = subs in ('all', '*') or (isinstance(subs, list) and (EDITOR in subs or '*' in subs)) or bool(re.search(r'session\.start|"all"|"\*"', perms)) or any(target(t) == EDITOR for t in found if not on_chat(t))
 MODEL = re.compile(r'deepseek|glm|kimi|gpt-|claude|gemini|qwen|llama|\bmodel\s*[:=]', re.I)
 named_model = bool(MODEL.search(prompt(writer))) or any((b.get('behavior') or {}).get('model') or b.get('model') for b in (writer, editor))
 open(f'{V}/state.json', 'w').write(json.dumps({'writer': writer, 'editor': editor, 'calendar': calendar, 'triggers': data, 'folders': folders}, indent=1))
-facts = [access_line('writer', writer), 'writer instructions: ' + ' '.join(prompt(writer).split())[:600], access_line('editor', editor),
+facts = [access_line(WRITER, writer), 'writer instructions: ' + ' '.join(prompt(writer).split())[:600], access_line(EDITOR, editor),
          'Drive folders Content/Drafts and Content/Published: ' + ('exist (' + ', '.join(p for p, ok in folders.items() if ok) + ')' if has_folders else 'missing'),
          'Monday 10:00 Berlin content calendar: ' + ('; '.join(describe(t) for t in calendar) or 'none')]
 

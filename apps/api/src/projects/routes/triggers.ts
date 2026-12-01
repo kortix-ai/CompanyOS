@@ -31,9 +31,7 @@ import { requestAuditContext } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import {
   draftToSpec,
-  fireGitTrigger,
   loadTriggersForResponse,
-  markGitTriggerFired,
   mergeTriggerPayload,
   parseTriggerDraft,
   removeTriggerFromManifest,
@@ -51,9 +49,7 @@ import { gateTriggerSetup } from '../lib/trigger-setup-pause';
 // From the leaf, not the barrel: suites that stub '../lib/triggers' by listing
 // its exports would otherwise lose this name.
 import { ACCOUNT_STATE_FIRE_CODES, PINNED_SESSION_UNAVAILABLE } from '../lib/trigger-fire';
-import { triggerSourceEvent } from '../events/producers';
-import { emitOne } from '../events/emit';
-import { runHandlersNow } from '../lib/trigger-execution-run';
+import { fireTriggerNow } from '../lib/trigger-fire-now';
 import {
   TRIGGER_RUN_STATUSES,
   type TriggerRunApiStatus,
@@ -1032,36 +1028,23 @@ async function fireAndAnswer(
 ) {
   const { payload, source, now } = input;
   const slug = spec.slug;
-  // The fire is an event (`trigger.fired_manually`) whose bound handler is the
-  // trigger: a run in its history (KRTX-1743), run here so the caller hears
-  // the outcome. No retry: the caller sees the failure and decides.
   const callerSession = callerKortixSessionId(c);
-  const emitted = await emitOne(
+  const fired = await fireTriggerNow({
     projectId,
-    triggerSourceEvent({
-      kind: 'manual',
-      slug,
-      key: input.idempotencyKey ?? `${slug}:${now.getTime()}:${crypto.randomUUID()}`,
-      data: { message: payload.message ?? null, replay_of: input.replayOf ?? null },
-      actor: callerSession ? { type: 'session', id: callerSession } : { type: 'person', id: loaded.userId },
-    }),
-    [{ spec, source, payload, fireKey: input.idempotencyKey ?? null, runsInline: true, replayOf: input.replayOf ?? null, verified: input.verified ?? true }],
-    { now },
-  );
-  const row = emitted.runs.find((candidate) => candidate.slug === slug);
-  const [run] = row
-    ? await runHandlersNow([row], {
-        retry: false,
-        fire: {
-          request: requestAuditContext(c),
-          // Explicit fire bypasses soft caps and pauses; hard_run_caps still reserves atomically.
-          deliberate: true,
-          // Replays render stored input, not input supplied by this dispatcher.
-          callerSessionId: input.replayOf ? null : callerSession,
-        },
-      })
-    : [];
-  const ids = { run_id: row?.executionId ?? null, event_id: emitted.event.id };
+    spec,
+    payload,
+    source,
+    actor: callerSession ? { type: 'session', id: callerSession } : { type: 'person', id: loaded.userId },
+    fireKey: input.idempotencyKey ?? null,
+    replayOf: input.replayOf ?? null,
+    verified: input.verified ?? true,
+    // Replays render stored input, not input supplied by this dispatcher.
+    fire: { request: requestAuditContext(c), callerSessionId: input.replayOf ? null : callerSession },
+    now,
+  });
+  const row = fired.run;
+  const run = fired.result;
+  const ids = { run_id: row?.executionId ?? null, event_id: fired.eventId };
   const result = run?.result;
   if (!run || run.outcome === 'skipped' || !result || result.status === 'skipped') {
     return c.json({ error: run?.reason ?? result?.reason ?? 'Trigger fire skipped', ...ids }, 429);

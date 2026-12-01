@@ -18,6 +18,7 @@
  * (`routes/session-reminders.ts`): who may prompt that session decides. An
  * agent-target one takes the trigger gates (`project.trigger.*`).
  */
+import { fireTriggerNow } from '../lib/trigger-fire-now';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -33,7 +34,6 @@ import type { AppEnv } from '../../types';
 import { getCrById } from '../change-requests';
 import { validateEventTrigger } from '../trigger-events/catalog';
 import { reconcileEventSubscriptionsFromCatalog } from '../trigger-events/subscriptions';
-import { recordTriggerRun, triggerRunFromFire } from '../trigger-execution-store';
 import { initialTriggerScheduleSlot } from '../trigger-schedule';
 import type { GitTriggerSpec } from '../triggers';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
@@ -54,7 +54,6 @@ import {
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { setSessionReminderEnabled } from '../lib/session-reminders';
 import { loadTriggersForResponse, validateAppTriggerTarget } from '../lib/trigger-draft';
-import { fireGitTrigger, markGitTriggerFired } from '../lib/trigger-fire';
 import { deleteTriggerWatchers, triggerWatcherOf, upsertTriggerWatcher } from '../lib/trigger-watchers';
 import { validateWebhookSecretConfiguration } from '../lib/webhook-secret-policy';
 import {
@@ -371,14 +370,18 @@ export function registerRuntimeTriggersRoutes(): void {
       }
       const now = new Date();
       const payload = { trigger: { slug: spec.slug, type: spec.type, kind: 'runtime' }, fired_at: now.toISOString() };
-      const result = await fireGitTrigger({ spec, project: loaded.row, payload, renderedPrompt: spec.promptTemplate, source: 'manual', deliberate: true, callerSessionId: callerKortixSessionId(c) });
-      await recordTriggerRun({ projectId, slug: spec.slug, source: 'manual', spec, payload, ...triggerRunFromFire(result), now });
-      if (result.status !== 'queued' && result.status !== 'fired') {
-        return c.json({ error: result.error ?? result.reason ?? 'The trigger could not run' }, 409);
+      const caller = callerKortixSessionId(c);
+      const fired = await fireTriggerNow({
+        projectId, spec, payload, source: 'manual', now,
+        actor: caller ? { type: 'session', id: caller } : { type: 'person', id: loaded.userId },
+        fire: { callerSessionId: caller },
+      });
+      const result = fired.result?.result;
+      if (!result || (result.status !== 'queued' && result.status !== 'fired')) {
+        return c.json({ error: result?.error ?? result?.reason ?? fired.result?.reason ?? 'The trigger could not run' }, 409);
       }
-      await markGitTriggerFired(projectId, spec.slug, now, 'fired', { endsAlert: result.status === 'fired' });
       const updated = await loadRuntimeTrigger(projectId, spec.slug);
-      return c.json({ ...serializeRuntimeTrigger(updated ?? row), started_session_id: result.sessionId ?? null }, 202);
+      return c.json({ ...serializeRuntimeTrigger(updated ?? row), started_session_id: result.sessionId ?? null, event_id: fired.eventId }, 202);
     },
   );
 }

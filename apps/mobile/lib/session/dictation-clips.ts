@@ -2,7 +2,7 @@
  * Dictation clips kept on the phone until their words reach the composer.
  *
  * The recorder writes each clip straight into the app's document directory
- * (`expo-audio` `directory: 'document'`), which iOS never purges, under a name
+ * (`expo-audio` `directory: 'document'`), which survives routine cache eviction, under a name
  * that carries the signed-in user and the workspace. A clip leaves the phone's
  * storage only when its words were put in the composer, when the user cancels
  * or discards it, or at sign-out. A failed upload, a closed screen, a killed

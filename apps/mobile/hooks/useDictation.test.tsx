@@ -24,6 +24,7 @@ mock.module('expo-file-system/legacy', () => ({
   documentDirectory: DOCS,
   getInfoAsync: async (uri: string) => ({
     exists: files.has(uri) || [...files.keys()].some((path) => path.startsWith(uri)),
+    size: files.get(uri),
   }),
   readDirectoryAsync: async (dir: string) =>
     [...files.keys()].filter((path) => path.startsWith(dir)).map((path) => path.slice(dir.length)),
@@ -235,6 +236,67 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(draft).toBe('recovered words');
     expect(files.has(clip)).toBe(false);
     expect(dictation.pending).toEqual([]);
+  });
+
+  test('two mounted composers cannot upload the same clip concurrently', async () => {
+    const clip = `${CLIP_DIR}dictation-${USER}-${PROJECT}-two-host.m4a`;
+    files.set(clip, 480_000);
+    await mount();
+    const first = dictation;
+    let secondTree: ReactTestRenderer | undefined;
+    await act(async () => { secondTree = create(React.createElement(Host)); });
+    const second = dictation;
+    await act(async () => { first.retry(clip); second.retry(clip); });
+    await flush();
+    expect(uploads).toHaveLength(1);
+    await act(async () => uploads[0]!.resolve('one upload'));
+    await flush();
+    await act(async () => second.retry(clip));
+    await flush();
+    expect(uploads).toHaveLength(1);
+    await act(async () => secondTree?.unmount());
+  });
+
+  test('an empty saved file is not sent for transcription', async () => {
+    const clip = `${CLIP_DIR}dictation-${USER}-${PROJECT}-empty.m4a`;
+    files.set(clip, 0);
+    await mount();
+    await act(async () => dictation.retry(clip));
+    await flush();
+    expect(uploads).toHaveLength(0);
+    expect(dictation.pending).toEqual([clip]);
+  });
+
+  test('a stale Retry after success cannot replay the consumed clip', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    const clip = uploads[0]!.uri;
+    await act(async () => uploads[0]!.resolve('once'));
+    await flush();
+    await act(async () => dictation.retry(clip));
+    await flush();
+    expect(uploads).toHaveLength(1);
+    expect(draft).toBe('once');
+  });
+
+  test('a missing saved file is not uploaded or removed from recovery', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    const clip = uploads[0]!.uri;
+    await act(async () => uploads[0]!.reject(networkDown()));
+    await flush();
+    files.delete(clip);
+    await act(async () => dictation.retry(clip));
+    await flush();
+    expect(uploads).toHaveLength(1);
+    expect(dictation.pending).toEqual([clip]);
+  });
+
+  test('a foreign clip cannot be retried through a stale callback', async () => {
+    await mount();
+    await act(async () => dictation.retry(`${CLIP_DIR}dictation-${OTHER_USER}-${PROJECT}-1.m4a`));
+    await flush();
+    expect(uploads).toHaveLength(0);
   });
 
   test('a server error and a timeout keep the clip too', async () => {

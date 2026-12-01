@@ -21,6 +21,7 @@
  * older than the route, hides the mic.
  */
 import * as React from 'react';
+import * as FileSystem from 'expo-file-system/legacy';
 import { AppState, Linking } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -96,7 +97,13 @@ export interface Dictation {
   discard: (uri: string) => void;
 }
 
+// Shared by all mounted composers: a clip cannot be uploaded twice concurrently.
+const uploadingClips = new Set<string>();
+const consumedClips = new Set<string>();
+
 interface DictationSession {
+  userId: string;
+  projectId: string;
   meter: ReturnType<typeof setInterval> | null;
   upload: AbortController | null;
   /** The clip on disk, kept until its words are in the composer. */
@@ -185,17 +192,25 @@ export function useDictation({
 
   const upload = React.useCallback(
     async (s: DictationSession, uri: string) => {
-      const pid = projectRef.current;
+      const pid = s.projectId;
+      const uid = s.userId;
       if (!pid) {
         teardown();
         keep(uri);
         return;
       }
+      if (uploadingClips.has(uri) || consumedClips.has(uri)) {
+        teardown();
+        return;
+      }
+      uploadingClips.add(uri);
       setState('stopping');
       const abort = new AbortController();
       s.upload = abort;
       let text: string;
       try {
+        const file = await FileSystem.getInfoAsync(uri);
+        if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
         ({ text } = await transcribeDictation(
           pid,
           { uri, name: 'dictation.m4a', type: 'audio/mp4' },
@@ -203,7 +218,7 @@ export function useDictation({
         ));
       } catch (error) {
         // Cancelled or unmounted meanwhile: the clip stays on disk.
-        if (session.current !== s) return;
+        if (session.current !== s || projectRef.current !== pid || userRef.current !== uid) return;
         teardown();
         keep(uri);
         const failure = dictationFailure(error);
@@ -216,9 +231,11 @@ export function useDictation({
             : { label: 'Retry', onPress: () => retryRef.current(uri) },
         });
         return;
+      } finally {
+        uploadingClips.delete(uri);
       }
       // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
-      if (session.current !== s) return;
+      if (session.current !== s || projectRef.current !== pid || userRef.current !== uid) return;
       teardown();
       if (text) {
         onChangeRef.current(dictationDraft(valueRef.current, text));
@@ -227,6 +244,7 @@ export function useDictation({
         toast.info("Didn't catch that.");
       }
       // The words are in the composer: only now may the clip go.
+      consumedClips.add(uri);
       forget(uri);
     },
     [forget, keep, teardown, toast]
@@ -235,8 +253,11 @@ export function useDictation({
   const retry = React.useCallback(
     (uri: string) => {
       // One clip at a time: a running recording or upload owns the session.
-      if (session.current) return;
-      const s: DictationSession = { meter: null, upload: null, uri, dropped: false };
+      if (session.current || !userRef.current || !projectRef.current) return;
+      // Reject stale toast closures, foreign clips, and a clip already consumed elsewhere.
+      const own = `dictation-${userRef.current}-${projectRef.current}-`;
+      if (!uri.split('/').at(-1)?.startsWith(own)) return;
+      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, meter: null, upload: null, uri, dropped: false };
       session.current = s;
       void upload(s, uri);
     },
@@ -270,6 +291,10 @@ export function useDictation({
       return;
     }
     s.uri = uri;
+    if (s.projectId !== projectRef.current || s.userId !== userRef.current) {
+      teardown();
+      return;
+    }
     await upload(s, uri);
   }, [recorder, teardown, toast, upload]);
 
@@ -278,7 +303,7 @@ export function useDictation({
     const uid = userRef.current;
     if (session.current || !pid || !uid) return;
     haptics.tap();
-    const s: DictationSession = { meter: null, upload: null, uri: null, dropped: false };
+    const s: DictationSession = { userId: uid, projectId: pid, meter: null, upload: null, uri: null, dropped: false };
     session.current = s;
     setState('starting');
 
@@ -302,7 +327,7 @@ export function useDictation({
 
     try {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      // The document directory, under this user's and workspace's name: iOS never purges it.
+      // The document directory, under this user's and workspace's name: it survives routine cache eviction.
       await recorder.prepareToRecordAsync({ ...RECORDING, directory: 'document', fileName: clipFileName(uid, pid) });
       s.uri = recorder.uri;
       if (session.current !== s) {

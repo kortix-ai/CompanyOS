@@ -74,7 +74,7 @@ export function SpacePicker({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="xs"
             aria-label={picked ? `${t('picker')}: ${picked.name}` : t('picker')}
           >
             {picked ? <SpaceIconBare space={picked} /> : <CirclesThreePlusIcon className="size-4 shrink-0" />}

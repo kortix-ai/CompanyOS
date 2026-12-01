@@ -1004,7 +1004,7 @@ export function ModelSelector({
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
             variant={triggerVariant}
-            size="sm"
+            size="xs"
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             className="min-w-0 shrink"

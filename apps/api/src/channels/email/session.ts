@@ -17,6 +17,7 @@ import {
 } from '../resend-email-api';
 import { type ChannelPort, type ChannelSessionPlan, type ChannelTarget, routeChannelMessage } from '../core/conversation';
 import { connectorReply } from '../core/prompt';
+import { recordChannelFailure } from '../core/delivery-health';
 import {
   type EmailSenderPolicy,
   emailOwnKeyForAccount,
@@ -130,9 +131,31 @@ export async function handleEmailEvent(event: IntegrationEvent, run: { finalAtte
   const apiKey = resolveEmailApiKey(await emailOwnKeyForAccount(account));
   if (!apiKey) {
     logger.error('[email-webhook] no Resend key for inbox', { projectId, inboxId });
+    await recordChannelFailure({
+      projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_key_missing',
+      message: 'The inbox has no Resend API key, so its email could not be read. Add the key to the inbox again.',
+    });
     return;
   }
-  const full = await threadEmailLoader({ apiKey, inboxId, threadId, emailId });
+  let full: Awaited<ReturnType<typeof threadEmailLoader>>;
+  try {
+    full = await threadEmailLoader({ apiKey, inboxId, threadId, emailId });
+  } catch (err) {
+    // The last attempt gives the email up: the inbox's owners see why.
+    if (run.finalAttempt) {
+      await recordChannelFailure({
+        projectId,
+        platform: 'email',
+        workspaceId: inboxId,
+        code: 'email_body_unreadable',
+        message: `An email could not be read from Resend after 8 attempts: ${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+    throw err;
+  }
   // The sender controls every field. One U+0000 in the subject or the body
   // fails the session's jsonb writes on every attempt, so the email dead-letters.
   const email: InboundEmail = jsonbSafeValue({
@@ -292,6 +315,13 @@ const emailPort: ChannelPort = {
       projectId: target.projectId,
       sessionId: thread.sessionId,
       inboxId,
+    });
+    await recordChannelFailure({
+      projectId: target.projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_thread_unbound',
+      message: "A reply could not reach its thread's session: the session is not bound to this inbox's account.",
     });
     return 'refuse';
   },

@@ -23,7 +23,9 @@ import { ModelConnectionLayoutContext } from '../models/model-connection-layout'
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
 import { AttachmentTiles } from './attachment-tiles';
+import { DictationBar } from './dictation/dictation-bar';
 import { DictationControl } from './dictation/dictation-control';
+import { DictationGlow } from './dictation/dictation-glow';
 import { useComposerDictation } from './dictation/use-composer-dictation';
 import {
   COMPOSER_DOCK_TRAY_BOTTOM_CLASS,
@@ -39,7 +41,7 @@ import { ComposerToolbar } from './composer-toolbar';
 import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
-import type { SlashAction } from './menus/slash-actions';
+import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
 import type { AttachedFile } from './types';
 import { resolveProgramAgent } from './agent-selector';
 import { useUiHostConfig } from '../../providers/ui-provider';
@@ -254,7 +256,49 @@ export function ComposerCard({
     observer.observe(editable);
     return () => observer.disconnect();
   }, [inline, isEmpty]);
+  const dictation = useComposerDictation({ projectId, editorRef });
+  // A take in progress: the toolbar row becomes `DictationBar` and the card glows with the voice.
+  const recording = !!dictation && (dictation.phase === 'recording' || dictation.phase === 'transcribing');
+  // The pickers are not on screen during a take: a `/` command that opens one
+  // must not leave it to pop up when the toolbar returns.
+  useEffect(() => {
+    if (!recording || !(agentMenuOpen || modelMenuOpen || reasoningMenuOpen)) return;
+    setAgentMenuOpen(false);
+    setModelMenuOpen(false);
+    setReasoningMenuOpen(false);
+  }, [recording, agentMenuOpen, modelMenuOpen, reasoningMenuOpen, setAgentMenuOpen, setModelMenuOpen, setReasoningMenuOpen]);
+  // Enter that ends a take must not, held down, send the words it just
+  // inserted: its auto-repeat is ignored until the key comes up.
+  const enterEndedTakeRef = useRef(false);
+  const finishFromEnter = () => {
+    enterEndedTakeRef.current = true;
+    dictation?.finish();
+  };
+  const submitUnlessHeldEnter = (placement: 'transcript' | 'composer') => {
+    if (enterEndedTakeRef.current) return;
+    void handleSubmit(placement);
+  };
+  useEffect(() => {
+    const release = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') enterEndedTakeRef.current = false;
+    };
+    window.addEventListener('keyup', release);
+    return () => window.removeEventListener('keyup', release);
+  }, []);
+  // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
+  // screen during a take, so Tab keeps its usual job: moving focus to the
+  // bar's controls. Capture on the card stops it before the editor sees it.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!recording || !card) return;
+    const keepTab = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') event.stopPropagation();
+    };
+    card.addEventListener('keydown', keepTab, true);
+    return () => card.removeEventListener('keydown', keepTab, true);
+  }, [recording, cardRef]);
   const collapsed =
+    !recording &&
     inline && !wrapped && attachedFiles.length === 0 && pastes.length === 0 && commandAttachmentPlan.kind !== 'refuse';
 
   /*
@@ -265,7 +309,6 @@ export function ComposerCard({
     drawing itself (`ChatInputOverridesProvider`). Off, nothing here changes.
   */
   const chatInputEnabled = useFeatureFlag(projectId ?? null, 'chat_input').enabled;
-  const dictation = useComposerDictation({ projectId, editorRef });
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
@@ -373,6 +416,14 @@ export function ComposerCard({
             {tHardcodedUi.raw('i18nComplete.text1ab1b095c1ed')}
           </span>
         </div>
+      )}
+
+      {dictation && (
+        <DictationGlow
+          active={dictation.phase === 'recording'}
+          level={dictation.level}
+          radiusClassName={questionActive ? 'rounded-lg' : 'rounded-xl'}
+        />
       )}
 
       <div
@@ -484,14 +535,15 @@ export function ComposerCard({
           >
             <AnimatedComposerPlaceholder
               placeholder={editorPlaceholder}
-              active={animatePlaceholder}
+              active={animatePlaceholder && !recording}
             />
             <Suspense fallback={<ComposerEditorFallback />}>
               <ComposerEditorLazy
                 ref={setEditorRef}
-                placeholder={animatePlaceholder ? '' : editorPlaceholder}
+                placeholder={animatePlaceholder && !recording ? '' : editorPlaceholder}
                 disabled={editorDisabled}
-                onSubmit={handleSubmit}
+                // During a take Enter means Done (Escape means Discard); Send is not on screen.
+                onSubmit={recording && dictation ? finishFromEnter : submitUnlessHeldEnter}
                 onArrowUpAtStart={handleArrowUpAtStart}
                 onArrowDownAtEnd={handleArrowDownAtEnd}
                 onEmptyChange={setIsEmpty}
@@ -502,7 +554,8 @@ export function ComposerCard({
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
                 commands={commands}
-                actions={slashActions}
+                // The pickers are off screen during a take: no palette row may open one.
+                actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}
                 files={slashFiles}
                 onSelectAction={handleSelectAction}
                 slashDockSelector={`#${dockId}`}
@@ -592,7 +645,7 @@ export function ComposerCard({
             agentUnavailable={agentUnavailable}
             call={call}
             dictation={dictation ? <DictationControl dictation={dictation} disabled={disabled} /> : undefined}
-            dictationActive={!!dictation && dictation.phase !== 'idle' && dictation.phase !== 'starting'}
+            recordingBar={recording && dictation ? <DictationBar dictation={dictation} /> : undefined}
             onSubmit={() => handleSubmit()}
           />
         </div>
@@ -618,6 +671,7 @@ export function ComposerCard({
     */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
+        hidden={recording}
         hideAgentPicker={hideAgentPicker}
         onAttachClick={handleAttachClick}
         agents={primaryAgents}

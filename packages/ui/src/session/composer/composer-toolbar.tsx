@@ -134,10 +134,11 @@ export interface ComposerToolbarProps {
   /** The microphone (`DictationControl`), drawn right before Send. */
   dictation?: React.ReactNode;
   /**
-   * A dictation take is running: its Done button is the primary action, so
-   * Send steps aside. Stop stays while a turn runs.
+   * A dictation take in progress (`DictationBar`). It replaces the whole row:
+   * attach, pickers, the host slot and Send all step aside, and the take
+   * spans the full width. Stop stays while a turn runs.
    */
-  dictationActive?: boolean;
+  recordingBar?: React.ReactNode;
   onSubmit: () => void;
 }
 
@@ -183,7 +184,7 @@ export function ComposerToolbar({
   attachmentUnsupported = null,
   call,
   dictation,
-  dictationActive = false,
+  recordingBar,
   onSubmit,
 }: ComposerToolbarProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -199,6 +200,61 @@ export function ComposerToolbar({
     onModelMenuOpenChange?.(next);
     if (!next) onReasoningMenuOpenChange?.(false);
   };
+
+  const sendStop = (
+    <SendStopControl
+      isSending={isSending}
+      isBusy={isBusy}
+      onStop={onStop}
+      stopDisabled={stopDisabled}
+      canStop={canStop}
+      escCount={escCount}
+      lockForQuestion={lockForQuestion}
+      questionButtonLabel={questionButtonLabel}
+      submitLabel={submitLabel}
+      questionCanAct={questionCanAct}
+      hasText={hasText}
+      canSubmit={canSubmit}
+      submitDisabled={submitDisabled}
+      disabled={disabled}
+      modelUnavailable={modelUnavailable}
+      agentUnavailable={agentUnavailable}
+      attachmentFailed={attachmentFailed}
+      attachmentUnsupported={attachmentUnsupported}
+      call={call}
+      onSubmit={onSubmit}
+    />
+  );
+
+  if (recordingBar) {
+    return (
+      <div className="kortix-composer-toolbar flex items-center gap-1.5 overflow-visible">
+        {recordingBar}
+        {/* Stop only, under the same guards as `SendStopControl`'s Stop
+            branch. A draft (Send) or a queued-message edit (`submitLabel`)
+            must not take its place; without Stop, nothing shows. */}
+        {!isSending && isBusy && canStop !== false && !lockForQuestion && (
+          <SendStopControl
+            isSending={false}
+            isBusy
+            stopSecondary
+            onStop={onStop}
+            stopDisabled={stopDisabled}
+            canStop
+            escCount={escCount}
+            lockForQuestion={false}
+            questionCanAct={false}
+            hasText={false}
+            canSubmit={false}
+            submitDisabled
+            disabled={disabled}
+            modelUnavailable={false}
+            onSubmit={onSubmit}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     // Collapsed (`inline` composer, one row): the toolbar dissolves (`contents`) and its two halves
@@ -270,28 +326,7 @@ export function ComposerToolbar({
 
         {dictation}
 
-        {(!dictationActive || isBusy) && <SendStopControl
-          isSending={isSending}
-          isBusy={isBusy}
-          onStop={onStop}
-          stopDisabled={stopDisabled}
-          canStop={canStop}
-          escCount={escCount}
-          lockForQuestion={lockForQuestion}
-          questionButtonLabel={questionButtonLabel}
-          submitLabel={submitLabel}
-          questionCanAct={questionCanAct}
-          hasText={hasText}
-          canSubmit={canSubmit}
-          submitDisabled={submitDisabled}
-          disabled={disabled}
-          modelUnavailable={modelUnavailable}
-          agentUnavailable={agentUnavailable}
-          attachmentFailed={attachmentFailed}
-          attachmentUnsupported={attachmentUnsupported}
-          call={call}
-          onSubmit={onSubmit}
-        />}
+        {sendStop}
       </div>
     </div>
   );

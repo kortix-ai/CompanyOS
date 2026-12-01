@@ -2193,6 +2193,9 @@ importers:
       use-intl:
         specifier: ^4.13.4
         version: 4.14.5(react@19.3.0)
+      voice-glow:
+        specifier: 0.5.0
+        version: 0.5.0(react-dom@19.3.0)(react@19.3.0)
       yaml:
         specifier: ^2.8.2
         version: 2.9.1
@@ -31407,6 +31410,16 @@ packages:
 
   /vlq@1.0.1:
     resolution: {integrity: sha512-gQpnTgkubC6hQgdIcRdYGDSDc+SaujOdyesZQMv6JlfQee/9Mp0Qhnys6WxDWvQnL5WZdT7o2Ul187aSt0Rq+w==}
+
+  /voice-glow@0.5.0(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-ADmrdAhsBUDJKSo8+ng0F9zo3OzjDOS7+oEajjG26X/SYzYMLAw2lprVIeaUXFIHSvkkn9ehEF3VDVnRKTCPOw==}
+    peerDependencies:
+      react: '>=18.0.0'
+      react-dom: '>=18.0.0'
+    dependencies:
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+    dev: false
 
   /void-elements@3.1.0:
     resolution: {integrity: sha512-Dhxzh5HZuiHQhbvTW9AMetFfBHDMYpo23Uo9btPXgdYP+3T5S+p+jgNy7spra+veYhBP2dCSgxR/i2Y02h5/6w==}

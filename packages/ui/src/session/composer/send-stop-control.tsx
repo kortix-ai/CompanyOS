@@ -55,6 +55,8 @@ export interface SendStopControlProps {
    * project manager may. False shows Send while busy: the message queues.
    */
   canStop?: boolean;
+  /** Draw Stop as secondary: another primary action (dictation's Done) sits beside it. */
+  stopSecondary?: boolean;
   escCount: number;
   lockForQuestion: boolean;
   questionButtonLabel?: string | null;
@@ -95,6 +97,7 @@ export function SendStopControl({
   onStop,
   stopDisabled,
   canStop = true,
+  stopSecondary = false,
   escCount,
   lockForQuestion,
   questionButtonLabel,
@@ -269,7 +272,7 @@ export function SendStopControl({
         >
           <Button
             size="icon-base"
-            variant={followUp ? 'secondary' : 'default'}
+            variant={followUp || stopSecondary ? 'secondary' : 'default'}
             aria-label={t('stop')}
             onClick={onStop}
             disabled={stopDisabled || !onStop}

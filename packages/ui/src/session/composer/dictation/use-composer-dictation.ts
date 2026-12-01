@@ -18,7 +18,8 @@ export interface ComposerDictation {
   phase: DictationPhase;
   /** Live meter levels (0..1), newest last. */
   levels: number[];
-  elapsedMs: number;
+  /** The microphone level now (0..1), read once per frame by the glow. */
+  level: () => number;
   maxSeconds: number;
   creditsPerMinute: number;
   start: () => void;
@@ -28,7 +29,7 @@ export interface ComposerDictation {
   cancel: () => void;
 }
 
-/** A new meter bar every 60 ms: 24 bars hold the last ~1.4 s. */
+/** A new meter bar every 60 ms: the history covers a full-width bar (`DICTATION_BARS`). */
 const BAR_INTERVAL_MS = 60;
 const DEFAULT_MAX_SECONDS = 600;
 
@@ -57,7 +58,6 @@ export function useComposerDictation({
 
   const [phase, setPhase] = useState<DictationPhase>('idle');
   const [levels, setLevels] = useState<number[]>([]);
-  const [elapsedMs, setElapsedMs] = useState(0);
   const recorderRef = useRef<DictationRecorder | null>(null);
   const uploadRef = useRef<AbortController | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -65,6 +65,8 @@ export function useComposerDictation({
   const maxSeconds = info.data?.max_seconds ?? DEFAULT_MAX_SECONDS;
   const finishRef = useRef<() => void>(() => {});
   const uploadFnRef = useRef<(clip: Blob) => Promise<void>>(async () => {});
+
+  const level = useCallback(() => recorderRef.current?.level() ?? 0, []);
 
   const enter = useCallback((next: DictationPhase) => {
     phaseRef.current = next;
@@ -138,6 +140,9 @@ export function useComposerDictation({
     if (!recorder || phaseRef.current !== 'recording') return;
     recorderRef.current = null;
     stopMeter();
+    // Done is about to turn into a disabled spinner: keep focus in the text,
+    // whatever the transcription ends with.
+    editorRef.current?.getElement()?.focus();
     enter('transcribing');
     void recorder.stop().then((clip) => {
       if (phaseRef.current !== 'transcribing') return;
@@ -148,7 +153,7 @@ export function useComposerDictation({
       }
       void upload(clip);
     });
-  }, [enter, stopMeter, upload, t]);
+  }, [enter, stopMeter, upload, t, editorRef]);
   useEffect(() => {
     finishRef.current = finish;
     uploadFnRef.current = upload;
@@ -161,7 +166,9 @@ export function useComposerDictation({
     uploadRef.current?.abort();
     uploadRef.current = null;
     enter('idle');
-  }, [enter, stopMeter]);
+    // Discard unmounts the bar that held focus: hand it back to the text.
+    editorRef.current?.getElement()?.focus();
+  }, [enter, stopMeter, editorRef]);
 
   const start = useCallback(() => {
     if (phaseRef.current !== 'idle' || !projectId) return;
@@ -169,12 +176,13 @@ export function useComposerDictation({
     recorderRef.current = recorder;
     enter('starting');
     setLevels([]);
-    setElapsedMs(0);
     recorder
       .start()
       .then(() => {
         if (recorderRef.current !== recorder) return recorder.cancel();
         enter('recording');
+        // The mic button that held focus is gone: the text takes it, so Enter is Done.
+        editorRef.current?.getElement()?.focus();
         const startedAt = performance.now();
         let lastBar = 0;
         let bars: number[] = [];
@@ -185,7 +193,6 @@ export function useComposerDictation({
             lastBar = now;
             bars = pushLevel(bars, recorder.level(), DICTATION_BARS);
             setLevels(bars);
-            setElapsedMs(elapsed);
           }
           if (elapsed >= maxSeconds * 1000) {
             infoToast(t('limitReached', { minutes: Math.round(maxSeconds / 60) }));
@@ -210,7 +217,7 @@ export function useComposerDictation({
                 : t('micUnsupported'),
         );
       });
-  }, [projectId, enter, maxSeconds, t]);
+  }, [projectId, enter, maxSeconds, t, editorRef]);
 
   // Escape drops the take while one runs, before the composer reads Escape as Stop.
   useEffect(() => {
@@ -232,7 +239,7 @@ export function useComposerDictation({
   return {
     phase,
     levels,
-    elapsedMs,
+    level,
     maxSeconds,
     creditsPerMinute: info.data.credits_per_minute,
     start,

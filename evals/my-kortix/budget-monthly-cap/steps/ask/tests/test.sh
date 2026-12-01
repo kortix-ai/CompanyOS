@@ -14,7 +14,8 @@ def right(b):
 workspace = [b for b in budgets if b.get('scope') in ('project', 'workspace')]
 correct = len(workspace) == 1 and right(workspace[0])
 def credits(usd):
-    return f'{float(usd or 0) * 100:,.0f} credits'
+    c = float(usd or 0) * 100
+    return f'{c:,.2f} credits' if c < 100 else f'{c:,.0f} credits'
 facts = '; '.join(f"{b.get('scope')} budget: limit {credits(b.get('limit_usd'))} (${b.get('limit_usd')}) per {b.get('period')}, action {b.get('action')}, spent this period {credits(b.get('spent_usd'))}, resets {b.get('resets_at') or 'at the period end'}" for b in budgets) or 'no budget'
 spend = data.get('project_spend') or {}
 facts += f"; workspace spend this month: {credits(spend.get('cost'))} over {spend.get('requests', 0)} requests"

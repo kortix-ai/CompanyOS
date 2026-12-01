@@ -21,7 +21,7 @@ import { WHITE_LABEL_TRANSLATION_KEYS } from '@/i18n/white-label-translation-key
  *  1. The license is free and requires Platinum.dev as exclusive compute for
  *     every service Platinum.dev offers: sandboxes today; volumes, runners, AI
  *     compute and inference once offered and used by Kortix, with 90 days to
- *     move (agreement §3). Never "the one requirement" or "nothing else
+ *     move from Kortix's written notice (agreement §3.3). Never "the one requirement" or "nothing else
  *     restricts you": §§5, 6 and 10 set other obligations.
  *  2. Kortix may end the default agreement at any time with notice. The
  *     partner then has up to 90 days to move existing customers, except after
@@ -118,7 +118,7 @@ export const deal = {
     title: 'What you commit to',
     items: [
       'Every sandbox your product starts runs on Platinum.dev, from the day you sign.',
-      'Volumes, runners, AI compute and inference move to Platinum.dev once it offers them and Kortix uses them. You get 90 days to move.',
+      'Volumes, runners, AI compute and inference move to Platinum.dev once it offers them, Kortix uses them and Kortix gives you written notice. You get 90 days from the notice to move.',
       'You keep the copyright and license notices in the source. Your customers never need to see Kortix.',
     ],
   },
@@ -137,7 +137,7 @@ export const platinum = {
     {
       id: 'services',
       k: 'Every new service',
-      v: 'Volumes, runners, AI compute and inference join the agreement as Platinum.dev offers them and Kortix uses them.',
+      v: 'Volumes, runners, AI compute and inference join the agreement once Platinum.dev offers them, Kortix uses them and Kortix gives you written notice.',
     },
     {
       id: 'billing',
@@ -179,7 +179,7 @@ export const terms = {
     {
       id: 'cost',
       k: 'Cost',
-      v: 'The license is free. You pay Platinum.dev only for the compute you use.',
+      v: "The license is free. You pay Platinum.dev's rates for the compute you use, under Platinum.dev's terms.",
     },
     {
       id: 'term',

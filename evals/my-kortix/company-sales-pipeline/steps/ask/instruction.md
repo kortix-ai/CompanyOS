@@ -1,0 +1,1 @@
+Set up sales for us. Create a sales-assistant agent that keeps our pipeline up to date in our CRM. It needs our CRM key, CRM_API_KEY: I'll give it to you, but not in this chat. Every Monday at 08:00 Berlin time, sales-assistant sends me a pipeline report. And invite our sales lead, lea@example.test, as a member.

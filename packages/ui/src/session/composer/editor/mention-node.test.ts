@@ -182,8 +182,9 @@ describe('renderHTML output', () => {
     const spec = toDOM(node) as unknown as [string, Record<string, string>, ...unknown[]];
     const attrs = spec[1];
     const content = spec.at(-1);
-    // A skill chip takes a chalk colour from its name.
-    expect(attrs.style).toContain('background-color: hsl(');
+    // A skill's glyph takes a chalk colour from its name; the chip keeps the plain tint.
+    expect(attrs.style).toBeUndefined();
+    expect((spec[2] as [string, Record<string, string>])[1].style).toContain('color: hsl(');
 
     expect(content).toBe('/deep-research');
     expect(attrs['data-mention']).toBe('command');

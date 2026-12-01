@@ -76,34 +76,31 @@ const CHIP_ICON_PATHS = {
 export interface ChipVisual {
   /** The glyph's path data (viewBox 0 0 256 256), or null for no glyph. */
   iconPath: string | null;
-  /** A chalk fill for the whole chip: artifacts and skills. */
+  /** A chalk fill for the whole chip: a person only. */
   style?: { backgroundColor: string; color: string };
+  /** The glyph's own ink: a chalk colour from the item's path or name. */
+  iconColor?: string;
   /** Extra classes on the glyph: the App globe is blue. */
   iconClass?: string;
 }
 
 /**
  * Each chip's glyph and colour, one rule for the composer and the sent
- * message. An App is a blue globe; an artifact and a skill (a `/` command)
- * take a chalk colour from their path or name, so the same one always looks
- * the same (a skill wears the lightning glyph); a person is chalk ink on a
- * light tint of that chalk; a file, a Drive file and a session take their glyph on the plain
- * chip.
+ * message. The chip stays the plain tint; only its glyph takes a chalk colour
+ * from the item's path or name, so the same item always looks the same. A
+ * skill wears the lightning glyph, an App the blue globe. A person is the one
+ * whole-chip colour: chalk ink on a light tint of that chalk, no glyph.
  */
 export function chipVisual(kind: string, label: string, value?: string): ChipVisual {
+  const ink = () => chalkColors(value || label).foreground;
   switch (kind) {
     case 'app':
       return { iconPath: CHIP_ICON_PATHS.globe, iconClass: 'text-kortix-blue' };
-    case 'artifact': {
-      const chalk = chalkColors(value || label);
-      return { iconPath: CHIP_ICON_PATHS.cards, style: { backgroundColor: chalk.background, color: chalk.foreground } };
-    }
-    case 'command': {
-      const chalk = chalkColors(label);
-      return { iconPath: CHIP_ICON_PATHS.lightning, style: { backgroundColor: chalk.background, color: chalk.foreground } };
-    }
+    case 'artifact':
+      return { iconPath: CHIP_ICON_PATHS.cards, iconColor: ink() };
+    case 'command':
+      return { iconPath: CHIP_ICON_PATHS.lightning, iconColor: chalkColors(label).foreground };
     case 'person': {
-      // A person: the chalk colour as the ink, on a light tint of the same colour.
       const chalk = chalkColors(value || label);
       return {
         iconPath: null,
@@ -111,11 +108,11 @@ export function chipVisual(kind: string, label: string, value?: string): ChipVis
       };
     }
     case 'file':
-      return { iconPath: CHIP_ICON_PATHS.file };
+      return { iconPath: CHIP_ICON_PATHS.file, iconColor: ink() };
     case 'drive':
-      return { iconPath: CHIP_ICON_PATHS.drive };
+      return { iconPath: CHIP_ICON_PATHS.drive, iconColor: ink() };
     case 'session':
-      return { iconPath: CHIP_ICON_PATHS.chat };
+      return { iconPath: CHIP_ICON_PATHS.chat, iconColor: ink() };
     default:
       return { iconPath: null };
   }
@@ -165,7 +162,13 @@ export interface MentionChipProps {
 function ChipIcon({ visual }: { visual: ChipVisual }) {
   if (!visual.iconPath) return null;
   return (
-    <svg aria-hidden viewBox="0 0 256 256" fill="currentColor" className={cn(CHIP_ICON_CLASS, visual.iconClass)}>
+    <svg
+      aria-hidden
+      viewBox="0 0 256 256"
+      fill="currentColor"
+      className={cn(CHIP_ICON_CLASS, visual.iconClass)}
+      style={visual.iconColor ? { color: visual.iconColor } : undefined}
+    >
       <path d={visual.iconPath} />
     </svg>
   );

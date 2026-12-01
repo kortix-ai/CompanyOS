@@ -92,6 +92,7 @@ export const MentionNode = Node.create({
           viewBox: '0 0 256 256',
           fill: 'currentColor',
           class: [CHIP_ICON_CLASS, visual.iconClass].filter(Boolean).join(' '),
+          ...(visual.iconColor ? { style: `color: ${visual.iconColor}` } : {}),
         },
         ['http://www.w3.org/2000/svg path', { d: visual.iconPath }],
       ],

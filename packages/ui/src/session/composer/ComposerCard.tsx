@@ -193,6 +193,7 @@ export function ComposerCard({
   highlighted = false,
   submitLabel = null,
   questionCanAct = true,
+  secondaryAction = null,
   escCount = 0,
   isBusy = false,
   isSending = false,
@@ -581,6 +582,7 @@ export function ComposerCard({
             questionButtonLabel={questionButtonLabel}
             submitLabel={submitLabel}
             questionCanAct={questionCanAct}
+            secondaryAction={secondaryAction}
             hasText={!isEmpty}
             canSubmit={canSubmit}
             submitDisabled={

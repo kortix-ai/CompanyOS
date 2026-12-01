@@ -475,6 +475,10 @@ export interface SessionChatInputProps {
   questionActive?: boolean;
   /** Each new value focuses the editor (a docked question's "Ask for clarification"). */
   focusRequest?: number;
+  /** While a question is open: the editor's placeholder, over the default answer prompt. */
+  questionPlaceholder?: string | null;
+  /** A quiet button left of send (Cancel, while clarifying a docked question). */
+  secondaryAction?: { label: string; onClick: () => void } | null;
   /** Draws the card in its focus state (border and ring) while the host awaits input there. */
   highlighted?: boolean;
   /**
@@ -651,6 +655,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   questionCanAct = true,
   onQuestionAction,
   focusRequest,
+  questionPlaceholder,
   escCount = 0,
   parentClassName,
   } = props;
@@ -2266,6 +2271,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     lockForApproval,
     lockForQuestion,
     questionButtonLabel,
+    questionPlaceholder,
     placeholder: hint ?? placeholder,
   });
 

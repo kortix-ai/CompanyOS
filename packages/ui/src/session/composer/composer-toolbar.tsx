@@ -118,6 +118,8 @@ export interface ComposerToolbarProps {
   /** See `SendStopControl`. */
   submitLabel?: string | null;
   questionCanAct: boolean;
+  /** A quiet button left of send. See `SessionChatInputProps.secondaryAction`. */
+  secondaryAction?: { label: string; onClick: () => void } | null;
   hasText: boolean;
   canSubmit: boolean;
   submitDisabled: boolean;
@@ -173,6 +175,7 @@ export function ComposerToolbar({
   questionButtonLabel,
   submitLabel,
   questionCanAct,
+  secondaryAction = null,
   hasText,
   canSubmit,
   submitDisabled,
@@ -270,6 +273,17 @@ export function ComposerToolbar({
 
         {dictation}
 
+        {secondaryAction && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="text-muted-foreground shrink-0"
+            onClick={secondaryAction.onClick}
+          >
+            {secondaryAction.label}
+          </Button>
+        )}
         {(!dictationActive || isBusy) && <SendStopControl
           isSending={isSending}
           isBusy={isBusy}

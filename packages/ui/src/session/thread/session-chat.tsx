@@ -614,6 +614,14 @@ export function SessionChat({
     setQuestionClarifying(clarifying);
     if (clarifying) setComposerFocusRequest((n) => n + 1);
   }, []);
+  const tCommonLabels = useTranslations('common');
+  const clarifyCancelAction = useMemo(
+    () => ({
+      label: tCommonLabels('cancel'),
+      onClick: () => questionPromptRef.current?.cancelClarify(),
+    }),
+    [tCommonLabels],
+  );
 
   // ---- Reply quotes (text selection → the composer's quote list) ----
   // Each "Reply" asks the composer to add one quote to the card above its
@@ -5419,15 +5427,8 @@ export function SessionChat({
                 // says so while there is something to take.
                 onArrowUpAtStart={() => queueEdit.takeBack()}
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
-                // While a question takes a typed answer, composer text is that answer: the placeholder says so.
                 hint={
-                  questionLock && questionClarifying
-                    ? tQuestionPrompt('clarifyPlaceholder')
-                    : questionLock && questionAction.acceptsCustom
-                    ? tQuestionPrompt('customPlaceholder')
-                    : canTakeBackQueue
-                      ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa')
-                      : composerPlaceholder
+                  canTakeBackQueue ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa') : composerPlaceholder
                 }
                 // Editing a queued message: the send saves it back into the
                 // queue, so the control says Submit, never Stop.
@@ -5492,6 +5493,10 @@ export function SessionChat({
                 questionActive={!!renderedQuestion || approvalDocked || accessDocked}
                 highlighted={questionLock && questionClarifying}
                 focusRequest={composerFocusRequest}
+                questionPlaceholder={
+                  questionLock && questionClarifying ? tQuestionPrompt('clarifyPlaceholder') : null
+                }
+                secondaryAction={questionLock && questionClarifying ? clarifyCancelAction : null}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}

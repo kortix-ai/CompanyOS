@@ -85,6 +85,8 @@ export interface QuestionPromptHandle {
   canAct: boolean;
   /** Perform the current action (next/submit). Called by the main send button. */
   performAction: () => void;
+  /** Leave clarify mode without sending (the composer's Cancel). */
+  cancelClarify: () => void;
 }
 
 interface QuestionPromptProps {
@@ -293,7 +295,8 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
     const canAct = (() => {
       if (replying || answered) return false;
-      if (clarifying) return !discussing;
+      // Clarifying: the send button follows the composer's own text, never the question.
+      if (clarifying) return false;
       if (action === 'submit') return answers.every((answer) => answer.length > 0);
       if (action === 'next') return currentAnswers.length > 0;
       return true;
@@ -335,6 +338,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
         action,
         canAct,
         performAction,
+        cancelClarify: () => setClarifying(false),
       }),
       [handleCustomSubmit, acceptsCustom, action, canAct, performAction],
     );
@@ -385,7 +389,9 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
       : [];
     // A composer host's send button already says Next / Submit answers.
     const stepButtons = !composerHost && (isConfirm || isMulti);
-    const showFooter = stepButtons || Boolean(onDiscuss);
+    // Clarifying, Cancel sits in the composer beside its send button.
+    const clarifyButton = Boolean(onDiscuss) && composerHost && !clarifying;
+    const showFooter = stepButtons || clarifyButton || (Boolean(onDiscuss) && !composerHost);
 
     return (
       <div className="relative isolate z-10 w-full">
@@ -417,7 +423,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               )}
             </div>
           )}
-          <div className="flex h-7 shrink-0 items-center">
+          {/* Two groups, apart: the pager, then the card's own controls. No
+              enlarged hit areas here: on neighbours they overlap, and a click
+              meant for minimize landed on dismiss. */}
+          <div className="flex h-7 shrink-0 items-center gap-3">
             {!isSingle && (
               <div
                 className={cn(
@@ -448,6 +457,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </button>
               </div>
             )}
+            <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
@@ -466,8 +476,9 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               aria-label={tI18nComplete.raw('text31d11513a187')}
               className={ICON_BUTTON}
             >
-              <Close className="size-3" />
+              <Close className="size-3.5" />
             </button>
+            </div>
           </div>
         </div>
 
@@ -640,15 +651,14 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
             {showFooter && (
               <div className="flex items-center gap-2 px-1.5 pt-0.5">
-                {onDiscuss && composerHost && (
+                {clarifyButton && (
                   <Button
                     size="xs"
                     variant="ghost"
                     className="text-muted-foreground"
-                    aria-pressed={clarifying}
-                    onClick={() => setClarifying((on) => !on)}
+                    onClick={() => setClarifying(true)}
                   >
-                    {clarifying ? tCommon('cancel') : tQuestion('askClarification')}
+                    {tQuestion('askClarification')}
                   </Button>
                 )}
                 {onDiscuss && !composerHost && discussion === null && (
@@ -685,7 +695,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 );
 
 const ICON_BUTTON =
-  'text-muted-foreground hover:text-foreground hover:bg-muted hit-area-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40';
+  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40';
 
 const ROW =
   'hover:bg-muted/70 flex w-full cursor-pointer rounded-lg px-3 py-1.5 text-left text-sm transition-colors';

@@ -809,7 +809,7 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
     <>
       {hasRefs && (
         <span className="flex items-center gap-1.5">
-          <Badge variant="secondary" className="border-0 align-middle font-mono ring-0" size="sm">
+          <Badge variant="secondary" className="align-middle font-mono" size="sm">
             {adv.baseRef || '—'}
           </Badge>
           <ArrowLeft

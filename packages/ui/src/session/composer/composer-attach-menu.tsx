@@ -42,7 +42,7 @@ export function ComposerAttachMenu({
           <Button
             type="button"
             variant="ghost"
-            size="icon-md"
+            size="icon"
             aria-label={t('attachOrMention')}
           >
             <PlusIcon className="size-4 shrink-0" />

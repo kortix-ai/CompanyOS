@@ -1011,7 +1011,7 @@ export function useAuth() {
       setIsSigningOut(false);
       return { success: true };
     }
-  }, [queryClient, isSigningOut]);
+  }, [queryClient, isSigningOut, authState.user?.id]);
 
   /** Enterprise SSO for the email's domain (self-hosted instances; see app/auth/email.tsx). */
   const signInWithSSO = useCallback(

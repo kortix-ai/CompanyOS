@@ -215,66 +215,66 @@ export function useDictation({
       const abort = new AbortController();
       s.upload = abort;
       try {
-      let text: string;
-      try {
-        if (await isClipConsumed(uri)) { teardown(); return; }
-        const file = await FileSystem.getInfoAsync(uri);
-        if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
-        ({ text } = await transcribeDictation(
-          pid,
-          { uri, name: 'dictation.m4a', type: 'audio/mp4' },
-          { surface: 'mobile', signal: abort.signal }
-        ));
-      } catch (error) {
-        // Cancelled or unmounted meanwhile: the clip stays on disk.
-        if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
-        teardown();
-        keep(uri);
-        const failure = dictationFailure(error);
-        if (!failure) return;
-        log.warn('[dictation] transcription failed', error);
-        haptics.error();
-        toast.error(failure.message, {
-          action: failure.billing
-            ? { label: 'Billing', onPress: () => router.push('/billing') }
-            : { label: 'Retry', onPress: () => retryRef.current(uri) },
-        });
-        return;
-      }
-      // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
-      if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
-      if (text) {
-        let base = valueRef.current;
-        let next = dictationDraft(base, text);
+        let text: string;
         try {
-          const key = s.draftKey;
-          if (!key) throw new Error('No persistent composer draft is available.');
-          for (;;) {
-            await persistDictationDraft(key, next, uri);
-            if (session.current !== s || projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) return;
-            if (valueRef.current === base) break;
-            base = valueRef.current;
-            next = dictationDraft(base, text);
-          }
+          if (await isClipConsumed(uri)) { teardown(); return; }
+          const file = await FileSystem.getInfoAsync(uri);
+          if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
+          ({ text } = await transcribeDictation(
+            pid,
+            { uri, name: 'dictation.m4a', type: 'audio/mp4' },
+            { surface: 'mobile', signal: abort.signal }
+          ));
         } catch (error) {
+          // Cancelled or unmounted meanwhile: the clip stays on disk.
+          if (session.current !== s) return;
+          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
           teardown();
           keep(uri);
-          toast.error('Could not save the dictated words. Your recording is kept.');
+          const failure = dictationFailure(error);
+          if (!failure) return;
+          log.warn('[dictation] transcription failed', error);
+          haptics.error();
+          toast.error(failure.message, {
+            action: failure.billing
+              ? { label: 'Billing', onPress: () => router.push('/billing') }
+              : { label: 'Retry', onPress: () => retryRef.current(uri) },
+          });
           return;
         }
+        // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
         if (session.current !== s) return;
-        if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
-        onChangeRef.current(next);
-        haptics.success();
-      } else {
-        toast.info("Didn't catch that.");
-      }
-      teardown();
-      // The words are persisted and in the composer: only now may the clip go.
-      consumedClips.add(uri);
-      forget(uri);
+          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+        if (text) {
+          let base = valueRef.current;
+          let next = dictationDraft(base, text);
+          try {
+            const key = s.draftKey;
+            if (!key) throw new Error('No persistent composer draft is available.');
+            for (;;) {
+              await persistDictationDraft(key, next, uri);
+              if (session.current !== s || projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) return;
+              if (valueRef.current === base) break;
+              base = valueRef.current;
+              next = dictationDraft(base, text);
+            }
+          } catch (error) {
+            teardown();
+            keep(uri);
+            toast.error('Could not save the dictated words. Your recording is kept.');
+            return;
+          }
+          if (session.current !== s) return;
+          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+          onChangeRef.current(next);
+          haptics.success();
+        } else {
+          toast.info("Didn't catch that.");
+        }
+        teardown();
+        // The words are persisted and in the composer: only now may the clip go.
+        consumedClips.add(uri);
+        forget(uri);
       } finally {
         uploadingClips.delete(uri);
       }

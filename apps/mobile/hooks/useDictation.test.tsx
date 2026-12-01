@@ -271,6 +271,20 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(dictation.active).toBe(false);
   });
 
+  test('a draft switch during pending persistence releases the session', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    pausePersist = true;
+    await act(async () => uploads[0]!.resolve('old draft words'));
+    await flush();
+    currentDraftKey = 'new-draft';
+    await act(async () => tree!.update(React.createElement(Host)));
+    pausePersist = false;
+    await act(async () => releasePersist?.());
+    await flush();
+    expect(dictation.active).toBe(false);
+  });
+
   test('typing while persistence is pending is not overwritten', async () => {
     await mount();
     await recordAndFinish(61_000);

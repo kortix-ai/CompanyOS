@@ -111,6 +111,7 @@ export function flushComposerDrafts(): void {
 /** Persist dictated words through the existing draft store and await its device-storage write. */
 export async function persistDictationDraft(key: string, text: string, uri: string): Promise<void> {
   debouncer.cancel(key);
+  const previous = useComposerDraftStore.getState().drafts;
   useComposerDraftStore.getState().commitDictation(key, text, uri);
   try {
     await draftWrite;
@@ -119,7 +120,12 @@ export async function persistDictationDraft(key: string, text: string, uri: stri
     useComposerDraftStore.setState((state) => {
       const consumedDictation = { ...state.consumedDictation };
       delete consumedDictation[uri];
-      return { consumedDictation };
+      const drafts = { ...state.drafts };
+      if (drafts[key]?.text === text) {
+        if (previous[key]) drafts[key] = previous[key];
+        else delete drafts[key];
+      }
+      return { consumedDictation, drafts };
     });
     void draftWrite.catch(() => undefined);
     throw error;

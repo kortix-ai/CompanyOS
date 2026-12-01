@@ -253,7 +253,8 @@ export function useDictation({
             if (!key) throw new Error('No persistent composer draft is available.');
             for (;;) {
               await persistDictationDraft(key, next, uri);
-              if (session.current !== s || projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) return;
+              if (session.current !== s) return;
+              if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
               if (valueRef.current === base) break;
               base = valueRef.current;
               next = dictationDraft(base, text);

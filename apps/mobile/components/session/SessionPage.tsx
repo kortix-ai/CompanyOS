@@ -102,7 +102,10 @@ import {
   promptRuntimeMessage,
   rejectQuestion,
   usePermissionSelfHeal,
+  useAnswerSessionAsk,
   useQuestionSelfHeal,
+  useSessionAsks,
+  useSessionNeedsYou,
   useSessionPrompts,
   useSessionStreamConnected,
   useRuntimeCommands,
@@ -539,7 +542,43 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     })
   );
   const sessionStatus = useSessionStatus(sessionId);
-  const pendingQuestions = usePendingQuestions(sessionId);
+  const liveQuestions = usePendingQuestions(sessionId);
+  // Asks that parked (web's `parkedAsks`): a message sent while a question
+  // is open, such as a clarification, parks the question server-side and
+  // drops it from the live list. It still waits on the user, so it keeps its
+  // card, and it is answered through the asks API.
+  const asksEnabled = Boolean(projectId && projectSessionId);
+  const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', { enabled: asksEnabled }).asks;
+  const refetchAsks = useSessionAsks(projectId ?? '', { enabled: asksEnabled }).refetch;
+  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
+  // The question a clarification was just sent about: shown while it moves
+  // from the live list to the parked asks, so its card (and the picks in it)
+  // does not drop out in between.
+  const [heldQuestion, setHeldQuestion] = useState<QuestionRequest | null>(null);
+  const pendingQuestions = useMemo(() => {
+    const live = new Set(liveQuestions.map((q) => q.id));
+    const parked = parkedAsks
+      .filter((ask) => ask.kind === 'question' && ask.question && !live.has(ask.request_id))
+      .map((ask): QuestionRequest => ({
+        id: ask.request_id,
+        sessionID: sessionId,
+        questions: ask.question!.questions as QuestionRequest['questions'],
+      }));
+    const merged = parked.length ? [...liveQuestions, ...parked] : liveQuestions;
+    if (heldQuestion && !merged.some((q) => q.id === heldQuestion.id)) return [heldQuestion, ...merged];
+    return merged;
+  }, [liveQuestions, parkedAsks, sessionId, heldQuestion]);
+  // The hold ends once the parked asks list the question, or after 20 s.
+  // While the question is still live the hold adds nothing (the id is listed once).
+  useEffect(() => {
+    if (!heldQuestion) return;
+    if (parkedAsks.some((ask) => ask.request_id === heldQuestion.id)) {
+      setHeldQuestion(null);
+      return;
+    }
+    const timer = setTimeout(() => setHeldQuestion(null), 20_000);
+    return () => clearTimeout(timer);
+  }, [heldQuestion, parkedAsks]);
   const pendingPermissions = usePendingPermissions(sessionId);
 
   // Is the thread working? The session's own thread reads the SDK's projection
@@ -1984,12 +2023,32 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, []);
 
   // Question reply/reject handlers
+  /** The asks API id of a parked question, refetching the asks once when it is not listed yet. */
+  const parkedAskIdFor = useCallback(
+    async (requestId: string): Promise<string | undefined> => {
+      const listed = parkedAsks.find((ask) => ask.request_id === requestId);
+      if (listed) return listed.id;
+      const { data } = await refetchAsks();
+      return data?.asks.find((ask) => ask.kind === 'question' && ask.request_id === requestId)?.id;
+    },
+    [parkedAsks, refetchAsks],
+  );
+
   const handleQuestionReply = useCallback(
     async (requestId: string, answers: string[][]) => {
+      // A live question is answered on the runtime; a parked one through the asks API.
+      if (!liveQuestions.some((q) => q.id === requestId)) {
+        const askId = await parkedAskIdFor(requestId);
+        if (askId) {
+          await answerParkedAsk.mutateAsync({ askId, answer: { answers } });
+          setHeldQuestion((held) => (held?.id === requestId ? null : held));
+          return;
+        }
+      }
       if (!runtimeReady) throw new Error('Runtime not ready');
       await answerQuestion(requestId, answers);
     },
-    [runtimeReady],
+    [runtimeReady, liveQuestions, parkedAskIdFor, answerParkedAsk],
   );
 
   // Permission reply — the Deny / Allow always / Allow once prompt under a
@@ -2014,12 +2073,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const handleQuestionReject = useCallback(
     async (requestId: string) => {
+      // Skipping a parked question closes it; nothing runs, so nothing is stopped.
+      if (!liveQuestions.some((q) => q.id === requestId)) {
+        const askId = await parkedAskIdFor(requestId);
+        if (askId) {
+          await answerParkedAsk.mutateAsync({ askId, answer: { dismiss: true } });
+          setHeldQuestion((held) => (held?.id === requestId ? null : held));
+          return;
+        }
+      }
       if (!runtimeReady) throw new Error('Runtime not ready');
       await rejectQuestion(requestId);
       // A member who may not stop the run only dismisses the question.
       if (canStop) handleStop();
     },
-    [runtimeReady, canStop, handleStop],
+    [runtimeReady, canStop, handleStop, liveQuestions, parkedAskIdFor, answerParkedAsk],
   );
 
   // The question step on screen, so a clarification names that question.
@@ -2037,6 +2105,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     (text: string, options: PromptOptions) => {
       const trimmed = text.trim();
       if (!trimmed || !activeQuestion) return;
+      // The send parks the question: hold its card until the asks list has it.
+      setHeldQuestion(activeQuestion);
       const asked =
         activeQuestion.questions[questionStepRef.current]?.question ??
         activeQuestion.questions.map((q) => q.question).join('\n');
@@ -2045,9 +2115,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         options,
         undefined,
         'steer',
-      ).catch(() => {});
+      )
+        .then(() => void refetchAsks())
+        .catch(() => setHeldQuestion(null));
     },
-    [activeQuestion, handleEnqueue],
+    [activeQuestion, handleEnqueue, refetchAsks],
   );
 
   // Command handler — executes a slash command via the server

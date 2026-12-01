@@ -13,9 +13,15 @@
  *
  * Loop guard: an event EVENT_MAX_DEPTH hops from its root reaches no matched
  * handler; each one it would have reached records a skipped run.
+ *
+ * Claims: `work.claimed` on a subject (`issue/123`) says someone works on it.
+ * Until `work.released` or the claim's `ttl_seconds` (default 4 h), a matched
+ * handler that starts an agent records a skipped run for an event of that
+ * subject instead of a second agent on the same work. An App target (code)
+ * still runs.
  */
-import { projectTriggerExecutions, projectTriggerRuntime } from '@kortix/db';
-import { and, eq, gte, inArray, sql } from 'drizzle-orm';
+import { projectTriggerExecutions, projectTriggerRuntime, workspaceEvents } from '@kortix/db';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { EVENT_MAX_DEPTH, anyGlobMatches, globMatches, type WorkspaceEvent } from '../../events/envelope';
 import { db } from '../../shared/db';
 import { isAppPlatformEventName } from '../lib/app-platform-events';
@@ -203,6 +209,43 @@ export function changeRequestPayload(spec: GitTriggerSpec, cr: MergedChangeReque
   };
 }
 
+// ── Claims ──────────────────────────────────────────────────────────────────
+
+/** A claim holds this long unless its event says `ttl_seconds`. */
+export const CLAIM_DEFAULT_TTL_SECONDS = 4 * 3600;
+export const CLAIM_TYPES = ['work.claimed', 'work.released'] as const;
+
+export interface OpenClaim {
+  by: string;
+  until: Date;
+  note: string | null;
+}
+
+/** The claim in force on a subject at `now`: the latest `work.claimed` not released and not expired. */
+export function claimInForce(latest: { type: string; source: string; data: Record<string, unknown>; recordedAt: Date } | null, now: Date): OpenClaim | null {
+  if (!latest || latest.type !== 'work.claimed') return null;
+  const ttl = Number(latest.data.ttl_seconds);
+  const seconds = Number.isFinite(ttl) && ttl > 0 ? Math.min(ttl, 30 * 86_400) : CLAIM_DEFAULT_TTL_SECONDS;
+  const until = new Date(latest.recordedAt.getTime() + seconds * 1000);
+  if (until <= now) return null;
+  return { by: typeof latest.data.by === 'string' ? latest.data.by : latest.source, until, note: typeof latest.data.note === 'string' ? latest.data.note : null };
+}
+
+async function openClaim(projectId: string, subject: string, now: Date): Promise<OpenClaim | null> {
+  const [latest] = await db
+    .select({ type: workspaceEvents.type, source: workspaceEvents.source, data: workspaceEvents.data, recordedAt: workspaceEvents.recordedAt })
+    .from(workspaceEvents)
+    .where(and(eq(workspaceEvents.projectId, projectId), eq(workspaceEvents.subject, subject), inArray(workspaceEvents.type, [...CLAIM_TYPES])))
+    .orderBy(desc(workspaceEvents.position))
+    .limit(1);
+  return claimInForce(latest ? { ...latest, data: (latest.data ?? {}) as Record<string, unknown> } : null, now);
+}
+
+/** A handler that starts or prompts an agent; an App target runs code and is never held by a claim. */
+function startsAgent(spec: GitTriggerSpec): boolean {
+  return !spec.target?.app;
+}
+
 // ── Matching ────────────────────────────────────────────────────────────────
 
 /** The matched handler runs one new event causes. */
@@ -210,6 +253,8 @@ export async function matchEvent(projectId: string, event: WorkspaceEvent, handl
   const runs: HandlerRun[] = [];
   const app = appEventData(event);
   const cr = mergedChangeRequest(event);
+  // Read once per event, only when an agent handler could be held by it.
+  let claim: OpenClaim | null | undefined;
   for (const handler of handlers) {
     const spec = handler.spec;
     let run: HandlerRun | null = null;
@@ -227,6 +272,11 @@ export async function matchEvent(projectId: string, event: WorkspaceEvent, handl
       run.skip = `event ${event.id} is ${event.depth} hops from its root (limit ${EVENT_MAX_DEPTH}): a loop guard held it`;
     } else if (spec.type === 'app' && !app?.test) {
       run.skip = await appRateSkip(projectId, handler, now);
+    }
+    // Someone works on this subject (`work.claimed`): an agent handler does not start a second run of it.
+    if (!run.skip && event.subject && startsAgent(spec) && !(CLAIM_TYPES as readonly string[]).includes(event.type)) {
+      if (claim === undefined) claim = await openClaim(projectId, event.subject, now);
+      if (claim) run.skip = `${event.subject} is claimed by ${claim.by} until ${claim.until.toISOString()}${claim.note ? ` (${claim.note})` : ''}: release it with work.released`;
     }
     runs.push(run);
   }

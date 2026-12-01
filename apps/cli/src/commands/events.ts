@@ -30,6 +30,12 @@ Subcommands:
                           Record a custom event. Every trigger that names the
                           type fires. --id makes a retry a no-op.
   tail                    Follow the log live (Ctrl+C stops).
+  claim <subject> [--for 4h] [--note <text>]
+                          Say you work on a subject (an issue, a lead, a
+                          thread): a trigger that starts an agent skips its
+                          events until you release it or the claim expires
+                          (default 4h). Check first: kortix events ls --subject <subject>
+  release <subject>       End your claim.
   types                   The types recorded in the last --days (default 30).
   watch --emit <type> -- <command…>
                           Run a command and emit one event when it ends:
@@ -240,6 +246,8 @@ export async function runEvents(argv: string[]): Promise<number> {
       until: takeFlagValue(rest, ['--until']),
       every: takeFlagValue(rest, ['--every']),
       timeout: takeFlagValue(rest, ['--timeout']),
+      for: takeFlagValue(rest, ['--for']),
+      note: takeFlagValue(rest, ['--note']),
       project: takeFlagValue(rest, ['--project', '--workspace']),
       host: takeFlagValue(rest, ['--host']),
     };
@@ -248,7 +256,7 @@ export async function runEvents(argv: string[]): Promise<number> {
     return fail((err as Error).message);
   }
   const sub = rest.shift() ?? 'ls';
-  if (!['ls', 'list', 'show', 'get', 'emit', 'tail', 'types', 'watch'].includes(sub)) {
+  if (!['ls', 'list', 'show', 'get', 'emit', 'tail', 'types', 'watch', 'claim', 'release'].includes(sub)) {
     return fail(`Unknown subcommand "${sub}". Run \`kortix events --help\`.`);
   }
   let data: Record<string, unknown> | undefined;
@@ -285,6 +293,31 @@ export async function runEvents(argv: string[]): Promise<number> {
           process.stdout.write(`  ${C.dim}${runs === 0 ? 'No trigger names this type: nothing runs.' : `${runs} handler run${runs === 1 ? '' : 's'} queued.`} Follow it: kortix events show ${event.id}${C.reset}\n`);
         }
       }
+      return 0;
+    }
+    if (sub === 'claim' || sub === 'release') {
+      const subject = rest[0];
+      if (!subject) return missing(`a subject, e.g. kortix events ${sub} issue/123`);
+      let ttl: number | undefined;
+      if (sub === 'claim' && flags.for) {
+        const match = /^(\d+)\s*(m|h|d)$/.exec(flags.for.trim());
+        if (!match) return fail('--for is a duration in minutes, hours or days: 30m, 4h, 2d');
+        ttl = Number(match[1]) * { m: 60, h: 3600, d: 86_400 }[match[2] as 'm' | 'h' | 'd'];
+      }
+      const event = await emit(client, projectId, {
+        type: sub === 'claim' ? 'work.claimed' : 'work.released',
+        subject,
+        data: {
+          ...(process.env.KORTIX_SESSION_ID ? { by: `session ${process.env.KORTIX_SESSION_ID}` } : {}),
+          ...(ttl ? { ttl_seconds: ttl } : {}),
+          ...(flags.note ? { note: flags.note } : {}),
+        },
+      });
+      if (json) emitJson(event);
+      else if (sub === 'claim') {
+        process.stdout.write(`${status.ok(`Claimed ${C.bold}${subject}${C.reset} for ${flags.for ?? '4h'}: a trigger that starts an agent skips its events until you release it`)}\n`);
+        process.stdout.write(`  ${C.dim}Release: kortix events release ${subject}${C.reset}\n`);
+      } else process.stdout.write(`${status.ok(`Released ${C.bold}${subject}${C.reset}`)}\n`);
       return 0;
     }
     if (sub === 'show' || sub === 'get') {

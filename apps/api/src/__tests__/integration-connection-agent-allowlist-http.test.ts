@@ -401,6 +401,34 @@ describe('KRTX-5245: a shared account allowlisted to one agent — migrated Post
     }
   });
 
+  test('a grant to everyone keeps A open next to the allowlist; GET /connections names it (the CLI refuses on it), and revoking it isolates A', async () => {
+    const everyone = await request('POST', `/v1/workspaces/${project.project_id}/iam/assignments`, tokens.admin, {
+      principal_type: 'project',
+      principal_id: project.project_id,
+      role_key: 'agent-user',
+      scope_type: 'project',
+      scope_id: project.project_id,
+      object_type: 'connection',
+      object_id: account.A,
+    });
+    expect(everyone.status, await everyone.clone().text()).toBeLessThan(300);
+    await allowOutboundOnA();
+    expect(await call(tokens.general, account.A)).toMatchObject({ ok: true, ran: 'A' });
+
+    const listing = await request('GET', `/v1/workspaces/${project.project_id}/connections`, tokens.admin);
+    const { connections } = (await listing.json()) as {
+      connections: Array<{ connection_id: string; shared_with?: Array<{ grant_id: string; principal_type: string }> }>;
+    };
+    const share = connections
+      .find((connection) => connection.connection_id === account.A)
+      ?.shared_with?.find((grant) => grant.principal_type === 'project');
+    const revoked = await request('DELETE', `/v1/workspaces/${project.project_id}/iam/assignments/${must(share, 'the everyone grant').grant_id}`, tokens.admin);
+    expect(revoked.status).toBeLessThan(300);
+    clearAuthorizeCaches();
+    expect(await call(tokens.general, account.A)).toMatchObject({ ok: false, ran: null });
+    expect(await call(tokens.outbound, account.A)).toMatchObject({ ok: true, ran: 'A' });
+  });
+
   test('revoking the last grant reopens A to every agent (unset behaviour)', async () => {
     await allowOutboundOnA();
     const [row] = await audienceGrants(account.A);

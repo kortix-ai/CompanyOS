@@ -95,7 +95,7 @@ interface Connection {
   /** Who the account was authorized as. Absent on older servers. */
   connected_as?: string | null;
   /** A shared account's grants. Empty: everyone in the project may use it. */
-  shared_with?: Array<{ principal_type: string; label: string }>;
+  shared_with?: Array<{ grant_id: string; principal_type: string; label: string }>;
   /** `false`: listed only because the caller manages the project's connections. */
   usable?: boolean;
 }
@@ -526,7 +526,9 @@ Subcommands:
                                     Allow agents (and people) on a SHARED account.
                                     The first grant limits the account to its
                                     grantees: every other agent and person is
-                                    refused it, by name, id or default. Revoke a
+                                    refused it, by name, id or default. Refused
+                                    while a grant shares it with everyone:
+                                    revoke that grant first. Revoke a
                                     grant with kortix access revoke <assignment-id>
                                     (ids: kortix access assignments); revoking the
                                     last opens it to the whole workspace again.
@@ -3121,7 +3123,8 @@ async function readStdin(): Promise<string> {
  * the assignment route `kortix access grant --connection` uses. Every grant
  * only narrows or adds one grantee, so a failure part-way never opens the
  * account to more than was asked. A private account is refused by the server
- * (404): share it first.
+ * (404): share it first. An account a grant still opens to everyone is
+ * refused before any write: next to that grant an agent grant limits nobody.
  */
 async function shareWithAgents(
   ctx: NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>,
@@ -3130,6 +3133,18 @@ async function shareWithAgents(
   agents: string[],
   json: boolean,
 ): Promise<number> {
+  const { connections } = await ctx.client.get<{ connections: Connection[] }>(
+    `/workspaces/${ctx.projectId}/connections`,
+  );
+  const everyone = connections
+    .find((connection) => connection.connection_id === connectionId)
+    ?.shared_with?.find((share) => share.principal_type === 'project');
+  if (everyone) {
+    process.stderr.write(
+      `${status.err(`Connection ${connectionId} is shared with everyone in the workspace, so a grant to an agent limits nobody. Revoke that grant first, then run this again: kortix access revoke ${everyone.grant_id}`)}\n`,
+    );
+    return 1;
+  }
   const agentIds = await resolveAgentServiceAccountIds(ctx.client, ctx.projectId, agents);
   if (!agentIds) return 1;
   const grantees = [
@@ -3158,7 +3173,7 @@ async function shareWithAgents(
     `${status.ok(`Connection ${C.bold}${connectionId}${C.reset} is usable by ${agents.join(', ')}${people.length ? ` and ${people.length} more` : ''}`)}\n`,
   );
   process.stdout.write(
-    `  ${C.dim}An agent uses it in every session of the agent, triggers included. Every agent and person not granted is refused it. See: kortix connectors connections ls${C.reset}\n`,
+    `  ${C.dim}An agent uses it in every session of the agent, triggers included. Every agent and person not granted is refused it${people.length ? ', except in a private session of a person granted it' : ''}. See: kortix connectors connections ls${C.reset}\n`,
   );
   return 0;
 }

@@ -62,7 +62,7 @@ import {
 import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
 import { capturePersonEvent } from './product-events';
-import { produceIfWanted, sessionAudience, sessionMessageEvent } from '../events/producers';
+import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
 // ─── Prompt inbox ───────────────────────────────────────────────────────────
@@ -406,8 +406,10 @@ export function registerSessionPromptsRoutes(): void {
         overrides,
         authorSessionId,
       };
-      // Write first, when a trigger of the workspace listens to session messages (producers.ts).
-      await produceIfWanted(
+      // Write first: the message is an event (`session.message.received`), and
+      // delivering it to this session is its handler, right below. Any
+      // `on: { event: session.message.received }` trigger hears it too.
+      await produce(
         projectId,
         sessionMessageEvent({
           sessionId,

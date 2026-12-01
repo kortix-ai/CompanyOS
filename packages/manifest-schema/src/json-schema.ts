@@ -701,7 +701,7 @@ function onRunTriggerSchema(): JsonSchemaFragment {
           source(['event'], {
             event: {
               description:
-                'Without `connector` or `app`: an event type of the workspace event log, or a glob (`*` matches any characters), or a list of them. Examples: `"email.message.received"`, `"slack.*"`, `"*.message.received"`, `"sales.lead.qualified"`. Needs the Event log (flag `event_log`).',
+                'Without `connector` or `app`: an event type of the workspace event log, or a glob (`*` matches any characters), or a list of them. Examples: `"email.message.received"`, `"slack.*"`, `"*.message.received"`, `"sales.lead.qualified"`.',
               anyOf: [
                 { type: 'string', pattern: LOG_TRIGGER_GLOB_RE.source },
                 { type: 'array', minItems: 1, maxItems: LOG_TRIGGER_MAX_PATTERNS, items: { type: 'string', pattern: LOG_TRIGGER_GLOB_RE.source } },

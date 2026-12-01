@@ -1,5 +1,5 @@
 /**
- * The workspace event log over HTTP (flag `event_log`, projects/events/).
+ * The workspace event log over HTTP (projects/events/).
  *
  *   GET  /{ws}/events                 a page of the log: newest first, or a tail with `after`
  *   GET  /{ws}/events/types           the types seen in the last 30 days, with counts
@@ -14,7 +14,6 @@
 import type { Context } from 'hono';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { AppEnv } from '../../types';
-import { requireFeatureFlag } from '../../feature-flags/gate';
 import { PROJECT_ACTIONS } from '../../iam';
 import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -62,8 +61,6 @@ async function authorize(c: Context<AppEnv>, action: string): Promise<{ loaded: 
   const projectId = workspaceIdParam(c) ?? '';
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
-  const disabled = requireFeatureFlag(c, loaded.row.metadata, 'event_log');
-  if (disabled) return { response: disabled };
   assertAgentScope(c, action);
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, action);
   return { loaded };
@@ -255,7 +252,9 @@ export function registerEventsRoutes(): void {
       path: '/{workspaceId}/events/{eventId}',
       tags: ['events'],
       summary: 'One event and its place in the graph',
-      description: 'The event, the chain of events that caused it (nearest first), the events it caused, and the sessions it started.',
+      description:
+        'The event, the chain of events that caused it (nearest first), the events it caused, the sessions it started, and what happened to it: ' +
+        '`handled` (a handler run fired), `pending`, `failed`, `skipped` (every run was held) or `ignored` (no handler names it), with each handler run.',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), eventId: z.string() }) },
       responses: {
@@ -265,8 +264,21 @@ export function registerEventsRoutes(): void {
             causes: z.array(EventSchema),
             effects: z.array(EventSchema),
             sessions: z.array(z.object({ session_id: z.string(), agent: z.string(), trigger_slug: z.string().nullable(), created_at: z.string() })),
+            handled: z.enum(['handled', 'pending', 'failed', 'skipped', 'ignored']),
+            handlers: z.array(
+              z.object({
+                run_id: z.string(),
+                trigger: z.string(),
+                source: z.string(),
+                status: z.enum(['queued', 'running', 'fired', 'skipped', 'failed']),
+                reason: z.string().nullable(),
+                session_id: z.string().nullable(),
+                attempts: z.number(),
+                at: z.string(),
+              }),
+            ),
           }),
-          'The event with its causes, effects and sessions',
+          'The event with its causes, effects, sessions and handler runs',
         ),
         ...errors(400, 403, 404),
       },
@@ -313,8 +325,10 @@ export function registerEventsRoutes(): void {
       },
       responses: {
         201: json(
-          z.object({ events: z.array(z.object({ id: z.string(), position: z.number(), type: z.string(), depth: z.number(), deduped: z.boolean() })) }),
-          'The recorded events; `deduped` when the id named a stored event',
+          z.object({
+            events: z.array(z.object({ id: z.string(), position: z.number(), type: z.string(), depth: z.number(), deduped: z.boolean(), handlers: z.number() })),
+          }),
+          'The recorded events; `deduped` when the id named a stored event; `handlers`: the handler runs queued',
         ),
         ...errors(400, 403, 404),
       },
@@ -329,7 +343,7 @@ export function registerEventsRoutes(): void {
         : { source: `person:${auth.loaded.userId}`, actorType: 'person', actorId: auth.loaded.userId, sessionId: null };
       const result = await emitEvents(auth.loaded.row.projectId, emitter, body);
       if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
-      return c.json({ events: result.events }, 201);
+      return c.json({ events: result.events.map(({ id, position, type, depth, deduped, handlers }) => ({ id, position, type, depth, deduped, handlers })) }, 201);
     },
   );
 }

@@ -9,7 +9,7 @@ import type { TriggerReaders, ResolvedManifest, TriggerFilter } from '@kortix/ma
 export type GitTriggerType = 'cron' | 'webhook' | 'event' | 'app' | 'change_request' | 'log';
 
 /**
- * For type=log only (`on: { event }`, flag `event_log`): which events of the
+ * For type=log only (`on: { event }`): which events of the
  * workspace event log fire it. Each field is a glob, `*` matching any characters.
  */
 export interface GitTriggerLogFields {

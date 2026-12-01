@@ -336,7 +336,6 @@ describe('useFeatureFlags', () => {
     'calendar',
     'review_swipe',
     'platinum_cache',
-    'event_log',
     'volumes',
     'drives',
     'artifacts',

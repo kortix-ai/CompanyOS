@@ -1,8 +1,6 @@
 ---
 name: kortix-events
 description: "The workspace event log: every occurrence in the workspace in one order, forever — Slack, Teams, Telegram, Discord and email messages, webhooks, schedules, connector events, App events, change request merges, and custom events. Read it (`kortix events ls|show|tail|types`), emit custom events (`kortix events emit`), react to any event type with a trigger (`on: { event }` in kortix.yaml, or `kortix triggers add … --on log`), wait in a session for an event, and set up monitors that emit events: `kortix events watch` for a check that lives as long as this session, a watcher App for one that runs for weeks. Load when you set up an automation, a monitor, a follow-up that waits for something to happen, a pipeline of agents that hand off to each other, when asked what happened in the workspace or why a session ran, or when connecting a new tool whose events should drive work."
-metadata:
-  kortix-feature-flag: event_log
 ---
 
 <skill name="kortix-events">

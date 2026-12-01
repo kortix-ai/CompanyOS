@@ -93,7 +93,7 @@ export interface CreateRuntimeTriggerInput {
     | { type: 'app'; app: string; expect_event_within?: string }
     | { type: 'change_request'; cr_id?: string; base?: string }
     /**
-     * An event of the workspace event log (flag `event_log`): `event` is one
+     * An event of the workspace event log: `event` is one
      * type glob or a list (`"sales.*"`, `"*.message.received"`); `source` and
      * `subject` narrow it. A trigger that wakes its own session on an event is
      * how an agent waits for something to happen.

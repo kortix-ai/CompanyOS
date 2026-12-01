@@ -1,0 +1,79 @@
+/**
+ * `emit`: the one way an occurrence enters a workspace and reaches its
+ * handlers. In one transaction it appends the events (events/log.ts) and
+ * queues the handler runs they cause (router.ts, handler-runs.ts). The runs
+ * fire from the durable queue (lib/trigger-execution-run.ts): on the leader's
+ * 1 s drain, or at once when the producer runs them itself (`runHandlersNow`),
+ * as a webhook does to answer its caller.
+ *
+ * A replayed event (its dedup key is stored) queues nothing new; its result
+ * carries the runs the first delivery queued.
+ */
+import { projectTriggerExecutions } from '@kortix/db';
+import { and, inArray, sql } from 'drizzle-orm';
+import { appendEvents, type AppendedEvent } from '../../events/log';
+import type { EventInput } from '../../events/envelope';
+import { db, withDbTransaction } from '../../shared/db';
+import type { TriggerExecutionRow } from '../trigger-execution-store';
+import { eventHandlerRuns, queueHandlerRuns, type HandlerRun } from './handler-runs';
+import { loadMatchedHandlers, matchEvent } from './router';
+
+export interface Emission {
+  event: EventInput;
+  /** The runs the source itself names (a cron slot, a webhook, a subscription), without `eventId`. */
+  bound?: Array<Omit<HandlerRun, 'eventId'>>;
+}
+
+export interface Emitted {
+  event: AppendedEvent;
+  /** The handler runs of the event: bound first, then matched. */
+  runs: TriggerExecutionRow[];
+}
+
+/** Emit events and queue their handler runs, in the caller's transaction when there is one. */
+export async function emit(projectId: string, emissions: readonly Emission[], opts: { now?: Date } = {}): Promise<Emitted[]> {
+  if (emissions.length === 0) return [];
+  const now = opts.now ?? new Date();
+  // Read before the append: the head lock is held from the append to commit.
+  const handlers = await loadMatchedHandlers(projectId);
+  return withDbTransaction(async () => {
+    const appended = await appendEvents(projectId, emissions.map((emission) => emission.event), { now });
+    const out: Emitted[] = [];
+    for (const [i, event] of appended.entries()) {
+      if (event.deduped || !event.event) {
+        out.push({ event, runs: await eventHandlerRuns(projectId, event.id) });
+        continue;
+      }
+      const bound = (emissions[i]!.bound ?? []).map((run) => ({ ...run, eventId: event.id }));
+      const matched = await matchEvent(projectId, event.event, handlers, now);
+      out.push({ event, runs: await queueHandlerRuns(projectId, [...bound, ...matched], now) });
+    }
+    return out;
+  });
+}
+
+/** Emit one event; see `emit`. */
+export async function emitOne(projectId: string, event: EventInput, bound?: Emission['bound'], opts: { now?: Date } = {}): Promise<Emitted> {
+  return (await emit(projectId, [{ event, ...(bound ? { bound } : {}) }], opts))[0]!;
+}
+
+/**
+ * A sender redelivered an event whose run failed (it answered the sender with
+ * an error): queue that run again, so the redelivery runs it instead of
+ * replaying the failure. Returns the event's runs as they now stand.
+ */
+export async function reopenFailedRuns(runs: readonly TriggerExecutionRow[]): Promise<TriggerExecutionRow[]> {
+  const failed = runs.filter((run) => run.status === 'failed' || run.status === 'dead_lettered');
+  if (failed.length === 0) return [...runs];
+  const reopened = await db
+    .update(projectTriggerExecutions)
+    .set({ status: 'queued', attempts: 0, availableAt: sql`now() + interval '60 seconds'`, completedAt: null, updatedAt: sql`now()` })
+    .where(
+      and(
+        inArray(projectTriggerExecutions.executionId, failed.map((run) => run.executionId)),
+        inArray(projectTriggerExecutions.status, ['failed', 'dead_lettered']),
+      ),
+    )
+    .returning();
+  return runs.map((run) => reopened.find((row) => row.executionId === run.executionId) ?? run);
+}

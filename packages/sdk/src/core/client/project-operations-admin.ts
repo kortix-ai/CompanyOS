@@ -39,7 +39,7 @@ export function bindProjectOperationsAdmin(projectId: string) {
       removePerson: (...a: DropFirst<Parameters<typeof P.removeRoomPerson>>) => P.removeRoomPerson(projectId, ...a),
       people: (...a: DropFirst<Parameters<typeof P.listRoomPeople>>) => P.listRoomPeople(projectId, ...a),
     },
-    /** The workspace event log (flag `event_log`) — see `listWorkspaceEvents`. */
+    /** The workspace event log — see `listWorkspaceEvents`. */
     events: {
       list: (...a: DropFirst<Parameters<typeof P.listWorkspaceEvents>>) => P.listWorkspaceEvents(projectId, ...a),
       get: (...a: DropFirst<Parameters<typeof P.getWorkspaceEvent>>) => P.getWorkspaceEvent(projectId, ...a),

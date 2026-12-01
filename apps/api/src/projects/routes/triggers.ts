@@ -49,10 +49,10 @@ import { clearTriggerAutoPause } from '../lib/trigger-run-caps';
 import { gateTriggerSetup } from '../lib/trigger-setup-pause';
 // From the leaf, not the barrel: suites that stub '../lib/triggers' by listing
 // its exports would otherwise lose this name.
-import { ACCOUNT_STATE_FIRE_CODES, PINNED_SESSION_UNAVAILABLE, markGitTriggerAttemptFailed } from '../lib/trigger-fire';
-import { raiseTriggerAlert } from '../lib/trigger-alerts';
-import { produce, triggerSourceEvent } from '../events/producers';
-import { recordTriggerRun, triggerRunFromFire } from '../trigger-execution-store';
+import { ACCOUNT_STATE_FIRE_CODES, PINNED_SESSION_UNAVAILABLE } from '../lib/trigger-fire';
+import { triggerSourceEvent } from '../events/producers';
+import { emitOne } from '../events/emit';
+import { runHandlersNow } from '../lib/trigger-execution-run';
 import {
   TRIGGER_RUN_STATUSES,
   type TriggerRunApiStatus,
@@ -61,7 +61,6 @@ import {
   triggerRunApiStatus,
   loadTriggerRunForReplay,
 } from '../trigger-runs';
-import { appEventPromptPreamble } from '../lib/monitor-events';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { deleteTriggerWatchers, triggerWatcherOf, upsertTriggerWatcher } from '../lib/trigger-watchers';
@@ -70,7 +69,7 @@ import { logger } from '../../lib/logger';
 import type { AppEnv } from '../../types';
 import { validateWebhookSecretConfiguration } from '../lib/webhook-secret-policy';
 import { reconcileProjectTriggerRuntime } from '../trigger-runtime-catalog';
-import { connectorInfo, eventPayload, eventPromptPreamble } from '../trigger-events/deliver';
+import { connectorInfo, eventPayload } from '../trigger-events/payload';
 import { unknownSourceMessage } from '../trigger-events/registry';
 import { listAppEventTypes, listConnectorEventTypes, listEventApps, validateEventTrigger } from '../trigger-events/catalog';
 import { reconcileEventSubscriptions } from '../trigger-events/subscriptions';
@@ -913,7 +912,7 @@ export function registerTriggersRoutes(): void {
           200,
         );
       }
-      return fireAndAnswer(c, target, { payload, renderedPrompt, source: 'manual', now });
+      return fireAndAnswer(c, target, { payload, source: 'manual', now });
     },
   );
 
@@ -1008,14 +1007,8 @@ export function registerTriggersRoutes(): void {
         return c.json({ error: 'This payload\'s webhook signature never verified. Send confirm_unverified: true to replay it', code: 'payload_unverified' }, 409);
       }
       const source = run.source as TriggerFireSource;
-      const template = renderTriggerInput(target.spec, run.payload);
-      const renderedPrompt =
-        source === 'event' ? `${triggerInputPreamble(target.spec, eventPromptPreamble(target.spec, ((run.payload as { event?: { provider?: string } } | null)?.event?.provider) ?? null))}${template}`
-          : source === 'app' ? `${triggerInputPreamble(target.spec, appEventPromptPreamble((run.payload as { event?: unknown } | null)?.event))}${template}`
-            : template;
       return fireAndAnswer(c, target, {
         payload: run.payload,
-        renderedPrompt,
         source,
         idempotencyKey: `trigger:replay:${run.executionId}:${crypto.randomUUID()}`,
         replayOf: run.executionId,
@@ -1102,15 +1095,14 @@ async function manualFirePayload({ projectId, loaded, spec }: FireTarget, now: D
 }
 
 /**
- * Fire, record the run, update the trigger's state and answer: the one path
- * for a manual fire and a replay.
+ * Emit the fire, run its handler run now and answer: the one path for a
+ * manual fire and a replay.
  */
 async function fireAndAnswer(
   c: Context<AppEnv>,
   { projectId, loaded, spec }: FireTarget,
   input: {
     payload: Record<string, unknown>;
-    renderedPrompt: string;
     source: TriggerFireSource;
     idempotencyKey?: string;
     replayOf?: string;
@@ -1120,10 +1112,11 @@ async function fireAndAnswer(
 ) {
   const { payload, source, now } = input;
   const slug = spec.slug;
-  const run = { projectId, slug, source, spec, payload, verified: input.verified ?? true, replayOf: input.replayOf ?? null, now };
-  // Write first: a manual fire or a replay is in the workspace event log before it runs.
+  // The fire is an event (`trigger.fired_manually`) whose bound handler is the
+  // trigger: a run in its history (KRTX-1743), run here so the caller hears
+  // the outcome. No retry: the caller sees the failure and decides.
   const callerSession = callerKortixSessionId(c);
-  const causedByEventId = await produce(
+  const emitted = await emitOne(
     projectId,
     triggerSourceEvent({
       kind: 'manual',
@@ -1132,76 +1125,48 @@ async function fireAndAnswer(
       data: { message: payload.message ?? null, replay_of: input.replayOf ?? null },
       actor: callerSession ? { type: 'session', id: callerSession } : { type: 'person', id: loaded.userId },
     }),
+    [{ spec, source, payload, fireKey: input.idempotencyKey ?? null, runsInline: true, replayOf: input.replayOf ?? null, verified: input.verified ?? true }],
+    { now },
   );
-  // Every fire is a run in the trigger's history (KRTX-1743), a fire that
-  // throws included; the throw still answers as before.
-  const result = await fireGitTrigger({
-    spec,
-    project: loaded.row,
-    payload,
-    renderedPrompt: input.renderedPrompt,
-    source,
-    idempotencyKey: input.idempotencyKey ?? null,
-    request: requestAuditContext(c),
-    // Explicit fire bypasses soft caps; hard_run_caps still reserves atomically.
-    deliberate: true,
-    // Replays render stored input, not input supplied by this dispatcher.
-    callerSessionId: input.replayOf ? null : callerKortixSessionId(c),
-    causedByEventId,
-  }).catch(async (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    await recordTriggerRun({ ...run, status: 'failed', error: message });
-    throw error;
-  });
-  const runId = await recordTriggerRun({ ...run, ...triggerRunFromFire(result) });
-
-  if (result.status === 'skipped') {
-    return c.json({ error: result.reason ?? 'Trigger fire skipped', run_id: runId }, 429);
-  }
-  if (result.status === 'queued') {
-    // Not run yet: its delivery ends an alert streak, not this handoff (KRTX-1742).
-    await markGitTriggerFired(projectId, slug, now, 'fired', { endsAlert: false });
-    return c.json(
-      {
-        status: 'queued' as const,
-        command_id: result.commandId ?? null,
-        session_id: result.sessionId ?? null,
-        reason: result.reason ?? null,
-        deduped: result.deduped ?? false,
-        run_id: runId,
-      },
-      202,
-    );
+  const row = emitted.runs.find((candidate) => candidate.slug === slug);
+  const [run] = row
+    ? await runHandlersNow([row], {
+        retry: false,
+        fire: {
+          request: requestAuditContext(c),
+          // Explicit fire bypasses soft caps and pauses; hard_run_caps still reserves atomically.
+          deliberate: true,
+          // Replays render stored input, not input supplied by this dispatcher.
+          callerSessionId: input.replayOf ? null : callerSession,
+        },
+      })
+    : [];
+  const ids = { run_id: row?.executionId ?? null, event_id: emitted.event.id };
+  const result = run?.result;
+  if (!run || run.outcome === 'skipped' || !result || result.status === 'skipped') {
+    return c.json({ error: run?.reason ?? result?.reason ?? 'Trigger fire skipped', ...ids }, 429);
   }
   if (result.status === 'failed') {
     const error = result.error ?? 'Failed to fire trigger';
-    // Recorded like a failed cron fire, so the trigger says it failed (KRTX-1743).
-    await markGitTriggerAttemptFailed(projectId, slug, now, error).catch(() => {});
-    // The first failure of a streak alerts the watchers, not only the firer
-    // (KRTX-1742). A create that went back to the queue alerts from the
-    // drain only if it dead-letters.
-    if (!result.requeued) {
-      await raiseTriggerAlert({ projectId, accountId: loaded.row.accountId, slug, source: 'fire', error });
-    }
     // Model and billing gates are account state, not a server fault: answer
     // the billing gate's convention (402 + a machine-readable code).
     if (result.errorCode && ACCOUNT_STATE_FIRE_CODES.has(result.errorCode)) {
-      return c.json({ error, code: result.errorCode, run_id: runId }, 402);
+      return c.json({ error, code: result.errorCode, ...ids }, 402);
     }
     // A pinned session that cannot take the prompt: the trigger's setup, not a server fault.
     if (result.errorCode && result.errorCode === PINNED_SESSION_UNAVAILABLE) {
-      return c.json({ error, code: result.errorCode, run_id: runId }, 409);
+      return c.json({ error, code: result.errorCode, ...ids }, 409);
     }
-    return c.json({ error, run_id: runId }, 500);
+    return c.json({ error, ...ids }, 500);
   }
-  await markGitTriggerFired(projectId, slug, now);
   return c.json(
     {
-      status: result.deduped ? ('deduped' as const) : ('fired' as const),
+      status: result.deduped ? ('deduped' as const) : result.status === 'queued' ? ('queued' as const) : ('fired' as const),
       command_id: result.commandId ?? null,
       session_id: result.sessionId ?? null,
+      ...(result.status === 'queued' ? { reason: result.reason ?? null } : {}),
       deduped: result.deduped ?? false,
-      run_id: runId,
+      ...ids,
     },
     202,
   );

@@ -134,7 +134,7 @@ export function reservedEnvNameReason(name: string): string | null {
 
 /**
  * `change_request`: a merged change request of the project fires it (`filter.base` names the branch).
- * `log`: an event of the workspace event log fires it (`on: { event: <type glob> }`, flag `event_log`).
+ * `log`: an event of the workspace event log fires it (`on: { event: <type glob> }`).
  */
 export const TRIGGER_TYPES = ['cron', 'webhook', 'event', 'app', 'change_request', 'log'] as const;
 

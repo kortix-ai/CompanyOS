@@ -25,7 +25,6 @@ import {
   turnOnChannels,
 } from '../projects/surface';
 import { resolveFeatureFlag } from './registry';
-import { forgetEventLogFlag } from '../events/log';
 
 export interface FeatureFlagToggleContext {
   key: FeatureFlagKey;
@@ -52,10 +51,6 @@ const reconcileProjectChannels: ToggleEffect = async ({ projectId }) => {
  */
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
-  // The append reads the flag through a 30 s memo per replica: this replica forgets it at once.
-  event_log: async ({ projectId }) => {
-    forgetEventLogFlag(projectId);
-  },
   // Off: drop every provider instance so no delivery outlives the switch.
   // On: existing triggers go live without a re-save.
   event_triggers: async ({ projectId, accountId, metadata }) => {

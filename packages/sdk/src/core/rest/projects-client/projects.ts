@@ -152,8 +152,6 @@ export type FeatureFlagKey =
   | 'platinum_cache'
   /** @deprecated Withdrawn 2026-11-30 — the desktop icon rail beside the sidebar was removed; navigation is the one sidebar. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'sidebar_rail'
-  /** Event log: every occurrence in the workspace is recorded in one log, and `on: { event }` triggers react to any event type. Beta, off by default. */
-  | 'event_log'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -222,7 +220,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'calendar',
   'review_swipe',
   'platinum_cache',
-  'event_log',
 ] as const;
 
 /**

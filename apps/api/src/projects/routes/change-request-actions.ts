@@ -387,12 +387,12 @@ export function registerChangeRequestActionsRoutes(): void {
       void wakeGoalForMergedChangeRequest({ project: loaded.row, changeRequest: cr }).catch((error: unknown) =>
         logger.warn('[cr-merge] goal wake failed', { projectId, error: error instanceof Error ? error.message : String(error) }),
       );
-      // The `change_request` trigger source: every trigger this merge
-      // matches fires (lib/change-request-triggers.ts). Best-effort and not
-      // awaited: the merge is durable and its response must not wait on a fire.
+      // Each merged request is a `change_request.merged` event; every trigger
+      // it matches runs (lib/change-request-triggers.ts). Best-effort and not
+      // awaited: the merge is durable and its response must not wait on it.
       void import('../lib/change-request-triggers')
-        .then(({ fireChangeRequestMergedTriggers }) =>
-          fireChangeRequestMergedTriggers(loaded.row, [
+        .then(({ emitChangeRequestsMerged }) =>
+          emitChangeRequestsMerged(loaded.row, [
             {
               cr_id: cr.crId,
               number: cr.number,

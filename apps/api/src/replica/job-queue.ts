@@ -8,7 +8,6 @@ import { logger } from '../lib/logger';
 import { config } from '../config';
 import { runWorkerTick } from '../shared/audit-scope';
 import { runJobBatch } from '../shared/job-queue';
-import { loadEventDispatch } from '../projects/surface';
 // Registers the approved held-call run handler on this replica.
 import '../connectors/held-call-run';
 
@@ -57,8 +56,6 @@ function wake(): void {
 export function startJobWorker(): void {
   if (!stopped) return;
   stopped = false;
-  // The event log's handlers (events.route, events.deliver) register when their module loads.
-  void loadEventDispatch().catch((error) => logger.error('[job-queue] event dispatch failed to load', { error: String(error) }));
   timer = setTimeout(tick, IDLE_MS);
 }
 

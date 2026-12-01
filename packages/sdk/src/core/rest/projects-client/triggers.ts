@@ -19,8 +19,8 @@ import { unwrap } from './shared';
  * `'change_request'` fires when a change request of the project merges; its
  * `filter.base` names the branch (any branch when absent).
  *
- * `'log'` fires on an event of the workspace event log (`on: { event }`, flag
- * `event_log`); its `log` field names the type globs.
+ * `'log'` fires on an event of the workspace event log (`on: { event }`); its
+ * `log` field names the type globs.
  *
  * @deprecated Use `WorkspaceTriggerType`. Kept permanently.
  */

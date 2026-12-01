@@ -179,7 +179,7 @@ export const WORKSPACE_KEY_CLASSES = {
     'eval_trials',
     // A goal's event log carries project_id only (dev, 2026-11-06).
     'project_goal_events',
-    // The workspace event log (flag `event_log`, 2026-11-30) carries project_id only.
+    // The workspace event log (2026-11-30) carries project_id only.
     'workspace_event_heads',
     'workspace_event_keys',
     'workspace_events',

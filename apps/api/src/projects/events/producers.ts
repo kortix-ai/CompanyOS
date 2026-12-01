@@ -1,12 +1,14 @@
 /**
- * The workspace events Kortix itself produces (flag `event_log`). Each producer
- * writes before the occurrence is acted on, and never fails the occurrence: a
- * write that throws is logged and the work goes on (`recordEvent`).
+ * The workspace events Kortix itself produces. Trigger sources (schedules,
+ * webhooks, manual fires, connector events, App events, merges) emit through
+ * `emit` with their handlers (emit.ts). The producers here record what
+ * happens around a session, best effort: a write that throws is logged and the
+ * session's work goes on.
  *
- *   session.message.sent      a person or an agent sends a message to a session   ┐ only while a
- *   session.created           a session exists; caused by the event that started it │ trigger of the
- *   session.turn.completed    a root turn ended                                      │ workspace names
- *   session.turn.failed       a root turn ended in an error                          ┘ the type
+ *   session.message.received  a person or an agent sends a message to a session   always
+ *   session.created           a session exists; caused by the event that started it ┐ only while a
+ *   session.turn.completed    a root turn ended                                      │ trigger of the
+ *   session.turn.failed       a root turn ended in an error                          ┘ workspace names it
  *   schedule.fired            a schedule slot of a trigger came due
  *   webhook.received          a trigger's webhook was called
  *   connector.<app>.<event>   a connector event (Composio or a Kortix poll)
@@ -20,52 +22,50 @@
 import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { anyGlobMatches, type EventInput } from '../../events/envelope';
-import { eventLogEnabled, recordEvent } from '../../events/log';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
-
-function warn(type: string, projectId: string) {
-  return (error: unknown) =>
-    logger.warn('[events] not recorded', { type, projectId, error: error instanceof Error ? error.message : String(error) });
-}
 
 const INTEREST_TTL_MS = 30_000;
 // replica-local: a 30 s memo of each workspace's log-trigger type globs; a trigger change reaches every replica within the TTL.
 const interest = new Map<string, { patterns: string[]; at: number }>();
 
 /**
- * True when a `type: log` trigger of the workspace names this type. Kortix's
- * own session chatter (every prompt, every turn) is recorded only then: the log
- * holds what the company does, not each step of a session.
+ * True when a `type: log` trigger of the workspace names this type. A
+ * session's own lifecycle (each turn, its creation) is recorded only then: the
+ * log holds what the company does, not each step of a session.
  */
 export async function eventTypeWanted(projectId: string, type: string): Promise<boolean> {
-  if (!(await eventLogEnabled(projectId))) return false;
   let entry = interest.get(projectId);
   if (!entry || Date.now() - entry.at >= INTEREST_TTL_MS) {
-    const { logTriggers } = await import('./dispatch');
-    const specs = await logTriggers(projectId);
-    entry = { patterns: specs.flatMap((spec) => spec.log?.types ?? []), at: Date.now() };
+    const { loadMatchedHandlers } = await import('./router');
+    const handlers = await loadMatchedHandlers(projectId);
+    entry = { patterns: handlers.flatMap((handler) => (handler.spec.type === 'log' ? (handler.spec.log?.types ?? []) : [])), at: Date.now() };
     interest.set(projectId, entry);
     if (interest.size > 10_000) interest.delete(interest.keys().next().value!);
   }
   return anyGlobMatches(entry.patterns, type);
 }
 
-/** Record a session event only when a trigger of the workspace wants its type. */
+/** Record a session lifecycle event only when a trigger of the workspace wants its type. */
 export async function produceIfWanted(projectId: string, input: EventInput): Promise<string | null> {
   try {
     if (!(await eventTypeWanted(projectId, input.type))) return null;
   } catch (error) {
-    warn(input.type, projectId)(error);
+    logger.warn('[events] not recorded', { type: input.type, projectId, error: error instanceof Error ? error.message : String(error) });
     return null;
   }
   return produce(projectId, input);
 }
 
-/** Record one event, best effort. The event id, or null when the log is off or the write failed. */
+/** Emit one event and its matched handler runs, best effort. The event id, or null when the write failed. */
 export async function produce(projectId: string, input: EventInput): Promise<string | null> {
-  const recorded = await recordEvent(projectId, input, warn(input.type, projectId));
-  return recorded?.id ?? null;
+  try {
+    const { emitOne } = await import('./emit');
+    return (await emitOne(projectId, input)).event.id;
+  } catch (error) {
+    logger.warn('[events] not recorded', { type: input.type, projectId, error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
 }
 
 /** The audience of an event about a session: its owner for a private session, else the workspace. */
@@ -114,7 +114,7 @@ export function sessionMessageEvent(input: {
   causedBy?: string | null;
 }): EventInput {
   return {
-    type: 'session.message.sent',
+    type: 'session.message.received',
     source: input.author.type === 'session' ? `session:${input.author.id}` : `person:${input.author.id}`,
     subject: input.sessionId,
     sessionId: input.sessionId,
@@ -216,39 +216,47 @@ export function connectorEvent(input: {
   };
 }
 
-export function appEvent(input: { appSlug: string; appId: string; name: string; id: string | null; data: unknown; test?: boolean }): EventInput {
+/** An App's event. `eventData` is the stored shape (projects/events/router.ts `AppEventData`). */
+export function appEvent(input: {
+  appSlug: string;
+  appId: string;
+  name: string;
+  id: string | null;
+  data: unknown;
+  eventData?: Record<string, unknown> | object;
+}): EventInput {
   return {
-    type: `app.${typeSegment(input.appSlug)}.${typeSegments(input.name)}`,
+    type: `app.${typeSegment(input.appSlug)}.${typeSegments(input.name.replace(/^kortix\.app\./, ''))}`,
     source: `app:${input.appSlug}`,
     subject: input.appSlug,
-    data: { name: input.name, app: input.appSlug, payload: input.data ?? null, ...(input.test ? { test: true } : {}) },
+    data: (input.eventData as Record<string, unknown> | undefined) ?? { name: input.name, app: input.appSlug, payload: input.data ?? null, id: input.id },
     actor: { type: 'agent', id: `app:${input.appSlug}` },
     dedupKey: input.id ? `app:${input.appId}:${input.id}` : null,
   };
 }
 
-export function changeRequestMergedEvent(input: {
-  crId: string;
-  number: number | null;
-  title: string | null;
-  baseRef: string;
-  headRef: string | null;
-  mergeCommitSha: string | null;
-  mergedBy: string | null;
+/** A merged change request. `data` is the request itself: what a `type: change_request` trigger's payload carries. */
+export function changeRequestMergedEvent(cr: {
+  cr_id: string;
+  number?: number | null;
+  title?: string | null;
+  base_ref: string;
+  head_ref?: string | null;
+  merge_commit_sha?: string | null;
 }): EventInput {
   return {
     type: 'change_request.merged',
     source: 'kortix',
-    subject: input.number != null ? `cr:${input.number}` : `cr:${input.crId}`,
+    subject: cr.number != null ? `cr:${cr.number}` : `cr:${cr.cr_id}`,
     data: {
-      cr_id: input.crId,
-      number: input.number,
-      title: input.title,
-      base_ref: input.baseRef,
-      head_ref: input.headRef,
-      merge_commit_sha: input.mergeCommitSha,
+      cr_id: cr.cr_id,
+      number: cr.number ?? null,
+      title: cr.title ?? null,
+      base_ref: cr.base_ref,
+      head_ref: cr.head_ref ?? null,
+      merge_commit_sha: cr.merge_commit_sha ?? null,
     },
-    actor: input.mergedBy ? { type: 'person', id: input.mergedBy } : { type: 'system' },
-    dedupKey: `change_request.merged:${input.crId}`,
+    actor: { type: 'system' },
+    dedupKey: `change_request.merged:${cr.cr_id}`,
   };
 }

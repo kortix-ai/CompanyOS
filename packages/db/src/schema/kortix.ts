@@ -2892,7 +2892,7 @@ export const projectMonitorEvents = kortixSchema.table(
 );
 
 /**
- * The workspace event log (flag `event_log`, apps/api/src/events/): every
+ * The workspace event log (apps/api/src/events/): every
  * occurrence in a workspace is appended here before anything reacts to it,
  * and every handler reacts to a row. Append-only: a trigger refuses UPDATE.
  *
@@ -3092,6 +3092,12 @@ export const projectTriggerExecutions = kortixSchema.table(
     runEndedAt: timestamp('run_ended_at', { withTimezone: true }),
     // The `session_turns` row that closed this run. A turn closes one run only.
     runTurnToken: text('run_turn_token'),
+    // The workspace event this run reacts to (workspace_events.event_id). Every
+    // handler run since the events-first cutover has one; older rows do not.
+    eventId: uuid('event_id'),
+    // The fire's idempotency key when its source names one (a cron slot, a
+    // webhook delivery). Null: the key is `trigger:<source>:<project>:<slug>:<event_id>`.
+    fireKey: text('fire_key'),
   },
   (table) => [
     foreignKey({
@@ -3143,6 +3149,9 @@ export const projectTriggerExecutions = kortixSchema.table(
     index('idx_project_trigger_executions_open_run')
       .on(table.sessionId)
       .where(sql`${table.runStatus} = 'running'`),
+    index('idx_project_trigger_executions_event')
+      .on(table.projectId, table.eventId)
+      .where(sql`${table.eventId} is not null`),
     // NOT VALID (migration 20261106140140429_lifecycle_status_checks): every value a writer writes or a live row holds.
     check('project_trigger_executions_status_check', sql`${table.status} in ('queued', 'running', 'succeeded', 'skipped', 'dead_lettered', 'failed', 'rejected', 'requeued')`),
     check('project_trigger_executions_run_status_check', sql`${table.runStatus} in ('running', 'succeeded', 'failed')`),

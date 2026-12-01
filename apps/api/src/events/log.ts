@@ -1,11 +1,11 @@
 /**
- * The workspace event log: append and read (flag `event_log`).
+ * The workspace event log: append and read.
  *
- * Write first, react second. `appendEvents` commits the event and, in the same
- * transaction, one `events.route` job per event; the router
- * (projects/events/dispatch.ts) reacts only to committed rows. A producer that
- * appends inside its own transaction (`withDbTransaction`) commits the event
- * with the state change that produced it.
+ * Write first, react second. Producers append through `emit`
+ * (projects/events/emit.ts), which routes each new event to its handlers in
+ * the same transaction: the event and the handler runs it causes commit
+ * together, or not at all. A producer that emits inside its own transaction
+ * (`withDbTransaction`) commits them with the state change that produced it.
  *
  * One order per workspace. The append locks the workspace's
  * `workspace_event_heads` row until commit and takes the next positions under
@@ -13,11 +13,10 @@
  * at `position > n` never misses a row. Append last in a transaction: the lock
  * holds every other append of the workspace until commit.
  */
-import { jobQueue, workspaceEventHeads, workspaceEventKeys, workspaceEvents } from '@kortix/db';
+import { workspaceEventHeads, workspaceEventKeys, workspaceEvents } from '@kortix/db';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, afterDbCommit } from '../shared/db';
 import { publishWorkspaceEvent } from '../shared/pg-broadcast';
-import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import {
   boundEventData,
   eventTime,
@@ -27,7 +26,6 @@ import {
   type WorkspaceEvent,
 } from './envelope';
 
-export const EVENT_ROUTE_QUEUE = 'events.route';
 /** A source key resolves to its event for this long; an older replay records a new event. */
 export const EVENT_KEY_RETENTION_DAYS = 30;
 
@@ -38,40 +36,17 @@ export interface AppendedEvent {
   depth: number;
   /** True when the dedup key already named a stored event: nothing was written. */
   deduped: boolean;
-}
-
-const FLAG_TTL_MS = 30_000;
-// replica-local: a 30 s memo of each project's `event_log` flag; a toggle reaches every replica within the TTL.
-const flagMemo = new Map<string, { enabled: boolean; at: number }>();
-
-/** The project's `event_log` flag, memoized for 30 s per replica. */
-export async function eventLogEnabled(projectId: string): Promise<boolean> {
-  const memo = flagMemo.get(projectId);
-  if (memo && Date.now() - memo.at < FLAG_TTL_MS) return memo.enabled;
-  const enabled = await projectFeatureFlagEnabled(projectId, 'event_log');
-  flagMemo.set(projectId, { enabled, at: Date.now() });
-  if (flagMemo.size > 10_000) flagMemo.delete(flagMemo.keys().next().value!);
-  return enabled;
-}
-
-/** Drop the memo of one project, after its flag changed on this replica. */
-export function forgetEventLogFlag(projectId: string): void {
-  flagMemo.delete(projectId);
+  /** The stored event; null when `deduped`. */
+  event: WorkspaceEvent | null;
 }
 
 /**
- * Append events to a workspace's log. Returns null when the workspace's
- * `event_log` flag is off: nothing is recorded. `enabled` skips the flag read
- * for a caller that already resolved it.
+ * Append events to a workspace's log, in the caller's transaction when there
+ * is one. Append last in a transaction: the head lock holds every other
+ * append of the workspace until commit.
  */
-export async function appendEvents(
-  projectId: string,
-  inputs: EventInput[],
-  opts: { enabled?: boolean; now?: Date } = {},
-): Promise<AppendedEvent[] | null> {
+export async function appendEvents(projectId: string, inputs: EventInput[], opts: { now?: Date } = {}): Promise<AppendedEvent[]> {
   if (inputs.length === 0) return [];
-  const enabled = opts.enabled ?? (await eventLogEnabled(projectId));
-  if (!enabled) return null;
   const now = opts.now ?? new Date();
   const appended = await withDbTransaction(() => appendInTransaction(projectId, inputs, now));
   if (appended.some((event) => !event.deduped)) {
@@ -87,31 +62,8 @@ export async function appendEvents(
 }
 
 /** Append one event; see `appendEvents`. */
-export async function appendEvent(
-  projectId: string,
-  input: EventInput,
-  opts: { enabled?: boolean; now?: Date } = {},
-): Promise<AppendedEvent | null> {
-  const result = await appendEvents(projectId, [input], opts);
-  return result ? result[0]! : null;
-}
-
-/**
- * Best-effort append for a producer whose own work must not fail when the log
- * write does (an inbound message, a turn end). A failure is logged by the caller's
- * `onError`; the occurrence itself still runs.
- */
-export async function recordEvent(
-  projectId: string,
-  input: EventInput,
-  onError: (error: unknown) => void,
-): Promise<AppendedEvent | null> {
-  try {
-    return await appendEvent(projectId, input);
-  } catch (error) {
-    onError(error);
-    return null;
-  }
+export async function appendEvent(projectId: string, input: EventInput, opts: { now?: Date } = {}): Promise<AppendedEvent> {
+  return (await appendEvents(projectId, [input], opts))[0]!;
 }
 
 async function appendInTransaction(projectId: string, inputs: EventInput[], now: Date): Promise<AppendedEvent[]> {
@@ -149,11 +101,10 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
   const out: AppendedEvent[] = [];
   const rows: Array<typeof workspaceEvents.$inferInsert> = [];
   const keyRows: Array<typeof workspaceEventKeys.$inferInsert> = [];
-  const jobs: Array<typeof jobQueue.$inferInsert> = [];
   for (const input of inputs) {
     const existing = input.dedupKey ? known.get(input.dedupKey) : undefined;
     if (existing) {
-      out.push({ id: existing.eventId, position: existing.position, type: input.type, depth: 0, deduped: true });
+      out.push({ id: existing.eventId, position: existing.position, type: input.type, depth: 0, deduped: true, event: null });
       continue;
     }
     position += 1;
@@ -183,20 +134,20 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
       keyRows.push({ projectId, dedupKey: input.dedupKey, eventId: id, position });
       known.set(input.dedupKey, { eventId: id, position });
     }
-    // Events of one subject route in log order (shared/job-queue.ts claimJobs).
-    jobs.push({
-      queue: EVENT_ROUTE_QUEUE,
-      jobKey: `${projectId}:${position}`,
-      payload: { project_id: projectId, position, event_id: id },
-      ...(subject ? { orderKey: `${projectId}:${subject}`, orderSeq: position } : {}),
+    const row = rows[rows.length - 1]!;
+    out.push({
+      id,
+      position,
+      type: input.type,
+      depth,
+      deduped: false,
+      event: serializeEvent({ ...row, occurredAt: row.occurredAt as Date, recordedAt: now } as EventRow),
     });
-    out.push({ id, position, type: input.type, depth, deduped: false });
   }
   if (rows.length === 0) return out;
 
   await db.insert(workspaceEvents).values(rows);
   if (keyRows.length > 0) await db.insert(workspaceEventKeys).values(keyRows).onConflictDoNothing();
-  await db.insert(jobQueue).values(jobs).onConflictDoNothing({ target: [jobQueue.queue, jobQueue.jobKey] });
   await db
     .update(workspaceEventHeads)
     .set({ position, updatedAt: sql`now()` })

@@ -1610,7 +1610,7 @@
                     "additionalProperties": false,
                     "properties": {
                       "event": {
-                        "description": "Without `connector` or `app`: an event type of the workspace event log, or a glob (`*` matches any characters), or a list of them. Examples: `\"email.message.received\"`, `\"slack.*\"`, `\"*.message.received\"`, `\"sales.lead.qualified\"`. Needs the Event log (flag `event_log`).",
+                        "description": "Without `connector` or `app`: an event type of the workspace event log, or a glob (`*` matches any characters), or a list of them. Examples: `\"email.message.received\"`, `\"slack.*\"`, `\"*.message.received\"`, `\"sales.lead.qualified\"`.",
                         "anyOf": [
                           {
                             "type": "string",

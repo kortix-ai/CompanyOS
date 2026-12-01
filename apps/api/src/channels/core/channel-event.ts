@@ -1,14 +1,14 @@
 /**
- * An inbound channel message as a workspace event (flag `event_log`, events/log.ts):
- * `<platform>.message.received`, recorded before the message is routed to a
- * session. The subject is the conversation, so a `keyed` trigger can follow a
+ * An inbound channel message as a workspace event: `<platform>.message.received`,
+ * emitted before the message is routed to its session (routing the thread to
+ * its session is the message's built-in handler; any `on: { event }` trigger
+ * that names the type hears it too). The subject is the conversation, so a `keyed` trigger can follow a
  * thread with `session_key: "{{ event.subject }}"`. The message's own delivery
  * key is the event's source key: a transport retry returns the stored event.
  */
 import type { ChannelEnvelope } from '@kortix/shared';
 import type { EventInput } from '../../events/envelope';
-import { recordEvent } from '../../events/log';
-import { logger } from '../../lib/logger';
+import { produceWorkspaceEvent } from '../../projects/surface';
 
 export interface ChannelEventTarget {
   platform: string;
@@ -44,19 +44,12 @@ export function channelMessageEvent(
   };
 }
 
-/** Record the message; the event id, or null when the log is off or the write failed (the message still routes). */
+/** Emit the message; the event id, or null when the write failed (the message still routes). */
 export async function recordChannelMessage(
   target: ChannelEventTarget,
   envelope: Pick<ChannelEnvelope, 'sender' | 'where' | 'text'>,
   key: string,
   extra?: Record<string, unknown>,
 ): Promise<string | null> {
-  const recorded = await recordEvent(target.projectId, channelMessageEvent(target, envelope, key, extra), (error) =>
-    logger.warn('[channel] message event not recorded', {
-      platform: target.platform,
-      projectId: target.projectId,
-      error: error instanceof Error ? error.message : String(error),
-    }),
-  );
-  return recorded?.id ?? null;
+  return produceWorkspaceEvent(target.projectId, channelMessageEvent(target, envelope, key, extra));
 }

@@ -1,5 +1,5 @@
 /**
- * The workspace event log's public operations (flag `event_log`): emit a
+ * The workspace event log's public operations: emit a
  * custom event, read one event with its place in the graph. The routes
  * (projects/routes/events.ts) authorize the caller and hand plain values here.
  */
@@ -12,7 +12,9 @@ import {
   type EventInput,
   type WorkspaceEvent,
 } from '../../events/envelope';
-import { appendEvents, eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
+import { eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
+import { emit } from './emit';
+import { eventHandlerRuns } from './handler-runs';
 import { db } from '../../shared/db';
 
 /** Who emits: the server derives it from the credential, never from the body. */
@@ -26,8 +28,8 @@ export interface EventEmitter {
 }
 
 export type EmitResult =
-  | { ok: true; events: AppendedEvent[] }
-  | { ok: false; status: 400 | 403; error: string; code: string };
+  | { ok: true; events: Array<AppendedEvent & { handlers: number }> }
+  | { ok: false; status: 400; error: string; code: string };
 
 const SUBJECT_MAX = 512;
 const DEDUP_KEY_MAX = 200;
@@ -105,9 +107,9 @@ export async function emitEvents(projectId: string, emitter: EventEmitter, body:
     actor: { type: emitter.actorType, id: emitter.actorId },
     sessionId: emitter.sessionId,
   }));
-  const appended = await appendEvents(projectId, inputs);
-  if (!appended) return { ok: false, status: 403, error: 'The Event log is off for this workspace', code: 'feature_disabled' };
-  return { ok: true, events: appended };
+  // Each event reaches every trigger that names it, in the same transaction.
+  const emitted = await emit(projectId, inputs.map((event) => ({ event })));
+  return { ok: true, events: emitted.map((item) => ({ ...item.event, handlers: item.runs.filter((run) => run.status !== 'skipped').length })) };
 }
 
 export interface EventDetail {
@@ -118,15 +120,56 @@ export interface EventDetail {
   effects: WorkspaceEvent[];
   /** The sessions this event started. Ids only: opening one takes the session's own access check. */
   sessions: Array<{ session_id: string; agent: string; trigger_slug: string | null; created_at: string }>;
+  /**
+   * What happened to it: `handled` (every handler run ended, one at least
+   * fired), `pending` (a run waits or runs), `failed` (a run failed and none
+   * fired), `skipped` (every run was held: a filter, a pause, a cap, the loop
+   * guard), `ignored` (no handler names it).
+   */
+  handled: EventHandledState;
+  /** One row per handler run, oldest first. */
+  handlers: EventHandlerRun[];
+}
+
+export type EventHandledState = 'handled' | 'pending' | 'failed' | 'skipped' | 'ignored';
+
+export interface EventHandlerRun {
+  run_id: string;
+  trigger: string;
+  /** What bound the handler: the event's own source (`cron`, `webhook`, …) or a match (`log`, `app`, `change_request`). */
+  source: string;
+  status: 'queued' | 'running' | 'fired' | 'skipped' | 'failed';
+  reason: string | null;
+  session_id: string | null;
+  attempts: number;
+  at: string;
+}
+
+/** A run's status as one word: the run history's statuses folded to five. */
+export function handlerRunStatus(status: string): EventHandlerRun['status'] {
+  if (status === 'queued' || status === 'running') return status;
+  if (status === 'succeeded' || status === 'requeued') return 'fired';
+  if (status === 'skipped' || status === 'rejected') return 'skipped';
+  return 'failed';
+}
+
+/** The handled state of an event from its runs. Pure. */
+export function eventHandledState(runs: ReadonlyArray<Pick<EventHandlerRun, 'status'>>): EventHandledState {
+  if (runs.length === 0) return 'ignored';
+  if (runs.some((run) => run.status === 'queued' || run.status === 'running')) return 'pending';
+  if (runs.some((run) => run.status === 'fired')) return 'handled';
+  if (runs.some((run) => run.status === 'failed')) return 'failed';
+  return 'skipped';
 }
 
 /** One event with its causes, its effects and the sessions it started. Null when absent or not visible. */
 export async function eventDetail(projectId: string, eventId: string, audiences: EventAudiences): Promise<EventDetail | null> {
   const event = await getEvent(projectId, eventId, audiences);
   if (!event) return null;
-  const [causes, effects, sessions] = await Promise.all([
+  const [causes, effects, runs, sessions] = await Promise.all([
     eventCauses(projectId, event, audiences),
     eventEffects(projectId, eventId, audiences),
+    eventHandlerRuns(projectId, eventId),
     db
       .select({
         sessionId: projectSessions.sessionId,
@@ -143,10 +186,22 @@ export async function eventDetail(projectId: string, eventId: string, audiences:
       )
       .limit(50),
   ]);
+  const handlers: EventHandlerRun[] = runs.map((run) => ({
+    run_id: run.executionId,
+    trigger: run.slug,
+    source: run.source,
+    status: handlerRunStatus(run.status),
+    reason: run.status === 'succeeded' ? null : (run.lastError ?? null),
+    session_id: run.sessionId ?? null,
+    attempts: run.attempts,
+    at: (run.completedAt ?? run.createdAt).toISOString(),
+  }));
   return {
     event,
     causes,
     effects,
+    handled: eventHandledState(handlers),
+    handlers,
     sessions: sessions.map((row) => ({
       session_id: row.sessionId,
       agent: row.agent,

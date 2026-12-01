@@ -1,5 +1,5 @@
 /**
- * The workspace event log (project flag `event_log`): every occurrence in a
+ * The workspace event log: every occurrence in a
  * workspace, in one order, forever. Messages from Slack, Teams, Telegram,
  * Discord and email, webhooks, schedules, connector and App events, change
  * request merges, and the custom events people, agents and Apps emit.

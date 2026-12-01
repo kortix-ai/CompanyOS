@@ -174,7 +174,6 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       review_swipe: false,
       calendar: false,
       platinum_cache: false,
-      event_log: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -968,7 +967,6 @@ describe('envelopes', () => {
       'calendar',
       'review_swipe',
       'platinum_cache',
-      'event_log',
     ]);
   });
 

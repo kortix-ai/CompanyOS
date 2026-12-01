@@ -875,7 +875,7 @@ const catalog = {
         },
         "platinum_cache": {
           "name": "Workspace cache",
-          "description": "New sessions start with /workspace restored from this project's saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace."
+          "description": "New sessions start with /workspace restored from this workspace's saved cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A workspace admin saves a prepared session as the cache. Off, every session starts with an empty /workspace."
         },
         "sidebar_rail": {
           "name": "Sidebar rail",
@@ -1155,7 +1155,12 @@ const catalog = {
       "home": "Home",
       "more": "More",
       "pinTab": "Show tab",
-      "unpinTab": "Hide tab"
+      "unpinTab": "Hide tab",
+      "appsEmpty": "No apps yet",
+      "artifactsEmpty": "No artifacts yet",
+      "goalsEmpty": "No goals yet",
+      "searchGoals": "Search goals",
+      "noMatches": "No matches"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -1442,6 +1447,53 @@ const catalog = {
       "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all)."
     }
   },
+  "thread": {
+    "connectors": "Connectors",
+    "connect": "Connect",
+    "seeAllConnectors": "+ See all connectors",
+    "connectConnectors": "Connect connectors",
+    "adaptive": "Adaptive",
+    "adaptiveDescription": "Quick responses with smart context switching",
+    "autonomous": "Autonomous",
+    "autonomousDescription": "Deep work mode for multi-step problem solving",
+    "chat": "Chat",
+    "chatDescription": "Simple back-and-forth conversation",
+    "sampleAnswers": "Sample answers",
+    "samplePrompts": "Sample prompts",
+    "waitingForUserResponse": "Kortix will proceed to work autonomously after you answer.",
+    "taskCompleted": "Task completed",
+    "uploadingFiles": "Uploading {count} file{plural}...",
+    "uploadingFilesOne": "Uploading {count} file...",
+    "uploadingFilesMany": "Uploading {count} files...",
+    "scrollToBottom": "Scroll to bottom",
+    "workedFor": "Worked for {duration}",
+    "worked": "Worked",
+    "tools": "Tools",
+    "instructions": "Instructions",
+    "triggers": "Triggers",
+    "agents": "Workers",
+    "superWorker": "Super Worker",
+    "searchWorkers": "Search workers...",
+    "myWorkers": "My Workers",
+    "running": "Running",
+    "minimizeToFloatingPreview": "Minimize to floating preview",
+    "close": "Close",
+    "noActionsYet": "Kortix Computer",
+    "workerActionsDescription": "Starting",
+    "emptyActionsDescription": "Worker actions will appear here",
+    "toolIsRunning": "Tool is running",
+    "toolCurrentlyExecuting": "{toolName} is currently executing. Results will appear here when complete.",
+    "thinkingTitle": "Thinking",
+    "thinkingDescription": "Preparing to execute actions...",
+    "rateThisResult": "Rate this result",
+    "feedbackHelpsImprove": "Your feedback helps us improve",
+    "additionalFeedbackOptional": "Additional feedback (optional)",
+    "helpKortixImprove": "Help Kortix improve with the feedback",
+    "submit": "Submit",
+    "submitting": "Submitting...",
+    "feedbackSubmittedSuccess": "Feedback submitted successfully",
+    "feedbackSubmitFailed": "Failed to submit feedback"
+  },
   "sessionPage": {
     "backToProject": "Back to workspace",
     "delete": "Delete session",
@@ -1623,6 +1675,10 @@ const catalog = {
       "missingOther": "{count, plural, one {# other item} other {# other items}}",
       "restoreNote": "Session restored from saved history",
       "harnessSwitch": "Continued with {harness}",
+      "modelSwitch": "Switched to {to}",
+      "modelSwitchFrom": "Switched from {from} to {to}",
+      "modelSwitchAgent": "The agent switched to {to}",
+      "modelSwitchAgentFrom": "The agent switched from {from} to {to}",
       "showOutOfContext": "Show messages outside context",
       "fullTextPreview": "{count, plural, one {A long text here shows its first 16 kB.} other {# long texts here show their first 16 kB.}}",
       "fullTextShow": "Show full text ({size})",
@@ -1646,7 +1702,10 @@ const catalog = {
       "retry": "Retry",
       "resume": "Resume",
       "agentIsWorking": "{agent} is working",
-      "needsYouOn": "Needs you: {header}"
+      "needsYouOn": "Needs you: {header}",
+      "seeAllSources": "See all",
+      "sources": "{count, plural, one {# source} other {# sources}}",
+      "sourcesTitle": "Sources"
     },
     "panel": {
       "outputNew": "New",
@@ -1706,6 +1765,7 @@ const catalog = {
   },
   "threads": {
     "title": "Threads",
+    "scrollToBottom": "Scroll to bottom",
     "newThread": "New Thread",
     "sendMessage": "Send message",
     "queueList": "Waiting messages",
@@ -1878,6 +1938,7 @@ const catalog = {
     },
     "unified": {
       "welcome": "Welcome to {name}",
+      "sessionEnded": "You were signed out. Sign in again to continue.",
       "email": "Email",
       "emailPlaceholder": "Enter your email address…",
       "password": "Password",
@@ -3071,7 +3132,6 @@ const catalog = {
       "text12b9961bc6a4": "Optional x5t#S256 JWT header value.",
       "text12dc6dbd8fc8": "Falls back to the workspace's configured default agent.",
       "text12f67f8539c4": "Availability",
-      "text13324ae62b23": "This starts a new session that edits {value0}'s source file for you.",
       "text133e716aadbe": "No workspace yet",
       "text13447731697e": "Workspace icon: {value0}. Change it",
       "text134c461eb9c4": "Add a workspace secret",
@@ -3598,7 +3658,6 @@ const catalog = {
       "text4118deee6e13": "Upload files",
       "text4118fb4fed0e": "Removed",
       "text41232780dc9c": "when you bind a connector,",
-      "text412cc9a16edd": "'s source.",
       "text416476d59f76": "Session access updated",
       "text4190c0c7ec72": "Open file",
       "text41a01f64505d": "strategy requires one encrypted JSON object.",
@@ -3987,7 +4046,6 @@ const catalog = {
       "text60a0d83510ea": "Add condition",
       "text60acc53f13a5": "Dark",
       "text60b5535b6518": "schedules schedule cron scheduled tasks webhooks webhook http endpoint incoming request triggers timed recurring",
-      "text60c72685917f": "This starts a new chat to edit",
       "text60cbc40cdfac": "Attach to a workspace — every member inherits the role.",
       "text60d3eb13fad7": "Auto-allowing all permission requests for this session",
       "text60f718418db9": "Resume Trigger",
@@ -5506,7 +5564,6 @@ const catalog = {
       "textdbe0414753c1": "Please wait a moment before trying again.",
       "textdbf362d4f210": "Copy link",
       "textdc0451eb46ce": "Upload Word document",
-      "textdc0a04e35f6e": "Are you sure you want to send?",
       "textdc258e9a953b": "Could not read the server's metadata",
       "textdc380888c4e2": "Loading",
       "textdc40ace03968": "· until {value0}",
@@ -6267,7 +6324,6 @@ const catalog = {
       "textced57bebd466": "Turns this workspace’s schedules and webhooks back on.",
       "agentsListSubagentsTitle": "Subagents",
       "agentsListSubagentsHint": "Other agents call these during a session. Nobody starts a chat with them.",
-      "agentsListAlsoSubagent": "Also a subagent",
       "servedModelTurnRow": "{requested} failed ({reason}) — switched to {served}.",
       "servedModelTurnRowRepeated": "{requested} failed ({reason}) on {count, number} requests — switched to {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {limit reached} rate_limit_exceeded {rate limited} model_busy {busy} provider_reauth_required {needs reconnection} authentication_error {sign-in rejected} provider_not_connected {not connected} model_unavailable {unavailable} context_length_exceeded {context too long} upstream_timeout {timed out} upstream_inactivity_timeout {timed out} upstream_incomplete_stream {stream cut off} upstream_stream_error {stream cut off} other {error}}",
@@ -6512,6 +6568,9 @@ const catalog = {
       "savedDescription": "The agent can sign in now. It sees only the login's name.",
       "modalTitle": "Add a website login",
       "modalDescription": "Check the site before you type the password."
+    },
+    "secretIntakeProvider": {
+      "delivery": "Delivery: model provider key — saved in Models → Providers for this workspace. Only the Kortix model gateway uses it; it never enters a sandbox."
     },
     "sessionEmbed": {
       "sectionTitle": "Embed",
@@ -8145,6 +8204,7 @@ const catalog = {
     "sessions": "Sessions",
     "you": "You",
     "anotherMember": "A teammate",
+    "newGoal": "New goal",
     "paused": "Paused",
     "criteriaMet": "{met} of {total} done criteria met",
     "state": {
@@ -8317,8 +8377,6 @@ const catalog = {
       "actsAsYou": "Acts as the person who starts the session",
       "askToEditAgent": "Ask My Kortix to edit",
       "deleteAgent": "Delete {name}",
-      "deleteTitle": "Delete {name}?",
-      "deleteBody": "My Kortix opens a change request that removes this agent from kortix.yaml. Nothing changes until you merge it.",
       "deletePrompt": "Delete the \"{name}\" agent (its config lives at `{path}`): remove it from kortix.yaml and remove its triggers. Then open a change request so I can review and merge it.",
       "leaveTitle": "Leave with unsaved changes?",
       "leaveBody": "Your changes to {tabs} are not saved.",
@@ -8487,15 +8545,20 @@ const catalog = {
       "previewCopied": "Copied",
       "previewAccessScoped": "Only what the work needs",
       "previewAccessNone": "None",
-      "editInstructionsConfirmTitle": "Please confirm",
-      "editInstructionsConfirmBody": "Are you sure you want to edit the instructions? My Kortix starts a new session to make the change.",
       "colorHelp": "The agent's color in pickers. Saved in kortix.yaml; the pi runtime does not use it yet.",
       "providerOptions": "Provider options",
       "providerOptionsHelp": "Extra settings for the model provider, as JSON. Saved in kortix.yaml; the pi runtime does not apply them yet.",
       "providerOptionsInvalid": "Not valid JSON. The saved value stays until it parses.",
-      "networkEgress": "Network egress",
-      "networkEgressDeclared": "Deny all, declared in kortix.yaml. Not enforced yet: sessions can still reach the network.",
-      "networkEgressNone": "Not declared",
+      "network": "Network",
+      "networkOpen": "Open internet.",
+      "networkOnly": "Only {hosts}. Kortix stays reachable.",
+      "networkNone": "No internet. Kortix stays reachable.",
+      "networkExcept": "The internet except {ranges}.",
+      "networkHelp": "Set in kortix.yaml under environments.{name}.network. Enforced outside the sandbox.",
+      "environmentStale": "Not declared in kortix.yaml: a template made in the dashboard, or an environment that was removed.",
+      "environmentKortixImage": "Kortix image",
+      "environmentKortixImageHelp": "Open internet, no repos and no setup.",
+      "environmentOwnImage": "Own image",
       "requiredConnectors": "Required connectors",
       "requiredConnectorsHelp": "Listed in kortix.yaml (connectors_required). Not enforced: sessions start without them.",
       "models": "Models",
@@ -9686,6 +9749,32 @@ const catalog = {
         "appsFailed": "Could not change the agent's apps.",
         "role": "Role"
       }
+    },
+    "reactions": {
+      "add": "Add reaction",
+      "more": "More",
+      "reactWith": "React with {emoji}",
+      "toggle": "{emoji} reaction, {count}",
+      "reactedBy": "{names} reacted {emoji}",
+      "you": "You",
+      "member": "A member",
+      "reactFailed": "The reaction was not saved",
+      "answerGroup": "Answer: {header}",
+      "answering": "Answering {option}",
+      "voting": "Voting {option}",
+      "undo": "Undo",
+      "votes": "{votes}/{quorum}",
+      "voted": "Vote counted: {votes} of {quorum}",
+      "voteCounted": "Vote counted",
+      "alreadyAnswered": "Someone answered this first",
+      "notAllowed": "Only the person who started this thread or a workspace manager can answer",
+      "answerFailed": "The answer was not sent. Answer in the thread.",
+      "answeredBy": "{name} answered {option}",
+      "feedbackLabel": "Reactions",
+      "feedbackValue": "{up} positive · {down} negative, last {days} days",
+      "answerWith": "Answer {answer}",
+      "yes": "Yes",
+      "no": "No"
     }
   },
   "imageGen": {
@@ -10273,8 +10362,7 @@ const catalog = {
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",
-    "human": "Human",
-    "listLabel": "Model switches"
+    "human": "Human"
   },
   "workspaces": {
     "chooser": {
@@ -10978,7 +11066,50 @@ const catalog = {
     "sortCreated": "Date created",
     "yourSpaces": "Your spaces",
     "sharedWithYou": "Shared with you",
-    "sharedShort": "Shared"
+    "sharedShort": "Shared",
+    "settings": {
+      "title": "Space settings",
+      "open": "Space settings",
+      "navGeneral": "General",
+      "navMembers": "Members",
+      "navFiles": "Files",
+      "navMemory": "Memory",
+      "membersDescription": "People who can see this space and every session in it.",
+      "memoryDescription": "Every session in this space reads these pages. Agents save what the next session needs here.",
+      "nameLabel": "Name",
+      "nameRequired": "Name is required",
+      "descriptionLabel": "Description",
+      "descriptionHint": "What the space is for. It shows on the space page, and every session reads it.",
+      "instructionsLabel": "Instructions",
+      "instructionsHint": "Explain how agents should work in this space. Every session in it follows them.",
+      "instructionsPlaceholder": "Answer in German. Save drafts in /drives/space/drafts. Ask before you email a client.",
+      "characters": "{count} / {max}",
+      "clear": "Reset",
+      "save": "Save",
+      "saved": "Settings saved",
+      "deleteLabel": "Delete space",
+      "deleteAction": "Delete…",
+      "discardTitle": "Discard unsaved changes?",
+      "discardDescription": "Your edits to this space's settings are not saved.",
+      "discard": "Discard",
+      "instructionsReadOnly": "Only the space's creator or a workspace admin can change its instructions.",
+      "instructionsEmpty": "No instructions",
+      "memoryLabel": "Something every session here should know",
+      "memoryPlaceholder": "A decision, a preference, or a fact every session here should know…",
+      "memoryEmpty": "No pages yet. Agents add them as they work.",
+      "unsaved": "Unsaved changes",
+      "deleteHint": "Its sessions stay and leave the space.",
+      "descriptionPlaceholder": "What this space is for",
+      "memoryAuto": "Update automatically",
+      "memoryUpdatedAgo": "Updated {time}",
+      "memoryNeverUpdated": "Not updated yet",
+      "memoryUpdateNow": "Update now",
+      "memoryUpdateHint": "Save what recent sessions in this space decided and learned",
+      "memoryUpdated": "{count, plural, one {Memory updated: # page} other {Memory updated: # pages}}",
+      "memoryUpToDate": "Memory is up to date",
+      "memoryUpdateFailed": "Could not update memory",
+      "memoryAutoFailed": "Could not change automatic updates"
+    }
   },
   "sessionShare": {
     "addPlaceholder": "Add people or groups by name or email…",
@@ -10990,6 +11121,36 @@ const catalog = {
     "remove": "Remove",
     "share": "Share",
     "notMember": "Share a session only with members of this workspace."
+  },
+  "appsList": {
+    "search": "Search Apps",
+    "noMatch": "No App matches",
+    "create": "Create app",
+    "viewLabel": "View",
+    "viewGrid": "Grid",
+    "viewList": "List",
+    "columnName": "Name",
+    "columnStatus": "Status",
+    "columnUpdated": "Updated",
+    "tabsLabel": "Kinds",
+    "tabs": {
+      "all": "All",
+      "app": "Apps",
+      "slides": "Slides",
+      "sheet": "Sheets",
+      "doc": "Docs",
+      "pdf": "PDFs",
+      "page": "Pages"
+    },
+    "kind": {
+      "app": "App",
+      "slides": "Slides",
+      "sheet": "Sheet",
+      "doc": "Doc",
+      "pdf": "PDF",
+      "page": "Page"
+    },
+    "columnKind": "Kind"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",
@@ -11007,6 +11168,10 @@ const catalog = {
     "clarificationFailed": "Could not send clarification. Try again.",
     "discussionLabel": "Discuss the question without answering it",
     "sendClarification": "Send clarification"
+  },
+  "configureComposer": {
+    "title": "New chat",
+    "description": "Edit the request, then send it. Nothing is sent or changed until you press Send."
   }
 };
 

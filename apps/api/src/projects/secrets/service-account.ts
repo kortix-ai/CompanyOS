@@ -8,6 +8,7 @@ import { createServiceAccount } from '../../repositories/service-accounts';
 import { principalScopedMemos } from '../../shared/principal-scoped-memos';
 import { runAuditedTransaction } from '../../shared/audit';
 import { db, withDbTransaction } from '../../shared/db';
+import { isUnattendedSession } from '../session-lifecycle/unattended-runtime-recovery';
 import { encryptProjectSecret } from './envelope';
 
 export function interactiveServiceAccountPerson(actor: Actor, projectId: string, session: {
@@ -16,7 +17,7 @@ export function interactiveServiceAccountPerson(actor: Actor, projectId: string,
 } | undefined): string | null {
   const c = actor.credential;
   if (c.kind !== 'agent_session' || c.serviceAccountKey || !c.sessionId || c.projectId !== projectId || !c.onBehalfOfUserId) return null;
-  if (!session || session.status !== 'running' || session.origin !== 'user' || session.initiatorType !== 'member' || session.initiatorId !== c.onBehalfOfUserId || session.metadata?.deletedAt) return null;
+  if (!session || session.status !== 'running' || session.origin !== 'user' || isUnattendedSession(session) || session.initiatorType !== 'member' || session.initiatorId !== c.onBehalfOfUserId || session.metadata?.deletedAt) return null;
   return c.onBehalfOfUserId;
 }
 

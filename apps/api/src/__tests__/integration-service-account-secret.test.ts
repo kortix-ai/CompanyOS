@@ -118,6 +118,7 @@ test('human credential cannot use the session-only operation', async () => {
 test('trigger, headless, spoofed initiator and non-running sessions cannot mint', async () => {
   const variants: Array<Partial<typeof projectSessions.$inferInsert>> = [
     { origin: 'trigger', initiatorType: 'trigger' },
+    { origin: 'user', initiatorType: 'member', metadata: { spawned_by_session: crypto.randomUUID() } },
     { origin: 'backend', initiatorType: 'api' },
     { initiatorId: crypto.randomUUID() },
     { status: 'stopped' },

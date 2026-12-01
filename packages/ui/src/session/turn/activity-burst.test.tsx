@@ -22,7 +22,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ActivityBurst, ActivityGroupStep, sameActivityGroupStepProps } from './activity-burst';
+import { ActivityBurst, ActivityGroupStep, AgentsWorkingContext, LiveStepsContext, sameActivityGroupStepProps } from './activity-burst';
 import { ActivityStep, iconFor } from './activity-step';
 import { isAnsweredQuestionCall } from './answered-question-step';
 import { WorkFoldContext } from './turn-work-accordion';
@@ -701,7 +701,47 @@ describe('ActivityBurst', () => {
     expect(markup).toContain('Completed 3 steps');
   });
 
-  test('a lone thought is bare too — the Thinking row labels itself', () => {
+  test('a run that started agents says while they work, and keeps its line for a lone agent (KRTX-5238)', () => {
+    const agent = (id: string, child: string) =>
+      ({ ...done(id, 'agent', { description: `Job ${id}` }), state: { status: 'completed', input: { description: `Job ${id}` }, output: 'started', metadata: { sessionId: child } } }) as unknown as Part;
+    const parts = [agent('1', 'ses_child_1'), agent('2', 'ses_child_2'), done('3', 'bash', { command: 'date' })];
+    const render = (working: ReadonlySet<string>, input: Part[] = parts) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider locale="en" onError={() => {}}>
+            <AgentsWorkingContext.Provider value={working}>
+              <ActivityBurst blocks={blocksOf(input, { live: false })} sessionId="session-1" working={false} disableNavigation />
+            </AgentsWorkingContext.Provider>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      );
+    expect(render(new Set(['ses_child_2']))).toContain('· 1 working');
+    expect(render(new Set())).not.toContain('working');
+    // One agent still out: its run keeps the summary line that says so, never only the bare row.
+    expect(render(new Set(['ses_child_1']), [agent('1', 'ses_child_1')])).toContain('· 1 working');
+  });
+
+  test('the live line names the work so far, then the current step, and keeps the turn\'s clock (KRTX-5238)', () => {
+    // It read only "Thinking" over a long run of commands, with a clock that restarted on mount.
+    const done = (id: string, command: string) => tool(id, 'bash', { status: 'completed', input: { command }, output: 'ok', title: command, metadata: {}, time: { start: 1, end: 2 } });
+    const markup = (live: { sessionId: string; label: string; startedAt?: number | null } | null) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={new QueryClient()}>
+          <IntlTestProvider locale="en" onError={() => {}}>
+            <LiveStepsContext.Provider value={live}>
+              <ActivityBurst blocks={blocksOf([done('a', 'echo one'), done('b', 'echo two')], { live: true })} sessionId="session-1" working isTrailing disableNavigation />
+            </LiveStepsContext.Provider>
+          </IntlTestProvider>
+        </QueryClientProvider>,
+      );
+    const html = markup({ sessionId: 'session-1', label: 'Thinking', startedAt: Date.now() - 125_000 });
+    expect(html).toMatch(/Ran 2 commands · Thinking/);
+    expect(html).toContain('2m 5s');
+    // No live line: the summary alone, no clock.
+    expect(markup(null)).not.toContain('· Thinking');
+  });
+
+  test('a lone thought is bare too — the thought row labels itself', () => {
     // It was excluded while a thought was unlabelled prose with no trigger of
     // its own. `ThoughtChainStep` gave it a label and a caret, so the burst no
     // longer has to be its door.
@@ -714,7 +754,7 @@ describe('ActivityBurst', () => {
       } as unknown as Part,
     ]);
     expect(markup).not.toContain('Completed 1 step');
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
   });
 
   test('a settled thought is a closed row, not a wall of prose', () => {
@@ -730,7 +770,7 @@ describe('ActivityBurst', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).not.toContain('Weighing two schemas');
   });
 
@@ -743,8 +783,8 @@ describe('ActivityBurst', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(rowNodes(triggerRow(markup, 'Thinking'))).toBe(
-      '<div class="select-none text-foreground/80 hover:text-foreground flex w-full cursor-pointer items-center gap-3 text-left text-sm leading-[1.5] transition-colors" role="button" aria-expanded="false" tabindex="0"><span class="font-medium tabular-nums">Thinking</span><svg class="text-muted-foreground size-3.5 flex-none transition-transform group-data-[state=open]/step:rotate-90"/></div>',
+    expect(rowNodes(triggerRow(markup, 'Thought'))).toBe(
+      '<div class="select-none text-foreground/80 hover:text-foreground flex w-full cursor-pointer items-center gap-3 text-left text-sm leading-[1.5] transition-colors" role="button" aria-expanded="false" tabindex="0"><span class="font-medium tabular-nums">Thought</span><svg class="text-muted-foreground size-3.5 flex-none transition-transform group-data-[state=open]/step:rotate-90"/></div>',
     );
   });
 
@@ -763,7 +803,7 @@ describe('ActivityBurst', () => {
     expect(markup).toContain('Thought for 12s');
   });
 
-  test('a thought under a second stays plain "Thinking"', () => {
+  test('a settled thought under a second, or with no timing, says plain "Thought" (KRTX-5238)', () => {
     // `formatDuration` returns '' below 1000ms on purpose. A row saying "0s" is
     // worse than one saying nothing, and the same fallback covers a provider
     // that sends no timing at all.
@@ -775,13 +815,13 @@ describe('ActivityBurst', () => {
         time: { start: 1_700_000_000_000, end: 1_700_000_000_400 },
       } as unknown as Part,
     ]);
-    expect(timed).toContain('>Thinking<');
+    expect(timed).toContain('>Thought<');
     expect(timed).not.toContain('Thought for');
 
     const untimed = renderBurst([
       { id: 'r', type: 'reasoning', text: 'Weighing two schemas' } as unknown as Part,
     ]);
-    expect(untimed).toContain('Thinking');
+    expect(untimed).toContain('>Thought<');
     expect(untimed).not.toContain('Thought for');
   });
 
@@ -827,7 +867,7 @@ describe('ActivityBurst', () => {
       ],
       { working: true, isTrailing: true, open: true },
     );
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).not.toContain('Weighing two schemas');
     expect(shimmeringThoughts(markup)).toBe(0);
   });
@@ -852,12 +892,14 @@ describe('ActivityBurst', () => {
       expect(markup).not.toContain('pnpm build');
     });
 
-    test('…normal density stays collapsed too (KRTX-5238), and the reader\'s open shows the command', () => {
-      // The control: proves the assertion above can fail. Without it, a
-      // refactor that stopped rendering the command at all would keep the
-      // minimal test green for the wrong reason.
-      expect(renderBurst(liveParts(), { working: true, isTrailing: true })).not.toContain('pnpm build');
-      expect(renderBurst(liveParts(), { working: true, isTrailing: true, open: true })).toContain('pnpm build');
+    test('…normal density opens the run while it works, so its steps show as they happen, and folds it once it settles (KRTX-5238)', () => {
+      // The control: proves the minimal assertion above can fail. A closed "Thinking" line over
+      // running commands read as nothing happening, and left the density setting doing nothing.
+      expect(renderBurst(liveParts(), { working: true, isTrailing: true })).toContain('pnpm build');
+      const settled: Part[] = [done('1', 'read', { filePath: '/workspace/a.ts' }), done('2', 'bash', { command: 'pnpm build' })];
+      expect(renderBurst(settled, { working: false, isTrailing: true })).not.toContain('pnpm build');
+      // An earlier run, no longer the turn's last segment, stays folded while the turn works.
+      expect(renderBurst(liveParts(), { working: true, isTrailing: false })).not.toContain('pnpm build');
     });
 
     test('a live bare thought keeps its text behind the caret', () => {
@@ -1254,7 +1296,7 @@ describe('bare row alignment', () => {
         time: { start: 1, end: 2 },
       } as unknown as Part,
     ]);
-    expect(markup).toContain('Thinking');
+    expect(markup).toContain('>Thought<');
     expect(markup).toContain(RAIL_SHOWS);
   });
 });

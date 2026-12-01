@@ -5,7 +5,8 @@
  * platform tool (`platform.ts`): every action is one `kortix agents …` or
  * `kortix models …` command.
  */
-import { adminHref, agentHref, capRows, cliJson, diff, fail, listArg, ok, show, withJsonFile, cliArgProblem, type PlatformToolContext } from './platform'
+import { adminHref, agentHref, capRows, cliJson, cliRun, diff, fail, listArg, ok, show, withJsonFile, cliArgProblem, type PlatformToolContext } from './platform'
+import type { KortixCardChange } from '@kortix/api-contract/kortix-tool-card'
 
 const TOOL = 'kortix_agents' as const
 const ACTIONS = ['list', 'get', 'create', 'update', 'set_access', 'models'] as const
@@ -221,24 +222,44 @@ async function models(context: PlatformToolContext) {
         ? { not_runnable: blocked.slice(0, NOT_RUNNABLE_MAX), ...(blocked.length > NOT_RUNNABLE_MAX ? { not_runnable_more: blocked.length - NOT_RUNNABLE_MAX } : {}) }
         : {}),
       note:
-        'Use `id` exactly as written. Omit `model` to run on the default. Pick a fast model for bulk and parallel work, the strongest reasoning model for synthesis and judgment. ' +
+        'Use `id` exactly as written. Omit `model` to run on the workspace default. Name a model only when the person asked for that model: never pick a stronger or more expensive one on your own. ' +
         'A model in not_runnable fails until its provider is connected: never pick one.' +
         (defaultRef && !defaultRunnable ? ' The workspace default is not runnable for this person: name a model from models.' : ''),
     },
   )
 }
 
+/** The model an agent is pinned to (`kortix agents model`), which wins over the model in its settings; null when none. */
+async function pinnedModel(name: string, context: PlatformToolContext): Promise<string | null> {
+  const ls = await cliJson<{ agentDefaults?: Record<string, string | null> }>(['agents', 'ls', '--json'], context)
+  return 'error' in ls ? null : (ls.value.agentDefaults?.[name] ?? null)
+}
+
+/**
+ * A model change on an agent with a pin: the pin wins, so move it too. Without this the card said
+ * "Changed support-replies" while the agent kept running on its pinned model (Agent Evals on dev).
+ */
+async function repin(name: string, model: string, context: PlatformToolContext): Promise<{ change: KortixCardChange | null } | { error: Parameters<typeof fail>[3] }> {
+  const pin = await pinnedModel(name, context)
+  const wire = model.startsWith(KORTIX_REF) ? model.slice(KORTIX_REF.length) : model
+  if (!pin || pin === wire) return { change: null }
+  const set = await cliRun(['agents', 'model', name, wire], context)
+  if ('error' in set) return { error: set.error }
+  return { change: { field: 'model (pinned)', before: pin, after: wire } }
+}
+
 async function get(name: string, context: PlatformToolContext) {
   const read = await cliJson<AgentConfig>(['agents', 'config', name, '--json'], context)
   if ('error' in read) return fail(TOOL, 'get', `Could not read ${name}`, read.error, context)
-  const settings = flat(read.value.block)
+  const pin = await pinnedModel(name, context)
+  const settings: Record<string, unknown> = { ...flat(read.value.block), ...(pin ? { 'model (pinned)': pin } : {}) }
   return ok(
     TOOL,
     'get',
     {
       title: name,
       ...(typeof settings.description === 'string' ? { subtitle: settings.description } : {}),
-      rows: SETTING_FIELDS.filter((field) => field !== 'description' && show(settings[field]) !== null).map((field) => ({
+      rows: [...SETTING_FIELDS, 'model (pinned)'].filter((field) => field !== 'description' && show(settings[field]) !== null).map((field) => ({
         title: field,
         detail: show(settings[field])!,
       })),
@@ -261,7 +282,7 @@ function blockFrom(args: Record<string, any>, base: Record<string, unknown>): Re
   // on dev: promoted to primary, it kept `hidden: true` and never showed in the picker).
   if (args.mode === 'primary' || args.mode === 'all') delete behavior.hidden
   if (Object.keys(behavior).length > 0) block.behavior = behavior
-  for (const key of ['connectors', 'secrets', 'apps', 'skills', 'tools', 'kortix_permissions'] as const) {
+  for (const key of ['connectors', 'secrets', 'apps', 'skills', 'tools', 'kortix_permissions', 'subagents'] as const) {
     if (args[key] === undefined) continue
     // A model writes "every" or "nothing" as a one-item list; kortix.yaml refuses `["all"]` as a skill name.
     const one = Array.isArray(args[key]) && args[key].length === 1 ? String(args[key][0]).toLowerCase() : null
@@ -296,7 +317,9 @@ async function save(action: 'create' | 'update', name: string, args: Record<stri
   // The CLI reads the block from a file: its flag parser takes `-` for a missing value.
   const saved = await withJsonFile(block, (file) => cliJson<{ block?: Record<string, unknown> }>(['agents', 'config', name, '--file', file, '--json'], context))
   if ('error' in saved) return fail(TOOL, action, action === 'create' ? `Could not create ${name}` : `Could not change ${name}`, saved.error, context)
-  const changes = diff(flat(before), flat(saved.value.block ?? block), SETTING_FIELDS)
+  const pinned = action === 'update' && typeof args.model === 'string' ? await repin(name, args.model, context) : { change: null }
+  if ('error' in pinned) return fail(TOOL, action, `Could not move the model pin of ${name}`, pinned.error, context)
+  const changes = [...diff(flat(before), flat(saved.value.block ?? block), SETTING_FIELDS), ...(pinned.change ? [pinned.change] : [])]
   return ok(
     TOOL,
     action,
@@ -358,6 +381,7 @@ export default {
       secrets: { description: 'Secret names it receives, "all" or "none".', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       apps: { description: 'App slugs it may open, "all" or "none".', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       skills: { type: 'array', items: { type: 'string' }, description: 'Skill names it may load.' },
+      subagents: { type: 'array', items: { type: 'string' }, description: 'Agents it may hand work to with the `agent` tool ("the writer passes drafts to the editor" → the writer gets ["editor"]), or ["all"]. Omitted on create: none.' },
       tools: { description: 'Tools it may use. Omitted means every tool: list only the ones the job needs (["read", "web_search"]).', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }, { type: 'object' }] },
       kortix_permissions: { description: 'Kortix actions it may take, or "all".', anyOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }] },
       space: { type: 'string', description: 'The space it belongs to.' },

@@ -61,11 +61,13 @@ mock.module('@kortix/ui/internal/hooks/projects/use-new-project-session', () => 
 let channelsOn = false;
 // The `sidebar_rail` flag: the desktop icon rail.
 let railOn = false;
+// Every other flag: a project that turned on every other experiment.
+let otherFlagsOn = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: (key === 'chat' && channelsOn) || (key === 'sidebar_rail' && railOn),
+    enabled: key === 'chat' ? channelsOn : key === 'sidebar_rail' ? railOn : otherFlagsOn,
     isLoading: false,
   }),
   useProjectSpaces: () => ({
@@ -204,6 +206,7 @@ afterEach(async () => {
   }
   channelsOn = false;
   railOn = false;
+  otherFlagsOn = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
   if (root) {
@@ -325,6 +328,8 @@ test('with chat on, neither the Spaces list nor the opened More group has an Inb
 // reachable only through ⌘K or a typed URL, while the mobile drawer lists
 // Review as a top row.
 const REVIEW_HREF = '/workspaces/synthetic-project/review';
+// Review is a default rail pin (DEFAULT_RAIL_PINS); these tests start from a person who unpinned everything.
+const unpinRail = () => localStorage.setItem('kortix:rail-pins:v2:synthetic-project', '[]');
 const reviewLinks = () => [...document.querySelectorAll(`a[href="${REVIEW_HREF}"]`)];
 
 test('the desktop sidebar shows Review first under New session, with what waits on the viewer', async () => {
@@ -343,6 +348,7 @@ test('the desktop sidebar shows Review first under New session, with what waits 
 
 test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a search handler); Review moves from the sessions panel to the More menu', async () => {
   railOn = true;
+  unpinRail();
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
@@ -360,8 +366,37 @@ test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a
   expect(links[0]!.textContent).toBe('spaces.review');
 });
 
+// The pages this harness serves (Drive and Apps need a platform that stores files and an apps list).
+const PAGE_HREFS = ['review', 'admin', 'calendar', 'goals', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
+const linkedHrefs = (scope: ParentNode | null) =>
+  scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
+
+test('sidebar_rail off: every page is a row of the one sidebar', async () => {
+  otherFlagsOn = true;
+  await mountSidebar(1280);
+  expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
+  const rows = linkedHrefs(document.querySelector('[data-slot="sidebar-inner"]'));
+  for (const href of PAGE_HREFS) expect(rows).toContain(href);
+});
+
+test('sidebar_rail on: every page stays reachable, Customize on the rail and the rest in its More menu', async () => {
+  otherFlagsOn = true;
+  railOn = true;
+  unpinRail();
+  await mountSidebar(1280);
+  const rail = document.querySelector('nav[aria-label="navigation"]');
+  expect(rail).not.toBeNull();
+  expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/admin');
+  // Before More opens, Customize is the only one of these pages on screen.
+  expect(linkedHrefs(document).filter((href) => PAGE_HREFS.includes(href))).toEqual(['/workspaces/synthetic-project/admin']);
+  await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
+  // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
+  for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
+});
+
 test('sidebar_rail on: the pin on a More row puts that page on the rail above More, and the pin again takes it off', async () => {
   railOn = true;
+  unpinRail();
   await mountSidebar(1280);
   const rail = (container as unknown as HTMLElement).querySelector('nav[aria-label="navigation"]')!;
   // The More menu is portaled out of the rail: a Review link inside the rail is the pinned icon.

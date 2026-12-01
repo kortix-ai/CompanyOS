@@ -292,7 +292,9 @@ async function agentsLs(ctx: ProjectCtx, json: boolean): Promise<number> {
   const fallback = d.projectDefault ?? d.accountDefault ?? d.platformDefault ?? 'unavailable';
   process.stdout.write('\n');
   process.stdout.write(
-    `  ${C.dim}Default (workspace → account → platform): ${C.reset}${C.bold}${fallback}${C.reset}\n\n`,
+    `  ${C.dim}Default (workspace → account → platform): ${C.reset}${C.bold}${fallback}${C.reset}\n` +
+      // The platform default is Kortix's; a workspace default overrides it.
+      `  ${C.dim}Change it: ${C.reset}${C.cyan}kortix models default <model-id>${C.reset}\n\n`,
   );
   if (agents === null) {
     const entries = Object.entries(pins).sort((a, b) => a[0].localeCompare(b[0]));
@@ -621,13 +623,13 @@ function savedPromptFile(resp: { block: AgentConfigBlock }, sent: AgentConfigBlo
  *  in apps/api/src/projects/routes/agent-config.ts, a strict schema).
  *  `repository_access` and `workspace` are obsolete: the API accepts and drops them. */
 const AGENT_CONFIG_PUT_KEYS = new Set([
-  'enabled', 'tools', 'sandbox', 'connectors', 'connectors_required', 'connectors_personal',
+  'enabled', 'tools', 'environment', 'sandbox', 'connectors', 'connectors_required', 'connectors_personal',
   'secrets', 'skills', 'apps', 'kortix_permissions', 'subagents', 'commands', 'extensions',
   'codemode', 'kortix_cli', 'repository_access', 'workspace', 'file', 'behavior',
 ]);
 
 /** `a.b.c=value` → set `a.b.c`. The value is JSON when it parses, else a
- *  string, so `enabled=false` and `sandbox=node22` both do the obvious thing. */
+ *  string, so `enabled=false` and `environment=node22` both do the obvious thing. */
 function applySet(block: Record<string, unknown>, assignment: string): string | null {
   const eq = assignment.indexOf('=');
   if (eq <= 0) return `--set needs <key>=<value>, got "${assignment}"`;

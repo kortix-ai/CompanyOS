@@ -32,6 +32,7 @@ import {
 import { isKortixProject, LINK_LOCATION, loadLink, migrateLegacyLink, saveLink } from '../project-link.ts';
 import { promptSecret } from '../prompts.ts';
 import { C, help, status } from '../style.ts';
+import { terminalSafe } from '../token-denial.ts';
 import { projectWebUrl } from '../web-url.ts';
 import { ensureConnectorsConnected, reconcileShippedManifest } from './ship-connectors.ts';
 import { declaredTemplateSlugs, reconcileTemplates, writeReconcileLines } from './sandboxes-build.ts';
@@ -186,11 +187,13 @@ export async function runShip(argv: string[]): Promise<number> {
     !flags.project && link && link.host !== hostName &&
     (link.host || (link.host_url && hostUrl && !sameApiBase(link.host_url, hostUrl)))
   ) {
-    const linked = link.host ? `host "${link.host}"${link.host_url ? ` (${link.host_url})` : ''}` : link.host_url;
+    // The link is a file in the checkout: print its fields without their control sequences.
+    const linkUrl = link.host_url && terminalSafe(link.host_url);
+    const linked = link.host ? `host "${terminalSafe(link.host)}"${linkUrl ? ` (${linkUrl})` : ''}` : linkUrl;
     const linkedUrl = link.host_url;
-    const linkedHost = link.host ?? (linkedUrl ? listHosts().find(({ host }) => sameApiBase(host.url, linkedUrl))?.name : undefined);
+    const linkedHost = link.host ? terminalSafe(link.host) : linkedUrl ? listHosts().find(({ host }) => sameApiBase(host.url, linkedUrl))?.name : undefined;
     const lines = [
-      status.err(`Host mismatch: this folder is linked to workspace ${link.project_id} on ${linked}, not on host "${hostName}"${hostUrl ? ` (${hostUrl})` : ''}.`),
+      status.err(`Host mismatch: this folder is linked to workspace ${terminalSafe(link.project_id)} on ${linked}, not on host "${hostName}"${hostUrl ? ` (${hostUrl})` : ''}.`),
       linkedHost ? `  ${C.dim}• Ship to the linked host:${C.reset}  ${C.cyan}kortix ship --host ${linkedHost}${C.reset}` : '',
       `  ${C.dim}• Ship a workspace on "${hostName}":${C.reset}  ${C.cyan}kortix ship --host ${hostName} --workspace <id>${C.reset}`,
       `  ${C.dim}• Or bind this folder to it:${C.reset}  ${C.cyan}kortix workspaces link <id> --host ${hostName}${C.reset}`,

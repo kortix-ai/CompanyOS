@@ -218,7 +218,7 @@ export function SessionOverridesControl({ onSave, ...contentProps }: SessionOver
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon-md"
           disabled={contentProps.saving}
           aria-label={t('sessionOverrides')}
         >

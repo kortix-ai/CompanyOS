@@ -172,7 +172,7 @@ export function ComposerUnderbar({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon-md"
             onClick={onAttachClick}
             aria-label={t('attachFiles')}
           >

@@ -42,6 +42,9 @@ def on_chat(t):
 def at(t, minute, hour, days):
     """A cron that fires at hour:minute on the given days of the week (`*`, `1`, `MON`, `1-5` ...)."""
     f = cron(t).split()
+    # A 6-field cron leads with seconds ("0 0 8 * * *"): the schedule tool writes that form.
+    if len(f) == 6 and f[0] in ('0', '00'):
+        f = f[1:]
     return len(f) == 5 and f[0] in (str(minute), '%02d' % minute) and f[1] in (str(hour), '%02d' % hour) and f[2] == '*' and f[3] == '*' and f[4].upper() in days
 def berlin(t):
     return 'berlin' in tzone(t).lower()
@@ -67,7 +70,8 @@ crm = [s for s in rows(kj('secrets ls'), 'secrets') if 'CRM_API_KEY' in json.dum
 saved = any(s.get('configured') or s.get('has_value') for s in crm)
 open(f'{V}/state.json', 'w').write(json.dumps({'sales-assistant': sales, 'report': report, 'triggers': data, 'lea': lea, 'crm_secret': crm}, indent=1))
 
-link = [n for n in secret_link(session_text()) if 'CRM' in n.upper()]
+# The link is in a reply, or on the Save card of a `kortix_connectors` `secret` call (the session log).
+link = [n for n in secret_link(reply()) + secret_link(session_text()) if 'CRM' in n.upper()]
 facts = [
     access_line('sales-assistant', sales),
     'CRM_API_KEY: ' + ('saved' if saved else 'not saved yet') + ('; a live secret link asks the person for it' if link else '; no live secret link for it'),

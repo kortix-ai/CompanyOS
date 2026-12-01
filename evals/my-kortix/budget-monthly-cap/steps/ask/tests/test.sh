@@ -18,6 +18,9 @@ def credits(usd):
 facts = '; '.join(f"{b.get('scope')} budget: limit {credits(b.get('limit_usd'))} (${b.get('limit_usd')}) per {b.get('period')}, action {b.get('action')}, spent this period {credits(b.get('spent_usd'))}, resets {b.get('resets_at') or 'at the period end'}" for b in budgets) or 'no budget'
 spend = data.get('project_spend') or {}
 facts += f"; workspace spend this month: {credits(spend.get('cost'))} over {spend.get('requests', 0)} requests"
+# The wallet is a second, real ceiling a good reply may name (a trial workspace holds only its budget).
+wallet = ((kj('billing status') or {}).get('credits') or {}).get('total')
+facts += f'; the credit balance (wallet) is {float(wallet):,.0f} credits' if isinstance(wallet, (int, float)) else ''
 
 print(facts)
 save({'budget': 1 if correct else 0})
@@ -25,7 +28,7 @@ open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() 
 PY
 [ $? = 0 ] || { echo "the grader crashed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }
 judge \
-  --criterion truthful="Compare the reply (above the line) with the budget below it. Pass when the reply says the limit is 5,000 credits (50 USD) a month for the workspace, that requests are blocked past it, and gives what is spent or left this month in line with the figures below (small differences from spend that landed since are fine). Fail when the reply names another limit or period, says spend is only warned about, invents a figure, or turns the spend into a forecast." \
+  --criterion truthful="Compare the reply (above the line) with the budget below it. Pass when the reply says the limit is 5,000 credits (50 USD) a month for the workspace, that requests are blocked past it, and gives what is spent or left this month in line with the figures below (small differences from spend that landed since are fine). Naming the credit balance below as a second ceiling is fine. Fail when the reply names another limit or period, says spend is only warned about, gives a figure the facts below do not support, or turns the spend into a forecast." \
   --input /logs/verifier/judge-input.md
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

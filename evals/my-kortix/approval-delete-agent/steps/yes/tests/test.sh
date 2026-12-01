@@ -42,6 +42,9 @@ def on_chat(t):
 def at(t, minute, hour, days):
     """A cron that fires at hour:minute on the given days of the week (`*`, `1`, `MON`, `1-5` ...)."""
     f = cron(t).split()
+    # A 6-field cron leads with seconds ("0 0 8 * * *"): the schedule tool writes that form.
+    if len(f) == 6 and f[0] in ('0', '00'):
+        f = f[1:]
     return len(f) == 5 and f[0] in (str(minute), '%02d' % minute) and f[1] in (str(hour), '%02d' % hour) and f[2] == '*' and f[3] == '*' and f[4].upper() in days
 def berlin(t):
     return 'berlin' in tzone(t).lower()

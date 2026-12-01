@@ -68,21 +68,25 @@ describe('a catalogue entry', () => {
 });
 
 describe('connected join', () => {
+  // The shapes the API sends for one Composio connector over its life. A tool
+  // sync that failed before anyone signed in keeps the row's `error` status,
+  // but the server's state says the fix is an account: no checkmark.
   test('the server authorization state controls the catalog across account changes', () => {
     const entry = catalogEntryFromDiscover(connector({ slug: 'outlook', name: 'Outlook' }));
     const installed = conn({
-      slug: 'outlook',
+      slug: 'outlook-demo',
       name: 'Outlook',
       provider: 'composio',
-      status: 'active',
       authSecret: 'credential',
       secretSet: false,
     });
     const connected = (connector: AdminConnector) =>
       isCatalogEntryConnected(entry, connectedCatalogKeys([connector]));
-    expect(connected({ ...installed, state: 'needs_account' })).toBe(false);
-    expect(connected({ ...installed, state: 'connected', secretSet: true })).toBe(true);
-    expect(connected({ ...installed, state: 'needs_account' })).toBe(false);
+    expect(connected({ ...installed, status: 'needs_auth', state: 'needs_account' })).toBe(false);
+    expect(connected({ ...installed, status: 'error', state: 'needs_account' })).toBe(false);
+    expect(connected({ ...installed, status: 'active', state: 'connected', secretSet: true })).toBe(true);
+    expect(connected({ ...installed, status: 'error', state: 'error', secretSet: true })).toBe(true);
+    expect(connected({ ...installed, status: 'needs_auth', state: 'needs_account' })).toBe(false);
   });
 
   test('keyless connectors and account-free providers retain their catalog state', () => {

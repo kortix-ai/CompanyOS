@@ -152,8 +152,10 @@ export function foldKey(value: string): string {
 export function connectedCatalogKeys(connectors: readonly AdminConnector[]): ReadonlySet<string> {
   const keys = new Set<string>();
   for (const connector of connectors) {
-    // Use the same authorization state as the connector page, including
-    // modern APIs whose legacy status remains active before sign-in.
+    // A connector row is not a working connection. Read the same tone as the
+    // connector page: the server's `state`, which says `needs_account` even
+    // when the row's `status` is `error` (a tool sync that failed before
+    // anyone signed in). A real error with an account keeps its checkmark.
     if (connectorStatusTone(connector) === 'account') continue;
     keys.add(`provider:${connector.provider}`);
     keys.add(foldKey(connector.slug));

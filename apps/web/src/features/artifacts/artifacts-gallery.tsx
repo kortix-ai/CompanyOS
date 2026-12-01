@@ -123,9 +123,10 @@ export function ArtifactsGallery({ projectId }: { projectId: string }) {
   const appList = useWorkspaceApps(projectId);
   const canAdminApps = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
   const apps = folderId ? [] : gridApps(appList.data ?? [], canAdminApps);
-  // Apps show only at the root: there a failed or pending App list must not read as an empty gallery.
+  // Apps show only at the root, under All: there a pending or failed App list must not read as
+  // an empty gallery. The failure itself shows at the root on every tab.
   const appsFailed = !folderId && appList.isError && !appList.data;
-  const appsLoading = !folderId && appList.isLoading;
+  const appsListed = !folderId && scope === 'all';
   // An artifact sits in its bound space, else its agent's space, else Project-wide.
   // Spaces are Work in progress: with `chat` off every artifact is
   // project-wide, and the page shows no filter, chip or "Move to space".
@@ -261,9 +262,9 @@ export function ArtifactsGallery({ projectId }: { projectId: string }) {
                 ))}
               </div>
             ) : (<>
-              {shown.length === 0 && !shownApps.length && !create.isPending && (appsLoading || (paged && filtered && (server.isLoading || server.isPlaceholderData))) ? (
+              {shown.length === 0 && !shownApps.length && !create.isPending && ((appsListed && appList.isLoading) || (paged && filtered && (server.isLoading || server.isPlaceholderData))) ? (
                 <div role="status" aria-label={tCommon('loading')} className="flex justify-center py-12"><Loading className="size-5" /></div>
-              ) : shown.length === 0 && !shownApps.length && !create.isPending && !appsFailed ? (
+              ) : shown.length === 0 && !shownApps.length && !create.isPending && !(appsListed && appsFailed) ? (
               <EmptyState
                 title={
                   q || scope !== 'all'

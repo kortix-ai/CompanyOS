@@ -263,3 +263,18 @@ test('a project with no docs claims no empty gallery while its Apps load or fail
     expect(container.textContent).toContain('No artifacts yet');
   } finally { artifacts.push(...docs); }
 });
+
+test('a tab that never lists Apps keeps its empty state while the App list loads or fails', async () => {
+  const docs = artifacts.splice(0);
+  try {
+    for (const state of ['loading', 'error'] as const) {
+      appsState = state;
+      await act(render);
+      const pinned = [...document.body.querySelectorAll('[role="tab"]')].find((t) => t.textContent === 'Pinned');
+      if (!(pinned instanceof HTMLElement)) throw new Error('missing the Pinned tab');
+      await act(() => pinned.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
+      expect(container.textContent).toContain('No artifacts match');
+      expect(document.querySelector('#artifact-gallery-panel [role="status"]')).toBeNull();
+    }
+  } finally { artifacts.push(...docs); }
+});

@@ -1912,6 +1912,13 @@
       "when": 1796148294140,
       "tag": "20261201180454_chat_delivery_health",
       "breakpoints": true
+    },
+    {
+      "idx": 273,
+      "version": "7",
+      "when": 1796164061791,
+      "tag": "20261201222741_trigger_pause_exempt",
+      "breakpoints": true
     }
   ]
 }

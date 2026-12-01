@@ -42,6 +42,7 @@ import {
   isNoGroupActivityTool,
   toolCallMetadata,
   toolCallConnectorSignIns,
+  toolCallScheduledTriggers,
   toolKind,
   normalizeActivityToolName,
 } from '@kortix/sdk';
@@ -165,6 +166,7 @@ import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessi
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
+import { callArmedWhilePaused } from '../tool/scheduling-pause-notice';
 
 /** The agent whose mark stands in when a row does not name its agent. */
 const DEFAULT_AGENT_SLUG = 'kortix';
@@ -1491,8 +1493,13 @@ const standaloneCallIds = useMemo(() => {
       ids.add(permission.tool.callID);
     }
   }
+  // A call that armed a schedule while triggers were paused: its paused card
+  // waits on the person, so the call stands alone, out of its burst.
+  for (const block of blocks) {
+    if (block.type === 'tool_call' && callArmedWhilePaused(toolCallScheduledTriggers(block))) ids.add(block.call_id);
+  }
   return ids;
-}, [permissions, sessionId]);
+}, [permissions, sessionId, blocks]);
 /**
  * The turn's blocks, cut into bursts / standalone tools / text.
  *
@@ -2007,7 +2014,9 @@ export function messageOnlySegments(
       isNoGroupActivityTool(segment.block.name) ||
       !!getPermissionForTool(options.permissions, segment.block.call_id) ||
       // The call that started a connector sign-in: its Connect card waits on the person.
-      toolCallConnectorSignIns(segment.block).length > 0
+      toolCallConnectorSignIns(segment.block).length > 0 ||
+      // The call that armed a schedule while triggers were paused: its paused card does too.
+      callArmedWhilePaused(toolCallScheduledTriggers(segment.block))
     );
   };
   // Settled: the agent's own words stay where it said them (the sentences between its steps), then

@@ -24014,6 +24014,25 @@
     "bannerTitle": "Alle Trigger in diesem Workspace sind pausiert",
     "bannerDescription": "Hier läuft nichts von selbst, bis ein Inhaber oder Admin sie in den Workspace-Einstellungen fortsetzt. Ein manuell ausgeführter Auslöser funktioniert weiterhin."
   },
+  "schedulingPause": {
+    "title": "Trigger sind pausiert",
+    "bodyReminder": "Diese Erinnerung ist gespeichert, läuft aber erst, wenn die Trigger in diesem Workspace fortgesetzt werden.",
+    "bodyTrigger": "Dieser Trigger ist gespeichert, läuft aber erst, wenn die Trigger in diesem Workspace fortgesetzt werden.",
+    "bodyMany": "Diese Zeitpläne sind gespeichert, laufen aber erst, wenn die Trigger in diesem Workspace fortgesetzt werden.",
+    "askManager": "Alle, die diesen Workspace verwalten, können sie fortsetzen.",
+    "askOwner": "Ein Inhaber oder Admin kann sie fortsetzen.",
+    "resume": "Alle Trigger fortsetzen",
+    "runThisOne": "Nur diesen ausführen",
+    "runThese": "Nur diese ausführen",
+    "viewTriggers": "Trigger ansehen",
+    "exempt": "Läuft, während Trigger pausiert sind",
+    "confirmTitle": "Alle Trigger fortsetzen?",
+    "confirmDescription": "Für diesen Workspace pausierte Trigger laufen wieder. Einzeln pausierte Trigger bleiben pausiert. Ein während der Pause verpasster Zeitplan läuft einmal.",
+    "confirmAction": "Alle fortsetzen",
+    "resumedToast": "Trigger fortgesetzt",
+    "resumeFailed": "Trigger konnten nicht fortgesetzt werden. Versuche es erneut.",
+    "exemptFailed": "Konnte diesen nicht freigeben. Versuche es erneut."
+  },
   "triggerConditions": {
     "operatorLabel": "Bedingung {value0} — Operator",
     "equals": "ist",

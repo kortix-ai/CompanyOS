@@ -24014,6 +24014,25 @@
     "bannerTitle": "Tutti i trigger di questo workspace sono in pausa",
     "bannerDescription": "Qui nulla si avvia da solo finché un proprietario o un amministratore non le riprende nelle impostazioni del workspace. Eseguire un trigger a mano funziona ancora."
   },
+  "schedulingPause": {
+    "title": "I trigger sono in pausa",
+    "bodyReminder": "Questo promemoria è salvato, ma non verrà eseguito finché i trigger di questo workspace non riprendono.",
+    "bodyTrigger": "Questo trigger è salvato, ma non verrà eseguito finché i trigger di questo workspace non riprendono.",
+    "bodyMany": "Queste pianificazioni sono salvate, ma non verranno eseguite finché i trigger di questo workspace non riprendono.",
+    "askManager": "Chiunque gestisca questo workspace può riprenderli.",
+    "askOwner": "Un proprietario o un amministratore può riprenderli.",
+    "resume": "Riprendi tutti i trigger",
+    "runThisOne": "Esegui solo questo",
+    "runThese": "Esegui solo questi",
+    "viewTriggers": "Vedi trigger",
+    "exempt": "Viene eseguito mentre i trigger sono in pausa",
+    "confirmTitle": "Riprendere tutti i trigger?",
+    "confirmDescription": "I trigger in pausa per questo workspace riprendono a funzionare. Quelli messi in pausa uno per uno restano in pausa. Una pianificazione persa durante la pausa viene eseguita una volta.",
+    "confirmAction": "Riprendi tutto",
+    "resumedToast": "Trigger ripresi",
+    "resumeFailed": "Impossibile riprendere i trigger. Riprova.",
+    "exemptFailed": "Impossibile eseguire solo questo. Riprova."
+  },
   "triggerConditions": {
     "operatorLabel": "Condizione {value0} — operatore",
     "equals": "è",

@@ -36,6 +36,7 @@ import {
 
 import { burstView } from './activity';
 import { connectorHandoffCallIds } from './connector-handoff';
+import { pausedTriggersOfCall } from './scheduling-pause';
 import { partRawOutput } from './tool-part-accessors';
 import { messageAborted } from './turn-error';
 
@@ -263,7 +264,10 @@ export function imageDigestsDrawnByImageGen(segments: ReadonlyArray<TurnSegment>
  *   approve the call (`connectorHandoffCallIds`). Its Connect row and approval
  *   prompt read the transcript's `ConnectorHandoffContext`; inside a burst they
  *   would render in the activity sheet, outside that context, and the connect
- *   sheet would stack on the activity sheet.
+ *   sheet would stack on the activity sheet;
+ * - a call that armed a schedule while triggers are paused
+ *   (`pausedTriggersOfCall`). Its Resume / "Run just this one" notice reads
+ *   the same context and must stay in view, as on web.
  */
 export function standaloneCallIdsFor(
   permissions: ReadonlyArray<{ sessionID?: string; tool?: { callID?: string } }>,
@@ -275,6 +279,9 @@ export function standaloneCallIdsFor(
     if (permission.sessionID === sessionId && permission.tool?.callID) ids.add(permission.tool.callID);
   }
   for (const callId of connectorHandoffCallIds(blocks)) ids.add(callId);
+  for (const block of blocks) {
+    if (block.type === 'tool_call' && pausedTriggersOfCall(block).length > 0) ids.add(block.call_id);
+  }
   return ids;
 }
 

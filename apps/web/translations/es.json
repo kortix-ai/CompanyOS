@@ -24014,6 +24014,25 @@
     "bannerTitle": "Todos los activadores de este espacio de trabajo están en pausa",
     "bannerDescription": "Aquí nada se ejecuta por sí solo hasta que un propietario o administrador los reanude en la configuración del espacio de trabajo. Ejecutar un disparador a mano sigue funcionando."
   },
+  "schedulingPause": {
+    "title": "Los activadores están en pausa",
+    "bodyReminder": "Este recordatorio está guardado, pero no se ejecutará hasta que se reanuden los activadores de este espacio de trabajo.",
+    "bodyTrigger": "Este activador está guardado, pero no se ejecutará hasta que se reanuden los activadores de este espacio de trabajo.",
+    "bodyMany": "Estas programaciones están guardadas, pero no se ejecutarán hasta que se reanuden los activadores de este espacio de trabajo.",
+    "askManager": "Cualquier persona que gestione este espacio de trabajo puede reanudarlos.",
+    "askOwner": "Un propietario o administrador puede reanudarlos.",
+    "resume": "Reanudar todos los activadores",
+    "runThisOne": "Ejecutar solo este",
+    "runThese": "Ejecutar solo estos",
+    "viewTriggers": "Ver activadores",
+    "exempt": "Se ejecuta mientras los activadores están en pausa",
+    "confirmTitle": "¿Reanudar todos los activadores?",
+    "confirmDescription": "Los activadores en pausa para este espacio de trabajo vuelven a ejecutarse. Los que pausaste uno a uno siguen en pausa. Una programación perdida durante la pausa se ejecuta una vez.",
+    "confirmAction": "Reanudar todo",
+    "resumedToast": "Activadores reanudados",
+    "resumeFailed": "No se pudieron reanudar los activadores. Inténtalo de nuevo.",
+    "exemptFailed": "No se pudo permitir que este se ejecute. Inténtalo de nuevo."
+  },
   "triggerConditions": {
     "operatorLabel": "Condición {value0}: operador",
     "equals": "es",

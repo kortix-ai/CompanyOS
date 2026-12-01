@@ -87,6 +87,8 @@ interface TriggerRow {
   app?: string | null
   event?: { connector?: string; type?: string } | null
   auto_paused_at?: string | null
+  /** A create's answer: whether it fires on its own while the workspace pauses its triggers. */
+  scheduling?: Scheduling
 }
 
 /** One row of `kortix loops ls --json`: a loop, or a trigger that wakes this session. */
@@ -102,6 +104,65 @@ interface LoopRow {
   state?: string
   next_fire_at?: string | null
   last_error?: string | null
+  session_id?: string | null
+  /** A create's answer: whether it fires on its own while the workspace pauses its triggers. */
+  scheduling?: Scheduling
+}
+
+/**
+ * `scheduling` on a create's answer (`SchedulingState` in `@kortix/api-contract`):
+ * `paused` is true when the row will not fire on its own, because the account
+ * or the project pauses every trigger and no person exempted this one.
+ */
+interface Scheduling {
+  paused?: boolean
+  account_paused?: boolean
+  project_paused?: boolean
+  exempt?: boolean
+  can_resume_account?: boolean
+  can_resume_project?: boolean
+  can_exempt?: boolean
+}
+
+/** What the model must tell the person when a schedule it set will not fire. */
+const PAUSED_NOTE =
+  'Triggers are paused for this workspace, so this will not run until someone resumes them. Tell the person that in one line, and do not say it will fire; the card under this call lets them resume triggers or run just this one.'
+
+/**
+ * What a create that armed a row answers about scheduling. `data.scheduling`
+ * is always there when the API reported it, `paused` true or false, with
+ * `trigger_ref` naming the row: a client draws the paused card only for a call
+ * that reported `scheduling.paused`, so a result without it draws none.
+ * `notice` is set only while the row will not fire on its own: the card asks
+ * the person to act (`needs_you`) and the model reads `scheduling_note`.
+ *
+ * `savedPaused`: the tool paused the row right after the create (an agent's
+ * `create`). A disabled row fires on no switch, and "Run just this one" would
+ * not make it fire, so it reports `paused: false` and draws no card; its own
+ * `state: 'paused'` tells the model to resume it once tested.
+ */
+function armedScheduling(
+  row: { id?: string; slug?: string; scheduling?: Scheduling; session_id?: string | null; target?: { kind?: string; session_id?: string } },
+  options: { savedPaused?: boolean } = {},
+) {
+  const id = row.id ?? row.slug ?? ''
+  if (!row.scheduling || !RUNTIME_ID.test(id)) return { data: {}, notice: null }
+  const scheduling: Scheduling = options.savedPaused ? { ...row.scheduling, paused: false } : row.scheduling
+  const sessionId = row.session_id ?? (row.target?.kind === 'session' ? row.target.session_id : undefined)
+  const held = scheduling.paused === true && !scheduling.exempt
+  return {
+    data: {
+      scheduling,
+      trigger_ref: { kind: id.startsWith('reminder.') ? 'reminder' : 'runtime', id, ...(sessionId ? { session_id: sessionId } : {}) },
+      ...(held ? { scheduling_note: PAUSED_NOTE } : {}),
+    },
+    notice: held
+      ? {
+          status: 'needs_you' as const,
+          row: { title: 'Scheduling is paused', detail: 'Triggers are paused for this workspace: it runs once they resume', badge: 'paused' } satisfies KortixCardRow,
+        }
+      : null,
+  }
 }
 
 /** An ISO instant as "2026-10-31 14:00 UTC". */
@@ -257,16 +318,21 @@ async function followUp(args: Record<string, any>, context: PlatformToolContext)
   const loop = made.value
   const when = key === 'in' ? `in ${value}` : key === 'at' ? `at ${instant(value)}` : key === 'every' ? `every ${value}` : `cron ${value}${timezone ? ` (${timezone})` : ''}`
   const next = instant(loop.next_fire_at)
+  const armed = armedScheduling(loop)
+  const paused = armed.notice
+  const rows: KortixCardRow[] = [...(paused ? [paused.row] : []), ...(next ? [{ title: 'Next check', detail: next }] : [])]
   return ok(
     TOOL,
     'follow_up',
     {
       title: `Follow-up set: ${when}`,
       subtitle: short(text, 140),
-      ...(next ? { rows: [{ title: 'Next check', detail: next }] } : {}),
+      ...(paused ? { status: paused.status } : {}),
+      ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
     {
+      ...armed.data,
       id: loop.id,
       schedule: when,
       next_fire: loop.next_fire_at ?? null,
@@ -330,17 +396,20 @@ async function wakeOn(args: Record<string, any>, context: PlatformToolContext) {
   if ('error' in made) return fail(TOOL, 'wake_on', 'Could not set the wake-up', made.error, context)
   const trigger = made.value
   const url = trigger.source?.webhook_url
-  const rows: KortixCardRow[] = url ? [{ title: 'Webhook URL', detail: url }] : []
+  const armed = armedScheduling(trigger)
+  const paused = armed.notice
+  const rows: KortixCardRow[] = [...(paused ? [paused.row] : []), ...(url ? [{ title: 'Webhook URL', detail: url }] : [])]
   return ok(
     TOOL,
     'wake_on',
     {
       title: `Will wake when ${spec.condition}`,
       subtitle: url ? `The outside system POSTs to this URL, signed with the secret ${args.secret_env}.` : short(text, 140),
+      ...(paused ? { status: paused.status } : {}),
       ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
-    { id: trigger.id ?? trigger.slug ?? '', on: args.on, condition: spec.condition, next_fire: trigger.next_fire_at ?? null, ...(url ? { webhook_url: url } : {}), text: prompt },
+    { ...armed.data, id: trigger.id ?? trigger.slug ?? '', on: args.on, condition: spec.condition, next_fire: trigger.next_fire_at ?? null, ...(url ? { webhook_url: url } : {}), text: prompt },
   )
 }
 
@@ -480,15 +549,22 @@ async function create(args: Record<string, any>, context: PlatformToolContext) {
   const badAgent = agent ? cliArgProblem('agent', agent) : null
   if (badAgent) return fail(TOOL, 'create', 'Which agent?', { kind: 'invalid', message: badAgent }, context)
   const target = agent ? [`--agent=${agent}`] : []
-  const made = await cliRun(['triggers', 'add', prompt, '--runtime', ...schedule.flags, ...target], context)
+  const made = await runJson<TriggerRow>(['triggers', 'add', prompt, '--runtime', ...schedule.flags, ...target, '--json'], context)
   if ('error' in made) return fail(TOOL, 'create', 'Could not create the schedule', made.error, context)
   // A schedule into this session is a loop (`reminder.<hex>`); one that starts an agent is `trigger.<hex>`.
-  const id = made.text.match(/(?:trigger|reminder)\.[0-9a-f]+/)?.[0] ?? made.text.split('\n').pop() ?? ''
+  const id = made.value.id ?? made.value.slug ?? ''
   const spoken = schedule.spoken
   // An agent's schedule is an automation: saved paused, like `automate`, until run_now tested it and resume
   // puts it live (QualiLoop on dev: create went live at once, and the agent paused it by hand after its test).
   // The runtime create takes no `enabled`, so it is paused right after; a paused trigger still runs on run_now.
   const paused = agent && /^trigger\.[0-9a-f]+$/.test(id) ? !('error' in (await cliRun(['triggers', 'pause', id], context))) : false
+  // A row saved paused runs nothing anyway (`armedScheduling`); a live one says when the workspace holds it.
+  const armed = armedScheduling(made.value, { savedPaused: paused })
+  const held = armed.notice
+  const rows: KortixCardRow[] = [
+    ...(held ? [held.row] : []),
+    ...(agent ? [paused ? { title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' } : { title: 'Live now', detail: 'It could not be saved paused; pause it if it is not tested' }] : []),
+  ]
   return ok(
     TOOL,
     'create',
@@ -496,10 +572,11 @@ async function create(args: Record<string, any>, context: PlatformToolContext) {
       // The title is what the person reads first: "runs" for a schedule that does not run yet read as live (QualiLoop, Company setup journeys).
       title: agent ? (paused ? `Saved paused: ${agent}, ${spoken}` : `${agent} runs ${spoken}`) : `Reminder set: ${spoken}`,
       subtitle: prompt.length > 140 ? `${prompt.slice(0, 137)}…` : prompt,
-      ...(agent ? { rows: [paused ? { title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' } : { title: 'Live now', detail: 'It could not be saved paused; pause it if it is not tested' }] } : {}),
+      ...(held ? { status: held.status } : {}),
+      ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
-    { id, agent, prompt, schedule: spoken, ...(agent ? { state: paused ? 'paused' : 'active', next: paused ? 'run_now, then resume' : null } : {}) },
+    { ...armed.data, id, agent, prompt, schedule: spoken, ...(agent ? { state: paused ? 'paused' : 'active', next: paused ? 'run_now, then resume' : null } : {}) },
   )
 }
 
@@ -977,10 +1054,13 @@ async function untested(id: string, context: PlatformToolContext): Promise<strin
 
 async function change(action: string, verb: keyof typeof VERB, id: string, context: PlatformToolContext) {
   const cli = VERB[verb]!
+  // A resumed runtime row answers its row with `scheduling` (the PATCH response): while the workspace
+  // pauses its triggers, it still fires on no switch, and the model and the card must say so.
+  const resumeJson = verb === 'resume' && RUNTIME_ID.test(id) ? ['--json'] : []
   // A loop of this session (`reminder.<hex>`) changes through `kortix loops`; a runtime trigger
   // (`trigger.<hex>`) as it is; a kortix.yaml trigger needs `--apply` to change the live project.
   const argv = id.startsWith('reminder.')
-    ? ['loops', cli.loops, id]
+    ? ['loops', cli.loops, id, ...resumeJson]
     : [
         'triggers',
         cli.triggers,
@@ -990,21 +1070,27 @@ async function change(action: string, verb: keyof typeof VERB, id: string, conte
         // A kortix.yaml trigger's fire waits up to 90 s for the run's outcome by default, past this tool's
         // own limit: return once the fire is accepted, and read the outcome with `runs`.
         ...(verb === 'run_now' && !RUNTIME_ID.test(id) ? ['--wait=0'] : []),
+        ...resumeJson,
       ]
   const ranAt = Date.now()
   const done = await cliRun(argv, context)
   if ('error' in done) return fail(TOOL, action, FAILED_TITLE[verb] ?? 'Could not change it', done.error, context)
   // run_now only starts the run: wait for its outcome, so the reply reports it instead of "it is running".
   if (verb === 'run_now' && !id.startsWith('reminder.')) return testRunResult(action, id, ranAt, context)
+  // An answer with no JSON (an older CLI) reports no `scheduling`, so no client draws a card.
+  const resumed = resumeJson.length ? parseJson<TriggerRow>(done.text) : null
+  const armed = resumed ? armedScheduling({ ...resumed, id: resumed.id ?? id }) : { data: {}, notice: null }
+  const held = armed.notice
   return ok(
     TOOL,
     action,
     {
       title: cli.title,
       subtitle: id,
+      ...(held ? { status: held.status, rows: [held.row] } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
-    { id },
+    { ...armed.data, id },
   )
 }
 
@@ -1020,6 +1106,7 @@ export default {
     'No follow-up for work that finishes this turn, for background hand-offs, teammates and workflows (they report back by themselves), or when the person said not to track it. ' +
     'A follow-up wakes THIS chat to check on something. Work the person wants done on a schedule (a weekly report, a daily digest, a Monday summary) is `create` with an agent, or `automate`, never a cron follow-up: a follow-up lives only as long as this chat. ' +
     'If it answers that Loops are not enabled, tell the person and ask them or a workspace admin to turn Loops on in Workspace settings → Feature flags. ' +
+    'If the answer has `scheduling.paused` (triggers are paused for this workspace), say so in one line and never claim it will fire: it runs only once someone resumes triggers or lets this one run. ' +
     'Actions: `follow_up` (text + ONE of in "3h", at ISO time, every "4h" (min 5m), cron "0 9 * * 1-5" + timezone; with several, the first of at, in, cron, every is used); ' +
     '`wake_on` (text + on); `events` (connector); `list` (this session\'s follow-ups and wake-ons, and the project schedules, with ids); ' +
     '`create` (prompt + agent + one schedule: each run starts a new session of that agent; with an agent it is saved paused: run_now tests it, resume puts it live); `pause`, `resume`, `run_now`, `remove` (each needs `id` as list shows it; `delete` = remove). `run_now` on a schedule or automation waits up to 2.5 min for its test run and returns the outcome and what its session said: report that in the same reply. To test several, pass them all in `ids` (up to 8) in one run_now: they run together in one wait, never one after another. To stop one, pause it: remove deletes it for good, so only when the person says delete or remove, after the yes. ' +

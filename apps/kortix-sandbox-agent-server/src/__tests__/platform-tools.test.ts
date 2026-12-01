@@ -337,22 +337,96 @@ describe('kortix_connectors', () => {
 describe('kortix_schedules', () => {
   test('create without an agent is a reminder to this session; with one, each run starts its session', async () => {
     // Each schedule value is one --flag=value word, so it can never read as an option (CWE-88).
-    fakeKortix(`'triggers add Check the report --runtime --in=2h') echo 'trigger.abc123' ;;
-  'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher') echo 'Created trigger.def456' ;;
-  'triggers pause trigger.def456') echo 'Paused trigger.def456 (paused)' ;;`)
+    fakeKortix(`'triggers add Check the report --runtime --in=2h --json') echo '{"id":"trigger.abc123abc123","origin":"runtime","state":"active"}' ;;
+  'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher --json') echo '{"id":"trigger.def456def456","origin":"runtime","state":"active"}' ;;
+  'triggers pause trigger.def456def456') echo 'Paused trigger.def456def456 (paused)' ;;`)
     const reminder = await run('kortix_schedules', { action: 'create', prompt: 'Check the report', in: '2h' })
     expect(reminder.card.title).toBe('Reminder set: in 2h')
-    expect(reminder.data).toMatchObject({ id: 'trigger.abc123', agent: null })
+    expect(reminder.data).toMatchObject({ id: 'trigger.abc123abc123', agent: null })
     const weekly = await run('kortix_schedules', { action: 'create', prompt: 'Send the summary', cron: '0 9 * * 1', timezone: 'Europe/Berlin', agent: 'researcher' })
     // An agent's schedule is saved paused until it is tested; a reminder to this session stays live.
-    expect(weekly.data).toMatchObject({ id: 'trigger.def456', agent: 'researcher', state: 'paused' })
+    expect(weekly.data).toMatchObject({ id: 'trigger.def456def456', agent: 'researcher', state: 'paused' })
     expect(weekly.card.title).toBe('Saved paused: researcher, cron 0 9 * * 1')
     expect(weekly.card.rows).toEqual([{ title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' }])
     expect(argvs()).toEqual([
-      'triggers add Check the report --runtime --in=2h',
-      'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher',
-      'triggers pause trigger.def456',
+      'triggers add Check the report --runtime --in=2h --json',
+      'triggers add Send the summary --runtime --cron=0 9 * * 1 --timezone=Europe/Berlin --agent=researcher --json',
+      'triggers pause trigger.def456def456',
     ])
+  })
+
+  test('a schedule set while triggers are paused: the card asks the person, and data names the row and the state', async () => {
+    const scheduling = '{"paused":true,"account_paused":true,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}'
+    fakeKortix(`'loop Check the deploy --in=30m --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","prompt":"Check the deploy","state":"active","next_fire_at":"2026-10-31T15:00:00.000Z","scheduling":${scheduling}}' ;;
+  'triggers add Check the report --runtime --in=2h --json') echo '{"id":"trigger.abc123abc123","origin":"runtime","state":"active","target":{"kind":"session","session_id":"ses_1"},"scheduling":${scheduling}}' ;;
+  'triggers add Ping --runtime --in=2h --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":true,"project_paused":false,"exempt":true,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}}' ;;`)
+    const loop = await run('kortix_schedules', { action: 'follow_up', text: 'Check the deploy', in: '30m' })
+    expect(loop.card.status).toBe('needs_you')
+    expect(loop.card.rows?.[0]).toEqual({ title: 'Scheduling is paused', detail: 'Triggers are paused for this workspace: it runs once they resume', badge: 'paused' })
+    expect(loop.data).toMatchObject({
+      id: 'reminder.aaaaaaaaaaaa',
+      scheduling: { paused: true, account_paused: true },
+      trigger_ref: { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1' },
+    })
+    expect((loop.data as { scheduling_note?: string }).scheduling_note).toContain('do not say it will fire')
+
+    const reminder = await run('kortix_schedules', { action: 'create', prompt: 'Check the report', in: '2h' })
+    expect(reminder.card.status).toBe('needs_you')
+    expect(reminder.data).toMatchObject({ trigger_ref: { kind: 'runtime', id: 'trigger.abc123abc123', session_id: 'ses_1' } })
+
+    // An exempt row fires through the pause: no notice, but the state is still reported (paused false).
+    const exempt = await run('kortix_schedules', { action: 'create', prompt: 'Ping', in: '2h' })
+    expect(exempt.card.status).toBe('done')
+    expect(exempt.data).toMatchObject({ scheduling: { paused: false, exempt: true }, trigger_ref: { kind: 'runtime', id: 'trigger.bbbbbbbbbbbb' } })
+    expect(exempt.data).not.toHaveProperty('scheduling_note')
+  })
+
+  test('scheduling is always reported for an armed row; an agent schedule saved paused reports paused false and asks nothing', async () => {
+    const paused = '{"paused":true,"account_paused":false,"project_paused":true,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}'
+    fakeKortix(`'loop Look again --every=1h --json') echo '{"id":"reminder.cccccccccccc","session_id":"ses_1","state":"active","scheduling":{"paused":false,"account_paused":false,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}}' ;;
+  'triggers add Weekly digest --runtime --every=7d --agent=researcher --json') echo '{"id":"trigger.dddddddddddd","origin":"runtime","state":"active","scheduling":${paused}}' ;;
+  'triggers pause trigger.dddddddddddd') echo 'Paused trigger.dddddddddddd (paused)' ;;
+  'loop Old server --in=1h --json') echo '{"id":"reminder.eeeeeeeeeeee","session_id":"ses_1","state":"active"}' ;;`)
+    const running = await run('kortix_schedules', { action: 'follow_up', text: 'Look again', every: '1h' })
+    expect(running.card.status).toBe('done')
+    expect(running.data).toMatchObject({ scheduling: { paused: false }, trigger_ref: { kind: 'reminder', id: 'reminder.cccccccccccc', session_id: 'ses_1' } })
+
+    // Disabled until tested: "Run just this one" would not make it fire, so no card.
+    const saved = await run('kortix_schedules', { action: 'create', prompt: 'Weekly digest', every: '7d', agent: 'researcher' })
+    expect(saved.card.status).toBe('done')
+    expect(saved.data).toMatchObject({ state: 'paused', scheduling: { paused: false, project_paused: true }, trigger_ref: { id: 'trigger.dddddddddddd' } })
+    expect(saved.data).not.toHaveProperty('scheduling_note')
+
+    // An API that reports no state: no scheduling, so no client draws a card.
+    const old = await run('kortix_schedules', { action: 'follow_up', text: 'Old server', in: '1h' })
+    expect(old.data).not.toHaveProperty('scheduling')
+    expect(old.data).not.toHaveProperty('trigger_ref')
+  })
+
+  test('resume of a runtime row while triggers are paused: the card asks the person, and data names the row and the state', async () => {
+    const paused = '{"paused":true,"account_paused":false,"project_paused":true,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":true}'
+    fakeKortix(`'loops resume reminder.aaaaaaaaaaaa --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","state":"active","scheduling":${paused}}' ;;
+  'triggers resume trigger.bbbbbbbbbbbb --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":false,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":false}}' ;;
+  'triggers resume weekly-digest --apply') echo 'Enabled' ;;`)
+    const loop = await run('kortix_schedules', { action: 'resume', id: 'reminder.aaaaaaaaaaaa' })
+    expect(loop.card.status).toBe('needs_you')
+    expect(loop.card.rows?.[0]).toMatchObject({ title: 'Scheduling is paused', badge: 'paused' })
+    expect(loop.data).toMatchObject({
+      id: 'reminder.aaaaaaaaaaaa',
+      scheduling: { paused: true, project_paused: true },
+      trigger_ref: { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1' },
+    })
+    expect((loop.data as { scheduling_note?: string }).scheduling_note).toContain('do not say it will fire')
+
+    // Nothing paused: the state is reported, no card asks anything.
+    const live = await run('kortix_schedules', { action: 'resume', id: 'trigger.bbbbbbbbbbbb', force: true })
+    expect(live.card.status).toBe('done')
+    expect(live.data).toMatchObject({ scheduling: { paused: false }, trigger_ref: { kind: 'runtime', id: 'trigger.bbbbbbbbbbbb' } })
+    expect(live.data).not.toHaveProperty('scheduling_note')
+
+    // A kortix.yaml trigger has no runtime row: no --json, no state.
+    const declared = await run('kortix_schedules', { action: 'resume', id: 'weekly-digest', force: true })
+    expect(declared.data).toEqual({ id: 'weekly-digest' })
   })
 
   test('an option-shaped id never reaches the CLI, so pause cannot fall through to the project-wide switch (CWE-88)', async () => {
@@ -617,7 +691,7 @@ describe('kortix_schedules follow-through', () => {
   'triggers rm trigger.cccccccccccc') echo 'Removed' ;;
   'triggers rm weekly-digest --apply') echo 'Removed' ;;
   'loops pause reminder.aaaaaaaaaaaa') echo 'Paused' ;;
-  'loops resume reminder.aaaaaaaaaaaa') echo 'Resumed' ;;
+  'loops resume reminder.aaaaaaaaaaaa --json') echo 'Resumed' ;;
   'loops run reminder.aaaaaaaaaaaa') echo 'Sent' ;;
   'triggers pause weekly-digest --apply') echo 'Disabled' ;;
   'triggers resume weekly-digest --apply') echo 'Enabled' ;;`)
@@ -636,7 +710,7 @@ describe('kortix_schedules follow-through', () => {
       'triggers rm trigger.cccccccccccc',
       'triggers rm weekly-digest --apply',
       'loops pause reminder.aaaaaaaaaaaa',
-      'loops resume reminder.aaaaaaaaaaaa',
+      'loops resume reminder.aaaaaaaaaaaa --json',
       'loops run reminder.aaaaaaaaaaaa',
       'triggers pause weekly-digest --apply',
       'triggers resume weekly-digest --apply',
@@ -1328,7 +1402,7 @@ describe('kortix_schedules resume after run_now', () => {
   const schedule = (runs: string) =>
     fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
   'triggers runs trigger.dddddddddddd --limit=5 --json') echo '${runs}' ;;
-  'triggers resume trigger.dddddddddddd') echo 'Resumed' ;;`)
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
 
   test('an agent schedule from create goes live after its run_now run succeeded', async () => {
     schedule('{"runs":[{"status":"fired","run_status":"succeeded","started_at":"2026-11-27T13:00:04.000Z"}]}')
@@ -1367,7 +1441,7 @@ describe('kortix_schedules resume after run_now', () => {
   'triggers runs trigger.dddddddddddd --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"completed","session_id":"s_7","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
   'triggers runs trigger.eeeeeeeeeeee --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"failed","run_error":"no key","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
   'sessions log s_7 --limit 20 --json') echo '${log}' ;;
-  'triggers resume trigger.dddddddddddd') echo 'Resumed' ;;`)
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
     const result = await run('kortix_schedules', { action: 'run_now', ids: ['trigger.dddddddddddd', 'trigger.eeeeeeeeeeee'] })
     expect(result.ok).toBe(true)
     expect(result.card.title).toBe('2 test runs: 1 finished, 1 failed')
@@ -1411,7 +1485,7 @@ describe('kortix_schedules resume after run_now', () => {
       fakeKortix(`'triggers run trigger.dddddddddddd') echo 'Fired' ;;
   'triggers runs trigger.dddddddddddd --limit=5 --json') echo '{"runs":[{"status":"fired","run_status":"running","session_id":"s_9","started_at":"2026-11-27T13:00:04.000Z"}]}' ;;
   'sessions show s_9 --json') echo '{"session_id":"s_9","board_state":"${state}"}' ;;
-  'triggers resume trigger.dddddddddddd') echo 'Resumed' ;;`)
+  'triggers resume trigger.dddddddddddd --json') echo 'Resumed' ;;`)
       await run('kortix_schedules', { action: 'run_now', id: 'trigger.dddddddddddd' })
       expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(ok)
     }

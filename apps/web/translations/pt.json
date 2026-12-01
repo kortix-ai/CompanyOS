@@ -24014,6 +24014,25 @@
     "bannerTitle": "Todos os gatilhos deste espaço de trabalho estão pausados",
     "bannerDescription": "Nada aqui roda sozinho até que um proprietário ou administrador os retome nas configurações do espaço de trabalho. Executar um gatilho manualmente continua funcionando."
   },
+  "schedulingPause": {
+    "title": "Os gatilhos estão pausados",
+    "bodyReminder": "Este lembrete está salvo, mas só será executado quando os gatilhos deste espaço de trabalho forem retomados.",
+    "bodyTrigger": "Este gatilho está salvo, mas só será executado quando os gatilhos deste espaço de trabalho forem retomados.",
+    "bodyMany": "Estes agendamentos estão salvos, mas só serão executados quando os gatilhos deste espaço de trabalho forem retomados.",
+    "askManager": "Qualquer pessoa que gerencie este espaço de trabalho pode retomá-los.",
+    "askOwner": "Um proprietário ou administrador pode retomá-los.",
+    "resume": "Retomar todos os gatilhos",
+    "runThisOne": "Executar só este",
+    "runThese": "Executar só estes",
+    "viewTriggers": "Ver gatilhos",
+    "exempt": "Executa enquanto os gatilhos estão pausados",
+    "confirmTitle": "Retomar todos os gatilhos?",
+    "confirmDescription": "Os gatilhos pausados neste espaço de trabalho voltam a ser executados. Os que você pausou um por um continuam pausados. Um agendamento perdido durante a pausa é executado uma vez.",
+    "confirmAction": "Retomar tudo",
+    "resumedToast": "Gatilhos retomados",
+    "resumeFailed": "Não foi possível retomar os gatilhos. Tente novamente.",
+    "exemptFailed": "Não foi possível executar só este. Tente novamente."
+  },
   "triggerConditions": {
     "operatorLabel": "Condição {value0} — operador",
     "equals": "é",

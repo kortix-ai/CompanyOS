@@ -2376,6 +2376,46 @@ export const TriggerListSchema = z.object({
 export type TriggerList = z.infer<typeof TriggerListSchema>;
 
 /**
+ * Whether a schedule fires on its own right now, and what the caller may do
+ * about it. Two switches stop every automatic fire: the account's Pause all
+ * triggers (`account_paused`, lifted with `account.write`) and the project's
+ * own pause (`project_paused`, lifted with `project.trigger.update`). Clients
+ * name both "this workspace". A schedule a person exempted ("Run just this
+ * one") fires through both.
+ *
+ * The `can_*` fields are the caller's: an agent's session credential reads
+ * false for each, since only a person resumes or exempts.
+ *
+ * Returned as `scheduling` by `POST …/sessions/{sid}/reminders`,
+ * `POST …/triggers/runtime`, their single-row `GET` and their `PATCH`.
+ */
+export const SchedulingStateSchema = z.object({
+  /** True when this trigger will NOT fire on its own: a switch is on and it is not exempt. */
+  paused: z.boolean(),
+  /** The account's Pause all triggers is on. */
+  account_paused: z.boolean(),
+  /** The project's own pause (the Triggers page switch) is on. */
+  project_paused: z.boolean(),
+  /** A person let this trigger run while paused (`pause_exempt`). Kept until it is removed or a pause is turned on again. */
+  exempt: z.boolean(),
+  /** The caller may turn the account switch off (`account.write`). */
+  can_resume_account: z.boolean(),
+  /** The caller may turn the project switch off (`project.trigger.update`). */
+  can_resume_project: z.boolean(),
+  /** The caller may set `pause_exempt` on this trigger: a person with the right for each switch that is on; schedules only. */
+  can_exempt: z.boolean(),
+});
+export type SchedulingState = z.infer<typeof SchedulingStateSchema>;
+
+/**
+ * `GET /v1/workspaces/{workspaceId}/triggers/scheduling-state`: the same
+ * state for the workspace, with no trigger (`paused` = either switch is on;
+ * `can_exempt` = the caller holds the right for each switch that is on).
+ */
+export const WorkspaceSchedulingStateSchema = SchedulingStateSchema.omit({ exempt: true });
+export type WorkspaceSchedulingState = z.infer<typeof WorkspaceSchedulingStateSchema>;
+
+/**
  * One run of a trigger (KRTX-1743): one fire from any source, its outcome, and
  * the agent turn it started. `payload` is display-redacted: every value under a
  * credential-named key reads `[redacted]`. A payload over 64 KiB reads

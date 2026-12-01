@@ -9,19 +9,17 @@ import { isDesktop } from '../../../internal/lib/desktop-detect';
 import { useUpgradeDialogStore } from '../../../internal/stores/upgrade-dialog-store';
 import { errorToast, infoToast } from '../../../primitives/toast';
 import type { ComposerEditorHandle } from '../editor/composer-editor';
-import { DICTATION_BARS, dictationInsert, pushLevel } from './dictation-state';
+import { dictationInsert } from './dictation-state';
 import { DictationRecorder, MicrophoneError } from './recorder';
 
 export type DictationPhase = 'idle' | 'starting' | 'recording' | 'transcribing';
 
 export interface ComposerDictation {
   phase: DictationPhase;
-  /** Live meter levels (0..1), newest last. */
-  levels: number[];
-  /** Each bar's pitch when it was captured, 0 (low) to 1 (high), aligned with `levels`. */
-  tones: number[];
-  /** The microphone level now (0..1), read once per frame by the glow. */
+  /** The microphone level now (0..1), read by the meter and the glow on their own frames. */
   level: () => number;
+  /** The pitch now, 0 (low) to 1 (high), or null when unvoiced. Reads the samples `level` just read. */
+  tone: () => number | null;
   maxSeconds: number;
   creditsPerMinute: number;
   start: () => void;
@@ -31,8 +29,6 @@ export interface ComposerDictation {
   cancel: () => void;
 }
 
-/** A new meter bar every 60 ms: the history covers a full-width bar (`DICTATION_BARS`). */
-const BAR_INTERVAL_MS = 60;
 const DEFAULT_MAX_SECONDS = 600;
 
 /**
@@ -59,8 +55,6 @@ export function useComposerDictation({
   });
 
   const [phase, setPhase] = useState<DictationPhase>('idle');
-  const [levels, setLevels] = useState<number[]>([]);
-  const [tones, setTones] = useState<number[]>([]);
   const recorderRef = useRef<DictationRecorder | null>(null);
   const uploadRef = useRef<AbortController | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -70,6 +64,7 @@ export function useComposerDictation({
   const uploadFnRef = useRef<(clip: Blob) => Promise<void>>(async () => {});
 
   const level = useCallback(() => recorderRef.current?.level() ?? 0, []);
+  const tone = useCallback(() => recorderRef.current?.tone() ?? null, []);
 
   const enter = useCallback((next: DictationPhase) => {
     phaseRef.current = next;
@@ -178,8 +173,6 @@ export function useComposerDictation({
     const recorder = new DictationRecorder();
     recorderRef.current = recorder;
     enter('starting');
-    setLevels([]);
-    setTones([]);
     recorder
       .start()
       .then(() => {
@@ -188,23 +181,11 @@ export function useComposerDictation({
         // The mic button that held focus is gone: the text takes it, so Enter is Done.
         editorRef.current?.getElement()?.focus();
         const startedAt = performance.now();
-        let lastBar = 0;
-        let bars: number[] = [];
-        let pitches: number[] = [];
-        let tone = 0.5;
+        // Only the cap runs here. The meter samples the microphone on its own
+        // animation frame (`DictationBar`), so a take re-renders nothing.
         const tick = (now: number) => {
           if (recorderRef.current !== recorder) return;
-          const elapsed = now - startedAt;
-          if (now - lastBar >= BAR_INTERVAL_MS) {
-            lastBar = now;
-            bars = pushLevel(bars, recorder.level(), DICTATION_BARS);
-            // An unvoiced tick (a consonant, a breath) keeps the last voiced pitch.
-            tone = recorder.tone() ?? tone;
-            pitches = pushLevel(pitches, tone, DICTATION_BARS);
-            setLevels(bars);
-            setTones(pitches);
-          }
-          if (elapsed >= maxSeconds * 1000) {
+          if (now - startedAt >= maxSeconds * 1000) {
             infoToast(t('limitReached', { minutes: Math.round(maxSeconds / 60) }));
             finishRef.current();
             return;
@@ -248,9 +229,8 @@ export function useComposerDictation({
   if (!supported || !projectId || !info.data?.available) return null;
   return {
     phase,
-    levels,
-    tones,
     level,
+    tone,
     maxSeconds,
     creditsPerMinute: info.data.credits_per_minute,
     start,

@@ -368,27 +368,28 @@ test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a
 
 // The pages this harness serves (Drive and Apps need a platform that stores files and an apps list).
 const PAGE_HREFS = ['review', 'admin', 'calendar', 'goals', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
-const linkedHrefs = (scope: ParentNode) => [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'));
+const linkedHrefs = (scope: ParentNode | null) =>
+  scope ? [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '') : [];
 
-test('every page stays reachable: sidebar rows with sidebar_rail off, the rail and its More menu with it on', async () => {
+test('sidebar_rail off: every page is a row of the one sidebar', async () => {
   otherFlagsOn = true;
   await mountSidebar(1280);
-  const sidebar = document.querySelector('[data-slot="sidebar-inner"]')!;
   expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
-  for (const href of PAGE_HREFS) expect(linkedHrefs(sidebar)).toContain(href);
-  await act(async () => root!.unmount());
-  container!.remove();
-  root = undefined;
+  const rows = linkedHrefs(document.querySelector('[data-slot="sidebar-inner"]'));
+  for (const href of PAGE_HREFS) expect(rows).toContain(href);
+});
 
+test('sidebar_rail on: every page stays reachable, Customize on the rail and the rest in its More menu', async () => {
+  otherFlagsOn = true;
   railOn = true;
   unpinRail();
   await mountSidebar(1280);
-  const rail = document.querySelector('nav[aria-label="navigation"]')!;
+  const rail = document.querySelector('nav[aria-label="navigation"]');
   expect(rail).not.toBeNull();
-  // Customize sits on the rail; every other page waits in More.
   expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/admin');
-  expect(linkedHrefs(document).filter((href) => PAGE_HREFS.includes(href!))).toEqual(['/workspaces/synthetic-project/admin']);
-  await act(async () => (rail.querySelector('button[aria-label="more"]') as HTMLButtonElement).click());
+  // Before More opens, Customize is the only one of these pages on screen.
+  expect(linkedHrefs(document).filter((href) => PAGE_HREFS.includes(href))).toEqual(['/workspaces/synthetic-project/admin']);
+  await act(async () => rail?.querySelector<HTMLButtonElement>('button[aria-label="more"]')?.click());
   // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
   for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
 });

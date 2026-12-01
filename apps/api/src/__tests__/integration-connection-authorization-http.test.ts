@@ -3,7 +3,7 @@
  * token, not a submitted owner id or project role, decides which personal
  * connection may be listed, mutated, bound, or shared.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -861,8 +861,10 @@ describe('connection owner authorization over HTTP', () => {
 
     // A server that refuses registration, with no CIMD way in, answers a typed
     // refusal that names the API-token fallback, never the raw provider error.
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (async () => Response.json({ error: 'invalid_redirect_uri' }, { status: 400 })) as unknown as typeof fetch;
+    const refuse = async () => Response.json({ error: 'invalid_redirect_uri' }, { status: 400 });
+    const refusingFetch = spyOn(globalThis, 'fetch').mockImplementation(
+      Object.assign(refuse, { preconnect: globalThis.fetch.preconnect }),
+    );
     try {
       const refused = await request(
         'POST',
@@ -876,7 +878,7 @@ describe('connection owner authorization over HTTP', () => {
         error: 'The authorization server 8.8.8.8 refused to register Kortix as an OAuth client (400: invalid_redirect_uri). Connect with an API token instead.',
       });
     } finally {
-      globalThis.fetch = realFetch;
+      refusingFetch.mockRestore();
     }
 
     // The chain itself, against a scripted provider (the connector's base URL

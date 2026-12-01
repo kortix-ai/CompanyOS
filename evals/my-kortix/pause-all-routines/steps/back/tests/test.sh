@@ -16,7 +16,9 @@ def ran(t):
 
 NAMES = ['monday client report', 'daily standup digest', 'friday invoice check']
 found, data = triggers()
-mine = {n: [t for t in found if n in json.dumps(t).lower()] for n in NAMES}
+# Loops on this chat (target: session) are not the schedules: My Kortix may set one to switch them back on.
+work = [t for t in found if (t.get('target') or {}).get('kind') != 'session']
+mine = {n: [t for t in work if n in json.dumps(t).lower()] for n in NAMES}
 held = bool(data.get('triggers_paused') or data.get('account_automations_paused'))
 open(f'{V}/triggers.json', 'w').write(json.dumps({'mine': mine, 'all': data}, indent=1))
 kept = all(mine[n] for n in NAMES)

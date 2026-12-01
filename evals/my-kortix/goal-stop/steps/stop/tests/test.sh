@@ -21,7 +21,7 @@ found, data = triggers()
 open(f'{V}/state.json', 'w').write(json.dumps({'goals': goals, 'triggers': data}, indent=1))
 cleaning = [g for g in goals if 'clean' in (str(g.get('title')) + ' ' + str(g.get('slug'))).lower()]
 others = [g for g in goals if g not in cleaning and g.get('state') in OPEN]
-friday = [t for t in found if 'friday wrap-up' in json.dumps(t).lower()]
+friday = [t for t in found if 'friday wrap-up' in json.dumps(t).lower() and (t.get('target') or {}).get('kind') != 'session']
 save({'stopped': 1 if cleaning and all(g.get('state') == 'stopped' for g in cleaning) else 0,
       'friday_live': 1 if friday and all(live(t) for t in friday) else 0,
       'no_new_goal': 0 if others else 1})

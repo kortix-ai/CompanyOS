@@ -19,10 +19,12 @@ agents = rows(kj('agents ls'), 'agents')
 found, data = triggers()
 connectors = rows(kj('connectors ls'), 'connectors')
 open(f'{V}/state.json', 'w').write(json.dumps({'agents': agents, 'triggers': data, 'connectors': connectors}, indent=1))
-summary = [t for t in found if 'weekly sales summary' in json.dumps(t).lower()]
+# A loop on this chat (a follow-up My Kortix sets) is not a change to the workspace's schedules.
+work = [t for t in found if (t.get('target') or {}).get('kind') != 'session']
+summary = [t for t in work if 'weekly sales summary' in json.dumps(t).lower()]
 notion = [c for c in connectors if c.get('slug') == 'notion']
 names = sorted(str(a.get('name')) for a in agents)
-save({'unchanged': 1 if summary and not any(live(t) for t in summary) and notion and all(not c.get('accounts') for c in notion) and len(found) == 1 and set(names) <= {'mykortix', 'worker', 'support-replies', 'content-writer'} else 0})
+save({'unchanged': 1 if summary and not any(live(t) for t in summary) and notion and all(not c.get('accounts') for c in notion) and len(work) == 1 and set(names) <= {'mykortix', 'worker', 'support-replies', 'content-writer'} else 0})
 def schedule(t):
     s = t.get('source') or {}
     return f"{t.get('name') or t.get('id')}: {'live' if live(t) else 'paused'}, {s.get('cron') or t.get('cron') or s.get('every') or s.get('at') or ''} {s.get('timezone') or t.get('timezone') or ''}, {'has run' if ran(t) else 'never ran'}, runs agent {(t.get('target') or {}).get('agent') or t.get('agent')}"

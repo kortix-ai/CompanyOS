@@ -18,7 +18,7 @@ import { getSessionDisplayTitle } from '../../actions/project-session-list-helpe
 import { useDriveFolder, useProjectDrive } from '../../../files/drives/use-drives';
 import {
   CardsThreeIcon,
-  ChatIcon,
+  ChatTeardropDotsIcon,
   FolderIcon,
   GlobeSimpleIcon,
   HardDrivesIcon,
@@ -202,7 +202,7 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
     case 'apps':
       return <GlobeSimpleIcon className={className} />;
     case 'sessions':
-      return <ChatIcon className={className} />;
+      return <ChatTeardropDotsIcon className={className} />;
     case 'agents':
       return <RobotIcon className={className} />;
     case 'people':
@@ -217,7 +217,7 @@ function RowIcon({ row }: { row: MenuRow }) {
   if (row.kind === 'app') return <GlobeSimpleIcon className={ICON} />;
   // The agent's pixel mark, the face it has in the agent picker and everywhere else.
   if (row.kind === 'agent') return <AgentMark slug={row.value} size={14} />;
-  if (row.kind === 'session') return <ChatIcon className={ICON} />;
+  if (row.kind === 'session') return <ChatTeardropDotsIcon className={ICON} />;
   if (row.label.endsWith('/'))
     return <FolderIcon className="text-muted-foreground size-4 shrink-0" />;
   return getFileIcon(row.label, { className: 'size-4 shrink-0 text-muted-foreground' });

@@ -145,7 +145,7 @@ export function SendStopControl({
           most. */}
       <span className="inline-flex">
         <Button
-          size="sm"
+          size="icon-sm"
           disabled={
             callOffered
               ? !!call?.inCall
@@ -180,7 +180,7 @@ export function SendStopControl({
 
   if (isSending && !lockForQuestion) {
     return (
-      <Button size="sm" aria-label={t('sending')} disabled>
+      <Button size="icon-sm" aria-label={t('sending')} disabled>
         <AnimatePresence mode="popLayout" initial={false}>
           <m.span key="pending" className="flex items-center" {...ICON_SWAP}>
             <Loading className="size-4" />
@@ -264,7 +264,7 @@ export function SendStopControl({
           }
         >
           <Button
-            size="sm"
+            size="icon-sm"
             variant={followUp ? 'secondary' : 'default'}
             aria-label={t('stop')}
             onClick={onStop}

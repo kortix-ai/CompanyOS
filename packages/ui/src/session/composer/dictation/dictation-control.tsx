@@ -37,7 +37,7 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-sm"
             aria-label={t('start')}
             disabled={disabled || phase === 'starting'}
             onClick={dictation.start}
@@ -58,7 +58,7 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-sm"
             aria-label={t('discard')}
             onClick={dictation.cancel}
           >
@@ -87,7 +87,7 @@ export function DictationControl({ dictation, disabled = false }: { dictation: C
         <span className="inline-flex">
           <Button
             type="button"
-            size="sm"
+            size="icon-sm"
             aria-label={transcribing ? t('transcribing') : t('finish')}
             disabled={transcribing}
             onClick={dictation.finish}

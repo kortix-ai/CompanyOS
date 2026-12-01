@@ -268,4 +268,23 @@ describe('abandoned authorization only revokes pending accounts', () => {
     await revokeConnections(eq(connectorConnections.connectionId, conn.connectionId), { pendingOnly: true });
     expect(await state(conn.connectionId)).toEqual({ status: 'active', credentials: 1 });
   });
+  test('preserves an account whose credential write commits while the revoke waits', async () => {
+    const conn = await seedConnection('abandon-credential-race', 'active');
+    // The order upsertConnectionCredential writes in: the row first, then the credential.
+    await interleave(
+      async (tx) => {
+        await tx.query(`UPDATE kortix.connector_connections SET updated_at = now() WHERE connection_id = $1`, [
+          conn.connectionId,
+        ]);
+        await tx.query(
+          `INSERT INTO kortix.connection_credentials (connector_id, connection_id, kind, value_enc)
+           VALUES ($1, $2, 'oauth2_delegated', 'synthetic')`,
+          [conn.connectorId, conn.connectionId],
+        );
+      },
+      () => revokeConnections(eq(connectorConnections.connectionId, conn.connectionId), { pendingOnly: true }),
+      'connector_connections',
+    );
+    expect(await state(conn.connectionId)).toEqual({ status: 'active', credentials: 1 });
+  });
 });

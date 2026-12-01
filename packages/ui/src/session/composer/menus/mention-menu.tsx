@@ -19,7 +19,7 @@ import {
   FolderIcon,
   GlobeSimpleIcon,
   HardDrivesIcon,
-  PuzzlePieceIcon,
+  LightningIcon,
   RobotIcon,
   UserIcon,
 } from '@phosphor-icons/react';
@@ -192,7 +192,7 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
     case 'drive':
       return <HardDrivesIcon className={className} />;
     case 'skills':
-      return <PuzzlePieceIcon className={className} />;
+      return <LightningIcon className={className} />;
     case 'artifacts':
       return <CardsThreeIcon className={className} />;
     case 'apps':
@@ -208,7 +208,7 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
 
 function RowIcon({ row }: { row: MenuRow }) {
   if (row.kind === 'category') return <MentionCategoryIcon id={row.value as MentionCategoryId} />;
-  if (row.kind === 'skill') return <PuzzlePieceIcon className={ICON} />;
+  if (row.kind === 'skill') return <LightningIcon className={ICON} />;
   if (row.kind === 'artifact') return <CardsThreeIcon className={ICON} />;
   if (row.kind === 'app') return <GlobeSimpleIcon className={ICON} />;
   // The agent's pixel mark, the face it has in the agent picker and everywhere else.

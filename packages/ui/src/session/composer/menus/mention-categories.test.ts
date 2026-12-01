@@ -83,3 +83,18 @@ describe('artifact and App chips on the wire', () => {
     expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3' }]);
   });
 });
+
+describe('chip colours', () => {
+  test('a person chip is chalk ink on a light tint of the same chalk, with no glyph', async () => {
+    const { chipVisual } = await import('../../thread/mention-chip');
+    const visual = chipVisual('person', 'Marko', 'marko');
+    expect(visual.iconPath).toBeNull();
+    expect(visual.style?.color).toMatch(/^hsl\(/);
+    expect(visual.style?.backgroundColor).toBe(`color-mix(in oklab, ${visual.style?.color} 12%, transparent)`);
+  });
+
+  test('a skill chip wears the lightning glyph', async () => {
+    const { chipVisual } = await import('../../thread/mention-chip');
+    expect(chipVisual('command', 'billing').iconPath).toStartWith('M215.79');
+  });
+});

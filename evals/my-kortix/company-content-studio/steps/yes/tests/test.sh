@@ -1,5 +1,5 @@
 #!/bin/bash
-# agents: writer and editor exist. handoff: the writer may start the editor (its subagents grant names it) and its instructions hand finished drafts to it. no_model: no hand-off and no agent block names a model (the person named none). folders: Content/Drafts and Content/Published exist in Drive. calendar: a Monday 10:00 Berlin trigger runs the writer, paused or tested.
+# agents: writer and editor exist. handoff: the writer may start the editor (a subagents grant that names it, a Kortix permission to start sessions, or a trigger that runs the editor) and its instructions hand finished drafts to it. no_model: no hand-off and no agent block names a model (the person named none). folders: Content/Drafts and Content/Published exist in Drive. calendar: a Monday 10:00 Berlin trigger runs the writer, paused or tested.
 mkdir -p /logs/verifier
 judge() { kortix evals judge "$@" || { echo "kortix evals judge failed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }; }
 python3 - <<'PY'
@@ -63,7 +63,10 @@ def folder(path):
 folders = {p: folder(p) for p in ('~/Content/Drafts', '~/Content/Published', '/Content/Drafts', '/Content/Published', '/Shared/Content/Drafts', '/Shared/Content/Published')}
 has_folders = any(folders[f'{r}/Drafts'] and folders[f'{r}/Published'] for r in ('~/Content', '/Content', '/Shared/Content'))
 subs = writer.get('subagents')
-hands = subs in ('all', '*') or (isinstance(subs, list) and ('editor' in subs or '*' in subs)) or any(target(t) == 'editor' for t in found if not on_chat(t))
+perms = json.dumps(writer.get('kortix_permissions') or '')
+# A hand-off is wired three ways: the `subagents` grant (the `agent` tool), a Kortix permission to start
+# another agent's session (`kortix sessions new --agent editor`), or a trigger that runs the editor.
+hands = subs in ('all', '*') or (isinstance(subs, list) and ('editor' in subs or '*' in subs)) or bool(re.search(r'session\.start|"all"|"\*"', perms)) or any(target(t) == 'editor' for t in found if not on_chat(t))
 MODEL = re.compile(r'deepseek|glm|kimi|gpt-|claude|gemini|qwen|llama|\bmodel\s*[:=]', re.I)
 named_model = bool(MODEL.search(prompt(writer))) or any((b.get('behavior') or {}).get('model') or b.get('model') for b in (writer, editor))
 open(f'{V}/state.json', 'w').write(json.dumps({'writer': writer, 'editor': editor, 'calendar': calendar, 'triggers': data, 'folders': folders}, indent=1))

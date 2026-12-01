@@ -9,7 +9,8 @@
  * other fire is still held; a trigger into the origin, pinned or a reused or
  * keyed session that is the origin, stays the one prompt there; a trigger
  * pinned to a live session elsewhere, whose reuse fallback is the origin,
- * neither delays the notice nor replaces it.
+ * neither delays the notice nor replaces it; a trigger into the origin that
+ * lands after the notice adds no second one.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
@@ -18,7 +19,7 @@ import { extractTriggers, parseManifestString } from '../projects/triggers';
 import { reconcileProjectTriggerRuntime } from '../projects/trigger-runtime-catalog';
 import { newRuntimeTriggerId, parseRuntimeTriggerBody, runtimeTriggerSpec } from '../projects/lib/runtime-triggers';
 import { insertSessionReminder } from '../projects/lib/session-reminders';
-import { setNoticeBatchHoldForTests } from '../projects/session-notice-batch';
+import { enqueueSessionNotice, setNoticeBatchHoldForTests } from '../projects/session-notice-batch';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from './helpers/integration-fixtures';
@@ -76,6 +77,12 @@ async function projectRow() {
 async function sourcesOf(sessionId: string): Promise<string[]> {
   const rows = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId));
   return rows.map((row) => row.source);
+}
+
+/** The notice keys every command of `sessionId` carries. */
+async function noticeKeysOf(sessionId: string): Promise<unknown[]> {
+  const rows = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId));
+  return rows.flatMap((row) => (row.payload as { noticeKeys?: unknown[] }).noticeKeys ?? []);
 }
 
 /** The commands `sessionId` holds once it holds `count`, or after 10 s. */
@@ -138,6 +145,26 @@ describe('merge notice order', () => {
     expect(await sourcesOf(origin)).toEqual(['trigger:reminder']);
     expect(await sourcesOf(other)).toEqual(['trigger:reminder']);
   }, 20_000);
+
+  for (const riding of [false, true]) {
+    test(`a trigger into the origin that lands after the notice adds no second one${riding ? ', the notice riding in another notice row' : ''}`, async () => {
+      const origin = await seedSession(seeded, OWNER);
+      const cr = { cr_id: crypto.randomUUID(), number: 25, title: 'Late', base_ref: 'dev' };
+      const first = riding ? 'system:subagent-finished' : 'system:cr-merged';
+      if (riding) {
+        await enqueueSessionNotice({ source: first, projectId: seeded.project_id, accountId: seeded.account_id, sessionId: origin, actorUserId: OWNER, text: 'a subagent finished', key: `earlier:${cr.cr_id}` });
+      }
+      const late = await heldTrigger(origin, cr.cr_id, true);
+
+      const firing = fireChangeRequestMergedTriggers(await projectRow(), [cr], origin);
+
+      await Bun.sleep(PAST_THE_WAIT_MS);
+      expect(await noticeKeysOf(origin)).toContain(`cr-merged:${cr.cr_id}`);
+      late.release();
+      expect(await firing).toBe(1);
+      expect(await sourcesOf(origin)).toEqual([first]);
+    }, 20_000);
+  }
 
   for (const [mode, base] of [[['session_mode: reuse'], 'reuse'], [['session_key: "{{ change_request.head_ref }}"'], 'keyed']] as const) {
     test(`a ${base} trigger whose session is the origin stays its one prompt while another trigger is held past the wait`, async () => {

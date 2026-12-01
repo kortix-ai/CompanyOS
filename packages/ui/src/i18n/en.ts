@@ -2416,8 +2416,10 @@ const catalog = {
     }
   },
   "workspaceOnboarding": {
-    "setup": { "title": "Set up your selected apps", "description": "Connect only the apps you chose. Go back to change your selection, or continue and connect later." },
-    "art": { "workspace": "Your Kortix workspace", "shared": "Shared agents, skills and memory" },
+    "setup": {
+      "title": "Set up your selected apps",
+      "description": "Connect only the apps you chose. Go back to change your selection, or continue and connect later."
+    },
     "progress": "Step {current} of {total}",
     "back": "Back",
     "continue": "Continue",
@@ -2456,10 +2458,6 @@ const catalog = {
     "apps": {
       "title": "Bring your tools",
       "description": "Connect the apps your team works in. Connector credentials are brokered server-side and never enter the machine.",
-      "search": "Find an app to connect",
-      "loading": "Loading apps…",
-      "loadMore": "Show more apps",
-      "noResults": "No matching apps here. Browse all apps below to find yours.",
       "slackMeta": "Mention Kortix in a channel with a task",
       "addSlack": "Add to Slack",
       "connect": "Connect",
@@ -2473,7 +2471,11 @@ const catalog = {
       },
       "more": "3,000+ apps in a click.",
       "browse": "Browse all apps",
-      "readFailed": "The workspace's apps could not be read."
+      "readFailed": "The workspace's apps could not be read.",
+      "search": "Find an app to connect",
+      "noResults": "No matching apps here. Try another name.",
+      "loading": "Loading apps…",
+      "loadMore": "Show more apps"
     },
     "finish": {
       "title": "Review and open your workspace",
@@ -2486,6 +2488,10 @@ const catalog = {
       "appsConnected": "{count, plural, one {# app connected} other {# apps connected}}",
       "appsSkipped": "No apps connected",
       "modelWarning": "Sessions cannot run until a model is connected. The first chat offers to connect one."
+    },
+    "art": {
+      "workspace": "Your Kortix workspace",
+      "shared": "Shared agents, skills and memory"
     }
   },
   "firstChat": {
@@ -6378,7 +6384,7 @@ const catalog = {
       "text8c712bd7c1ec": "sidebar customize reorder hide show navigation rows",
       "text3fa17bba73e1": "This workspace has no plan yet. Pick a monthly amount of credits to run sessions. Every member shares one pool.",
       "text6821e42be2c1": "Your wallet is empty, so sessions can’t run. Add credits to keep compute and the latest AI models going — your plan is unaffected.",
-      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. Self-hosting the software costs nothing; you pay your own model bill and your own compute bill instead.",
+      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
       "text5dffd4db88c5": "Your plan, credits, and billing for this workspace.",
       "textad828837ddd8": "members member workspace access collaborators people teammates roster who can see permissions grant share",
       "textf651529d7e60": "workspace account members organization roster owners admins",

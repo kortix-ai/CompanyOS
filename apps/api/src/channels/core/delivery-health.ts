@@ -191,12 +191,12 @@ export async function listChannelDeliveryHealthFor(projectId: string, userId: st
     });
 }
 
-/** The channel install a session belongs to, from its thread; null for a session no channel started. */
-export async function channelOfSession(projectId: string, sessionId: string): Promise<ChannelDeliveryKey | null> {
+/** The `platform` install a session belongs to, from its thread; null for a session that platform did not start. */
+export async function channelOfSession(projectId: string, sessionId: string, platform: string): Promise<ChannelDeliveryKey | null> {
   const [row] = await db
     .select({ platform: chatThreads.platform, workspaceId: chatThreads.platformTeamId })
     .from(chatThreads)
-    .where(and(eq(chatThreads.projectId, projectId), eq(chatThreads.sessionId, sessionId)))
+    .where(and(eq(chatThreads.projectId, projectId), eq(chatThreads.sessionId, sessionId), eq(chatThreads.platform, platform)))
     .limit(1);
   return row ? { projectId, platform: row.platform, workspaceId: row.workspaceId } : null;
 }
@@ -295,7 +295,7 @@ export async function recordChannelCommandOutcome(
   try {
     const key = row.commandType === 'create_session'
       ? channelOfCreatePayload(row.projectId, row.payload)
-      : row.sessionId ? await channelOfSession(row.projectId, row.sessionId) : null;
+      : row.sessionId ? await channelOfSession(row.projectId, row.sessionId, row.source) : null;
     if (!key) return;
     if (outcome.ok) await recordChannelSuccess({ ...key, accountId: row.accountId });
     else await recordChannelFailure({ ...key, accountId: row.accountId, code: outcome.code ?? null, message: outcome.error });

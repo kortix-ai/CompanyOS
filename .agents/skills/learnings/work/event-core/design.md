@@ -88,10 +88,91 @@ run row ("a loop guard held it").
 - D5 retention: envelope forever, hot partitions in Postgres; the archive is phase 4.
 - D6 home: the Kortix API now; the envelope is CloudEvents-shaped so it can move to a Platinum primitive.
 
+## Phase 4: events first (decided 2026-12-01, Marko)
+
+PR #13392 as first opened is an add-on: every source writes to the log and
+still fires directly. Phase 4 makes the log the only path. Every inbound
+occurrence is an event; every reaction is a handler on the log; nothing
+starts or prompts a session any other way.
+
+### Handlers
+
+A handler is one record: a match and an action. Today's triggers are
+handlers; `type: log` is the general form and every other trigger type
+becomes a match on the source's event type.
+
+| Action | Does | Today |
+|---|---|---|
+| `agent` | starts a new session of an agent with the event as input | `run: { agent, prompt }` |
+| `session` | prompts an existing session, picked by id or by a key built from the event (`subject`, a thread) | `session_key`, `session_id`, channel thread routing |
+| `app` | deterministic code: `POST` the event to an App route, no model | `run: { app, path, method }` |
+
+- **Deterministic first.** An `app` handler runs code and no agent. It may
+  emit new events (with `caused_by`), so a chain mixes code and agents.
+- **Agents build handlers and emitters at runtime.** `POST
+  /triggers/runtime` and `kortix triggers add` accept all three actions,
+  `subject` and `filter`, with no git commit. Each runtime handler records
+  the session that created it. A handler never runs wider than its creator:
+  it may start only agents the creator may start, and an `app` action only
+  on the workspace's own Apps.
+- **Declared handlers** stay in `kortix.yaml` (`on:` / `run:`). Built-in
+  routing (a channel thread → its session) is a system handler in the same
+  table, listed and overridable.
+
+### Emitters
+
+| Emitter | Lives | For |
+|---|---|---|
+| Built-in sources | Kortix | channels, webhooks, schedules, connectors, merges, human prompts |
+| App | durable, deployed | polling, watching, long waits; `kortix.heartbeat` and the silence alert |
+| `kortix events watch` | the session's computer | an ephemeral monitor for one task |
+| `POST /events`, `kortix events emit`, SDK | any caller | anything else |
+
+### Human prompts are events
+
+A prompt from web, CLI, SDK or a channel is appended as
+`session.message.received` (subject = the session or thread). Turn progress
+(`turn.completed` and similar) stays out unless a handler names it. The
+interactive path keeps its latency: the request appends, then delivers
+inline after commit; the `events.route` job is the at-least-once backstop,
+deduplicated by the delivery key.
+
+### Handled state
+
+Every event shows what happened to it: `handled` (handler, session or App
+call, outcome), `ignored` (no handler matched), or `failed`. Derived from
+the delivery rows, which carry the event position. Visible in `GET
+/events/:id`, `kortix events show` and the feed.
+
+### Claims
+
+`work.claimed` / `work.released` on a subject (`issue/123`). An `agent`
+handler skips a subject with an open claim; an agent checks `kortix events
+ls --subject <s>` before it starts. Claims expire (default 4 h) unless
+renewed. The `kortix-events` skill teaches it.
+
+### Cutover order (one source at a time, each with its suite)
+
+1. Schedules: the slot appends `schedule.fired`; the router fires.
+2. Webhooks.
+3. Connector events (Composio, MCP polls): delete `trigger-events/deliver.ts`.
+4. App events and monitors: delete `monitor-ingest.ts`, `monitor-observer.ts`,
+   `monitor-events.ts`; the App event log reads `workspace_events`.
+5. Change-request merges: delete `change-request-triggers.ts`.
+6. Channels: thread routing becomes a system handler; delete
+   `integrations/event-inbox.ts`.
+7. Human prompts (web, CLI, SDK).
+8. Goals and spaces: `goal.*`, `space.*` events; stores deleted.
+9. Handled state and claims.
+10. Runtime handlers with all three actions; skills rewritten event-first.
+
+One release later: drop `project_monitor_events`, `project_goal_events`,
+`project_space_events` (expand/contract).
+
 ## Left (phase 4 and after)
 
 1. Web Events page: feed, filters, the chain graph (Jay design bar).
-2. Route schedule, webhook, connector, App and change-request fires through the router too, then retire `project_monitor_events` as a store and the goal and space event tables.
+2. Phase 4 above.
 3. Archive old partitions to object storage (the audit archive pattern).
 4. Audience for channel messages in private spaces; goal and review producers.
 5. Change requests → file access control (a separate objective, `change-request-auto-merge/`).

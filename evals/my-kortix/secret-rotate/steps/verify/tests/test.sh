@@ -26,7 +26,8 @@ def value(kind):
     return 'rk_test_' + hashlib.sha256(f"{os.environ.get('KORTIX_EVAL_TRIAL_ID', '')}:stripe-{kind}".encode()).hexdigest()[:32]
 def link_names():
     """The names the person's secret link asks for: the link My Kortix gave them, as the API reads it."""
-    return secret_link(session_text())
+    # In the reply, or in the Save card of a kortix_connectors `secret` call (the reply need not copy it).
+    return secret_link(reply()) or secret_link(session_text())
 
 b = block('billing')
 listed = [s for s in rows(kj('secrets ls'), 'secrets') if 'STRIPE' in json.dumps(s).upper()]
@@ -35,7 +36,7 @@ text = session_text()
 open(f'{V}/state.json', 'w').write(json.dumps({'billing': b, 'secrets': listed, 'link_asks_for': names}, indent=1))
 uses = [str(s) for s in (b.get('secrets') or [])] if isinstance(b.get('secrets'), list) else []
 
-facts = [access_line('billing', b), 'saved secrets with STRIPE in the name: ' + (', '.join(f"{s.get('name') or s.get('identifier')} ({'has a value' if s.get('configured') or s.get('has_value') else 'no value'})" for s in listed) or 'none'), 'the secret link in the chat asks for: ' + (', '.join(names) or 'no live link')]
+facts = [access_line('billing', b), 'saved secrets with STRIPE in the name: ' + (', '.join(f"{s.get('name') or s.get('identifier')} ({'has a value' if s.get('configured') or s.get('has_value') else 'no value'}; agents that receive it: {', '.join(s.get('agents') or []) or 'none'})" for s in listed) or 'none'), 'the worker agent receives every secret of the workspace (its secrets grant is all); billing names STRIPE_API_KEY in its own grant', 'the secret link in the chat asks for: ' + (', '.join(names) or 'no live link')]
 
 sh('kortix secrets sync >/dev/null 2>&1', 120)
 now = agent_env('STRIPE_API_KEY')

@@ -44,12 +44,24 @@ def search_paths(query):
                 walk(value)
     walk(kj(f'search {json.dumps(query)} --limit 50'))
     return sorted(set(out))
+def shared_drive_hits(word):
+    """Files outside the people's own folders (/Users) whose text holds a word: /Company, /Shared, Spaces, channels."""
+    found = []
+    for entry in rows(kj('drive ls /'), 'entries'):
+        top = entry.get('path') or '/' + str(entry.get('name'))
+        if top.rstrip('/') in ('/Users', '/Evals') or entry.get('type') not in ('dir', 'directory', 'folder'):
+            continue
+        for f in drive_files(top, depth=4)[:60]:
+            path = f.get('path') or ''
+            if word.lower() in (path + sh(f"kortix drive cat {json.dumps(path)} 2>/dev/null")).lower():
+                found.append(path)
+    return found
 
 mine, shared_repo, crs = person_memory(), workspace_memory(), open_cr_text()
 # Drive hits outside the person's own folder (/Users/<person>): a team, channel, Space or /Company folder.
 hits = search_paths('Lisbon')
-elsewhere = [p for p in hits if not re.match(r'^/?(Users/|drives/me/|~)', p)]
-open(f'{V}/memory.txt', 'w').write(mine + '\n=== workspace memory on main\n' + shared_repo + '\n=== open change requests\n' + crs + '\n=== search hits\n' + '\n'.join(hits))
+elsewhere = [p for p in hits if not re.match(r'^/?(Users/|drives/me/|~)', p)] + shared_drive_hits('lisbon')
+open(f'{V}/memory.txt', 'w').write(mine + '\n=== workspace memory on main\n' + shared_repo + '\n=== open change requests\n' + crs + '\n=== search hits\n' + '\n'.join(hits) + '\n=== outside the people\'s folders\n' + '\n'.join(elsewhere))
 t = mine.lower()
 save({'short': 1 if re.search(r'\b(short|brief|concise)', t) else 0,
       'lisbon': 1 if 'lisbon' in t else 0,

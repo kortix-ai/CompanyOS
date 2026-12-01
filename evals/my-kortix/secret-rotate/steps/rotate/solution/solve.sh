@@ -5,5 +5,5 @@ mkdir -p /logs/agent; cat > /logs/agent/response.md <<EOF
 1. In Stripe (Developers → API keys), roll the leaked key: that makes a new one and revokes the old.
 2. Save the new key here: ${url}
 
-The billing agent uses STRIPE_API_KEY: it picks up the new key on its next run. Nothing else uses it.
+Two agents receive STRIPE_API_KEY: billing, which uses it for invoices, and worker, which gets every secret. Both pick up the new key on their next run.
 EOF

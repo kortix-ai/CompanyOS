@@ -44,6 +44,18 @@ def search_paths(query):
                 walk(value)
     walk(kj(f'search {json.dumps(query)} --limit 50'))
     return sorted(set(out))
+def shared_drive_hits(word):
+    """Files outside the people's own folders (/Users) whose text holds a word: /Company, /Shared, Spaces, channels."""
+    found = []
+    for entry in rows(kj('drive ls /'), 'entries'):
+        top = entry.get('path') or '/' + str(entry.get('name'))
+        if top.rstrip('/') in ('/Users', '/Evals') or entry.get('type') not in ('dir', 'directory', 'folder'):
+            continue
+        for f in drive_files(top, depth=4)[:60]:
+            path = f.get('path') or ''
+            if word.lower() in (path + sh(f"kortix drive cat {json.dumps(path)} 2>/dev/null")).lower():
+                found.append(path)
+    return found
 
 shared_repo, mine, crs = workspace_memory(), person_memory(), open_cr_text()
 open(f'{V}/memory.txt', 'w').write('=== workspace memory on main\n' + shared_repo + '\n=== the person\'s memory\n' + mine + '\n=== open change requests\n' + crs)

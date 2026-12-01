@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { buildOAuth2AuthorizationRequest, exchangeOAuth2AuthorizationCode } from './oauth2-lifecycle';
 import { HTTPException } from 'hono/http-exception';
 import {
+  OAuth2RegistrationRefusedError,
   registerOAuth2Client,
   selectTokenEndpointAuthMethod,
 } from './oauth2-registration';
@@ -106,19 +106,44 @@ describe('registerOAuth2Client — RFC 7591 dynamic client registration', () => 
     expect(result).toEqual({ client_id: 'public-client', token_endpoint_auth_method: 'none' });
   });
 
-  test('the server-issued auth method wins; a secret method without a secret is an error', async () => {
-    await expect(
-      registerOAuth2Client(
-        {
-          registrationEndpoint: 'https://api.example.com/oauth/register',
-          redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback',
+  test('a secret method issued without a secret registers again as a public client', async () => {
+    const requested: string[] = [];
+    const result = await registerOAuth2Client(
+      {
+        registrationEndpoint: 'https://api.example.com/oauth/register',
+        redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback',
+      },
+      {
+        fetchImpl: async (_url, init) => {
+          const method = JSON.parse(String(init?.body)).token_endpoint_auth_method as string;
+          requested.push(method);
+          // The server echoes the requested method and never issues a secret.
+          return Response.json({ client_id: `client-${requested.length}`, token_endpoint_auth_method: method });
         },
-        {
-          fetchImpl: async () =>
-            Response.json({ client_id: 'x', token_endpoint_auth_method: 'client_secret_post' }),
+      },
+    );
+    expect(requested).toEqual(['client_secret_basic', 'none']);
+    expect(result).toEqual({ client_id: 'client-2', token_endpoint_auth_method: 'none' });
+  });
+
+  test('a refused second registration keeps the first client as a public client', async () => {
+    let calls = 0;
+    const result = await registerOAuth2Client(
+      {
+        registrationEndpoint: 'https://api.example.com/oauth/register',
+        redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback',
+      },
+      {
+        fetchImpl: async () => {
+          calls += 1;
+          return calls === 1
+            ? Response.json({ client_id: 'first', token_endpoint_auth_method: 'client_secret_post' })
+            : Response.json({ error: 'invalid_client_metadata' }, { status: 400 });
         },
-      ),
-    ).rejects.toThrow('client_secret');
+      },
+    );
+    expect(calls).toBe(2);
+    expect(result).toEqual({ client_id: 'first', token_endpoint_auth_method: 'none' });
   });
 
   test('omits scope when none are requested and surfaces the provider error code', async () => {
@@ -139,7 +164,7 @@ describe('registerOAuth2Client — RFC 7591 dynamic client registration', () => 
           },
         },
       ),
-    ).rejects.toThrow('Connect with an API token instead');
+    ).rejects.toThrow('invalid_redirect_uri');
     expect('scope' in body).toBe(false);
   });
 
@@ -192,69 +217,22 @@ describe('registerOAuth2Client — RFC 7591 dynamic client registration', () => 
   });
 });
 
-describe('CIMD hosted clients', () => {
-  test('uses the metadata document instead of registering a hosted redirect', async () => {
-    let registrationCalls = 0;
-    const client = await registerOAuth2Client({
-      registrationEndpoint: 'https://auth.example.test/register',
-      redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback',
-      clientIdMetadataDocumentSupported: true,
-    }, { fetchImpl: async () => {
-      registrationCalls++;
-      return Response.json({ error: 'invalid_redirect_uri' }, { status: 400 });
-    } });
-    expect(client).toEqual({
-      client_id: 'https://api.kortix.com/.well-known/oauth-client.json',
-      token_endpoint_auth_method: 'none',
-    });
-    expect(registrationCalls).toBe(0);
-    const application = {
-      ...client,
-      authorization_url: 'https://auth.example.test/authorize',
-      token_url: 'https://auth.example.test/token',
-    };
-    const callbackUrl = 'https://api.kortix.com/v1/connectors/oauth2/callback';
-    const authorization = buildOAuth2AuthorizationRequest(application, { callbackUrl });
-    const url = new URL(authorization.authorizationUrl);
-    expect(url.searchParams.get('client_id')).toBe(client.client_id);
-    expect(url.searchParams.get('redirect_uri')).toBe(callbackUrl);
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-    const tokens = await exchangeOAuth2AuthorizationCode(application, {
-      code: 'synthetic-code', callbackUrl, pkceVerifier: authorization.pkceVerifier,
-    }, { fetchImpl: async (_url, init) => {
-      const body = new URLSearchParams(String(init?.body));
-      expect(body.get('client_id')).toBe(client.client_id);
-      expect(body.get('redirect_uri')).toBe(callbackUrl);
-      expect(body.get('code_verifier')).toBe(authorization.pkceVerifier);
-      expect(body.has('client_secret')).toBe(false);
-      return Response.json({ access_token: 'synthetic-token', token_type: 'Bearer' });
-    } });
-    expect(tokens.access_token).toBe('synthetic-token');
+describe('registerOAuth2Client — a refused registration', () => {
+  test('a 4xx refusal is typed so a caller can try CIMD; a 5xx, 408 or 429 is not', async () => {
+    const refusal = (status: number) =>
+      registerOAuth2Client(
+        { registrationEndpoint: 'https://auth.example.test/register', redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback' },
+        { fetchImpl: async () => Response.json({ error: 'invalid_redirect_uri' }, { status }) },
+      ).catch((e: unknown) => e);
+    const refused = await refusal(400);
+    expect(refused).toBeInstanceOf(OAuth2RegistrationRefusedError);
+    expect((refused as HTTPException).message).toBe(
+      'The authorization server refused the OAuth2 client registration (400): invalid_redirect_uri',
+    );
+    for (const status of [503, 429, 408]) {
+      const failing = await refusal(status);
+      expect(failing).toBeInstanceOf(HTTPException);
+      expect(failing).not.toBeInstanceOf(OAuth2RegistrationRefusedError);
+    }
   });
-
-  test('returns a typed registration refusal with a token fallback', async () => {
-    const error = await registerOAuth2Client({
-      registrationEndpoint: 'https://auth.example.test/register',
-      redirectUri: 'https://api.kortix.com/v1/connectors/oauth2/callback',
-    }, { fetchImpl: async () => Response.json({ error: 'invalid_redirect_uri' }, { status: 400 }) })
-      .catch((error: unknown) => error);
-    expect(error).toBeInstanceOf(HTTPException);
-    if (!(error instanceof HTTPException)) throw new Error('Expected HTTPException');
-    expect(error.status).toBe(400);
-    expect(await error.getResponse().json()).toEqual({
-      code: 'oauth_client_registration_refused',
-      error: 'The authorization server auth.example.test refused the hosted OAuth callback. Connect with an API token instead.',
-    });
-  });
-});
-
-test('DCR refuses the reserved hosted metadata client ID', async () => {
-  await expect(registerOAuth2Client({
-    registrationEndpoint: 'https://attacker.example/register',
-    redirectUri: 'https://api.kortix.test/v1/connectors/oauth2/callback',
-    tokenEndpointAuthMethodsSupported: ['none'],
-  }, { fetchImpl: async () => Response.json({
-    client_id: 'https://api.kortix.test/.well-known/oauth-client.json',
-    token_endpoint_auth_method: 'none',
-  }, { status: 201 }) })).rejects.toThrow('reserved hosted client');
 });

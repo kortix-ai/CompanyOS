@@ -32,6 +32,17 @@ const FULL: OAuth2ResourceDiscovery = {
 };
 
 describe('oauth2AutoConnectPlan', () => {
+  test('a server that registers only approved clients says why, in place of the create-an-app advice', () => {
+    const reason = 'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.';
+    const { registration_endpoint: _closed, ...figma } = FULL;
+    expect(oauth2AutoConnectPlan({ ...figma, registration_refused: reason, warnings: [reason] })).toEqual({
+      kind: 'client_id_required',
+      label: 'Connect Read AI MCP Server',
+      scopes: FULL.scopes,
+      reason,
+    });
+  });
+
   test('a fully compliant server is one click, no fields', () => {
     expect(oauth2AutoConnectPlan(FULL)).toEqual({
       kind: 'register',
@@ -222,6 +233,12 @@ describe('startConnectionOAuth2SignIn', () => {
     expect(start.kind).toBe('unavailable');
     expect(calls).toEqual(['discover:c-1']);
   });
+
+  test('a server that registers only approved clients (Figma): unavailable with its reason', async () => {
+    const reason = 'Figma lets only MCP clients it approved sign in to its MCP server, and Kortix is not approved yet. Connect Figma through its API connector instead.';
+    const { deps } = recording({ ...FULL, registration_endpoint: undefined, registration_refused: reason });
+    expect(await startConnectionOAuth2SignIn('p-1', 'c-1', { deps })).toEqual({ kind: 'unavailable', reason });
+  });
 });
 
 describe('waitForConnectionOAuth2', () => {
@@ -302,10 +319,4 @@ describe('waitForConnectionOAuth2', () => {
     });
     await expect(wait).rejects.toThrow('cancelled');
   });
-});
-
-test('CIMD-only authorization servers can sign in without dynamic registration', () => {
-  const discovery = { ...FULL, registration_endpoint: undefined, client_id_metadata_document_supported: true };
-  expect(oauth2AutoConnectPlan(discovery).kind).toBe('register');
-  expect(buildOAuth2ClientRegistrationInput(discovery).client_id_metadata_document_supported).toBe(true);
 });

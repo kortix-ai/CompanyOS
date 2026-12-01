@@ -1370,7 +1370,10 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   providerAccount: jsonb('provider_account'),
   /** The last check of a provider API key against its provider, run when the
    *  key is saved or rotated and on request: `verified`, `invalid` (the
-   *  provider refused it) or `unknown` (no clean answer). NULL: never checked. */
+   *  provider refused it) or `unknown` (no clean answer). NULL: never checked.
+   *  A Claude login: `invalid` when Anthropic forbade it (403) on a model call;
+   *  the gateway skips it for 15 min after `verified_at`, and the next answer
+   *  Anthropic gives on it clears all three columns. */
   verifyStatus: varchar('verify_status', { length: 16 }),
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   /** The provider's words for `invalid`, or why the check had no answer. */
@@ -1656,6 +1659,36 @@ export const projectSpaceMembers = kortixSchema.table(
     primaryKey({ columns: [table.spaceId, table.userId] }),
     // "My channels" and the cleanup when someone leaves the account.
     index('idx_project_space_members_user').on(table.userId),
+  ],
+);
+
+/**
+ * A channel's agent changes, for the lines its timeline shows ("Kortix was
+ * added by <person>"). People's joins need no row here: `project_space_members`
+ * keeps `added_by` and `added_at`. Written by the agents PATCH
+ * (`projects/lib/project-space-activity.ts`); read by
+ * `GET /spaces/:spaceId/activity`. Best effort: a failed write is logged,
+ * never a failed PATCH.
+ */
+export const projectSpaceActivity = kortixSchema.table(
+  'project_space_activity',
+  {
+    activityId: uuid('activity_id').primaryKey().defaultRandom(),
+    spaceId: uuid('space_id')
+      .notNull()
+      .references(() => projectSpaces.spaceId, { onDelete: 'cascade' }),
+    /** `agent_added` or `agent_removed`. */
+    kind: text('kind').notNull(),
+    /** The agent's name in kortix.yaml. */
+    agentName: text('agent_name').notNull(),
+    /** Who changed the agent list. Null: not known. */
+    actorUserId: uuid('actor_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('project_space_activity_kind_check', sql`${table.kind} in ('agent_added', 'agent_removed')`),
+    // The timeline reads one channel's newest lines.
+    index('idx_project_space_activity_space').on(table.spaceId, table.createdAt.desc()),
   ],
 );
 
@@ -1980,8 +2013,18 @@ export const projectSessionGroups = kortixSchema.table(
     name: text('name').notNull(),
     /** What the space is for, at most 2000 characters (the API checks it). Every session of the space reads it at turn start. */
     description: text('description'),
+    /** What every session of the space must follow there, at most 8000 characters (check below). Members write it; every session of the space reads it at turn start. */
+    instructions: text('instructions'),
     /** `private` | `project` (check below). */
     visibility: text('visibility').default('private').notNull(),
+    /** The leader job (`worker/jobs/space-memory.ts`) files durable facts from the space's idle sessions into its memory. On by default; a manager turns it off. */
+    memoryAutoUpdate: boolean('memory_auto_update').default(true).notNull(),
+    /** When an update (the job or `POST …/memory/update`) last wrote a page into the space memory; null before the first. */
+    memoryUpdatedAt: timestamp('memory_updated_at', { withTimezone: true }),
+    /** A memory update of the space runs until this time (one at a time across every API process); null or past: none runs. */
+    memoryUpdateLeaseUntil: timestamp('memory_update_lease_until', { withTimezone: true }),
+    /** After a failed automatic update the job leaves the space alone until this time; a person's update ignores it. */
+    memoryUpdateRetryAt: timestamp('memory_update_retry_at', { withTimezone: true }),
     /** The tabs after Sessions, in order (at most 20): a channel's tab shape (`ProjectSpaceTabRecord`, kinds file|folder|artifact|app|link). */
     tabs: jsonb('tabs').$type<ProjectSpaceTabRecord[]>().default(sql`'[]'::jsonb`).notNull(),
     /** `{ emoji }` or `{ glyph: { name, color } }` (the API checks it); null: clients draw the icon `suggestSpaceIcon` gives the name. */
@@ -1995,6 +2038,7 @@ export const projectSessionGroups = kortixSchema.table(
     check('project_session_groups_name_check', sql`char_length(${table.name}) between 1 and 80`),
     check('project_session_groups_position_check', sql`${table.position} >= 0`),
     check('project_session_groups_visibility_check', sql`${table.visibility} in ('private', 'project')`),
+    check('project_session_groups_instructions_check', sql`char_length(${table.instructions}) <= 8000`),
     uniqueIndex('uniq_project_session_groups_name').on(table.projectId, sql`lower(${table.name})`),
     index('idx_project_session_groups_project').on(table.projectId, table.position),
   ],
@@ -5762,6 +5806,46 @@ export const sessionPendingQuestions = kortixSchema.table(
     index('session_pending_questions_open_idx')
       .on(table.sessionId)
       .where(sql`answered_at IS NULL`),
+  ],
+);
+
+/**
+ * A person's emoji reaction on one message of a channel thread (flag
+ * `channels`). `message_key` names the message inside the thread: `root` (the
+ * opening message), `reply:<message id>` (an agent reply) or
+ * `question:<pending question id>` (an agent question). A reaction on an open
+ * question can answer it (api projects/message-reactions/service.ts). Only
+ * the API reads this table (RLS on, no policy).
+ */
+export const sessionMessageReactions = kortixSchema.table(
+  'session_message_reactions',
+  {
+    reactionId: uuid('reaction_id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => projectSessions.sessionId, { onDelete: 'cascade' }),
+    messageKey: text('message_key').notNull(),
+    userId: uuid('user_id').notNull(),
+    emoji: text('emoji').notNull(),
+    /** The pending question this reaction answered or voted on. Null: a plain reaction. */
+    questionId: uuid('question_id'),
+    /** The option of `question_id` this reaction picked (an answer, or a vote toward a quorum). */
+    optionLabel: text('option_label'),
+    /** When the agent was told about it in a turn's context. Null: not told yet. */
+    contextDeliveredAt: timestamp('context_delivered_at', { withTimezone: true, mode: 'string' }),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('session_message_reactions_message_key_check', sql`char_length(${table.messageKey}) between 1 and 128`),
+    check('session_message_reactions_emoji_check', sql`char_length(${table.emoji}) between 1 and 32`),
+    // One reaction per person, message and emoji: a second add is a no-op.
+    uniqueIndex('session_message_reactions_uniq').on(table.sessionId, table.messageKey, table.userId, table.emoji),
+    // The feedback count reads one project's newest reactions.
+    index('idx_session_message_reactions_project').on(table.projectId, table.createdAt.desc()),
   ],
 );
 
@@ -10096,6 +10180,8 @@ export const artifacts = kortixSchema.table('artifacts', {
   title: text('title').notNull(),
   description: text('description'),
   type: varchar('type', { length: 16 }).notNull(),
+  /** What the artifact is for the gallery: slides, sheet, doc, pdf or page. Null: derived from type and entry (`resolveArtifactKind`). */
+  kind: varchar('kind', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   pinnedByUserIds: uuid('pinned_by_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
@@ -10114,6 +10200,7 @@ export const artifacts = kortixSchema.table('artifacts', {
   index('idx_artifacts_project_updated').on(table.projectId, table.updatedAt),
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
   check('artifacts_type_check', sql`${table.type} in ('doc', 'html')`),
+  check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);
 

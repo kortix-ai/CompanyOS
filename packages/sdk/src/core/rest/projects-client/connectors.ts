@@ -796,10 +796,12 @@ export interface OAuth2ResourceDiscovery {
   authorization_server?: string;
   metadata?: Partial<Omit<OAuth2ApplicationView, 'has_client_secret' | 'has_private_key'>>;
   registration_endpoint?: string;
-  client_id_metadata_document_supported?: boolean;
   /** Kortix signs in with its own OAuth client: a catalogue app whose server
    *  has no dynamic registration. Register without `registration_endpoint`. */
   kortix_client?: boolean;
+  /** The server publishes a registration endpoint but registers only clients
+   *  its vendor approved (Figma): why Kortix cannot sign in there. */
+  registration_refused?: string;
   token_endpoint_auth_methods_supported?: string[];
   code_challenge_methods_supported?: string[];
   scopes: string[];
@@ -815,7 +817,6 @@ export interface OAuth2ClientRegistrationInput {
   /** RFC 7591 endpoint. Absent: the API uses Kortix's own OAuth client, which
    *  only a catalogue app with `kortix_client` discovery has. */
   registration_endpoint?: string;
-  client_id_metadata_document_supported?: boolean;
   /** Authorization server issuer, recorded for RFC 9207 `iss` validation. */
   issuer?: string;
   client_name?: string;
@@ -1015,9 +1016,12 @@ export async function registerConnectionOAuth2Client(
   input: OAuth2ClientRegistrationInput,
 ) {
   return unwrap(
+    // Every caller shows the refusal itself (a sign-in start, then its
+    // fallback): a global toast would show the same reason twice.
     await backendApi.post<{ application: OAuth2ApplicationView }>(
       connectionOAuth2Path(projectId, connectionId, 'register'),
       input,
+      { showErrors: false },
     ),
   );
 }

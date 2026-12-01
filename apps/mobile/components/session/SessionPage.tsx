@@ -79,6 +79,7 @@ import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 
+import { useThreadWithoutEchoedSeed } from '@/lib/session/first-prompt-seed';
 import {
   addOptimisticMessage,
   markOptimisticAccepted,
@@ -530,9 +531,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => ({ projectId: projectId ?? '', sessionId: projectSessionId ?? '', runtimeSessionId: sessionId }),
     [projectId, projectSessionId, sessionId],
   );
-  const storeThread = useSessionLogThread(threadSource, isSubThread ? sessionId : undefined, {
-    throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
-  });
+  // Without the first prompt's seed once the log holds its echo.
+  const storeThread = useThreadWithoutEchoedSeed(
+    sessionId,
+    useSessionLogThread(threadSource, isSubThread ? sessionId : undefined, {
+      throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
+    })
+  );
   const sessionStatus = useSessionStatus(sessionId);
   const pendingQuestions = usePendingQuestions(sessionId);
   const pendingPermissions = usePendingPermissions(sessionId);

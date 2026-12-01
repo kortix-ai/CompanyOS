@@ -34,6 +34,22 @@ export function selectTokenEndpointAuthMethod(
   return AUTH_METHOD_PREFERENCE.find((method) => supported.includes(method)) ?? 'none';
 }
 
+/**
+ * The server said no to Kortix (Vercel registers only clients it reviewed),
+ * so a caller may try a way in that needs no registration. 408 and 429 are
+ * transient, and a 5xx is the server failing: neither is a refusal.
+ */
+export function isRegistrationRefusal(status: number): boolean {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** The authorization server refused the registration (`isRegistrationRefusal`). */
+export class OAuth2RegistrationRefusedError extends HTTPException {
+  constructor(message: string) {
+    super(400, { message });
+  }
+}
+
 export interface RegisteredOAuth2Client {
   client_id: string;
   client_secret?: string;
@@ -48,8 +64,7 @@ function isSupportedAuthMethod(value: unknown): value is OAuth2TokenEndpointAuth
 
 export async function registerOAuth2Client(
   input: {
-    registrationEndpoint?: string;
-    clientIdMetadataDocumentSupported?: boolean;
+    registrationEndpoint: string;
     redirectUri: string;
     scopes?: string[];
     tokenEndpointAuthMethodsSupported?: string[];
@@ -57,14 +72,26 @@ export async function registerOAuth2Client(
   },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<RegisteredOAuth2Client> {
-  if (input.clientIdMetadataDocumentSupported) {
-    return {
-      client_id: new URL('/.well-known/oauth-client.json', input.redirectUri).href,
-      token_endpoint_auth_method: 'none',
-    };
-  }
-  if (!input.registrationEndpoint) throw new Error('No OAuth client registration endpoint');
   const requested = selectTokenEndpointAuthMethod(input.tokenEndpointAuthMethodsSupported);
+  const issued = await postRegistration(input, requested, runtime);
+  if (issued.token_endpoint_auth_method === 'none' || issued.client_secret) return issued;
+  // A confidential method with no secret: the server cannot check the client,
+  // so it is a public one. Seen when the metadata omits
+  // `token_endpoint_auth_methods_supported` (RFC 8414 default: a secret) and the
+  // server echoes the requested method without issuing a secret. Register again
+  // as a public client so the server records the method Kortix will use. PKCE
+  // (S256, always sent) protects the code. A server that refuses the second
+  // registration keeps the first client, used as a public client.
+  const publicClient = await postRegistration(input, 'none', runtime).catch(() => null);
+  if (publicClient?.client_secret) return publicClient;
+  return { ...(publicClient ?? issued), token_endpoint_auth_method: 'none' };
+}
+
+async function postRegistration(
+  input: Parameters<typeof registerOAuth2Client>[0],
+  requested: OAuth2TokenEndpointAuthMethod,
+  runtime: OAuth2LifecycleRuntime,
+): Promise<RegisteredOAuth2Client> {
   const body = {
     client_name: input.clientName?.trim() || KORTIX_OAUTH2_CLIENT_NAME,
     client_uri: KORTIX_OAUTH2_CLIENT_URI,
@@ -89,13 +116,6 @@ export async function registerOAuth2Client(
   );
   const payload = await boundedJson(response);
   if (response.status !== 200 && response.status !== 201) {
-    if (payload.error === 'invalid_redirect_uri') {
-      const message = `The authorization server ${new URL(input.registrationEndpoint).hostname} refused the hosted OAuth callback. Connect with an API token instead.`;
-      throw new HTTPException(400, {
-        message,
-        res: Response.json({ code: 'oauth_client_registration_refused', error: message }, { status: 400 }),
-      });
-    }
     // The authorization server of the connection the user configured refused
     // the registration (RFC 7591 `invalid_client_metadata`, KRTX-4709) or is
     // failing: a property of that server, not a Kortix defect. Answer it as a
@@ -103,20 +123,14 @@ export async function registerOAuth2Client(
     // Error that 500s the connect flow and pages (handleHttpException captures
     // every HTTPException ≥ 500 to Sentry, so the status stays 4xx here; the
     // discovery path answers the same class of failure with a 400).
-    throw new HTTPException(400, {
-      message: `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`,
-    });
+    const message = `The authorization server refused the OAuth2 client registration (${response.status}): ${safeError(payload)}`;
+    throw isRegistrationRefusal(response.status)
+      ? new OAuth2RegistrationRefusedError(message)
+      : new HTTPException(400, { message });
   }
   if (typeof payload.client_id !== 'string' || !payload.client_id.trim()) {
     throw new HTTPException(400, {
       message: 'The authorization server registration response has no client_id',
-    });
-  }
-  // DCR is untrusted: it must not opt back into the shared CIMD identity
-  // after the connection store rejected CIMD for split-origin endpoints.
-  if (payload.client_id.trim() === new URL('/.well-known/oauth-client.json', input.redirectUri).href) {
-    throw new HTTPException(400, {
-      message: 'The authorization server registration response used the reserved hosted client ID',
     });
   }
   const issuedMethod = isSupportedAuthMethod(payload.token_endpoint_auth_method)
@@ -126,11 +140,6 @@ export async function registerOAuth2Client(
     typeof payload.client_secret === 'string' && payload.client_secret
       ? payload.client_secret
       : undefined;
-  if (issuedMethod !== 'none' && !clientSecret) {
-    throw new HTTPException(400, {
-      message: `The authorization server issued ${issuedMethod} without a client_secret`,
-    });
-  }
   return {
     client_id: payload.client_id.trim(),
     ...(issuedMethod !== 'none' && clientSecret ? { client_secret: clientSecret } : {}),

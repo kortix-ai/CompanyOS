@@ -62,6 +62,7 @@ import {
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
 import { accountsView, metadataMerge, metadataMergeSubtree, projectsView, updateProjectRowsReturning } from '../../workspaces/rows';
+import { analyticsSource } from '../../middleware/analytics-source';
 
 /** The body of a restore: the workspace's ids, name, lifecycle and deletion date. */
 function workspaceLifecycleBody(record: WorkspaceRecord) {
@@ -147,9 +148,10 @@ const patchFeatureFlagHandler = async (c: any) => {
   if (!isPlainObject(body)) {
     return c.json({ error: 'Request body must be a JSON object' }, 400);
   }
-  // `project_channels` merged into `chat` (2026-11): released TUI, mobile and
-  // CLI builds still toggle Channels by the old key, so it writes `chat`.
-  const feature = body.feature === 'project_channels' ? 'chat' : body.feature;
+  // `project_channels` merged into `chat`, and `chat` is withdrawn into `channels`
+  // (2026-11): released TUI, mobile and CLI builds still toggle Channels by the
+  // old keys, so both write `channels`.
+  const feature = body.feature === 'project_channels' || body.feature === 'chat' ? 'channels' : body.feature;
   const enabled = body.enabled;
   // Floor 'read' (membership); project.settings.write is the gate below.
   const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -440,6 +442,7 @@ export function registerProjectSettingsRoutes(): void {
           body: { name: record.name, ...rest },
           scope: { userId, accountId: target.accountId, accountRole: role },
           projectId: target.projectId,
+          source: analyticsSource(c),
         },
         () => {},
       );

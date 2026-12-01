@@ -23,9 +23,11 @@ import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ConnectionRevokedError, connectionIsEffectiveProjectDefault, upsertConnectionCredential } from './credentials';
 import { failConnection, revokeConnections } from './connection-status';
+import { dynamicClientApplication } from './oauth2-client-application';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
+  nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
 import { takeRequestingSession } from './db-deps-connect';
@@ -47,7 +49,6 @@ import { oauthCompletionRematerializeInput } from './oauth2-rematerialize';
 import { kortixClientApplication, kortixClientHasOneGrantPerAccount, kortixClientIdentity, mcpAppForUrl } from './mcp-apps';
 import { CONNECTED_AS_KEY, connectedAsOf, relabelToIdentity } from './connection-identity';
 import { safeEgressFetch } from '../shared/ssrf-guard';
-import { registerOAuth2Client } from './oauth2-registration';
 import {
   type ProtectedResourceProvider,
   discoverProtectedResourceOAuth2,
@@ -319,17 +320,6 @@ async function kortixClientApplicationForConnection(
   return typeof url === 'string' ? kortixClientApplication(url) : null;
 }
 
-function endpointsShareOneOrigin(application: Partial<OAuth2ApplicationInput>): boolean {
-  if (!application.authorization_url || !application.token_url) return false;
-  const origins = [
-    application.authorization_url,
-    application.token_url,
-    application.device_authorization_url,
-    application.revocation_url,
-  ].flatMap((url) => (url ? [new URL(url).origin] : []));
-  return new Set(origins).size === 1;
-}
-
 /**
  * Register Kortix as an OAuth2 client (RFC 7591) at the discovered
  * registration endpoint and save the issued client as the connection's
@@ -340,21 +330,13 @@ export async function registerConnectionOAuth2Client(
     identity: ConnectionIdentity;
     registration: OAuth2ClientRegistrationInput;
     callbackUrl: string;
+    clientMetadataUrl: string;
     createdBy: string;
   },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<OAuth2ApplicationInput> {
   const { registration } = input;
-  // Every CIMD server accepts Kortix's one hosted client_id, so nothing ties
-  // the code to the server whose metadata was read. Use it only when the
-  // authorize and token endpoints share one origin: a server's metadata must
-  // never pair a real provider's authorize page with its own token endpoint,
-  // which would receive the user's code and PKCE verifier. Split endpoints
-  // register a per-server client, or fall to the catalogue below.
-  const hostedClient =
-    registration.client_id_metadata_document_supported === true &&
-    endpointsShareOneOrigin(registration);
-  if (!registration.registration_endpoint && !hostedClient) {
+  if (!registration.registration_endpoint) {
     // No dynamic registration: only a catalogue app signs in, with Kortix's own
     // client and the catalogue's endpoints. Nothing from the request is used.
     const application = await kortixClientApplicationForConnection(input.identity.connectionId);
@@ -366,41 +348,12 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  const issued = await registerOAuth2Client(
-    {
-      registrationEndpoint: registration.registration_endpoint,
-      clientIdMetadataDocumentSupported: hostedClient,
-      redirectUri: input.callbackUrl,
-      scopes: registration.scopes,
-      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-      clientName: registration.client_name,
-    },
+  const application = await dynamicClientApplication(
+    registration,
+    registration.registration_endpoint,
+    { callbackUrl: input.callbackUrl, clientMetadataUrl: input.clientMetadataUrl },
     runtime,
   );
-  const application: OAuth2ApplicationInput = {
-    ...(registration.issuer ? { issuer: registration.issuer } : {}),
-    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
-    ...(registration.authorization_url
-      ? { authorization_url: registration.authorization_url }
-      : {}),
-    ...(registration.token_url ? { token_url: registration.token_url } : {}),
-    ...(registration.device_authorization_url
-      ? { device_authorization_url: registration.device_authorization_url }
-      : {}),
-    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
-    client_id: issued.client_id,
-    token_endpoint_auth_method: issued.token_endpoint_auth_method,
-    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
-    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
-    ...(registration.resource ? { resource: registration.resource } : {}),
-    ...(registration.audience ? { audience: registration.audience } : {}),
-    ...(issued.registration_client_uri
-      ? { registration_client_uri: issued.registration_client_uri }
-      : {}),
-    ...(issued.registration_access_token
-      ? { registration_access_token: issued.registration_access_token }
-      : {}),
-  };
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;
 }
@@ -442,12 +395,14 @@ export async function startConnectionSignIn(input: {
     },
   );
   if (!mcpSignInCheck(discovery).one_click) return null;
-  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
+  const { callbackUrl, clientMetadataUrl } = nativeOAuth2ClientUrls(
+    'http://localhost:8008/',
+    config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL,
+  );
   const metadata = discovery.metadata ?? {};
   await registerConnectionOAuth2Client({
     identity: input.identity,
     registration: {
-      ...(discovery.client_id_metadata_document_supported ? { client_id_metadata_document_supported: true } : {}),
       ...(discovery.registration_endpoint ? { registration_endpoint: discovery.registration_endpoint } : {}),
       ...(discovery.authorization_server ? { issuer: discovery.authorization_server } : {}),
       ...(metadata.discovery_url ? { discovery_url: metadata.discovery_url } : {}),
@@ -462,6 +417,7 @@ export async function startConnectionSignIn(input: {
       ...(discovery.resource ? { resource: discovery.resource } : {}),
     },
     callbackUrl,
+    clientMetadataUrl,
     createdBy: input.initiatedBy,
   });
   const started = await createAuthorizationCodeSession({

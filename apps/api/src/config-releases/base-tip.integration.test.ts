@@ -6,6 +6,11 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { accounts, baseTipChecks, projects } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
@@ -173,4 +178,54 @@ describe('publishBaseTipProof (a mirror fetch shares the tip it saw)', () => {
     expect(await tip()).toBe(TIP_B);
     expect(asks).toBe(1);
   });
+});
+
+// The real desired-release check, not the injected upstream used above. A
+// synthetic Git remote plus trace2 counts network commands without GitHub.
+test('checking an unchanged base tip never downloads the repository', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'kortix-base-tip-fetches-'));
+  const previousTrace = process.env.GIT_TRACE2_EVENT;
+  const previousCache = process.env.KORTIX_GIT_CACHE_DIR;
+  const trace = join(root, 'git-trace.jsonl');
+  const exec = promisify(execFile);
+  const git = (...args: string[]) => exec('git', args);
+  try {
+    const remote = join(root, 'remote.git');
+    const work = join(root, 'work');
+    await git('init', '--bare', '--initial-branch=main', remote);
+    await git('init', '--initial-branch=main', work);
+    await writeFile(join(work, 'kortix.yaml'), 'agents: {}\n');
+    await git('-C', work, 'add', 'kortix.yaml');
+    await git('-C', work, '-c', 'user.name=Fixture', '-c', 'user.email=agent@kortix.ai', 'commit', '-m', 'seed');
+    await git('-C', work, 'push', remote, 'main');
+    const first = (await git('-C', work, 'rev-parse', 'HEAD')).stdout.trim();
+    const repo = { ...project(), repoUrl: remote, gitAuthToken: 'synthetic' };
+    process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
+    process.env.GIT_TRACE2_EVENT = trace;
+
+    expect(await sharedBaseTip(repo, 'main')).toBe(first);
+    // A new interval must ask upstream, but unchanged content needs no fetch.
+    await expireBaseTips(projectId);
+    expect(await sharedBaseTip(repo, 'main')).toBe(first);
+    const commands = (await readFile(trace, 'utf8')).split('\n').filter(Boolean)
+      .map((line) => JSON.parse(line)).filter((event) => event.event === 'start')
+      .map((event) => event.argv.slice(1));
+    const downloads = commands.filter((args) => args[0] === 'fetch' || args[0] === 'clone');
+    expect(downloads).toEqual([]);
+    expect(commands.filter((args) => args[0] === 'ls-remote')).toHaveLength(2);
+
+    await git('-C', work, '-c', 'user.name=Fixture', '-c', 'user.email=agent@kortix.ai', 'commit', '--allow-empty', '-m', 'moved');
+    await git('-C', work, 'push', remote, 'main');
+    const second = (await git('-C', work, 'rev-parse', 'HEAD')).stdout.trim();
+    await expireBaseTips(projectId);
+    expect(await sharedBaseTip(repo, 'refs/heads/main')).toBe(second);
+    await expect(sharedBaseTip(repo, 'missing')).rejects.toThrow();
+    await expect(sharedBaseTip(repo, '--upload-pack=unsafe')).rejects.toThrow();
+  } finally {
+    if (previousTrace === undefined) delete process.env.GIT_TRACE2_EVENT;
+    else process.env.GIT_TRACE2_EVENT = previousTrace;
+    if (previousCache === undefined) delete process.env.KORTIX_GIT_CACHE_DIR;
+    else process.env.KORTIX_GIT_CACHE_DIR = previousCache;
+    await rm(root, { recursive: true, force: true });
+  }
 });

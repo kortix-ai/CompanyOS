@@ -540,6 +540,17 @@ flow(
         if (r.status !== 200) throw new Error(`expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
         if (r.body.format !== 'config-release-v2') throw new Error(`unexpected format ${r.body.format}`);
       });
+      await ctx.step('expired base-tip checks keep the same release when upstream is unchanged', async () => {
+        const initial = await fixture.descriptor(own.secret, own.sessionId);
+        for (let i = 0; i < 2; i++) {
+          await fixture.db.query('UPDATE kortix.base_tip_checks SET checked_at = $2, proven_at = NULL WHERE project_id = $1', [fixture.projectId, new Date(0)]);
+          const r = await fixture.descriptor(own.secret, own.sessionId);
+          if (r.status !== 200) throw new Error(`expected 200, got ${r.status}`);
+          if (r.body.release_id !== initial.body.release_id || r.body.source_commit !== initial.body.source_commit) {
+            throw new Error('an unchanged upstream changed the release');
+          }
+        }
+      });
       await ctx.step("a sibling session's token in the same project is refused (403) for this session", async () => {
         const r = await fixture.descriptor(sibling.secret, own.sessionId);
         if (r.status !== 403) throw new Error(`expected 403, got ${r.status}: ${JSON.stringify(r.body)}`);

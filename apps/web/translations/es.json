@@ -3593,7 +3593,9 @@
       "automation_recovered": "Alerta de recuperación",
       "capture_device_down": "Ordenador de Capture detenido",
       "capture_device_recovered": "Ordenador de Capture graba de nuevo",
-      "mention": "Menciones"
+      "mention": "Menciones",
+      "channel_failed": "Canal con fallos",
+      "channel_recovered": "Canal funciona de nuevo"
     },
     "kindDescription": {
       "turn_done": "Un turno termina.",
@@ -3605,7 +3607,9 @@
       "automation_recovered": "Un trigger o bucle que fallaba vuelve a funcionar.",
       "capture_device_down": "Un ordenador de Kortix Capture no graba. Se envía a quien administra Capture.",
       "capture_device_recovered": "Un ordenador de Kortix Capture que se detuvo vuelve a grabar.",
-      "mention": "Otra persona te menciona o te añade a un elemento del calendario."
+      "mention": "Otra persona te menciona o te añade a un elemento del calendario.",
+      "channel_failed": "Un buzón de correo o una app de chat no inicia ninguna sesión a partir de sus mensajes. Se envía a quien administra el espacio de trabajo.",
+      "channel_recovered": "Un canal con fallos vuelve a iniciar sesiones."
     },
     "inbox": {
       "title": "Bandeja de entrada",
@@ -3635,6 +3639,7 @@
       "openSession": "Abrir sesión",
       "openReminders": "Abrir bucles",
       "openTriggers": "Abrir triggers",
+      "openChannels": "Abrir canales",
       "openConversation": "Abrir conversación"
     },
     "session": {

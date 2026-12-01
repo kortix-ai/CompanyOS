@@ -61,11 +61,13 @@ mock.module('@kortix/ui/internal/hooks/projects/use-new-project-session', () => 
 let channelsOn = false;
 // The `sidebar_rail` flag: the desktop icon rail.
 let railOn = false;
+// Every other flag: a project that turned on every other experiment.
+let otherFlagsOn = false;
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: (key === 'chat' && channelsOn) || (key === 'sidebar_rail' && railOn),
+    enabled: key === 'chat' ? channelsOn : key === 'sidebar_rail' ? railOn : otherFlagsOn,
     isLoading: false,
   }),
   useProjectSpaces: () => ({
@@ -204,6 +206,7 @@ afterEach(async () => {
   }
   channelsOn = false;
   railOn = false;
+  otherFlagsOn = false;
   newSessionCalls = 0;
   reviewAccess = { settled: true, tabs: ['review'] };
   if (root) {
@@ -361,6 +364,33 @@ test('sidebar_rail on, desktop: the rail holds Home and More (Search only with a
   expect(links).toHaveLength(1);
   // The rail's More menu shows no counts.
   expect(links[0]!.textContent).toBe('spaces.review');
+});
+
+// The pages this harness serves (Drive and Apps need a platform that stores files and an apps list).
+const PAGE_HREFS = ['review', 'admin', 'calendar', 'goals', 'artifacts'].map((page) => `/workspaces/synthetic-project/${page}`);
+const linkedHrefs = (scope: ParentNode) => [...scope.querySelectorAll('a[href]')].map((a) => a.getAttribute('href'));
+
+test('every page stays reachable: sidebar rows with sidebar_rail off, the rail and its More menu with it on', async () => {
+  otherFlagsOn = true;
+  await mountSidebar(1280);
+  const sidebar = document.querySelector('[data-slot="sidebar-inner"]')!;
+  expect(document.querySelector('nav[aria-label="navigation"]')).toBeNull();
+  for (const href of PAGE_HREFS) expect(linkedHrefs(sidebar)).toContain(href);
+  await act(async () => root!.unmount());
+  container!.remove();
+  root = undefined;
+
+  railOn = true;
+  unpinRail();
+  await mountSidebar(1280);
+  const rail = document.querySelector('nav[aria-label="navigation"]')!;
+  expect(rail).not.toBeNull();
+  // Customize sits on the rail; every other page waits in More.
+  expect(linkedHrefs(rail)).toContain('/workspaces/synthetic-project/admin');
+  expect(linkedHrefs(document).filter((href) => PAGE_HREFS.includes(href!))).toEqual(['/workspaces/synthetic-project/admin']);
+  await act(async () => (rail.querySelector('button[aria-label="more"]') as HTMLButtonElement).click());
+  // The More menu is portaled out of the rail: the rail plus the open menu are the whole navigation.
+  for (const href of PAGE_HREFS) expect(linkedHrefs(document)).toContain(href);
 });
 
 test('sidebar_rail on: the pin on a More row puts that page on the rail above More, and the pin again takes it off', async () => {

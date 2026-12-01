@@ -542,6 +542,15 @@ export const COMPOSER_SHELL_CLASS = 'relative z-10 mx-auto w-full max-w-210 shri
 export const COMPOSER_INPUT_SLOT_CLASS =
   'bg-sidebar border-border flex w-full flex-col items-center gap-2 rounded-t-xl border border-b-0 p-1 empty:hidden';
 
+/**
+ * While an ask is docked (a question, an approval, an access request), one
+ * muted tray holds the ask AND the composer card: the card sits inset at its
+ * bottom, fully rounded, floating on the tray. Concentric corners: the tray is
+ * `rounded-xl` with a `p-1` inset, so the card inside is `rounded-lg`.
+ */
+export const COMPOSER_DOCK_TRAY_CLASS =
+  'bg-sidebar border-border flex w-full flex-col rounded-xl border p-1';
+
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
 export const EMPTY_COMMANDS: Command[] = [];
@@ -2347,8 +2356,12 @@ function ComposerImpl(props: SessionChatInputProps) {
         parentClassName,
       )}
     >
-      <ComposerAboveCard {...props} {...aboveProps} />
-      <ComposerCard {...props} {...cardProps} />
+      {/* Always this one wrapper, so a docked ask never remounts the card
+          (and its editor); without an ask it is `display: contents`. */}
+      <div className={props.questionActive ? COMPOSER_DOCK_TRAY_CLASS : 'contents'}>
+        <ComposerAboveCard {...props} {...aboveProps} />
+        <ComposerCard {...props} {...cardProps} />
+      </div>
     </div>
   );
 }

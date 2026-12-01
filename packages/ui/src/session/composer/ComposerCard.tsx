@@ -348,12 +348,12 @@ export function ComposerCard({
         isDragOver && 'border-ring! ring-ring/15 ring',
         // A layer above (`ComposerAboveCard`) owns the top corners: a notice,
         // or a visible strip (known only to CSS, through `data-composer-stack`).
-        (notice || questionActive) &&
-          'rounded-t-none',
-        '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
-        // The bottom half of the ring the docked question starts (see
-        // `ComposerAboveCard`); the clip drops it along the seam.
-        questionActive && 'ring-muted/15 ring-3 [clip-path:inset(0_-8px_-8px_-8px)]',
+        !questionActive && notice && 'rounded-t-none',
+        !questionActive &&
+          '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
+        // Docked ask: the card floats inset on the muted tray
+        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
+        questionActive && 'rounded-lg shadow-xs',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said

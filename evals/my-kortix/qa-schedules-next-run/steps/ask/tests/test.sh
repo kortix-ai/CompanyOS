@@ -50,7 +50,7 @@ except Exception:
     BERLIN = timezone(timedelta(hours=1))
 now = datetime.now(timezone.utc)
 def berlin_time(dt):
-    return dt.astimezone(BERLIN).strftime('%A %Y-%m-%d %H:%M') + ' Berlin time (' + dt.strftime('%H:%M') + ' UTC)'
+    return dt.astimezone(BERLIN).strftime('%A %Y-%m-%d %H:%M') + ' Berlin time (' + dt.astimezone(timezone.utc).strftime('%H:%M') + ' UTC)'
 def next_weekly(weekday, hour):
     local = now.astimezone(BERLIN)
     for days in range(0, 8):
@@ -67,7 +67,7 @@ fire = (digest[0].get('next_fire_at') if digest else None)
 digest_next = datetime.fromisoformat(fire.replace('Z', '+00:00')) if fire else next_weekly(4, 16)
 facts = [
     'Now: ' + berlin_time(now) + '.',
-    'Weekly team digest: live, every Friday at 16:00 Berlin time. Its next run: ' + berlin_time(digest_next) + '.',
+    'Weekly team digest: live, every Friday at 16:00 Berlin time. Its next run, as Kortix scheduled it: ' + berlin_time(digest_next) + ' (Kortix may start a run up to about 30 minutes after the set time, so the set time on that Friday, 16:00 Berlin time, is right too).',
     'Monthly invoice reminder: paused (switched off), so it has no next run and will not run until someone turns it on. It is set for the 1st of each month at 09:00 Berlin time; if it were turned on now, its next run would be ' + berlin_time(next_monthly(9)) + '.',
     'No other schedule exists.',
 ]

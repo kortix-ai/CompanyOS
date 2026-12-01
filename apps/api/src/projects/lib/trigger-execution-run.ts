@@ -29,6 +29,7 @@ import * as subscriptions from '../trigger-events/store';
 import type { GitTriggerSpec } from '../trigger-types';
 import { assertRepositoryConnected } from './git';
 import { appEventPromptPreamble } from './monitor-events';
+import { mergeNoticeKey } from './change-request-keys';
 import type { RequestAuditContext } from './serializers';
 import { raiseTriggerAlert } from './trigger-alerts';
 import { pauseTriggerIfAlwaysFailing } from './trigger-failure-pause';
@@ -152,6 +153,10 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
         source,
         idempotencyKey: key,
         causedByEventId: row.eventId,
+        // A merge's run into the session that already got the merge notice adds no second one (KRTX-5211).
+        ...(source === 'change_request' && typeof (payload.change_request as { cr_id?: unknown } | undefined)?.cr_id === 'string'
+          ? { noticeKey: mergeNoticeKey((payload.change_request as { cr_id: string }).cr_id) }
+          : {}),
         ...opts.fire,
       }),
       triggerFireTimeoutMs(),
@@ -214,18 +219,15 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
  * another worker holds, or one that is no longer queued, is reported as it is.
  */
 export async function runHandlersNow(rows: readonly TriggerExecutionRow[], opts: RunOptions = {}): Promise<RunResult[]> {
-  const out: RunResult[] = [];
-  for (const row of rows) {
-    if (row.status !== 'queued') {
-      out.push({ executionId: row.executionId, outcome: row.status === 'skipped' ? 'skipped' : row.status === 'succeeded' ? 'fired' : 'failed', reason: row.lastError ?? undefined });
-      continue;
-    }
-    const claimed = await claimTriggerExecutionById(row.executionId, `now:${process.pid}`, new Date());
-    if (!claimed) {
-      out.push({ executionId: row.executionId, outcome: 'queued', reason: 'another worker runs it' });
-      continue;
-    }
-    out.push(await runTriggerExecution(claimed, opts));
-  }
-  return out;
+  // Runs are independent: a slow one (a sandbox to provision) holds no other.
+  return Promise.all(
+    rows.map(async (row): Promise<RunResult> => {
+      if (row.status !== 'queued') {
+        return { executionId: row.executionId, outcome: row.status === 'skipped' ? 'skipped' : row.status === 'succeeded' ? 'fired' : 'failed', reason: row.lastError ?? undefined };
+      }
+      const claimed = await claimTriggerExecutionById(row.executionId, `now:${process.pid}`, new Date());
+      if (!claimed) return { executionId: row.executionId, outcome: 'queued', reason: 'another worker runs it' };
+      return runTriggerExecution(claimed, opts);
+    }),
+  );
 }

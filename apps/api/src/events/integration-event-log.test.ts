@@ -335,7 +335,9 @@ describe('producers', () => {
     const [merged] = await listEvents(on.project_id, { types: ['change_request.merged'] });
     expect(merged).toMatchObject({ subject: 'cr:7', data: { cr_id: crId, title: 'Add pricing page', base_ref: 'main' } });
     const [run] = await runsOf(merged!.id);
-    expect(run).toMatchObject({ slug: 'on-main-merge', source: 'change_request', status: 'queued' });
+    // The merge runs its runs at once (the origin's notice waits on them); the fire key is the merge's own.
+    expect(run).toMatchObject({ slug: 'on-main-merge', source: 'change_request', fireKey: `trigger:change_request:${on.project_id}:on-main-merge:${crId}` });
+    expect(run!.attempts).toBe(1);
     expect((run!.payload as { change_request: { cr_id: string } }).change_request.cr_id).toBe(crId);
   });
 

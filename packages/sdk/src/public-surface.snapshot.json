@@ -616,6 +616,7 @@
     "getChangeRequest",
     "getChangeRequestDiff",
     "getChangeRequestMergePreview",
+    "getChannelDeliveryHealth",
     "getChannelUserPhoto",
     "getChannelsOnboarding",
     "getChildSessionError",

@@ -387,9 +387,10 @@ export function registerChangeRequestActionsRoutes(): void {
       void wakeGoalForMergedChangeRequest({ project: loaded.row, changeRequest: cr }).catch((error: unknown) =>
         logger.warn('[cr-merge] goal wake failed', { projectId, error: error instanceof Error ? error.message : String(error) }),
       );
-      // Each merged request is a `change_request.merged` event; every trigger
-      // it matches runs (lib/change-request-triggers.ts). Best-effort and not
-      // awaited: the merge is durable and its response must not wait on it.
+      // Each merged request is a `change_request.merged` event: every trigger it
+      // matches runs, and the CR's origin session gets its one merge notice
+      // (lib/change-request-triggers.ts). Best-effort and not awaited: the merge
+      // is durable and its response must not wait on it.
       void import('../lib/change-request-triggers')
         .then(({ emitChangeRequestsMerged }) =>
           emitChangeRequestsMerged(loaded.row, [
@@ -402,7 +403,7 @@ export function registerChangeRequestActionsRoutes(): void {
               merge_commit_sha: result.merge_commit_sha,
             },
             ...alsoMerged.map((other) => ({ cr_id: other.cr_id, number: other.number, base_ref: cr.baseRef, merge_commit_sha: result.merge_commit_sha })),
-          ]),
+          ], cr.originSessionId),
         )
         .catch(() => {});
       // The merge moved the CR's base branch. Sessions on it converge.

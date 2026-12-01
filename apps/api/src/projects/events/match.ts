@@ -32,6 +32,7 @@ import {
   monitorRateVerdict,
   nextMonitorSuppression,
 } from '../lib/monitor-events';
+import { changeRequestFireKey } from '../lib/change-request-keys';
 import { changeRequestMatches, type MergedChangeRequest } from '../lib/runtime-triggers';
 import { triggerFilterMatches } from '../lib/trigger-payload';
 import type { GitTriggerSpec } from '../trigger-types';
@@ -263,7 +264,7 @@ export async function matchEvent(projectId: string, event: WorkspaceEvent, handl
     } else if (spec.type === 'app' && app && appTriggerMatches(spec, app)) {
       run = { spec, source: 'app', payload: appEventPayload(spec, app, new Date(event.time)), eventId: event.id };
     } else if (spec.type === 'change_request' && cr && changeRequestMatches(spec, cr)) {
-      run = { spec, source: 'change_request', payload: changeRequestPayload(spec, cr, now), eventId: event.id };
+      run = { spec, source: 'change_request', payload: changeRequestPayload(spec, cr, now), eventId: event.id, fireKey: changeRequestFireKey(projectId, spec.slug, cr.cr_id) };
     }
     if (!run) continue;
     // A delivery the trigger's filter refuses is not a run of it.

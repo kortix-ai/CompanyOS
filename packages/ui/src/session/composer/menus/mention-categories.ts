@@ -39,7 +39,7 @@ export interface MentionCategoryContext {
   space: boolean;
   /** The project's Drive is a source. */
   drive: boolean;
-  /** A project to read Artifacts and Apps from. */
+  /** A project to read Artifacts, Apps and People from. */
   project: boolean;
 }
 
@@ -47,9 +47,8 @@ export interface MentionCategoryContext {
 export function availableMentionCategories(ctx: MentionCategoryContext): MentionCategoryId[] {
   if (ctx.space) return ['agents', 'people'];
   return MENTION_CATEGORY_ORDER.filter((id) => {
-    if (id === 'people') return false;
     if (id === 'drive') return ctx.drive;
-    if (id === 'artifacts' || id === 'apps') return ctx.project;
+    if (id === 'artifacts' || id === 'apps' || id === 'people') return ctx.project;
     return true;
   });
 }

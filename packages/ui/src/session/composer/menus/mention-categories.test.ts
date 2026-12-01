@@ -6,11 +6,11 @@ import { buildMentionSections } from './menu-items';
 const all = availableMentionCategories({ space: false, drive: true, project: true });
 
 describe('mention categories', () => {
-  test('a composer with Drive and a project offers every category but people', () => {
-    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'sessions', 'agents']);
+  test('a composer with Drive and a project offers every category', () => {
+    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'sessions', 'agents', 'people']);
   });
 
-  test('no Drive and no project drops Drive, artifacts and Apps', () => {
+  test('no Drive and no project drops Drive, artifacts, Apps and People', () => {
     expect(availableMentionCategories({ space: false, drive: false, project: false })).toEqual([
       'files',
       'skills',
@@ -55,6 +55,16 @@ describe('buildMentionSections with categories', () => {
     expect(sections.map((s) => s.kind)).toEqual(['skill']);
     expect(sections[0].heading).toBe('Skills');
     expect(sections[0].items[0]).toMatchObject({ label: 'billing', detail: 'Plans and credits' });
+  });
+
+  test('a person row shows the name and sends the email', () => {
+    const sections = buildMentionSections({
+      ...base,
+      query: '',
+      scope: 'people',
+      people: [{ userId: 'u-1', name: 'Ana Lima', token: 'ana@example.test', email: 'ana@example.test' }],
+    });
+    expect(sections[0].items[0]).toMatchObject({ kind: 'person', label: 'Ana Lima', value: 'ana@example.test' });
   });
 
   test('an App row carries its name and URL as the text it sends', () => {

@@ -2,15 +2,18 @@
 
 import Loading from '../../../primitives/loading';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import type { ProjectSession } from '@kortix/sdk';
+import { listWorkspaceMembers, type ProjectSession } from '@kortix/sdk';
+import { useQuery } from '@tanstack/react-query';
 import {
   type Agent,
   type Session,
   useArtifacts,
   useProjectSearch,
   useWorkspaceApps,
+  useWorkspaceCalendarPeople,
   useWorkspaceSessions,
 } from '@kortix/sdk/react';
+import { useUiViewerId } from '../../../providers/ui-provider';
 import { getSessionDisplayTitle } from '../../actions/project-session-list-helpers';
 import { useDriveFolder, useProjectDrive } from '../../../files/drives/use-drives';
 import {
@@ -29,7 +32,7 @@ import { useCallback, useEffect, useMemo } from 'react';
 
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useFileSearch } from '../hooks/use-file-search';
-import type { DriveFileHit, MentionSection, MenuRow, SkillSource } from './menu-items';
+import type { DriveFileHit, MentionSection, MenuRow, PersonSource, SkillSource } from './menu-items';
 import { buildMentionSections } from './menu-items';
 import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading, MenuTipFrame } from './menu-shell';
 import { AgentMark } from '../../../internal/components/agent-mark';
@@ -122,7 +125,8 @@ export function MentionMenu({
                   </>
                 ) : (
                   <>
-                    <RowIcon row={row} />
+                    {/* A person outside a space: its face, on one line like every other row. */}
+                    {row.avatar ? <RowAvatar avatar={row.avatar} /> : <RowIcon row={row} />}
                     <span className="min-w-0 flex-1 truncate text-sm">{rowTitle(row)}</span>
                     {row.description && (
                       <span
@@ -342,6 +346,32 @@ export function MentionMenuHost({
   const extrasShown = (id: MentionCategoryId) => !spaceMentions && (scope === id || (!scope && rest.trim() !== ''));
   const artifactsQuery = useArtifacts(extrasShown('artifacts') ? projectId : null);
   const appsQuery = useWorkspaceApps(extrasShown('apps') ? projectId : null);
+  // The workspace's people, the viewer excluded: one can't mention oneself.
+  const viewerId = useUiViewerId();
+  // Names and faces come from the calendar's people list, which answers only
+  // where the `calendar` flag is on; elsewhere the workspace members list
+  // (an email each, no name) stands in. Either way the mention sends `@email`.
+  const peopleShown = extrasShown('people');
+  const peopleQuery = useWorkspaceCalendarPeople(peopleShown ? projectId : null);
+  const membersQuery = useQuery({
+    queryKey: ['workspace-members', projectId],
+    queryFn: () => listWorkspaceMembers(projectId as string),
+    enabled: peopleShown && !!projectId && (peopleQuery.isError || peopleQuery.data?.people.length === 0),
+    staleTime: 60_000,
+  });
+  const people = useMemo<PersonSource[]>(() => {
+    const named = (peopleQuery.data?.people ?? []).map((person) => ({
+      userId: person.user_id,
+      name: person.name || person.email || person.handle,
+      token: person.email || person.handle,
+      email: person.email,
+      avatarUrl: person.avatar_url,
+    }));
+    const fromMembers = (membersQuery.data ?? [])
+      .filter((member) => !!member.email)
+      .map((member) => ({ userId: member.user_id, name: member.email!, token: member.email!, email: member.email }));
+    return (named.length ? named : fromMembers).filter((person) => person.userId !== viewerId);
+  }, [peopleQuery.data, membersQuery.data, viewerId]);
   const sessionsShown = !spaceMentions && !!projectId && !listingCategories && (!scope || scope === 'sessions');
   const workspaceSessions = useWorkspaceSessions(projectId ?? '', {
     enabled: sessionsShown,
@@ -393,13 +423,14 @@ export function MentionMenuHost({
         skills,
         artifacts: artifactsQuery.data,
         apps: appsQuery.data,
+        people,
         categories,
         scope,
         categoryLabel,
       }),
     [
       agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
-      skills, artifactsQuery.data, appsQuery.data, categories, scope, categoryLabel,
+      skills, artifactsQuery.data, appsQuery.data, people, categories, scope, categoryLabel,
     ],
   );
   const sessionsLoading = sessionsShown && workspaceSessions.isLoading;

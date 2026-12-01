@@ -75,6 +75,8 @@ export interface BuildMentionSectionsInput {
   artifacts?: readonly ArtifactSource[];
   /** The project's Apps: picked as a plain-text chip naming the App and its URL. */
   apps?: readonly AppSource[];
+  /** The workspace's people: picked as a person chip that sends `@<token>`. */
+  people?: readonly PersonSource[];
   /**
    * The categories a bare `@` lists. Omitted (a space, a test), a bare `@`
    * lists rows the old way.
@@ -95,6 +97,15 @@ export interface ArtifactSource {
   title: string;
   path: string;
   description?: string | null;
+}
+
+export interface PersonSource {
+  userId: string;
+  name: string;
+  /** What the message carries after `@`: the email, else the person's handle. */
+  token: string;
+  email?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface AppSource {
@@ -148,6 +159,7 @@ export function buildMentionSections({
   skills = [],
   artifacts = [],
   apps = [],
+  people = [],
   categories,
   scope = null,
   categoryLabel,
@@ -274,6 +286,21 @@ export function buildMentionSections({
     });
   }
   if (appRows.length) sections.push({ kind: 'app', heading: label('apps'), items: appRows });
+
+  const personRows: MenuRow[] = [];
+  for (const person of listExtras && wants('people') ? people : []) {
+    if (personRows.length >= extraCap) break;
+    if (!person.name || !matches(person.name, person.email, person.token)) continue;
+    personRows.push({
+      index: index++,
+      kind: 'person',
+      label: person.name,
+      value: person.token,
+      detail: person.email || undefined,
+      avatar: { kind: 'person', key: person.userId, name: person.name, url: person.avatarUrl ?? null },
+    });
+  }
+  if (personRows.length) sections.push({ kind: 'person', heading: label('people'), items: personRows });
 
   return sections;
 }

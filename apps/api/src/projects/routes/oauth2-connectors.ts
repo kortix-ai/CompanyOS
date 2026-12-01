@@ -289,8 +289,9 @@ export function registerOauth2ConnectorsRoutes(): void {
       return c.json({ application: redactOAuth2Application(application) });
     } catch (error) {
       rethrowDatabaseError(error);
-      // A typed refusal (`code: oauth_client_registration_refused`) keeps its body.
-      if (error instanceof HTTPException && error.res) return error.getResponse();
+      // A typed refusal (`code: oauth_client_registration_refused`) keeps its
+      // body: the app's error handler answers with the exception's own response.
+      if (error instanceof HTTPException && error.res) throw error;
       return c.json({ error: (error as Error).message }, 400);
     }
   });

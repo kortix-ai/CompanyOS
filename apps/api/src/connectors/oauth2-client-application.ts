@@ -102,16 +102,16 @@ export async function clientMetadataDocumentApplication(
   if (!metadata?.client_id_metadata_document_supported || !authorizationUrl || !tokenUrl) return null;
   // Every CIMD server accepts this one client_id, so the servers that receive
   // the code (token) and the token (revocation) must be the consent page's
-  // owner: each endpoint on the issuer's host or a subdomain of it (Vercel:
-  // vercel.com authorizes, api.vercel.com issues tokens).
+  // owner: the consent page on the issuer's host, the others on it or a
+  // subdomain of it (Vercel: vercel.com authorizes, api.vercel.com issues tokens).
   const revocationUrl = metadata.application.revocation_url;
-  const issuerHost = metadata.issuer ? new URL(metadata.issuer).hostname : null;
-  const endpoints = [authorizationUrl, tokenUrl, ...(revocationUrl ? [revocationUrl] : [])];
+  const issuerHost = URL.parse(metadata.issuer ?? '')?.hostname;
   const ownedByIssuer = (url: string) => {
     const host = new URL(url).hostname;
     return host === issuerHost || host.endsWith(`.${issuerHost}`);
   };
-  if (!issuerHost || !endpoints.every(ownedByIssuer)) return null;
+  if (!issuerHost || new URL(authorizationUrl).hostname !== issuerHost) return null;
+  if (![tokenUrl, ...(revocationUrl ? [revocationUrl] : [])].every(ownedByIssuer)) return null;
   if (metadata.registration_endpoint !== registrationEndpoint) return null;
   if (registration.issuer && metadata.issuer !== registration.issuer) return null;
   return {

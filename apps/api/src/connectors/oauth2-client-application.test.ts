@@ -153,6 +153,10 @@ describe('dynamicClientApplication: the application a registration endpoint lead
       [{ ...VERCEL, token_endpoint: 'https://vercel.com.attacker.example.test/token' }, registration],
       [{ ...VERCEL, issuer: 'https://attacker.example.test', token_endpoint: 'https://attacker.example.test/token' }, unnamed],
       [noIssuer, unnamed],
+      [{ ...VERCEL, issuer: 'not a url' }, unnamed],
+      // A public suffix as issuer would make every .com host its subdomain.
+      [{ ...VERCEL, issuer: 'https://com', token_endpoint: 'https://attacker.com/token' }, unnamed],
+      [{ ...VERCEL, issuer: 'https://com' }, unnamed],
     ] as const) {
       const { runtime } = network(400, metadata);
       const error = await dynamicClientApplication(request, VERCEL.registration_endpoint, URLS, runtime).catch((e: unknown) => e);

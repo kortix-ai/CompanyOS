@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Kbd } from '../../../primitives/kbd';
+import { cn } from '../../../lib/utils';
 import { getFileIcon } from '../../../files/project/components/file-icon';
 import {
   ArrowsClockwiseIcon,
@@ -154,6 +155,9 @@ function useViewportFitHeight(mounted: boolean) {
  * `onHover` folds the mouse into that same index: what you point at is the
  * selection, and Enter or a click takes it.
  *
+ * The detail card sits out of flow beside the list, so its height never moves
+ * the rows. The dock says which way it hangs (`data-placement`).
+ *
  * The detail card is a container query on the dock, not a viewport
  * breakpoint: the composer can be narrow on a wide window (a side panel is
  * open), and a second card squeezed next to the list would truncate both.
@@ -216,8 +220,11 @@ export function SlashMenu({
     maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` };
 
   return (
-    <div className="@container mb-2.5 w-full">
-      <div className="flex items-start gap-1.5">
+    // `min-w-*`: the floating (undocked) mount is `max-content`, and an
+    // inline-size container has no intrinsic width of its own, so without it
+    // the list would collapse to nothing there.
+    <div className="@container mb-2.5 w-full min-w-[min(22rem,calc(100vw-1.5rem))]">
+      <div className="relative">
         <MenuCard
           cardRef={cardRef}
           style={fitStyle}
@@ -271,11 +278,18 @@ export function SlashMenu({
         {active && detail && (
           <MenuCard
             style={fitStyle}
-            className="hidden max-h-96 min-w-0 max-w-72 flex-1 overflow-y-auto rounded-lg p-3 @[36rem]:block"
+            // Out of flow: the detail card's height never changes the list's,
+            // so a tall description cannot move the rows under the pointer.
+            // It hangs from the list's edge nearest the composer: the bottom
+            // edge in a dock above the composer, the top edge everywhere else.
+            className={cn(
+              'absolute top-0 right-0 left-[calc(22rem+var(--spacing)*1.5)] hidden max-h-96 max-w-72 overflow-y-auto rounded-lg p-3 @[36rem]:block',
+              'group-data-[placement=above]/slash-dock:top-auto group-data-[placement=above]/slash-dock:bottom-0',
+            )}
           >
             <p className="text-foreground text-sm font-medium break-words">{active.row.name}</p>
             {active.row.description && (
-              <p className="text-muted-foreground mt-1 line-clamp-8 text-xs text-pretty break-words">
+              <p className="text-muted-foreground mt-1 text-xs text-pretty break-words">
                 {active.row.description}
               </p>
             )}

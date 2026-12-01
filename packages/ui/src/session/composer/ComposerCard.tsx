@@ -661,7 +661,7 @@ export function ComposerCard({
       would cover the menu again — they must stay unstacked.
     */}
     {slashMenuPlacement === 'below' && (
-      <div id={dockId} className="absolute top-full right-4 left-4 z-99 mt-3.5" />
+      <div id={dockId} data-placement="below" className="group/slash-dock absolute top-full right-4 left-4 z-99 mt-3.5" />
     )}
     </ChatInputOverridesProvider>
   );

@@ -22,7 +22,7 @@ import { deliver, liveNotifierDeps, type NotifierDeps } from '../../notification
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
 import { accountKeyOfWorkspace } from '../../workspaces/rows';
-import { listEmailInboxAccounts, loadEmailInboxAccountForInbox } from '../install-store';
+import { listEmailInboxAccounts, loadEmailInboxAccountForInbox } from '../email/installs';
 
 /** One channel install of a project: the platform and the platform's id for it. */
 export interface ChannelDeliveryKey {

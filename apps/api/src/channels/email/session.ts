@@ -365,6 +365,13 @@ async function planEmailSession(projectId: string, email: InboundEmail): Promise
   const account = await loadEmailInboxAccountForInbox(projectId, inboxId);
   if (!account) {
     logger.error('[email-webhook] no active inbox account', { projectId, inboxId });
+    await recordChannelFailure({
+      projectId,
+      platform: 'email',
+      workspaceId: inboxId,
+      code: 'email_account_missing',
+      message: 'The inbox has no active account, so its email could not start a session. Remove the inbox and add it again.',
+    });
     return null;
   }
   const privateInbox = account.ownerType === 'member' && Boolean(account.ownerId);

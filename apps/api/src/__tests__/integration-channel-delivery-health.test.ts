@@ -28,6 +28,7 @@ mock.module('../projects/lib/sessions', () => ({
 }));
 
 const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle');
+const { routeChannelMessage, setChannelLifecycleForTest, resetChannelLifecycleForTest } = await import('../channels/core/conversation');
 const {
   listChannelDeliveryHealthFor,
   recordChannelFailure,
@@ -71,6 +72,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await settleChannelHealthAlerts();
   setChannelHealthNotifierForTest(null);
   await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.projectId, project.project_id));
   await removeSeeded([project]);
@@ -244,5 +246,64 @@ describe('a private ("only me") inbox', () => {
       (await listChannelDeliveryHealthFor(project.project_id, userId)).some((entry) => entry.workspace_id === PRIVATE_INBOX);
     expect(await seenBy(MEMBER)).toBe(true);
     expect(await seenBy(MANAGER)).toBe(false);
+  });
+});
+
+describe('a message the conversation core gives up on before the lifecycle sees it', () => {
+  const BOT = `bot-${crypto.randomUUID()}`;
+  const notices: string[] = [];
+  const port = { notify: async (_t: unknown, notice: { kind: string }) => { notices.push(notice.kind); } };
+
+  function message(threadId: string) {
+    return {
+      target: { platform: 'telegram' as const, workspaceId: BOT, threadId, projectId: project.project_id, messageId: '1' },
+      keys: { followUp: `t:${threadId}`, create: `t:create:${threadId}`, createClaim: `t:claim:${threadId}` },
+      followUp: { platform: 'telegram', sender: '@sam', where: 'direct message', text: 'hi', reply: 'kortix telegram reply', notes: [] } as never,
+      plan: async () => ({
+        project: { projectId: project.project_id, accountId: project.account_id, defaultBranch: 'main' } as never,
+        visibility: 'project' as const,
+        body: { agent_name: 'default' },
+        prompt: { platform: 'telegram', sender: '@sam', where: 'direct message', text: 'hi', reply: 'kortix telegram reply', notes: [] } as never,
+      }),
+    };
+  }
+
+  async function botHealth() {
+    const [row] = await db
+      .select()
+      .from(chatDeliveryHealth)
+      .where(and(eq(chatDeliveryHealth.projectId, project.project_id), eq(chatDeliveryHealth.platformTeamId, BOT)));
+    return row;
+  }
+
+  test('a workspace with no one to run the session as records the failure', async () => {
+    setChannelLifecycleForTest({ createCommandStatus: async () => null, resolveProjectAutomationActor: async () => null });
+    try {
+      await routeChannelMessage(port as never, message('no-actor') as never, { finalAttempt: true });
+    } finally {
+      resetChannelLifecycleForTest();
+    }
+    await settleChannelHealthAlerts();
+    expect(await botHealth()).toMatchObject({ failureCount: 1, lastFailureCode: 'no_automation_actor' });
+  });
+
+  test('a create that throws records the failure only on the last attempt', async () => {
+    setChannelLifecycleForTest({
+      createCommandStatus: async () => null,
+      resolveProjectAutomationActor: async () => OWNER,
+      createSession: (async () => {
+        throw new Error('the sandbox provider is down');
+      }) as never,
+    });
+    try {
+      await expect(routeChannelMessage(port as never, message('throws-1') as never, { finalAttempt: false })).rejects.toThrow('down');
+      expect((await botHealth())!.failureCount).toBe(1);
+      await expect(routeChannelMessage(port as never, message('throws-2') as never, { finalAttempt: true })).rejects.toThrow('down');
+    } finally {
+      resetChannelLifecycleForTest();
+    }
+    const row = await botHealth();
+    expect(row).toMatchObject({ failureCount: 2, lastFailureCode: 'session_create_error' });
+    expect(row!.lastFailureMessage).toContain('the sandbox provider is down');
   });
 });

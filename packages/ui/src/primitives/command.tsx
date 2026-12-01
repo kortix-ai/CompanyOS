@@ -214,7 +214,7 @@ function CommandSeparator({
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn('bg-border -mx-1 h-px', className)}
+      className={cn('border-border -mx-1 border-t', className)}
       {...props}
     />
   );

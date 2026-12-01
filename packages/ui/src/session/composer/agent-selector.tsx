@@ -18,8 +18,7 @@ import { cn } from '../../lib/utils';
 import { TRIGGER_CARET_CLASS, triggerVariants } from '../../primitives/trigger-variants';
 import type { Agent } from '@kortix/sdk/react';
 import { agentDisplayName, isMyKortixAgentName } from '@kortix/shared';
-import { CaretDownIcon } from '@phosphor-icons/react';
-import { Checkbox } from '../../primitives/checkbox';
+import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { composerSelectableAgents } from './composer-agent-access';
@@ -211,8 +210,8 @@ export function AgentSelector({
   );
 
   /**
-   * One agent: its mark and its name on one line, and a ticked checkbox when
-   * it is the one in use. No description: the name is what a user scans for,
+   * One agent: its mark and its name on one line, and a check when it is the
+   * one in use (the same mark the `chat_input` picker's `ChoiceRow` draws). No description: the name is what a user scans for,
    * and a second line per row doubled the list's height for text nobody reads
    * while switching. My Kortix still sorts first, behind a separator.
    */
@@ -231,13 +230,7 @@ export function AgentSelector({
       >
         <AgentMark slug={agent.name} size={14} />
         <span className="text-foreground min-w-0 flex-1 truncate text-sm">{label(agent.name)}</span>
-        {/* Drawn, not a second control: the row is the option. */}
-        <Checkbox
-          checked={isSelected}
-          tabIndex={-1}
-          aria-hidden
-          className="pointer-events-none size-4 rounded-[calc(var(--radius)-6px)] [&_svg]:size-3"
-        />
+        {isSelected ? <CheckIcon aria-hidden className="text-foreground size-3.5 shrink-0" /> : null}
       </CommandItem>
     );
   };

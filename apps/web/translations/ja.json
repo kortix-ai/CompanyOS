@@ -22248,6 +22248,8 @@
     "connectAccount": "接続",
     "notSignedIn": "未サインイン",
     "credentialRejected": "認証情報が拒否されました: 置き換えてください",
+    "deliveryEmailFailed": "{count, plural, other {# 件のメールが失敗しました（最後は{time}）}}",
+    "deliveryMessageFailed": "{count, plural, other {# 件のメッセージが失敗しました（最後は{time}）}}",
     "infoRunsOver": "接続方式",
     "waysToConnect": "接続方法",
     "recommended": "おすすめ",

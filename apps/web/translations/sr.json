@@ -22248,6 +22248,8 @@
     "connectAccount": "Poveži",
     "notSignedIn": "Nije prijavljeno",
     "credentialRejected": "Akreditiv je odbijen: zamenite ga",
+    "deliveryEmailFailed": "{count, plural, one {# имејл није успео, последњи {time}} few {# имејла нису успела, последњи {time}} other {# имејлова није успело, последњи {time}}}",
+    "deliveryMessageFailed": "{count, plural, one {# порука није успела, последња {time}} few {# поруке нису успеле, последња {time}} other {# порука није успело, последња {time}}}",
     "infoRunsOver": "Ради преко",
     "waysToConnect": "Начини повезивања",
     "recommended": "Препоручено",

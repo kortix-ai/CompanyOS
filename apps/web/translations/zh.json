@@ -22248,6 +22248,8 @@
     "connectAccount": "连接",
     "notSignedIn": "未登录",
     "credentialRejected": "凭据被拒绝：请替换",
+    "deliveryEmailFailed": "{count, plural, other {# 封邮件失败，最近一次在{time}}}",
+    "deliveryMessageFailed": "{count, plural, other {# 条消息失败，最近一次在{time}}}",
     "infoRunsOver": "运行方式",
     "waysToConnect": "连接方式",
     "recommended": "推荐",

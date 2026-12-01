@@ -22248,6 +22248,8 @@
     "connectAccount": "Conectar",
     "notSignedIn": "Sem login",
     "credentialRejected": "Credencial rejeitada: substitua-a",
+    "deliveryEmailFailed": "{count, plural, one {Um e-mail falhou {time}} other {# e-mails falharam, o último {time}}}",
+    "deliveryMessageFailed": "{count, plural, one {Uma mensagem falhou {time}} other {# mensagens falharam, a última {time}}}",
     "infoRunsOver": "Executa sobre",
     "waysToConnect": "Formas de conectar",
     "recommended": "Recomendado",

@@ -14,6 +14,7 @@ import {
 } from '@kortix/api-contract';
 import { connectors } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
+import { HTTPException } from 'hono/http-exception';
 import { config } from '../../config';
 import { ensureDefaultConnection } from '../../connectors/credentials';
 import { nativeOAuth2ClientUrls } from '../../connectors/oauth2-callback-url';
@@ -288,6 +289,8 @@ export function registerOauth2ConnectorsRoutes(): void {
       return c.json({ application: redactOAuth2Application(application) });
     } catch (error) {
       rethrowDatabaseError(error);
+      // A typed refusal (`code: oauth_client_registration_refused`) keeps its body.
+      if (error instanceof HTTPException && error.res) return error.getResponse();
       return c.json({ error: (error as Error).message }, 400);
     }
   });

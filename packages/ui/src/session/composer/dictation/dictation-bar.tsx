@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { isDarkDocument, useIsDark } from '../../../hooks/use-is-dark';
 import { useTranslations } from '../../../i18n';
@@ -21,12 +21,6 @@ const BAR_STEP = 4;
 const SILENCE = 0.04;
 /** The opacity of silence: the muted dotted baseline. */
 const QUIET_ALPHA = 0.3;
-/**
- * A voiced bar's opacity at the lowest pitch. Each bar is the text colour,
- * held at the pitch it was spoken at: a high voice is full contrast, a low
- * voice a lighter shade of the same colour (this opacity, up to 1).
- */
-const LOW_TONE_ALPHA = 0.35;
 /**
  * Height curve: the meter level saturates on loud speech, so drawn linearly
  * most bars hit the ceiling and read as a flat block. Raising it to this power
@@ -70,8 +64,8 @@ function LevelMeter({
 }: {
   /** Recording: sample and scroll. Off, the waveform holds still. */
   live: boolean;
-  /** The microphone now: its level (0..1) and pitch (0..1, null when unvoiced). */
-  sample: () => { level: number; tone: number | null };
+  /** The microphone level now, 0..1. */
+  sample: () => number;
   processing: boolean;
   /** Animate (the scroll and the processing light); off under reduced motion. */
   sweep: boolean;
@@ -79,7 +73,6 @@ function LevelMeter({
   const dark = useIsDark();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const levelsRef = useRef<number[]>([]);
-  const tonesRef = useRef<number[]>([]);
   /** 0..1: how far the waveform has slid toward the next bar. */
   const progressRef = useRef(0);
   /** The text colour, resolved once per theme, not on every frame. */
@@ -111,7 +104,6 @@ function LevelMeter({
       // One slot more than fits, so the slot sliding in from the right is drawn.
       const slots = Math.floor((width + BAR_STEP - BAR_WIDTH) / BAR_STEP) + 1;
       const history = levelsRef.current;
-      const pitches = tonesRef.current;
       const shift = progressRef.current * BAR_STEP;
       const offset = width - (slots * BAR_STEP - (BAR_STEP - BAR_WIDTH)) + BAR_STEP - shift;
       const light = sweepRef.current;
@@ -131,11 +123,9 @@ function LevelMeter({
           ctx.fill();
           continue;
         }
-        // A voiced bar: its height is how loud it was, its shade the pitch it
-        // was spoken at, both frozen when it was captured.
-        const tone = pitches[pitches.length - slots + i] ?? 0.5;
+        // A voiced bar: one constant colour, its height how loud it was.
         ctx.fillStyle = ink;
-        ctx.globalAlpha = (LOW_TONE_ALPHA + (1 - LOW_TONE_ALPHA) * tone) * lit * dim;
+        ctx.globalAlpha = lit * dim;
         const bar = Math.max(2, Math.round(Math.min(1, level) ** HEIGHT_CURVE * height));
         ctx.beginPath();
         ctx.roundRect(x, (height - bar) / 2, BAR_WIDTH, bar, 1);
@@ -171,21 +161,15 @@ function LevelMeter({
   useEffect(() => {
     if (!live) return;
     levelsRef.current = [];
-    tonesRef.current = [];
     let frame = 0;
     let lastSample = performance.now();
     let smoothed = 0;
-    let tone = 0.5;
     const push = () => {
-      const { level, tone: heard } = sampleRef.current();
+      const level = sampleRef.current();
       smoothed = smoothed + (level - smoothed) * LEVEL_SMOOTHING;
-      // An unvoiced sample (a consonant, a breath) keeps the last voiced pitch.
-      tone = heard ?? tone;
       levelsRef.current.push(smoothed);
-      tonesRef.current.push(tone);
       if (levelsRef.current.length > DICTATION_BARS) {
         levelsRef.current.shift();
-        tonesRef.current.shift();
       }
     };
     const tick = (now: number) => {
@@ -239,7 +223,7 @@ function LevelMeter({
         // Both ends fade instead of being cut: the oldest bars on the left,
         // the newest into Done on the right.
         '[mask-image:linear-gradient(to_right,transparent,black_3rem,black_calc(100%-2rem),transparent)]',
-        // The ink: bars and baseline alike, their opacity sets the shade.
+        // The ink: voiced bars at full strength, silence as faint dots.
         'text-foreground',
       )}
     />
@@ -257,9 +241,6 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
   const t = useTranslations('dictation');
   const reduceMotion = useReducedMotion();
   const transcribing = dictation.phase === 'transcribing';
-  const { level, tone } = dictation;
-  // `level` reads the analyser and `tone` the samples it just read: one call, in order.
-  const sample = useCallback(() => ({ level: level(), tone: tone() }), [level, tone]);
 
   return (
     <div
@@ -284,7 +265,7 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
       {/* Reduced motion keeps the live level: it is the only sign the mic hears you. */}
       <LevelMeter
         live={dictation.phase === 'recording'}
-        sample={sample}
+        sample={dictation.level}
         processing={transcribing}
         sweep={!reduceMotion}
       />

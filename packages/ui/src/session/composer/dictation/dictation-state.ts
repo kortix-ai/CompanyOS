@@ -43,49 +43,6 @@ export function levelFromRms(rms: number): number {
   return Math.max(0, Math.min(1, (db + 60) / 50));
 }
 
-/** The speaking-voice range the tone spans: a low male voice to a high voice. */
-const PITCH_MIN_HZ = 80;
-const PITCH_MAX_HZ = 400;
-/** A normalized autocorrelation peak below this is unvoiced (breath, noise). */
-const VOICED_CLARITY = 0.5;
-
-/**
- * The pitch of a block of samples as a tone, 0 (80 Hz, low) to 1 (400 Hz,
- * high) on a log scale, or null when the block is silent or unvoiced. Plain
- * autocorrelation: the first lag whose correlation comes within 10% of the
- * strongest one is the period, so a voice is not read an octave low.
- */
-export function toneFromSamples(samples: Float32Array, sampleRate: number): number | null {
-  const n = samples.length;
-  let energy = 0;
-  for (let i = 0; i < n; i++) energy += samples[i]! * samples[i]!;
-  if (energy / n < 1e-7) return null;
-  const minLag = Math.max(1, Math.floor(sampleRate / PITCH_MAX_HZ));
-  const maxLag = Math.min(n - 1, Math.ceil(sampleRate / PITCH_MIN_HZ));
-  if (maxLag <= minLag) return null;
-  const clarity = new Float32Array(maxLag + 1);
-  let strongest = 0;
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    let sum = 0;
-    for (let i = 0; i < n - lag; i++) sum += samples[i]! * samples[i + lag]!;
-    // Scaled for the shorter overlap, so long lags are not penalized.
-    clarity[lag] = (sum / energy) * (n / (n - lag));
-    if (clarity[lag]! > strongest) strongest = clarity[lag]!;
-  }
-  if (strongest < VOICED_CLARITY) return null;
-  let period = minLag;
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    const isPeak = clarity[lag]! >= (clarity[lag - 1] ?? 0) && clarity[lag]! >= (clarity[lag + 1] ?? 0);
-    if (isPeak && clarity[lag]! >= strongest * 0.9) {
-      period = lag;
-      break;
-    }
-  }
-  const hz = sampleRate / period;
-  const tone = Math.log2(hz / PITCH_MIN_HZ) / Math.log2(PITCH_MAX_HZ / PITCH_MIN_HZ);
-  return Math.max(0, Math.min(1, tone));
-}
-
 export function pushLevel(history: readonly number[], level: number, bars = DICTATION_BARS): number[] {
   const next = [...history, level];
   return next.length > bars ? next.slice(next.length - bars) : next;

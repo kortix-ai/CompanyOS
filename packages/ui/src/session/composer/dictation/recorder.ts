@@ -1,5 +1,5 @@
 import { desktopPlatform } from '../../../internal/lib/desktop-detect';
-import { levelFromRms, microphoneProblem, pickRecordingType, toneFromSamples, type MicrophoneProblem } from './dictation-state';
+import { levelFromRms, microphoneProblem, pickRecordingType, type MicrophoneProblem } from './dictation-state';
 
 /** The microphone refused, with the reason a person can act on. */
 export class MicrophoneError extends Error {
@@ -27,8 +27,7 @@ export class DictationRecorder {
   private context?: AudioContext;
   private analyser?: AnalyserNode;
   private chunks: Blob[] = [];
-  // 2048 samples (~43 ms at 48 kHz) hold two periods of an 80 Hz voice, for `tone`.
-  private readonly samples = new Float32Array(2048);
+  private readonly samples = new Float32Array(1024);
   private released = false;
 
   static supported(): boolean {
@@ -72,7 +71,7 @@ export class DictationRecorder {
     try {
       const context = new AudioContext();
       const analyser = context.createAnalyser();
-      analyser.fftSize = 2048;
+      analyser.fftSize = 1024;
       context.createMediaStreamSource(stream).connect(analyser);
       if (context.state === 'suspended') void context.resume().catch(() => {});
       this.context = context;
@@ -89,12 +88,6 @@ export class DictationRecorder {
     let sum = 0;
     for (const sample of this.samples) sum += sample * sample;
     return levelFromRms(Math.sqrt(sum / this.samples.length));
-  }
-
-  /** The pitch now as a tone, 0 (low) to 1 (high), or null when unvoiced. Reads the samples `level` read. */
-  tone(): number | null {
-    if (!this.analyser || !this.context) return null;
-    return toneFromSamples(this.samples, this.context.sampleRate);
   }
 
   /** Ends the take and resolves the clip (empty when nothing was recorded). */

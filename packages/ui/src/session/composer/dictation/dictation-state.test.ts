@@ -5,7 +5,6 @@ import {
   microphoneProblem,
   pickRecordingType,
   pushLevel,
-  toneFromSamples,
 } from './dictation-state';
 
 describe('pickRecordingType', () => {
@@ -50,40 +49,4 @@ test('microphoneProblem names the refusal from getUserMedia', () => {
   expect(microphoneProblem({ name: 'NotFoundError' })).toBe('missing');
   expect(microphoneProblem({ name: 'NotReadableError' })).toBe('busy');
   expect(microphoneProblem(new Error('x'))).toBe('unsupported');
-});
-
-describe('toneFromSamples', () => {
-  const rate = 48_000;
-  const voice = (hz: number) => {
-    const block = new Float32Array(2048);
-    // A fundamental plus two harmonics, like a voiced vowel.
-    for (let i = 0; i < block.length; i++) {
-      const t = i / rate;
-      block[i] =
-        0.5 * Math.sin(2 * Math.PI * hz * t) +
-        0.3 * Math.sin(2 * Math.PI * 2 * hz * t) +
-        0.15 * Math.sin(2 * Math.PI * 3 * hz * t);
-    }
-    return block;
-  };
-
-  test('reads a low voice low and a high voice high, on a log scale', () => {
-    const low = toneFromSamples(voice(100), rate)!;
-    const mid = toneFromSamples(voice(180), rate)!;
-    const high = toneFromSamples(voice(320), rate)!;
-    expect(low).toBeCloseTo(Math.log2(100 / 80) / Math.log2(5), 1);
-    expect(high).toBeCloseTo(Math.log2(320 / 80) / Math.log2(5), 1);
-    expect(low).toBeLessThan(mid);
-    expect(mid).toBeLessThan(high);
-  });
-
-  test('returns null for silence and for noise', () => {
-    expect(toneFromSamples(new Float32Array(2048), rate)).toBeNull();
-    let seed = 7;
-    const noise = new Float32Array(2048).map(() => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647 - 0.5;
-    });
-    expect(toneFromSamples(noise, rate)).toBeNull();
-  });
 });

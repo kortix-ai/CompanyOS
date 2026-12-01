@@ -18,8 +18,6 @@ export interface ComposerDictation {
   phase: DictationPhase;
   /** The microphone level now (0..1), read by the meter and the glow on their own frames. */
   level: () => number;
-  /** The pitch now, 0 (low) to 1 (high), or null when unvoiced. Reads the samples `level` just read. */
-  tone: () => number | null;
   maxSeconds: number;
   creditsPerMinute: number;
   start: () => void;
@@ -64,7 +62,6 @@ export function useComposerDictation({
   const uploadFnRef = useRef<(clip: Blob) => Promise<void>>(async () => {});
 
   const level = useCallback(() => recorderRef.current?.level() ?? 0, []);
-  const tone = useCallback(() => recorderRef.current?.tone() ?? null, []);
 
   const enter = useCallback((next: DictationPhase) => {
     phaseRef.current = next;
@@ -230,7 +227,6 @@ export function useComposerDictation({
   return {
     phase,
     level,
-    tone,
     maxSeconds,
     creditsPerMinute: info.data.credits_per_minute,
     start,

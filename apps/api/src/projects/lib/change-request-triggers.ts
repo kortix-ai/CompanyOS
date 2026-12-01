@@ -10,6 +10,7 @@
  * merge into that session.
  */
 import { projectSessions, projectTriggerRuntime, sessionLifecycleCommands } from '@kortix/db';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { and, eq, isNull, like, sql } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -18,16 +19,24 @@ import type { GitTriggerSpec } from '../triggers';
 import { type MergedChangeRequest, changeRequestMatches } from './runtime-triggers';
 import type { ProjectRow } from './serializers';
 import { raiseTriggerAlert } from './trigger-alerts';
-import { existingTriggerSessions, fireGitTrigger, markGitTriggerAttemptFailed, markGitTriggerFired } from './trigger-fire';
+import { fireGitTrigger, markGitTriggerAttemptFailed, markGitTriggerFired } from './trigger-fire';
 import { renderTriggerInput } from './trigger-payload';
 import { automaticFirePauseReason } from './trigger-scheduler-state';
 import { errorMessage } from '../../shared/error-message';
 import { enqueueSessionNotice } from '../session-notice-batch';
 
 /**
- * Fire the triggers each merged request matches and tell `originSessionId`
- * (the session that opened `merged[0]`) that its request merged; the notice
- * waits only for the triggers into that session. Returns the fires that
+ * How long the origin's notice waits for the fires. A fire into an existing
+ * session only queues a prompt and lands in milliseconds; one that starts a
+ * session elsewhere can provision a sandbox for a minute and never holds the
+ * notice longer than this.
+ */
+const NOTICE_WAITS_FOR_FIRES_MS = 5_000;
+
+/**
+ * Fire the triggers each merged request matches, all at once, and tell
+ * `originSessionId` (the session that opened `merged[0]`) that its request
+ * merged, unless one of those fires prompted it. Returns the fires that
  * reached a session. Never throws.
  */
 export async function fireChangeRequestMergedTriggers(
@@ -48,42 +57,26 @@ export async function fireChangeRequestMergedTriggers(
           isNull(projectTriggerRuntime.autoPausedAt),
         ),
       );
+    const matched = merged.flatMap((cr) =>
+      rows.map((row) => row.spec as unknown as GitTriggerSpec).filter((spec) => spec && changeRequestMatches(spec, cr)).map((spec) => ({ spec, cr })),
+    );
+    const paused = matched.length > 0 ? await automaticFirePauseReason(project) : null;
     const now = new Date();
-    const fires = await Promise.all(
-      merged.flatMap((cr) =>
-        rows
-          .map((row) => row.spec as unknown as GitTriggerSpec)
-          .filter((spec) => spec && changeRequestMatches(spec, cr))
-          .map(async (spec) => {
-            const payload = {
-              change_request: cr,
-              // A kortix.yaml slug has no `.`; a runtime id does (`trigger.<hex>`).
-              trigger: { slug: spec.slug, type: spec.type, kind: spec.slug.includes('.') ? 'runtime' : 'declared' },
-              fired_at: now.toISOString(),
-            };
-            // A pinned, keyed or reused trigger can land in the origin itself.
-            const intoOrigin = originSessionId ? (await existingTriggerSessions(project.projectId, spec, payload)).includes(originSessionId) : false;
-            return { spec, cr, payload, intoOrigin };
-          }),
+    const fires = Promise.all(
+      matched.map(({ spec, cr }) =>
+        fireOne(project, spec, cr, paused, now).catch((error: unknown) => {
+          logger.warn('[triggers] change request fire failed', { projectId: project.projectId, slug: spec.slug, error: errorMessage(error) });
+          return false;
+        }),
       ),
     );
-    const paused = fires.length > 0 ? await automaticFirePauseReason(project) : null;
-    let reached = 0;
-    const fire = async (intoOrigin: boolean) => {
-      for (const one of fires) {
-        if (one.intoOrigin === intoOrigin && (await fireOne(project, one, paused, now))) reached += 1;
-      }
-    };
-    // The triggers into the origin first, so its notice can see them; a trigger
-    // into another session can start a sandbox and never delays the notice.
-    await fire(true);
     if (originSessionId) {
+      await Promise.race([fires, sleep(NOTICE_WAITS_FOR_FIRES_MS)]);
       await notifyOriginSession(project, merged[0], originSessionId).catch((error: unknown) =>
         logger.warn('[cr-merge] origin session notice failed', { projectId: project.projectId, error: errorMessage(error) }),
       );
     }
-    await fire(false);
-    return reached;
+    return (await fires).filter(Boolean).length;
   } catch (error) {
     logger.warn('[triggers] change request fire failed', {
       projectId: project.projectId,
@@ -93,12 +86,13 @@ export async function fireChangeRequestMergedTriggers(
   }
 }
 
-async function fireOne(
-  project: ProjectRow,
-  { spec, cr, payload }: { spec: GitTriggerSpec; cr: MergedChangeRequest; payload: Record<string, unknown> },
-  paused: string | null,
-  now: Date,
-): Promise<boolean> {
+async function fireOne(project: ProjectRow, spec: GitTriggerSpec, cr: MergedChangeRequest, paused: string | null, now: Date): Promise<boolean> {
+  const payload = {
+    change_request: cr,
+    // A kortix.yaml slug has no `.`; a runtime id does (`trigger.<hex>`).
+    trigger: { slug: spec.slug, type: spec.type, kind: spec.slug.includes('.') ? 'runtime' : 'declared' },
+    fired_at: now.toISOString(),
+  };
   const run = { projectId: project.projectId, slug: spec.slug, source: 'change_request' as const, spec, payload, now };
   // A paused project or account records the merge as a skipped run, like a paused webhook.
   if (paused) {
@@ -135,8 +129,9 @@ function triggerFireKey(projectId: string, slug: string, crId: string): string {
 
 /**
  * The merge as a platform notice into the session that opened the request: it
- * wakes an idle session and steers a running turn. A loop or a pinned trigger
- * that already queued this merge into the session is the one notice.
+ * wakes an idle session and steers a running turn. A trigger that already
+ * queued this merge into the session (its loop, or a pinned, reused or keyed
+ * trigger) is the one notice.
  */
 async function notifyOriginSession(project: ProjectRow, cr: MergedChangeRequest, sessionId: string): Promise<void> {
   const [session] = await db

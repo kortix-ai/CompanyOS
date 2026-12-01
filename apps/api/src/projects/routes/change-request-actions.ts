@@ -388,7 +388,7 @@ export function registerChangeRequestActionsRoutes(): void {
         logger.warn('[cr-merge] goal wake failed', { projectId, error: error instanceof Error ? error.message : String(error) }),
       );
       // The `change_request` trigger source: every trigger this merge
-      // matches fires, then the CR's origin session gets its one merge notice
+      // matches fires, and the CR's origin session gets its one merge notice
       // (lib/change-request-triggers.ts). Best-effort and not awaited: the
       // merge is durable and its response must not wait on a fire.
       void import('../lib/change-request-triggers')

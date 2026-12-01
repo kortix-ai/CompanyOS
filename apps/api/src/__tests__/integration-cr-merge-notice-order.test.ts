@@ -1,13 +1,15 @@
 /**
  * Integration test (real PostgreSQL): a merged change request's notice to its
- * origin session never waits for a trigger into another session (KRTX-5211).
+ * origin session waits at most a few seconds for the triggers the merge fires,
+ * and a trigger that prompted the origin stays its one merge prompt (KRTX-5211).
  *
  * A trigger into another session can start a sandbox, so its fire is held here
- * at the `fireGitTrigger` boundary until the test releases it. Every query and
+ * at the `fireGitTrigger` boundary past the notice's wait. Every query and
  * every other fire is real. Proves: the origin hears of the merge while the
  * other fire is still held; a trigger into the origin, pinned or a reused or
- * keyed session that is the origin, still fires before the notice and stays
- * the one prompt there.
+ * keyed session that is the origin, stays the one prompt there; a trigger
+ * pinned to a live session elsewhere, whose reuse fallback is the origin,
+ * neither delays the notice nor replaces it.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
@@ -36,17 +38,22 @@ const { fireChangeRequestMergedTriggers } = await import('../projects/lib/change
 const OWNER = crypto.randomUUID();
 let seeded: SeededProject;
 
+/** Hold every fire of `slug` until the returned release runs. */
+function hold(slug: string): () => void {
+  let release = () => {};
+  held.set(slug, new Promise<void>((resolve) => { release = resolve; }));
+  return release;
+}
+
 /** A one-time `change_request` trigger into `sessionId`, held until the returned release runs. */
-async function heldTrigger(sessionId: string, crId: string, hold: boolean): Promise<{ slug: string; release: () => void }> {
+async function heldTrigger(sessionId: string, crId: string, isHeld: boolean): Promise<{ slug: string; release: () => void }> {
   const now = new Date();
   const parsed = parseRuntimeTriggerBody({ prompt: 'merged', source: { type: 'change_request', cr_id: crId }, target: { session_id: sessionId } }, now);
   if ('error' in parsed) throw new Error(parsed.error);
   const spec = runtimeTriggerSpec({ id: newRuntimeTriggerId(), body: parsed, agent: 'kortix', now });
   if ('error' in spec) throw new Error(spec.error);
   await insertSessionReminder({ projectId: seeded.project_id, spec, createdBy: OWNER, firstFireAt: null, now });
-  let release = () => {};
-  if (hold) held.set(spec.slug, new Promise<void>((resolve) => { release = resolve; }));
-  return { slug: spec.slug, release };
+  return { slug: spec.slug, release: isHeld ? hold(spec.slug) : () => {} };
 }
 
 /** A kortix.yaml `change_request` trigger on `base` whose earlier fire made `sessionId` its session. */
@@ -71,9 +78,9 @@ async function sourcesOf(sessionId: string): Promise<string[]> {
   return rows.map((row) => row.source);
 }
 
-/** The commands `sessionId` holds once it holds `count`, or after 5 s. */
+/** The commands `sessionId` holds once it holds `count`, or after 10 s. */
 async function awaitSources(sessionId: string, count: number): Promise<string[]> {
-  for (let waited = 0; waited < 5_000; waited += 100) {
+  for (let waited = 0; waited < 10_000; waited += 100) {
     const sources = await sourcesOf(sessionId);
     if (sources.length >= count) return sources;
     await Bun.sleep(100);
@@ -93,23 +100,29 @@ afterAll(async () => {
   await removeSeeded([seeded]);
 });
 
+/** Past the notice's 5 s wait for the fires. */
+const PAST_THE_WAIT_MS = 5_500;
+
 describe('merge notice order', () => {
   test('the origin hears of its merge while a trigger into another session is still firing', async () => {
     const origin = await seedSession(seeded, OWNER);
     const other = await seedSession(seeded, OWNER);
     const cr = { cr_id: crypto.randomUUID(), number: 21, title: 'Ship it', base_ref: 'dev' };
     const slow = await heldTrigger(other, cr.cr_id, true);
+    const started = Date.now();
 
     const firing = fireChangeRequestMergedTriggers(await projectRow(), [cr], origin);
 
     expect(await awaitSources(origin, 1)).toEqual(['system:cr-merged']);
+    expect(Date.now() - started).toBeLessThan(10_000);
     expect(await sourcesOf(other)).toEqual([]);
     slow.release();
     expect(await firing).toBe(1);
     expect(await sourcesOf(other)).toEqual(['trigger:reminder']);
-  });
+    expect(await sourcesOf(origin)).toEqual(['system:cr-merged']);
+  }, 20_000);
 
-  test('a trigger into the origin fires before the notice and stays its one prompt, with another trigger held', async () => {
+  test('a trigger into the origin stays its one prompt while another trigger is held past the wait', async () => {
     const origin = await seedSession(seeded, OWNER);
     const other = await seedSession(seeded, OWNER);
     const cr = { cr_id: crypto.randomUUID(), number: 22, title: 'Fix it', base_ref: 'dev' };
@@ -118,15 +131,16 @@ describe('merge notice order', () => {
 
     const firing = fireChangeRequestMergedTriggers(await projectRow(), [cr], origin);
 
-    expect(await awaitSources(origin, 1)).toEqual(['trigger:reminder']);
+    await Bun.sleep(PAST_THE_WAIT_MS);
+    expect(await sourcesOf(origin)).toEqual(['trigger:reminder']);
     slow.release();
     expect(await firing).toBe(2);
     expect(await sourcesOf(origin)).toEqual(['trigger:reminder']);
     expect(await sourcesOf(other)).toEqual(['trigger:reminder']);
-  });
+  }, 20_000);
 
   for (const [mode, base] of [[['session_mode: reuse'], 'reuse'], [['session_key: "{{ change_request.head_ref }}"'], 'keyed']] as const) {
-    test(`a ${base} trigger whose session is the origin fires before the notice and stays its one prompt`, async () => {
+    test(`a ${base} trigger whose session is the origin stays its one prompt while another trigger is held past the wait`, async () => {
       const origin = await seedSession(seeded, OWNER);
       const other = await seedSession(seeded, OWNER);
       const cr = { cr_id: crypto.randomUUID(), number: 23, title: 'Reuse it', base_ref: base, head_ref: 'feature' };
@@ -135,11 +149,31 @@ describe('merge notice order', () => {
 
       const firing = fireChangeRequestMergedTriggers(await projectRow(), [cr], origin);
 
-      expect(await awaitSources(origin, 1)).toEqual(['trigger:change_request']);
+      await Bun.sleep(PAST_THE_WAIT_MS);
+      expect(await sourcesOf(origin)).toEqual(['trigger:change_request']);
       slow.release();
       expect(await firing).toBe(2);
       expect(await sourcesOf(origin)).toEqual(['trigger:change_request']);
       expect(await sourcesOf(other)).toEqual(['trigger:reminder']);
-    });
+    }, 20_000);
   }
+
+  test('a trigger pinned to a live session elsewhere, whose reuse fallback is the origin, neither delays nor replaces the notice', async () => {
+    const origin = await seedSession(seeded, OWNER);
+    const other = await seedSession(seeded, OWNER);
+    const cr = { cr_id: crypto.randomUUID(), number: 24, title: 'Pin it', base_ref: 'pinned' };
+    await declaredTriggerOwning(origin, 'pinned', ['session_mode: pinned', `session_id: ${other}`]);
+    const release = hold('merged-pinned');
+    const started = Date.now();
+
+    const firing = fireChangeRequestMergedTriggers(await projectRow(), [cr], origin);
+
+    expect(await awaitSources(origin, 1)).toEqual(['system:cr-merged']);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(await sourcesOf(other)).toEqual([]);
+    release();
+    expect(await firing).toBe(1);
+    expect(await sourcesOf(other)).toEqual(['trigger:change_request']);
+    expect(await sourcesOf(origin)).toEqual(['system:cr-merged']);
+  }, 20_000);
 });

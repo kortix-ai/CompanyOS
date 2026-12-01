@@ -13,10 +13,10 @@ import { QuoteList } from './quote-list';
 import { SmoothHeight } from './smooth-height';
 
 /**
- * The notice bar while an ask is docked: a plain row on the muted tray
- * (`COMPOSER_DOCK_TRAY_CLASS`), between the ask and the card.
+ * The notice bar while an ask is docked: a square middle row of the muted
+ * tray, between the ask and the card.
  */
-const DOCKED_MIDDLE_LAYER_CLASS = 'rounded-none border-0 bg-transparent';
+const DOCKED_MIDDLE_LAYER_CLASS = 'rounded-none';
 
 /**
  * The composer's stack ABOVE the card: the `'above'` `/` dock anchor, the
@@ -131,8 +131,9 @@ export function ComposerAboveCard({
             data-composer-strip
             className={cn(
               COMPOSER_INPUT_SLOT_CLASS,
-              // Docked: the tray (`COMPOSER_DOCK_TRAY_CLASS`) is the chrome.
-              questionActive && 'rounded-none border-0 bg-transparent p-0',
+              // Docked: this strip is the top of the tray around the card
+              // (`COMPOSER_DOCK_TRAY_BOTTOM_CLASS` in `ComposerCard` is the rest).
+              questionActive && 'pb-0',
             )}
           >
             {inputSlot}

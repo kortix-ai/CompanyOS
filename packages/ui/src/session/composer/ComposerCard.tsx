@@ -26,6 +26,7 @@ import { AttachmentTiles } from './attachment-tiles';
 import { DictationControl } from './dictation/dictation-control';
 import { useComposerDictation } from './dictation/use-composer-dictation';
 import {
+  COMPOSER_DOCK_TRAY_BOTTOM_CLASS,
   EMPTY_AGENTS,
   EMPTY_COMMANDS,
   EMPTY_MODELS,
@@ -324,6 +325,10 @@ export function ComposerCard({
   return (
     <ChatInputOverridesProvider enabled={chatInputEnabled}>
     {connectionsAbove ? <ModelConnectionBar show={noModelsConnected} /> : null}
+    {/* Docked ask: the bottom of the muted tray, around the card only, so the
+        underbar stays outside it. Always this one wrapper, so docking never
+        remounts the card (and its editor); without an ask it is `display: contents`. */}
+    <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
     <div
       ref={cardRef}
       onDragEnter={handleDragEnter}
@@ -592,6 +597,7 @@ export function ComposerCard({
           />
         </div>
       </div>
+    </div>
     </div>
 
     {/*

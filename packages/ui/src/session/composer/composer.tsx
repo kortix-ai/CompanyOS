@@ -547,9 +547,17 @@ export const COMPOSER_INPUT_SLOT_CLASS =
  * muted tray holds the ask AND the composer card: the card sits inset at its
  * bottom, fully rounded, floating on the tray. Concentric corners: the tray is
  * `rounded-xl` with a `p-1` inset, so the card inside is `rounded-lg`.
+ *
+ * The session composer draws the tray in two parts, so the underbar (attach,
+ * agent, settings) stays outside it: the strip above the card is the top
+ * (`COMPOSER_INPUT_SLOT_CLASS`), and `COMPOSER_DOCK_TRAY_BOTTOM_CLASS` wraps
+ * only the card. A host that draws the ask and its card itself (the inbox
+ * deck) uses the whole tray, `COMPOSER_DOCK_TRAY_CLASS`.
  */
 export const COMPOSER_DOCK_TRAY_CLASS =
   'bg-sidebar border-border flex w-full flex-col rounded-xl border p-1';
+export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
+  'bg-sidebar border-border w-full rounded-b-xl border border-t-0 px-1 pb-1';
 
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
@@ -2356,12 +2364,8 @@ function ComposerImpl(props: SessionChatInputProps) {
         parentClassName,
       )}
     >
-      {/* Always this one wrapper, so a docked ask never remounts the card
-          (and its editor); without an ask it is `display: contents`. */}
-      <div className={props.questionActive ? COMPOSER_DOCK_TRAY_CLASS : 'contents'}>
-        <ComposerAboveCard {...props} {...aboveProps} />
-        <ComposerCard {...props} {...cardProps} />
-      </div>
+      <ComposerAboveCard {...props} {...aboveProps} />
+      <ComposerCard {...props} {...cardProps} />
     </div>
   );
 }

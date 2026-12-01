@@ -650,7 +650,7 @@ function OptionMarker({ multi, picked, index }: { multi: boolean; picked: boolea
         aria-hidden="true"
         className={cn(
           'mt-px flex size-[18px] shrink-0 items-center justify-center rounded-sm border-[length:calc(var(--border-width,1px)*1.5)] transition-colors',
-          picked ? 'border-kortix-blue bg-kortix-blue text-background' : 'border-muted-foreground/60 bg-transparent',
+          picked ? 'border-kortix-blue bg-kortix-blue text-background' : 'border-border bg-background',
         )}
       >
         {picked && (

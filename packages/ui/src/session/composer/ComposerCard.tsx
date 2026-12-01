@@ -190,6 +190,7 @@ export function ComposerCard({
   lockForApproval = false,
   questionButtonLabel = null,
   questionActive = false,
+  highlighted = false,
   submitLabel = null,
   questionCanAct = true,
   escCount = 0,
@@ -351,6 +352,9 @@ export function ComposerCard({
         // `border-ring!`: the drag colour must beat any border colour a host
         // passes in `cardClassName`.
         isDragOver && 'border-ring! ring-ring/15 ring',
+        // The host awaits input here (clarifying a docked question): the
+        // focus state the buttons use, held while it waits.
+        highlighted && !isDragOver && 'border-kortix-base ring-kortix-base ring-[0.6px]',
         // A layer above (`ComposerAboveCard`) owns the top corners: a notice,
         // or a visible strip (known only to CSS, through `data-composer-stack`).
         !questionActive && notice && 'rounded-t-none',

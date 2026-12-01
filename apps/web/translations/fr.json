@@ -27999,6 +27999,7 @@
     "removeCustom": "Supprimer la réponse personnalisée : {answer}",
     "customAnswer": "Réponse personnalisée",
     "customPlaceholder": "Saisissez votre réponse",
+    "clarifyPlaceholder": "Demander une précision",
     "submitAnswer": "Envoyer la réponse",
     "addAnswer": "Ajouter une réponse",
     "nextQuestion": "Question suivante",

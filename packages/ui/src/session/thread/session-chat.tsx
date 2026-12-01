@@ -606,6 +606,15 @@ export function SessionChat({
     [],
   );
 
+  // Clarify mode of the docked question: the composer takes the clarification,
+  // focused and in its focus state, with its own placeholder.
+  const [questionClarifying, setQuestionClarifying] = useState(false);
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+  const handleQuestionClarifyingChange = useCallback((clarifying: boolean) => {
+    setQuestionClarifying(clarifying);
+    if (clarifying) setComposerFocusRequest((n) => n + 1);
+  }, []);
+
   // ---- Reply quotes (text selection → the composer's quote list) ----
   // Each "Reply" asks the composer to add one quote to the card above its
   // input. The composer owns the list from then on and writes each quote as a
@@ -4346,6 +4355,7 @@ export function SessionChat({
               onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
               onReject={handleQuestionReject}
               onActionChange={handleQuestionActionChange}
+              onClarifyingChange={handleQuestionClarifyingChange}
             />
           </div>
         ) : null}
@@ -4365,6 +4375,7 @@ export function SessionChat({
       handleSend,
       handleQuestionReject,
       handleQuestionActionChange,
+      handleQuestionClarifyingChange,
     ],
   );
 
@@ -5410,7 +5421,9 @@ export function SessionChat({
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
                 // While a question takes a typed answer, composer text is that answer: the placeholder says so.
                 hint={
-                  questionLock && questionAction.acceptsCustom
+                  questionLock && questionClarifying
+                    ? tQuestionPrompt('clarifyPlaceholder')
+                    : questionLock && questionAction.acceptsCustom
                     ? tQuestionPrompt('customPlaceholder')
                     : canTakeBackQueue
                       ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa')
@@ -5477,6 +5490,8 @@ export function SessionChat({
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
                 questionActive={!!renderedQuestion || approvalDocked || accessDocked}
+                highlighted={questionLock && questionClarifying}
+                focusRequest={composerFocusRequest}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}

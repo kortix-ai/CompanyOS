@@ -202,3 +202,39 @@ test("uses host translations for custom-answer and clarification controls", asyn
     tree.unmount();
   });
 });
+
+test('a composer host clarifies through the composer: the next send is discussion, not an answer', async () => {
+  const ref = React.createRef<import('./question-prompt').QuestionPromptHandle>();
+  const replies: string[][][] = [];
+  const discussion: string[] = [];
+  const clarifying: boolean[] = [];
+  let tree!: ReactTestRenderer;
+  await act(async () => {
+    tree = create(
+      <QuestionPrompt
+        ref={ref}
+        request={request}
+        onReject={() => undefined}
+        onReply={(_id, answers) => { replies.push(answers); }}
+        onActionChange={() => undefined}
+        onDiscuss={async (value) => { discussion.push(value); }}
+        onClarifyingChange={(on) => { clarifying.push(on); }}
+      />,
+    );
+  });
+  // No inline discussion form for a composer host.
+  expect(tree.root.findAllByType('textarea')).toHaveLength(0);
+  await act(async () => {
+    tree.root.findAllByType('button').find((b) => b.children.includes('Ask for clarification'))?.props.onClick();
+  });
+  expect(clarifying.at(-1)).toBe(true);
+  await act(async () => { ref.current?.submitCustomAnswer('Does this include tables?'); });
+  expect(discussion).toHaveLength(1);
+  expect(discussion[0]).toContain('not my answer');
+  expect(replies).toEqual([]);
+  expect(clarifying.at(-1)).toBe(false);
+  // Back out of clarify mode, the composer answers again.
+  await act(async () => { ref.current?.submitCustomAnswer('Markdown'); });
+  expect(replies).toEqual([[['Markdown']]]);
+  await act(async () => { tree.unmount(); });
+});

@@ -473,6 +473,10 @@ export interface SessionChatInputProps {
    *  goes full width and the card squares its top corners, so both read as
    *  one surface. */
   questionActive?: boolean;
+  /** Each new value focuses the editor (a docked question's "Ask for clarification"). */
+  focusRequest?: number;
+  /** Draws the card in its focus state (border and ring) while the host awaits input there. */
+  highlighted?: boolean;
   /**
    * A labeled submit button replaces the icon send/stop control, busy or
    * not. Set while the composer edits a queued message: its send saves the
@@ -646,6 +650,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   questionButtonLabel = null,
   questionCanAct = true,
   onQuestionAction,
+  focusRequest,
   escCount = 0,
   parentClassName,
   } = props;
@@ -797,6 +802,9 @@ function ComposerImpl(props: SessionChatInputProps) {
   }, [promptAttachmentItems, tI18nComplete]);
 
   const editorRef = useRef<ComposerEditorHandle | null>(null);
+  useEffect(() => {
+    if (focusRequest) editorRef.current?.focus();
+  }, [focusRequest]);
   const [editorElement, setEditorElement] = useState<HTMLElement | null>(null);
   const setEditorRef = useCallback((handle: ComposerEditorHandle | null) => {
     editorRef.current = handle;

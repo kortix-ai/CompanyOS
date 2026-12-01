@@ -95,6 +95,13 @@ interface QuestionPromptProps {
   /** Called whenever the question's action state changes (for syncing to the send button). */
   /** `acceptsCustom`: the current step takes a typed answer (a host may say so in its composer). */
   onActionChange?: (action: QuestionAction, canAct: boolean, acceptsCustom: boolean) => void;
+  /**
+   * A composer host (`onActionChange`) takes clarification in its own input:
+   * "Ask for clarification" turns clarify mode on, and the next composer send
+   * goes to `onDiscuss` instead of answering. The host focuses its input and
+   * changes its placeholder while this reports `true`.
+   */
+  onClarifyingChange?: (clarifying: boolean) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -102,7 +109,10 @@ interface QuestionPromptProps {
 // ---------------------------------------------------------------------------
 
 export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPromptProps>(
-  function QuestionPrompt({ request, onReply, onReject, onActionChange, onDiscuss }, ref) {
+  function QuestionPrompt(
+    { request, onReply, onReject, onActionChange, onDiscuss, onClarifyingChange },
+    ref,
+  ) {
     const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
     const tCommon = useTranslations('common');
     const tQuestion = useTranslations('questionPrompt');
@@ -118,6 +128,8 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const [discussion, setDiscussion] = useState<string | null>(null);
     const [discussing, setDiscussing] = useState(false);
     const discussingRef = useRef(false);
+    /** Clarify mode for a composer host: the composer's next send is the clarification. */
+    const [clarifying, setClarifying] = useState(false);
     const [answered, setAnswered] = useState(false);
     const reply = useCallback(
       async (values: QuestionAnswer[]) => {
@@ -199,10 +211,39 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
       [currentQuestion?.options, isMulti, toggle, pick],
     );
 
+    /** Send a clarification request: discussion, never an answer. True when it was sent. */
+    const discuss = useCallback(
+      async (text: string): Promise<boolean> => {
+        if (!onDiscuss || !text.trim() || discussingRef.current) return false;
+        discussingRef.current = true;
+        setDiscussing(true);
+        setError(null);
+        try {
+          await onDiscuss(
+            `Please clarify this question (this is not my answer):\n${currentQuestion?.question ?? questions.map((q) => q.question).join('\n')}\n\n${text}`,
+          );
+          return true;
+        } catch {
+          setError(tQuestion('clarificationFailed'));
+          return false;
+        } finally {
+          discussingRef.current = false;
+          setDiscussing(false);
+        }
+      },
+      [onDiscuss, currentQuestion?.question, questions, tQuestion],
+    );
+
     /** Called by the parent (via ref) when the user types a custom answer in the main textarea and hits send. */
     const handleCustomSubmit = useCallback(
       (value: string) => {
         const trimmed = value.trim();
+        if (clarifying) {
+          void discuss(trimmed).then((sent) => {
+            if (sent) setClarifying(false);
+          });
+          return;
+        }
         if (!trimmed || submitting.current || answered || (!isConfirm && !showCustom)) return;
 
         // On the Confirm tab there is no "current question" to answer. Treat a
@@ -233,7 +274,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
         pick(trimmed);
       },
-      [isConfirm, isMulti, answers, tab, pick, questions, reply, answered, showCustom],
+      [clarifying, discuss, isConfirm, isMulti, answers, tab, pick, questions, reply, answered, showCustom],
     );
 
     const advanceToNext = useCallback(() => {
@@ -244,7 +285,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
     // Derive what action the main send button should represent
     const action: QuestionAction = (() => {
-      if (isSingle) return 'send';
+      if (isSingle || clarifying) return 'send';
       if (isConfirm) return 'submit';
       // Any non-confirm tab in a multi-question flow shows "Next"
       return 'next';
@@ -252,6 +293,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 
     const canAct = (() => {
       if (replying || answered) return false;
+      if (clarifying) return !discussing;
       if (action === 'submit') return answers.every((answer) => answer.length > 0);
       if (action === 'next') return currentAnswers.length > 0;
       return true;
@@ -273,10 +315,16 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     }, [action, submit, advanceToNext]);
 
     // Notify parent of action state changes
-    const acceptsCustom = showCustom && !isConfirm;
+    const acceptsCustom = clarifying || (showCustom && !isConfirm);
     useEffect(() => {
       onActionChange?.(action, canAct, acceptsCustom);
     }, [action, canAct, acceptsCustom, onActionChange]);
+
+    // Report clarify mode to the host, and turn it off when the card goes away.
+    useEffect(() => {
+      onClarifyingChange?.(clarifying);
+    }, [clarifying, onClarifyingChange]);
+    useEffect(() => () => onClarifyingChange?.(false), [onClarifyingChange]);
 
     // Expose imperative handle for parent-driven interaction
     useImperativeHandle(
@@ -330,15 +378,18 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     // A host that drives the composer (`onActionChange`) takes custom answers
     // there, as the composer's placeholder says. A host without one (a tool
     // card, the fixture) keeps the inline answer row.
-    const inlineCustom = showCustom && !isConfirm && !onActionChange;
+    const composerHost = Boolean(onActionChange);
+    const inlineCustom = showCustom && !isConfirm && !composerHost;
     const customExtras = isMulti
       ? currentAnswers.filter((answer) => !options.some((option) => option.label === answer))
       : [];
-    const showFooter = isConfirm || (isMulti && !isSingle) || Boolean(onDiscuss);
+    // A composer host's send button already says Next / Submit answers.
+    const stepButtons = !composerHost && (isConfirm || isMulti);
+    const showFooter = stepButtons || Boolean(onDiscuss);
 
     return (
       <div className="relative isolate z-10 w-full">
-        <div className="flex w-full items-start gap-2 py-1 pr-1 pl-3">
+        <div className="flex w-full items-start gap-2 pt-0.5 pr-1 pl-3">
           {collapsed ? (
             <button
               type="button"
@@ -432,7 +483,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             id={`${request.id}-panel`}
             hidden={collapsed}
             aria-label={isSingle ? undefined : tI18nComplete.raw('text9a72221a2747')}
-            className="max-h-[420px] min-h-0 overflow-y-auto pb-1"
+            className="max-h-[420px] min-h-0 overflow-y-auto pb-0.5"
           >
             {confirmRows ? (
               <div className="flex flex-col">
@@ -552,26 +603,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               </div>
             ) : null}
 
-            {onDiscuss && discussion !== null && (
+            {onDiscuss && !composerHost && discussion !== null && (
               <form
                 className="flex flex-col gap-1.5 px-3 pt-1.5"
                 onSubmit={async (event) => {
                   event.preventDefault();
-                  if (!discussion.trim() || discussingRef.current) return;
-                  discussingRef.current = true;
-                  setDiscussing(true);
-                  setError(null);
-                  try {
-                    await onDiscuss(
-                      `Please clarify this question (this is not my answer):\n${currentQuestion?.question ?? questions.map((q) => q.question).join('\n')}\n\n${discussion}`,
-                    );
-                    setDiscussion(null);
-                  } catch {
-                    setError(tQuestion('clarificationFailed'));
-                  } finally {
-                    discussingRef.current = false;
-                    setDiscussing(false);
-                  }
+                  if (await discuss(discussion)) setDiscussion(null);
                 }}
               >
                 <label htmlFor={`${request.id}-discussion`} className="text-muted-foreground text-xs">
@@ -602,8 +639,19 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             )}
 
             {showFooter && (
-              <div className="flex items-center gap-2 px-1.5 pt-1">
-                {onDiscuss && discussion === null && (
+              <div className="flex items-center gap-2 px-1.5 pt-0.5">
+                {onDiscuss && composerHost && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="text-muted-foreground"
+                    aria-pressed={clarifying}
+                    onClick={() => setClarifying((on) => !on)}
+                  >
+                    {clarifying ? tCommon('cancel') : tQuestion('askClarification')}
+                  </Button>
+                )}
+                {onDiscuss && !composerHost && discussion === null && (
                   <Button
                     size="xs"
                     variant="ghost"
@@ -613,7 +661,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                     {tQuestion('askClarification')}
                   </Button>
                 )}
-                {isConfirm ? (
+                {!stepButtons ? null : isConfirm ? (
                   <Button size="xs" className="ml-auto" onClick={submit} disabled={!canAct}>
                     {tQuestion('submitAnswers')}
                   </Button>

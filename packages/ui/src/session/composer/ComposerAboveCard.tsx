@@ -133,7 +133,7 @@ export function ComposerAboveCard({
               COMPOSER_INPUT_SLOT_CLASS,
               // Docked: this strip is the top of the tray around the card
               // (`COMPOSER_DOCK_TRAY_BOTTOM_CLASS` in `ComposerCard` is the rest).
-              questionActive && 'border-0 pb-0',
+              questionActive && 'border-0 pt-0.5 pb-0',
             )}
           >
             {inputSlot}

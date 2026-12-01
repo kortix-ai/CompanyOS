@@ -497,7 +497,7 @@ async function publishTurnEnd(
   }
   // The turn's last assistant text (kortixd sends it on `end`): the reply a
   // chat thread gets when the agent ran no `slack send` of its own.
-  const finalText = status === 'idle' && typeof body.text === 'string' ? body.text : undefined;
+  const finalText = status === 'idle' && typeof body.text === 'string' ? relayAnswerText(body.text) || undefined : undefined;
   const turnMessageId = typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : null;
   // A turn no Slack message started (a colleague's report) answers the thread
   // when its prompt's source says the platform started it for that thread.

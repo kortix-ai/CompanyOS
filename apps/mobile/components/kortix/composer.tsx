@@ -256,6 +256,7 @@ export function Composer({
             levels={dictation.levels}
             active={dictation.state === 'listening'}
             radius={CARD_RADIUS}
+            dark={isDark}
           />
         ) : null}
         {header ? <View className="px-2 pb-1 pt-1">{header}</View> : null}

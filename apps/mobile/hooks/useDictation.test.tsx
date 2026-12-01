@@ -68,6 +68,12 @@ mock.module('expo-audio', () => ({
 // ── The SDK upload: each call waits for the test to answer it ───────────────
 type Upload = { uri: string; resolve: (text: string) => void; reject: (error: unknown) => void; signal?: AbortSignal };
 const uploads: Upload[] = [];
+/** The nth upload the hook started; a missing one fails the test here. */
+function upload(n: number): Upload {
+  const started = uploads[n];
+  if (!started) throw new Error(`upload ${n} never started`);
+  return started;
+}
 mock.module('@kortix/sdk', () => ({
   getDictationInfo: async () => ({ available: true, credits_per_minute: 1, max_seconds: 600, max_bytes: 25 << 20 }),
   transcribeDictation: (_project: string, audio: { uri: string }, options: { signal?: AbortSignal }) =>
@@ -217,12 +223,12 @@ describe('useDictation keeps the recording until its words are in the composer',
     await mount();
     await recordAndFinish(61_000);
     expect(uploads).toHaveLength(1);
-    const clip = uploads[0]!.uri;
+    const clip = upload(0).uri;
     // Recorded into the document directory (never purged by iOS), under this user and workspace.
     expect(clip.startsWith(`${CLIP_DIR}dictation-${USER}-${PROJECT}-`)).toBe(true);
     expect(files.get(clip)).toBeGreaterThan(480_000);
 
-    await act(async () => uploads[0]!.resolve('a minute of synthetic speech'));
+    await act(async () => upload(0).resolve('a minute of synthetic speech'));
     await flush();
 
     expect(draft).toBe('a minute of synthetic speech');
@@ -234,8 +240,8 @@ describe('useDictation keeps the recording until its words are in the composer',
   test('a network failure keeps the clip; Retry, long after the toast is gone, sends the same clip and inserts once', async () => {
     await mount();
     await recordAndFinish(75_000);
-    const clip = uploads[0]!.uri;
-    await act(async () => uploads[0]!.reject(networkDown()));
+    const clip = upload(0).uri;
+    await act(async () => upload(0).reject(networkDown()));
     await flush();
 
     expect(toasts.at(-1)?.message).toBe('Dictation failed. Check your connection and try again.');
@@ -251,9 +257,9 @@ describe('useDictation keeps the recording until its words are in the composer',
     });
     await flush();
     expect(uploads).toHaveLength(2);
-    expect(uploads[1]!.uri).toBe(clip);
+    expect(upload(1).uri).toBe(clip);
 
-    await act(async () => uploads[1]!.resolve('recovered words'));
+    await act(async () => upload(1).resolve('recovered words'));
     await flush();
     expect(draft).toBe('recovered words');
     expect(files.has(clip)).toBe(false);
@@ -265,7 +271,7 @@ describe('useDictation keeps the recording until its words are in the composer',
     await recordAndFinish(61_000);
     currentDraftKey = 'different-session-draft';
     await act(async () => tree!.update(React.createElement(Host)));
-    await act(async () => uploads[0]!.resolve('prior session words'));
+    await act(async () => upload(0).resolve('prior session words'));
     await flush();
     expect(draft).toBe('');
     expect(dictation.active).toBe(false);
@@ -275,7 +281,7 @@ describe('useDictation keeps the recording until its words are in the composer',
     await mount();
     await recordAndFinish(61_000);
     pausePersist = true;
-    await act(async () => uploads[0]!.resolve('old draft words'));
+    await act(async () => upload(0).resolve('old draft words'));
     await flush();
     currentDraftKey = 'new-draft';
     await act(async () => tree!.update(React.createElement(Host)));
@@ -289,7 +295,7 @@ describe('useDictation keeps the recording until its words are in the composer',
     await mount();
     await recordAndFinish(61_000);
     pausePersist = true;
-    await act(async () => uploads[0]!.resolve('dictated words'));
+    await act(async () => upload(0).resolve('dictated words'));
     await flush();
     draft = 'typed during save';
     await act(async () => tree!.update(React.createElement(Host)));
@@ -304,11 +310,11 @@ describe('useDictation keeps the recording until its words are in the composer',
     await mount();
     await recordAndFinish(61_000);
     persistFailure = true;
-    await act(async () => uploads[0]!.resolve('words to keep'));
+    await act(async () => upload(0).resolve('words to keep'));
     await flush();
     expect(draft).toBe('');
-    expect(files.has(uploads[0]!.uri)).toBe(true);
-    expect(dictation.pending).toEqual([uploads[0]!.uri]);
+    expect(files.has(upload(0).uri)).toBe(true);
+    expect(dictation.pending).toEqual([upload(0).uri]);
   });
 
   test('two mounted composers cannot upload the same clip concurrently', async () => {
@@ -322,7 +328,7 @@ describe('useDictation keeps the recording until its words are in the composer',
     await act(async () => { first.retry(clip); second.retry(clip); });
     await flush();
     expect(uploads).toHaveLength(1);
-    await act(async () => uploads[0]!.resolve('one upload'));
+    await act(async () => upload(0).resolve('one upload'));
     await flush();
     await act(async () => second.retry(clip));
     await flush();
@@ -343,8 +349,8 @@ describe('useDictation keeps the recording until its words are in the composer',
   test('a stale Retry after success cannot replay the consumed clip', async () => {
     await mount();
     await recordAndFinish(61_000);
-    const clip = uploads[0]!.uri;
-    await act(async () => uploads[0]!.resolve('once'));
+    const clip = upload(0).uri;
+    await act(async () => upload(0).resolve('once'));
     await flush();
     await act(async () => dictation.retry(clip));
     await flush();
@@ -355,8 +361,8 @@ describe('useDictation keeps the recording until its words are in the composer',
   test('a missing saved file is not uploaded or removed from recovery', async () => {
     await mount();
     await recordAndFinish(61_000);
-    const clip = uploads[0]!.uri;
-    await act(async () => uploads[0]!.reject(networkDown()));
+    const clip = upload(0).uri;
+    await act(async () => upload(0).reject(networkDown()));
     await flush();
     files.delete(clip);
     await act(async () => dictation.retry(clip));
@@ -375,21 +381,21 @@ describe('useDictation keeps the recording until its words are in the composer',
   test('a server error and a timeout keep the clip too', async () => {
     await mount();
     await recordAndFinish(30_000);
-    await act(async () => uploads[0]!.reject(Object.assign(new Error('Bad gateway'), { status: 502 })));
+    await act(async () => upload(0).reject(Object.assign(new Error('Bad gateway'), { status: 502 })));
     await flush();
     await recordAndFinish(30_000);
-    await act(async () => uploads[1]!.reject(Object.assign(new Error('Request timed out after 120s'), { code: 'TIMEOUT' })));
+    await act(async () => upload(1).reject(Object.assign(new Error('Request timed out after 120s'), { code: 'TIMEOUT' })));
     await flush();
-    expect(dictation.pending).toEqual([uploads[0]!.uri, uploads[1]!.uri]);
-    expect(uploads[0]!.uri).not.toBe(uploads[1]!.uri);
+    expect(dictation.pending).toEqual([upload(0).uri, upload(1).uri]);
+    expect(upload(0).uri).not.toBe(upload(1).uri);
     expect(files.size).toBe(2);
   });
 
   test('a failed clip survives closing the screen: the next composer offers it, and Retry lands it', async () => {
     await mount();
     await recordAndFinish(65_000);
-    const clip = uploads[0]!.uri;
-    await act(async () => uploads[0]!.reject(networkDown()));
+    const clip = upload(0).uri;
+    await act(async () => upload(0).reject(networkDown()));
     await flush();
     await unmount();
 
@@ -397,7 +403,7 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(dictation.pending).toEqual([clip]);
     await act(async () => dictation.retry(clip));
     await flush();
-    await act(async () => uploads[1]!.resolve('after a relaunch'));
+    await act(async () => upload(1).resolve('after a relaunch'));
     await flush();
     expect(draft).toBe('after a relaunch');
     expect(files.has(clip)).toBe(false);
@@ -406,9 +412,9 @@ describe('useDictation keeps the recording until its words are in the composer',
   test('closing the screen while the clip uploads keeps it for the next composer', async () => {
     await mount();
     await recordAndFinish(90_000);
-    const clip = uploads[0]!.uri;
+    const clip = upload(0).uri;
     await unmount();
-    expect(uploads[0]!.signal?.aborted).toBe(true);
+    expect(upload(0).signal?.aborted).toBe(true);
     expect(files.has(clip)).toBe(true);
 
     await mount();
@@ -427,16 +433,16 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(recorder.stops).toBe(1);
     expect(uploads).toHaveLength(1);
     // Back in the foreground, the upload failed: the clip waits.
-    await act(async () => uploads[0]!.reject(networkDown()));
+    await act(async () => upload(0).reject(networkDown()));
     await flush();
-    expect(dictation.pending).toEqual([uploads[0]!.uri]);
+    expect(dictation.pending).toEqual([upload(0).uri]);
   });
 
   test('Discard deletes the kept clip', async () => {
     await mount();
     await recordAndFinish(20_000);
-    const clip = uploads[0]!.uri;
-    await act(async () => uploads[0]!.reject(networkDown()));
+    const clip = upload(0).uri;
+    await act(async () => upload(0).reject(networkDown()));
     await flush();
     await act(async () => dictation.discard(clip));
     await flush();
@@ -455,10 +461,10 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(uploads).toHaveLength(0);
 
     await recordAndFinish(40_000);
-    const clip = uploads[0]!.uri;
+    const clip = upload(0).uri;
     await act(async () => dictation.cancel());
     await flush();
-    expect(uploads[0]!.signal?.aborted).toBe(true);
+    expect(upload(0).signal?.aborted).toBe(true);
     expect(files.has(clip)).toBe(true);
     expect(dictation.pending).toEqual([clip]);
   });

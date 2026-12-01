@@ -49,9 +49,9 @@ import {
   levelFromMetering,
   pushLevel,
 } from '@/lib/session/dictation';
-import { clipFileName, keptClips, removeClip, isClipConsumed } from '@/lib/session/dictation-clips';
+import { clipFileName, keptClips, removeClip } from '@/lib/session/dictation-clips';
 import { registerDictation, dictationReleased } from '@/lib/session/dictation-lifecycle';
-import { persistDictationDraft } from '@/stores/composer-draft-store';
+import { isDictationConsumed, persistDictationDraft } from '@/stores/composer-draft-store';
 import { resetAudioMode } from '@/lib/sounds';
 
 /** One waveform bar per sample. */
@@ -164,6 +164,12 @@ export function useDictation({
   userRef.current = userId;
 
   const session = React.useRef<DictationSession | null>(null);
+  /** The composer this take belongs to changed user, workspace or draft: its words must not land here. */
+  const moved = React.useCallback(
+    (s: DictationSession) =>
+      projectRef.current !== s.projectId || userRef.current !== s.userId || draftKeyRef.current !== s.draftKey,
+    []
+  );
 
   const keep = React.useCallback((uri: string) => {
     setPending((list) => (list.includes(uri) ? list : [...list, uri]));
@@ -200,7 +206,6 @@ export function useDictation({
   const upload = React.useCallback(
     async (s: DictationSession, uri: string) => {
       const pid = s.projectId;
-      const uid = s.userId;
       if (!pid) {
         teardown();
         keep(uri);
@@ -217,7 +222,7 @@ export function useDictation({
       try {
         let text: string;
         try {
-          if (await isClipConsumed(uri)) { teardown(); return; }
+          if (await isDictationConsumed(uri)) { teardown(); return; }
           const file = await FileSystem.getInfoAsync(uri);
           if (!file.exists || ('size' in file && file.size === 0)) throw new Error('The saved recording is no longer on this phone.');
           ({ text } = await transcribeDictation(
@@ -228,7 +233,7 @@ export function useDictation({
         } catch (error) {
           // Cancelled or unmounted meanwhile: the clip stays on disk.
           if (session.current !== s) return;
-          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+          if (moved(s)) { teardown(); return; }
           teardown();
           keep(uri);
           const failure = dictationFailure(error);
@@ -244,7 +249,7 @@ export function useDictation({
         }
         // Unmounted meanwhile: no composer to write into, so the clip stays for the next one.
         if (session.current !== s) return;
-          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+        if (moved(s)) { teardown(); return; }
         if (text) {
           let base = valueRef.current;
           let next = dictationDraft(base, text);
@@ -254,19 +259,20 @@ export function useDictation({
             for (;;) {
               await persistDictationDraft(key, next, uri);
               if (session.current !== s) return;
-              if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+              if (moved(s)) { teardown(); return; }
               if (valueRef.current === base) break;
               base = valueRef.current;
               next = dictationDraft(base, text);
             }
           } catch (error) {
+            log.warn('[dictation] could not save the dictated words', error);
             teardown();
             keep(uri);
             toast.error('Could not save the dictated words. Your recording is kept.');
             return;
           }
           if (session.current !== s) return;
-          if (projectRef.current !== pid || userRef.current !== uid || draftKeyRef.current !== s.draftKey) { teardown(); return; }
+          if (moved(s)) { teardown(); return; }
           onChangeRef.current(next);
           haptics.success();
         } else {
@@ -280,7 +286,7 @@ export function useDictation({
         uploadingClips.delete(uri);
       }
     },
-    [forget, keep, teardown, toast]
+    [forget, keep, moved, teardown, toast]
   );
 
   const retry = React.useCallback(

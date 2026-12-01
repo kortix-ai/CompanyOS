@@ -73,7 +73,6 @@ for (const name of [
   'last-project-store:useLastProjectStore',
   'selected-project-store:useSelectedProjectStore',
   'tab-screenshot-store:useTabScreenshotStore',
-
   'session-filter-store:useSessionFilterStore',
   'session-tree-store:useSessionTreeStore',
 ]) {

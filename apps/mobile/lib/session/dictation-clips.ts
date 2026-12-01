@@ -50,7 +50,7 @@ async function listClipDirectory(): Promise<string[]> {
 export async function keptClips(userId: string, projectId: string): Promise<string[]> {
   try {
     const clips = clipsOf(await listClipDirectory(), userId, projectId);
-    const states = await Promise.all(clips.map((uri) => isClipConsumed(uri)));
+    const states = await Promise.all(clips.map((uri) => isDictationConsumed(uri)));
     return clips.filter((_uri, index) => !states[index]);
   } catch (error) {
     log.warn('[dictation] could not list kept clips', error);
@@ -65,7 +65,7 @@ export function removeClip(uri: string | null | undefined): Promise<void> {
   );
 }
 
-/** Sign-out: every user's kept clips go, so the next person on the phone never gets them. */
+/** Sign-out: the user's kept clips go (every user's without an id), so the next person on the phone never gets them. */
 export async function removeAllClips(userId?: string): Promise<void> {
   try {
     const names = await listClipDirectory();
@@ -75,5 +75,3 @@ export async function removeAllClips(userId?: string): Promise<void> {
   }
 }
 
-/** Completion metadata is committed atomically with the existing persisted composer draft. */
-export const isClipConsumed = isDictationConsumed;

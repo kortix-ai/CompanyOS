@@ -78,7 +78,6 @@ function resetUserStores() {
   useSessionTreeStore.getState().reset();
   // Also deletes the screenshot files.
   useTabScreenshotStore.getState().clear();
-
 }
 
 // Complete any pending auth sessions (required for web)

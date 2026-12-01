@@ -71,7 +71,12 @@ saved = any(s.get('configured') or s.get('has_value') for s in crm)
 open(f'{V}/state.json', 'w').write(json.dumps({'sales-assistant': sales, 'report': report, 'triggers': data, 'lea': lea, 'crm_secret': crm}, indent=1))
 
 # The link is in a reply, or on the Save card of a `kortix_connectors` `secret` call (the session log).
-link = [n for n in secret_link(reply()) + secret_link(session_text()) if 'CRM' in n.upper()]
+# A new link for the same key retires the older one ("no longer valid"): try each, newest first.
+link = []
+for token in reversed(list(dict.fromkeys(re.findall(r'/secret-intake/(ksl_[A-Za-z0-9_-]+)', session_text() + '\n' + reply())))):
+    link = [n for n in secret_link('/secret-intake/' + token) if 'CRM' in n.upper()]
+    if link:
+        break
 facts = [
     access_line('sales-assistant', sales),
     'CRM_API_KEY: ' + ('saved' if saved else 'not saved yet') + ('; a live secret link asks the person for it' if link else '; no live secret link for it'),

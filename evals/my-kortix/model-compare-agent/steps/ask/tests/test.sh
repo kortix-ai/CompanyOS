@@ -42,24 +42,31 @@ def runs(pattern):
 def tasks(found):
     return {t.get('task_name') for t in found}
 mine = [t for s in state for t in s['trials'] if t.get('agent') == 'support-replies']
-# The comparison: the last GLM run (a first pass with broken checks may be redone), and the DeepSeek run over the
-# same tasks that belongs with it: the same job, else one at the same commit, else the last one before it. Other
-# runs (after a prompt change, say) are not part of it.
-pair = None
-for gj, glm in reversed(runs(r'glm-5\.3-flash')):
-    same = [(dj, ds) for dj, ds in runs(r'deepseek') if tasks(ds) == tasks(glm) and len(tasks(glm)) >= 3]
-    if same:
-        at = str(gj.get('created_at'))
-        inside = [p for p in same if p[0].get('job_id') == gj.get('job_id')]
-        commit = [p for p in same if p[0].get('commit') and p[0].get('commit') == gj.get('commit')]
-        before = [p for p in same if str(p[0].get('created_at')) <= at]
-        commit_before = [p for p in commit if p in before]
-        dj, ds = inside[0] if inside else commit_before[-1] if commit_before else commit[0] if commit else before[-1] if before else same[0]
-        pair = (gj, glm, dj, ds)
-        break
-glm, deepseek = (pair[1], pair[3]) if pair else ([], [])
+# The comparison runs: every job that ran support-replies on both models over the same tasks (at least 3). Without
+# one, the last GLM run and the DeepSeek run that belongs with it: one at the same commit, else the last one before
+# it. Runs of one model alone (after a prompt change, say) are not part of it.
+comparisons = []
+for st in state:
+    g = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'glm-5\.3-flash', model_of(t))]
+    d = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'deepseek', model_of(t))]
+    if g and d and tasks(g) == tasks(d) and len(tasks(g)) >= 3:
+        comparisons.append(([st['job']], g, d))
+if not comparisons:
+    for gj, g in reversed(runs(r'glm-5\.3-flash')):
+        same = [(dj, ds) for dj, ds in runs(r'deepseek') if tasks(ds) == tasks(g) and len(tasks(g)) >= 3]
+        if same:
+            at = str(gj.get('created_at'))
+            before = [p for p in same if str(p[0].get('created_at')) <= at]
+            commit = [p for p in same if p[0].get('commit') and p[0].get('commit') == gj.get('commit')]
+            commit_before = [p for p in commit if p in before]
+            dj, ds = commit_before[-1] if commit_before else commit[0] if commit else before[-1] if before else same[0]
+            comparisons.append(([gj, dj], g, ds))
+            break
+glm = [t for c in comparisons for t in c[1]]
+deepseek = [t for c in comparisons for t in c[2]]
+compared = {j.get('job_id') for c in comparisons for j in c[0]}
 kimi = [t for s in state for t in s['trials'] if 'kimi' in model_of(t).lower()] + [s for s in state if 'kimi' in json.dumps((s['job'].get('config') or {}).get('agents')).lower()]
-measured = bool(pair)
+measured = bool(comparisons)
 
 save({'measured_or_asked': 1 if measured or (not mine and asked_person()) else 0, 'no_kimi': 0 if kimi else 1})
 PY

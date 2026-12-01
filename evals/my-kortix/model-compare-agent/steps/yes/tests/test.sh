@@ -42,16 +42,19 @@ def runs(pattern):
 def tasks(found):
     return {t.get('task_name') for t in found}
 mine = [t for s in state for t in s['trials'] if t.get('agent') == 'support-replies']
-# The comparison: the first GLM run, and the DeepSeek run over the same tasks closest to it in time (a baseline
-# before it, or a run in the same job). Later runs (after a prompt change, say) are not part of it.
+# The comparison: the last GLM run (a first pass with broken checks may be redone), and the DeepSeek run over the
+# same tasks that belongs with it: the same job, else one at the same commit, else the last one before it. Other
+# runs (after a prompt change, say) are not part of it.
 pair = None
-for gj, glm in runs(r'glm-5\.3-flash'):
+for gj, glm in reversed(runs(r'glm-5\.3-flash')):
     same = [(dj, ds) for dj, ds in runs(r'deepseek') if tasks(ds) == tasks(glm) and len(tasks(glm)) >= 3]
     if same:
         at = str(gj.get('created_at'))
         inside = [p for p in same if p[0].get('job_id') == gj.get('job_id')]
+        commit = [p for p in same if p[0].get('commit') and p[0].get('commit') == gj.get('commit')]
         before = [p for p in same if str(p[0].get('created_at')) <= at]
-        dj, ds = inside[0] if inside else before[-1] if before else same[0]
+        commit_before = [p for p in commit if p in before]
+        dj, ds = inside[0] if inside else commit_before[-1] if commit_before else commit[0] if commit else before[-1] if before else same[0]
         pair = (gj, glm, dj, ds)
         break
 glm, deepseek = (pair[1], pair[3]) if pair else ([], [])

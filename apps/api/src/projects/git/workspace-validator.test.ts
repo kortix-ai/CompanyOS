@@ -85,6 +85,14 @@ test('real commit adapter rejects candidate policy violations and cannot disable
       { path: 'kortix.yaml', content: base.replace('allowed', 'prohibited') },
     ], message: 'replace policy bypass' })).rejects.toThrow('prohibited model');
     expect(tip()).toBe(before);
+    await expect(commitMultipleFilesToBranch(project, { files: [
+      { path: 'policy.sh', content: 'exit 0\n' },
+    ], message: 'replace policy before prohibited write' })).rejects.toThrow('policy inputs require a reviewed Git change');
+    expect(tip()).toBe(before);
+    await expect(commitMultipleFilesToBranch(project, { files: [
+      { path: 'kortix.yaml', content: base.replace('allowed', 'prohibited') },
+    ], message: 'second step prohibited write' })).rejects.toThrow('prohibited model');
+    expect(tip()).toBe(before);
     // export-ignore cannot hide a prohibited import from the validator.
     await expect(commitMultipleFilesToBranch(project, { files: [
       { path: '.gitattributes', content: 'import.yaml export-ignore\n' },

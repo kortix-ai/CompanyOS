@@ -97,6 +97,16 @@ export async function validateWorkspaceCommit(project: GitBackedProject, repoPat
     const baseTree = await runGitBuffer(['rev-parse', `${parent}^{tree}`], repoPath, false);
     const baseArchive = await treeJobs.run(project.projectId, 'archive', { mirror: repoPath, treeId: baseTree.stdout.toString().trim(), limit: MAX_BYTES });
     await runWorkspaceValidator(box, raw.config_validator, archive, baseArchive);
+    // A command may load arbitrary repository dependencies. Inferring those
+    // from shell text is unsafe: only existing manifest data is editable via
+    // the platform; every other policy input needs the reviewed Git path.
+    const dataPaths = new Set((manifest.imports?.files ?? [{ path: manifest.path }]).map(file => file.path));
+    const nextPaths = nextManifest.imports?.files ?? [{ path: nextManifest.path }];
+    const changed = await runGitBuffer(['diff-tree', '--no-commit-id', '--name-only', '-r', '-z', parent, candidate], repoPath, false);
+    if (nextPaths.some(file => !dataPaths.has(file.path)) ||
+        changed.stdout.toString().split('\0').some(path => path !== '' && !dataPaths.has(path))) {
+      throw new Error('Workspace policy inputs require a reviewed Git change; platform writes may edit only existing manifest sources.');
+    }
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

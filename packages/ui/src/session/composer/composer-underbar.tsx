@@ -10,6 +10,8 @@ import { PaperclipIcon as Paperclip } from '@phosphor-icons/react';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { AgentSelector } from './agent-selector';
+import { ComposerAttachMenu } from './composer-attach-menu';
+import type { MentionCategoryId } from './menus/mention-categories';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 import { TokenProgress } from './token-progress';
@@ -39,6 +41,10 @@ const EMPTY_AGENTS: Agent[] = [];
  */
 export interface ComposerUnderbarProps {
   onAttachClick: () => void;
+  /** Categories the `+` menu offers; empty keeps the plain attach button. */
+  mentionCategories?: readonly MentionCategoryId[];
+  /** Types `@files:` into the editor so the scoped `@` list opens. */
+  onMentionCategory?: (id: MentionCategoryId) => void;
   /** No agent control: see `SessionChatInputProps.hideAgentPicker`. */
   hideAgentPicker?: boolean;
 
@@ -89,6 +95,8 @@ export interface ComposerUnderbarProps {
 
 export function ComposerUnderbar({
   onAttachClick,
+  mentionCategories,
+  onMentionCategory,
   hideAgentPicker = false,
   agents,
   selectedAgent,
@@ -153,6 +161,13 @@ export function ComposerUnderbar({
       }
     >
       <div className="flex min-w-0 items-center gap-1">
+        {mentionCategories?.length && onMentionCategory ? (
+          <ComposerAttachMenu
+            categories={mentionCategories}
+            onAttachClick={onAttachClick}
+            onPickCategory={onMentionCategory}
+          />
+        ) : (
         <Hint side="top" label={t('attachFiles')}>
           <Button
             type="button"
@@ -167,6 +182,7 @@ export function ComposerUnderbar({
             <Paperclip className="size-4 shrink-0" />
           </Button>
         </Hint>
+        )}
 
         {hideAgentPicker ? null : chatInput ? (
           <ChatInputControl

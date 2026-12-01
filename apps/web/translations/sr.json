@@ -2246,7 +2246,16 @@
       "use": "Користи",
       "noOneMatches": "Нико се не поклапа",
       "drive": "Drive",
-      "driveSearchFailed": "Претрага Drive-а није успела."
+      "driveSearchFailed": "Претрага Drive-а није успела.",
+      "catFiles": "Датотеке",
+      "catSkills": "Вештине",
+      "catSessions": "Сесије",
+      "catAgents": "Агенти",
+      "catPeople": "Особе",
+      "catArtifacts": "Артефакти",
+      "catApps": "Апликације",
+      "uploadFiles": "Отпреми датотеке",
+      "attachOrMention": "Приложи или помени"
     },
     "history": {
       "restoreTitle": "Део ранијег садржаја није могао да се врати",

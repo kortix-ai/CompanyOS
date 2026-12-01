@@ -2299,6 +2299,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     promptAttachmentItems,
     removeAttachedFile,
     driveMentions,
+    // Inside a space the `@` menu lists people and agents only.
+    mentionProjectId: spaceMentions ? null : (projectId ?? null),
     retryAttachedFile,
     pastes,
     removePaste,

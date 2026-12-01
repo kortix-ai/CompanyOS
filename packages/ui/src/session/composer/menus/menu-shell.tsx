@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '../../../lib/utils';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * The floating card both the `@` and `/` menus render into.
@@ -39,6 +39,59 @@ export function MenuCard({
       )}
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * A menu card plus a dark tooltip beside its highlighted row.
+ *
+ * The tooltip carries the text a row has no room for (a skill's
+ * description, a file's full path). It hangs off the row the keyboard or the
+ * pointer selected, outside the card, so the list keeps one column and its
+ * rows never move. It follows the row as the list scrolls and hides when the
+ * row has nothing to add. Below `sm` there is no room beside the card, so it
+ * stays hidden there.
+ */
+export function MenuTipFrame({
+  anchorId,
+  tip,
+  className,
+  children,
+}: {
+  /** The highlighted row's element id. */
+  anchorId: string | null;
+  tip: string | null | undefined;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const frameRef = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const row = frame && anchorId ? frame.querySelector<HTMLElement>(`#${CSS.escape(anchorId)}`) : null;
+    if (!frame || !row || !tip) {
+      setTop(null);
+      return;
+    }
+    const place = () => setTop(row.getBoundingClientRect().top - frame.getBoundingClientRect().top);
+    place();
+    const list = row.closest('[role="listbox"]');
+    list?.addEventListener('scroll', place, { passive: true });
+    return () => list?.removeEventListener('scroll', place);
+  }, [anchorId, tip]);
+  return (
+    <div ref={frameRef} className={cn('relative', className)}>
+      {children}
+      {tip && top !== null ? (
+        <div
+          role="tooltip"
+          style={{ top }}
+          className="bg-foreground text-background pointer-events-none absolute left-full z-10 ml-2 hidden w-max max-w-72 rounded-sm px-2 py-1 text-xs text-pretty break-words sm:block"
+        >
+          {tip}
+        </div>
+      ) : null}
     </div>
   );
 }

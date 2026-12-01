@@ -1659,7 +1659,16 @@ const catalog = {
       "use": "Use",
       "noOneMatches": "No one matches",
       "drive": "Drive",
-      "driveSearchFailed": "Could not search Drive."
+      "driveSearchFailed": "Could not search Drive.",
+      "catFiles": "Files",
+      "catSkills": "Skills",
+      "catSessions": "Sessions",
+      "catAgents": "Agents",
+      "catPeople": "People",
+      "catArtifacts": "Artifacts",
+      "catApps": "Apps",
+      "uploadFiles": "Upload files",
+      "attachOrMention": "Attach or mention"
     },
     "history": {
       "restoreTitle": "Some earlier content could not be restored",

@@ -102,6 +102,11 @@ export interface ComposerEditorHandle {
    * string (ProseMirror text nodes must be non-empty).
    */
   insertAtCursor(text: string): void;
+  /**
+   * Focus the editor and type `trigger` (`@files:`) at the caret, with a space
+   * before it when the caret sits right after a word, so the `@` menu opens.
+   */
+  typeTrigger?(trigger: string): void;
   clear(): void;
   focus(): void;
   isEmpty(): boolean;
@@ -161,6 +166,8 @@ export interface ComposerEditorProps {
   spaceMentions?: SpaceMentionSource | null;
   /** The project's Drive files in the `@` menu; null where Drive is off. */
   driveMentions?: DriveMentionSource | null;
+  /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
+  mentionProjectId?: string | null;
 
   /** `/` menu data + the two things a row selection can produce — see `menus/slash-controller.ts`. */
   commands?: Command[];
@@ -410,6 +417,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       currentSessionId,
       spaceMentions,
       driveMentions,
+      mentionProjectId,
       commands,
       onSelectCommand,
       onSelectAction,
@@ -450,6 +458,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const sessionsRef = useLatestRef(sessions ?? []);
     const spaceMentionsRef = useLatestRef(spaceMentions ?? null);
     const driveMentionsRef = useLatestRef(driveMentions ?? null);
+    const mentionProjectIdRef = useLatestRef(mentionProjectId ?? null);
     const currentSessionIdRef = useLatestRef(currentSessionId);
     const commandsRef = useLatestRef(commands ?? []);
 
@@ -584,6 +593,11 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             getCurrentSessionId: () => currentSessionIdRef.current,
             getSpaceMentions: () => spaceMentionsRef.current,
             getDriveMentions: () => driveMentionsRef.current,
+            getProjectId: () => mentionProjectIdRef.current,
+            getSkills: () =>
+              commandsRef.current
+                .filter((command) => command.source === 'skill' && command.name)
+                .map((command) => ({ name: command.name, description: command.description })),
             onOwnsEnterChange: (ownsEnter) => {
               mentionOwnsEnterRef.current = ownsEnter;
             },
@@ -729,6 +743,13 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         getEditingState: () => editor?.state ?? null,
         setDocument: (doc, focus) => setEditorDocument(editor, doc, focus),
         insertAtCursor: (text) => insertTextAtCursor(editor, text),
+        typeTrigger: (trigger) => {
+          if (!editor || editor.isDestroyed) return;
+          editor.commands.focus();
+          const { from } = editor.state.selection;
+          const before = from > 1 ? editor.state.doc.textBetween(from - 1, from, '\n', ' ') : '';
+          editor.commands.insertContent(before && !/\s/.test(before) ? ` ${trigger}` : trigger);
+        },
         clear: () => editor?.commands.setContent(EMPTY_DOC),
         focus: () => editor?.commands.focus('end'),
         isEmpty: () => editor?.isEmpty ?? true,

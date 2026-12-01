@@ -2246,7 +2246,16 @@
       "use": "Usa",
       "noOneMatches": "Nessuno corrisponde",
       "drive": "Drive",
-      "driveSearchFailed": "Impossibile cercare in Drive."
+      "driveSearchFailed": "Impossibile cercare in Drive.",
+      "catFiles": "File",
+      "catSkills": "Skill",
+      "catSessions": "Sessioni",
+      "catAgents": "Agenti",
+      "catPeople": "Persone",
+      "catArtifacts": "Artefatti",
+      "catApps": "App",
+      "uploadFiles": "Carica file",
+      "attachOrMention": "Allega o menziona"
     },
     "history": {
       "restoreTitle": "Non è stato possibile ripristinare parte del contenuto precedente",

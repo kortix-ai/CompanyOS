@@ -33,8 +33,8 @@ export function collectMentions(nodes: SerializableNode[]): TrackedMention[] {
     // named after the command and the agent would be asked to read a path
     // that does not exist.
     if (node.attrs?.kind === 'command') continue;
-    // A person is plain `@token` text, not a reference block.
-    if (node.attrs?.kind === 'person') continue;
+    // A person or an App is plain `@token` text, not a reference block.
+    if (node.attrs?.kind === 'person' || node.attrs?.kind === 'app') continue;
     const kind = (node.attrs?.kind ?? 'file') as MentionKind;
     // A space's agent chip shows the display name and carries the slug in `value`.
     const label = kind === 'agent' ? node.attrs?.value || node.attrs?.label || '' : (node.attrs?.label ?? '');
@@ -162,8 +162,8 @@ export function serializeDocument(doc: ProseMirrorNode): {
     // A command chip contributes no text — see `MentionNode.renderText`'s
     // doc comment. The remainder of the paragraph is the args verbatim.
     if (node.type.name === 'mention' && node.attrs.kind === 'command') return '';
-    // A person or a space's agent chip shows a name and sends its token (`value`).
-    if (node.type.name === 'mention' && (node.attrs.kind === 'person' || node.attrs.kind === 'agent')) {
+    // A person, a space's agent or an App chip shows a name and sends its token (`value`).
+    if (node.type.name === 'mention' && (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app')) {
       return `@${node.attrs.value || node.attrs.label}`;
     }
     if (node.type.name === 'mention') return `@${node.attrs.label}`;

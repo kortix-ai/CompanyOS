@@ -2246,7 +2246,16 @@
       "use": "Verwenden",
       "noOneMatches": "Niemand passt",
       "drive": "Drive",
-      "driveSearchFailed": "Drive konnte nicht durchsucht werden."
+      "driveSearchFailed": "Drive konnte nicht durchsucht werden.",
+      "catFiles": "Dateien",
+      "catSkills": "Skills",
+      "catSessions": "Sitzungen",
+      "catAgents": "Agenten",
+      "catPeople": "Personen",
+      "catArtifacts": "Artefakte",
+      "catApps": "Apps",
+      "uploadFiles": "Dateien hochladen",
+      "attachOrMention": "Anhängen oder erwähnen"
     },
     "history": {
       "restoreTitle": "Einige frühere Inhalte konnten nicht wiederhergestellt werden",

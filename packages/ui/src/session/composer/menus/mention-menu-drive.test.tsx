@@ -9,6 +9,8 @@ const listed: Array<{ driveId: string | null; path: string }> = [];
 const sdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdk,
+  useArtifacts: () => ({ data: undefined }),
+  useWorkspaceApps: () => ({ data: undefined }),
   useProjectSearch: (_projectId: string, input: { q: string }, options: { enabled: boolean }) => {
     const q = input.q.trim();
     if (options.enabled && q) searched.push(q);
@@ -59,8 +61,18 @@ const render = (query: string) =>
     />,
   );
 
-test('a bare @ lists the files of the viewer\'s own Drive folder, newest first, without folders', () => {
+test('a bare @ lists the categories, Drive among them, and reads nothing yet', () => {
   const markup = render('');
+  expect(searched).toEqual([]);
+  expect(markup).toContain('Files');
+  expect(markup).toContain('Drive');
+  expect(markup).toContain('Skills');
+  expect(markup).not.toContain('brand.png');
+});
+
+test('@drive: lists the files of the viewer\'s own Drive folder, newest first, without folders', () => {
+  listed.length = 0;
+  const markup = render('drive:');
   expect(searched).toEqual([]);
   expect(listed).toContainEqual({ driveId: 'drive-1', path: '/Users/synthetic' });
   expect(markup).toContain('Drive');

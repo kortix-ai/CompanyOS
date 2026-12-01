@@ -13,7 +13,7 @@ import type {
   RefObject,
   SetStateAction,
 } from 'react';
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SpaceMentionContext } from './menus/space-mentions';
 import type { DriveMentionSource } from './menus/mention-menu';
@@ -42,6 +42,7 @@ import type { ComposerEditorHandle } from './editor/composer-editor';
 import type { SlashAction } from './menus/slash-actions';
 import type { AttachedFile } from './types';
 import { resolveProgramAgent } from './agent-selector';
+import { availableMentionCategories, categoryTrigger, type MentionCategoryId } from './menus/mention-categories';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 /** What the attach picker offers when the host names no list. */
@@ -79,6 +80,8 @@ export interface ComposerCardDerived {
   removeAttachedFile: (index: number) => void;
   /** The project's Drive files in the `@` menu; null where Drive is off. */
   driveMentions: DriveMentionSource | null;
+  /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
+  mentionProjectId: string | null;
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
@@ -135,6 +138,7 @@ export function ComposerCard({
   promptAttachmentItems,
   removeAttachedFile,
   driveMentions,
+  mentionProjectId,
   retryAttachedFile,
   pastes,
   removePaste,
@@ -268,6 +272,15 @@ export function ComposerCard({
   const dictation = useComposerDictation({ projectId, editorRef });
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  // The `+` menu's categories: the same list a bare `@` shows.
+  const mentionCategories = useMemo(
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
+    [spaceMentions, driveMentions, mentionProjectId],
+  );
+  const handleMentionCategory = useCallback(
+    (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
+    [editorRef],
+  );
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
   // A program agent (`run` in kortix.yaml) has no model: its listing names provider `program`.
   const programAgent = resolveProgramAgent(primaryAgents, selectedAgent);
@@ -501,6 +514,7 @@ export function ComposerCard({
                 currentSessionId={sessionId}
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
+                mentionProjectId={mentionProjectId}
                 commands={commands}
                 actions={slashActions}
                 files={slashFiles}
@@ -529,6 +543,8 @@ export function ComposerCard({
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
+                  mentionCategories={mentionCategories}
+                  onMentionCategory={handleMentionCategory}
                   agents={primaryAgents}
                   selectedAgent={selectedAgent}
                   onAgentChange={onAgentChange}
@@ -620,6 +636,8 @@ export function ComposerCard({
       <ComposerUnderbar
         hideAgentPicker={hideAgentPicker}
         onAttachClick={handleAttachClick}
+        mentionCategories={mentionCategories}
+        onMentionCategory={handleMentionCategory}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
         onAgentChange={onAgentChange}
@@ -661,7 +679,7 @@ export function ComposerCard({
       would cover the menu again — they must stay unstacked.
     */}
     {slashMenuPlacement === 'below' && (
-      <div id={dockId} data-placement="below" className="group/slash-dock absolute top-full right-4 left-4 z-99 mt-3.5" />
+      <div id={dockId} className="absolute top-full right-4 left-4 z-99 mt-3.5" />
     )}
     </ChatInputOverridesProvider>
   );

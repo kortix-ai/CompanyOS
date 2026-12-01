@@ -73,7 +73,7 @@ export function ComposerAboveCard({
       reader that never announces it leaves exactly the confusion this bar
       exists to remove.
     */}
-    {slashMenuPlacement === 'above' && <div id={dockId} data-placement="above" className="group/slash-dock" />}
+    {slashMenuPlacement === 'above' && <div id={dockId} />}
 
     {/*
       The reply quotes, as their own card above everything else in the

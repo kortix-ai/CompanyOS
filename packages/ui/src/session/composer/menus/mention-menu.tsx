@@ -2,21 +2,31 @@
 
 import Loading from '../../../primitives/loading';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import { type Agent, type Session, useProjectSearch } from '@kortix/sdk/react';
+import { type Agent, type Session, useArtifacts, useProjectSearch, useWorkspaceApps } from '@kortix/sdk/react';
 import { useDriveFolder, useProjectDrive } from '../../../files/drives/use-drives';
-import { ChatIcon, FolderIcon } from '@phosphor-icons/react';
+import {
+  CardsThreeIcon,
+  ChatIcon,
+  FolderIcon,
+  GlobeSimpleIcon,
+  HardDrivesIcon,
+  PuzzlePieceIcon,
+  RobotIcon,
+  UserIcon,
+} from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useFileSearch } from '../hooks/use-file-search';
-import type { DriveFileHit, MentionSection, MenuRow } from './menu-items';
+import type { DriveFileHit, MentionSection, MenuRow, SkillSource } from './menu-items';
 import { buildMentionSections } from './menu-items';
-import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading } from './menu-shell';
+import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading, MenuTipFrame } from './menu-shell';
 import { AgentMark } from '../../../internal/components/agent-mark';
 import { UserAvatar } from '../../../primitives/user-avatar';
 import { buildSpaceMentionSections, type SpaceMentionSource } from './space-mentions';
+import { availableMentionCategories, type MentionCategoryId, parseMentionQuery } from './mention-categories';
 
 /**
  * Purely presentational — every prop is already the final thing to render.
@@ -62,12 +72,12 @@ export function MentionMenu({
     );
   }
 
+  const active = sections.flatMap((section) => section.items).find((row) => row.index === selectedIndex);
+
   return (
-    // `rounded-lg` (8px) — the cap `menu-shell.tsx` documents for app
-    // containers, and the same radius the `/` palette uses, so the two menus
-    // read as one system. It was `rounded-md` on the card AND on the rows,
-    // which is the same radius on parent and child: the rows' corners visibly
-    // cut inside the card's at the four extremes.
+    // `rounded-lg` (8px), the same radius the `/` palette uses, so the two
+    // menus read as one system.
+    <MenuTipFrame anchorId={active ? `mention-row-${active.index}` : null} tip={rowTip(active)}>
     <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-lg">
       <div
         role="listbox"
@@ -80,7 +90,7 @@ export function MentionMenu({
       >
         {sections.map((section) => (
           <div key={section.kind}>
-            <MenuSectionHeading>{section.heading}</MenuSectionHeading>
+            {section.heading ? <MenuSectionHeading>{section.heading}</MenuSectionHeading> : null}
             {section.items.map((row) => (
               <MenuRowButton
                 key={`${row.kind}-${row.value}-${row.index}`}
@@ -132,7 +142,18 @@ export function MentionMenu({
         {notice && <p className="text-muted-foreground px-2 py-2 text-xs">{notice}</p>}
       </div>
     </MenuCard>
+    </MenuTipFrame>
   );
+}
+
+/** What the tooltip beside the highlighted row says, or null when the row says it all. */
+function rowTip(row: MenuRow | undefined): string | null {
+  if (!row) return null;
+  if (row.detail) return row.detail;
+  // A file row shows its basename: the tooltip carries the full path.
+  if (row.kind === 'file' && row.label.includes('/')) return row.label;
+  if (row.kind === 'drive') return row.value;
+  return null;
 }
 
 function rowTitle(row: MenuRow): string {
@@ -152,10 +173,38 @@ function RowAvatar({ avatar }: { avatar: NonNullable<MenuRow['avatar']> }) {
   );
 }
 
+const ICON = 'text-muted-foreground size-4 shrink-0';
+
+/** One face per category, the same glyph the sidebar gives that page. */
+export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCategoryId; className?: string }) {
+  switch (id) {
+    case 'files':
+      return <FolderIcon className={className} />;
+    case 'drive':
+      return <HardDrivesIcon className={className} />;
+    case 'skills':
+      return <PuzzlePieceIcon className={className} />;
+    case 'artifacts':
+      return <CardsThreeIcon className={className} />;
+    case 'apps':
+      return <GlobeSimpleIcon className={className} />;
+    case 'sessions':
+      return <ChatIcon className={className} />;
+    case 'agents':
+      return <RobotIcon className={className} />;
+    case 'people':
+      return <UserIcon className={className} />;
+  }
+}
+
 function RowIcon({ row }: { row: MenuRow }) {
+  if (row.kind === 'category') return <MentionCategoryIcon id={row.value as MentionCategoryId} />;
+  if (row.kind === 'skill') return <PuzzlePieceIcon className={ICON} />;
+  if (row.kind === 'artifact') return <CardsThreeIcon className={ICON} />;
+  if (row.kind === 'app') return <GlobeSimpleIcon className={ICON} />;
   // The agent's pixel mark, the face it has in the agent picker and everywhere else.
   if (row.kind === 'agent') return <AgentMark slug={row.value} size={14} />;
-  if (row.kind === 'session') return <ChatIcon className="text-muted-foreground size-4 shrink-0" />;
+  if (row.kind === 'session') return <ChatIcon className={ICON} />;
   if (row.label.endsWith('/'))
     return <FolderIcon className="text-muted-foreground size-4 shrink-0" />;
   return getFileIcon(row.label, { className: 'size-4 shrink-0 text-muted-foreground' });
@@ -171,6 +220,36 @@ export interface DriveMentionSource {
   onPick: (file: { path: string; name: string; size?: number }) => void;
 }
 
+const EMPTY_SKILLS: readonly SkillSource[] = [];
+
+/** A category's name in the viewer's language. Shared by the `@` menu and the `+` menu. */
+export function useMentionCategoryLabel(): (id: MentionCategoryId) => string {
+  const t = useTranslations('sessionUi.composerMenus');
+  return useCallback(
+    (id: MentionCategoryId) => {
+      switch (id) {
+        case 'files':
+          return t('catFiles');
+        case 'drive':
+          return t('drive');
+        case 'skills':
+          return t('catSkills');
+        case 'artifacts':
+          return t('catArtifacts');
+        case 'apps':
+          return t('catApps');
+        case 'sessions':
+          return t('catSessions');
+        case 'agents':
+          return t('catAgents');
+        case 'people':
+          return t('catPeople');
+      }
+    },
+    [t],
+  );
+}
+
 export interface MentionMenuHostProps {
   query: string;
   agents: Agent[];
@@ -180,6 +259,10 @@ export interface MentionMenuHostProps {
   spaceMentions?: SpaceMentionSource | null;
   /** The project's Drive files the viewer may read, searched by `query`. */
   drive?: DriveMentionSource | null;
+  /** Skills the composer can run, listed under Skills. */
+  skills?: readonly SkillSource[];
+  /** The project whose artifacts and Apps are listed. Null: neither category. */
+  projectId?: string | null;
   /** Fixed at the moment the menu opened (`Date.now()`, computed in
    *  `mention-controller.ts`'s `onStart` — never inside this component's
    *  render, and never refreshed on every keystroke) so this prop's identity
@@ -209,6 +292,8 @@ export function MentionMenuHost({
   currentSessionId,
   spaceMentions = null,
   drive = null,
+  skills = EMPTY_SKILLS,
+  projectId = null,
   now,
   selectedIndex,
   onSelect,
@@ -217,16 +302,30 @@ export function MentionMenuHost({
 }: MentionMenuHostProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sessionUi.composerMenus');
+  const categoryLabel = useMentionCategoryLabel();
+  // A bare `@` lists these; `@files:` narrows to one (`mention-categories.ts`).
+  const categories = useMemo(
+    () => (spaceMentions ? [] : availableMentionCategories({ space: false, drive: !!drive, project: !!projectId })),
+    [spaceMentions, drive, projectId],
+  );
+  const { category: scope, rest } = parseMentionQuery(query, categories);
+  // A bare `@` shows only the category list: nothing to search yet.
+  const listingCategories = categories.length > 0 && !scope && rest.trim() === '';
+  const wants = (id: MentionCategoryId) => !listingCategories && (!scope || scope === id);
+  // Artifacts and Apps load only once they are listed: scoped, or a word typed.
+  const extrasShown = (id: MentionCategoryId) => !spaceMentions && (scope === id || (!scope && rest.trim() !== ''));
+  const artifactsQuery = useArtifacts(extrasShown('artifacts') ? projectId : null);
+  const appsQuery = useWorkspaceApps(extrasShown('apps') ? projectId : null);
   // A space's menu lists no files.
-  const { files, isLoading } = useFileSearch(query, !spaceMentions);
-  const driveOn = !!drive && !spaceMentions;
+  const { files, isLoading } = useFileSearch(rest, !spaceMentions && wants('files'));
+  const driveOn = !!drive && !spaceMentions && wants('drive');
   // Both reads answer only with what the viewer may read. Typed text searches
   // the whole Drive (`GET /v1/projects/:id/search`, which needs a 1+ character
   // `q`); a bare `@` lists the viewer's own folder, newest first, the way the
   // Drive page opens (`GET /v1/drives/:id/files`). The listing also stands in
   // until the first search answers.
-  const driveQuery = useDebouncedValue(query, 150);
-  const browsing = query.trim() === '';
+  const driveQuery = useDebouncedValue(rest, 150);
+  const browsing = rest.trim() === '';
   const driveSearch = useProjectSearch(drive?.projectId, { q: driveQuery, limit: 20 }, { enabled: driveOn });
   const workspaceDrive = useProjectDrive(drive?.projectId, driveOn);
   const folder = useDriveFolder(
@@ -250,12 +349,21 @@ export function MentionMenuHost({
         files,
         driveFiles,
         driveHeading: t('drive'),
-        query,
+        query: rest,
         currentSessionId,
         now,
         tI18nComplete,
+        skills,
+        artifacts: artifactsQuery.data,
+        apps: appsQuery.data,
+        categories,
+        scope,
+        categoryLabel,
       }),
-    [agents, sessions, files, driveFiles, t, query, currentSessionId, now, tI18nComplete, spaceMentions],
+    [
+      agents, sessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
+      skills, artifactsQuery.data, appsQuery.data, categories, scope, categoryLabel,
+    ],
   );
   const driveLoading =
     driveOn && (browsing ? workspaceDrive.isLoading || folder.isLoading : driveSearch.isFetching && !driveSearch.data);

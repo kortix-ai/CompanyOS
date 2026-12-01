@@ -1,0 +1,74 @@
+import { describe, expect, test } from 'bun:test';
+
+import { availableMentionCategories, categoryTrigger, parseMentionQuery } from './mention-categories';
+import { buildMentionSections } from './menu-items';
+
+const all = availableMentionCategories({ space: false, drive: true, project: true });
+
+describe('mention categories', () => {
+  test('a composer with Drive and a project offers every category but people', () => {
+    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'sessions', 'agents']);
+  });
+
+  test('no Drive and no project drops Drive, artifacts and Apps', () => {
+    expect(availableMentionCategories({ space: false, drive: false, project: false })).toEqual([
+      'files',
+      'skills',
+      'sessions',
+      'agents',
+    ]);
+  });
+
+  test('`files:read` scopes to files and searches the rest', () => {
+    expect(parseMentionQuery('files:read', all)).toEqual({ category: 'files', rest: 'read' });
+  });
+
+  test('an unknown prefix is a plain search', () => {
+    expect(parseMentionQuery('foo:bar', all)).toEqual({ category: null, rest: 'foo:bar' });
+  });
+
+  test('a category types its trigger', () => {
+    expect(categoryTrigger('skills')).toBe('@skills:');
+  });
+});
+
+describe('buildMentionSections with categories', () => {
+  const base = {
+    agents: [],
+    sessions: [],
+    files: ['docs/a.md'],
+    currentSessionId: undefined,
+    skills: [{ name: 'billing', description: 'Plans and credits' }],
+    artifacts: [{ title: 'Q3 report', path: 'reports/q3', description: null }],
+    apps: [{ name: 'Tracker', url: 'https://tracker.example.test' }],
+    categories: all,
+  };
+
+  test('a bare @ lists the categories only', () => {
+    const sections = buildMentionSections({ ...base, query: '' });
+    expect(sections).toHaveLength(1);
+    expect(sections[0].items.map((row) => [row.kind, row.value])).toEqual(all.map((id) => ['category', id]));
+  });
+
+  test('a scope lists that one category under its own heading', () => {
+    const sections = buildMentionSections({ ...base, query: '', scope: 'skills', categoryLabel: () => 'Skills' });
+    expect(sections.map((s) => s.kind)).toEqual(['skill']);
+    expect(sections[0].heading).toBe('Skills');
+    expect(sections[0].items[0]).toMatchObject({ label: 'billing', detail: 'Plans and credits' });
+  });
+
+  test('an App row carries its name and URL as the text it sends', () => {
+    const sections = buildMentionSections({ ...base, query: '', scope: 'apps' });
+    expect(sections[0].items[0]).toMatchObject({ kind: 'app', label: 'Tracker', value: 'Tracker (https://tracker.example.test)' });
+  });
+
+  test('a typed word searches files, skills, artifacts and Apps together', () => {
+    const sections = buildMentionSections({
+      ...base,
+      files: ['docs/readme.md'],
+      skills: [{ name: 'release' }],
+      query: 'e',
+    });
+    expect(sections.map((s) => s.kind)).toEqual(['file', 'skill', 'artifact', 'app']);
+  });
+});

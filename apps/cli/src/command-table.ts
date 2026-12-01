@@ -250,7 +250,6 @@ export const TIERS: readonly CommandTier[] = [
             name: 'events',
             args: '<subcommand>',
             blurb: 'The workspace event log: every occurrence in order. ls, show, emit a custom event, tail, types, and watch (emit an event when a command ends or a check passes)',
-            featureFlag: 'event_log',
           },
           {
             name: 'loops',

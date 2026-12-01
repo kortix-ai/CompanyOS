@@ -1,5 +1,5 @@
 /**
- * `kortix events` — the workspace event log (flag `event_log`): every
+ * `kortix events` — the workspace event log: every
  * occurrence in the workspace, in order. Read it, emit custom events, follow it
  * live, and run a short-lived monitor that emits an event when a command ends
  * or a condition holds.
@@ -322,10 +322,6 @@ export async function runEvents(argv: string[]): Promise<number> {
     process.stdout.write(`\n  ${C.dim}${page.events.length} event${page.events.length === 1 ? '' : 's'}; the log is at #${page.head}. Details: kortix events show <id>${C.reset}\n\n`);
     return 0;
   } catch (err) {
-    const code = surfaceApiError(err);
-    if ((err as { body?: { code?: unknown } })?.body?.code === 'feature_disabled') {
-      process.stderr.write(`  ${C.dim}Turn it on: kortix workspaces features enable event_log${C.reset}\n`);
-    }
-    return code;
+    return surfaceApiError(err);
   }
 }

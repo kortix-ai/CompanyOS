@@ -123,6 +123,9 @@ export function ArtifactsGallery({ projectId }: { projectId: string }) {
   const appList = useWorkspaceApps(projectId);
   const canAdminApps = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
   const apps = folderId ? [] : gridApps(appList.data ?? [], canAdminApps);
+  // Apps show only at the root: there a failed or pending App list must not read as an empty gallery.
+  const appsFailed = !folderId && appList.isError && !appList.data;
+  const appsLoading = !folderId && appList.isLoading;
   // An artifact sits in its bound space, else its agent's space, else Project-wide.
   // Spaces are Work in progress: with `chat` off every artifact is
   // project-wide, and the page shows no filter, chip or "Move to space".
@@ -203,6 +206,7 @@ export function ArtifactsGallery({ projectId }: { projectId: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-8 pb-20 md:px-8">
           {!folderId && folders.isError ? <ErrorState title={t('folderLoadFailed')} action={<Button variant="outline" size="sm" onClick={() => folders.refetch()}>{t('retry')}</Button>} /> : null}
+          {appsFailed ? <ErrorState title={t('appsLoadFailed')} action={<Button variant="outline" size="sm" onClick={() => appList.refetch()}>{t('retry')}</Button>} /> : null}
           {!filtered && childFolders.length ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{childFolders.map(folder => <ArtifactFolderTile key={folder.folder_id} folder={folder} folders={allFolders} projectId={projectId} onOpen={() => setFolderId(folder.folder_id)} />)}</div> : null}
           <section className="flex flex-col gap-4">
             <div className="flex flex-col gap-3">
@@ -257,9 +261,9 @@ export function ArtifactsGallery({ projectId }: { projectId: string }) {
                 ))}
               </div>
             ) : (<>
-              {shown.length === 0 && !shownApps.length && !create.isPending && paged && filtered && (server.isLoading || server.isPlaceholderData) ? (
+              {shown.length === 0 && !shownApps.length && !create.isPending && (appsLoading || (paged && filtered && (server.isLoading || server.isPlaceholderData))) ? (
                 <div role="status" aria-label={tCommon('loading')} className="flex justify-center py-12"><Loading className="size-5" /></div>
-              ) : shown.length === 0 && !shownApps.length && !create.isPending ? (
+              ) : shown.length === 0 && !shownApps.length && !create.isPending && !appsFailed ? (
               <EmptyState
                 title={
                   q || scope !== 'all'

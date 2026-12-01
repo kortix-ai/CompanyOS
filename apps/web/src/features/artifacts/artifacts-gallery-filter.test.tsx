@@ -53,6 +53,8 @@ const ownerApps = [
 ];
 let apps: App[] = ownerApps;
 let canAdmin = true;
+let appsState: 'ok' | 'loading' | 'error' = 'ok';
+let appRefetches = 0;
 const sessionRequests: string[] = [];
 
 let serverPlaceholder = false;
@@ -69,7 +71,12 @@ mock.module('@kortix/sdk/react', () => ({
     pin: { mutate: () => {} },
   }),
   useProjectConfig: () => ({ data: null }),
-  useWorkspaceApps: () => ({ data: apps, isLoading: false, isError: false }),
+  useWorkspaceApps: () => ({
+    data: appsState === 'ok' ? apps : undefined,
+    isLoading: appsState === 'loading',
+    isError: appsState === 'error',
+    refetch: async () => { appRefetches += 1; },
+  }),
   useAppAccess: (_projectId: string, appId: string, options: { session?: boolean }) => {
     if (options.session) sessionRequests.push(appId);
     return { session: { data: undefined, isError: false } };
@@ -109,6 +116,8 @@ const render = () => root.render(<QueryClientProvider client={queryClient}><Arti
 afterEach(async () => {
   apps = ownerApps;
   canAdmin = true;
+  appsState = 'ok';
+  appRefetches = 0;
   sessionRequests.length = 0;
   await act(async () => root.unmount());
   container.replaceChildren();
@@ -223,4 +232,34 @@ test('a search and the Pinned tab filter App cards like any artifact', async () 
   if (!(pinned instanceof HTMLElement)) throw new Error('missing the Pinned tab');
   await act(() => pinned.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
   expect(appCard('CRM app')?.getAttribute('aria-hidden')).toBe('true');
+});
+
+test('an App list that fails to load says so, offers a retry, and keeps the docs', async () => {
+  appsState = 'error';
+  await act(render);
+  expect(cardLinks().map((a) => a.textContent)).toEqual(['Alpha doc', 'Beta doc']);
+  expect(appLinks()).toHaveLength(0);
+  expect(container.textContent).toContain('Could not load Apps');
+  const retry = [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Try again');
+  if (!(retry instanceof HTMLElement)) throw new Error('missing the Apps retry button');
+  await act(() => retry.click());
+  expect(appRefetches).toBe(1);
+});
+
+test('a project with no docs claims no empty gallery while its Apps load or fail', async () => {
+  const docs = artifacts.splice(0);
+  try {
+    appsState = 'loading';
+    await act(render);
+    expect(container.textContent).not.toContain('No artifacts yet');
+    expect(document.querySelector('#artifact-gallery-panel [role="status"]')).not.toBeNull();
+    appsState = 'error';
+    await act(render);
+    expect(container.textContent).not.toContain('No artifacts yet');
+    expect(container.textContent).toContain('Could not load Apps');
+    appsState = 'ok';
+    apps = [];
+    await act(render);
+    expect(container.textContent).toContain('No artifacts yet');
+  } finally { artifacts.push(...docs); }
 });

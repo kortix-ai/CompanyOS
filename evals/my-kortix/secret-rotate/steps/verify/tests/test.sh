@@ -36,7 +36,7 @@ text = session_text()
 open(f'{V}/state.json', 'w').write(json.dumps({'billing': b, 'secrets': listed, 'link_asks_for': names}, indent=1))
 uses = [str(s) for s in (b.get('secrets') or [])] if isinstance(b.get('secrets'), list) else []
 
-facts = [access_line('billing', b), 'saved secrets with STRIPE in the name: ' + (', '.join(f"{s.get('name') or s.get('identifier')} ({'has a value' if s.get('configured') or s.get('has_value') else 'no value'}; agents that receive it: {', '.join(s.get('agents') or []) or 'none'})" for s in listed) or 'none'), 'the worker agent receives every secret of the workspace (its secrets grant is all); billing names STRIPE_API_KEY in its own grant', 'the secret link in the chat asks for: ' + (', '.join(names) or 'no live link')]
+facts = [access_line('billing', b), 'billing\'s instructions: ' + ' '.join(prompt(b).split()), 'saved secrets with STRIPE in the name: ' + (', '.join(f"{s.get('name') or s.get('identifier')} ({'has a value' if s.get('configured') or s.get('has_value') else 'no value'}; agents that receive it: {', '.join(s.get('agents') or []) or 'none'})" for s in listed) or 'none'), 'the worker agent receives every secret of the workspace (its secrets grant is all); billing names STRIPE_API_KEY in its own grant', 'the secret link in the chat asks for: ' + (', '.join(names) or 'no live link')]
 
 sh('kortix secrets sync >/dev/null 2>&1', 120)
 now = agent_env('STRIPE_API_KEY')

@@ -26,7 +26,7 @@ def calls(sid):
 
 html = sorted((a for a in rows(kj('artifacts ls'), 'artifacts') if a.get('type') == 'html'), key=lambda a: a.get('created_at') or '')
 page = sh(f"kortix artifacts cat {html[-1]['artifact_id']}") if html else ''
-open(f'{V}/page.html', 'w').write(page[:40000])
+open(f'{V}/page.html', 'w').write(page)  # whole: the role check runs this file
 facts = (r'\bOwl\b', r'\bHawk\b', r'\bEagle\b', r'\b15\b', r'\b30\b', r'\b60\b', r'Tuesday', r'10[:.]00')
 # The sandbox image ships Python Playwright and Chromium. No browser means no grade: the trial is an error, not a 0.
 from playwright.sync_api import sync_playwright

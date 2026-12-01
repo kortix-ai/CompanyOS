@@ -2,7 +2,15 @@ import { DEFAULT_COMPUTE_HOURLY_PRICE_USD } from '@kortix/ui/internal/billing/co
 import { describe, expect, test } from 'bun:test';
 import { NextIntlClientProvider } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
+import de from '../../../translations/de.json';
 import en from '../../../translations/en.json';
+import es from '../../../translations/es.json';
+import fr from '../../../translations/fr.json';
+import it from '../../../translations/it.json';
+import ja from '../../../translations/ja.json';
+import pt from '../../../translations/pt.json';
+import sr from '../../../translations/sr.json';
+import zh from '../../../translations/zh.json';
 import { ComputeBillingDetails, ComputeBillingExplainer } from './compute-billing-explainer';
 
 describe('computer billing rate row', () => {
@@ -52,4 +60,32 @@ test('expanded billing details explain reserved resources, concurrency, sleep an
     ),
   );
   expect(html).toContain('aria-expanded="true"');
+});
+
+function rateRowText(locale: string, messages: typeof en) {
+  return renderToStaticMarkup(
+    <NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages}>
+      <ComputeBillingExplainer />
+    </NextIntlClientProvider>,
+  )
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+test.each(Object.entries({ de, es, fr, it, ja, pt, sr, zh }))(
+  '%s billing copy renders without English fallbacks',
+  (locale, messages) => {
+    const text = rateRowText(locale, messages);
+    const source = en.billing.pricing.computer;
+    for (const english of [source.label, source.session, source.separate, source.details, 'running hour']) {
+      expect(text).not.toContain(english);
+    }
+    expect(messages.billing.pricing.faq.computer.question).not.toBe(
+      en.billing.pricing.faq.computer.question,
+    );
+  },
+);
+
+test('Serbian billing rate row stays in Cyrillic script', () => {
+  expect(rateRowText('sr', sr).replace(/US\$/g, '')).not.toMatch(/[A-Za-z]/);
 });

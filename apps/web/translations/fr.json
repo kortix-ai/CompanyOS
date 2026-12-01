@@ -2954,7 +2954,7 @@
           "answer": "Tout ce qui est dans Crédits, plus SAML SSO, synchronisation d'annuaire SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avancé, journaux d'audit, SLA et DPA, et déploiement Cloud / VPC / sur site. Contactez-nous pour une tarification au volume."
         },
         "computer": {
-          "question": "When does a cloud computer use credits?",
+          "question": "Quand un ordinateur cloud consomme-t-il des crédits ?",
           "answer": "Votre agent utilise cet ordinateur, même pour les tâches utilisant uniquement des connecteurs. Le calcul est facturé tant que l'ordinateur fonctionne, même inactif, et pas seulement lorsqu'il utilise un navigateur ou un terminal. Ordinateur par défaut ({spec}) : ≈ {rate} par heure de fonctionnement (≈ {credits} crédits). Ressources réservées facturées à la seconde ; les autres tailles ont des coûts différents. Les heures s'additionnent : 3 ordinateurs × 1 heure = 3 heures-ordinateur, soit ≈ {concurrent} de calcul. L'usage des modèles et les fichiers stockés sont en supplément. La mise en veille arrête les frais de calcul. Les fichiers stockés peuvent toujours entraîner des frais de stockage. Fermer le chat ne met pas l'ordinateur en veille."
         }
       },
@@ -2975,15 +2975,15 @@
         },
         "hour": {
           "value": "{creditsPerHour} crédits = 1 heure",
-          "note": "De l'ordinateur d'agent par défaut ({spec}), y compris le temps d'inactivité en fonctionnement. Facturé à la seconde. La veille arrête le calcul ; les fichiers stockés peuvent toujours entraîner des frais de stockage."
+          "note": "Taille par défaut · {spec}"
         },
         "tier": {
           "value": "{tierUsd} par mois ≈ {hours} heures",
-          "note": "Heures de fonctionnement cumulées à la taille par défaut, hors usage des modèles, frais BYOK et stockage. Les ordinateurs simultanés partagent ce total."
+          "note": "Calcul uniquement · heures de fonctionnement cumulées"
         },
         "rates": {
           "title": "Tarifs de calcul",
-          "note": "Facturé à la seconde selon la taille réservée. Un ordinateur arrêté ne consomme pas de calcul. Ses fichiers stockés sont facturés comme stockage.",
+          "note": "Ressources réservées, facturées à la seconde.",
           "vcpu": {
             "label": "vCPU",
             "price": "{price} / heure"
@@ -3027,9 +3027,9 @@
         "models": "L'usage des modèles est séparé. Un abonnement ChatGPT connecté n'entraîne aucuns frais Kortix pour les appels de modèle ; les frais d'ordinateur restent dus. Avec votre clé API, vous payez votre fournisseur et les éventuels frais BYOK de Kortix.",
         "separate": "Configuration par défaut. Modèles et stockage facturés séparément.",
         "details": "Comprendre la facturation",
-        "label": "Cloud computer",
-        "session": "Each session, including connector tasks, runs a cloud computer.",
-        "hourly": "≈ {rate} / running hour"
+        "label": "Ordinateur cloud",
+        "session": "Chaque session, y compris les tâches de connecteurs, utilise un ordinateur cloud.",
+        "hourly": "≈ {rate} / heure de fonctionnement"
       }
     },
     "access": {

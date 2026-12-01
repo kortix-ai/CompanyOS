@@ -2954,7 +2954,7 @@
           "answer": "Tudo do Créditos mais SAML SSO, sincronização de diretório SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avançado, logs de auditoria, SLA e DPA, e implantação em nuvem / VPC / local. Fale conosco sobre preços por volume."
         },
         "computer": {
-          "question": "When does a cloud computer use credits?",
+          "question": "Quando um computador na nuvem consome créditos?",
           "answer": "Seu agente usa este computador, inclusive em tarefas que usam apenas conectores. A computação é cobrada enquanto o computador está em execução, inclusive quando está ocioso, não apenas quando usa um navegador ou terminal. Computador padrão ({spec}): ≈ {rate} por hora em execução (≈ {credits} créditos). Recursos reservados cobrados por segundo; outros tamanhos de computador têm custos diferentes. As horas se somam: 3 computadores × 1 hora = 3 horas de computador, ≈ {concurrent} de computação. Uso de modelos e arquivos armazenados são cobrados à parte. A suspensão interrompe as cobranças de computação. Arquivos armazenados ainda podem gerar cobranças de armazenamento. Fechar o chat não é o mesmo que suspender o computador."
         }
       },
@@ -2975,15 +2975,15 @@
         },
         "hour": {
           "value": "{creditsPerHour} créditos = 1 hora",
-          "note": "Do computador padrão do agente ({spec}), incluindo tempo ocioso em execução. Cobrado por segundo. A suspensão interrompe a computação; arquivos armazenados ainda podem gerar cobranças de armazenamento."
+          "note": "Tamanho padrão · {spec}"
         },
         "tier": {
           "value": "{tierUsd} por mês ≈ {hours} horas",
-          "note": "Horas de execução combinadas no tamanho padrão, sem incluir uso de modelos, taxas BYOK e armazenamento. Computadores simultâneos compartilham esse total."
+          "note": "Só computação · horas de execução combinadas"
         },
         "rates": {
           "title": "Preços de computação",
-          "note": "Cobrado por segundo pelo tamanho reservado. Um computador parado não consome computação. Seus arquivos armazenados são cobrados como armazenamento.",
+          "note": "Recursos reservados, cobrados por segundo.",
           "vcpu": {
             "label": "vCPU",
             "price": "{price} / hora"
@@ -3027,9 +3027,9 @@
         "models": "O uso de modelos é separado. Uma assinatura do ChatGPT conectada não tem cobrança da Kortix por chamadas de modelo; as cobranças do computador continuam. Com sua própria chave de API, você paga ao provedor e qualquer taxa BYOK aplicável da Kortix.",
         "separate": "Configuração padrão. Modelos e armazenamento cobrados à parte.",
         "details": "Como funciona a cobrança",
-        "label": "Cloud computer",
-        "session": "Each session, including connector tasks, runs a cloud computer.",
-        "hourly": "≈ {rate} / running hour"
+        "label": "Computador na nuvem",
+        "session": "Cada sessão, incluindo tarefas com conectores, usa um computador na nuvem.",
+        "hourly": "≈ {rate} / hora em execução"
       }
     },
     "access": {

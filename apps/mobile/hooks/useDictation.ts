@@ -113,6 +113,8 @@ interface DictationSession {
   uri: string | null;
   /** Cancel dropped the clip: delete it once the recorder lets go of it. */
   dropped: boolean;
+  /** The words came back and are being saved: Cancel can no longer lose them. */
+  saving: boolean;
 }
 
 /** Leave the record category, so the next sound plays through the speaker again. */
@@ -251,6 +253,7 @@ export function useDictation({
         if (session.current !== s) return;
         if (moved(s)) { teardown(); return; }
         if (text) {
+          s.saving = true;
           let base = valueRef.current;
           let next = dictationDraft(base, text);
           try {
@@ -296,7 +299,7 @@ export function useDictation({
       // Reject stale toast closures, foreign clips, and a clip already consumed elsewhere.
       const own = `dictation-${userRef.current}-${projectRef.current}-`;
       if (!uri.split('/').at(-1)?.startsWith(own)) return;
-      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri, dropped: false };
+      const s: DictationSession = { userId: userRef.current, projectId: projectRef.current, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri, dropped: false, saving: false };
       session.current = s;
       void upload(s, uri);
     },
@@ -342,7 +345,7 @@ export function useDictation({
     const uid = userRef.current;
     if (session.current || !pid || !uid || dictationReleased(uid)) return;
     haptics.tap();
-    const s: DictationSession = { userId: uid, projectId: pid, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri: null, dropped: false };
+    const s: DictationSession = { userId: uid, projectId: pid, draftKey: draftKeyRef.current ?? null, meter: null, upload: null, uri: null, dropped: false, saving: false };
     session.current = s;
     setState('starting');
 
@@ -394,7 +397,7 @@ export function useDictation({
 
   const cancel = React.useCallback(() => {
     const s = session.current;
-    if (!s) return;
+    if (!s || s.saving) return;
     haptics.selection();
     if (s.upload) {
       // The take is recorded: stop waiting for its words, keep the clip.

@@ -306,6 +306,21 @@ describe('useDictation keeps the recording until its words are in the composer',
     expect(persistedDrafts.at(-1)).toBe(draft);
   });
 
+  test('Cancel while the returned words are being saved does not lose them', async () => {
+    await mount();
+    await recordAndFinish(61_000);
+    pausePersist = true;
+    await act(async () => upload(0).resolve('words being saved'));
+    await flush();
+    await act(async () => dictation.cancel());
+    pausePersist = false;
+    await act(async () => releasePersist?.());
+    await flush();
+    expect(draft).toBe('words being saved');
+    expect(files.has(upload(0).uri)).toBe(false);
+    expect(dictation.pending).toEqual([]);
+  });
+
   test('failed draft persistence keeps audio and does not insert unpersisted words', async () => {
     await mount();
     await recordAndFinish(61_000);

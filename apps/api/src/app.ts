@@ -39,7 +39,7 @@ import {
   telegramInbound,
 } from './channels';
 import { connectorApp } from './connectors';
-import { nativeOAuth2CallbackApp } from './connectors/oauth2-callback';
+import { nativeOAuth2CallbackApp, registerNativeOAuth2CallbackRoutes } from './connectors/oauth2-callback';
 import { edgeApp } from './edge/tls-check';
 // STATIC, not `await import(...)`. See the note at the mount site: a top-level
 // await anywhere above the last `app.route(...)` leaves the route table, the
@@ -224,6 +224,8 @@ app.use('/v1/platform/boot-timeline', supabaseAuth);
 // mounted without this is not "insecure" — it is UNREACHABLE, answering 403 to
 // every fire-and-forget push, in silence.
 app.use('/v1/platform/runtime-projection', supabaseAuth);
+// Same for the daemon's per-family egress pin at boot (platform/routes/egress-pin.ts).
+app.use('/v1/platform/egress-pin', supabaseAuth);
 app.route('/v1/platform', platformApp); // /v1/platform, /v1/platform/sandbox/version
 // A project's sign-in token issuer: public OpenID configuration and key set
 // (apps/token-issuer-routes.ts). Mounted BEFORE projectsApp, whose `/*`
@@ -398,6 +400,7 @@ app.route('/v1/admin', adminApp);
 
 // OAuth2 provider — public token endpoint, auth on authorize/consent
 app.route('/v1/oauth', oauthApp);
+registerNativeOAuth2CallbackRoutes(nativeOAuth2CallbackApp);
 app.route('/v1/connectors/oauth2', nativeOAuth2CallbackApp);
 
 // TUNNEL_ENABLED=false: the relay never starts, so every tunnel route answers

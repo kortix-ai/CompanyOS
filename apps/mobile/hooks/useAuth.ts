@@ -29,6 +29,7 @@ import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
 import { unregisterPushOnSignOut } from '@/lib/notifications/registration';
+import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
 import { useTabStore } from '@/stores/tab-store';
 import { useMessageQueueStore } from '@/stores/message-queue-store';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
@@ -49,8 +50,12 @@ import type {
 } from '@/lib/utils/auth-types';
 import type { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { log, setLoggerUserId } from '@/lib/logger';
+import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
+import { settleDictationDraftWrites } from '@/stores/composer-draft-store';
+import { releaseDictation } from '@/lib/session/dictation-lifecycle';
+import { removeAllClips } from '@/lib/session/dictation-clips';
 
 /**
  * Sign-out: reset the in-memory stores that hold the previous user's data.
@@ -60,6 +65,7 @@ import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
  * (theme, sounds, notifications) are not reset.
  */
 function resetUserStores() {
+  useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
   useMessageQueueStore.getState().reset();
   useCurrentAccountStore.getState().reset();
@@ -202,6 +208,7 @@ export function useAuth() {
 
       // Update logger with user ID
       setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
 
       setAuthState((prev) => nextAuthState(prev, session));
       void applyProfileLocale(session?.user);
@@ -213,6 +220,7 @@ export function useAuth() {
       const session = parsePersistedSession(await readStoredSessionRaw());
       if (!mounted || authResolvedRef.current) return;
       setLoggerUserId(session?.user?.id || null);
+      analytics.setUser(session?.user ?? null);
       setAuthState((prev) => nextAuthState(prev, session));
       void applyProfileLocale(session?.user);
     };
@@ -263,6 +271,7 @@ export function useAuth() {
               '🚫 New direct OAuth user on mobile — signing out (register on the web first)'
             );
             setOauthRejection('No account found. Create an account on the web first.');
+            analytics.authRejected();
             sessionExpiry.disarm();
             await unregisterPushOnSignOut();
             await signOutThisDevice(supabase.auth);
@@ -279,6 +288,7 @@ export function useAuth() {
 
         // Update logger with user ID
         setLoggerUserId(session?.user?.id || null);
+        analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
 
         authResolvedRef.current = true;
         setAuthState((prev) => nextAuthState(prev, session));
@@ -293,6 +303,7 @@ export function useAuth() {
     async ({ email, password }: SignInCredentials) => {
       try {
         log.log('🎯 Sign in attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -331,6 +342,7 @@ export function useAuth() {
     async ({ email, password, fullName }: SignUpCredentials) => {
       try {
         log.log('🎯 Sign up attempt:', email);
+        analytics.authStarted('email');
         setError(null);
         setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -415,6 +427,7 @@ export function useAuth() {
   const signInWithOAuth = useCallback(async (provider: OAuthProvider | 'sso', ssoEmail?: string) => {
     try {
       log.log('🎯 OAuth sign in attempt:', provider);
+      analytics.authStarted(provider);
       setError(null);
       setAuthState((prev) => ({ ...prev, isLoading: true }));
 
@@ -800,6 +813,7 @@ export function useAuth() {
     async ({ email, acceptedTerms }: { email: string; acceptedTerms?: boolean }) => {
       try {
         log.log('🎯 Magic link sign in request:', email);
+        analytics.authStarted('email');
         setError(null);
 
         const emailRedirectTo = await createAuthCallbackRedirect({
@@ -963,6 +977,10 @@ export function useAuth() {
       // query client clear below would otherwise schedule one more write.
       await queryCachePersistence.release();
       await releaseSavedCopies();
+      if (authState.user?.id) await releaseDictation(authState.user.id);
+      await settleDictationDraftWrites();
+      // Every kept clip goes: an ended login has already set `user` to null here.
+      await removeAllClips();
 
       // Delete this device's push token row while the auth token still works.
       // Bounded (3 s) and never throws: sign-out does not wait on it failing.
@@ -993,7 +1011,7 @@ export function useAuth() {
       setIsSigningOut(false);
       return { success: true };
     }
-  }, [queryClient, isSigningOut]);
+  }, [queryClient, isSigningOut, authState.user?.id]);
 
   /** Enterprise SSO for the email's domain (self-hosted instances; see app/auth/email.tsx). */
   const signInWithSSO = useCallback(

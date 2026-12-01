@@ -62,6 +62,7 @@ import {
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
 import { accountsView, metadataMerge, metadataMergeSubtree, projectsView, updateProjectRowsReturning } from '../../workspaces/rows';
+import { analyticsSource } from '../../middleware/analytics-source';
 
 /** The body of a restore: the workspace's ids, name, lifecycle and deletion date. */
 function workspaceLifecycleBody(record: WorkspaceRecord) {
@@ -134,7 +135,7 @@ function pickOnboardingProfile(input: unknown): Record<string, string> | null {
 // feature-flag override. Auth-first (matches the other project routes), then
 // validate the body — so the body schema stays permissive (AnyObject) and the
 // handler returns the precise 400/403/404.
-const patchFeatureFlagHandler = async (c: any) => {
+const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   const projectId = workspaceIdParam(c);
   // Strict body: malformed JSON is a client error, not an empty object —
   // readJsonObject() would swallow the parse failure and mis-report "unknown flag".
@@ -192,7 +193,7 @@ const patchFeatureFlagHandler = async (c: any) => {
     key: String(feature),
     enabled: enabled === null ? 'default' : enabled,
   });
-  return c.json(serializeProject(row, { projectRole: loaded.projectRole, effectiveRole: loaded.effectiveRole }));
+  return c.json(serializeProject(row, { projectRole: loaded.projectRole, effectiveRole: loaded.effectiveRole }), 200);
 };
 
 export function registerProjectSettingsRoutes(): void {
@@ -215,7 +216,7 @@ export function registerProjectSettingsRoutes(): void {
           ...errors(404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const body = await readJsonObject(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -260,7 +261,7 @@ export function registerProjectSettingsRoutes(): void {
     return c.json(serializeProject(row, {
       projectRole: loaded.projectRole,
       effectiveRole: loaded.effectiveRole,
-    }));
+    }), 200);
   },
   );
 
@@ -291,9 +292,9 @@ export function registerProjectSettingsRoutes(): void {
       responses: {
           200: json(
             z.object({
-              ok: z.literal(true),
-              deleted: z.literal(true).openapi({ description: 'Always true.' }),
-              archived: z.literal(true).openapi({ description: 'Deprecated: the same as `deleted`. Kept for older clients.' }),
+              ok: z.boolean(),
+              deleted: z.boolean().openapi({ description: 'Always true.' }),
+              archived: z.boolean().openapi({ description: 'Deprecated: the same as `deleted`. Kept for older clients.' }),
               repo_deleted: z.boolean().openapi({ description: 'The Kortix-managed repository was deleted now. False for a workspace close: the sweep deletes it at `deletion_scheduled_for`.' }),
               deletion_scheduled_for: z.string().nullable().openapi({ description: 'When the workspace is erased; it can be restored until then. Null for a legacy project deleted at once.' }),
             }),
@@ -302,7 +303,7 @@ export function registerProjectSettingsRoutes(): void {
           ...errors(404, 500, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -321,7 +322,7 @@ export function registerProjectSettingsRoutes(): void {
         archived: true,
         repo_deleted: false,
         deletion_scheduled_for: closed.mode === 'closed' ? closed.deletionScheduledFor.toISOString() : null,
-      });
+      }, 200);
     }
 
     // A legacy project of a split_pending account: the pre-K2 delete. Release
@@ -359,7 +360,7 @@ export function registerProjectSettingsRoutes(): void {
     await closeWorkspace({ workspaceId: asWorkspaceId(projectId), actorUserId: loaded.userId });
     await releaseProjectEventSubscriptions(projectId);
     // `archived` stays for clients that read it; `deleted` says what happened (KRTX-3384).
-    return c.json({ ok: true, deleted: true, archived: true, repo_deleted: repoDeleted, deletion_scheduled_for: null });
+    return c.json({ ok: true, deleted: true, archived: true, repo_deleted: repoDeleted, deletion_scheduled_for: null }, 200);
   },
   );
 
@@ -441,6 +442,7 @@ export function registerProjectSettingsRoutes(): void {
           body: { name: record.name, ...rest },
           scope: { userId, accountId: target.accountId, accountRole: role },
           projectId: target.projectId,
+          source: analyticsSource(c),
         },
         () => {},
       );
@@ -541,7 +543,7 @@ export function registerProjectSettingsRoutes(): void {
           fromAccountId: loaded.row.accountId,
           toAccountId: targetAccountId,
         });
-        return c.json({ ok: true, project_id: result.projectId, account_id: result.accountId });
+        return c.json({ ok: true, project_id: result.projectId, account_id: result.accountId }, 200);
       } catch (error) {
         // A create in the target won the race past the check above.
         if (isWorkspaceOnePerAccountConflict(error)) {
@@ -616,7 +618,7 @@ export function registerProjectSettingsRoutes(): void {
         ...errors(400, 401, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const raw = body.provider ?? body.sandbox_provider;
@@ -647,11 +649,11 @@ export function registerProjectSettingsRoutes(): void {
               projectRole: loaded.projectRole,
               effectiveRole: loaded.effectiveRole,
             }),
-          });
+          }, 200);
         }
         // The prepare branch's view is `serializeTransition(...)`, which already
         // carries `kind:'preparation'`.
-        return c.json(result.view);
+        return c.json(result.view, 200);
       } catch (err) {
         if (err instanceof ProviderTransitionError) {
           return c.json({ error: err.message }, err.code === 'bad_provider' ? 400 : 404);
@@ -685,11 +687,11 @@ export function registerProjectSettingsRoutes(): void {
         ...errors(401, 403, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      return c.json(await readPublicProjectTransitionState(projectId));
+      return c.json(await readPublicProjectTransitionState(projectId), 200);
     },
   );
 
@@ -758,7 +760,7 @@ export function registerProjectSettingsRoutes(): void {
       return c.json(serializeProject(row, {
         projectRole: loaded.projectRole,
         effectiveRole: loaded.effectiveRole,
-      }));
+      }), 200);
     },
   );
 }

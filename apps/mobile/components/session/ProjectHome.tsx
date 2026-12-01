@@ -653,6 +653,7 @@ function HomeComposer({
       )}
       <Composer
         {...composer}
+        draftKey={draftKey({ kind: 'project', projectId })}
         projectId={projectId}
         value={draft}
         onChangeText={handleChangeText}

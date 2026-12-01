@@ -17,7 +17,7 @@ import { log } from '@/lib/logger';
 const PREFIX = 'dictation-';
 
 /** Where `expo-audio` writes a `document` recording: `ExpoAudio/` on iOS, `Audio/` on Android. */
-export function clipDirectory(): string {
+function clipDirectory(): string {
   return `${FileSystem.documentDirectory}${Platform.OS === 'ios' ? 'ExpoAudio' : 'Audio'}/`;
 }
 

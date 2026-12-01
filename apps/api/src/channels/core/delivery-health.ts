@@ -18,6 +18,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { projectManagerUserIds } from '../../iam/project-managers';
 import { logger } from '../../lib/logger';
 import { clip, INBOX_BODY_MAX_CHARS } from '../../notifications/inbox-store';
+import { mayReadProjects } from '../../notifications/access';
 import { deliver, liveNotifierDeps, type NotifierDeps } from '../../notifications/notifier';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
@@ -176,11 +177,14 @@ export interface ChannelDeliveryHealthEntry extends ChannelDeliveryHealth {
  */
 export async function listChannelDeliveryHealthFor(projectId: string, userId: string): Promise<ChannelDeliveryHealthEntry[]> {
   const [health, inboxes] = await Promise.all([readChannelDeliveryHealth(projectId), listEmailInboxAccounts(projectId)]);
-  const hidden = new Set(
-    inboxes.filter((a) => a.ownerType === 'member' && a.ownerId !== userId).map((a) => `email:${a.inboxId}`),
+  // An email entry is listed only for an inbox the reader may see now: a
+  // shared one, or their own private one. A removed inbox is not listed, so
+  // its last failure stays hidden too.
+  const visibleInboxes = new Set(
+    inboxes.filter((a) => a.ownerType === 'project' || a.ownerId === userId).map((a) => `email:${a.inboxId}`),
   );
   return [...health]
-    .filter(([key]) => !hidden.has(key))
+    .filter(([key]) => !key.startsWith('email:') || visibleInboxes.has(key))
     .map(([key, value]) => {
       const at = key.indexOf(':');
       return { platform: key.slice(0, at), workspace_id: key.slice(at + 1), ...value };
@@ -222,16 +226,17 @@ async function channelTitle(key: ChannelDeliveryKey): Promise<string> {
 }
 
 /**
- * Who hears about a channel: the project's managers, and the owner of a
- * private ("only me") inbox, whose mail no manager can see.
+ * Who hears about a channel: the project's managers. A private ("only me")
+ * inbox is its owner's alone, as on the inbox list: only its owner hears, and
+ * only while they may still read the project.
  */
 async function channelOwners(accountId: string, key: ChannelDeliveryKey): Promise<string[]> {
-  const owners = new Set(await projectManagerUserIds(accountId, key.projectId));
-  if (key.platform === 'email') {
-    const inbox = await loadEmailInboxAccountForInbox(key.projectId, key.workspaceId).catch(() => null);
-    if (inbox?.ownerType === 'member' && inbox.ownerId) owners.add(inbox.ownerId);
-  }
-  return [...owners];
+  if (key.platform !== 'email') return projectManagerUserIds(accountId, key.projectId);
+  const inbox = await loadEmailInboxAccountForInbox(key.projectId, key.workspaceId).catch(() => null);
+  // An inbox with no account (its failure is that it has none) is the workspace's to fix; its title names no address.
+  if (!inbox || inbox.ownerType === 'project') return projectManagerUserIds(accountId, key.projectId);
+  if (!inbox.ownerId) return [];
+  return (await mayReadProjects(inbox.ownerId, accountId, [key.projectId])).has(key.projectId) ? [inbox.ownerId] : [];
 }
 
 function announce(

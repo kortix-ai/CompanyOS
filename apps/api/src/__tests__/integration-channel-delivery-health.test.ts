@@ -37,7 +37,7 @@ const {
   settleChannelHealthAlerts,
 } = await import('../channels/core/delivery-health');
 
-const { insertEmailInboxAccount, normalizeSenderPolicy, reserveEmailInbox } = await import('../channels/install-store');
+const { insertEmailInboxAccount, loadEmailInboxAccountForInbox, normalizeSenderPolicy, reserveEmailInbox, revokeEmailInboxAccount } = await import('../channels/install-store');
 
 const OWNER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
@@ -188,13 +188,18 @@ describe('an email channel whose creates the lifecycle gives up on', () => {
 });
 
 describe('the health list', () => {
-  test("lists every channel's outcome to a reader, keyed by platform and install id", async () => {
+  test("lists a chat channel's outcome to a reader, keyed by platform and install id", async () => {
+    await recordChannelFailure({ projectId: project.project_id, platform: 'slack', workspaceId: 'T-synthetic', message: 'no model' });
+    await settleChannelHealthAlerts();
     const entries = await listChannelDeliveryHealthFor(project.project_id, MEMBER);
-    expect(entries).toEqual([
-      expect.objectContaining({ platform: 'email', workspace_id: INBOX, failure_count: 2, last_failure_message: 'no model' }),
-    ]);
-    expect(entries[0]!.failing_since).toEqual(expect.any(String));
-    expect(entries[0]!.last_success_at).toEqual(expect.any(String));
+    const slack = entries.find((entry) => entry.platform === 'slack');
+    expect(slack).toEqual(expect.objectContaining({ workspace_id: 'T-synthetic', failure_count: 1, last_failure_message: 'no model' }));
+    expect(slack!.failing_since).toEqual(expect.any(String));
+  });
+
+  test('lists an email entry only for an inbox that exists now', async () => {
+    // `INBOX` has health rows but no inbox account in this workspace.
+    expect((await listChannelDeliveryHealthFor(project.project_id, OWNER)).some((entry) => entry.workspace_id === INBOX)).toBe(false);
   });
 });
 
@@ -235,9 +240,9 @@ describe('a private ("only me") inbox', () => {
     await settleChannelHealthAlerts();
   });
 
-  test('its owner hears of its failure with the managers, under its address', async () => {
+  test('only its owner hears of its failure, under its address: the managers cannot see the inbox', async () => {
     const rows = (await alertRows()).filter((row) => row.body === 'private failure');
-    expect(kindsByUser(rows)).toEqual(['manager:channel_failed', 'member:channel_failed', 'owner:channel_failed']);
+    expect(kindsByUser(rows)).toEqual(['member:channel_failed']);
     expect(rows[0]!.title).toBe('Email (mine@example.test)');
   });
 
@@ -246,6 +251,15 @@ describe('a private ("only me") inbox', () => {
       (await listChannelDeliveryHealthFor(project.project_id, userId)).some((entry) => entry.workspace_id === PRIVATE_INBOX);
     expect(await seenBy(MEMBER)).toBe(true);
     expect(await seenBy(MANAGER)).toBe(false);
+  });
+
+  test('once the inbox is removed, its health is listed to nobody, its owner included', async () => {
+    const inbox = await loadEmailInboxAccountForInbox(project.project_id, PRIVATE_INBOX);
+    await revokeEmailInboxAccount(inbox!);
+    const seenBy = async (userId: string) =>
+      (await listChannelDeliveryHealthFor(project.project_id, userId)).some((entry) => entry.workspace_id === PRIVATE_INBOX);
+    expect(await seenBy(MEMBER)).toBe(false);
+    expect(await seenBy(OWNER)).toBe(false);
   });
 });
 

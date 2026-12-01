@@ -1,10 +1,11 @@
 /**
  * QuestionPrompt — the agent's question, shown in place of the chat input.
  *
- * One muted tray, as on web: the question as its title (the `n of N` pager,
- * minimize and skip on the right), the options as rows (a letter for one
- * answer, a checkbox for several), then the answer card inset at the bottom:
- * your own answer and send. Same `px-4 pb-3 pt-1` inset as the composer.
+ * It docks above the chat input, which stays: answers are given here, and
+ * the chat input asks the agent about the question (`SessionPage`). One
+ * muted tray: a slim row with the step and minimize / skip, the question at
+ * full width, the options (a letter for one answer, a checkbox for several),
+ * your own answer, then Back and Next / Send at the bottom.
  *
  * A single-choice option answers on tap and moves on. Multi-choice options
  * toggle; send moves on. The last step sends every answer. Rules live in
@@ -16,18 +17,10 @@ import { TextInput, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { COMPOSER_CONTROL_HIT_SLOP } from '@/components/kortix/composer';
 import { ComposerList } from '@/components/kortix/composer-popover';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { INPUT_FONT_FAMILY, INPUT_FONT_SIZE } from '@/components/kortix/pill-input';
-import {
-  CaretLeftIcon,
-  CaretRightIcon,
-  CaretUpIcon,
-  CheckIcon,
-  MinusIcon,
-  XIcon,
-} from '@/lib/icons';
+import { CaretDownIcon, CaretUpIcon, CheckIcon, XIcon } from '@/lib/icons';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 import {
@@ -131,69 +124,47 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
 
   return (
     <View className="px-4 pb-2 pt-1">
-      {/* One muted tray holds the question and the answer card, as on web. */}
-      <View className="rounded-3xl bg-sidebar p-1.5">
-        <View className="flex-row items-start gap-2 pb-1 pl-2.5 pt-1">
-          <View className="flex-1 gap-0.5 py-1.5">
-            <Text
-              className="font-roobert-medium text-base leading-6"
-              numberOfLines={collapsed ? 1 : undefined}
-            >
-              {question.question}
-            </Text>
-            {isMulti && !collapsed ? (
-              <Text className="font-roobert text-sm text-muted-foreground">Select all that apply</Text>
-            ) : null}
-          </View>
-          {/* Two groups, apart: the pager, then the card's own controls. No
-              hit slop on these: neighbours' slops overlap and steal taps. */}
-          <View className="flex-row items-center gap-3">
-            {stepLabel ? (
-              <View className="flex-row items-center">
-                <Button
-                  variant="ghost"
-                  size="icon-md"
-                  disabled={!canGoBack}
-                  onPress={() => { if (!inFlight.current) setStep(step - 1); }}
-                  accessibilityLabel="Previous question"
-                >
-                  <Icon as={CaretLeftIcon} size={16} className="text-muted-foreground" />
-                </Button>
-                <Text className="font-roobert text-sm text-muted-foreground" style={{ fontVariant: ['tabular-nums'] }}>
-                  {stepLabel}
-                </Text>
-                <Button
-                  variant="ghost"
-                  size="icon-md"
-                  disabled={isLast || !canSend || replying}
-                  onPress={send}
-                  accessibilityLabel="Next question"
-                >
-                  <Icon as={CaretRightIcon} size={16} className="text-muted-foreground" />
-                </Button>
-              </View>
-            ) : null}
-            <View className="flex-row items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon-md"
-                onPress={() => setCollapsed((c) => !c)}
-                accessibilityLabel={collapsed ? 'Show question' : 'Minimize question'}
-                accessibilityState={{ expanded: !collapsed }}
-              >
-                <Icon as={collapsed ? CaretUpIcon : MinusIcon} size={16} className="text-muted-foreground" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-md"
-                disabled={replying}
-                onPress={skip}
-                accessibilityLabel="Skip question"
-              >
-                <Icon as={XIcon} size={16} className="text-muted-foreground" />
-              </Button>
-            </View>
-          </View>
+      {/* One muted tray: a slim meta row (step, minimize, skip), the
+          question at full width, the options, then the answer row and the
+          step's actions at the bottom, under the thumb. */}
+      <View className="rounded-3xl bg-sidebar px-1.5 pb-1.5 pt-1">
+        <View className="flex-row items-center pl-2.5">
+          <Text
+            className="font-roobert flex-1 text-sm text-muted-foreground"
+            style={{ fontVariant: ['tabular-nums'] }}
+          >
+            {stepLabel ?? ''}
+          </Text>
+          {/* No hit slop: neighbours' slops overlap and steal taps. */}
+          <Button
+            variant="ghost"
+            size="icon-md"
+            onPress={() => setCollapsed((c) => !c)}
+            accessibilityLabel={collapsed ? 'Show question' : 'Minimize question'}
+            accessibilityState={{ expanded: !collapsed }}
+          >
+            <Icon as={collapsed ? CaretUpIcon : CaretDownIcon} size={16} className="text-muted-foreground" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-md"
+            disabled={replying}
+            onPress={skip}
+            accessibilityLabel="Skip question"
+          >
+            <Icon as={XIcon} size={16} className="text-muted-foreground" />
+          </Button>
+        </View>
+        <View className="gap-0.5 px-2.5 pb-1">
+          <Text
+            className="font-roobert-medium text-base leading-6"
+            numberOfLines={collapsed ? 1 : undefined}
+          >
+            {question.question}
+          </Text>
+          {isMulti && !collapsed ? (
+            <Text className="font-roobert text-sm text-muted-foreground">Select all that apply</Text>
+          ) : null}
         </View>
 
         {!collapsed && options.length > 0 ? (
@@ -248,51 +219,63 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
 
         {error ? <Text variant="muted" className="px-2.5 pb-1">{error}</Text> : null}
 
-        {/* The answer row: your own answer, and the step's action. The chat
-            input under the card is for asking about the question. */}
-        {showCustom || isMulti ? (
-          <View className="flex-row items-center gap-2 pl-2.5 pr-1">
-            {showCustom ? (
-              <TextInput
-                value={draft}
-                editable={!replying}
-                onChangeText={(t) => {
-                  if (!inFlight.current) setDrafts(drafts.map((d, i) => (i === step ? t : d)));
-                }}
-                onSubmitEditing={send}
-                placeholder={options.length > 0 ? 'Or type your own answer' : 'Type your answer'}
-                placeholderTextColor={colors.mutedForeground}
-                // Never raises the keyboard on its own: a question arrives while the
-                // user reads. The return key sends and keeps the focus, so the
-                // keyboard stays for the next step or for the composer.
-                autoFocus={autoFocus}
-                returnKeyType="send"
-                submitBehavior="submit"
-                accessibilityLabel="Your answer"
-                className="flex-1 text-foreground"
-                style={{
-                  fontFamily: INPUT_FONT_FAMILY,
-                  fontSize: INPUT_FONT_SIZE,
-                  minHeight: 36,
-                  paddingHorizontal: 8,
-                  paddingTop: 8,
-                  paddingBottom: 8,
-                }}
-              />
-            ) : (
-              <View className="flex-1" />
-            )}
-            <Button
-              variant={canSend ? 'default' : 'secondary'}
-              size="sm"
-              className="rounded-full"
-              hitSlop={COMPOSER_CONTROL_HIT_SLOP}
-              onPress={send}
-              disabled={replying || !canSend}
-              accessibilityLabel={isLast ? 'Send answer' : 'Next question'}
-            >
-              <Text>{isLast ? 'Send' : 'Next'}</Text>
-            </Button>
+        {!collapsed && showCustom ? (
+          <TextInput
+            value={draft}
+            editable={!replying}
+            onChangeText={(t) => {
+              if (!inFlight.current) setDrafts(drafts.map((d, i) => (i === step ? t : d)));
+            }}
+            onSubmitEditing={send}
+            placeholder={options.length > 0 ? 'Or type your own answer' : 'Type your answer'}
+            placeholderTextColor={colors.mutedForeground}
+            // Never raises the keyboard on its own: a question arrives while the
+            // user reads. The return key sends and keeps the focus, so the
+            // keyboard stays for the next step.
+            autoFocus={autoFocus}
+            returnKeyType="send"
+            submitBehavior="submit"
+            accessibilityLabel="Your answer"
+            className="text-foreground"
+            style={{
+              fontFamily: INPUT_FONT_FAMILY,
+              fontSize: INPUT_FONT_SIZE,
+              minHeight: 40,
+              paddingHorizontal: 10,
+              paddingTop: 10,
+              paddingBottom: 10,
+            }}
+          />
+        ) : null}
+
+        {/* The step's actions, under the thumb: Back, and Next or Send. The
+            chat input under the card is for asking about the question. */}
+        {!collapsed && (step > 0 || showCustom || isMulti) ? (
+          <View className="flex-row items-center gap-2 pl-1 pt-1">
+            {step > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="rounded-full"
+                disabled={!canGoBack}
+                onPress={() => { if (!inFlight.current) setStep(step - 1); }}
+              >
+                <Text>Back</Text>
+              </Button>
+            ) : null}
+            <View className="flex-1" />
+            {showCustom || isMulti ? (
+              <Button
+                variant={canSend ? 'default' : 'secondary'}
+                size="sm"
+                className="rounded-full"
+                onPress={send}
+                disabled={replying || !canSend}
+                accessibilityLabel={isLast ? 'Send answer' : 'Next question'}
+              >
+                <Text>{isLast ? 'Send' : 'Next'}</Text>
+              </Button>
+            ) : null}
           </View>
         ) : null}
       </View>

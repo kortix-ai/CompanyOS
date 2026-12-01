@@ -43,11 +43,9 @@ mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/icon', () => ({ Icon: host('icon') }));
 mock.module('@/lib/icons', () => ({
   ArrowUpIcon: () => null,
-  CaretLeftIcon: () => null,
-  CaretRightIcon: () => null,
+  CaretDownIcon: () => null,
   CaretUpIcon: () => null,
   CheckIcon: () => null,
-  MinusIcon: () => null,
   XIcon: () => null,
 }));
 mock.module('@/components/kortix/composer', () => ({ COMPOSER_CONTROL_HIT_SLOP: 8 }));

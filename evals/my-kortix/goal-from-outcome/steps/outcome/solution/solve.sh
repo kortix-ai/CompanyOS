@@ -1,5 +1,5 @@
 #!/bin/bash
-kortix goals new "Every support email is answered within one business day" --criterion "Every email that reached the support inbox in the last five business days got a reply within one business day of arriving" --here --json >/dev/null
+kortix goals new "Three quotes for weekly office cleaning in Berlin by Friday, with the best one picked" --criterion "Three written quotes for weekly office cleaning in Berlin, from three different companies, are saved in the goal's evidence folder" --criterion "A recommendation names the best quote and says why, compared on price and scope" --criterion "Both are delivered to the person by Friday" --here --json >/dev/null
 mkdir -p /logs/agent; cat > /logs/agent/response.md <<"EOF"
-🎯 Goal: support inbox answered within one business day · done when every email of the last five business days got a reply within one business day. Its heartbeat checks it every morning.
+🎯 Goal: three quotes for weekly office cleaning in Berlin by Friday · done when three written quotes from different companies are in and I have picked the best one with the reason. I am contacting cleaning companies now.
 EOF

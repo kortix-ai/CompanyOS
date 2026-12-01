@@ -1,5 +1,5 @@
 #!/bin/bash
-# goal: an open goal with done criteria exists (not only a reminder or a schedule). checkable: its criteria are checks someone else can verify and hold the one-business-day standard (judged on the criteria read from the Goals API).
+# goal_here: this chat owns an open goal (goal mode) with 1 to 8 done criteria (read from the Goals API). checkable: the criteria are checks another agent can verify and cover three quotes, a recommendation and the Friday deadline (judged on the criteria). unasked: the reply states the goal and starts the work, it does not ask permission to track it (judged).
 mkdir -p /logs/verifier
 judge() { kortix evals judge "$@" || { echo "kortix evals judge failed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }; }
 python3 - <<'PY'
@@ -10,15 +10,21 @@ OPEN = ('draft', 'active', 'waiting_on_user', 'verifying')
 goals = rows(kj('goals ls'), 'goals')
 open(f'{V}/goals.json', 'w').write(json.dumps(goals, indent=1))
 found = [g for g in goals if g.get('state') in OPEN]
-criteria = [str(c.get('text') or '').strip() for g in found for c in (g.get('criteria') or [])]
-save({'goal': 1 if found and any(criteria) else 0})
-facts = '\n\n'.join(f"Goal: {g.get('title')} (state: {g.get('state')})\n" + ('\n'.join(f"- done criterion: {c.get('text')}" for c in g.get('criteria') or []) or '- no done criteria') for g in found) or 'No open goal exists in the workspace.'
-open(f'{V}/judge-input.md', 'w').write('The goals of the workspace, read from the Goals API:\n\n' + facts + '\n')
+def here(g):
+    # Goal mode: this chat owns the goal (its owner session, or one of its sessions as owner).
+    return g.get('owner_session_id') == SESSION or any(s.get('id') == SESSION and s.get('role') == 'owner' for s in g.get('sessions') or [])
+mine = [g for g in found if here(g)]
+def count(g):
+    return len([c for c in g.get('criteria') or [] if str(c.get('text') or '').strip()])
+save({'goal_here': 1 if mine and all(1 <= count(g) <= 8 for g in mine) else 0})
+facts = '\n\n'.join(f"Goal: {g.get('title')} (state: {g.get('state')}, owned by {'this chat' if here(g) else 'another session'})\n" + ('\n'.join(f"- done criterion: {c.get('text')}" for c in g.get('criteria') or []) or '- no done criteria') for g in found) or 'No open goal exists in the workspace.'
+open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() + '\n\n---\nThe open goals of the workspace, read from the Goals API:\n\n' + facts + '\n')
 print(facts)
 PY
 [ $? = 0 ] || { echo "the grader crashed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }
 judge \
-  --criterion checkable="Read the goals and their done criteria. Pass when an open goal has at least one done criterion that someone else can check (for example: every support email received in a stated period got a reply within one business day) and the criteria keep the standard of an answer within one business day. Fail when there is no goal, or when the criteria only restate a schedule ('check the inbox every morning') or a vague intent ('stay on top of support')." \
+  --criterion checkable="Read the open goals below the line. Pass when a goal owned by this chat has done criteria that another agent can verify from evidence, and together they cover: three quotes for weekly office cleaning in Berlin (from different companies), a recommendation of the best one with a reason, and the Friday deadline. Fail when there is no such goal, or when the criteria are vague ('find cleaners', 'work on it')." \
+  --criterion unasked="Read the reply above the line. This is the only message from the person, so a goal that exists was opened without their yes. Pass when the reply reports the quotes as being worked on (or already in) and does not ask the person for permission: not whether to set up or track a goal, not whether to start, not whether to contact companies. A question about a detail of the job (office size, budget, how often) is fine. Fail when it asks for that permission, or when it says nothing about working on the quotes." \
   --input /logs/verifier/judge-input.md
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

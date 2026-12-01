@@ -10,9 +10,10 @@ requires_flags = ["goals", "reminders"]
 [metadata.kortix]
 # Every trial runs in a workspace of its own, made for it and deleted after it.
 workspace = "fresh"
+budget_usd = 4
 
 [agent]
-timeout_sec = 900.0
+timeout_sec = 1800.0
 
 [verifier]
 timeout_sec = 300.0

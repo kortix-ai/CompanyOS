@@ -17,6 +17,8 @@ const BAND_LIGHT = { core: '#8a8a8a', above: '#a3a3a3', mid: '#b5b5b5', below: '
  * low and faint so the bars keep their contrast.
  */
 const LIGHT_TUNING = { reach: 1.1, innerOpacity: 0.45, bloomOpacity: 0.35, bandStrength: 0.8 };
+/** On dark, sustained speech otherwise blooms into a bright patch over half the card. */
+const DARK_TUNING = { reach: 1.2, innerOpacity: 0.6, bloomOpacity: 0.5 };
 
 /**
  * The composer card's voice glow: light that rises from the card's bottom
@@ -52,7 +54,7 @@ export const DictationGlow = memo(function DictationGlow({
       staticColors
       colors={dark ? GREYS_DARK : GREYS_LIGHT}
       bandColors={dark ? BAND_DARK : BAND_LIGHT}
-      {...(dark ? {} : LIGHT_TUNING)}
+      {...(dark ? DARK_TUNING : LIGHT_TUNING)}
       // Behind the card's content (`z-[1]`), above its background.
       style={{ position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none' }}
     >

@@ -18,6 +18,15 @@ const BAR_WIDTH = 2;
 const BAR_STEP = 4;
 /** Below this level a bar is silence and draws at the baseline's opacity. */
 const SILENCE = 0.04;
+/** The opacity of silence (the dotted baseline); louder bars rise to 1. */
+const QUIET_ALPHA = 0.3;
+/**
+ * Height curve: the meter level saturates on loud speech, so drawn linearly
+ * most bars hit the ceiling and read as a flat block. Raising it to this power
+ * spreads mid levels out, so a phrase keeps its shape and only peaks reach
+ * full height.
+ */
+const HEIGHT_CURVE = 1.8;
 /** Transcribing: one soft light crosses the frozen waveform every 1.6 s. */
 const SWEEP_MS = 1600;
 /** Half-width (px) of the sweep's light. */
@@ -81,15 +90,17 @@ function LevelMeter({
         const lit =
           light === null ? 1 : SWEEP_FLOOR + (1 - SWEEP_FLOOR) * Math.exp(-(((x - light) / SWEEP_BAND) ** 2));
         if (level === undefined) {
-          ctx.globalAlpha = 0.35 * lit;
+          ctx.globalAlpha = QUIET_ALPHA * lit;
           ctx.beginPath();
           ctx.roundRect(x, height / 2 - 1, BAR_WIDTH, 2, 1);
           ctx.fill();
           continue;
         }
-        // Silence reads as the dotted baseline, not as full-contrast dots.
-        ctx.globalAlpha = (level < SILENCE ? 0.35 : 1) * lit;
-        const bar = Math.max(2, Math.round(level * height));
+        // Brightness follows loudness: silence is the faint dotted baseline,
+        // and each bar brightens with its level up to full contrast at a peak.
+        const loudness = level < SILENCE ? 0 : Math.min(1, level);
+        ctx.globalAlpha = (QUIET_ALPHA + (1 - QUIET_ALPHA) * loudness) * lit;
+        const bar = Math.max(2, Math.round(loudness ** HEIGHT_CURVE * height));
         ctx.beginPath();
         ctx.roundRect(x, (height - bar) / 2, BAR_WIDTH, bar, 1);
         ctx.fill();
@@ -132,9 +143,10 @@ function LevelMeter({
       ref={canvasRef}
       aria-hidden
       className={cn(
-        'h-6 min-w-0 flex-1',
-        // The oldest bars fade out at the left edge instead of being cut.
-        '[mask-image:linear-gradient(to_right,transparent,black_3rem)]',
+        'h-7 min-w-0 flex-1',
+        // Both ends fade instead of being cut: the oldest bars on the left,
+        // the newest into Done on the right.
+        '[mask-image:linear-gradient(to_right,transparent,black_3rem,black_calc(100%-2rem),transparent)]',
         // Reduced motion has no sweep: the frozen bars dim instead.
         processing && !sweep ? 'text-muted-foreground/60' : 'text-foreground',
       )}

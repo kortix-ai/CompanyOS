@@ -220,10 +220,11 @@ export function SlashMenu({
     maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` };
 
   return (
-    // `min-w-*`: the floating (undocked) mount is `max-content`, and an
-    // inline-size container has no intrinsic width of its own, so without it
-    // the list would collapse to nothing there.
-    <div className="@container mb-2.5 w-full min-w-[min(22rem,calc(100vw-1.5rem))]">
+    // `min-w-*`, floating mount only: that mount is `max-content`, and an
+    // inline-size container has no intrinsic width of its own, so the list
+    // would collapse to nothing. A dock (`data-placement`) already has a
+    // width, and a minimum would overflow a narrow one.
+    <div className="@container mb-2.5 w-full min-w-[min(22rem,calc(100vw-1.5rem))] group-data-[placement]/slash-dock:min-w-0">
       <div className="relative">
         <MenuCard
           cardRef={cardRef}

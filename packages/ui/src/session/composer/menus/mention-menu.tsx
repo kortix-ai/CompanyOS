@@ -53,7 +53,7 @@ export function MentionMenu({
   // the menu having closed, and one backspace brought it back from nowhere.
   if (!sections.length && !loading) {
     return (
-      <MenuCard className="w-[min(26rem,calc(100vw-1.5rem))] rounded-lg">
+      <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-lg">
         <p role="status" className="text-muted-foreground px-3 py-2.5 text-sm">
           {space ? t('noOneMatches') : t('noMatches')}
         </p>
@@ -68,7 +68,7 @@ export function MentionMenu({
     // read as one system. It was `rounded-md` on the card AND on the rows,
     // which is the same radius on parent and child: the rows' corners visibly
     // cut inside the card's at the four extremes.
-    <MenuCard className="w-[min(26rem,calc(100vw-1.5rem))] rounded-lg">
+    <MenuCard className="w-[min(22rem,calc(100vw-1.5rem))] rounded-lg">
       <div
         role="listbox"
         aria-label={t('mentionSuggestions')}
@@ -76,7 +76,7 @@ export function MentionMenu({
         // Focusable for AT, but not a tab stop — keyboard interaction stays in
         // the composer textarea, which proxies arrow/Enter to this listbox.
         tabIndex={-1}
-        className="max-h-[19rem] overflow-y-auto p-1.5"
+        className="max-h-[19rem] space-y-1.5 overflow-y-auto p-1.5"
       >
         {sections.map((section) => (
           <div key={section.kind}>
@@ -153,13 +153,8 @@ function RowAvatar({ avatar }: { avatar: NonNullable<MenuRow['avatar']> }) {
 }
 
 function RowIcon({ row }: { row: MenuRow }) {
-  if (row.kind === 'agent') {
-    return (
-      <span className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded text-xs font-semibold">
-        @
-      </span>
-    );
-  }
+  // The agent's pixel mark, the face it has in the agent picker and everywhere else.
+  if (row.kind === 'agent') return <AgentMark slug={row.value} size={14} />;
   if (row.kind === 'session') return <ChatIcon className="text-muted-foreground size-4 shrink-0" />;
   if (row.label.endsWith('/'))
     return <FolderIcon className="text-muted-foreground size-4 shrink-0" />;

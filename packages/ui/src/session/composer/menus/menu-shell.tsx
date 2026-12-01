@@ -43,9 +43,15 @@ export function MenuCard({
   );
 }
 
-/** Section label above a group of rows ("Skills", "Agents", "Connectors"). */
+/**
+ * Section label above a group of rows ("Skills", "Agents", "Files").
+ *
+ * Sentence case, `text-xs text-muted-foreground`: the brand kit's label for a
+ * group in app chrome. At `text-sm font-medium` it matched the rows' own
+ * weight and size, so a heading read as one more row you could pick.
+ */
 export function MenuSectionHeading({ children }: { children: React.ReactNode }) {
-  return <div className="text-muted-foreground px-2 pb-1 text-sm font-medium">{children}</div>;
+  return <div className="text-muted-foreground px-2 pt-1 pb-1 text-xs">{children}</div>;
 }
 
 export interface MenuRowProps {

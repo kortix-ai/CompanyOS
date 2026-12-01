@@ -3,7 +3,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Kbd } from '../../../primitives/kbd';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import { cn } from '../../../lib/utils';
 import {
   ArrowsClockwiseIcon,
   BrainIcon,
@@ -145,39 +144,29 @@ function useViewportFitHeight(mounted: boolean) {
 /**
  * The `/` palette.
  *
- * Two panes on desktop — a scrollable row list on the left, a detail pane on
- * the right describing whatever is currently selected. The detail pane is
- * driven entirely by `selectedIndex`, which the controller already owns
- * (`MenuNavState`), so arrowing through the list updates the description with
- * no extra state and no extra render path: the same prop that paints the
- * highlight paints the detail.
+ * A compact list card, and beside it a small detail card that describes the
+ * selected row. The detail card exists only while that row has something to
+ * say (a description, or the context reading for Show context), so a row with
+ * nothing to add leaves no empty pane behind. Both are driven by
+ * `selectedIndex`, which the controller owns (`MenuNavState`): arrowing
+ * through the list moves the highlight and the description together.
  *
- * `onHover` folds the mouse into that same single index. Pointing at a skill,
- * command, or action MAKES it the selection — the highlight moves, the detail
- * pane describes what is under the cursor, and Enter takes what you are
- * pointing at. Without it, hover was a second, weaker highlight that painted a
- * row the pane refused to describe and Enter refused to run.
+ * `onHover` folds the mouse into that same index: what you point at is the
+ * selection, and Enter or a click takes it.
  *
- * The detail pane is hidden below `sm`. On a phone there is no room for two
- * columns beside a keyboard, and the row list is the part you actually need —
- * so the card degrades to the single column rather than shrinking both panes
- * into uselessness.
+ * The detail card is a container query on the dock, not a viewport
+ * breakpoint: the composer can be narrow on a wide window (a side panel is
+ * open), and a second card squeezed next to the list would truncate both.
  *
  * ## Docked, not floating
  *
- * `w-full` and `mb-2`, with no width of its own: this card is appended into a
- * dock element that `composer.tsx` renders directly above the composer card
- * (see `mount.ts`'s `mountDockedMenu` for the mechanism and the reasoning), so
- * its width IS the composer's width and it sits in normal flow rather than
- * over the page. `mb-2` lives here rather than on the dock so an empty dock —
- * no match, or no menu open — contributes no gap at all: the margin cannot
- * exist without a card to own it.
+ * The cards render into a dock that `composer.tsx` places against the
+ * composer card (`mount.ts`'s `mountDockedMenu`), so they sit in normal flow,
+ * left-aligned with the composer. `mb-2.5` lives on the wrapper so an empty
+ * dock contributes no gap.
  *
- * `rounded-lg` (8px) is the cap `menu-shell.tsx` documents for app containers,
- * and it is the same radius the `@` menu uses — the two palettes read as one
- * system rather than two different popovers. It is deliberately NOT the
- * composer card's `rounded-xl`: this card floats above the card, so matching
- * it exactly made the seam between them read as a rendering glitch.
+ * `rounded-lg` (8px), the same radius as the `@` menu, so the two palettes
+ * read as one system.
  */
 export function SlashMenu({
   sections,
@@ -199,7 +188,7 @@ export function SlashMenu({
   // from nowhere.
   if (!sections.length) {
     return (
-      <MenuCard className={cn('mb-2.5 w-full rounded-lg')}>
+      <MenuCard className="mb-2.5 w-[min(22rem,100%)] rounded-lg">
         <p role="status" className="text-muted-foreground px-3 py-2.5 text-sm">
           {t('noCommandMatch')}
         </p>
@@ -222,119 +211,90 @@ export function SlashMenu({
       ? active.row.action.context
       : undefined;
 
+  const detail = active?.row.description || activeUsage;
+  const fitStyle =
+    maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` };
+
   return (
-    <MenuCard
-      cardRef={cardRef}
-      style={maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` }}
-      className={cn('mb-2.5 flex max-h-96 w-full overflow-hidden rounded-lg shadow-xs')}
-    >
-      <div
-        role="listbox"
-        aria-label={t('commandsAndActions')}
-        aria-activedescendant={`slash-row-${selectedIndex}`}
-        // `-1`, matching `mention-menu.tsx`: focusable for AT, but never a tab
-        // stop. Keyboard interaction stays in the composer editor, which
-        // proxies arrow/Enter to this listbox — a real tab stop here trapped
-        // Tab between the palette and the composer.
-        tabIndex={-1}
-        className="min-w-0 flex-1 space-y-2 overflow-y-auto p-2"
-      >
-        {sections.map((section) => (
-          <div key={section.heading}>
-            {!section.hideHeading && <MenuSectionHeading>{section.heading}</MenuSectionHeading>}
-            <div className="space-y-0.5">
-              {section.rows.map((row) => (
-                <MenuRow
-                  key={`${row.type}-${row.name}-${row.index}`}
-                  id={`slash-row-${row.index}`}
-                  selected={row.index === selectedIndex}
-                  onSelect={() => onSelect(row)}
-                  onHover={() => onHover?.(row)}
-                >
-                  <SlashRowIcon
-                    row={row}
-                    heading={section.heading}
-                    className="text-muted-foreground size-4 shrink-0"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
-                  {/*
-                    The control's current setting — "Switch agent · Orchestrator".
-                    Plain muted text, NOT a `kbd`: a `kbd` means "press this",
-                    and the agent's name is not a key. It also stays before the
-                    hint so the row reads left to right as
-                    what-it-does · what-it-is-now · how-to-trigger.
-
-                    `max-w-[8rem] truncate` because this is host data, not a
-                    fixed label — a long agent name must shorten itself rather
-                    than push the row's own name out of view.
-                  */}
-                  {row.value && (
-                    <span className="text-muted-foreground max-w-[8rem] shrink-0 truncate text-xs">
-                      {row.value}
-                    </span>
-                  )}
-                  {row.hint && <Kbd className="shrink-0">{row.hint}</Kbd>}
-                </MenuRow>
-              ))}
-            </div>
+    <div className="@container mb-2.5 w-full">
+      <div className="flex items-start gap-1.5">
+        <MenuCard
+          cardRef={cardRef}
+          style={fitStyle}
+          className="flex max-h-96 w-[min(22rem,100%)] shrink-0 flex-col rounded-lg"
+        >
+          <div
+            role="listbox"
+            aria-label={t('commandsAndActions')}
+            aria-activedescendant={`slash-row-${selectedIndex}`}
+            // `-1`, matching `mention-menu.tsx`: focusable for AT, but never a tab
+            // stop. Keyboard interaction stays in the composer editor, which
+            // proxies arrow/Enter to this listbox.
+            tabIndex={-1}
+            className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-1.5"
+          >
+            {sections.map((section) => (
+              <div key={section.heading} role="group" aria-label={section.heading}>
+                {!section.hideHeading && <MenuSectionHeading>{section.heading}</MenuSectionHeading>}
+                <div className="space-y-px">
+                  {section.rows.map((row) => (
+                    <MenuRow
+                      key={`${row.type}-${row.name}-${row.index}`}
+                      id={`slash-row-${row.index}`}
+                      selected={row.index === selectedIndex}
+                      onSelect={() => onSelect(row)}
+                      onHover={() => onHover?.(row)}
+                    >
+                      <SlashRowIcon
+                        row={row}
+                        heading={section.heading}
+                        className="text-muted-foreground size-4 shrink-0"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+                      {/* The control's current setting ("Switch agent · My Kortix") or a
+                          file's folder. Muted text, not a `kbd`: it is a value, not a key.
+                          Host data, so it truncates before it can push the name away. */}
+                      {row.value && (
+                        <span className="text-muted-foreground max-w-[8rem] shrink-0 truncate text-xs">
+                          {row.value}
+                        </span>
+                      )}
+                      {row.hint && <Kbd className="shrink-0">{row.hint}</Kbd>}
+                    </MenuRow>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
+        </MenuCard>
+
+        {active && detail && (
+          <MenuCard
+            style={fitStyle}
+            className="hidden max-h-96 min-w-0 max-w-72 flex-1 overflow-y-auto rounded-lg p-3 @[36rem]:block"
+          >
+            <p className="text-foreground text-sm font-medium break-words">{active.row.name}</p>
+            {active.row.description && (
+              <p className="text-muted-foreground mt-1 line-clamp-8 text-xs text-pretty break-words">
+                {active.row.description}
+              </p>
+            )}
+            {activeUsage && (
+              <div className="mt-3 border-t pt-3">
+                {/* `interactive={false}`: Enter on the row already opens the context modal. */}
+                <ContextUsageCard
+                  breakdown={activeUsage.breakdown}
+                  limit={activeUsage.limit}
+                  ratio={activeUsage.ratio}
+                  tone={activeUsage.tone}
+                  modelName={activeUsage.modelName}
+                  interactive={false}
+                />
+              </div>
+            )}
+          </MenuCard>
+        )}
       </div>
-
-      {active && (
-        <div className="border-border hidden w-[56%] max-w-[24rem] shrink-0 flex-col overflow-y-auto border-l p-4 sm:flex">
-          <div className="flex items-start gap-2.5">
-            <SlashRowIcon
-              row={active.row}
-              heading={active.heading}
-              className="text-muted-foreground mt-0.5 size-4 shrink-0"
-            />
-            <p className="text-foreground min-w-0 flex-1 text-sm font-medium break-words">
-              {active.row.name}
-            </p>
-          </div>
-          {active.row.description && (
-            <p className="text-muted-foreground mt-2 text-sm leading-relaxed text-pretty">
-              {active.row.description}
-            </p>
-          )}
-          {activeUsage && (
-            <div className="mt-4 border-t pt-4">
-              {/* `interactive={false}`: this pane already owns a "Use" button
-                  that opens the context modal — a second "View details" inside
-                  the card would be the same action twice. */}
-              <ContextUsageCard
-                breakdown={activeUsage.breakdown}
-                limit={activeUsage.limit}
-                ratio={activeUsage.ratio}
-                tone={activeUsage.tone}
-                modelName={activeUsage.modelName}
-                interactive={false}
-              />
-            </div>
-          )}
-          <div className="mt-auto flex items-center justify-end gap-2 pt-4">
-            <span className="text-muted-foreground flex items-center gap-1 text-xs">
-              <Kbd>↵</Kbd> {t('toUse')}
-            </span>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onSelect(active.row);
-              }}
-              className={cn(
-                'bg-primary text-primary-foreground rounded-full px-3.5 py-1.5 text-sm font-medium',
-                // Named properties, never `transition-all`: `scale` is driven
-                // by `active:` and must stay interruptible on its own timeline.
-                'duration-normal cursor-pointer transition-[background-color,scale] active:scale-[0.96]',
-              )}
-            >
-              {t('use')}
-            </button>
-          </div>
-        </div>
-      )}
-    </MenuCard>
+    </div>
   );
 }

@@ -1,25 +1,22 @@
 /**
- * Changing the model a RUNNING session uses.
+ * Changing the model a resumable session uses.
  *
- * `opencode_model` was create-only: the sandbox reads `KORTIX_OPENCODE_MODEL`
- * when it builds opencode's config at spawn, and nothing re-pushed it, so a live
+ * `model` was create-only: the sandbox read `KORTIX_MODEL`
+ * when it built OpenCode's config at spawn, and nothing re-pushed it, so a live
  * box kept its boot-time model forever. Worse, the stored value was reachable
  * through `PATCH /sessions/{id}` metadata WITHOUT the create-time validation, so
  * a retired or account-forbidden model could be planted and would be booted by
  * the next cold provision.
  *
- * This module holds the pure parts so both paths agree on what a legal change is.
+ * This module holds the shared rules so both paths agree on what a legal change is.
  */
 import { toWireModel } from '../../llm-gateway/resolution/effective';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
-
-/** Terminal states — there is no live agent to re-point, and a cold boot would
- *  re-read the row anyway, so a change here is meaningless rather than harmful. */
-const UNCHANGEABLE_STATUSES = new Set(['failed', 'completed', 'stopped']);
+import { sessionIsTombstoned } from './session-visibility';
 
 export type ModelChangeRejection =
   | { code: 'INVALID_SESSION_MODEL'; message: string }
-  | { code: 'SESSION_NOT_RUNNING'; message: string };
+  | { code: 'SESSION_DELETED'; message: string };
 
 /**
  * Shape-check a requested model id. Deliberately NOT an allow-list — that is
@@ -48,25 +45,22 @@ export function validateModelChangeShape(requested: string): ModelChangeRejectio
 /**
  * May this session's model change right now?
  *
- * A queued/provisioning session is allowed: the row is what a cold boot reads,
- * so writing it early is correct and needs no live push. A terminal session is
- * refused — nothing would consume the value.
+ * Every lifecycle status may: a queued, stopped, completed or parked-failed
+ * session boots its next turn from this row, and a prompt resumes it. Only a
+ * deleted session is refused: `deleteSession()` stamps `metadata.deletedAt` and
+ * leaves the row 'stopped', and the prompt route refuses it the same way.
  */
-export function canChangeSessionModel(status: string): ModelChangeRejection | null {
-  if (UNCHANGEABLE_STATUSES.has(status)) {
-    return {
-      code: 'SESSION_NOT_RUNNING',
-      message: `session is ${status} — its model can no longer change`,
-    };
-  }
-  return null;
+export function canChangeSessionModel(row: { metadata: unknown }): ModelChangeRejection | null {
+  if (!sessionIsTombstoned(row)) return null;
+  return { code: 'SESSION_DELETED', message: 'session is deleted — restore it to change its model' };
 }
 
 /**
- * Does this change require restarting opencode inside a live sandbox?
+ * Does this change need a live push into a running sandbox?
  *
- * Only when the value actually differs AND a box is up. Restarting opencode
- * costs the user their in-flight turn, so a no-op PUT must not do it.
+ * Only when the value actually differs AND a box is up. On an old OpenCode box
+ * the push restarts the runtime and costs the user their in-flight turn, so a
+ * no-op PUT must not do it.
  */
 export function modelChangeNeedsLivePush(input: {
   current: string | null;
@@ -81,8 +75,6 @@ export function modelChangeNeedsLivePush(input: {
 /** The 200 body of `PUT /projects/:p/sessions/:s/model`. */
 export interface ModelChangeResult {
   model: string;
-  /** @deprecated The pre-W4 name of `model`. Same value. */
-  opencode_model: string;
   /** True only when a live sandbox took the new model NOW. */
   applied_live: boolean;
   /**
@@ -120,7 +112,6 @@ export function modelChangeResult(input: {
   if (!input.needsPush) {
     return {
       model: input.model,
-      opencode_model: input.model,
       applied_live: false,
       detail:
         input.current === input.model
@@ -129,11 +120,10 @@ export function modelChangeResult(input: {
     };
   }
   if (input.push?.applied) {
-    return { model: input.model, opencode_model: input.model, applied_live: true };
+    return { model: input.model, applied_live: true };
   }
   return {
     model: input.model,
-    opencode_model: input.model,
     applied_live: false,
     push_failed: true,
     detail: `stored, but not pushed: ${input.push?.reason ?? 'unknown'}`,
@@ -145,8 +135,8 @@ export function modelChangeResult(input: {
  *
  * Being able to SEE a session is not permission to mutate it. A
  * `visibility: 'project'` session is readable by every project member, but
- * changing its model restarts opencode and destroys the owner's in-flight turn
- * — so this gates on the same owner-or-manager signal the sharing and stop
+ * changing its model re-points the owner's live session (on an old OpenCode
+ * box it also ends the owner's in-flight turn) — so this gates on the same owner-or-manager signal the sharing and stop
  * routes use (routes/project-sessions.ts) rather than on visibility.
  */
 export function mayChangeSessionModel(visible: { canManageLifecycle: boolean }): boolean {

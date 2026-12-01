@@ -3,12 +3,16 @@
 // byte-identical. The `unwrap` helper in `./shared` stays internal.
 
 export * from './accounts';
+export * from './workspaces';
 export * from './spaces';
+export * from './agent-directory';
 export * from './projects';
 export * from './skills';
 export * from './github';
 export * from './git-backend';
 export * from './access';
+export * from './asks';
+export * from './reactions';
 export * from './secrets';
 export * from './claude-subscription';
 export * from './account-secret-resources';
@@ -16,13 +20,13 @@ export * from './connectors';
 export * from './connector-run';
 export * from './policies';
 export * from './sandbox';
+export * from './environments';
 export * from './files';
 export * from './prompt-attachments';
 export * from './git-history';
 export * from './change-requests';
 export * from './sessions';
 export * from './manifest-spaces';
-export * from './spaces';
 export * from './session-groups';
 export * from './memory';
 export * from './session-prompt-actions';
@@ -47,7 +51,6 @@ export * from './presentations';
 export * from './review';
 export * from './review-items';
 export * from './sandbox-shares';
-export * from './public-session-shares';
 export * from './session-reminders';
 export * from './runtime-triggers';
 export * from './rooms';
@@ -63,6 +66,8 @@ export * from './apps-fleet';
 export * from './drives';
 export * from './project-search';
 export * from './goals';
+export * from './evals';
+export * from './calendar';
 export * from './goal-file';
 export * from './notifications';
 export * from './chrome';
@@ -73,13 +78,14 @@ export type {
   AccountRole,
   ProjectRole,
   ConnectorSharing,
-  ProjectGitConnection,
-  ProjectFileEntry,
+  ProjectGitConnection, WorkspaceGitConnection,
+  ProjectFileEntry, WorkspaceFileEntry,
 } from './shared';
 
 export * from './model-access';
 export * from './custom-llm-providers';
 export * from './session-attachments';
+export * from './dictation';
 export * from './project-agents';
 
 export * from './change-request-recovery';

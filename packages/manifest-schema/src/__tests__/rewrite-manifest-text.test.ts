@@ -22,11 +22,11 @@ const SOURCE = [
   '  worker:',
   `    description: "${'A long description that goes past eighty characters, '.repeat(2).trim()}"`,
   '    tools: [read, bash]',
-  '    # Full checkout: this agent edits files.',
-  '    workspace: { project_repository: true }',
+  '    # Its own machine: this agent builds images.',
+  '    environment: builder',
   '    secrets: all',
   '',
-  '# More you can add here: sandbox.templates, tools, triggers.',
+  '# More you can add here: environments, tools, triggers.',
   '',
 ].join('\n');
 

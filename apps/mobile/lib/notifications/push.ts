@@ -5,7 +5,8 @@
  *
  * The server sends `data = { notificationId, kind, type, projectId,
  * sessionId, triggerSlug, url }`, an iOS `sound`, and an Android `channelId`
- * (apps/api/src/notifications/push-payload.ts). `kind` is one of the inbox
+ * (apps/api/src/notifications/push-payload.ts). A yes/no question adds
+ * `categoryId: 'kortix_question_yesno'` and `data.answer = { askId, yes, no }`. `kind` is one of the inbox
  * kinds (KRTX-1742); `type` keeps the pre-inbox name of the 4 session kinds
  * (`completion`, `error`, `question`, `permission`), which a server from
  * before the inbox sends alone, with no `notificationId`. An automation alert
@@ -36,7 +37,6 @@ export interface PushData {
   sessionId: string | null;
   /** The inbox row the push reports, marked read on tap. Null from a server before the inbox. */
   notificationId: string | null;
-  artifactPath?: string;
 }
 
 /** Android channel ids. A channel's sound cannot change after creation. */
@@ -85,8 +85,8 @@ export function deliveryForKind(
     case 'question':
     case 'permission':
     case 'shared':
+    case 'mention':
     case 'message':
-    case 'artifact_comment':
       return { channelId: CHANNEL_ATTENTION, iosSound: 'kortix_attention.wav' };
   }
 }
@@ -116,29 +116,56 @@ export function parsePushData(raw: unknown): PushData | null {
   const data = raw as Record<string, unknown>;
   const kind = kindOf(data);
   if (!kind || !nonEmptyString(data.projectId)) return null;
-  const artifactPath = kind === 'artifact_comment' ? artifactNotificationPath(data.url, data.projectId) : null;
-  if (kind === 'artifact_comment' && !artifactPath) return null;
   return {
     kind,
     projectId: data.projectId,
-    sessionId: kind === 'artifact_comment' ? null : nonEmptyString(data.sessionId) ? data.sessionId : null,
+    sessionId: nonEmptyString(data.sessionId) ? data.sessionId : null,
     notificationId: nonEmptyString(data.notificationId) ? data.notificationId : null,
-    ...(artifactPath ? { artifactPath } : {}),
   };
 }
 
-export function artifactNotificationPath(value: unknown, projectId: string): string | null {
-  if (typeof value !== 'string' || !value.startsWith('/projects/')) return null;
-  try {
-    const url = new URL(value, 'https://kortix.invalid');
-    const match = /^\/projects\/([^/]+)\/artifacts\/([0-9a-f-]{36})$/i.exec(url.pathname);
-    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (url.origin !== 'https://kortix.invalid' || !uuid.test(projectId) || !match || match[1] !== projectId || !uuid.test(match[2]!) || url.hash || value.split(/[?#]/)[0] !== url.pathname) return null;
-    for (const [key, entry] of url.searchParams) if (!['thread', 'notification'].includes(key) || !uuid.test(entry) || url.searchParams.getAll(key).length !== 1) return null;
-    return `${url.pathname}${url.search}`;
-  } catch {
-    return null;
-  }
+/**
+ * The notification category of a yes/no question (`QUESTION_YESNO_CATEGORY`
+ * in apps/api/src/notifications/push-payload.ts). iOS and Android show a
+ * category's buttons with titles fixed when the app registers it, so the
+ * server sends it only for a question whose two options read as yes and no.
+ * The labels the buttons send come from `data.answer`.
+ */
+export const QUESTION_YESNO_CATEGORY = 'kortix_question_yesno';
+export const ANSWER_YES_ACTION = 'answer_yes';
+export const ANSWER_NO_ACTION = 'answer_no';
+
+/** The buttons of `QUESTION_YESNO_CATEGORY`, in display order. */
+export const QUESTION_YESNO_ACTIONS: readonly { identifier: string; title: string }[] = [
+  { identifier: ANSWER_YES_ACTION, title: 'Yes' },
+  { identifier: ANSWER_NO_ACTION, title: 'No' },
+];
+
+/** An answer a notification button gives: the option label to post to the ask. */
+export interface PushAnswer {
+  projectId: string;
+  sessionId: string | null;
+  notificationId: string | null;
+  /** `question:<id>`, the id `answerSessionAsk` takes. */
+  askId: string;
+  label: string;
+}
+
+/**
+ * The answer a tapped notification button gives, or null when the action is
+ * not a Yes/No button (the default tap, a dismiss) or the push carries no
+ * `data.answer` (`{ askId, yes, no }`).
+ */
+export function pushAnswerFor(actionIdentifier: string, raw: unknown): PushAnswer | null {
+  if (actionIdentifier !== ANSWER_YES_ACTION && actionIdentifier !== ANSWER_NO_ACTION) return null;
+  const data = parsePushData(raw);
+  if (!data || data.kind !== 'question') return null;
+  const answer = (raw as Record<string, unknown>).answer;
+  if (!answer || typeof answer !== 'object') return null;
+  const { askId, yes, no } = answer as Record<string, unknown>;
+  const label = actionIdentifier === ANSWER_YES_ACTION ? yes : no;
+  if (!nonEmptyString(askId) || !askId.startsWith('question:') || !nonEmptyString(label)) return null;
+  return { projectId: data.projectId, sessionId: data.sessionId, notificationId: data.notificationId, askId, label };
 }
 
 function hostOf(url: string): string | null {
@@ -227,8 +254,7 @@ export const DEVICE_KIND_SWITCH: Partial<Record<InboxNotificationKind, DeviceKin
 /**
  * The kinds this phone turned off, as a patch for the user's record
  * (`updateNotificationPreferences`). Null when it turned none off. The patch
- * applies to the whole user: every device and Web Push of a project with
- * `notification_center` on.
+ * applies to the whole user: every device and Web Push.
  */
 export function legacyKindPatch(prefs: NotificationPreferences): NotificationPreferencesPatch | null {
   const kinds: NotificationPreferencesPatch['kinds'] = {};

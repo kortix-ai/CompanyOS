@@ -24,7 +24,7 @@ import {
   readDriveFile,
   uploadDriveFile,
 } from '@kortix/sdk';
-import { qk } from '@kortix/sdk/react';
+import { driveFolderQueryOptions, qk } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -73,7 +73,13 @@ const MAX_CACHED_ENTRIES = 1_000;
 
 /** `Users/ana` or `/Users/ana/` -> `/Users/ana`; the root is `/`. */
 export function toDrivePath(p: string | null | undefined): string {
-  const trimmed = (p ?? '').replace(/^\/+|\/+$/g, '');
+  // A loop, not `/^\/+|\/+$/`: that regex backtracks quadratically on a long run of `/`.
+  const raw = p ?? '';
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw[start] === '/') start += 1;
+  while (end > start && raw[end - 1] === '/') end -= 1;
+  const trimmed = raw.slice(start, end);
   return trimmed ? `/${trimmed}` : '/';
 }
 
@@ -92,10 +98,7 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
   const path = toDrivePath(dirPath);
   const scope = userId ? `${userId}:${driveId}:${path}` : null;
   const query = useQuery({
-    queryKey: qk.drives.files(driveId, path),
-    queryFn: () => listDriveFolder(driveId, path),
-    refetchInterval: (q) => (q.state.status === 'error' ? false : 10_000),
-    staleTime: 2_000,
+    ...driveFolderQueryOptions(driveId, path),
     // The saved listing paints first; updatedAt 0 marks it stale, so the
     // request still runs on mount.
     initialData: () => (scope ? folderCache.get(scope) : undefined),

@@ -18,6 +18,7 @@ import {
 import { AccessMemberSchema, projectsApp } from '../lib/app';
 import { getAccountMembership } from '../lib/user-identity';
 import { readJsonObject } from '../../shared/http-body';
+import { workspaceIdParam } from '../../shared/route-params';
 
 export function registerProjectAccessRoutes(): void {
   // GET /v1/projects/:projectId/access
@@ -29,20 +30,20 @@ export function registerProjectAccessRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/access',
+      path: '/{workspaceId}/access',
       tags: ['access'],
       summary: 'List project members and their roles',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
         },
       responses: {
-          200: json(z.array(AccessMemberSchema), 'Access members'),
+          200: json(z.object({ members: z.array(AccessMemberSchema) }).passthrough(), 'Access members'),
           ...errors(404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_READ);
@@ -51,19 +52,19 @@ export function registerProjectAccessRoutes(): void {
       buildProjectAccessView(loaded),
       visibleDirectory(await actorOf(c, loaded.row.accountId)),
     ]);
-    return c.json(visibleProjectRoster(view, visible));
+    return c.json(visibleProjectRoster(view, visible), 200);
   },
   );
 
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/access/{userId}',
+      path: '/{workspaceId}/access/{userId}',
       tags: ['access'],
       summary: 'Set a member\'s role on a project',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), userId: z.string() }),
+          params: z.object({ workspaceId: z.string(), userId: z.string() }),
           body: { content: { 'application/json': { schema: lenientBody({
               role: z.enum(['manager', 'member']).openapi({ description: 'Project role.' }),
               expires_at: z.string().optional().openapi({ description: 'ISO-8601 expiry. null removes it.' }),
@@ -74,8 +75,8 @@ export function registerProjectAccessRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const targetUserId = c.req.param('userId');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -110,7 +111,7 @@ export function registerProjectAccessRoutes(): void {
         project_role: null,
         effective_project_role: 'manager',
         has_implicit_access: true,
-      });
+      }, 200);
     }
 
     await grantProjectRole({
@@ -128,7 +129,7 @@ export function registerProjectAccessRoutes(): void {
       project_role: role,
       effective_project_role: role,
       has_implicit_access: false,
-    });
+    }, 200);
   },
   );
 
@@ -137,20 +138,20 @@ export function registerProjectAccessRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete',
-      path: '/{projectId}/access/{userId}',
+      path: '/{workspaceId}/access/{userId}',
       tags: ['access'],
       summary: 'Remove a member from a project',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), userId: z.string() }),
+          params: z.object({ workspaceId: z.string(), userId: z.string() }),
         },
       responses: {
           200: json(z.any(), 'OK'),
           ...errors(404, 409),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const targetUserId = c.req.param('userId');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -172,7 +173,7 @@ export function registerProjectAccessRoutes(): void {
     });
     invalidateIamCacheForUser(targetUserId);
 
-    return c.json({ ok: true });
+    return c.json({ ok: true }, 200);
   },
   );
 }

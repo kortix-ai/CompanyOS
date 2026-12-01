@@ -2,15 +2,21 @@
 
 import Loading from '../../../primitives/loading';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import type { Agent, Session } from '@kortix/sdk/react';
+import { type Agent, type Session, useProjectSearch } from '@kortix/sdk/react';
+import { useDriveFolder, useProjectDrive } from '../../../files/drives/use-drives';
 import { ChatIcon, FolderIcon } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
+import { cn } from '../../../lib/utils';
 import { useEffect, useMemo } from 'react';
 
+import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useFileSearch } from '../hooks/use-file-search';
-import type { MentionSection, MenuRow } from './menu-items';
+import type { DriveFileHit, MentionSection, MenuRow } from './menu-items';
 import { buildMentionSections } from './menu-items';
 import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading } from './menu-shell';
+import { AgentMark } from '../../../internal/components/agent-mark';
+import { UserAvatar } from '../../../primitives/user-avatar';
+import { buildSpaceMentionSections, type SpaceMentionSource } from './space-mentions';
 
 /**
  * Purely presentational — every prop is already the final thing to render.
@@ -24,10 +30,16 @@ export function MentionMenu({
   loading,
   onSelect,
   onHover,
+  space = false,
+  notice,
 }: {
   sections: MentionSection[];
   selectedIndex: number;
   loading: boolean;
+  /** One quiet status line under the rows, e.g. a Drive search that failed. */
+  notice?: string;
+  /** A space's menu: each row is a face, a name and a quiet second line. */
+  space?: boolean;
   onSelect: (row: MenuRow) => void;
   /** Hovering a row makes it the selection — see `MenuRow`'s own comment for
    *  why that is `pointermove` and not `pointerenter`. Keeps this menu's one
@@ -43,8 +55,9 @@ export function MentionMenu({
     return (
       <MenuCard className="w-[min(26rem,calc(100vw-1.5rem))] rounded-lg">
         <p role="status" className="text-muted-foreground px-3 py-2.5 text-sm">
-          {t('noMatches')}
+          {space ? t('noOneMatches') : t('noMatches')}
         </p>
+        {notice && <p className="text-muted-foreground px-3 pb-2.5 text-xs">{notice}</p>}
       </MenuCard>
     );
   }
@@ -76,12 +89,35 @@ export function MentionMenu({
                 onSelect={() => onSelect(row)}
                 onHover={() => onHover?.(row)}
               >
-                <RowIcon row={row} />
-                <span className="min-w-0 truncate text-sm">{rowTitle(row)}</span>
-                {row.description && (
-                  <span className="text-muted-foreground ml-auto shrink-0 truncate text-xs">
-                    {row.description}
-                  </span>
+                {space && row.avatar ? (
+                  <>
+                    <RowAvatar avatar={row.avatar} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-sm">{row.label}</span>
+                      {row.description ? (
+                        <span className="text-muted-foreground truncate text-xs" title={row.description}>
+                          {row.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <RowIcon row={row} />
+                    <span className="min-w-0 truncate text-sm">{rowTitle(row)}</span>
+                    {row.description && (
+                      <span
+                        className={cn(
+                          'text-muted-foreground ml-auto truncate text-xs',
+                          // A Drive file's folder can be long: it gives way, the name does not.
+                          row.kind === 'drive' ? 'min-w-0' : 'shrink-0',
+                        )}
+                        title={row.kind === 'drive' ? row.value : undefined}
+                      >
+                        {row.description}
+                      </span>
+                    )}
+                  </>
                 )}
               </MenuRowButton>
             ))}
@@ -93,6 +129,7 @@ export function MentionMenu({
             {t('searching')}
           </div>
         )}
+        {notice && <p className="text-muted-foreground px-2 py-2 text-xs">{notice}</p>}
       </div>
     </MenuCard>
   );
@@ -102,6 +139,17 @@ function rowTitle(row: MenuRow): string {
   if (row.kind !== 'file') return row.label;
   const clean = row.label.endsWith('/') ? row.label.slice(0, -1) : row.label;
   return clean.split('/').pop() || clean;
+}
+
+/** A space row's face: the shared avatars (a person round, an agent its mark), one 22px slot. */
+function RowAvatar({ avatar }: { avatar: NonNullable<MenuRow['avatar']> }) {
+  return avatar.kind === 'agent' ? (
+    <AgentMark slug={avatar.key} size={14} tile={22} />
+  ) : (
+    <span className="flex shrink-0 [&_[data-slot=avatar]]:rounded-full">
+      <UserAvatar email="" name={avatar.name} avatarUrl={avatar.url} colorKey={avatar.key} size="sm" />
+    </span>
+  );
 }
 
 function RowIcon({ row }: { row: MenuRow }) {
@@ -118,11 +166,25 @@ function RowIcon({ row }: { row: MenuRow }) {
   return getFileIcon(row.label, { className: 'size-4 shrink-0 text-muted-foreground' });
 }
 
+/**
+ * The project's Drive as an `@` source: the host's project, and what a picked
+ * file does (the composer attaches it). Null where Drive is off or the
+ * composer has no project.
+ */
+export interface DriveMentionSource {
+  projectId: string;
+  onPick: (file: { path: string; name: string; size?: number }) => void;
+}
+
 export interface MentionMenuHostProps {
   query: string;
   agents: Agent[];
   sessions: Session[];
   currentSessionId: string | undefined;
+  /** Inside a space: People and Agents only. */
+  spaceMentions?: SpaceMentionSource | null;
+  /** The project's Drive files the viewer may read, searched by `query`. */
+  drive?: DriveMentionSource | null;
   /** Fixed at the moment the menu opened (`Date.now()`, computed in
    *  `mention-controller.ts`'s `onStart` — never inside this component's
    *  render, and never refreshed on every keystroke) so this prop's identity
@@ -150,6 +212,8 @@ export function MentionMenuHost({
   agents,
   sessions,
   currentSessionId,
+  spaceMentions = null,
+  drive = null,
   now,
   selectedIndex,
   onSelect,
@@ -157,20 +221,50 @@ export function MentionMenuHost({
   onRowsChange,
 }: MentionMenuHostProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const { files, isLoading } = useFileSearch(query, true);
+  const t = useTranslations('sessionUi.composerMenus');
+  // A space's menu lists no files.
+  const { files, isLoading } = useFileSearch(query, !spaceMentions);
+  const driveOn = !!drive && !spaceMentions;
+  // Both reads answer only with what the viewer may read. Typed text searches
+  // the whole Drive (`GET /v1/projects/:id/search`, which needs a 1+ character
+  // `q`); a bare `@` lists the viewer's own folder, newest first, the way the
+  // Drive page opens (`GET /v1/drives/:id/files`). The listing also stands in
+  // until the first search answers.
+  const driveQuery = useDebouncedValue(query, 150);
+  const browsing = query.trim() === '';
+  const driveSearch = useProjectSearch(drive?.projectId, { q: driveQuery, limit: 20 }, { enabled: driveOn });
+  const workspaceDrive = useProjectDrive(drive?.projectId, driveOn);
+  const folder = useDriveFolder(
+    driveOn ? (workspaceDrive.data?.driveId ?? null) : null,
+    workspaceDrive.data?.personalFolder ?? '/',
+  );
+  const folderFiles = useMemo<DriveFileHit[] | undefined>(
+    () =>
+      folder.data?.entries
+        .filter((entry) => entry.type === 'file')
+        .sort((a, b) => b.mtime - a.mtime)
+        .map(({ path, name, size }): DriveFileHit => ({ path, name, kind: 'file', size })),
+    [folder.data],
+  );
+  const driveFiles = !driveOn ? undefined : browsing || !driveSearch.data ? folderFiles : driveSearch.data.hits;
   const sections = useMemo(
     () =>
-      buildMentionSections({
+      spaceMentions ? buildSpaceMentionSections(spaceMentions, query) : buildMentionSections({
         agents,
         sessions,
         files,
+        driveFiles,
+        driveHeading: t('drive'),
         query,
         currentSessionId,
         now,
         tI18nComplete,
       }),
-    [agents, sessions, files, query, currentSessionId, now, tI18nComplete],
+    [agents, sessions, files, driveFiles, t, query, currentSessionId, now, tI18nComplete, spaceMentions],
   );
+  const driveLoading =
+    driveOn && (browsing ? workspaceDrive.isLoading || folder.isLoading : driveSearch.isFetching && !driveSearch.data);
+  const driveFailed = driveOn && (browsing ? workspaceDrive.isError || folder.isError : driveSearch.isError);
   const rows = useMemo(() => sections.flatMap((s) => s.items), [sections]);
 
   useEffect(() => {
@@ -181,9 +275,11 @@ export function MentionMenuHost({
     <MentionMenu
       sections={sections}
       selectedIndex={selectedIndex}
-      loading={isLoading}
+      loading={spaceMentions ? false : isLoading || driveLoading}
       onSelect={onSelect}
       onHover={onHover}
+      space={!!spaceMentions}
+      notice={driveFailed ? t('driveSearchFailed') : undefined}
     />
   );
 }

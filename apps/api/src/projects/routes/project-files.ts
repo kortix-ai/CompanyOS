@@ -45,6 +45,7 @@ import { projectReadView } from '../lib/project-read-view';
 import { withSessionLabels } from '../lib/session-branch-labels';
 import { normalizeString } from '../lib/serializers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
+import { workspaceIdParam } from '../../shared/route-params';
 
 function isMissingGitPathError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error || '');
@@ -106,12 +107,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'put',
-      path: '/{projectId}/files/content',
+      path: '/{workspaceId}/files/content',
       tags: ['files'],
       summary: 'Commit an edited repository file',
       ...auth,
       request: {
-        params: z.object({ projectId: z.string() }),
+        params: z.object({ workspaceId: z.string() }),
         body: { required: true, content: { 'application/json': { schema: z.object({
           path: z.string().min(1), ref: z.string().regex(/^[A-Za-z0-9._\-/]+$/).refine((ref) => !ref.startsWith('-') && !ref.includes('..')),
           content: z.string().max(2_000_000),
@@ -121,7 +122,7 @@ export function registerProjectFilesRoutes(): void {
       responses: { 200: json(z.object({ commit_sha: z.string() }), 'Committed'), ...errors(400, 403, 404, 409) },
     }),
     async (c) => {
-      const projectId = c.req.param('projectId');
+      const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
@@ -169,7 +170,7 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files',
+      path: '/{workspaceId}/files',
       tags: ['files'],
       summary: 'List files in the project repository',
       description:
@@ -178,7 +179,7 @@ export function registerProjectFilesRoutes(): void {
         'Without `depth`: every file under `path`, recursively, cut at 1,000; a cut list carries `X-Kortix-Truncated: 1`.',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           // Documented, not enforced: every field reads as text, as
           // `c.req.query()` read it before (a repeated key keeps its first
           // value). Only the `depth=1` branch checks `limit` and `cursor`, so
@@ -206,8 +207,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(400, 404, 503),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
@@ -252,12 +253,12 @@ export function registerProjectFilesRoutes(): void {
         });
         const nextCursor =
           paged && listing.nextKey && listing.commit ? encodeDirectoryCursor(listing.commit, query.path, listing.nextKey) : null;
-        return c.json({ entries: listing.entries, truncated: listing.truncated, next_cursor: nextCursor });
+        return c.json({ entries: listing.entries, truncated: listing.truncated, next_cursor: nextCursor }, 200);
       } catch (error) {
         unavailable(error);
         // An empty later page would read as the end of the folder.
         if (after) return c.json({ error: 'The repository listing is unavailable. Try again.' }, 503);
-        return c.json({ entries: [], truncated: false, next_cursor: null });
+        return c.json({ entries: [], truncated: false, next_cursor: null }, 200);
       }
     }
 
@@ -270,7 +271,7 @@ export function registerProjectFilesRoutes(): void {
     const visible = denier ? files.filter((f) => !denier.isDenied(f.path)) : files;
     // The recursive list stays capped for its callers; it says so when it is.
     if (visible.length > RECURSIVE_LIST_LIMIT) c.header('X-Kortix-Truncated', '1');
-    return c.json(visible.slice(0, RECURSIVE_LIST_LIMIT));
+    return c.json(visible.slice(0, RECURSIVE_LIST_LIMIT), 200);
   },
   );
 
@@ -280,12 +281,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files/archive',
+      path: '/{workspaceId}/files/archive',
       tags: ['files'],
       summary: 'Download the project repository as an archive',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -293,8 +294,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
@@ -346,12 +347,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files/search',
+      path: '/{workspaceId}/files/search',
       tags: ['files'],
       summary: 'Search files in the project repository',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -359,8 +360,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const query = normalizeString(c.req.query('q'));
     if (!query) return c.json({ error: 'q query param is required' }, 400);
 
@@ -387,7 +388,7 @@ export function registerProjectFilesRoutes(): void {
       if (contentSearch) {
         const matches = await grepRepoFiles(gitProject, query, readRef, limit);
         const results = denier ? matches.filter((m) => !denier.isDenied(m.path)) : matches;
-        return c.json({ query, ref, content_search: true, results });
+        return c.json({ query, ref, content_search: true, results }, 200);
       }
       const files = await searchRepoFileNames(gitProject, query, readRef, limit);
       const visible = denier ? files.filter((f) => !denier.isDenied(f.path)) : files;
@@ -396,13 +397,13 @@ export function registerProjectFilesRoutes(): void {
         ref,
         content_search: false,
         results: visible.map((f) => ({ path: f.path })),
-      });
+      }, 200);
     } catch (error) {
       console.warn('[projects] file search unavailable', {
         projectId,
         error: error instanceof Error ? error.message : String(error),
       });
-      return c.json({ query, ref, content_search: contentSearch, results: [] });
+      return c.json({ query, ref, content_search: contentSearch, results: [] }, 200);
     }
   },
   );
@@ -410,12 +411,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files/content',
+      path: '/{workspaceId}/files/content',
       tags: ['files'],
       summary: 'Read a file from the project repository',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -428,11 +429,11 @@ export function registerProjectFilesRoutes(): void {
             }),
             'The file as text',
           ),
-          ...errors(400, 404),
+          ...errors(400, 404, 413),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const path = normalizeString(c.req.query('path'));
     if (!path) return c.json({ error: 'path query param is required' }, 400);
     const treePath = repoFilePath(path);
@@ -458,7 +459,7 @@ export function registerProjectFilesRoutes(): void {
       const gitProject = await withProjectGitAuth(loaded.row);
       const bytes = await readRepoFileBytes(gitProject, treePath, await sessionReadRef(gitProject, ref), { freshOnMiss: true });
       const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-      return c.json({ path, ref, content: bytes.toString('utf8'), revision });
+      return c.json({ path, ref, content: bytes.toString('utf8'), revision }, 200);
     } catch (error) {
       if (isGitRefNotFoundError(error)) return c.json({ error: 'ref not found' }, 404);
       if (isRepoContentTooLargeError(error)) return c.json({ error: error.message }, 413);
@@ -487,12 +488,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files/raw',
+      path: '/{workspaceId}/files/raw',
       tags: ['files'],
       summary: 'Read a file\u2019s raw bytes from the project repository',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -501,7 +502,7 @@ export function registerProjectFilesRoutes(): void {
       },
     }),
     async (c) => {
-    const projectId = c.req.param('projectId');
+    const projectId = workspaceIdParam(c);
     const path = normalizeString(c.req.query('path'));
     if (!path) return c.json({ error: 'path query param is required' }, 400);
     const treePath = repoFilePath(path);
@@ -549,12 +550,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/files/history',
+      path: '/{workspaceId}/files/history',
       tags: ['files'],
       summary: 'List the commit history of a file',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -562,8 +563,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const path = normalizeString(c.req.query('path'));
     if (!path) return c.json({ error: 'path query param is required' }, 400);
     const treePath = repoFilePath(path);
@@ -592,7 +593,7 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       const result = await getFileHistory(gitProject, treePath, { ref: await sessionReadRef(gitProject, ref), limit, skip });
-      return c.json({ path, ref, ...result });
+      return c.json({ path, ref, ...result }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       const message = error instanceof Error ? error.message : 'Failed to load history';
@@ -614,12 +615,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/branches',
+      path: '/{workspaceId}/branches',
       tags: ['files'],
       summary: 'List repository branches',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({
             q: z.string().optional(),
             limit: z.coerce.number().int().min(1).max(BRANCH_LIST_MAX_LIMIT).optional(),
@@ -632,8 +633,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_READ);
@@ -667,14 +668,14 @@ export function registerProjectFilesRoutes(): void {
           userId: loaded.userId,
           openableSessionIds: view.openableSessionIds,
         }),
-      });
+      }, 200);
     } catch (error) {
       console.warn('[projects] branch listing unavailable', {
         projectId,
         error: error instanceof Error ? error.message : String(error),
       });
       c.header('X-Kortix-Repo-Status', 'unavailable');
-      return c.json({ default_branch: loaded.row.defaultBranch, branches: [] });
+      return c.json({ default_branch: loaded.row.defaultBranch, branches: [] }, 200);
     }
   },
   );
@@ -684,21 +685,21 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/commits',
+      path: '/{workspaceId}/commits',
       tags: ['files'],
       summary: 'List repository commits',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
-          200: json(z.array(CommitSchema), 'Commits'),
+          200: json(z.object({ commits: z.array(CommitSchema), hasMore: z.boolean(), ref: z.string(), path: z.string().nullable() }), 'Commits'),
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_READ);
@@ -711,7 +712,7 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       const result = await listCommits(gitProject, { ref: await sessionReadRef(gitProject, ref), path, limit, skip });
-      return c.json({ ref, path: path ?? null, ...result });
+      return c.json({ ref, path: path ?? null, ...result }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       const message = error instanceof Error ? error.message : 'Failed to load commits';
@@ -725,20 +726,20 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/commits/{sha}',
+      path: '/{workspaceId}/commits/{sha}',
       tags: ['files'],
       summary: 'Get a repository commit',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), sha: z.string() }),
+          params: z.object({ workspaceId: z.string(), sha: z.string() }),
         },
       responses: {
           200: json(z.any(), 'OK'),
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const sha = c.req.param('sha');
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -749,7 +750,7 @@ export function registerProjectFilesRoutes(): void {
     try {
       const commit = await getCommit(await withProjectGitAuth(loaded.row), sha);
       if (!commit) return c.json({ error: 'Commit not found' }, 404);
-      return c.json(commit);
+      return c.json(commit, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       const message = error instanceof Error ? error.message : 'Failed to load commit';
@@ -763,21 +764,21 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/commits/{sha}/diff',
+      path: '/{workspaceId}/commits/{sha}/diff',
       tags: ['files'],
       summary: 'Get the diff of a commit',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string(), sha: z.string() }),
+          params: z.object({ workspaceId: z.string(), sha: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),
-          ...errors(400, 404),
+          ...errors(400, 404, 413),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const sha = c.req.param('sha');
     const path = normalizeString(c.req.query('path'));
     const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -787,7 +788,7 @@ export function registerProjectFilesRoutes(): void {
     if (!(await (await projectReadView(c, loaded)).refsVisible(sha))) return c.json({ error: 'Not found' }, 404);
     try {
       const diff = await getCommitDiff(await withProjectGitAuth(loaded.row), sha, { path });
-      return c.json({ path: path ?? null, ...diff });
+      return c.json({ path: path ?? null, ...diff }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       if (error instanceof CommitDiffTooLargeError) return c.json({ error: error.message }, 413);
@@ -806,12 +807,12 @@ export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get',
-      path: '/{projectId}/version-diff',
+      path: '/{workspaceId}/version-diff',
       tags: ['files'],
       summary: 'Compare two repository versions',
       ...auth,
         request: {
-          params: z.object({ projectId: z.string() }),
+          params: z.object({ workspaceId: z.string() }),
           query: z.object({}).passthrough(),
         },
       responses: {
@@ -819,8 +820,8 @@ export function registerProjectFilesRoutes(): void {
           ...errors(400, 404),
       },
     }),
-    async (c: any) => {
-    const projectId = c.req.param('projectId');
+    async (c) => {
+    const projectId = workspaceIdParam(c);
     const fromRef = normalizeString(c.req.query('from') ?? c.req.query('head'));
     const intoRef = normalizeString(c.req.query('into') ?? c.req.query('base'));
     if (!fromRef || !intoRef) {
@@ -845,7 +846,7 @@ export function registerProjectFilesRoutes(): void {
         deletions: 0,
         is_up_to_date: true,
         is_same_ref: true,
-      });
+      }, 200);
     }
 
     try {
@@ -867,7 +868,7 @@ export function registerProjectFilesRoutes(): void {
         deletions: diff.deletions,
         is_up_to_date: diff.head_sha === diff.base_sha,
         is_same_ref: false,
-      });
+      }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       return c.json({

@@ -20,17 +20,21 @@ export class Hub {
   private env: AttachmentEnv = {
     chrome: () => this.chrome,
     onBridgeOpen: (a) => this.send({ type: 'attached', attachmentId: a.rec.attachmentId }),
-    onGroup: () => void this.persist(),
+    onChanged: () => void this.persist(),
     onEnded: (a, reason) => {
       this.all.delete(a.rec.attachmentId);
       this.send({ type: 'detached', attachmentId: a.rec.attachmentId, reason });
       void this.persist();
     },
-    overlay: (tabId, a) => {
-      const msg = { kortix: 'overlay', on: !a.isEnded, paused: a.paused, title: a.title, cursor: a.cursorAt.get(tabId) };
+    overlay: async (tabId, a) => {
+      const on = !a.isEnded && a.activeTab === tabId;
+      const msg = { kortix: 'overlay', on, paused: a.paused, title: a.title, cursor: a.cursorAt.get(tabId) };
       const send = () => chrome.tabs.sendMessage(tabId, msg).catch(() => {});
-      if (a.isEnded) return void send();
-      chrome.scripting.executeScript({ target: { tabId }, files: ['overlay.js'] }).then(send, () => {});
+      if (!on) return void await send();
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['overlay.js'] }).then(() => {
+        msg.on = !a.isEnded && a.activeTab === tabId;
+        return send();
+      }, () => {});
     },
   };
 

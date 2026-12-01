@@ -17,12 +17,13 @@ import {
   takeFlagBool,
   takeFlagValue,
 } from '../command-helpers.ts';
-import { C, pad, status } from '../style.ts';
+import { C, formatUtcInstant, pad, status } from '../style.ts';
 
 export const RUNTIME_HELP = `Runtime triggers (no kortix.yaml commit):
   add "<prompt>" --on <source> | --session <id> | --runtime [options]
                            Create a runtime trigger. Prints its id.
   pause|resume <id>        Stop or restart firing.
+  info <id>                Show it: source, target, state, last fire.
   run <id>                 Fire once now.
   rm <id>                  Delete it.
   ls                       Also lists them, under "Created at runtime".
@@ -35,7 +36,10 @@ Runtime source (add):
                            A signed HTTP call. POST to the printed webhook_url.
   --on event --connector <slug> --event <TYPE> [--config <json>]
                            A connector event.
-  --on app --app <slug>    An event an App of this project emits.
+  --on app --app <slug> [--expect-event-within <dur>]
+                           An event an App of this workspace emits. With
+                           --expect-event-within (5m to 30d, e.g. 1h), no event
+                           for that long alerts this trigger's owner once.
   --on cr-merged [--cr <id>] [--base <branch>]
                            A merged change request: one (--cr), any into a
                            branch (--base), or any.
@@ -80,12 +84,10 @@ export function describeTarget(target: TriggerTarget): string {
   return `session ${target.session_name || target.session_id.slice(0, 8)}`;
 }
 
-const instant = (iso: string | null) => (iso ? `${iso.slice(0, 16).replace('T', ' ')} UTC` : '—');
-
 /** The runtime rows of `GET /triggers/all`, or null when the server has no such route. */
 export async function listRuntimeTriggers(client: ApiClient, projectId: string): Promise<UnifiedTrigger[] | null> {
   try {
-    const list = await client.get<UnifiedTriggerList>(`/projects/${projectId}/triggers/all`);
+    const list = await client.get<UnifiedTriggerList>(`/workspaces/${projectId}/triggers/all`);
     return list.triggers.filter((t) => t.origin === 'runtime');
   } catch {
     // ponytail: an older API has no /triggers/all; `ls` then shows kortix.yaml only.
@@ -106,7 +108,7 @@ export function printRuntimeTriggers(rows: UnifiedTrigger[]): void {
   process.stdout.write(`  ${C.dim}${pad('ID', idW)}  ${pad('SOURCE', srcW)}  ${pad('TARGET', tgtW)}  STATE    NEXT                  LAST FIRED${C.reset}\n`);
   for (const r of listed) {
     process.stdout.write(
-      `  ${pad(r.t.id, idW)}  ${pad(r.source.slice(0, srcW), srcW)}  ${pad(r.target.slice(0, tgtW), tgtW)}  ${pad(r.t.state, 7)}  ${pad(instant(r.t.next_fire_at), 20)}  ${instant(r.t.last_fired_at)}\n`,
+      `  ${pad(r.t.id, idW)}  ${pad(r.source.slice(0, srcW), srcW)}  ${pad(r.target.slice(0, tgtW), tgtW)}  ${pad(r.t.state, 7)}  ${pad(formatUtcInstant(r.t.next_fire_at), 20)}  ${formatUtcInstant(r.t.last_fired_at)}\n`,
     );
     if (r.t.last_error) process.stdout.write(`  ${' '.repeat(idW)}  ${C.red}${r.t.last_error}${C.reset}\n`);
   }
@@ -116,6 +118,7 @@ export function printRuntimeTriggers(rows: UnifiedTrigger[]): void {
 /** The source of `add`, or an error. A schedule flag alone means the schedule source. */
 function sourceOf(flags: Record<string, string | undefined>): CreateRuntimeTriggerInput['source'] | string {
   const on = flags.on ?? 'schedule';
+  if (flags.expectEventWithin && on !== 'app') return '--expect-event-within only with --on app';
   if (on === 'schedule') {
     const schedule: Record<string, string> = {};
     for (const key of ['every', 'cron', 'at', 'in', 'timezone'] as const) if (flags[key] !== undefined) schedule[key] = flags[key]!;
@@ -135,14 +138,49 @@ function sourceOf(flags: Record<string, string | undefined>): CreateRuntimeTrigg
     }
     return { type: 'event', connector: flags.connector, event: flags.event, ...(config ? { config } : {}) };
   }
-  if (on === 'app') return flags.app ? { type: 'app', app: flags.app } : '--app <slug> for --on app';
+  if (on === 'app') {
+    if (!flags.app) return '--app <slug> for --on app';
+    return { type: 'app', app: flags.app, ...(flags.expectEventWithin ? { expect_event_within: flags.expectEventWithin } : {}) };
+  }
   if (on === 'cr-merged' || on === 'change_request') {
     return { type: 'change_request', ...(flags.cr ? { cr_id: flags.cr } : {}), ...(flags.base ? { base: flags.base } : {}) };
   }
   return `--on schedule, webhook, event, app or cr-merged (got "${on}")`;
 }
 
-/** `add` (runtime), or pause/resume/run/rm on a runtime id. */
+/**
+ * `info <id>` for a runtime id. A runtime trigger is not in kortix.yaml, so
+ * the kortix.yaml lookup said "No trigger" for an id `add` had just printed.
+ */
+async function runtimeTriggerInfo(client: ApiClient, projectId: string, id: string, json: boolean): Promise<number> {
+  const list = await client.get<UnifiedTriggerList>(`/workspaces/${projectId}/triggers/all`);
+  const t = list.triggers.find((row) => row.id === id);
+  if (!t) {
+    process.stderr.write(
+      `${status.err(`No runtime trigger "${id}".`)}\n` +
+        `  ${C.dim}It was removed, or it wakes a session you cannot open. List yours: kortix triggers ls${C.reset}\n`,
+    );
+    return 1;
+  }
+  if (json) {
+    emitJson(t);
+    return 0;
+  }
+  const field = (label: string, value: string) => process.stdout.write(`  ${C.dim}${pad(label, 10)}${C.reset}${value}\n`);
+  process.stdout.write(`\n  ${C.bold}${t.name ?? t.id}${C.reset} ${C.dim}(${t.id}, runtime)${C.reset}\n`);
+  field('state', t.state);
+  field('source', describeSource(t.source));
+  field('target', describeTarget(t.target));
+  field('agent', t.agent);
+  field('next', formatUtcInstant(t.next_fire_at));
+  field('last', `${formatUtcInstant(t.last_fired_at)}${t.last_status ? ` (${t.last_status})` : ''}`);
+  if (t.last_error) field('error', `${C.red}${t.last_error}${C.reset}`);
+  field('prompt', t.prompt);
+  process.stdout.write(`  ${C.dim}runs      ${C.reset}kortix triggers runs ${t.id}\n\n`);
+  return 0;
+}
+
+/** `add` (runtime), or info/pause/resume/run/rm on a runtime id. */
 export async function runRuntimeTriggers(argv: string[]): Promise<number> {
   const sub = argv[0];
   const rest = argv.slice(1);
@@ -162,12 +200,13 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
       event: takeFlagValue(rest, ['--event']),
       config: takeFlagValue(rest, ['--config']),
       app: takeFlagValue(rest, ['--app']),
+      expectEventWithin: takeFlagValue(rest, ['--expect-event-within']),
       cr: takeFlagValue(rest, ['--cr']),
       base: takeFlagValue(rest, ['--base']),
       session: takeFlagValue(rest, ['--session']),
       agent: takeFlagValue(rest, ['--agent']),
       name: takeFlagValue(rest, ['--name']),
-      project: takeFlagValue(rest, ['--project']),
+      project: takeFlagValue(rest, ['--project', '--workspace']),
       host: takeFlagValue(rest, ['--host']),
     };
     json = takeFlagBool(rest, ['--json']);
@@ -195,7 +234,7 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
   const ctx = await resolveProjectContext({ projectArg: flags.project, hostArg: flags.host });
   if (!ctx) return 1;
   const { client, projectId } = ctx;
-  const base = `/projects/${projectId}/triggers/runtime`;
+  const base = `/workspaces/${projectId}/triggers/runtime`;
   try {
     if (body) {
       const created = await client.post<UnifiedTrigger>(base, body);
@@ -211,6 +250,7 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
       return 0;
     }
     const id = rest[0]!;
+    if (sub === 'info' || sub === 'show') return await runtimeTriggerInfo(client, projectId, id, json);
     const path = `${base}/${encodeURIComponent(id)}`;
     if (sub === 'pause' || sub === 'resume' || sub === 'disable' || sub === 'enable') {
       const updated = await client.patch<UnifiedTrigger>(path, { enabled: sub === 'resume' || sub === 'enable' });
@@ -240,7 +280,7 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
   } catch (err) {
     const code = surfaceApiError(err);
     if ((err as { body?: { code?: unknown } })?.body?.code === 'feature_disabled') {
-      process.stderr.write(`  ${C.dim}Turn it on: kortix projects features enable reminders${C.reset}\n`);
+      process.stderr.write(`  ${C.dim}Turn it on: kortix workspaces features enable reminders${C.reset}\n`);
     }
     return code;
   }

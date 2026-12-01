@@ -1,7 +1,10 @@
 import { DisclosureTrigger } from '../../primitives/disclosure';
+import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { TextShimmer } from '../../primitives/text-shimmer';
 import { cn } from '../../lib/utils';
 import { CaretRightIcon } from '@phosphor-icons/react';
+import { formatDuration } from '@kortix/sdk';
+import { useEffect, useState } from 'react';
 
 /**
  * Static class strings per scope. Tailwind named groups match ANY ancestor, so
@@ -9,8 +12,8 @@ import { CaretRightIcon } from '@phosphor-icons/react';
  * open state would rotate every burst caret nested inside it.
  */
 const CARET_SCOPE = {
-  burst: 'group-hover/burst:text-muted-foreground/70 group-data-[state=open]/burst:rotate-90',
-  work: 'group-hover/work:text-muted-foreground/70 group-data-[state=open]/work:rotate-90',
+  burst: 'group-hover/burst:text-foreground group-data-[state=open]/burst:rotate-90',
+  work: 'group-hover/work:text-foreground group-data-[state=open]/work:rotate-90',
 } as const;
 
 export function BurstSummaryTrigger({
@@ -18,10 +21,14 @@ export function BurstSummaryTrigger({
   running,
   title,
   scope = 'burst',
+  live,
 }: {
   bare: boolean;
   running: boolean;
   title: string;
+  /** The turn's live line (`LiveStepsContext`): the dots, the work so far and the current step,
+   *  and the turn's time since `startedAt` (epoch ms, from the server). */
+  live?: { sessionId: string; label: string; startedAt?: number | null };
   /** The named group of the enclosing `Disclosure` root. */
   scope?: 'burst' | 'work';
 }) {
@@ -45,7 +52,7 @@ export function BurstSummaryTrigger({
         ) : (
           <div
             className={cn(
-              'text-muted-foreground/70 hover:text-muted-foreground',
+              'text-muted-foreground hover:text-foreground',
               'flex w-full cursor-pointer items-center gap-2',
               'text-left text-sm transition-colors',
             )}
@@ -61,6 +68,7 @@ export function BurstSummaryTrigger({
                 redundant: `text-shimmer.tsx` sets them, so an unmatched override
                 loses in dark mode. `tabular-nums` on both branches because the
                 count increments live during a run. */}
+            {live ? <SessionDotMatrix sessionId={live.sessionId} size={14} className="shrink-0" /> : null}
             {running ? (
               <TextShimmer
                 className={cn(
@@ -69,7 +77,7 @@ export function BurstSummaryTrigger({
                   'dark:[--base-color:color-mix(in_oklch,var(--muted-foreground)_55%,transparent)] dark:[--base-gradient-color:var(--muted-foreground)]',
                 )}
               >
-                {title}
+                {live ? live.label : title}
               </TextShimmer>
             ) : (
               <span className="min-w-0 truncate tabular-nums">{title}</span>
@@ -80,9 +88,10 @@ export function BurstSummaryTrigger({
                 which, because a running burst is forced open, is the state a
                 reader meets most. Without this the most-seen state of a clickable
                 row has no hover response at all. */}
+            {live?.startedAt != null ? <LiveElapsed startedAt={live.startedAt} /> : null}
             <CaretRightIcon
               className={cn(
-                'text-muted-foreground/40 size-3.5 flex-none transition-[transform,color]',
+                'text-muted-foreground size-3.5 flex-none transition-[transform,color]',
                 CARET_SCOPE[scope],
               )}
             />
@@ -91,4 +100,16 @@ export function BurstSummaryTrigger({
       </DisclosureTrigger>
     </>
   );
+}
+
+/** The live line's clock: the turn's time since its start, ticking on its own so only this text
+ *  re-renders each second, never the turn around it. */
+function LiveElapsed({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const label = formatDuration(Math.max(0, now - startedAt));
+  return label ? <span className="shrink-0 tabular-nums">{label}</span> : null;
 }

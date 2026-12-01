@@ -1,0 +1,271 @@
+import { flow } from '../core/flow';
+import type { FlowContext } from '../core/types';
+import { openFlowDb, seedTurnSession } from '../fixtures/turn-end';
+
+/** sha256 hex the daemon sends for a call (`permissionArgsHash`): any 64 hex digits name one call. */
+const PUSH_HASH = 'b'.repeat(64);
+const asksRoute = '/v1/workspaces/:projectId/asks';
+const answerRoute = '/v1/workspaces/:projectId/asks/:askId/answer';
+
+interface Ask {
+  id: string;
+  kind: string;
+  session_id: string;
+  surface_session_id: string;
+  request_id: string;
+  title: string;
+  agent_name: string | null;
+}
+
+async function team(ctx: FlowContext) {
+  const t = await ctx.fixtures.team();
+  const project = await t.project();
+  const launcher = await t.addMember('member');
+  const other = await t.addMember('member');
+  await t.grantProjectRole(project.id, launcher.userId!, 'member');
+  await t.grantProjectRole(project.id, other.userId!, 'member');
+  return { team: t, project, launcher, other };
+}
+
+flow(
+  'SESS-63',
+  {
+    domain: 'sessions',
+    requires: ['database'],
+    routes: [
+      'POST /v1/workspaces/:projectId/turn-permission',
+      'POST /v1/workspaces/:projectId/turn-question',
+      'GET /v1/workspaces/:projectId/asks',
+      'POST /v1/workspaces/:projectId/asks/:askId/answer',
+    ],
+  },
+  async (ctx) => {
+    const { team: t, project, launcher, other } = await team(ctx);
+    const db = await openFlowDb(ctx.env);
+    const watched = await seedTurnSession(ctx, db, { projectId: project.id, accountId: t.id, creator: launcher });
+    const unattended = await seedTurnSession(ctx, db, {
+      projectId: project.id,
+      accountId: t.id,
+      creator: launcher,
+      metadata: { source: 'trigger:nightly' },
+    });
+    const params = { projectId: project.id };
+    const relayPermission = (requestId: string, session = watched) =>
+      session.sandbox.post(
+        '/v1/workspaces/:projectId/turn-permission',
+        {
+          session_id: session.sessionId,
+          request_id: requestId,
+          runtime_session_id: 'ses_root',
+          permission: 'bash',
+          patterns: ['git push origin main'],
+          tool: 'bash',
+          args_hash: PUSH_HASH,
+          args: { command: 'git push origin main' },
+        },
+        { params },
+      );
+    const asksOf = async (who: typeof launcher, query: Record<string, string> = {}) => {
+      const r = await ctx.client.as(who).get(asksRoute, { params, query });
+      r.status(200);
+      return r.json<{ asks: Ask[] }>().asks;
+    };
+    let permissionAskId = '';
+    try {
+      await ctx.step('the sandbox relays a permission ask → 200 with a live window; a retry stores nothing new', async () => {
+        (await relayPermission('perm_sess63')).status(200).body().has('$.live_wait_ms', 180_000);
+        (await relayPermission('perm_sess63')).status(200).body().has('$.notified', false);
+      });
+
+      await ctx.step('the launcher lists it once, titled with the command, on its own session; another member lists nothing', async () => {
+        const asks = (await asksOf(launcher)).filter((a) => a.session_id === watched.sessionId);
+        if (asks.length !== 1) throw new Error(`expected one ask, got ${JSON.stringify(asks)}`);
+        const [ask] = asks;
+        if (ask!.kind !== 'permission' || ask!.title !== 'bash: git push origin main' || ask!.surface_session_id !== watched.sessionId) {
+          throw new Error(JSON.stringify(ask));
+        }
+        // The bot that asks: the agent of the surface session.
+        const { rows } = await db.query('SELECT agent_name FROM kortix.project_sessions WHERE session_id = $1', [watched.sessionId]);
+        if (ask!.agent_name !== (rows[0]?.agent_name ?? null)) throw new Error(`agent_name ${ask!.agent_name}, want ${rows[0]?.agent_name}`);
+        permissionAskId = ask!.id;
+        const onSession = await asksOf(launcher, { surface_session_id: watched.sessionId });
+        if (onSession.map((a) => a.id).join() !== permissionAskId) throw new Error(JSON.stringify(onSession));
+        if ((await asksOf(other)).some((a) => a.id === permissionAskId)) throw new Error('another member sees the ask');
+      });
+
+      await ctx.step('the agent cannot decide its own ask (403); another member cannot (403); a bad reply is 400', async () => {
+        (await watched.sandbox.post(answerRoute, { reply: 'once' }, { params: { ...params, askId: permissionAskId } }))
+          .status(403);
+        (await ctx.client.as(other).post(answerRoute, { reply: 'once' }, { params: { ...params, askId: permissionAskId } }))
+          .status(403);
+        (await ctx.client.as(launcher).post(answerRoute, { reply: 'sometimes' }, { params: { ...params, askId: permissionAskId } }))
+          .status(400);
+      });
+
+      await ctx.step('the launcher approves it once → 200; a second decision → 409; it leaves the list', async () => {
+        (await ctx.client.as(launcher).post(answerRoute, { reply: 'once' }, { params: { ...params, askId: permissionAskId } }))
+          .status(200);
+        (await ctx.client.as(launcher).post(answerRoute, { reply: 'reject' }, { params: { ...params, askId: permissionAskId } }))
+          .status(409);
+        if ((await asksOf(launcher)).some((a) => a.id === permissionAskId)) throw new Error('a decided ask is still listed');
+      });
+
+      await ctx.step("the agent's re-run of the same call runs (approved), once; the next re-run asks again", async () => {
+        (await relayPermission('perm_sess63_rerun')).status(200).body().has('$.approved', true);
+        const again = await relayPermission('perm_sess63_rerun2');
+        again.status(200).body().has('$.live_wait_ms', 180_000);
+        if (again.json<{ approved?: boolean }>().approved) throw new Error('one approval ran two calls');
+      });
+
+      await ctx.step('in an unattended session an ask parks at once (live_wait_ms 0) and waits in the list', async () => {
+        (await relayPermission('perm_sess63_trigger', unattended)).status(200).body().has('$.live_wait_ms', 0);
+        const question = await unattended.sandbox.post(
+          '/v1/workspaces/:projectId/turn-question',
+          {
+            session_id: unattended.sessionId,
+            request_id: 'que_sess63',
+            runtime_session_id: 'ses_root',
+            parkable: true,
+            questions: [{ question: 'Which region?', header: 'Region', options: [{ label: 'eu-west-1' }, { label: 'us-east-1' }] }],
+          },
+          { params },
+        );
+        question.status(200).body().has('$.live_wait_ms', 0);
+        const kinds = (await asksOf(launcher)).filter((a) => a.session_id === unattended.sessionId).map((a) => a.kind).sort();
+        if (kinds.join() !== 'permission,question') throw new Error(JSON.stringify(kinds));
+      });
+
+      await ctx.step('the launcher answers the parked question → 200; a second answer → 409; a malformed answer → 400', async () => {
+        const ask = (await asksOf(launcher)).find((a) => a.kind === 'question' && a.session_id === unattended.sessionId)!;
+        (await ctx.client.as(launcher).post(answerRoute, { answers: 'eu-west-1' }, { params: { ...params, askId: ask.id } }))
+          .status(400);
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['eu-west-1']] }, { params: { ...params, askId: ask.id } }))
+          .status(200);
+        (await ctx.client.as(launcher).post(answerRoute, { answers: [['us-east-1']] }, { params: { ...params, askId: ask.id } }))
+          .status(409);
+      });
+
+      await ctx.step('an unknown ask id → 400; a connector approval is decided on its own route → 400', async () => {
+        (await ctx.client.as(launcher).post(answerRoute, { reply: 'once' }, { params: { ...params, askId: 'nonsense' } })).status(400);
+        (await ctx.client.as(launcher).post(answerRoute, { decision: 'approve' }, { params: { ...params, askId: 'approval:00000000-0000-0000-0000-000000000000' } }))
+          .status(400)
+          .body()
+          .has('$.code', 'USE_APPROVALS_ROUTE');
+      });
+    } finally {
+      await watched.cleanup();
+      await unattended.cleanup();
+      await db.end();
+    }
+  },
+);
+
+flow(
+  'SESS-67',
+  {
+    domain: 'sessions',
+    requires: ['database'],
+    routes: [
+      'POST /v1/workspaces/:projectId/turn-question',
+      'POST /v1/workspaces/:projectId/turn-permission',
+      'GET /v1/workspaces/:projectId/asks',
+      'POST /v1/workspaces/:projectId/asks/:askId/answer',
+      'PATCH /v1/accounts/:accountId/iam/session-oversight',
+    ],
+    timeoutMs: 120_000,
+  },
+  async (ctx) => {
+    const t = await ctx.fixtures.team({ enterprise: true });
+    const project = await t.project();
+    const admin = await t.addMember('admin');
+    const author = await t.addMember('member');
+    await t.grantProjectRole(project.id, author.userId!, 'member');
+    const db = await openFlowDb(ctx.env);
+    const parked = await seedTurnSession(ctx, db, {
+      projectId: project.id,
+      accountId: t.id,
+      creator: author,
+      visibility: 'private',
+      metadata: { source: 'trigger:nightly' },
+    });
+    const params = { projectId: project.id };
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const setOversight = (enabled: boolean) =>
+      owner.patch('/v1/accounts/:accountId/iam/session-oversight', { enabled }, { params: { accountId: t.id } });
+    const asksOf = async (who: typeof author) => {
+      const r = await ctx.client.as(who).get(asksRoute, { params });
+      r.status(200);
+      return r.json<{ asks: Ask[] }>().asks.filter((a) => a.session_id === parked.sessionId);
+    };
+    const answeredAt = async (requestId: string) =>
+      (await db.query('SELECT answered_at FROM kortix.session_pending_questions WHERE session_id = $1 AND request_id = $2', [parked.sessionId, requestId]))
+        .rows[0]?.answered_at ?? null;
+    const eventually = async (label: string, check: () => Promise<boolean>) => {
+      const deadline = Date.now() + 25_000;
+      while (Date.now() < deadline) {
+        if (await check()) return;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw new Error(`SESS-67: ${label} did not hold within 25 s`);
+    };
+    try {
+      await ctx.step("a member's private session parks a question and a permission ask", async () => {
+        (await parked.sandbox.post('/v1/workspaces/:projectId/turn-question', {
+          session_id: parked.sessionId,
+          request_id: 'que_sess67',
+          runtime_session_id: 'ses_root',
+          parkable: true,
+          questions: [{ question: 'Ship it?', header: 'Ship', options: [{ label: 'Yes' }, { label: 'No' }] }],
+        }, { params })).status(200).body().has('$.live_wait_ms', 0);
+        (await parked.sandbox.post('/v1/workspaces/:projectId/turn-permission', {
+          session_id: parked.sessionId,
+          request_id: 'perm_sess67',
+          runtime_session_id: 'ses_root',
+          permission: 'bash',
+          patterns: ['git push origin main'],
+          tool: 'bash',
+          args_hash: PUSH_HASH,
+          args: { command: 'git push origin main' },
+        }, { params })).status(200).body().has('$.live_wait_ms', 0);
+        const kinds = (await asksOf(author)).map((a) => a.kind).sort().join();
+        if (kinds !== 'permission,question') throw new Error(`the owner lists ${kinds}`);
+      });
+
+      await ctx.step('with oversight off, an admin lists none of its asks and cannot answer one (403 ASK_SESSION_NOT_VISIBLE, nothing recorded)', async () => {
+        if ((await asksOf(admin)).length !== 0) throw new Error('an admin lists the asks of a private session it cannot open');
+        const [question, permission] = ['question', 'permission'].map((kind) => `${kind}:`);
+        const ids = (await asksOf(author)).map((a) => a.id);
+        const questionId = ids.find((id) => id.startsWith(question!))!;
+        const permissionId = ids.find((id) => id.startsWith(permission!))!;
+        (await ctx.client.as(admin).post(answerRoute, { answers: [['Yes']] }, { params: { ...params, askId: questionId } }))
+          .status(403).body().has('$.code', 'ASK_SESSION_NOT_VISIBLE');
+        (await ctx.client.as(admin).post(answerRoute, { dismiss: true }, { params: { ...params, askId: questionId } }))
+          .status(403).body().has('$.code', 'ASK_SESSION_NOT_VISIBLE');
+        (await ctx.client.as(admin).post(answerRoute, { reply: 'once' }, { params: { ...params, askId: permissionId } }))
+          .status(403).body().has('$.code', 'ASK_SESSION_NOT_VISIBLE');
+        if ((await answeredAt('que_sess67')) !== null) throw new Error('a refused answer closed the question');
+        if ((await asksOf(author)).length !== 2) throw new Error('a refused decision took an ask off the owner\'s list');
+      });
+
+      await ctx.step('with oversight on, the admin lists the question and answers it → 200; the answer is queued for the session as the admin', async () => {
+        (await setOversight(true)).status(200).body().has('$.enabled', true);
+        await eventually('the admin lists the asks', async () => (await asksOf(admin)).length === 2);
+        const questionId = (await asksOf(admin)).find((a) => a.kind === 'question')!.id;
+        (await ctx.client.as(admin).post(answerRoute, { answers: [['Yes']] }, { params: { ...params, askId: questionId } }))
+          .status(200).body().has('$.ok', true);
+        if ((await answeredAt('que_sess67')) === null) throw new Error('the answer did not close the question');
+        const { rows } = await db.query(
+          "SELECT actor_user_id, status FROM kortix.session_lifecycle_commands WHERE session_id = $1 AND idempotency_key = $2",
+          [parked.sessionId, `question:${parked.sessionId}:que_sess67`],
+        );
+        if (rows.length !== 1 || rows[0].actor_user_id !== admin.userId || rows[0].status === 'dead_lettered') {
+          throw new Error(`answer delivery row: ${JSON.stringify(rows)}`);
+        }
+      });
+    } finally {
+      await setOversight(false).catch(() => {});
+      await parked.cleanup();
+      await db.end();
+    }
+  },
+);

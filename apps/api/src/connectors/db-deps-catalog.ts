@@ -1,6 +1,8 @@
 /** The connector lists: the gateway catalog a principal can use (listCatalog) and the admin dashboard list (listConnectors). */
+import { unannotatedActionRisk } from './action-risk';
 import { likelyToolRisk } from './policy-templates';
-import { mapLimit } from '@kortix/registry';
+import type { Risk } from './types';
+import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import {
   connectorConnections,
   connectorActions,
@@ -21,7 +23,7 @@ import {
 import { config } from '../config';
 import { db } from '../shared/db';
 import { hideSupersededSlack } from './channel-rules';
-import { resolveFallbackIcons } from './connector-icon';
+import { connectorIconsFor } from './connector-icons-live';
 import { connectorCatalogIcons } from './connector-catalog';
 import { buildAdminConnectorViews, signedInComposioSlugs } from './connector-list';
 import {
@@ -157,7 +159,7 @@ export async function listCatalog(
   // Resolution and account listing share one request-local snapshot. Concurrency
   // only bounds channel install reads; it does not hide per-entry SQL fan-out.
   const CATALOG_RESOLVE_CONCURRENCY = 8;
-  const resolved = await mapLimit(conns, CATALOG_RESOLVE_CONCURRENCY, async (row): Promise<CatalogConnector | null> => {
+  const resolved = await mapWithConcurrency(conns, CATALOG_RESOLVE_CONCURRENCY, async (row): Promise<CatalogConnector | null> => {
     // Per-agent assignment: an agent only sees connectors its grant lists —
     // consistent with the call gate, so it never lists a tool it can't invoke.
     // This is the ONLY access gate — connectors are project-wide visible to
@@ -199,7 +201,17 @@ export async function listCatalog(
         !preloaded.catalogCredentialConnectionIds.has(connection.connectionId)) return null;
     }
     const connectorPolicies = policiesByConnector.get(row.connectorId) ?? [];
-    const actions = actionsByConnector.get(row.connectorId) ?? [];
+    // The risk the gateway enforces (action-risk.ts), so the catalog filters
+    // and labels actions the way a call is gated.
+    const actions = (actionsByConnector.get(row.connectorId) ?? []).map((a) => ({
+      ...a,
+      risk: unannotatedActionRisk(row.providerType, {
+        path: a.path,
+        description: a.description,
+        risk: a.risk as Risk,
+        bindingKind: (a.binding as { kind?: string } | null)?.kind ?? null,
+      }),
+    }));
     // The same set layer the gateway applies: the catalog never advertises a
     // tool the agent's set blocks, and a missing set lists no tool at all.
     const setName = agentPolicySet(p.agentGrant, canonicalConnectorAlias(row.slug));
@@ -504,18 +516,8 @@ export async function listConnectors(
     }
   }
   for (const slug of authorizedComposioSlugs) connectedSlugs.add(slug);
-  const fallbackIcons = await resolveFallbackIcons(
-    conns.map((row) => ({
-      slug: row.slug,
-      name: row.name,
-      provider: row.providerType,
-      config: row.config,
-    })),
-    {
-      composioLogo: async (app) =>
-        config.COMPOSIO_API_KEY ? (await import('./composio')).composioToolkitLogo(app) : null,
-      catalogIcons: connectorCatalogIcons,
-    },
+  const fallbackIcons = await connectorIconsFor(
+    conns.map((row) => ({ slug: row.slug, name: row.name, provider: row.providerType, config: row.config })),
   );
   const candidates = conns.map((row) => {
     const { auth, hasAuth } = authOf(row);
@@ -529,10 +531,7 @@ export async function listConnectors(
       name: row.name,
       provider: row.providerType,
       platform: channelPlatform(row.config),
-      iconUrl:
-        typeof config?.icon_url === 'string' && config.icon_url
-          ? config.icon_url
-          : (fallbackIcons.get(row.slug) ?? null),
+      iconUrl: fallbackIcons.get(row.slug) ?? null,
       // A composio connector whose authorization never completed reports
       // `needs_auth` rather than the stored `active`. The gateway already
       // refuses every call on such a connector, so reporting `active` made the
@@ -566,18 +565,21 @@ export async function listConnectors(
       actions: (config?.catalog_source === 'member' && !catalogVisible(row.connectorId)
         ? []
         : (actionsByConnector.get(row.connectorId) ?? [])
-      ).map((a) => ({
+      ).map((a) => {
+        const risk = unannotatedActionRisk(row.providerType, { path: a.path, description: a.description, risk: a.risk as Risk });
+        return {
         path: a.path,
         name: a.name,
         description: a.description ?? '',
-        risk: a.risk,
-        likely_risk: likelyToolRisk(row.providerType, a.path, a.risk),
+        risk,
+        likely_risk: likelyToolRisk(row.providerType, a.path, risk),
         // The full per-action JSON Schema is the bulk of this route's payload
         // (1.6 MB on prod). It is included unless the caller passes
         // `includeSchemas: false` (`?include_schemas=false`): baked sandbox
         // CLIs read it and cannot be updated in place.
         inputSchema: options.includeSchemas === false ? null : (a.inputSchema ?? null),
-      })),
+        };
+      }),
       requestAuthType: auth.type,
       requiresAuth: hasAuth,
       secretIdentifier: row.authSecret,

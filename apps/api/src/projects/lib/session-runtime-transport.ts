@@ -1,5 +1,5 @@
 /**
- * The API's own client for the daemon's `/kortix/runtime/*` namespace (`/kortix/opencode/*` on a pre-W3 daemon).
+ * The API's own client for the daemon's `/kortix/runtime/*` namespace.
  *
  * Two calls, both over the EXISTING sandbox transport (`resolveSandboxIngress`
  * + `buildSandboxUpstreamHeaders` — the same resolver the `/v1/p/` proxy and
@@ -10,10 +10,10 @@
  *     wire, `If-None-Match` honoured.
  *   • {@link openRuntimeEventStream} — `GET /kortix/runtime/events?since=&epoch=&schema=`,
  *     an SSE body handed back UNREAD so the caller can pump it.
- *   • {@link fetchRuntimeMessages} — `GET /kortix/runtime/messages/:sessionId`,
- *     one transcript page. Every harness serves it.
  *   • {@link fetchRuntimePending} — `GET /kortix/runtime/pending`, the thread
  *     statuses and open asks of a box that serves its session log.
+ *   • {@link fetchRuntimeLogPage} — `GET /kortix/runtime/log`, the box's own
+ *     newest page of a thread of its session log (`GET …/log?live=1`).
  *
  * ─── THE STREAM IS NEVER BUFFERED ──────────────────────────────────────────
  * WS-Z1's requirement, and the reason it is stated so plainly: a buffered
@@ -24,6 +24,7 @@
  * fills, which is the same defect wearing a compression hat.
  */
 
+import { readCapped } from '../../channels/core/download';
 import {
   buildSandboxUpstreamHeaders,
   resolveSandboxIngress,
@@ -73,44 +74,9 @@ export async function runtimeDaemonEndpoint(
 
 /** The daemon's Runtime API since W3. */
 const RUNTIME_API = '/kortix/runtime';
-/**
- * Its path on a daemon built before W3.
- * @deprecated Pre-W3 OpenCode path (/kortix/opencode); use RUNTIME_API.
- */
-const LEGACY_RUNTIME_API = '/kortix/opencode';
-/**
- * Sandboxes whose daemon answered only the pre-W3 path.
- * @deprecated Pre-W3 OpenCode path (/kortix/opencode); use RUNTIME_API.
- */
-// ponytail: per-process memo, cleared when full; a box that updates its daemon
-// keeps the legacy path here until the memo clears or the process restarts.
-const legacyRuntimeApi = new Set<string>();
-const LEGACY_RUNTIME_API_MEMO_MAX = 5_000;
-
-/**
- * Call the Runtime API at `/kortix/runtime<path>`, or at its pre-W3 path on a
- * daemon that does not serve the new one: that daemon answers 404 JSON from its
- * `/kortix/*` catch-all, or, older still, the runtime's HTML shell.
- */
-async function fetchRuntimeApi(
-  externalId: string,
-  url: (base: string) => URL | string,
-  init: RequestInit,
-): Promise<Response> {
-  if (!legacyRuntimeApi.has(externalId)) {
-    const response = await fetch(url(RUNTIME_API), init);
-    const html = (response.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html');
-    if (response.status !== 404 && !html) return response;
-    await response.body?.cancel().catch(() => {});
-    if (legacyRuntimeApi.size >= LEGACY_RUNTIME_API_MEMO_MAX) legacyRuntimeApi.clear();
-    legacyRuntimeApi.add(externalId);
-  }
-  return fetch(url(LEGACY_RUNTIME_API), init);
-}
-
-/** Test seam: forget which sandboxes answered only the pre-W3 path. */
-export function resetLegacyRuntimeApiForTests(): void {
-  legacyRuntimeApi.clear();
+/** Call the Runtime API at `/kortix/runtime<path>`. */
+function fetchRuntimeApi(url: (base: string) => URL | string, init: RequestInit): Promise<Response> {
+  return fetch(url(RUNTIME_API), init);
 }
 
 export type RuntimeStateFetch =
@@ -147,7 +113,7 @@ export async function fetchRuntimeState(
 
   try {
     const url = endpoint.url;
-    const response = await fetchRuntimeApi(target.externalId, (api) => `${url}${api}/state`, {
+    const response = await fetchRuntimeApi((api) => `${url}${api}/state`, {
       headers,
       signal: options.signal ?? AbortSignal.timeout(RUNTIME_STATE_TIMEOUT_MS),
     });
@@ -165,58 +131,13 @@ export async function fetchRuntimeState(
   }
 }
 
-export type RuntimeMessagesFetch =
-  | { ok: true; messages: unknown[] }
-  | { ok: false; reason: string; status: number | null };
-
-/**
- * Read the newest `limit` messages of one conversation, oldest first, as the
- * daemon projects them (`{ info, parts }` envelopes). Gzipped on the wire like
- * `/state`. A failure carries a machine reason, never the daemon's body.
- */
-export async function fetchRuntimeMessages(
-  target: DaemonCallTarget,
-  sessionId: string,
-  options: { limit: number; signal?: AbortSignal },
-): Promise<RuntimeMessagesFetch> {
-  let endpoint: { url: string; headers: Record<string, string> } | null;
-  try {
-    endpoint = await runtimeDaemonEndpoint(target);
-  } catch (error) {
-    return { ok: false, reason: reasonOf(error), status: null };
-  }
-  if (!endpoint) return { ok: false, reason: 'no_service_key', status: null };
-
-  const base = endpoint.url;
-  const url = (api: string) => {
-    const next = new URL(`${base}${api}/messages/${encodeURIComponent(sessionId)}`);
-    next.searchParams.set('limit', String(options.limit));
-    return next;
-  };
-  try {
-    const response = await fetchRuntimeApi(target.externalId, url, {
-      headers: { ...endpoint.headers, Accept: 'application/json', 'Accept-Encoding': 'gzip' },
-      signal: options.signal ?? AbortSignal.timeout(RUNTIME_STATE_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
-      return { ok: false, reason: `daemon_${response.status}`, status: response.status };
-    }
-    const body = (await response.json()) as { messages?: unknown };
-    return { ok: true, messages: Array.isArray(body.messages) ? body.messages : [] };
-  } catch (error) {
-    return { ok: false, reason: reasonOf(error), status: null };
-  }
-}
-
 export type RuntimePendingFetch =
   | { ok: true; body: unknown }
   | { ok: false; reason: string; status: number | null };
 
 /**
  * Read `GET /kortix/runtime/pending` once: what each thread of the session does
- * and what waits on a person. Only a box that serves its session log
- * (`runtime.log.v1`) is asked, so there is no pre-W3 path to fall back to.
+ * and what waits on a person (`runtime.log.v1`).
  */
 export async function fetchRuntimePending(
   target: DaemonCallTarget,
@@ -234,6 +155,82 @@ export async function fetchRuntimePending(
       return { ok: false, reason: `daemon_${response.status}`, status: response.status };
     }
     return { ok: true, body: await response.json() };
+  } catch (error) {
+    return { ok: false, reason: reasonOf(error), status: null };
+  }
+}
+
+export type RuntimeLogPageFetch =
+  | { ok: true; body: unknown }
+  | { ok: false; reason: string; status: number | null };
+
+/**
+ * The ceilings of a box answer `GET …/log?live=1` reads. The box runs code its session controls,
+ * so its answer is untrusted; past a ceiling the stored log answers.
+ *  - Bytes, decompressed: 2 MiB, the stored page's own budget (`SESSION_LOG_PAGE_MAX_BYTES`), so
+ *    a live answer costs a caller no more than a stored one. Real pages of 40 messages measured
+ *    3–430 kB on prod boxes (2026-11-24).
+ *  - Structural tokens (`{`, `[` and `,` outside strings), counted before `JSON.parse`: 50,000.
+ *    The heap a parse builds grows with them, not with the bytes. Real pages: at most 2,436.
+ */
+export const RUNTIME_LOG_PAGE_MAX_BYTES = 2 * 1024 * 1024;
+export const RUNTIME_LOG_PAGE_MAX_TOKENS = 50_000;
+
+/**
+ * True when a JSON text holds more than `max` structural tokens (`{`, `[` and `,` outside its
+ * strings). One pass over the bytes; a UTF-8 continuation byte is never a quote or a backslash.
+ */
+export function jsonStructureExceeds(bytes: Uint8Array, max: number): boolean {
+  let count = 0;
+  let inString = false;
+  let escaped = false;
+  for (const byte of bytes) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (byte === 0x5c) escaped = true;
+      else if (byte === 0x22) inString = false;
+    } else if (byte === 0x22) inString = true;
+    else if ((byte === 0x7b || byte === 0x5b || byte === 0x2c) && ++count > max) return true;
+  }
+  return false;
+}
+
+/** The box's answer as JSON, read up to {@link RUNTIME_LOG_PAGE_MAX_BYTES} and {@link RUNTIME_LOG_PAGE_MAX_TOKENS}. */
+export async function readRuntimeLogPageBody(response: Response): Promise<RuntimeLogPageFetch> {
+  const bytes = await readCapped(response, RUNTIME_LOG_PAGE_MAX_BYTES);
+  if (!bytes) return { ok: false, reason: 'too_large', status: response.status };
+  if (jsonStructureExceeds(bytes, RUNTIME_LOG_PAGE_MAX_TOKENS)) return { ok: false, reason: 'too_complex', status: response.status };
+  try {
+    return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { ok: false, reason: 'invalid_json', status: response.status };
+  }
+}
+
+/**
+ * Read `GET /kortix/runtime/log` once: the box's newest page of one thread
+ * (`runtime.log.v1`), within the ceilings of {@link readRuntimeLogPageBody}. The page's shape
+ * is not validated here. `signal` bounds the read; the caller sets the budget.
+ */
+export async function fetchRuntimeLogPage(
+  target: DaemonCallTarget,
+  query: { thread: string | null; limit: number },
+  signal: AbortSignal,
+): Promise<RuntimeLogPageFetch> {
+  try {
+    const endpoint = await runtimeDaemonEndpoint(target);
+    if (!endpoint) return { ok: false, reason: 'no_service_key', status: null };
+    const params = new URLSearchParams({ limit: String(query.limit) });
+    if (query.thread) params.set('thread', query.thread);
+    const response = await fetch(`${endpoint.url}${RUNTIME_API}/log?${params.toString()}`, {
+      headers: { ...endpoint.headers, Accept: 'application/json', 'Accept-Encoding': 'gzip' },
+      signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return { ok: false, reason: `daemon_${response.status}`, status: response.status };
+    }
+    return await readRuntimeLogPageBody(response);
   } catch (error) {
     return { ok: false, reason: reasonOf(error), status: null };
   }
@@ -322,7 +319,7 @@ export async function openRuntimeEventStream(
   // it. It is removed only when the attach FAILS.
   let attached = false;
   try {
-    const response = await fetchRuntimeApi(target.externalId, url, {
+    const response = await fetchRuntimeApi(url, {
       headers: {
         ...endpoint.headers,
         Accept: 'text/event-stream',

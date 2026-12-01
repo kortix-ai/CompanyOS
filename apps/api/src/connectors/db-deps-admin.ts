@@ -13,7 +13,7 @@ import type { ChannelPlatform } from '../projects/connectors';
 import { db } from '../shared/db';
 import { validateConnectorSecretBinding } from './connector-secret-binding';
 import { commitConnectorAuthSecret } from './manifest-auth-secret';
-import { credentialExists } from './credentials';
+import { credentialExists, ensureDefaultConnection } from './credentials';
 import {
   getConnectorConfigFromManifest,
   getConnectorPoliciesFromManifest,
@@ -31,6 +31,7 @@ import {
 } from './policy';
 import { type PolicyArgCondition, isValidMatcher } from '@kortix/manifest-schema';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
+import { unannotatedActionRisk } from './action-risk';
 import { likelyToolRisk } from './policy-templates';
 import {
   ensureComputerConnector,
@@ -105,6 +106,25 @@ export async function setConnectorSecretBinding(
     .update(connectors)
     .set({ authSecret: secretIdentifier, updatedAt: new Date() })
     .where(eq(connectors.connectorId, connector.connectorId));
+  // The bound key is the workspace's shared account. Sync seeds no project
+  // account for a keyed connector (KRTX-2317), and a call reads a connector's
+  // bound key only through the PINNED project account (db-deps-gateway
+  // `resolveCredential`). Without both, the list read the connector as
+  // connected while every call answered `connector_not_connected` or
+  // `needs_auth`. A project account someone already pinned stays the default.
+  const sharedAccountId = await ensureDefaultConnection({ projectId, connectorId: connector.connectorId });
+  await db
+    .update(connectorConnections)
+    .set({ isDefault: true, updatedAt: new Date() })
+    .where(
+      and(
+        eq(connectorConnections.connectionId, sharedAccountId),
+        eq(connectorConnections.ownerType, 'project'),
+        sql`not exists (select 1 from kortix.connector_connections pinned
+              where pinned.connector_id = ${connector.connectorId}
+                and pinned.owner_type = 'project' and pinned.is_default)`,
+      ),
+    );
   // Same as storing a credential: an MCP connector re-lists its tools with it now.
   const sync = await rematerializeCatalogAfterCredentialUpdate({
     projectId,
@@ -210,7 +230,13 @@ export async function getConnectorPolicies(
       .select()
       .from(connectorActions)
       .where(eq(connectorActions.connectorId, row.connectorId))
-      .then((stored) => withComputerCatalog(row.connectorId, row.providerType, stored)),
+      .then((stored) =>
+        withComputerCatalog(row.connectorId, row.providerType, stored).map((a) => ({
+          ...a,
+          // The risk the gateway enforces (action-risk.ts).
+          risk: unannotatedActionRisk(row.providerType, { path: a.path, description: a.description, risk: a.risk as Risk }),
+        })),
+      ),
   ]);
   const sensitive = (row.config as { sensitive?: unknown } | null)?.sensitive === true;
   const effective = projectEffectivePolicies(slug, row.providerType, actions, projectPolicies, base, setRules, defaultMode, sensitive);

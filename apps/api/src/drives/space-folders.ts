@@ -4,8 +4,9 @@
 // and never fails the request.
 
 import { projectSessions, sessionSandboxes } from '@kortix/db';
-import { spaceDriveFolders } from '@kortix/shared';
+import { sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { and, eq } from 'drizzle-orm';
+import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
@@ -67,6 +68,19 @@ export async function makeChannelFolders(accountId: string, projectId: string, s
   }
 }
 
+/** A space's folder (`sessionGroupDriveFolder`, flag `session_groups`). Best effort, like a channel's: a failure is logged. */
+export async function makeSessionGroupFolder(accountId: string, projectId: string, groupId: string): Promise<void> {
+  try {
+    const drive = await driveWhenOn(accountId, projectId);
+    const folder = sessionGroupDriveFolder(groupId);
+    if (drive && folder) await makeFolders(drive, [folder]);
+  } catch (err) {
+    logger.warn(`[drives] the folder of space ${groupId} in project ${projectId} was not made`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
 /**
  * A DM's files folder `<personal>/Agents/<agent>` and its agent memory folder
  * `<personal>/Memory/<agent>`, in the member's own folder (made first when they
@@ -93,7 +107,8 @@ export async function makeDmFolders(accountId: string, projectId: string, userId
  * `drives` flag: a rename while Drive is off still moves the folder, so Drive
  * turned back on finds it. A channel that never had a folder moves nothing.
  * Then the channel's running threads get notes that name the new path, off
- * the response path: their mounts did not change, so nothing else rewrites them.
+ * the response path. With `chat` on, their boxes also remount the folder at
+ * its new path (they mount it by path, `sessionSpaceFolder`).
  */
 export async function moveChannelFolder(
   projectId: string,
@@ -109,6 +124,16 @@ export async function moveChannelFolder(
       const to = spaceDriveFolders('channel', toSlug, null)!.files;
       await moveDriveFolder(drive, from, to, () => undefined);
       noteDriveWrite(drive.driveId);
+      // With `chat` on, the channel's threads mount its folder by path
+      // (`sessionSpaceFolder`), not through a grant: their running boxes
+      // remount it at its new path. Off the response path.
+      if (await projectFeatureFlagEnabled(projectId, 'chat')) {
+        void enforceProjectMounts(drive).catch((err: unknown) =>
+          logger.warn(`[drives] the threads of #${toSlug} in project ${projectId} did not remount the moved folder`, {
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
     }
   } catch (err) {
     if (!(err instanceof DriveStorageError && err.status === 404)) {

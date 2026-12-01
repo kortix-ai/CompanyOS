@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { loadFileSet } from './load-file-set';
+import { isMigrationFile } from './migration-files';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -118,6 +119,21 @@ export interface LintResult {
   warnings: string[];
 }
 
+/** Shared by both lint paths: an unresolved merge-conflict marker fails the file. */
+function checkMergeConflictMarkers(filename: string, raw: string): string[] {
+  if (/^(<{7}|={7}|>{7})/m.test(raw)) {
+    return [
+      `${filename}: contains an unresolved merge-conflict marker (<<<<<<< / ======= / >>>>>>>).`,
+    ];
+  }
+  return [];
+}
+
+// Merged before this rule: #12938 and #12944 shipped the same slug and the
+// same constraint, and the second failed every deploy with 42710. Its runtime
+// correction is in migration-runtime-overrides.ts.
+const DUPLICATE_SLUG_ALLOWED = new Set(['20261120094700000_trigger_admissions_workspace_twin.sql']);
+
 // Set-level invariant: every migration's 17-digit timestamp must be unique.
 // (Ordering within a checkout is the sorted filename order; "a new migration
 // must come AFTER every merged one" is enforced by the git-aware sequence gate
@@ -135,6 +151,21 @@ export function lintMigrationSet(filenames: string[]): string[] {
       );
     } else {
       seen.set(ts, f);
+    }
+  }
+  // Two migrations with one slug are almost always two branches doing the same
+  // change (the trigger-admissions twin above). Merge dev and drop yours.
+  const slugs = new Map<string, string>();
+  for (const f of filenames) {
+    if (!TS_RE.test(f)) continue;
+    const slug = f.replace(/^\d{17}_/, '').replace(/\.(concurrent\.ts|sql)$/, '');
+    const first = slugs.get(slug);
+    if (first && !DUPLICATE_SLUG_ALLOWED.has(f)) {
+      errors.push(
+        `${f}: duplicate migration slug "${slug}" (also ${first}). Another migration already makes this change: merge dev and check it before you add a second one.`,
+      );
+    } else if (!first) {
+      slugs.set(slug, f);
     }
   }
   return errors;
@@ -234,11 +265,7 @@ function lintConcurrentMigration(
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (/^(<{7}|={7}|>{7})/m.test(raw)) {
-    errors.push(
-      `${filename}: contains an unresolved merge-conflict marker (<<<<<<< / ======= / >>>>>>>).`,
-    );
-  }
+  errors.push(...checkMergeConflictMarkers(filename, raw));
   if (raw.trim().length === 0) {
     errors.push(`${filename}: empty file.`);
     return { errors, warnings };
@@ -332,11 +359,7 @@ export function lintMigration(filename: string, raw: string, options: LintOption
     );
   }
 
-  if (/^(<{7}|={7}|>{7})/m.test(raw)) {
-    errors.push(
-      `${filename}: contains an unresolved merge-conflict marker (<<<<<<< / ======= / >>>>>>>).`,
-    );
-  }
+  errors.push(...checkMergeConflictMarkers(filename, raw));
 
   if (stripComments(raw).length === 0) {
     errors.push(
@@ -460,7 +483,7 @@ export function mergedMigrationFiles(opts: { repoRoot?: string } = {}): string[]
     .toString()
     .split('\n')
     .map((path) => path.split('/').at(-1) ?? '')
-    .filter((f) => f.endsWith('.sql') || f.endsWith('.concurrent.ts'));
+    .filter(isMigrationFile);
 }
 
 function main(): void {
@@ -469,9 +492,7 @@ function main(): void {
   const grandfathered = loadFileSet(GRANDFATHER_FILE);
   const backfillGrandfathered = loadFileSet(BACKFILL_GRANDFATHER_FILE);
   const lockTimeoutGrandfathered = loadFileSet(CONCURRENT_LOCK_TIMEOUT_GRANDFATHER_FILE);
-  const files = readdirSync(DIR)
-    .filter((f) => f.endsWith('.sql') || f.endsWith('.concurrent.ts'))
-    .sort();
+  const files = readdirSync(DIR).filter(isMigrationFile).sort();
   if (files.length === 0) errors.push('No migration files found in packages/db/migrations/.');
 
   for (const f of files) {

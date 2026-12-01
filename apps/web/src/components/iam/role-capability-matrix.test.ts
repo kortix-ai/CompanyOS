@@ -4,7 +4,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Permission } from '@/lib/iam-client';
-import type { CapabilityScope } from './role-capability-matrix';
 import {
   applyBulk,
   applyCell,
@@ -15,7 +14,8 @@ import {
   foldSelection,
   permissionLabel,
   unmappedLeaves,
-} from './role-capability-matrix';
+  type CapabilityScope,
+} from './role-capability-model';
 
 /**
  * The matrix is a DISPLAY over the same leaf strings the IAM engine reads, so
@@ -242,37 +242,8 @@ describe('the built-in member role reads no directory', () => {
 });
 
 describe('the area table covers the catalog', () => {
-  test('Artifact comments have an independent cell without file or Artifact writes', () => {
-    const area = buildAreaTable('project', CATALOG).find((entry) => entry.key === 'artifacts')!;
-    expect(area.comment).toEqual(['project.artifact.comment']);
-    expect(area.edit).not.toContain('project.artifact.comment');
-    const edit = applyCell('project', new Set(), 'artifacts', 'edit', true, CATALOG);
-    expect(edit.has('project.artifact.comment')).toBe(false);
-    for (const action of ['project.artifact.write', 'project.artifact.manage', 'project.artifact.public']) {
-      expect(edit.has(action)).toBe(true);
-    }
-    const next = applyCell('project', new Set(), 'artifacts', 'comment', true, CATALOG);
-    expect(sorted(next)).toEqual(['project.artifact.comment', 'project.artifact.read']);
-    const fold = foldSelection('project', CATALOG, next);
-    const row = fold.areas.find((entry) => entry.area.key === 'artifacts')!;
-    expect(row.comment.state).toBe('on');
-    expect(row.edit.state).toBe('off');
-    expect(sorted(expandFold(fold))).toEqual(sorted(next));
-    expect(fold.selectedCount).toBe(2);
-  });
-
-  test('removing Artifact read removes comments while removing comments preserves writes', () => {
-    const next = applyCell('project', new Set(), 'artifacts', 'comment', true, CATALOG);
-    const withEdit = applyCell('project', next, 'artifacts', 'edit', true, CATALOG);
-    const withoutComments = applyCell('project', withEdit, 'artifacts', 'comment', false, CATALOG);
-    expect(withoutComments.has('project.artifact.comment')).toBe(false);
-    expect(withoutComments.has('project.artifact.write')).toBe(true);
-    expect(withoutComments.has('project.artifact.read')).toBe(true);
-    expect(applyCell('project', next, 'artifacts', 'view', false, CATALOG).has('project.artifact.comment')).toBe(false);
-  });
-
   test('the seeded catalog is the shape the matrix expects (drift alarm)', () => {
-    expect(PROJECT_LEAVES.length).toBe(56);
+    expect(PROJECT_LEAVES.length).toBe(57);
     // 31 since Kortix Capture's `capture.read_all` and `capture.manage` (20261015003000001).
     expect(ACCOUNT_LEAVES.length).toBe(31);
     // The retired spellings must not come back: `project.cr.*` collapsed into
@@ -305,7 +276,7 @@ describe('the area table covers the catalog', () => {
     for (const scope of ['project', 'account'] as const) {
       const seen = new Set<string>();
       for (const area of buildAreaTable(scope, CATALOG)) {
-        for (const leaf of [...area.view, ...area.comment, ...area.edit]) {
+        for (const leaf of [...area.view, ...area.edit]) {
           expect(seen.has(leaf)).toBe(false);
           seen.add(leaf);
         }
@@ -317,7 +288,7 @@ describe('the area table covers the catalog', () => {
     for (const scope of ['project', 'account'] as const) {
       const known = new Set(CATALOG.filter((a) => a.resource_type === scope).map((a) => a.action));
       for (const area of buildAreaTable(scope, CATALOG)) {
-        for (const leaf of [...area.view, ...area.comment, ...area.edit]) {
+        for (const leaf of [...area.view, ...area.edit]) {
           expect({ scope, leaf, known: known.has(leaf) }).toEqual({ scope, leaf, known: true });
         }
       }
@@ -340,14 +311,14 @@ describe('foldSelection → expandFold is lossless', () => {
     const fold = foldSelection('project', CATALOG, new Set());
     expect([...expandFold(fold)]).toEqual([]);
     expect(fold.selectedCount).toBe(0);
-    expect(fold.totalCount).toBe(56);
+    expect(fold.totalCount).toBe(57);
   });
 
   test('a full project role round-trips', () => {
     const selected = new Set(PROJECT_LEAVES);
     const fold = foldSelection('project', CATALOG, selected);
     expect(sorted(expandFold(fold))).toEqual(sorted(selected));
-    expect(fold.selectedCount).toBe(56);
+    expect(fold.selectedCount).toBe(57);
     expect(fold.areas.every((a) => a.view.state !== 'partial' && a.edit.state !== 'partial')).toBe(
       true,
     );
@@ -376,16 +347,14 @@ describe('cell state', () => {
     return { view: row.view.state, edit: row.edit.state, partial: row.partial };
   }
 
-  test('the built-in manager reads as fully checked in every cell', () => {
+  test('the built-in manager does not gain the new session inventory permission', () => {
     const fold = foldSelection('project', CATALOG, new Set(PROJECT_MANAGER));
-    // The `git` cell used to read `partial` because the client table still
-    // carried `project.cr.open` / `project.cr.merge`, which no role ever held.
-    // The catalog dropped them, so the manager is now on everywhere.
-    expect(fold.areas.filter((a) => a.partial).map((a) => a.area.key)).toEqual([]);
-    expect(fold.areas.every((a) => a.view.state === 'on' && a.edit.state === 'on')).toBe(true);
-    expect(PROJECT_MANAGER).toContain('project.artifact.comment');
-    expect(roleActions('member', 'project')).toContain('project.artifact.comment');
-    expect(fold.areas.find((row) => row.area.key === 'artifacts')?.comment.state).toBe('on');
+    expect(PROJECT_MANAGER).not.toContain('project.session.list');
+    expect(fold.areas.filter((a) => a.partial).map((a) => a.area.key)).toEqual(['sessions']);
+    const sessions = fold.areas.find((a) => a.area.key === 'sessions');
+    expect(sessions?.view.state).toBe('partial');
+    expect(sessions?.edit.state).toBe('on');
+    expect(sorted(expandFold(fold))).toEqual(sorted(new Set(PROJECT_MANAGER)));
   });
 
   test('the member floor role reads as partial where §7 splits a cell', () => {
@@ -642,7 +611,6 @@ describe('label fallbacks', () => {
         key: 'brand_new_area',
         label: 'Brand New Area',
         view: ['x.brand_new_area.read'],
-        comment: [],
         edit: ['x.brand_new_area.write'],
       },
     ]);

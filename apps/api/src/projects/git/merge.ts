@@ -20,6 +20,7 @@ import {
   parseRawDiff,
   type RawChange,
   resolveBranchTip,
+  resolveCommitShaAt,
 } from './commits';
 import type {
   BranchDiffSummary,
@@ -44,7 +45,10 @@ export async function getMergeBase(
 ): Promise<string | null> {
   validateRef(baseRef);
   validateRef(headRef);
-  const repoPath = await refreshMirror(project);
+  return mergeBaseAt(await refreshMirror(project), baseRef, headRef);
+}
+
+async function mergeBaseAt(repoPath: string, baseRef: string, headRef: string): Promise<string | null> {
   try {
     const result = await runGit(
       ['merge-base', `refs/heads/${baseRef}`, `refs/heads/${headRef}`],
@@ -106,11 +110,28 @@ export interface BranchAheadState {
 }
 
 /**
- * Resolve both branch tips and decide whether head is ahead of base. The
- * mirror serves refs up to KORTIX_GIT_REFRESH_INTERVAL_MS stale and the
- * caller (CR open) typically runs moments after the author's `git push` —
- * so when the cached refs say "not ahead", force ONE fetch and re-check
- * before answering: a just-pushed branch must never read as empty.
+ * The live tips of a change request's two branches. The head is asked of the
+ * remote: a session branch push is noted only in the API process that
+ * proxied it, so another process's mirror can hold the previous tip for one
+ * refresh interval. The base needs only a tip proof: every base move Kortix
+ * makes or proxies reaches every process.
+ */
+export async function resolveLiveBranchTips(
+  project: GitBackedProject,
+  baseRef: string,
+  headRef: string,
+): Promise<{ baseSha: string; headSha: string }> {
+  const headSha = await resolveBranchTip(project, headRef, true);
+  const baseSha = await resolveBranchTip(project, baseRef, 'tip-proof');
+  return { baseSha, headSha };
+}
+
+/**
+ * Resolve both branch tips (`resolveLiveBranchTips`) and decide whether head
+ * is ahead of base. The caller (CR open) typically runs moments after the
+ * author's `git push`. When the refs say "not ahead", force ONE full fetch
+ * and re-check before answering: a just-pushed branch must never read as
+ * empty.
  */
 export async function resolveBranchAheadState(
   project: GitBackedProject,
@@ -120,10 +141,7 @@ export async function resolveBranchAheadState(
   validateRef(baseRef);
   validateRef(headRef);
   const resolve = async (): Promise<BranchAheadState> => {
-    const [baseSha, headSha] = await Promise.all([
-      resolveBranchTip(project, baseRef),
-      resolveBranchTip(project, headRef),
-    ]);
+    const { baseSha, headSha } = await resolveLiveBranchTips(project, baseRef, headRef);
     if (baseSha === headSha) return { ahead: false, baseSha, headSha };
     const mergeBase = await getMergeBase(project, baseRef, headRef);
     return { ahead: mergeBase !== headSha, baseSha, headSha };
@@ -269,6 +287,46 @@ export function parseMergeTreeConflictPaths(stdout: string): string[] {
   return conflicts;
 }
 
+/** The head or the base branch moved after the merge was checked: nothing was merged. */
+export class HeadMovedError extends Error {
+  readonly code = 'CR_HEAD_MOVED';
+
+  constructor(readonly expected: string, readonly actual: string) {
+    super('The change request or its base branch moved after it was checked. Nothing was merged. Retry the merge.');
+    this.name = 'HeadMovedError';
+  }
+}
+
+/**
+ * The commit `mergeBranches` would land for `baseSha` and `headSha`, built in
+ * the store without moving any ref: `headSha` itself on a fast-forward, a new
+ * merge commit otherwise, null when the merge conflicts (it would not land).
+ * What a merge is allowed to do is decided on this commit, never on the
+ * change request's own diff: a merge can also undo what the base did since the
+ * branch point (a `kortix.yaml` added beside the base's `kortix.yml` wins).
+ */
+export async function wouldBeMergeCommit(
+  project: GitBackedProject,
+  repoPath: string,
+  baseSha: string,
+  headSha: string,
+): Promise<string | null> {
+  validateSha(baseSha);
+  validateSha(headSha);
+  const mergeBase = await runGit(['merge-base', baseSha, headSha], repoPath, false)
+    .then((r) => r.stdout.trim() || null)
+    .catch(() => null);
+  if (mergeBase === baseSha) return headSha;
+  await ensureMergeObjects(repoPath, mergeBase, baseSha, headSha);
+  const result = await runMergeTree(project, repoPath, baseSha, headSha);
+  if (result.exitCode !== 0) return null;
+  const treeSha = result.stdout.split('\n')[0]?.trim();
+  if (!treeSha || !/^[0-9a-f]{40}$/.test(treeSha)) throw new Error('merge-tree did not return a valid tree SHA');
+  const identity = { GIT_AUTHOR_NAME: 'Kortix', GIT_AUTHOR_EMAIL: 'noreply@kortix.ai', GIT_COMMITTER_NAME: 'Kortix', GIT_COMMITTER_EMAIL: 'noreply@kortix.ai' };
+  const commit = await runGit(['commit-tree', treeSha, '-p', baseSha, '-p', headSha, '-m', 'classify'], repoPath, false, null, identity);
+  return commit.stdout.trim();
+}
+
 export class MergeConflictError extends Error {
   readonly code = 'MERGE_CONFLICT';
 
@@ -329,9 +387,9 @@ async function ensureMergeObjects(repoPath: string, mergeBase: string | null, ba
  * conflict. Any other exit is a failure (an object the store could not
  * fetch, a bad ref) and must not read as "conflicts" with an empty list.
  */
-async function runMergeTree(project: GitBackedProject, repoPath: string, baseRef: string, headRef: string) {
+async function runMergeTree(project: GitBackedProject, repoPath: string, baseRev: string, headRev: string) {
   const result = await runGitCapture(
-    ['merge-tree', '--write-tree', '--name-only', `refs/heads/${baseRef}`, `refs/heads/${headRef}`],
+    ['merge-tree', '--write-tree', '--name-only', baseRev, headRev],
     repoPath,
     project.gitAuthToken,
     undefined,
@@ -357,19 +415,23 @@ export async function previewMerge(
 ): Promise<MergePreview> {
   validateRef(baseRef);
   validateRef(headRef);
-  const repoPath = await refreshMirror(project, true);
+  // A burst of previews (one per open request) must not each fetch the whole
+  // mirror: the head is fetched alone, the base is read inside its tip proof
+  // (every base move Kortix makes drops it). Merging still forces a full fetch.
+  const repoPath = await refreshMirror(project, true, { freshRef: headRef });
+  await refreshMirror(project, 'tip-proof', { freshRef: baseRef });
 
   const [baseSha, headSha, mergeBase] = await Promise.all([
-    resolveBranchTip(project, baseRef),
-    resolveBranchTip(project, headRef),
-    getMergeBase(project, baseRef, headRef),
+    resolveCommitShaAt(repoPath, `refs/heads/${baseRef}`),
+    resolveCommitShaAt(repoPath, `refs/heads/${headRef}`),
+    mergeBaseAt(repoPath, baseRef, headRef),
   ]);
 
   const isUpToDate = baseSha === headSha;
   const canFastForward = mergeBase === baseSha && !isUpToDate;
 
   await ensureMergeObjects(repoPath, mergeBase, baseSha, headSha);
-  const result = await runMergeTree(project, repoPath, baseRef, headRef);
+  const result = await runMergeTree(project, repoPath, `refs/heads/${baseRef}`, `refs/heads/${headRef}`);
 
   let canMerge = true;
   if (result.exitCode !== 0) {
@@ -415,6 +477,12 @@ export async function mergeBranches(
     getMergeBase(project, baseRef, headRef),
   ]);
 
+  if (options.expectedHeadSha && options.expectedHeadSha !== headSha) {
+    throw new HeadMovedError(options.expectedHeadSha, headSha);
+  }
+  if (options.expectedBaseSha && options.expectedBaseSha !== baseShaBefore) {
+    throw new HeadMovedError(options.expectedBaseSha, baseShaBefore);
+  }
   if (baseShaBefore === headSha) {
     throw new Error('Branches already point at the same commit');
   }
@@ -437,7 +505,9 @@ export async function mergeBranches(
 
   // 3-way merge.
   await ensureMergeObjects(repoPath, mergeBase, baseShaBefore, headSha);
-  const mergeTreeResult = await runMergeTree(project, repoPath, baseRef, headRef);
+  // The commits resolved above, never the refs again: a fetch between the two
+  // reads would merge a tree the caller did not check.
+  const mergeTreeResult = await runMergeTree(project, repoPath, baseShaBefore, headSha);
   if (mergeTreeResult.exitCode !== 0) {
     throw new MergeConflictError(parseMergeTreeConflictPaths(mergeTreeResult.stdout));
   }

@@ -46,8 +46,6 @@ import {
   ScrollIcon as ScrollText,
   PaperPlaneTiltIcon as Send,
   ShareNetworkIcon as Share2,
-  ShieldWarningIcon as ShieldAlert,
-  ShieldCheckIcon as ShieldCheck,
   SirenIcon as Siren,
   TagIcon as Tag,
   TargetIcon as Target,
@@ -156,7 +154,7 @@ function DuoCover({ a, b }: { a: ReactNode; b: ReactNode }) {
     <CoverBackdrop>
       <div className="absolute inset-0 flex items-center justify-center gap-3 transition-transform duration-slow ease-out group-hover:scale-[1.03] sm:gap-4">
         {a}
-        <span className="text-muted-foreground/40 text-lg font-light">×</span>
+        <span className="text-muted-foreground text-lg font-light">×</span>
         {b}
       </div>
     </CoverBackdrop>
@@ -392,11 +390,6 @@ const LOGO_COVERS: Record<string, ComponentType<UseCaseCoverProps>> = {
   'competitor-watch': () => (
     <FeatureCover glow="bg-cyan-500/15">
       <Radar weight="fill" className={cn(big, 'text-cyan-500')} />
-    </FeatureCover>
-  ),
-  'compliance-monitoring': () => (
-    <FeatureCover glow="bg-teal-500/15">
-      <ShieldCheck weight="fill" className={cn(big, 'text-teal-500')} />
     </FeatureCover>
   ),
   'contract-review': () => (
@@ -670,16 +663,6 @@ const LOGO_COVERS: Record<string, ComponentType<UseCaseCoverProps>> = {
     <FeatureCover glow="bg-blue-500/15">
       <FileSearch weight="fill" className={cn(big, 'text-blue-500')} />
     </FeatureCover>
-  ),
-  'phishing-triage': () => (
-    <DuoCover
-      a={
-        <IconTile>
-          <ShieldAlert weight="fill" className={cn(ic, 'text-red-500')} />
-        </IconTile>
-      }
-      b={<Slack />}
-    />
   ),
 };
 

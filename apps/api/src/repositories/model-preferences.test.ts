@@ -69,6 +69,16 @@ describe('getAccountModelDefaults', () => {
     expect(defaults.projects).toEqual({ p1: 'anthropic/claude-sonnet-4.6', p2: 'qwen3.7-max' });
   });
 
+  test('an explicit clear suppresses only this project’s legacy agent fallback', async () => {
+    selectRows = [
+      { scope: 'agent', scopeKey: 'retired', projectId: null, model: 'legacy-model' },
+      { scope: 'agent', scopeKey: 'retired', projectId: 'proj-a', model: '' },
+      { scope: 'agent', scopeKey: 'unrelated', projectId: 'proj-a', model: 'other-model' },
+    ];
+    expect((await getAccountModelDefaults('a1', 'proj-a')).agents).toEqual({ unrelated: 'other-model' });
+    expect((await getAccountModelDefaults('a1', 'proj-b')).agents).toEqual({ retired: 'legacy-model' });
+  });
+
   test('empty → all buckets empty', async () => {
     expect(await getAccountModelDefaults('a1')).toEqual({ account: null, agents: {}, projects: {} });
   });
@@ -209,7 +219,8 @@ describe('upsertAccountModelPreference', () => {
 describe('deleteAccountModelPreference', () => {
   test('agent scope with a projectId only targets that project\'s row', async () => {
     await deleteAccountModelPreference({ accountId: 'a1', scope: 'agent', scopeKey: 'kortix', projectId: 'proj-a' });
-    expect(deleteWhereArgs.length).toBeGreaterThan(0);
+    expect(insertedValues).toMatchObject({ accountId: 'a1', scope: 'agent', scopeKey: 'kortix', projectId: 'proj-a', model: '' });
+    expect(conflictMode).toBe('update');
   });
 
   test('agent scope without a projectId targets the legacy (project_id IS NULL) row only', async () => {
@@ -233,7 +244,7 @@ describe('getSessionAgentContext', () => {
       { agentName: 'default', metadata: {}, projectMetadata: { default_agent: 'kortix' } },
     ];
     const ctx = await getSessionAgentContext('s1');
-    expect(ctx).toEqual({ agentName: 'default', opencodeModel: null, projectDefaultAgent: 'kortix' });
+    expect(ctx).toEqual({ agentName: 'default', sessionModel: null, projectDefaultAgent: 'kortix' });
   });
 
   test('project metadata with no default_agent → projectDefaultAgent null', async () => {
@@ -254,18 +265,18 @@ describe('getSessionAgentContext', () => {
     expect(ctx?.projectDefaultAgent).toBeNull();
   });
 
-  test('still surfaces the session-level opencode_model override unchanged', async () => {
+  test('still surfaces the session-level model override unchanged', async () => {
     selectRows = [
       {
         agentName: 'release-bot',
-        metadata: { opencode_model: 'anthropic/claude-opus-4.8' },
+        metadata: { model: 'anthropic/claude-opus-4.8' },
         projectMetadata: { default_agent: 'kortix' },
       },
     ];
     const ctx = await getSessionAgentContext('s1');
     expect(ctx).toEqual({
       agentName: 'release-bot',
-      opencodeModel: 'anthropic/claude-opus-4.8',
+      sessionModel: 'anthropic/claude-opus-4.8',
       projectDefaultAgent: 'kortix',
     });
   });

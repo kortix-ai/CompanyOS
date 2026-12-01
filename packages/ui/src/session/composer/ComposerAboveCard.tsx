@@ -5,10 +5,12 @@ import { cn } from '../../lib/utils';
 import Loading from '../../primitives/loading';
 import { SESSION_NOTICE } from '@kortix/sdk';
 import { MoonIcon } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 
 import { COMPOSER_INPUT_SLOT_CLASS, type SessionChatInputProps } from './composer';
 import type { ComposerQuote } from './composer-logic';
 import { QuoteList } from './quote-list';
+import { SmoothHeight } from './smooth-height';
 
 /**
  * A full-width bar between a docked question and the card (the notice). The
@@ -32,6 +34,8 @@ export interface ComposerAboveCardDerived {
   quotes: ComposerQuote[];
   quoteListLabels: { count: string; expand: string; collapse: string; remove: string };
   handleRemoveQuote: (id: string) => void;
+  /** Inside a space: the ask about an agent the last message named from outside it (`menus/space-mentions.ts`). */
+  spaceAsk?: ReactNode;
 }
 
 export type ComposerAboveCardProps = SessionChatInputProps & ComposerAboveCardDerived;
@@ -41,6 +45,7 @@ export function ComposerAboveCard({
   quotes,
   quoteListLabels,
   handleRemoveQuote,
+  spaceAsk = null,
   aboveSlot,
   inputSlot,
   notice = null,
@@ -53,7 +58,7 @@ export function ComposerAboveCard({
   const showQueueStrip = Boolean(inputSlot);
 
   return (
-    <>
+    <SmoothHeight>
     {/*
       The "still waking" notice. Above the card, in flow, so it pushes the
       composer down rather than covering anything — the same reasoning as the
@@ -89,6 +94,8 @@ export function ComposerAboveCard({
         onRemove={handleRemoveQuote}
       />
     </div>
+
+    {spaceAsk ? <div className="mb-2 w-full">{spaceAsk}</div> : null}
 
     {/* The queued messages: their own card, under the reply quotes. */}
     {aboveSlot && <div className="mb-2 w-full empty:hidden">{aboveSlot}</div>}
@@ -171,6 +178,6 @@ export function ComposerAboveCard({
 
       </div>
     )}
-    </>
+    </SmoothHeight>
   );
 }

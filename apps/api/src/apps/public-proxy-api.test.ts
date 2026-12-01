@@ -24,6 +24,13 @@ mock.module('./viewer', () => ({
   },
 }));
 
+// The live access re-check of a public App's viewer (GHSA-6j4m-wf8w-27j2).
+let viewerHasAccess = true;
+mock.module('./access', () => ({
+  ...realAccess,
+  appAccessibleToUser: async () => viewerHasAccess,
+}));
+
 const { appApiProxyResponse } = await import('./public-proxy-api');
 
 function appRow(overrides: Record<string, unknown> = {}) {
@@ -73,6 +80,7 @@ const sameOrigin = (extra: Record<string, string> = {}) => ({
 beforeEach(() => {
   minted = [];
   forwarded = [];
+  viewerHasAccess = true;
 });
 
 describe('the App API path', () => {
@@ -144,6 +152,22 @@ describe('the App API path', () => {
     expect(forwarded).toEqual([]);
   });
 
+  test('a public App forwards as its viewer only while the viewer still has access', async () => {
+    const publicApp = appRow({ accessMode: 'public' });
+    expect((await call('/_kortix/api/v1/accounts/me', { headers: sameOrigin() }, publicApp)).status).toBe(200);
+    expect(minted).toEqual([{ appId: APP_ID, userId: USER_ID }]);
+
+    // Removed from the App's account; the 8 h gate cookie is still valid.
+    minted = [];
+    forwarded = [];
+    viewerHasAccess = false;
+    const response = await call('/_kortix/api/v1/accounts/me', { headers: sameOrigin() }, publicApp);
+    expect(response.status).toBe(401);
+    expect((await response.json()).error).toBe('no_viewer_identity');
+    expect(minted).toEqual([]);
+    expect(forwarded).toEqual([]);
+  });
+
   test('a cross-site request never acts as the viewer', async () => {
     const crossSite = await call('/_kortix/api/v1/accounts/me', { headers: sameOrigin({ 'sec-fetch-site': 'cross-site' }) });
     expect(crossSite.status).toBe(403);
@@ -164,6 +188,26 @@ describe('the App API path', () => {
     });
     expect(ownWrite.status).toBe(200);
     expect(forwarded).toHaveLength(1);
+  });
+
+  test('the API\'s MFA refusal tells the App how to proceed, and keeps its code', async () => {
+    const request = new Request(`https://${HOST}/_kortix/api/v1/projects/p/sessions`, { headers: sameOrigin() });
+    const response = await appApiProxyResponse(request, new URL(request.url), HOST, appRow(), async () =>
+      Response.json(
+        { error: 'This workspace requires multi-factor authentication. Verify your second factor and retry.', code: 'account_mfa_required', action: 'project.sessions.read' },
+        { status: 403 },
+      ));
+    expect(response.status).toBe(403);
+    const body = await response.json();
+    expect(body.code).toBe('account_mfa_required');
+    expect(body.action).toBe('project.sessions.read');
+    expect(body.reopen_required).toBe(true);
+    expect(body.error).toContain('Open the App again from Kortix');
+
+    // Any other 403 passes through unchanged.
+    const other = await appApiProxyResponse(request, new URL(request.url), HOST, appRow(), async () =>
+      Response.json({ error: 'Forbidden', code: 'forbidden' }, { status: 403 }));
+    expect(await other.json()).toEqual({ error: 'Forbidden', code: 'forbidden' });
   });
 
   test('forwards /v1/* only, never /v1/oauth or an MCP endpoint', async () => {

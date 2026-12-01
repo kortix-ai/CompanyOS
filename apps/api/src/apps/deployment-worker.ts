@@ -33,7 +33,8 @@ import {
   type ReleaseEnvironment,
 } from './machines';
 import { releaseConfigOf } from './release-config';
-import { AppAccountUnfundedError, AppLimitError, assertAppComputeAllowed } from './limits';
+import { chooseReleaseProvider } from './volumes';
+import { AppAccountUnfundedError, AppLimitError, assertAppAccountFunded, assertAppComputeAllowed } from './limits';
 import { appRuntimeArtifactDigest } from './runtime-artifacts';
 import { appDeploymentFailureDisposition } from './deployment-failures';
 import {
@@ -47,6 +48,7 @@ import {
   teardownAppRuntimes,
 } from './images';
 import { exponentialBackoffMs } from '../shared/backoff';
+import { diagnosisOf } from './runtime-diagnosis';
 
 export const APP_RUNTIME_VERSION =
   process.env.KORTIX_APP_RUNTIME_VERSION
@@ -97,6 +99,26 @@ const DETERMINISTIC_REFRESH_FAILURES = new Set([
 export const REFRESH_RETRY_AFTER_MS = 60 * 60_000;
 
 /**
+ * The provider a runtime refresh builds on. It is the choice a redeploy makes
+ * (`chooseReleaseProvider`): Platinum when it is enabled, else the
+ * deployment's own provider. A static deployment has no provider.
+ *
+ * A refresh used to copy the old provider. On 2026-11-10 that rebuilt every
+ * legacy Daytona App on Daytona, whose key no longer worked, and each rebuild
+ * failed with "Snapshot build failed: Invalid credentials".
+ */
+export function refreshHostingProvider(previous: string | null): string | null {
+  if (!previous) return null;
+  return chooseReleaseProvider({
+    requested: null,
+    hasMounts: false,
+    previous,
+    platinumEnabled: config.isPlatinumEnabled(),
+    platformDefault: config.getDefaultProvider(),
+  }).provider;
+}
+
+/**
  * Queue one immutable rebuild when a cold runtime uses an older App supervisor.
  * The current deployment keeps serving while the replacement builds. The normal
  * activation transaction moves traffic only after the replacement is ready.
@@ -105,6 +127,11 @@ export const REFRESH_RETRY_AFTER_MS = 60 * 60_000;
  * key: never after a deterministic failure, and not within
  * `REFRESH_RETRY_AFTER_MS` after any other. Before this, every cold start and
  * every keep-alive pass queued another doomed build.
+ *
+ * An account that cannot pay gets no sandbox refresh: the build would fail
+ * with `account_unfunded` at the compute gate. Funded again, the next pass queues
+ * it. Before this, an always-on App of an unfunded account queued one failed
+ * refresh every hour for as long as the account stayed unfunded.
  */
 export async function enqueueCurrentAppRuntime(
   app: typeof apps.$inferSelect,
@@ -120,6 +147,8 @@ export async function enqueueCurrentAppRuntime(
   if (!artifactId) return false;
   const imageKey = appRuntimeImageKey(APP_RUNTIME_VERSION);
   if (appRuntimeImageKey(deployment.runtimeVersion) === imageKey && !toStatic) return false;
+  // A move to static hosting runs no compute and skips that gate.
+  if (!toStatic && !(await appAccountFunded(app.accountId))) return false;
   const inserted = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${app.appId}))`);
     const [existing] = await tx.select({ deploymentId: appDeployments.deploymentId })
@@ -164,7 +193,7 @@ export async function enqueueCurrentAppRuntime(
       status: 'queued',
       sourceKind: deployment.sourceKind,
       hostingType: deployment.hostingType,
-      hostingProvider: deployment.hostingProvider,
+      hostingProvider: refreshHostingProvider(deployment.hostingProvider),
       runtimeSpec: {},
       buildSpec: deployment.buildSpec,
       config: deployment.config,
@@ -178,6 +207,16 @@ export async function enqueueCurrentAppRuntime(
   });
   if (inserted) triggerAppDeploymentWorker();
   return inserted;
+}
+
+async function appAccountFunded(accountId: string): Promise<boolean> {
+  try {
+    await assertAppAccountFunded(accountId);
+    return true;
+  } catch (error) {
+    if (error instanceof AppAccountUnfundedError) return false;
+    throw error;
+  }
 }
 
 class PermanentAppDeploymentError extends Error {
@@ -886,8 +925,11 @@ async function recordDeploymentFailure(input: {
 }): Promise<void> {
   const { claimed, owner, hosting, state, error } = input;
   const { auditRef } = state;
-  const message = error instanceof Error ? error.message : String(error);
-  const disposition = appDeploymentFailureDisposition(message);
+  const reason = error instanceof Error ? error.message : String(error);
+  const disposition = appDeploymentFailureDisposition(reason);
+  // Classified on the readiness error alone: app output in a diagnosis must not change the code.
+  const diagnosis = diagnosisOf(error);
+  const message = diagnosis ? `${reason} ${diagnosis}` : reason;
   const permanent = error instanceof PermanentAppDeploymentError || disposition.permanent;
   const errorCode = error instanceof PermanentAppDeploymentError
     ? error.code

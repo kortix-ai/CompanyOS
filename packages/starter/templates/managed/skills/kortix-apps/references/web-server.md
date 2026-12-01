@@ -95,7 +95,7 @@ A server App is a release + machines (apps-model.md). Beyond one process:
 - **Migrations:** `deploy: { release_command: "node migrate.js" }` runs once
   before machines change; a failure leaves the live release serving.
 - **Debug:** `kortix apps machines <slug>`, then `kortix apps exec <slug> --
-  <command>` (project admins).
+  <command>` (workspace admins).
 
 ## Verify
 
@@ -109,7 +109,9 @@ chose. Then:
    without running `start`. Poll for up to 120 seconds until the final
    response is `200`. A machine response can return `202` with
    `Retry-After: 3` while the provider resumes. A browser navigation receives
-   the same `202` with branded HTML and a three-second refresh. The body must
+   the same `202` with branded HTML and a three-second refresh. A browser
+   sub-resource or `fetch()` (it sends `Sec-Fetch-Dest`) receives `503` with
+   `Retry-After: 3`, never a 2xx. The body must
    never expose `app_stopped`, `App not found`, `temporarily unavailable`, or
    `App is temporarily unavailable`.
 3. Re-read `kortix apps show <slug> --json`. Confirm the active deployment
@@ -125,7 +127,14 @@ chose. Then:
 kortix apps logs <slug> <deployment-id> --limit 200
 ```
 
-A server App's logs come from its runtime (`app`, `appd`, `caddy`). The
+A server App's logs come from its runtime (`app`, `appd`, `caddy`). A
+machine that fails readiness is described before it is removed: a
+`machine_diagnostics` line (is kortix-appd running, its uid and gid, the app's
+last fatal line, which ports listen, whether each volume is mounted) and up to
+80 `machine` lines of the app's own output. The same summary ends the
+deployment `error`. Machines run the command as root (uid 0); the Dockerfile
+`USER` is not applied. A program that refuses root (PostgreSQL, for example)
+drops privileges in the command: `su-exec app <program>` or `gosu`. The
 stable App URL displays branded queued, validating, building, provisioning,
 checking, starting, failed, and cancelled pages while no active
 version can serve traffic. Machine clients receive typed JSON and
@@ -144,9 +153,9 @@ printing a deployment id, record the last visible phase and inspect
 
 ## An agent calls the App's API
 
-Register the App's API as a project connector whose base URL is the App URL
+Register the App's API as a workspace connector whose base URL is the App URL
 (kortix-connectors, `<adding-connectors>`), and call it with
-`kortix connectors call`. For an App of the same project on `https`, the
+`kortix connectors call`. For an App of the same workspace on `https`, the
 connector gateway adds a 60-second App assertion. The App gate verifies it,
 resolves it to the session's own token, and applies the App's access policy
 to that session. Neither the agent nor the App handles a Kortix credential.

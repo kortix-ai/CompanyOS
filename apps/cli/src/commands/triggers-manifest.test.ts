@@ -3,6 +3,11 @@ import { parseFilterFlags, parseRunCapFlags } from './triggers-manifest.ts';
 
 // KRTX-1721: the run caps a trigger flag sets, on `add` and on `set`.
 describe('parseRunCapFlags', () => {
+  test('hard caps require an explicit boolean and round trip to the policy field', () => {
+    expect(parseRunCapFlags({ hardRunCaps: 'true' }, false)).toEqual({ caps: { hard_run_caps: true } });
+    expect(parseRunCapFlags({ hardRunCaps: 'false' }, true)).toEqual({ caps: { hard_run_caps: false } });
+    expect(parseRunCapFlags({ hardRunCaps: 'yes' }, false)).toHaveProperty('error');
+  });
   test('a whole number of at least 1 becomes the manifest field', () => {
     expect(parseRunCapFlags({ maxRunsPerHour: '5', maxRunsPerDay: '40' }, false)).toEqual({
       caps: { max_runs_per_hour: 5, max_runs_per_day: 40 },
@@ -89,5 +94,14 @@ describe('parseFilterFlags', () => {
     expect(parseFilterFlags(['body.ref=main', 'body.ref:not=dev'])).toEqual({
       error: '--filter body.ref takes one condition; repeat only a list operator (not, in, prefix, not_prefix)',
     });
+  });
+});
+
+describe('parseRunCapFlags: --expect-event-within', () => {
+  test('a duration rides with the run limits; none removes it on set only', () => {
+    expect(parseRunCapFlags({ expectEventWithin: '30m' }, false)).toEqual({ caps: { expect_event_within: '30m' } });
+    expect(parseRunCapFlags({ expectEventWithin: 'none' }, true)).toEqual({ caps: { expect_event_within: null } });
+    expect(parseRunCapFlags({ expectEventWithin: 'none' }, false)).toEqual({ error: '--expect-event-within must be a duration such as 30m or 2h (got "none").' });
+    expect(parseRunCapFlags({ expectEventWithin: '30' }, true)).toEqual({ error: '--expect-event-within must be a duration such as 30m or 2h, or none to remove it (got "30").' });
   });
 });

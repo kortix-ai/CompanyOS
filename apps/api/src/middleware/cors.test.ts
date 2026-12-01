@@ -6,9 +6,32 @@ import {
   PROXY_UPSTREAM_STATUS_HEADER,
 } from '../sandbox-proxy/proxy-hop';
 import { portUnreachableResponse } from '../sandbox-proxy/routes/preview';
-import { createCorsMiddleware } from './cors';
+import { createCorsMiddleware, trustedWebOrigins, webAppFrameAncestors } from './cors';
 
 describe('createCorsMiddleware', () => {
+  test.each(['session-costs', 'cost-by-project'])(
+    'exposes the %s CSV row cap to a cross-origin browser',
+    async (route) => {
+      const app = new Hono();
+      app.use('*', createCorsMiddleware({ internalEnvironment: 'prod', extraOrigins: [] }));
+      app.get(`/v1/usage/${route}`, (context) => {
+        context.header('x-kortix-row-cap', '10000');
+        return context.body('cost\n1\n', 200, { 'Content-Type': 'text/csv' });
+      });
+
+      const response = await app.request(`/v1/usage/${route}?format=csv`, {
+        headers: { Origin: 'https://kortix.com' },
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('access-control-allow-origin')).toBe('https://kortix.com');
+      expect(response.headers.get('x-kortix-row-cap')).toBe('10000');
+      const exposed = response.headers.get('access-control-expose-headers')
+        ?.toLowerCase().split(',').map((name) => name.trim());
+      expect(exposed).toContain('x-kortix-row-cap');
+    },
+  );
+
   test('an allowed origin receives a cacheable authenticated preflight response', async () => {
     const app = new Hono();
     app.use(
@@ -206,5 +229,24 @@ describe('createCorsMiddleware', () => {
     const allowed = response.headers.get('access-control-allow-headers')?.toLowerCase() ?? '';
     expect(allowed).toContain('mcp-protocol-version');
     expect(allowed).toContain('mcp-session-id');
+  });
+
+  // `new.kortix.com` is a dangling CNAME (unclaimed hosting deployment): whoever claims it
+  // would otherwise get credentialed CORS access to the API and may frame the web app.
+  test('a dangling subdomain is not a trusted web origin', async () => {
+    const app = new Hono();
+    app.use('*', createCorsMiddleware({ internalEnvironment: 'prod', extraOrigins: [] }));
+    app.get('/v1/read', (context) => context.json({ ok: true }));
+
+    const response = await app.request('/v1/read', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://new.kortix.com', 'Access-Control-Request-Method': 'GET' },
+    });
+
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    expect(trustedWebOrigins([]).has('https://new.kortix.com')).toBe(false);
+    expect(webAppFrameAncestors({ internalEnvironment: 'prod', extraOrigins: [] })).not.toContain(
+      'new.kortix.com',
+    );
   });
 });

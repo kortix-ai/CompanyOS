@@ -54,7 +54,8 @@ function row(key, node, required, table) {
   const textDefault = /\s*Default: (.+)\.$/.exec(described);
   const type = table.types?.[key] ?? typeOf(node);
   if (!type) throw new Error(`${key} (${table.heading}) has no type: give it one in that table's types`);
-  const fallback = node.default !== undefined ? code(node.default) : (textDefault?.[1] ?? '—');
+  // A YAML `*` must be quoted (a bare one is an alias): show the default as it is written.
+  const fallback = node.default !== undefined ? code(node.default === '*' ? '"*"' : node.default) : (textDefault?.[1] ?? '—');
   const description = [textDefault ? described.slice(0, textDefault.index) : described, table.see?.[key]].filter(Boolean).join(' ');
   return `| ${cell(code(key))} | ${cell(type)} | ${cell(required ? 'required' : fallback)} | ${cell(description)} |`;
 }
@@ -103,7 +104,7 @@ const TABLES = [
       agents: 'See [Agent keys](#agent-keys).',
       imports: 'See [imports](#imports).',
       env: 'See [env keys](#env-keys).',
-      sandbox: 'See [sandbox keys](#sandbox-keys).',
+      environments: 'See [environments keys](#environments-keys).',
       skills: 'See [skills entries](#skills-entries).',
       tools: 'See [tools entries](#tools-entries).',
       commands: 'See [commands entries](#commands-entries).',
@@ -119,7 +120,6 @@ const TABLES = [
   {
     heading: '### Agent keys',
     rows: (table) => rows(agent, '', table),
-    expand: ['workspace'],
     see: {
       model: 'See [Models](/docs/guide#models).',
       permission: 'See [Permission rules](#permission-rules).',
@@ -135,11 +135,21 @@ const TABLES = [
   { heading: '### Section keys' },
   { heading: '#### env keys', rows: (table) => rows(root.env, 'env.', table) },
   {
-    heading: '#### sandbox keys',
-    rows: (table) => rows(root.sandbox, 'sandbox.', table),
-    expand: ['sandbox.templates'],
-    // `image` and `dockerfile` carry their type in the oneOf that makes them exclusive.
-    types: { 'sandbox.templates[].image': 'string', 'sandbox.templates[].dockerfile': 'string' },
+    heading: '#### environments keys',
+    rows: (table) => {
+      // An entry may be empty (`research:`): the schema is `null` or the environment map.
+      const entry = root.environments.additionalProperties;
+      const environment = entry.anyOf.find((branch) => branch.type === 'object');
+      return [
+        row('environments.<name>', { type: 'object', description: entry.description }, false, table),
+        ...rows(environment, 'environments.<name>.', table),
+      ];
+    },
+    expand: ['environments.<name>.network'],
+    types: {
+      'environments.<name>.dockerfile': 'string',
+      'environments.<name>.network.residential_proxy': 'boolean or map',
+    },
   },
   {
     heading: '#### triggers keys',

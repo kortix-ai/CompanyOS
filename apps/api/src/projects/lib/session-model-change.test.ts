@@ -27,19 +27,27 @@ describe('validateModelChangeShape', () => {
 });
 
 describe('canChangeSessionModel', () => {
-  test('running and provisioning sessions may change', () => {
-    // provisioning has no live agent yet, but the ROW is what its cold boot
-    // reads — writing it early is correct, not premature.
-    for (const status of ['running', 'provisioning', 'queued', 'branching']) {
-      expect(canChangeSessionModel(status)).toBeNull();
-    }
+  test('a session that is not deleted may change: its status never decides', () => {
+    // Stopped, completed and parked-failed sessions resume on their next prompt,
+    // which boots from the stored model. The guard reads no status at all.
+    expect(canChangeSessionModel({ metadata: { model: 'kortix/synthetic-a' } })).toBeNull();
+    expect(canChangeSessionModel({ metadata: null })).toBeNull();
   });
 
-  test('terminal sessions are refused — nothing would consume the value', () => {
-    for (const status of ['failed', 'completed', 'stopped']) {
-      expect(canChangeSessionModel(status)?.code).toBe('SESSION_NOT_RUNNING');
-    }
+  test('a deleted session is refused with a restore hint', () => {
+    // deleteSession() stamps metadata.deletedAt and leaves the row 'stopped'.
+    expect(canChangeSessionModel({ metadata: { deletedAt: '2026-11-30T00:00:00.000Z' } })).toEqual({
+      code: 'SESSION_DELETED',
+      message: 'session is deleted — restore it to change its model',
+    });
   });
+});
+
+test('stopped sessions can repeatedly save a model without waking the computer', () => {
+  for (const model of ['kortix/synthetic-a', 'kortix/synthetic-b', 'kortix/synthetic-a']) {
+    expect(modelChangeNeedsLivePush({ current: null, next: model, status: 'stopped' })).toBe(false);
+    expect(modelChangeResult({ model, needsPush: false }).push_failed).toBeUndefined();
+  }
 });
 
 describe('modelChangeNeedsLivePush', () => {
@@ -48,8 +56,9 @@ describe('modelChangeNeedsLivePush', () => {
   });
 
   test('a no-op PUT must NOT restart opencode', () => {
-    // Restarting costs the user their in-flight turn; re-sending the same model
-    // is a legitimate idempotent call and must be free.
+    // On an old OpenCode box the push restarts the runtime and costs the user
+    // their in-flight turn; re-sending the same model is a legitimate
+    // idempotent call and must be free.
     expect(modelChangeNeedsLivePush({ current: 'a/b', next: 'a/b', status: 'running' })).toBe(false);
   });
 
@@ -71,8 +80,8 @@ describe('mayChangeSessionModel — visibility is not mutability', () => {
 
   test('a project member who can merely SEE a shared session may not', () => {
     // visibility === 'project' makes a session readable by every member, but
-    // changing its model restarts opencode and kills the owner's in-flight
-    // turn. It is a LIFECYCLE action, not a sharing one: a project manager keeps
+    // changing its model re-points the owner's live session. It is a
+    // LIFECYCLE action, not a sharing one: a project manager keeps
     // it on a session they did not create, while `canManageSharing` does not.
     expect(mayChangeSessionModel({ canManageLifecycle: false })).toBe(false);
   });
@@ -85,7 +94,7 @@ describe('modelChangeResult — a half-applied change must never read as done', 
       needsPush: true,
       push: { applied: true },
     });
-    expect(result).toEqual({ model: 'kortix/claude-sonnet-4.6', opencode_model: 'kortix/claude-sonnet-4.6', applied_live: true });
+    expect(result).toEqual({ model: 'kortix/claude-sonnet-4.6', applied_live: true });
   });
 
   test('a live push that FAILED is flagged, with the upstream reason', () => {
@@ -96,7 +105,6 @@ describe('modelChangeResult — a half-applied change must never read as done', 
     });
     expect(result).toEqual({
       model: 'kortix/deepseek-v4-flash',
-      opencode_model: 'kortix/deepseek-v4-flash',
       applied_live: false,
       push_failed: true,
       detail: 'stored, but not pushed: 502 upstream-closed-before-headers',
@@ -121,7 +129,6 @@ describe('modelChangeResult — a half-applied change must never read as done', 
     });
     expect(result).toEqual({
       model: 'kortix/claude-opus-4.8',
-      opencode_model: 'kortix/claude-opus-4.8',
       applied_live: false,
       detail: 'stored — applies when the sandbox next starts',
     });
@@ -136,7 +143,6 @@ describe('modelChangeResult — a half-applied change must never read as done', 
     });
     expect(result).toEqual({
       model: 'kortix/claude-opus-4.8',
-      opencode_model: 'kortix/claude-opus-4.8',
       applied_live: false,
       detail: 'already set to this model',
     });

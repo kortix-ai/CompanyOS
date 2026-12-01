@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import type { Context, Next } from 'hono';
 import { config } from '../config';
 import { requestClientIp, requestClientKey } from './client-ip';
-import { shareIdFromPublicRef } from '../shared/public-share-ref';
+import { existsPublicShare } from '../shared/session-public-shares';
 import { recordAuditEvent } from '../shared/audit';
 import { RATE_LIMIT_EXCEEDED_ACTION } from '../shared/rate-limit-audit';
 import { TokenBucketRateLimiter, type RateLimitPolicy, type RateLimitResult } from '../shared/rate-limit';
+import { workspaceIdParam } from '../shared/route-params';
 
 interface AuditContext {
   accountId?: string | null;
@@ -56,7 +57,7 @@ async function rateLimitExceededResponse(
   c: Context,
   result: RateLimitResult,
   auditContext: AuditContext,
-): Promise<Response> {
+) {
   await auditRateLimitHit(c, auditContext, result);
   return c.json(
     {
@@ -74,7 +75,7 @@ export async function enforceRateLimit(
   key: string,
   policy: RateLimitPolicy,
   auditContext: AuditContext,
-): Promise<Response | null> {
+) {
   const result = limiter.check(key, policy);
   setHeaders(c, result);
 
@@ -92,6 +93,7 @@ const artifactContentLimiter = new TokenBucketRateLimiter('artifact_content');
 const demoRequestLimiter = new TokenBucketRateLimiter('demo_request');
 const checkEmailLimiter = new TokenBucketRateLimiter('check_email');
 const projectWebhookLimiter = new TokenBucketRateLimiter('project_webhook');
+const appEventLimiter = new TokenBucketRateLimiter('app_event');
 const projectWebhookManifestRefreshLimiter = new TokenBucketRateLimiter(
   'project_webhook_manifest_refresh',
 );
@@ -99,7 +101,115 @@ const projectWebhookRejectedRunLimiter = new TokenBucketRateLimiter('project_web
 const projectSecretWriteLimiter = new TokenBucketRateLimiter('project_secret_write');
 const llmGatewayLimiter = new TokenBucketRateLimiter('llm_gateway');
 const feedbackLimiter = new TokenBucketRateLimiter('feedback');
+const dictationLimiter = new TokenBucketRateLimiter('dictation');
+const setupEventLimiter = new TokenBucketRateLimiter('setup_event');
 const deviceTokenReleaseLimiter = new TokenBucketRateLimiter('device_token_release');
+
+/**
+ * Per-session ceiling on the stored-log reads (`GET …/log`,
+ * `GET …/snapshot` and its `/open-bundle` alias, `KORTIX_SESSION_LOG_READS_PER_MIN`,
+ * 300). INCIDENT 2026-11-10 23:38 UTC (KRTX-4696): one CLI client polled the stored
+ * log of ONE session in waves that peaked near 24 requests/s for minutes (about 50k
+ * requests against the one session in an evening). Every poll pays the full
+ * session-read gate plus the page read and a multi-100 kB serialize+gzip, so the
+ * route's p50 hit 1.25 s (p95 2.6 s) and the API-wide p95 rose with it.
+ *
+ * The bucket is keyed on (caller, session): a caller can only spend their own
+ * bucket, never another caller's or another session's (the caller part is the
+ * authenticated user id, else the client key). The guard runs in front of the
+ * session-read gate, so a hot poller costs one in-memory check per poll; 300/min
+ * per caller per session keeps every real watcher unthrottled (the CLI wait loop
+ * polls at 60/min per waiter, the web sync on events). Replica-local, like every
+ * limiter here.
+ */
+const sessionLogReadLimiter = new TokenBucketRateLimiter('session_log_read');
+
+/**
+ * The stored-log read denial for one GET (null = allowed). The handler answers it
+ * with `c.json(denied.body, 429, { 'Retry-After': denied.retryAfter })` — header
+ * inline, never `c.header(...)` first (KRTX-2737); the body fits the ErrorEnvelope
+ * the routes declare for 429, and the SDK's log sync backs off on `Retry-After`.
+ */
+export interface StoredLogReadDenial {
+  body: { error: string; message: string; retry_after_seconds: number };
+  retryAfter: string;
+}
+
+export function storedLogReadDenial(c: Context, sessionId: string): StoredLogReadDenial | null {
+  const userId = c.get('userId');
+  const caller = typeof userId === 'string' && userId ? userId : requestClientKey(c);
+  const result = sessionLogReadLimiter.check(`${caller}:${sessionId}`, {
+    limit: positiveInt(config.KORTIX_SESSION_LOG_READS_PER_MIN, 300),
+    windowMs: 60_000,
+  });
+  if (result.allowed) return null;
+  const retryAfterSeconds = Math.ceil((result.retryAfterMs ?? result.resetMs) / 1000);
+  return {
+    body: {
+      error: 'rate_limit_exceeded',
+      message: 'This session is being read faster than the stored-log read limit. Slow the polling or honor Retry-After.',
+      retry_after_seconds: retryAfterSeconds,
+    },
+    retryAfter: String(retryAfterSeconds),
+  };
+}
+
+const usageRollupLimiter = new TokenBucketRateLimiter('usage_rollup');
+/** Concurrent rollups one caller may hold; the DB pool is 6 connections (DEFAULT_DB_POOL_MAX). */
+const USAGE_ROLLUPS_IN_FLIGHT_PER_CALLER = 2;
+// replica-local: the pool this guards is per replica too, so each replica counts its own in-flight rollups.
+const usageRollupInFlight = new Map<string, number>();
+
+/**
+ * Per-caller ceiling on the cost reads (`GET /v1/usage`, `/session-costs`,
+ * `/session-costs/{sessionId}`, `/cost-by-project`, `/cost-summary`; `KORTIX_USAGE_ROLLUPS_PER_MIN`, 60 per
+ * route). INCIDENT 2026-11-13 22:09 UTC (KRTX-4895): one CLI client sent
+ * ~500–800 req/min for four minutes, 368 of them `GET /v1/usage/session-costs`.
+ * Each rollup is a heavy aggregation that holds a DB pool connection until the
+ * 25 s request deadline, so ~140 concurrent callers drained the pool; every other
+ * route (about 40, `GET /v1/notifications` among them) then waited in the auth
+ * lookup for a connection and answered 503 at 25 s (348 5xx of 4955 requests in
+ * one 5-min bucket). The bucket is keyed on (caller, route): a caller only spends
+ * their own budget. 60/min per route keeps every real dashboard, export and CLI
+ * report unthrottled. Replica-local, like every limiter here. Runs after auth, so
+ * the caller is the authenticated user id (else the client key); the 429 carries
+ * `Retry-After` and writes no audit row (a flood must not become an audit flood).
+ */
+export function createUsageRollupRateLimitMiddleware() {
+  const deny = (c: Context, retryAfterSeconds: number) =>
+    c.json(
+      {
+        error: 'rate_limit_exceeded',
+        message: 'Cost rollups are being requested faster than the limit. Slow the polling or honor Retry-After.',
+        retry_after_seconds: retryAfterSeconds,
+      },
+      429,
+      { 'Retry-After': String(retryAfterSeconds) },
+    );
+  return async (c: Context, next: Next) => {
+    const userId = c.get('userId');
+    const caller = typeof userId === 'string' && userId ? userId : requestClientKey(c);
+    // The bucket bounds requests per minute, not connections held: it starts full,
+    // so 60 simultaneous rollups would still park the whole pool until the 25 s
+    // deadline. Cap what one caller may have in flight across every rollup route.
+    const inFlight = usageRollupInFlight.get(caller) ?? 0;
+    if (inFlight >= USAGE_ROLLUPS_IN_FLIGHT_PER_CALLER) return deny(c, 1);
+    // Keyed on the route pattern: every `/session-costs/{sessionId}` read spends one bucket.
+    const result = usageRollupLimiter.check(`${caller}:${c.req.routePath}`, {
+      limit: positiveInt(config.KORTIX_USAGE_ROLLUPS_PER_MIN, 60),
+      windowMs: 60_000,
+    });
+    if (!result.allowed) return deny(c, Math.ceil((result.retryAfterMs ?? result.resetMs) / 1000));
+    usageRollupInFlight.set(caller, inFlight + 1);
+    try {
+      return await next();
+    } finally {
+      const left = (usageRollupInFlight.get(caller) ?? 1) - 1;
+      if (left <= 0) usageRollupInFlight.delete(caller);
+      else usageRollupInFlight.set(caller, left);
+    }
+  };
+}
 
 /**
  * Per-project budget on secret WRITES (POST/PUT/PATCH/DELETE under
@@ -120,7 +230,7 @@ export function createProjectSecretWriteRateLimitMiddleware() {
   return async (c: Context, next: Next) => {
     const method = c.req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next();
-    const projectId = c.req.param('projectId') || 'unknown';
+    const projectId = workspaceIdParam(c) || 'unknown';
     const result = projectSecretWriteLimiter.check(projectId, {
       limit: positiveInt((config as any).KORTIX_PROJECT_SECRET_WRITES_PER_HOUR, 100),
       windowMs: 60 * 60_000,
@@ -207,19 +317,28 @@ function quietRateLimited(c: Context, result: RateLimitResult): Response {
 }
 
 /**
- * Guards the anonymous `GET /v1/public/responses/:token`: one bucket per share
- * (`KORTIX_PUBLIC_RESPONSE_REQS_PER_MIN`, 3000), shared by every visitor of the
- * link (the web page reads with no-store, so every view arrives), so it is a
- * flood cap sized for a popular link. A token that names no
- * share falls back to the client IP BEFORE it can key a bucket, so unique
- * garbage tokens cannot grow the bucket Map without bound. No audit row (a
- * flood must not become a DB-write amplifier), and the token or share id is
- * never logged: the token is the share id, a bearer secret.
+ * Guards the anonymous `GET /v1/public/responses/:token` with one bucket per
+ * share (`KORTIX_PUBLIC_RESPONSE_REQS_PER_MIN`, 3000), shared by every visitor
+ * of the link (the web page reads with no-store, so every view arrives), so it
+ * is a flood cap sized for a popular link.
+ *
+ * The bucket key must name a share the caller cannot invent (KRTX-4105). It
+ * is the SHARE ID of a row that exists (`existsPublicShare`), never the token's
+ * shape: a shape-valid token of an invented share would key a fresh bucket on
+ * a pass that writes nothing, so a flood of them never met a cap in front of
+ * the database. The store is an LRU cache of verified token hashes, so a
+ * rotating flood adds one keyed query and no bucket. Anything else — a garbage
+ * token, a flood of unique ones, a store error — falls back to the client IP
+ * bucket. No audit row (a flood must not become a DB-write amplifier), and the
+ * token or share id is never logged: the token is the share id, a bearer
+ * secret.
  */
-export function createPublicResponseRateLimitMiddleware() {
+export function createPublicResponseRateLimitMiddleware(
+  resolveShareId: (token: string) => Promise<string | null> = existsPublicShare,
+) {
   return async (c: Context, next: Next) => {
-    // No per-IP bucket: tokens carry 122 random bits, so enumeration is infeasible, and the IP seen here is the web tier's, shared by every visitor.
-    const shareKey = shareIdFromPublicRef(c.req.param('token') ?? '') ?? `ip:${requestClientKey(c)}`;
+    const token = c.req.param('token') ?? '';
+    const shareKey = (await resolveShareId(token).catch(() => null)) ?? `ip:${requestClientKey(c)}`;
     const share = publicResponseLimiter.check(shareKey, {
       limit: positiveInt(config.KORTIX_PUBLIC_RESPONSE_REQS_PER_MIN, 3000),
       windowMs: 60_000,
@@ -268,6 +387,53 @@ export function createFeedbackRateLimitMiddleware() {
         resourceType: 'feedback',
         resourceId: userId ?? null,
         metadata: { limiter: 'feedback' },
+      },
+    };
+  });
+}
+
+/**
+ * Guards `POST /v1/projects/:id/dictation`, keyed on the caller's user id. A
+ * person dictates a few times a minute at most; 20 stops a loop from turning
+ * the route into a free-running transcription API. Reads pass through.
+ */
+export function createDictationRateLimitMiddleware() {
+  const guard = createAuditedRateLimitMiddleware(dictationLimiter, (c) => {
+    const userId = c.get('userId') as string | undefined;
+    const key = userId ? `user:${userId}` : `ip:${requestClientKey(c)}`;
+    return {
+      key,
+      policy: {
+        limit: positiveInt(config.KORTIX_DICTATION_REQS_PER_MIN, 20),
+        windowMs: 60_000,
+      },
+      auditContext: {
+        action: RATE_LIMIT_EXCEEDED_ACTION,
+        resourceType: 'dictation',
+        resourceId: userId ?? null,
+        metadata: { limiter: 'dictation' },
+      },
+    };
+  });
+  return async (c: Context, next: Next) => (c.req.method === 'POST' ? guard(c, next) : next());
+}
+
+/**
+ * Guards `POST /v1/cli/setup-events`, keyed on the caller's user id like
+ * feedback. A guided setup sends about ten events in an hour; 20 a minute stops
+ * a loop from spending the PostHog plan's monthly event limit.
+ */
+export function createSetupEventRateLimitMiddleware() {
+  return createAuditedRateLimitMiddleware(setupEventLimiter, (c) => {
+    const userId = c.get('userId') as string | undefined;
+    return {
+      key: userId ? `user:${userId}` : `ip:${requestClientKey(c)}`,
+      policy: { limit: 20, windowMs: 60_000 },
+      auditContext: {
+        action: RATE_LIMIT_EXCEEDED_ACTION,
+        resourceType: 'setup_event',
+        resourceId: userId ?? null,
+        metadata: { limiter: 'setup_event' },
       },
     };
   });
@@ -332,7 +498,7 @@ export function createCheckEmailRateLimitMiddleware() {
  */
 export function createProjectWebhookRateLimitMiddleware() {
   return async (c: Context, next: Next) => {
-    const projectId = c.req.param('projectId') || 'unknown';
+    const projectId = workspaceIdParam(c) || 'unknown';
     const result = projectWebhookLimiter.check(`${projectId}:${requestClientKey(c)}`, {
       limit: positiveInt((config as any).KORTIX_PROJECT_WEBHOOK_REQS_PER_MIN, 120),
       windowMs: 60_000,
@@ -350,6 +516,23 @@ export function createProjectWebhookRateLimitMiddleware() {
     }
     await next();
   };
+}
+
+/**
+ * The per-App request limit on the routes an App calls with its own token
+ * (`POST …/apps/:appId/events`, `POST …/runs`, `DELETE …/runs/:runId`).
+ * An App in a tight loop would otherwise write up to 50 event-log rows per
+ * request without bound. Call it AFTER the token is verified: a limiter in
+ * front of auth would let anyone who knows an App id spend its budget and
+ * block its real events. Sets the rate headers; returns the wait when the App is over.
+ */
+export function appEventRateLimited(c: Context, projectId: string, appId: string): { retryAfterSeconds: number } | null {
+  const result = appEventLimiter.check(`${projectId}:${appId}`, {
+    limit: positiveInt((config as any).KORTIX_APP_EVENT_REQS_PER_MIN, 120),
+    windowMs: 60_000,
+  });
+  setHeaders(c, result);
+  return result.allowed ? null : { retryAfterSeconds: Math.ceil((result.retryAfterMs ?? result.resetMs) / 1000) };
 }
 
 /**
@@ -382,12 +565,14 @@ export function createDeviceTokenReleaseRateLimitMiddleware() {
 /**
  * A webhook delivery rejected before authentication is stored as a run, so
  * the owner can see it and replay it. Anyone holding the URL can send them,
- * so at most one is recorded per trigger per 10 s per replica: a request
- * flood never becomes a database-write flood. Over budget, the route still
+ * so at most one is recorded per trigger and reason per 10 s per replica: a
+ * request flood never becomes a database-write flood. The reason is part of
+ * the key (a closed set of about ten codes), so a bad signature does not hide
+ * the expired timestamp sent a second later. Over budget, the route still
  * answers 401; it only skips the write.
  */
-export function consumeProjectWebhookRejectedRunBudget(projectId: string, slug: string): boolean {
-  return projectWebhookRejectedRunLimiter.check(`${projectId}:${slug}`, {
+export function consumeProjectWebhookRejectedRunBudget(projectId: string, slug: string, reason: string): boolean {
+  return projectWebhookRejectedRunLimiter.check(`${projectId}:${slug}:${reason}`, {
     limit: 1,
     windowMs: 10_000,
   }).allowed;
@@ -451,10 +636,12 @@ export function resetRateLimiters() {
   demoRequestLimiter.reset();
   checkEmailLimiter.reset();
   projectWebhookLimiter.reset();
+  appEventLimiter.reset();
   projectWebhookManifestRefreshLimiter.reset();
   projectWebhookRejectedRunLimiter.reset();
   projectSecretWriteLimiter.reset();
   llmGatewayLimiter.reset();
   feedbackLimiter.reset();
+  dictationLimiter.reset();
   deviceTokenReleaseLimiter.reset();
 }

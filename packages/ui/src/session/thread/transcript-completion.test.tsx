@@ -12,6 +12,10 @@ import { SessionTurn } from './transcript';
 const browser = new Window();
 Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
 Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+// The tooltip's positioning library tests nodes with `instanceof Element`.
+for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+  Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+}
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 let mounted: ReactTestRenderer | undefined;
 afterEach(async () => { await act(async () => mounted?.unmount()); });
@@ -40,41 +44,55 @@ function render(working: boolean) {
   </TooltipProvider></QueryClientProvider></IntlTestProvider>;
 }
 
-test('completion preserves an expanded tool tree and its component identity', async () => {
-  await act(async () => { mounted = create(render(true)); });
-  if (!mounted) throw new Error('Missing renderer');
-  const burst = mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl');
-  const disclosure = burst.findAllByType(Disclosure)[0];
-  await act(async () => disclosure.props.onOpenChange(true));
-  expect(disclosure.props.open).toBe(true);
-  await act(async () => mounted?.update(render(false)));
-  expect(mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl')).toBe(burst);
-  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(true);
-});
+const findBurst = () => mounted!.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl');
+/** A row over the whole turn ("Working", "Worked for 30s"): Claude.ai draws none, nor does the turn (KRTX-5238). */
+const turnRows = () => mounted!.root.findAll(node => node.type === 'button' && node.props['aria-expanded'] !== undefined && /^Work/.test(String(node.props.children?.[0]?.props?.children ?? '')));
+/** A hidden ancestor of the node, or null: a step in view has none. */
+const hiddenAncestor = (node: ReturnType<typeof findBurst>) => {
+  let current = node.parent;
+  while (current && !(current.type === 'div' && current.props.hidden)) current = current.parent;
+  return current;
+};
 
-test('completion preserves a manually collapsed tool tree', async () => {
+test('a live turn shows its run of steps in place and open, and folds it at completion without remounting it (KRTX-5238)', async () => {
+  // Open while the agent works, so its steps show as they happen: a closed "Thinking" line over
+  // running commands read as nothing happening. Folded once settled, so the answer leads.
   await act(async () => { mounted = create(render(true)); });
-  if (!mounted) throw new Error('Missing renderer');
-  const burst = mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl');
-  await act(async () => burst.findAllByType(Disclosure)[0].props.onOpenChange(true));
-  await act(async () => burst.findAllByType(Disclosure)[0].props.onOpenChange(false));
+  const burst = findBurst();
+  expect(turnRows()).toHaveLength(0);
+  expect(hiddenAncestor(burst)).toBeNull();
+  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(true);
   await act(async () => mounted?.update(render(false)));
-  expect(mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl')).toBe(burst);
+  expect(findBurst()).toBe(burst);
+  expect(turnRows()).toHaveLength(0);
+  expect(hiddenAncestor(burst)).toBeNull();
   expect(burst.findAllByType(Disclosure)[0].props.open).toBe(false);
 });
 
-test('previously completed history retains its compact Worked disclosure', async () => {
-  await act(async () => { mounted = create(render(false)); });
-  if (!mounted) throw new Error('Missing renderer');
-  const work = mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'TurnWorkAccordion');
-  expect(work.findByType(Disclosure).findAll(node => node.props['data-state'] === 'closed').length).toBeGreaterThan(0);
+test('a run of steps the reader opened while live stays open at completion, its tree as they left it (KRTX-5238)', async () => {
+  await act(async () => { mounted = create(render(true)); });
+  const burst = findBurst();
+  await act(async () => burst.findAllByType(Disclosure)[0].props.onOpenChange(true));
+  await act(async () => mounted?.update(render(false)));
+  expect(findBurst()).toBe(burst);
+  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(true);
 });
 
-test('completion keeps the live parent open around expanded command details', async () => {
+test('a manually collapsed burst stays collapsed after completion', async () => {
   await act(async () => { mounted = create(render(true)); });
-  if (!mounted) throw new Error('Missing renderer');
-  const burst = mounted.root.find(node => typeof node.type === 'function' && node.type.name === 'ActivityBurstImpl');
-  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(true);
+  const burst = findBurst();
+  await act(async () => burst.findAllByType(Disclosure)[0].props.onOpenChange(false));
   await act(async () => mounted?.update(render(false)));
-  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(true);
+  expect(findBurst()).toBe(burst);
+  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(false);
+});
+
+test('reloaded history paints its run of steps in place, closed until the reader opens it', async () => {
+  await act(async () => { mounted = create(render(false)); });
+  expect(turnRows()).toHaveLength(0);
+  const burst = findBurst();
+  expect(hiddenAncestor(burst)).toBeNull();
+  expect(burst.findAllByType(Disclosure)[0].props.open).toBe(false);
+  await act(async () => burst.findAllByType(Disclosure)[0].props.onOpenChange(true));
+  expect(findBurst().findAllByType(Disclosure)[0].props.open).toBe(true);
 });

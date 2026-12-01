@@ -103,23 +103,6 @@ describe('registry grants — subagents, commands, extensions', () => {
   });
 });
 
-describe('agent environment editor', () => {
-  test('loads sandbox templates and exposes the Environment field', () => {
-    expect(editorSource).toContain('listProjectSandboxTemplates(projectId)');
-    // The project default is named, not just called "default": the hook hands
-    // the page `default_slug`, and the Workspace page resolves it to a name.
-    expect(editorSource).toContain('default_slug');
-    // A stale pin (a slug the project no longer declares) shows as itself
-    // instead of snapping to "Project default" and rewriting the manifest.
-    expect(accessFieldsSource).toContain('stalePin');
-    // The Environment control IS the shared sandbox menu the composer uses.
-    expect(accessFieldsSource).toContain('<SandboxTemplateMenu');
-    expect(accessFieldsSource).toContain("raw('text9e471951a1b4')");
-    expect(accessFieldsSource).toContain("set('sandbox'");
-    expect(accessFieldsSource).toContain("raw('texte8cb80e5c5cb')");
-  });
-});
-
 // The editor is grouped by the QUESTION each field answers, not by the file the
 // value lands in. The two storage-named headings ("Kortix" / "OpenCode") and
 // the icons that decorated them are gone; these guards fail if either comes
@@ -195,9 +178,9 @@ describe('stableStringify — the dirty check', () => {
     );
   });
 
-  test('disabled repository access remains distinct from an omitted or enabled policy', () => {
-    expect(stableStringify({ repository_access: false })).not.toBe(stableStringify({}));
-    expect(stableStringify({ repository_access: false })).not.toBe(stableStringify({ repository_access: true }));
+  test('an explicit false remains distinct from an omitted or true value', () => {
+    expect(stableStringify({ enabled: false })).not.toBe(stableStringify({}));
+    expect(stableStringify({ enabled: false })).not.toBe(stableStringify({ enabled: true }));
   });
 
   test('an undefined value reads the same as an absent key', () => {
@@ -233,12 +216,10 @@ describe('mode pickers use the shared component library', () => {
     expect(primitivesSource).not.toContain('FieldRow');
   });
 
-  test('Tabs stay scoped to grants; repository access uses a Switch and enums use Select', () => {
+  test('Tabs stay scoped to grants and enums use Select', () => {
     for (const source of sectionSources) {
       expect(source).not.toContain('@/components/ui/tabs');
-      expect(source).toContain(source === accessFieldsSource
-        ? "from '../../../primitives/switch'"
-        : "from '../../../primitives/select'");
+      if (source !== accessFieldsSource) expect(source).toContain("from '../../../primitives/select'");
     }
   });
 
@@ -283,21 +264,15 @@ describe('display-name maps — Select renders the value verbatim', () => {
 describe('KORTIX_PERMISSIONS_CATALOG — grantable action mirror', () => {
   const all = KORTIX_PERMISSIONS_CATALOG.flatMap((g) => g.actions);
 
-  test('only project-scoped actions appear (account-scoped admin never grantable)', () => {
-    for (const a of all) {
-      expect(a.startsWith('project.')).toBe(true);
-    }
-    expect(all).not.toContain('billing.read');
-    expect(all).not.toContain('member.invite');
-    expect(all).not.toContain('project.create');
-  });
-
-  // The three manager-tier project leaves are grantable again — reachable via
-  // a project's `manager` role, so an agent can carry them too.
-  test('the three manager-tier project leaves are present', () => {
-    expect(all).toContain('project.delete');
+  // Workspace administration is grantable (design.md §3.2 K1); HUMAN_ONLY
+  // actions (delete the workspace, mint credentials or gateway keys) never are.
+  test('workspace administration is offered; HUMAN_ONLY actions are not', () => {
+    expect(all).toContain('member.invite');
+    expect(all).toContain('billing.read');
     expect(all).toContain('project.members.manage');
-    expect(all).toContain('project.gateway.keys.manage');
+    expect(all).not.toContain('project.delete');
+    expect(all).not.toContain('project.credentials.issue');
+    expect(all).not.toContain('project.gateway.keys.manage');
   });
 
   test('full-array equality against the real GRANTABLE_KORTIX_PERMISSIONS (order-independent)', () => {

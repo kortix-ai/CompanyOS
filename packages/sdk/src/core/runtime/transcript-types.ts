@@ -384,6 +384,12 @@ export type RuntimeQuestion = {
   options: RuntimeQuestionOption[];
   multiple?: boolean;
   custom?: boolean;
+  /**
+   * How many people must pick the same option before the question resolves
+   * (2-20). Only for a single-choice question asked in a shared channel; each
+   * person's pick is a vote. Absent: the first answer resolves it.
+   */
+  quorum?: number;
 };
 
 /** A question the agent asks, as `question.asked` carries it and apps/api stores it. */
@@ -488,6 +494,13 @@ export type KortixSessionEvent =
       properties: { sessionID: string; requestID: string; answers: RuntimeQuestionAnswer[] };
     }
   | { type: 'question.rejected'; properties: { sessionID: string; requestID: string } }
+  /**
+   * Nobody answered live, so the call stopped waiting and the turn went on. The
+   * request stays open server-side (Review, "Needs you"); its answer arrives
+   * as a new message. A client drops its live card and shows the stored ask.
+   */
+  | { type: 'question.parked'; properties: { sessionID: string; requestID: string } }
+  | { type: 'permission.parked'; properties: { sessionID: string; requestID: string } }
   | { type: 'todo.updated'; properties: { sessionID: string; todos: KortixTodo[] } };
 
 export type KortixSessionEventType = KortixSessionEvent['type'];

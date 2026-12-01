@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 /**
  * Platinum sandbox provider.
  *
@@ -59,7 +60,8 @@ import { SANDBOX_VERSION, config } from '../../config';
 import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
-import { platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { platinumFetch, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
 import type {
@@ -72,18 +74,22 @@ import type {
   ResolvedEndpoint,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
+  BlockedConnection,
+  SandboxNetworkPolicy,
   SandboxProvider,
   SandboxStartOptions,
+  SandboxStopOptions,
   SandboxStatus,
 } from './contract';
 import {
   SandboxTemplateNotFoundError,
   SnapshotStillBuildingError,
   assertWorkloadCredential,
+  platinumNetworkBody,
   sandboxWorkloadType,
 } from './contract';
 import { providerAutoStopBackstopMinutes } from './contract';
-import { classifyPtyWebSocketPath } from './pty-ingress';
+import { isPtyWebSocketPath } from './pty-ingress';
 import { sandboxOwnershipMarker } from '../sandbox-ownership';
 import { RESIDENTIAL_PROXY_NOT_OFFERED_MESSAGE } from '../services/sandbox-provisioning-error';
 
@@ -139,8 +145,8 @@ export const START_CALL_TIMEOUT_MS = 60_000;
 // session box restores in ~100 s alone on dev; observed slow restores take
 // 546 s. Allow those restores to finish before the bounded wake expires.
 export const START_RESTORE_BUDGET_MS = 10 * 60_000;
-// How often a caller's lease is renewed (opts.onProgress) while a restore is
-// seen in progress. The wake and restart leases run 240 s.
+// How often a caller's lease is renewed (opts.onProgress) while start() waits
+// on a restore, host capacity or another start. The wake and restart leases run 240 s.
 export const START_PROGRESS_INTERVAL_MS = 30_000;
 const START_RESTORE_POLL_MS = 1_000;
 
@@ -687,7 +693,10 @@ export class PlatinumProvider implements SandboxProvider {
       // The sandbox template's `residential_proxy` (platform/services/residential-proxy.ts).
       // Platinum answers 400 residential_proxy_unavailable when it has no
       // residential provider; the session then does not start.
-      ...(opts.residentialProxy ? { network: { residential_proxy: opts.residentialProxy } } : {}),
+      // The agent environment's `network` (platform/services/session-network.ts): Platinum applies
+      // it on the host before the guest's first packet. `allow_out` beats `deny_out`, so an allow
+      // list goes with `deny_out: ["0.0.0.0/0"]`.
+      ...(opts.residentialProxy || opts.network ? { network: platinumNetworkBody(opts) } : {}),
       // Database + instance ownership. The versioned marker also excludes
       // these boxes from older clients' environment-wide orphan sweeps.
       metadata: {
@@ -1023,9 +1032,9 @@ export class PlatinumProvider implements SandboxProvider {
     const _exposeMs = Date.now() - _tExpose0;
 
     // Return as soon as the VM is running and the agent port is exposed — do NOT
-    // block on the in-guest runtime (repo clone + opencode). That readiness is
-    // polled by the frontend (useOpenCodeRuntimeReady + the react-query
-    // "opencode not ready" retry) EXACTLY as it is for Daytona, whose create()
+    // block on the in-guest runtime (repo clone + runtime start). That readiness
+    // is polled by the frontend (the SDK's `useRuntimeReady` gate) EXACTLY as it
+    // is for Daytona, whose create()
     // also returns a not-yet-usable box and defers readiness to the FE.
     //
     // Why this matters: the old code polled /kortix/health for runtimeReady up
@@ -1097,18 +1106,21 @@ export class PlatinumProvider implements SandboxProvider {
     const restoreDeadline = Date.now() + START_RESTORE_BUDGET_MS;
     let firstConflict: unknown = null;
     // Renews the caller's lease while this call waits on Platinum. The first
-    // report is immediate, then one per START_PROGRESS_INTERVAL_MS.
+    // report of each kind is immediate, then one per START_PROGRESS_INTERVAL_MS.
     let reportedAt = Number.NEGATIVE_INFINITY;
-    const progress = async () => {
-      if (!opts.onProgress || Date.now() - reportedAt < START_PROGRESS_INTERVAL_MS) return;
+    let reported: 'archive' | 'wait' | null = null;
+    const progress = async (kind: 'archive' | 'wait') => {
+      if (!opts.onProgress) return;
+      if (kind === reported && Date.now() - reportedAt < START_PROGRESS_INTERVAL_MS) return;
       reportedAt = Date.now();
-      await opts.onProgress().catch(() => undefined);
+      reported = kind;
+      await opts.onProgress(kind).catch(() => undefined);
     };
     // true = the box is back on disk and gets a fresh /start. That /start
     // gets a fresh stop grace too: another waiter may win the race to it, and
     // this one must then see the box through `starting`, not fail at once.
     const restored = async () => {
-      if (!(await this.waitForRestore(externalId, restoreDeadline, opts.onProgress))) return false;
+      if (!(await this.waitForRestore(externalId, restoreDeadline, progress))) return false;
       deadline = Date.now() + START_CONFLICT_GRACE_MS;
       return true;
     };
@@ -1140,6 +1152,8 @@ export class PlatinumProvider implements SandboxProvider {
           );
         } else {
           if (started.status !== 202 && !state.includes('archiv')) return;
+          // Platinum spent its inline wait restoring this box, however soon it lands.
+          if (state.includes('archiv')) await progress('archive');
           if (await restored()) continue;
           return;
         }
@@ -1156,7 +1170,7 @@ export class PlatinumProvider implements SandboxProvider {
           START_RETRY_CODES.has(String(http.code)) &&
           Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline
         ) {
-          await progress();
+          await progress('wait');
           await Bun.sleep(START_RETRY_BACKOFF_MS);
           continue;
         }
@@ -1178,12 +1192,13 @@ export class PlatinumProvider implements SandboxProvider {
         // still being written. Either outlasts the stop grace, and re-posting
         // /start meanwhile only collects 409s: wait on the box instead.
         if (state.includes('archiv')) {
+          await progress('archive');
           if (await restored()) continue attempt;
           return;
         }
         if (START_IN_FLIGHT_STATES.has(state)) {
           if (Date.now() >= restoreDeadline) throw firstConflict;
-          await progress();
+          await progress('wait');
         } else if (state !== 'stopping' || Date.now() >= deadline) {
           throw firstConflict;
         }
@@ -1202,15 +1217,13 @@ export class PlatinumProvider implements SandboxProvider {
    * `archived`) and needs its /start now; false = it moved on without one
    * (someone else started it, or it failed) and status polling takes over.
    * Throws when `until` passes first: the box is not coming up on this call.
-   * `onProgress` fires on the first in-progress read, then every
-   * START_PROGRESS_INTERVAL_MS while it lasts.
+   * Every in-progress read reports `archive` (start() throttles it).
    */
   private async waitForRestore(
     externalId: string,
     until: number,
-    onProgress?: () => Promise<void>,
+    progress: (kind: 'archive') => Promise<void>,
   ): Promise<boolean> {
-    let reportedAt = Number.NEGATIVE_INFINITY;
     while (Date.now() < until) {
       await Bun.sleep(START_RESTORE_POLL_MS);
       const sandbox = await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(
@@ -1219,10 +1232,7 @@ export class PlatinumProvider implements SandboxProvider {
       const state = String(sandbox?.state ?? '').toLowerCase();
       if (state === 'stopped' || state === 'archived') return true;
       if (state && !state.includes('archiv')) return false;
-      if (state && onProgress && Date.now() - reportedAt >= START_PROGRESS_INTERVAL_MS) {
-        reportedAt = Date.now();
-        await onProgress().catch(() => undefined);
-      }
+      if (state) await progress('archive');
     }
     throw new Error(
       `platinum sandbox ${externalId} still restoring from archive after ${START_RESTORE_BUDGET_MS / 1000}s`,
@@ -1248,6 +1258,84 @@ export class PlatinumProvider implements SandboxProvider {
       stdout: result.stdout ?? '',
       stderr: result.stderr ?? result.error ?? '',
     };
+  }
+
+  /**
+   * `GET /v1/sandboxes/:id/files` through the in-VM agent: no shell needed in
+   * the image. A tail read stats the file first, then reads its last bytes
+   * (`offset`/`limit`). A `/proc` file reports size 0, so it is read whole.
+   */
+  async readGuestFile(externalId: string, path: string, opts: { tailBytes?: number } = {}): Promise<string | null> {
+    const query = new URLSearchParams({ path });
+    if (opts.tailBytes && opts.tailBytes > 0) {
+      const stat = await platinumFetch(`/v1/sandboxes/${externalId}/files/stat?${new URLSearchParams({ path })}`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (stat.status === 404) return null;
+      if (!stat.ok) throw new Error(`Platinum stat ${path} returned ${stat.status}: ${(await stat.text()).slice(0, 200)}`);
+      const size = Number(((await stat.json()) as { size?: number }).size ?? 0);
+      if (size > opts.tailBytes) {
+        query.set('offset', String(size - opts.tailBytes));
+        query.set('limit', String(opts.tailBytes));
+      }
+    }
+    const response = await platinumFetch(`/v1/sandboxes/${externalId}/files?${query}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Platinum read ${path} returned ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    return response.text();
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/network` replaces the whole policy. A running box
+   * applies it on the host in under a second; a stopped box stores it for its
+   * next start (`202`/`pending`). A Platinum that predates stopped-box policies
+   * answers `409 sandbox_not_running`, reported as `not-running`.
+   */
+  async updateNetwork(externalId: string, policy: SandboxNetworkPolicy): Promise<'applied' | 'stored' | 'not-running'> {
+    try {
+      const { status, body } = await platinumJsonResponse<{ pending?: boolean; applied_at?: string | null }>(`/v1/sandboxes/${externalId}/network`, {
+        method: 'POST',
+        body: JSON.stringify(platinumNetworkBody(policy)),
+      });
+      return status === 202 || body.pending === true ? 'stored' : 'applied';
+    } catch (err) {
+      // `PlatinumSandboxNotRunningError` (409 `sandbox_not_running`), matched by name: this module
+      // takes only the request helpers from shared/platinum.
+      if ((err as Error | undefined)?.name === 'PlatinumSandboxNotRunningError') return 'not-running';
+      throw err;
+    }
+  }
+
+  /**
+   * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
+   * refused destinations, newest kept, never a path, header or body. Null on a
+   * Platinum that predates it (404) or a host that does not record it.
+   */
+  async getBlockedConnections(externalId: string): Promise<BlockedConnection[] | null> {
+    try {
+      const body = await platinumJson<{ reason?: string; entries?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
+      if (body.reason === 'host_unsupported') return null;
+      return (body.entries ?? [])
+        .map((entry) => {
+          const destination = typeof entry.destination === 'string' ? entry.destination : '';
+          const isAddress = isIP(destination) !== 0;
+          return {
+            host: destination && !isAddress ? destination : null,
+            address: isAddress ? destination : null,
+            port: typeof entry.port === 'number' ? entry.port : null,
+            protocol: typeof entry.protocol === 'string' ? entry.protocol : typeof entry.via === 'string' ? entry.via : 'tcp',
+            count: typeof entry.count === 'number' ? entry.count : 1,
+            firstSeen: String(entry.first_seen ?? ''),
+            lastSeen: String(entry.last_seen ?? ''),
+          };
+        })
+        .sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0));
+    } catch (err) {
+      if ((err as PlatinumHttpError | undefined)?.status === 404) return null;
+      throw err;
+    }
   }
 
   async renewLifecycle(externalId: string): Promise<void> {
@@ -1288,14 +1376,19 @@ export class PlatinumProvider implements SandboxProvider {
    * NEXT pass retries the same box — never a false "stopped" for a VM that is
    * still on.
    */
-  async stop(externalId: string): Promise<void> {
+  async stop(externalId: string, opts: SandboxStopOptions = {}): Promise<void> {
     // Auto-resume off BEFORE the stop: Platinum resumed a box on a stray request
     // 1.3 s after `stop.done`, with its row already stopped and its token dead.
     await disableAutoResume(
       externalId,
       await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(() => null),
     );
-    await platinumJson(`/v1/sandboxes/${externalId}/stop`, { method: 'POST' });
+    await platinumJson(
+      `/v1/sandboxes/${externalId}/stop`,
+      opts.discardMemory
+        ? { method: 'POST', body: JSON.stringify({ memory: 'discard' }) }
+        : { method: 'POST' },
+    );
     const deadlineMs = stopConfirmDeadlineMs();
     const pollMs = stopConfirmPollMs();
     const deadline = Date.now() + deadlineMs;
@@ -1402,6 +1495,18 @@ export class PlatinumProvider implements SandboxProvider {
       return 'unknown'; // provisioning / starting / resuming / migrating — transitional
     } catch (err) {
       if (isProviderNotFound(err)) return 'removed';
+      // The control plane's own not-running verdict (a GET answered 409
+      // sandbox_not_running — the same verdict its expose/exec give a box
+      // they refuse to serve) IS the stopped state, not a transitional one:
+      // a box this verdict describes never reaches `running` without a
+      // /start. Reading it as `unknown` made every wake a silent no-op while
+      // open session views polled the dead box through the preview proxy
+      // (502 bursts for as long as the view stayed open). A box that is
+      // STARTING answers 200 with a state body instead, so this branch
+      // cannot misread a boot. Matched by the pinned class NAME, not an
+      // instanceof: the expose-not-running tests establish the name as the
+      // contract, and a name survives every test's module mock.
+      if (isPlatinumNotRunningVerdict(err)) return 'stopped';
       return 'unknown';
     }
   }
@@ -1549,7 +1654,7 @@ export class PlatinumProvider implements SandboxProvider {
 
   routeIngress(request: SandboxIngressRequest) {
     const ptyWebsocket =
-      request.transport === 'websocket' && classifyPtyWebSocketPath(request.path) !== null;
+      request.transport === 'websocket' && isPtyWebSocketPath(request.path);
     return {
       // Either half of the opencode pair rewrites to the agent bridge —
       // Platinum cannot expose opencode's port directly. After a verified
@@ -1593,7 +1698,17 @@ export class PlatinumProvider implements SandboxProvider {
     return { url: ingress.url, headers };
   }
 
-  async ensureRunning(externalId: string): Promise<void> {
+  async ensureRunning(externalId: string, wakeReason?: unknown): Promise<void> {
+    // The freshest verdict wins: the caller may have just watched the control
+    // plane refuse an expose/exec with sandbox_not_running AFTER this box's
+    // GET last answered `running` — the control plane can contradict itself,
+    // and the verdict is the authoritative half. Start without re-trusting
+    // the GET.
+    if (isPlatinumNotRunningVerdict(wakeReason)) {
+      logger.warn(`[PLATINUM] Sandbox ${externalId} is stopped (control-plane verdict), waking up...`);
+      await this.start(externalId);
+      return;
+    }
     const status = await this.getStatus(externalId);
     if (status === 'running') return;
     // Only a stopped sandbox can be started; poking a transitional one would

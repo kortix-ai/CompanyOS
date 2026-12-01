@@ -35,6 +35,12 @@ export function collectMentions(nodes: SerializableNode[]): TrackedMention[] {
     if (node.attrs?.kind === 'command') continue;
     // A person or an App is plain `@token` text, not a reference block.
     if (node.attrs?.kind === 'person' || node.attrs?.kind === 'app') continue;
+    // An artifact chip shows its title and is a file reference to its Files path (`value`).
+    if (node.attrs?.kind === 'artifact') {
+      const path = node.attrs?.value ?? '';
+      if (path) mentions.push({ kind: 'file', label: path });
+      continue;
+    }
     const kind = (node.attrs?.kind ?? 'file') as MentionKind;
     // A space's agent chip shows the display name and carries the slug in `value`.
     const label = kind === 'agent' ? node.attrs?.value || node.attrs?.label || '' : (node.attrs?.label ?? '');

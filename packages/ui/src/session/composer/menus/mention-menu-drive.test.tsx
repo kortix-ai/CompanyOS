@@ -11,6 +11,7 @@ mock.module('@kortix/sdk/react', () => ({
   ...sdk,
   useArtifacts: () => ({ data: undefined }),
   useWorkspaceApps: () => ({ data: undefined }),
+  useWorkspaceSessions: () => ({ sessions: [], isLoading: false }),
   useProjectSearch: (_projectId: string, input: { q: string }, options: { enabled: boolean }) => {
     const q = input.q.trim();
     if (options.enabled && q) searched.push(q);

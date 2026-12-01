@@ -1,6 +1,6 @@
 import { Editor, Node, mergeAttributes } from '@tiptap/core';
 
-import { chipAriaLabel, chipClass, chipText } from '../../thread/mention-chip';
+import { CHIP_ICON_CLASS, chipAriaLabel, chipClass, chipText, chipVisual } from '../../thread/mention-chip';
 import type { ChipKind } from '../types';
 
 export interface MentionAttrs {
@@ -74,12 +74,27 @@ export const MentionNode = Node.create({
   renderHTML({ HTMLAttributes, node }) {
     const label = String(node.attrs.label ?? '');
     const kind = String(node.attrs.kind ?? 'file');
+    const visual = chipVisual(kind, label, String(node.attrs.value ?? ''));
+    const style = visual.style ? `background-color: ${visual.style.backgroundColor}; color: ${visual.style.color}` : undefined;
+    const attrs = mergeAttributes(HTMLAttributes, {
+      'aria-label': chipAriaLabel(kind, label),
+      class: chipClass(kind),
+      ...(style ? { style } : {}),
+    });
+    if (!visual.iconPath) return ['span', attrs, chipText(kind, label)];
     return [
       'span',
-      mergeAttributes(HTMLAttributes, {
-        'aria-label': chipAriaLabel(kind, label),
-        class: chipClass(kind),
-      }),
+      attrs,
+      [
+        'http://www.w3.org/2000/svg svg',
+        {
+          'aria-hidden': 'true',
+          viewBox: '0 0 256 256',
+          fill: 'currentColor',
+          class: [CHIP_ICON_CLASS, visual.iconClass].filter(Boolean).join(' '),
+        },
+        ['http://www.w3.org/2000/svg path', { d: visual.iconPath }],
+      ],
       chipText(kind, label),
     ];
   },

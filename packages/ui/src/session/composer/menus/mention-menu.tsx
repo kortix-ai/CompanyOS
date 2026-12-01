@@ -2,7 +2,16 @@
 
 import Loading from '../../../primitives/loading';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import { type Agent, type Session, useArtifacts, useProjectSearch, useWorkspaceApps } from '@kortix/sdk/react';
+import type { ProjectSession } from '@kortix/sdk';
+import {
+  type Agent,
+  type Session,
+  useArtifacts,
+  useProjectSearch,
+  useWorkspaceApps,
+  useWorkspaceSessions,
+} from '@kortix/sdk/react';
+import { getSessionDisplayTitle } from '../../actions/project-session-list-helpers';
 import { useDriveFolder, useProjectDrive } from '../../../files/drives/use-drives';
 import {
   CardsThreeIcon,
@@ -222,6 +231,23 @@ export interface DriveMentionSource {
 
 const EMPTY_SKILLS: readonly SkillSource[] = [];
 
+/**
+ * A workspace session as the `@` menu reads a session: its id, display title
+ * and last activity. The runtime's own list holds only the sessions inside the
+ * current sandbox (one, the current one), so the workspace list is the source.
+ * The id is the workspace `session_id`, which the agent addresses with
+ * `send_message` when it reads the `<session_ref>`.
+ */
+function mentionSession(session: ProjectSession): Session {
+  const updated = Date.parse(session.last_activity_at ?? session.updated_at);
+  return {
+    id: session.session_id,
+    title: getSessionDisplayTitle(session),
+    parentID: session.parent_session_id ?? undefined,
+    time: { updated: Number.isNaN(updated) ? 0 : updated, archived: session.archived_at ? 1 : undefined },
+  } as unknown as Session;
+}
+
 /** A category's name in the viewer's language. Shared by the `@` menu and the `+` menu. */
 export function useMentionCategoryLabel(): (id: MentionCategoryId) => string {
   const t = useTranslations('sessionUi.composerMenus');
@@ -316,6 +342,17 @@ export function MentionMenuHost({
   const extrasShown = (id: MentionCategoryId) => !spaceMentions && (scope === id || (!scope && rest.trim() !== ''));
   const artifactsQuery = useArtifacts(extrasShown('artifacts') ? projectId : null);
   const appsQuery = useWorkspaceApps(extrasShown('apps') ? projectId : null);
+  const sessionsShown = !spaceMentions && !!projectId && !listingCategories && (!scope || scope === 'sessions');
+  const workspaceSessions = useWorkspaceSessions(projectId ?? '', {
+    enabled: sessionsShown,
+    q: rest.trim() || undefined,
+    limit: 20,
+    keepPreviousData: true,
+  });
+  const mentionSessions = useMemo(
+    () => (projectId ? workspaceSessions.sessions.map(mentionSession) : sessions),
+    [projectId, workspaceSessions.sessions, sessions],
+  );
   // A space's menu lists no files.
   const { files, isLoading } = useFileSearch(rest, !spaceMentions && wants('files'));
   const driveOn = !!drive && !spaceMentions && wants('drive');
@@ -345,7 +382,7 @@ export function MentionMenuHost({
     () =>
       spaceMentions ? buildSpaceMentionSections(spaceMentions, query) : buildMentionSections({
         agents,
-        sessions,
+        sessions: mentionSessions,
         files,
         driveFiles,
         driveHeading: t('drive'),
@@ -361,10 +398,11 @@ export function MentionMenuHost({
         categoryLabel,
       }),
     [
-      agents, sessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
+      agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
       skills, artifactsQuery.data, appsQuery.data, categories, scope, categoryLabel,
     ],
   );
+  const sessionsLoading = sessionsShown && workspaceSessions.isLoading;
   const driveLoading =
     driveOn && (browsing ? workspaceDrive.isLoading || folder.isLoading : driveSearch.isFetching && !driveSearch.data);
   const driveFailed = driveOn && (browsing ? workspaceDrive.isError || folder.isError : driveSearch.isError);
@@ -378,7 +416,7 @@ export function MentionMenuHost({
     <MentionMenu
       sections={sections}
       selectedIndex={selectedIndex}
-      loading={spaceMentions ? false : isLoading || driveLoading}
+      loading={spaceMentions ? false : isLoading || driveLoading || sessionsLoading}
       onSelect={onSelect}
       onHover={onHover}
       space={!!spaceMentions}

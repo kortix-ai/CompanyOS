@@ -24,7 +24,8 @@ export function agentMarkVars(slug: string): CSSProperties {
   // tile rule: the page surface, never an inverted black tile (decisions.md
   // #8421). No hairline around it.
   if (tone.name === 'brand') {
-    return { '--mark-tile': 'var(--background)', '--mark-ink': 'var(--foreground)' } as CSSProperties;
+    // No tile: the Kortix and My Kortix marks sit on the surface, with no box or edge.
+    return { '--mark-tile': 'transparent', '--mark-ink': 'var(--foreground)' } as CSSProperties;
   }
   return {
     '--mark-tile': `light-dark(${tone.tile}, ${tone.tileDark})`,

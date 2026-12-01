@@ -72,3 +72,14 @@ describe('buildMentionSections with categories', () => {
     expect(sections.map((s) => s.kind)).toEqual(['file', 'skill', 'artifact', 'app']);
   });
 });
+
+describe('artifact and App chips on the wire', () => {
+  test('an artifact chip shows its title and sends its path as a file reference; an App sends no reference', async () => {
+    const { collectMentions } = await import('../editor/serialize');
+    const mentions = collectMentions([
+      { type: 'mention', attrs: { kind: 'artifact', label: 'Q3 report', value: 'reports/q3' } },
+      { type: 'mention', attrs: { kind: 'app', label: 'Tracker', value: 'Tracker (https://tracker.example.test)' } },
+    ]);
+    expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3' }]);
+  });
+});

@@ -409,15 +409,18 @@ export function SecretsView({
       titleAddon={<SecretsAccessInfo />}
       action={
         showContent && canManage ? (
-          <NewEntityMenu
-            label={tI18nComplete.raw('text18fdd549b2ed')}
-            pending={configure.pending}
-            onChat={() => configure.start(newConfigPrompt('secret'))}
-            manual={{
-              description: tI18nComplete.raw('textefd041115e9e'),
-              onSelect: openCreate,
-            }}
-          />
+          <>
+            <NewEntityMenu
+              label={tI18nComplete.raw('text18fdd549b2ed')}
+              pending={configure.pending}
+              onChat={() => configure.compose(newConfigPrompt('secret'))}
+              manual={{
+                description: tI18nComplete.raw('textefd041115e9e'),
+                onSelect: openCreate,
+              }}
+            />
+            {configure.composer}
+          </>
         ) : undefined
       }
     >
@@ -1474,6 +1477,7 @@ function SecretDialog({
     nextStrategy: strategy,
     nextConsumer,
     enforcedPolicyValid: enforcedPolicy !== null,
+    policyChanged: hosts !== storedHosts || legacyInject !== (currentPolicy?.inject ?? null),
     selectedConnectorCount: effectiveSelectedConnectorSlugs.length,
     audienceChanged:
       row !== null && nextSharedWith !== null && !sameSharedWith(row.sharedWith, nextSharedWith),

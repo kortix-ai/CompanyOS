@@ -157,6 +157,7 @@ watch), set up this session's wake-up before you end the turn. Nobody asks.
 | A deploy, a CI run, a job | `kortix triggers add "…" --on webhook --secret-env <NAME>` when it can call a URL, else `kortix loop "…" --every 15m` |
 | A person's answer | `kortix loop "…" --in 4h --every 6h` |
 | A page, a status or a price that changes on its own ("tell me whenever …") | A watcher App that posts App events, then `kortix triggers add "…" --on app --app <slug>`: no model runs until it changes (`references/scheduling.md` → Watch 24/7). A loop only for a wait that ends within a day |
+| Something another session, App or tool emits (an event) | `kortix triggers add "…" --on log --event <type>`: wakes this session when it is recorded |
 | A hand-off, a teammate, a workflow | Nothing: it reports back by itself |
 
 - Write the loop text for the turn that wakes: what you sent, to whom, what
@@ -184,9 +185,14 @@ watch), set up this session's wake-up before you end the turn. Nobody asks.
   your `kortix_permissions`). Then `kortix triggers fire <slug>` once.
 - Nobody watches a scheduled run: push what matters, stay silent otherwise. It reaches only the Drive folders added to its agent: add them first (`kortix-drives` → scheduled runs).
 - Say "scheduled run" or "loop" to people, not "cron job".
-- With the `event_log` flag on, everything that happens in the workspace is an
-  event in one log: load `kortix-events` before you set up an automation, a
-  monitor, or a wait for something to happen.
+- The workspace is event-driven: every message, webhook, schedule slot,
+  connector and App event, merge and prompt is an event in one log, and every
+  trigger is a handler of events. Load `kortix-events` before you set up an
+  automation, a monitor, or a wait: react to any event type
+  (`kortix triggers add … --on log --event <type>`), run code instead of an
+  agent (`--run-app <slug>`), see why something ran or did not
+  (`kortix events show <id>`), and claim a subject before you work on it
+  (`kortix events claim <subject>`) so no second agent starts.
 </scheduling>
 
 <evals>

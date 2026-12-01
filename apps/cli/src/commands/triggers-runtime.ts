@@ -195,6 +195,7 @@ async function runtimeTriggerInfo(client: ApiClient, projectId: string, id: stri
   field('source', describeSource(t.source));
   field('target', describeTarget(t.target));
   field('agent', t.agent);
+  if (t.created_by_session) field('built by', `session ${t.created_by_session}`);
   field('next', formatUtcInstant(t.next_fire_at));
   field('last', `${formatUtcInstant(t.last_fired_at)}${t.last_status ? ` (${t.last_status})` : ''}`);
   if (t.last_error) field('error', `${C.red}${t.last_error}${C.reset}`);

@@ -2,7 +2,8 @@
 
 The workspace event log is a core pillar of Kortix, next to sessions, files
 and connectors. Every occurrence in a workspace is written to it first; every
-reaction reads it. Flag `event_log` (beta, off by default).
+reaction is a handler run of one of its events. Always on: there is no flag
+(phase 4, 2026-12-01).
 
 ## Laws
 
@@ -16,9 +17,12 @@ reaction reads it. Flag `event_log` (beta, off by default).
 4. **Infinite.** Weekly `RANGE` partitions on `recorded_at` with a DEFAULT
    partition, 8 weeks ahead (the `audit_events` pattern, which hit 210 GB
    unpartitioned). The archive to object storage is phase 4.
-5. **A trigger is a handler.** `on: { event: <glob> }` (flat `type: log`).
-   Delivery is `fireGitTrigger`, so caps, pauses, the model gate, run history
-   and alerts apply unchanged.
+5. **A trigger is a handler; a reaction is a run.** In the append's
+   transaction, every handler an event reaches gets one row of
+   `project_trigger_executions` (`event_id`, `fire_key`). One executor
+   (`lib/trigger-execution-run.ts`) fires every run: caps, pauses, the model
+   and billing gates, retries (5), the dead letter, alerts and the 24 h
+   failure pause are the same for every source.
 6. **Causality is data.** `caused_by`, `root_id`, `depth` on every event;
    `caused_by_event_id` on every session a fire or a channel message starts.
 7. **Generic.** No product column. The Humanoid, channels, goals and Apps are
@@ -40,14 +44,23 @@ Migration `20261130223909895_workspace_events.sql`; maintenance job
 ## Dispatch
 
 ```
-producer ──append (one tx)──► workspace_events + events.route job
-events.route ──match type/source/subject globs of `type: log` triggers──► events.deliver job per match
-events.deliver ──fireGitTrigger(source 'log', key trigger:log:<p>:<slug>:<event>, causedByEventId)──► session / App / program agent
+producer ── emit() ─────────────── one transaction ───────────────────────────┐
+             append to workspace_events                                       │
+             bound runs (the source names its trigger: a cron slot, a webhook, │
+               a manual fire, a connector subscription)                        │
+             matched runs (match.ts: `type: log` globs, `type: app` on its App, │
+               `type: change_request` on its base; filter, loop guard, App      │
+               rate limit, claims)                                              │
+             → project_trigger_executions rows (queued, event_id, fire_key) ───┘
+runs ── the leader's 1 s drain (claim, run, retry, dead-letter), or
+        runHandlersNow() for a producer that answers its caller (webhook,
+        manual fire, connector ingress) ── runTriggerExecution() ── fireGitTrigger
 ```
 
-Events of one subject route in log order (`job_queue` order key). A chain 8
-hops deep is recorded and reaches no trigger; each skipped trigger gets one
-run row ("a loop guard held it").
+A replayed event (its dedup key is stored) queues nothing; the producer gets
+the first delivery's runs, and a sender's redelivery reopens a run that
+failed. A chain 8 hops deep is recorded and its matched runs are `skipped`
+("a loop guard held it").
 
 ## Producers
 
@@ -60,7 +73,9 @@ run row ("a loop guard held it").
 | `app.<app>.<event>`, `app.<app>.crashed|silent|recovered` | always (test events excepted) |
 | `change_request.merged` | always |
 | `trigger.fired_manually` | always |
-| `session.created`, `session.message.sent`, `session.turn.completed`, `session.turn.failed` | **only while a trigger of the workspace names the type** (Marko, 2026-11-30: logging every turn by default is too much) |
+| `session.message.received` | always: a message to a session is an inbound event (the human prompt); delivering it to its session is its built-in handler |
+| `session.created`, `session.turn.completed`, `session.turn.failed` | **only while a trigger of the workspace names the type** (Marko, 2026-11-30: logging every turn by default is too much) |
+| `work.claimed`, `work.released` | emitted by agents and people; a claim holds agent handlers on its subject |
 | custom (`POST /events`, `kortix events emit`, SDK, Apps) | always |
 
 ## Surfaces
@@ -76,19 +91,24 @@ run row ("a loop guard held it").
 
 ## Proof on the branch
 
-- DB suite `apps/api/src/events/integration-event-log.test.ts`: 18 tests (gapless positions under 50 concurrent appends, dedup, depth/root, immutability, audiences, type counts, routing, delivery with cause, loop guard, emit rules, App and merge producers, session-event gating).
-- Flow `EVT-1` (`tests/src/flows/events.flow.ts`): HTTP, the real CLI process, the live tail.
+- DB suite `apps/api/src/events/integration-event-log.test.ts` (22 tests): gapless positions under 50 concurrent appends, dedup, depth/root, immutability, audiences, type counts; runs queued in the append's transaction, rollback leaves neither, filter, loop guard, replay, bound and matched runs on one event, App rate limit, platform events, test events outside the log, change requests, claims, session-event interest.
+- The trigger DB suites run on the new path unchanged in intent: 24 suites, 337 tests (alerts, caps, failure pause, setup pause, run outcome, runs, readers, reminders, goals, connectors, MCP polls), plus App events, health, silence and keep-alive (41 tests).
+- Flows: `EVT-1` (HTTP, the real CLI, handled state, claims, the live tail) and the `triggers` domain, 45 of 45 (webhooks with HMAC, manual fire, replay, 402 gates, `TRG-40` with a runtime App handler and the real CLI `--run-app`).
 
-## Decisions taken (2026-11-30)
+## Decisions taken
 
 - D1 one generic `workspace_events` table, not `audit_events` (audit is a compliance record with its own access and retention).
 - D2 ingest scope: what reaches the workspace (messages to its channels, its webhooks, its subscriptions, its Apps); Kortix session chatter only on interest.
 - D3 an event no trigger names is recorded and fires nothing.
 - D4 loop guard depth 8.
 - D5 retention: envelope forever, hot partitions in Postgres; the archive is phase 4.
-- D6 home: the Kortix API now; the envelope is CloudEvents-shaped so it can move to a Platinum primitive.
+- D6 home: the Kortix API now; the envelope is CloudEvents-shaped so it can move to a Platinum primitive. Not a separate service: the event and its runs commit in one Postgres transaction, which a second service would lose.
+- D7 (2026-12-01) delivery is `project_trigger_executions`, the queue cron already used, not the job queue: it has claims, retries, dead letters, run history and alerts. `events.route` / `events.deliver` jobs are gone.
+- D8 the log is always on: the `event_log` flag is removed (registry, contract, SDK, CLI, skill).
+- D9 the integration event inbox (`integrations/event-inbox.ts`) stays: it is the transport buffer (store-then-ack, ordered per chat). The log holds the normalized `<platform>.message.received` that handlers react to, not raw provider updates.
+- D10 claims are events (`work.claimed` / `work.released`), not a table: one query on the subject index per event that could start an agent.
 
-## Phase 4: events first (decided 2026-12-01, Marko)
+## Phase 4: events first (decided and built 2026-12-01)
 
 PR #13392 as first opened is an add-on: every source writes to the log and
 still fires directly. Phase 4 makes the log the only path. Every inbound
@@ -151,7 +171,7 @@ handler skips a subject with an open claim; an agent checks `kortix events
 ls --subject <s>` before it starts. Claims expire (default 4 h) unless
 renewed. The `kortix-events` skill teaches it.
 
-### Cutover order (one source at a time, each with its suite)
+### Cutover (built; steps 6 and 8 changed, see D9 and Left)
 
 1. Schedules: the slot appends `schedule.fired`; the router fires.
 2. Webhooks.
@@ -169,10 +189,11 @@ renewed. The `kortix-events` skill teaches it.
 One release later: drop `project_monitor_events`, `project_goal_events`,
 `project_space_events` (expand/contract).
 
-## Left (phase 4 and after)
+## Left
 
-1. Web Events page: feed, filters, the chain graph (Jay design bar).
-2. Phase 4 above.
-3. Archive old partitions to object storage (the audit archive pattern).
-4. Audience for channel messages in private spaces; goal and review producers.
-5. Change requests → file access control (a separate objective, `change-request-auto-merge/`).
+1. Web Events page: feed, filters, the chain graph, handled state per event (Jay design bar).
+2. Goals and spaces: emit `goal.*` / `space.*` events from their stores, then fold `project_goal_events` and `project_space_events` into the log and drop them (expand/contract). Not done in phase 4.
+3. Drop `project_monitor_events` one release after phase 4 deploys (no code reads or writes it since `b6fd564c52`).
+4. Archive old partitions to object storage (the audit archive pattern).
+5. Audience for channel messages in private spaces; review producers.
+6. Change requests → file access control (a separate objective, `change-request-auto-merge/`).

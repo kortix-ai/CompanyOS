@@ -1,8 +1,8 @@
 ---
 title: The event log as the core primitive (every source in, a handler per event type, lineage as the graph)
-status: building on branch `event-core` (Marko: "hardcore refactor … events first", 2026-11-30); phases 1–3 built, flag `event_log`; design.md is the design as built
+status: phase 4 (events first) built on branch `event-core`, PR #13392, held for Marko's "merge"; the log is always on (no flag); design.md is the design as built
 owner: Marko (decisions)
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # The event log as the core primitive

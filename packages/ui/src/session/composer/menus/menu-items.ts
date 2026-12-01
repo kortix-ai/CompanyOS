@@ -183,6 +183,19 @@ export function buildMentionSections({
       },
     ];
   }
+  // `@fil` (no colon yet): the categories whose name starts with what was
+  // typed come first, so a category is one Enter away while typing its name.
+  if (categories?.length && !scope) {
+    const typed = q.trim();
+    const matching = categories.filter((id) => id.startsWith(typed) || label(id).toLowerCase().startsWith(typed));
+    if (matching.length) {
+      sections.push({
+        kind: 'category',
+        heading: '',
+        items: matching.map((id) => ({ index: index++, kind: 'category' as const, label: label(id), value: id })),
+      });
+    }
+  }
   // `@files:` lists one category only, with room for more rows.
   const wants = (id: MentionCategoryId) => !scope || scope === id;
   const cap = (limit: number) => (scope ? SCOPED_LIMIT : limit);

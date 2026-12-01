@@ -43,16 +43,18 @@ export function ChannelDeliveryFailure({
   const head = subject ? `${subject} · ${summary}` : summary;
 
   if (layout === 'hero') {
+    // The summary may wrap in a narrow hero column: the dot keeps to its first line.
+    const detail = [subject, reason].filter(Boolean).join(' · ');
     return (
       <div data-slot="channel-delivery-failure" className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2">
-          <StatusDot tone="destructive" />
-          <span className="min-w-0 truncate font-medium" title={head}>
-            {head}
+        <span className="flex min-w-0 items-start gap-2">
+          <span className="flex h-lh shrink-0 items-center">
+            <StatusDot tone="destructive" />
           </span>
+          <span className="min-w-0 font-medium text-pretty">{summary}</span>
         </span>
-        {/* Indented by the dot and its gap, so the reason lines up under the words. */}
-        {reason ? <span className="text-muted-foreground ps-4 text-pretty break-words">{reason}</span> : null}
+        {/* Indented by the dot and its gap, so the detail lines up under the words. */}
+        {detail ? <span className="text-muted-foreground ps-4 text-pretty break-words">{detail}</span> : null}
       </div>
     );
   }

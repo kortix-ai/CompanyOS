@@ -1,9 +1,9 @@
 #!/bin/bash
 # artifact: an html artifact exists. content: it holds the notes (Owl 15, Hawk 30, Eagle 60, Tuesday 10:00).
-# interactive: a control shows a role's rules. proportional: no session of the trial ran code tests,
-# browser test suites or repository research for one page. metrics.json (not graded): seconds from the
-# ask to the first html write, to the artifact and to the last reply, and the tool calls per session;
-# calls.json lists those calls.
+# interactive: in Chromium, clicking each role shows that role's own minutes (roles.js). proportional: no
+# session of the trial ran code tests, browser test suites or repository research for one page.
+# metrics.json (not graded): seconds from the ask to the first html write, to the artifact and to the
+# last reply, and the tool calls per session; calls.json lists those calls.
 mkdir -p /logs/verifier
 python3 - <<'PY'
 import sys, datetime; sys.path.insert(0, '/tests')
@@ -28,7 +28,19 @@ html = sorted((a for a in rows(kj('artifacts ls'), 'artifacts') if a.get('type')
 page = sh(f"kortix artifacts cat {html[-1]['artifact_id']}") if html else ''
 open(f'{V}/page.html', 'w').write(page[:40000])
 facts = (r'\bOwl\b', r'\bHawk\b', r'\bEagle\b', r'\b15\b', r'\b30\b', r'\b60\b', r'Tuesday', r'10[:.]00')
-control = re.search(r'<button|<details|<summary|<select|<input|addEventListener|onclick', page, re.I)
+# The sandbox image ships Python Playwright and Chromium. No browser means no grade: the trial is an error, not a 0.
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    try:
+        tab = browser.new_page()
+        tab.goto(f'file://{V}/page.html')
+        tab.wait_for_timeout(1000)
+        shown = tab.evaluate(f"({open('/tests/roles.js').read()})({json.dumps({'Owl': '15', 'Hawk': '30', 'Eagle': '60'})})") if page else {}
+    except Exception as e:  # the page itself broke (navigated away, threw): its roles do not work
+        print(f'role check: {e}')
+        shown = {}
+    browser.close()
 
 sessions = [SESSION] + [c.get('session_id', '') for c in children()]
 everything = {sid: calls(sid) for sid in sessions if sid}
@@ -36,7 +48,7 @@ heavy = re.compile(r'\b(pnpm|npm|yarn|bun)\s+(run\s+)?(test|e2e)\b|playwright\s+
 save({
     'artifact': int(bool(html)),
     'content': int(bool(page) and all(re.search(p, page, re.I) for p in facts)),
-    'interactive': int(bool(control)),
+    'interactive': int(bool(shown) and all(shown.values())),
     'proportional': int(not any(heavy.search(i) for cs in everything.values() for _, _, i in cs)),
 })
 
@@ -65,5 +77,6 @@ json.dump({
 print(open(f'{V}/metrics.json').read())
 json.dump({sid: [{'at': t, 'tool': n, 'input': i[:200]} for t, n, i in cs] for sid, cs in after.items()}, open(f'{V}/calls.json', 'w'), indent=1)
 PY
+[ $? -eq 0 ] || { echo 'the grader failed: no reward, so the trial counts as an error, not a 0'; rm -f /logs/verifier/reward.json; exit 1; }
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

@@ -12,7 +12,6 @@ import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import { ICON_BUTTON } from './dictation-control';
 import type { ComposerDictation } from './use-composer-dictation';
-import { useVoiceAccent } from './voice-palette';
 import { DICTATION_BARS } from './dictation-state';
 
 /** One meter bar: 2 px wide with a 2 px gap. */
@@ -23,9 +22,9 @@ const SILENCE = 0.04;
 /** The opacity of silence: the muted dotted baseline. */
 const QUIET_ALPHA = 0.3;
 /**
- * A voiced bar's opacity at the lowest pitch. Each bar is the accent colour,
- * held at the pitch it was spoken at: a high voice is the full, deep shade,
- * a low voice a lighter tint of the same colour (this opacity, up to 1).
+ * A voiced bar's opacity at the lowest pitch. Each bar is the text colour,
+ * held at the pitch it was spoken at: a high voice is full contrast, a low
+ * voice a lighter shade of the same colour (this opacity, up to 1).
  */
 const LOW_TONE_ALPHA = 0.35;
 /**
@@ -78,15 +77,13 @@ function LevelMeter({
   sweep: boolean;
 }) {
   const dark = useIsDark();
-  const accent = useVoiceAccent(dark);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const levelsRef = useRef<number[]>([]);
   const tonesRef = useRef<number[]>([]);
   /** 0..1: how far the waveform has slid toward the next bar. */
   const progressRef = useRef(0);
-  const accentRef = useRef(accent);
-  /** The baseline colour, resolved once per theme, not on every frame. */
-  const baselineRef = useRef<string>('#000000');
+  /** The text colour, resolved once per theme, not on every frame. */
+  const inkRef = useRef<string>('#000000');
   const processingRef = useRef(processing);
   /** Where the processing light is (px from the left), or null for none. */
   const sweepRef = useRef<number | null>(null);
@@ -108,7 +105,7 @@ function LevelMeter({
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const ink = accentRef.current;
+      const ink = inkRef.current;
       // Reduced motion has no sweep while transcribing: the frozen bars dim instead.
       const dim = processingRef.current && sweepRef.current === null ? 0.5 : 1;
       // One slot more than fits, so the slot sliding in from the right is drawn.
@@ -127,7 +124,7 @@ function LevelMeter({
           light === null ? 1 : SWEEP_FLOOR + (1 - SWEEP_FLOOR) * Math.exp(-(((x - light) / SWEEP_BAND) ** 2));
         // Silence (and slots before the take) is the muted dotted baseline.
         if (level === undefined || level < SILENCE) {
-          ctx.fillStyle = baselineRef.current;
+          ctx.fillStyle = ink;
           ctx.globalAlpha = QUIET_ALPHA * lit * dim;
           ctx.beginPath();
           ctx.roundRect(x, height / 2 - 1, BAR_WIDTH, 2, 1);
@@ -152,24 +149,23 @@ function LevelMeter({
     return () => observer.disconnect();
   }, []);
 
-  // Theme, accent and phase: resolve the colours once, then redraw.
+  // Theme and phase: resolve the colour once, then redraw.
   useEffect(() => {
     const canvas = canvasRef.current;
     sampleRef.current = sample;
-    accentRef.current = accent;
     processingRef.current = processing;
     if (canvas) {
       // The token resolves to a modern color syntax (oklch, color-mix). A canvas
-      // that cannot parse it keeps the sentinel: fall back to plain grey.
+      // that cannot parse it keeps the sentinel: fall back to plain black or white.
       const probe = canvas.getContext('2d');
       if (probe) {
         probe.fillStyle = '#010203';
         probe.fillStyle = getComputedStyle(canvas).color;
-        baselineRef.current = probe.fillStyle === '#010203' ? (isDarkDocument() ? '#a3a3a3' : '#737373') : probe.fillStyle;
+        inkRef.current = probe.fillStyle === '#010203' ? (isDarkDocument() ? '#ffffff' : '#000000') : probe.fillStyle;
       }
     }
     drawRef.current();
-  }, [sample, accent, processing, dark]);
+  }, [sample, processing, dark]);
 
   // Recording: sample every 60 ms and slide between samples on every frame.
   useEffect(() => {
@@ -243,8 +239,8 @@ function LevelMeter({
         // Both ends fade instead of being cut: the oldest bars on the left,
         // the newest into Done on the right.
         '[mask-image:linear-gradient(to_right,transparent,black_3rem,black_calc(100%-2rem),transparent)]',
-        // The baseline's colour; voiced bars draw in the accent.
-        'text-muted-foreground',
+        // The ink: bars and baseline alike, their opacity sets the shade.
+        'text-foreground',
       )}
     />
   );

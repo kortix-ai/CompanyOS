@@ -39,13 +39,3 @@ export function useWallpaperPalette(dark: boolean): readonly string[] | null {
   }, [wallpaperId, storedCustom, storedOverrides, dark]);
 }
 
-/**
- * The waveform's ink: the strongest colour of the wallpaper's palette in this
- * theme (its core), or the ring blue on a black-and-white wallpaper. On light
- * the blue is its deep shade, on dark its bright one, so bars read on both.
- */
-export function useVoiceAccent(dark: boolean): string {
-  const palette = useWallpaperPalette(dark);
-  if (palette) return palette[palette.length - 1]!;
-  return dark ? '#4db8ff' : '#0077cc';
-}

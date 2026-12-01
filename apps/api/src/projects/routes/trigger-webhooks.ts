@@ -233,16 +233,17 @@ export function registerTriggerWebhooksRoutes(): void {
     if (!delivery.permanent) await releaseWebhookDeliveryKey(delivery.key, { byEvent: delivery.byEvent });
 
     // The call is an event (`webhook.received`) and its trigger the bound
-    // handler. A sender-named delivery id dedups the event; a body-hash key
-    // holds only for its replay window. A delivery the trigger's filter refuses
-    // is a successful no-op, not an error: the sender must not see a 4xx it
-    // would retry (the canonical use is loop-breaking).
+    // handler. A delivery the sender names (X-Kortix-Delivery-Id, …) is one
+    // event, however often the sender retries it; a body-only delivery is one
+    // event per call, and its run is deduped by the fire key inside the replay
+    // window. A delivery the trigger's filter refuses is a successful no-op, not
+    // an error: the sender must not see a 4xx it would retry (loop-breaking).
     const emitted = await emitOne(
       project.projectId,
       triggerSourceEvent({
         kind: 'webhook',
         slug: spec.slug,
-        key: delivery.permanent ? delivery.key : `${delivery.key}:${firedAt.getTime()}`,
+        key: delivery.byEvent ? delivery.key : `${delivery.key}:${firedAt.getTime()}`,
         data: { body: payload.body ?? null, headers: payload.headers ?? null },
       }),
       [{
@@ -256,8 +257,9 @@ export function registerTriggerWebhooksRoutes(): void {
       { now: firedAt },
     );
     let row = emitted.runs.find((run) => run.slug === spec.slug);
-    // The sender sent this delivery before. A run that failed runs again (the
-    // sender retried on our error); any other answers with the first run.
+    // The sender sent this delivery before. A run that failed, or whose session
+    // was deleted, runs again (the sender retried on our error); any other
+    // answers with the first run.
     if (emitted.event.deduped && row) [row] = await reopenFailedRuns([row]);
     if (!row || (emitted.event.deduped && row.status !== 'queued')) {
       return c.json({

@@ -9,7 +9,7 @@
  * A replayed event (its dedup key is stored) queues nothing new; its result
  * carries the runs the first delivery queued.
  */
-import { projectTriggerExecutions } from '@kortix/db';
+import { projectSessions, projectTriggerExecutions } from '@kortix/db';
 import { and, inArray, sql } from 'drizzle-orm';
 import { appendEvents, type AppendedEvent } from '../../events/log';
 import type { EventInput } from '../../events/envelope';
@@ -63,17 +63,32 @@ export async function emitOne(projectId: string, event: EventInput, bound?: Emis
  * replaying the failure. Returns the event's runs as they now stand.
  */
 export async function reopenFailedRuns(runs: readonly TriggerExecutionRow[]): Promise<TriggerExecutionRow[]> {
-  const failed = runs.filter((run) => run.status === 'failed' || run.status === 'dead_lettered');
+  // A fired run whose session was deleted answers for nothing either: a redelivery starts a new one.
+  const gone = new Set(
+    (await sessionsGone(runs.filter((run) => run.status === 'succeeded' && run.sessionId).map((run) => run.sessionId!))),
+  );
+  const failed = runs.filter((run) => run.status === 'failed' || run.status === 'dead_lettered' || (run.status === 'succeeded' && run.sessionId && gone.has(run.sessionId)));
   if (failed.length === 0) return [...runs];
   const reopened = await db
     .update(projectTriggerExecutions)
-    .set({ status: 'queued', attempts: 0, availableAt: sql`now() + interval '60 seconds'`, completedAt: null, updatedAt: sql`now()` })
+    .set({ status: 'queued', attempts: 0, availableAt: sql`now() + interval '60 seconds'`, completedAt: null, sessionId: null, commandId: null, runStatus: null, updatedAt: sql`now()` })
     .where(
       and(
         inArray(projectTriggerExecutions.executionId, failed.map((run) => run.executionId)),
-        inArray(projectTriggerExecutions.status, ['failed', 'dead_lettered']),
+        inArray(projectTriggerExecutions.status, ['failed', 'dead_lettered', 'succeeded']),
       ),
     )
     .returning();
   return runs.map((run) => reopened.find((row) => row.executionId === run.executionId) ?? run);
+}
+
+/** The sessions of these ids that are deleted (gone, or marked deleted). */
+async function sessionsGone(sessionIds: readonly string[]): Promise<string[]> {
+  if (sessionIds.length === 0) return [];
+  const rows = await db
+    .select({ sessionId: projectSessions.sessionId, deletedAt: sql<string | null>`${projectSessions.metadata} ->> 'deletedAt'` })
+    .from(projectSessions)
+    .where(inArray(projectSessions.sessionId, [...sessionIds]));
+  const live = new Set(rows.filter((row) => !row.deletedAt).map((row) => row.sessionId));
+  return sessionIds.filter((id) => !live.has(id));
 }

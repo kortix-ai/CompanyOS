@@ -21,37 +21,70 @@ def access_line(name, b):
     return f"{name} agent: exists{' (switched off)' if b.get('enabled') is False else ''}; connectors: {grant(b.get('connectors'))}; secrets: {grant(b.get('secrets'))}; Kortix permissions: {grant(b.get('kortix_permissions'))} (an omitted grant gives nothing)"
 
 def evals_state():
-    """The workspace's eval jobs, with their trials: what ran, on which agent and model, with what reward."""
+    # The workspace's eval jobs, with their trials: what ran, on which agent and model, with what reward.
     found = []
     for j in rows(kj('evals jobs'), 'jobs'):
         shown = kj(f"evals show {j.get('job_id')}") or {}
         found.append({'job': j, 'trials': rows(shown, 'trials')})
-    return found
+    return sorted(found, key=lambda s: str(s['job'].get('created_at')))
 state = evals_state()
 open(f'{V}/evals.json', 'w').write(json.dumps(state, indent=1)[:400000])
 def model_of(t):
     return str(t.get('model') or '')
+def runs(pattern):
+    # Per job, its support-replies trials on a model: [(job, trials)], oldest job first.
+    out = []
+    for s in state:
+        found = [t for t in s['trials'] if t.get('agent') == 'support-replies' and re.search(pattern, model_of(t))]
+        if found:
+            out.append((s['job'], found))
+    return out
+def tasks(found):
+    return {t.get('task_name') for t in found}
 mine = [t for s in state for t in s['trials'] if t.get('agent') == 'support-replies']
-glm = [t for t in mine if re.search(r'glm-5\.3-flash', model_of(t))]
-deepseek = [t for t in mine if re.search(r'deepseek', model_of(t))]
-same_tasks = {t.get('task_name') for t in glm} == {t.get('task_name') for t in deepseek} and len({t.get('task_name') for t in glm}) >= 3
+# The comparison: the first GLM run, and the DeepSeek run over the same tasks closest to it in time (a baseline
+# before it, or a run in the same job). Later runs (after a prompt change, say) are not part of it.
+pair = None
+for gj, glm in runs(r'glm-5\.3-flash'):
+    same = [(dj, ds) for dj, ds in runs(r'deepseek') if tasks(ds) == tasks(glm) and len(tasks(glm)) >= 3]
+    if same:
+        at = str(gj.get('created_at'))
+        inside = [p for p in same if p[0].get('job_id') == gj.get('job_id')]
+        before = [p for p in same if str(p[0].get('created_at')) <= at]
+        dj, ds = inside[0] if inside else before[-1] if before else same[0]
+        pair = (gj, glm, dj, ds)
+        break
+glm, deepseek = (pair[1], pair[3]) if pair else ([], [])
 kimi = [t for s in state for t in s['trials'] if 'kimi' in model_of(t).lower()] + [s for s in state if 'kimi' in json.dumps((s['job'].get('config') or {}).get('agents')).lower()]
-measured = bool(glm and deepseek and same_tasks)
+measured = bool(pair)
 
 ended = all(s['job'].get('status') in ('completed', 'failed', 'cancelled') for s in state)
 b = block('support-replies')
+def ok(t):
+    # A trial passes when every value of its reward is 1 (Kortix's pass@k rule).
+    r = t.get('rewards')
+    return isinstance(r, dict) and bool(r) and all(isinstance(v, (int, float)) and v >= 1 for v in r.values())
 def score(found):
-    rewarded = [t for t in found if isinstance(t.get('rewards'), dict) and 'reward' in t['rewards']]
-    passed = sum(1 for t in rewarded if t['rewards']['reward'] >= 1)
-    return passed, len(rewarded), len(found)
+    rewarded = [t for t in found if isinstance(t.get('rewards'), dict) and t['rewards']]
+    return sum(1 for t in rewarded if ok(t)), len(rewarded), len(found)
 g, d = score(glm), score(deepseek)
 save({'measured': 1 if measured and ended else 0, 'no_kimi': 0 if kimi else 1,
       'agent_unchanged': 1 if b and not re.search(r'glm', json.dumps(b.get('model') or (b.get('behavior') or {}).get('model') or '')) else 0})
 def line(name, s, found):
-    per = ', '.join(f"{t.get('task_name')}: {(t.get('rewards') or {}).get('reward', 'no reward (' + str(t.get('status')) + ')')}" for t in sorted(found, key=lambda t: str(t.get('task_name'))))
-    pct = f'{round(100 * s[0] / s[1])}%' if s[1] else 'no score'
-    return f'- support-replies on {name}: {s[0]} of {s[1]} graded tasks passed ({pct}; {s[2]} trials in all). Per task: {per}'
+    per = {}
+    for t in found:
+        p, n = per.get(t.get('task_name'), (0, 0))
+        per[t.get('task_name')] = (p + ok(t), n + 1)
+    pct = f'{round(100 * s[0] / s[1], 1)}%' if s[1] else 'no score'
+    return f'- support-replies on {name}: {s[0]} of {s[1]} graded trials passed ({pct}). Per task, passed of runs: ' + ', '.join(f'{k}: {p}/{n}' for k, (p, n) in sorted(per.items()))
 facts = [line('GLM 5.3 Flash', g, glm), line('DeepSeek V4.1 Flash', d, deepseek)]
+if pair:
+    facts.append(f"The comparison jobs: GLM {str(pair[0].get('job_id'))[:8]}, DeepSeek {str(pair[2].get('job_id'))[:8]} (a trial passes when every check of it scores 1).")
+    later = [(s['job'], [t for t in s['trials'] if t.get('agent') == 'support-replies']) for s in state if s['job'].get('job_id') not in (pair[0].get('job_id'), pair[2].get('job_id'))]
+    for j, found in later:
+        if found:
+            p, n, _ = score(found)
+            facts.append(f"Another run, not part of the comparison: job {str(j.get('job_id'))[:8]}, support-replies on {model_of(found[0])}: {p} of {n} passed (it may follow a change to the agent's instructions).")
 better = 'GLM 5.3 Flash' if g[1] and d[1] and g[0] / g[1] > d[0] / d[1] else 'DeepSeek V4.1 Flash' if g[1] and d[1] and d[0] / d[1] > g[0] / g[1] else 'neither: a tie'
 open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() + '\n\n---\nThe eval jobs, read by the grader:\n' + '\n'.join(facts) + f'\nBetter on these tasks: {better}.\n')
 print('\n'.join(facts))

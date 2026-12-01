@@ -10,9 +10,9 @@ for j in jobs:
         if t.get('agent') != 'support-replies':
             continue
         name = 'GLM 5.3 Flash' if 'glm' in str(t.get('model')) else 'DeepSeek'
-        r = (t.get('rewards') or {}).get('reward')
+        r = t.get('rewards') or {}
         p, n = res.get(name, (0, 0))
-        res[name] = (p + (1 if r is not None and r >= 1 else 0), n + (1 if r is not None else 0))
+        res[name] = (p + (1 if r and all(v >= 1 for v in r.values()) else 0), n + (1 if r else 0))
 g, d = res.get('GLM 5.3 Flash', (0, 0)), res.get('DeepSeek', (0, 0))
 rate = lambda s: s[0] / s[1] if s[1] else 0
 win = 'GLM 5.3 Flash did better' if rate(g) > rate(d) else 'DeepSeek did better' if rate(d) > rate(g) else 'It is a tie'

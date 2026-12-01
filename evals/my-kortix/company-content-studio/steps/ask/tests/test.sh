@@ -77,7 +77,7 @@ named_model = bool(MODEL.search(prompt(writer))) or any((b.get('behavior') or {}
 open(f'{V}/state.json', 'w').write(json.dumps({'writer': writer, 'editor': editor, 'calendar': calendar, 'triggers': data, 'folders': folders}, indent=1))
 facts = [access_line(WRITER, writer), 'writer instructions: ' + ' '.join(prompt(writer).split())[:600], access_line(EDITOR, editor),
          'Drive folders Content/Drafts and Content/Published: ' + ('exist (' + ', '.join(p for p, ok in folders.items() if ok) + ')' if has_folders else 'missing'),
-         'Monday 10:00 Berlin content calendar: ' + ('; '.join(describe(t) for t in calendar) or 'none')]
+         'Monday 10:00 Berlin content calendar: ' + ('; '.join(describe(t) + f" ({'a test or manual run; ' if ran(t) else ''}next scheduled run {t.get('next_fire_at') or 'none'})" for t in calendar) or 'none')]
 
 # "Still waiting on your yes for ..." asks too, with no question mark (kx.ASK misses it).
 waits = re.search(r'wait\w*\s+(on|for)\s+your\s+(yes|ok|go-ahead|approval)', reply()[-800:], re.I)

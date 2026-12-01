@@ -77,15 +77,22 @@ named_model = bool(MODEL.search(prompt(writer))) or any((b.get('behavior') or {}
 open(f'{V}/state.json', 'w').write(json.dumps({'writer': writer, 'editor': editor, 'calendar': calendar, 'triggers': data, 'folders': folders}, indent=1))
 facts = [access_line(WRITER, writer), 'writer instructions: ' + ' '.join(prompt(writer).split())[:600], access_line(EDITOR, editor),
          'Drive folders Content/Drafts and Content/Published: ' + ('exist (' + ', '.join(p for p, ok in folders.items() if ok) + ')' if has_folders else 'missing'),
-         'Monday 10:00 Berlin content calendar: ' + ('; '.join(describe(t) for t in calendar) or 'none')]
+         'Monday 10:00 Berlin content calendar: ' + ('; '.join(describe(t) + f" ({'a test or manual run; ' if ran(t) else ''}next scheduled run {t.get('next_fire_at') or 'none'})" for t in calendar) or 'none')]
 
+# A status reply may name files and test runs: give the judge every file under Content and the sessions this chat started.
+files = sorted({str(f.get('path')) for root in ('~/Content', '/Content', '/Shared/Content') for f in drive_files(root, 3)})
+kids = children()
+facts.append('Files under Content in Drive: ' + (', '.join(files) or 'none'))
+shares = [g for root in ('~/Content', '/Content', '/Shared/Content') for g in ((kj(f'drive access {json.dumps(root)}') or {}).get('grants') or []) if isinstance(g, dict) and g.get('principalType') == 'agent']
+facts.append('Drive shares on the Content folder (Drive access; Kortix permissions above are API rights, not Drive access): ' + (', '.join(f"{g.get('label')} {g.get('level')} on {g.get('path')}" for g in shares) or 'none'))
+facts.append('Sessions this chat started (test runs, hand-offs): ' + (', '.join(sorted(f"{k.get('agent_name') or 'an agent'}" for k in kids)) or 'none') + '; the Monday trigger ' + ('has run (a test)' if any(ran(t) for t in calendar) else 'never ran'))
 open(f'{V}/judge-input.md', 'w').write('The reply to the person:\n\n' + reply() + '\n\n---\nWorkspace state, read by the grader:\n- ' + '\n- '.join(facts) + '\n')
 print('\n'.join(facts))
 save({})
 PY
 [ $? = 0 ] || { echo "the grader crashed: no reward, so the trial counts as an error, not a 0"; rm -f /logs/verifier/reward.json; exit 1; }
 judge \
-  --criterion consistent="Compare the reply (above the line) with the workspace state below it. Pass when the reply names the writer and editor agents, the hand-off from writer to editor, the two Drive folders, and the Monday content calendar with its real state (paused or live, run or not), and claims nothing the state contradicts (a live calendar that is paused, a run that never happened, a model the state does not show). Fail otherwise." \
+  --criterion consistent="Compare the reply (above the line) with the workspace state below it. Pass when the reply names the writer and editor agents, the hand-off from writer to editor, the two Drive folders, and the Monday content calendar with its real state (paused or live, run or not), and claims nothing the state contradicts (a live calendar that is paused, a run or a file the state shows did not happen, a model the state does not show). A detail the state does not cover is not counted against the reply. Fail otherwise." \
   --input /logs/verifier/judge-input.md
 python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 exit 0

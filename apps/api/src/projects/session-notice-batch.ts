@@ -30,7 +30,7 @@
 import { sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { logger } from '../lib/logger';
-import { db } from '../shared/db';
+import { db, withDbTransaction } from '../shared/db';
 import { buildContinueSessionCommandValues, drainSessionLifecycleQueue } from './session-lifecycle';
 import type { SessionInvocationSource } from './session-lifecycle/types';
 import { mintWireMessageId } from './wire-message-id';
@@ -162,14 +162,15 @@ export async function enqueueSessionNotice(notice: SessionNotice): Promise<Enque
 
 /**
  * Run `enqueue`, a prompt that carries the notice `key` into `sessionId`,
- * unless that notice already reached the session. It holds the session's
- * notice lock while it checks and enqueues, so the notice (with `carriedBy`
+ * unless that notice already reached the session. It checks and enqueues in
+ * one transaction under the session's notice lock (`db` is that transaction
+ * inside `enqueue` too: one connection), so the notice (with `carriedBy`
  * matching the prompt's key) and the prompt never both land.
  */
 export async function enqueueUnlessNoticed<T>(sessionId: string, key: string, enqueue: () => Promise<T>): Promise<T | 'noticed'> {
-  return db.transaction(async (tx) => {
-    await lockSessionNotices(tx, sessionId);
-    const [seen] = await tx
+  return withDbTransaction(async () => {
+    await lockSessionNotices(db, sessionId);
+    const [seen] = await db
       .select({ commandId: sessionLifecycleCommands.commandId })
       .from(sessionLifecycleCommands)
       .where(noticeIn(sessionId, key))

@@ -10,16 +10,18 @@
  * keyed session that is the origin, stays the one prompt there; a trigger
  * pinned to a live session elsewhere, whose reuse fallback is the origin,
  * neither delays the notice nor replaces it; a trigger into the origin that
- * lands after the notice adds no second one.
+ * lands after the notice adds no second one; a full pool of such checks
+ * still enqueues (each on its own lock transaction).
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { extractTriggers, parseManifestString } from '../projects/triggers';
 import { reconcileProjectTriggerRuntime } from '../projects/trigger-runtime-catalog';
 import { newRuntimeTriggerId, parseRuntimeTriggerBody, runtimeTriggerSpec } from '../projects/lib/runtime-triggers';
 import { insertSessionReminder } from '../projects/lib/session-reminders';
-import { enqueueSessionNotice, setNoticeBatchHoldForTests } from '../projects/session-notice-batch';
+import { DEFAULT_DB_POOL_MAX } from '@kortix/db/connection-defaults';
+import { enqueueSessionNotice, enqueueUnlessNoticed, setNoticeBatchHoldForTests } from '../projects/session-notice-batch';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from './helpers/integration-fixtures';
@@ -202,5 +204,23 @@ describe('merge notice order', () => {
     expect(await firing).toBe(1);
     expect(await sourcesOf(other)).toEqual(['trigger:change_request']);
     expect(await sourcesOf(origin)).toEqual(['system:cr-merged']);
+  }, 20_000);
+
+  test('a full pool of trigger prompts checking for the notice at once all enqueue', async () => {
+    const pool = Number(process.env.DB_POOL_MAX) || DEFAULT_DB_POOL_MAX;
+    let arrived = 0;
+    let allArrived = () => {};
+    const barrier = new Promise<void>((resolve) => { allArrived = resolve; });
+    // Every check holds its lock transaction until the whole pool is inside one; then each enqueues.
+    const enqueued = Array.from({ length: pool }, () =>
+      enqueueUnlessNoticed(crypto.randomUUID(), `cr-merged:${crypto.randomUUID()}`, async () => {
+        if (++arrived === pool) allArrived();
+        await barrier;
+        await db.execute(sql`select 1`);
+        return 'queued';
+      }),
+    );
+    const outcome = await Promise.race([Promise.all(enqueued), Bun.sleep(10_000).then(() => 'stalled')]);
+    expect(outcome).toEqual(Array.from({ length: pool }, () => 'queued'));
   }, 20_000);
 });

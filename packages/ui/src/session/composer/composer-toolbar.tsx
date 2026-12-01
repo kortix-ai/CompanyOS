@@ -230,28 +230,24 @@ export function ComposerToolbar({
     return (
       <div className="kortix-composer-toolbar flex items-center gap-1.5 overflow-visible">
         {recordingBar}
-        {/* Stop only, under the same guards as `SendStopControl`'s Stop
-            branch. A draft (Send) or a queued-message edit (`submitLabel`)
-            must not take its place; without Stop, nothing shows. */}
-        {!isSending && isBusy && canStop !== false && !lockForQuestion && (
-          <SendStopControl
-            isSending={false}
-            isBusy
-            stopSecondary
-            onStop={onStop}
-            stopDisabled={stopDisabled}
-            canStop
-            escCount={escCount}
-            lockForQuestion={false}
-            questionCanAct={false}
-            hasText={false}
-            canSubmit={false}
-            submitDisabled
-            disabled={disabled}
-            modelUnavailable={false}
-            onSubmit={onSubmit}
-          />
-        )}
+        {/* Stop or nothing: Send, Submit and the question action step aside. */}
+        <SendStopControl
+          isSending={isSending}
+          isBusy={isBusy}
+          onStop={onStop}
+          stopDisabled={stopDisabled}
+          canStop={canStop}
+          stopOnly
+          escCount={escCount}
+          lockForQuestion={lockForQuestion}
+          questionCanAct={false}
+          hasText={false}
+          canSubmit={false}
+          submitDisabled
+          disabled={disabled}
+          modelUnavailable={false}
+          onSubmit={onSubmit}
+        />
       </div>
     );
   }

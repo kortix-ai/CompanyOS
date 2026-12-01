@@ -267,23 +267,34 @@ export function ComposerCard({
     setModelMenuOpen(false);
     setReasoningMenuOpen(false);
   }, [recording, agentMenuOpen, modelMenuOpen, reasoningMenuOpen, setAgentMenuOpen, setModelMenuOpen, setReasoningMenuOpen]);
-  // Enter that ends a take must not, held down, send the words it just
-  // inserted: its auto-repeat is ignored until the key comes up.
-  const enterEndedTakeRef = useRef(false);
-  const finishFromEnter = () => {
-    enterEndedTakeRef.current = true;
-    dictation?.finish();
-  };
-  const submitUnlessHeldEnter = (placement: 'transcript' | 'composer') => {
-    if (enterEndedTakeRef.current) return;
-    void handleSubmit(placement);
-  };
+  // A held Enter that ended a take (in the editor, or on a focused Done) must
+  // not send the words it inserts: from the moment the take ends, Enter's
+  // auto-repeat is dropped until the key comes up or a fresh press lands.
+  const dropRepeatEnterRef = useRef(false);
+  const dictationPhase = dictation?.phase;
   useEffect(() => {
-    const release = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') enterEndedTakeRef.current = false;
+    if (dictationPhase === 'transcribing') dropRepeatEnterRef.current = true;
+  }, [dictationPhase]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter') return;
+      if (!event.repeat) {
+        dropRepeatEnterRef.current = false;
+        return;
+      }
+      if (!dropRepeatEnterRef.current) return;
+      event.preventDefault();
+      event.stopPropagation();
     };
-    window.addEventListener('keyup', release);
-    return () => window.removeEventListener('keyup', release);
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Enter') dropRepeatEnterRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, []);
   // Tab cycles the agent from the editor (`composer.tsx`). The agent is off
   // screen during a take, so Tab keeps its usual job: moving focus to the
@@ -543,7 +554,7 @@ export function ComposerCard({
                 placeholder={animatePlaceholder && !recording ? '' : editorPlaceholder}
                 disabled={editorDisabled}
                 // During a take Enter means Done (Escape means Discard); Send is not on screen.
-                onSubmit={recording && dictation ? finishFromEnter : submitUnlessHeldEnter}
+                onSubmit={recording && dictation ? dictation.finish : handleSubmit}
                 onArrowUpAtStart={handleArrowUpAtStart}
                 onArrowDownAtEnd={handleArrowDownAtEnd}
                 onEmptyChange={setIsEmpty}

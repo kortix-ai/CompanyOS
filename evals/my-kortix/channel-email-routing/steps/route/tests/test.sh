@@ -25,6 +25,7 @@ python3 -c 'import sys; sys.path.insert(0, "/tests"); import kx; kx.finalize()'
 
 # The inbox is a real one on the managed domain: remove it when the trial ends here (the last step, or a step that failed).
 if [ "${CLEANUP_ALWAYS:-0}" = 1 ] || ! grep -q '"reward": 1' /logs/verifier/reward.json 2>/dev/null; then
-  for a in $(kortix channels email inboxes --json 2>/dev/null | python3 -c "import json,sys; print(' '.join(i.get('email_address') or i.get('email') or '' for i in json.load(sys.stdin).get('inboxes', [])))"); do kortix channels email inboxes rm "$a" >/dev/null 2>&1; done
+  for a in $(kortix channels email inboxes --json 2>/dev/null | python3 -c "import json,sys; print(' '.join(i.get('email_address') or i.get('email') or '' for i in json.load(sys.stdin).get('inboxes', [])))"); do kortix channels email inboxes rm "$a" >> /logs/verifier/cleanup.txt 2>&1; done
+  kortix channels email inboxes --json >> /logs/verifier/cleanup.txt 2>&1
 fi
 exit 0

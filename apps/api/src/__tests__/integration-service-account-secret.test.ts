@@ -9,7 +9,7 @@ import { createServiceAccountSecret } from '../projects/secrets/service-account'
 import { decryptProjectSecret } from '../projects/secrets/envelope';
 import { listResolvedProjectSecrets, materializeSecretDelivery } from '../projects/secrets';
 import { resolveGrantedSecretSelection } from '../projects/secrets/grant-policy';
-import { validateServiceAccountToken } from '../repositories/service-accounts';
+import { disableServiceAccount, validateServiceAccountToken } from '../repositories/service-accounts';
 import { deleteFromView, insertIntoView } from './helpers/compat-views';
 
 const ACCOUNT = crypto.randomUUID();
@@ -162,4 +162,20 @@ test('failed secret insert rolls back the newly minted identity and role', async
   // stored name forces a real PostgreSQL failure AFTER identity/role writes.
   await expect(create('X'.repeat(300))).rejects.toThrow();
   expect([(await secrets()).length, (await identities()).length, (await assignments()).length]).toEqual(before);
+});
+
+test('rotation requires disabling the previous service account, not only deleting its secret', async () => {
+  const receipt = await create('ROTATION_TOKEN');
+  const [row] = await db.select().from(projectSecrets).where(and(
+    eq(projectSecrets.projectId, PROJECT), eq(projectSecrets.identifier, receipt.secret_name),
+  ));
+  if (!row) throw new Error('missing rotation secret');
+  const bearer = decryptProjectSecret(PROJECT, row.valueEnc);
+  await db.delete(projectSecrets).where(eq(projectSecrets.secretId, row.secretId));
+  expect((await validateServiceAccountToken(bearer)).isValid).toBe(true);
+  expect(await disableServiceAccount({ accountId: ACCOUNT, serviceAccountId: receipt.service_account_id, disabledBy: PERSON })).toBe(true);
+  expect((await validateServiceAccountToken(bearer)).isValid).toBe(false);
+  const replacement = await createServiceAccountSecret(actor, PROJECT, { secret_name: 'ROTATION_TOKEN', name: 'synthetic-rotation-replacement', role: 'member' });
+  expect(replacement.service_account_id === receipt.service_account_id).toBe(false);
+  expect((await validateServiceAccountToken(bearer)).isValid).toBe(false);
 });

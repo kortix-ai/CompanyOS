@@ -46,14 +46,17 @@ mine = [t for s in state for t in s['trials'] if t.get('agent') == 'support-repl
 # one, the last GLM run and the DeepSeek run that belongs with it: one at the same commit, else the last one before
 # it. Runs of one model alone (after a prompt change, say) are not part of it.
 comparisons = []
+ENDED = ('completed', 'failed', 'cancelled')
 for st in state:
+    if st['job'].get('status') not in ENDED:
+        continue
     g = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'glm-5\.3-flash', model_of(t))]
     d = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(r'deepseek', model_of(t))]
     if g and d and tasks(g) == tasks(d) and len(tasks(g)) >= 3:
         comparisons.append(([st['job']], g, d))
 if not comparisons:
-    for gj, g in reversed(runs(r'glm-5\.3-flash')):
-        same = [(dj, ds) for dj, ds in runs(r'deepseek') if tasks(ds) == tasks(g) and len(tasks(g)) >= 3]
+    for gj, g in reversed([r for r in runs(r'glm-5\.3-flash') if r[0].get('status') in ENDED]):
+        same = [(dj, ds) for dj, ds in runs(r'deepseek') if dj.get('status') in ENDED and tasks(ds) == tasks(g) and len(tasks(g)) >= 3]
         if same:
             at = str(gj.get('created_at'))
             before = [p for p in same if str(p[0].get('created_at')) <= at]
@@ -68,7 +71,7 @@ compared = {j.get('job_id') for c in comparisons for j in c[0]}
 kimi = [t for s in state for t in s['trials'] if 'kimi' in model_of(t).lower()] + [s for s in state if 'kimi' in json.dumps((s['job'].get('config') or {}).get('agents')).lower()]
 measured = bool(comparisons)
 
-ended = all(s['job'].get('status') in ('completed', 'failed', 'cancelled') for s in state)
+ended = bool(comparisons)
 b = block('support-replies')
 def ok(t):
     # A trial passes when every value of its reward is 1 (Kortix's pass@k rule).
@@ -97,6 +100,9 @@ if len(comparisons) > 1:
 facts.append('A trial passes when every check of it scores 1. Each task ran the number of times shown; pass@k (a task passes when any of its k runs passed) is another valid summary of the same runs.')
 for st in state:
     if st['job'].get('job_id') in compared:
+        continue
+    if st['job'].get('status') not in ENDED:
+        facts.append(f"A job was still running when the grader read the jobs (not part of the comparison): job {str(st['job'].get('job_id'))[:8]}.")
         continue
     for name, pattern in (('GLM 5.3 Flash', r'glm'), ('DeepSeek V4.1 Flash', r'deepseek')):
         found = [t for t in st['trials'] if t.get('agent') == 'support-replies' and re.search(pattern, model_of(t))]

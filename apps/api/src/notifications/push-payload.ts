@@ -98,9 +98,9 @@ export function notificationUrl(input: {
   if (input.kind === 'mention' && input.projectId && input.calendarItemId) {
     return `/projects/${encodeURIComponent(input.projectId)}/calendar?item=${encodeURIComponent(input.calendarItemId)}&notification=${encodeURIComponent(input.notificationId)}`;
   }
-  // A channel health alert opens the workspace's connectors, where its channels are.
+  // A channel health alert opens the Channels tab of the workspace's connectors.
   if (input.kind?.startsWith('channel_') && input.projectId) {
-    return `/projects/${encodeURIComponent(input.projectId)}/admin/connectors${query}`;
+    return `/projects/${encodeURIComponent(input.projectId)}/admin/connectors?scope=channels&notification=${encodeURIComponent(input.notificationId)}`;
   }
   if (input.projectId && input.sessionId) {
     return `/projects/${encodeURIComponent(input.projectId)}/sessions/${encodeURIComponent(input.sessionId)}${query}`;

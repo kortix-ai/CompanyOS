@@ -12,14 +12,21 @@ import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import { ICON_BUTTON } from './dictation-control';
 import type { ComposerDictation } from './use-composer-dictation';
+import { useVoiceAccent } from './voice-palette';
 
 /** One meter bar: 2 px wide with a 2 px gap. */
 const BAR_WIDTH = 2;
 const BAR_STEP = 4;
 /** Below this level a bar is silence and draws at the baseline's opacity. */
 const SILENCE = 0.04;
-/** The opacity of silence (the dotted baseline); louder bars rise to 1. */
+/** The opacity of silence: the muted dotted baseline. */
 const QUIET_ALPHA = 0.3;
+/**
+ * A voiced bar's opacity at the lowest pitch. Each bar is the accent colour,
+ * held at the pitch it was spoken at: a high voice is the full, deep shade,
+ * a low voice a lighter tint of the same colour (this opacity, up to 1).
+ */
+const LOW_TONE_ALPHA = 0.35;
 /**
  * Height curve: the meter level saturates on loud speech, so drawn linearly
  * most bars hit the ceiling and read as a flat block. Raising it to this power
@@ -43,17 +50,24 @@ const SWEEP_FLOOR = 0.25;
  */
 function LevelMeter({
   levels,
+  tones,
   processing,
   sweep,
 }: {
   levels: readonly number[];
+  /** Each bar's pitch, 0 (low) to 1 (high), aligned with `levels`. */
+  tones: readonly number[];
   processing: boolean;
   /** Animate the processing light; off under reduced motion. */
   sweep: boolean;
 }) {
   const dark = useIsDark();
+  const accent = useVoiceAccent(dark);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const levelsRef = useRef(levels);
+  const tonesRef = useRef(tones);
+  const accentRef = useRef(accent);
+  const processingRef = useRef(processing);
   /** Where the processing light is (px from the left), or null for none. */
   const sweepRef = useRef<number | null>(null);
   const drawRef = useRef<() => void>(() => {});
@@ -79,8 +93,13 @@ function LevelMeter({
       ctx.fillStyle = '#010203';
       ctx.fillStyle = getComputedStyle(canvas).color;
       if (ctx.fillStyle === '#010203') ctx.fillStyle = isDarkDocument() ? '#ffffff' : '#000000';
+      const baseline = ctx.fillStyle;
+      const ink = accentRef.current;
+      // Reduced motion has no sweep while transcribing: the frozen bars dim instead.
+      const dim = processingRef.current && sweepRef.current === null ? 0.5 : 1;
       const slots = Math.floor((width + BAR_STEP - BAR_WIDTH) / BAR_STEP);
       const history = levelsRef.current;
+      const pitches = tonesRef.current;
       const offset = width - (slots * BAR_STEP - (BAR_STEP - BAR_WIDTH));
       const light = sweepRef.current;
       for (let i = 0; i < slots; i++) {
@@ -89,18 +108,21 @@ function LevelMeter({
         // 1 outside processing; under the sweep's light, up to 1 from the floor.
         const lit =
           light === null ? 1 : SWEEP_FLOOR + (1 - SWEEP_FLOOR) * Math.exp(-(((x - light) / SWEEP_BAND) ** 2));
-        if (level === undefined) {
-          ctx.globalAlpha = QUIET_ALPHA * lit;
+        // Silence (and slots before the take) is the muted dotted baseline.
+        if (level === undefined || level < SILENCE) {
+          ctx.fillStyle = baseline;
+          ctx.globalAlpha = QUIET_ALPHA * lit * dim;
           ctx.beginPath();
           ctx.roundRect(x, height / 2 - 1, BAR_WIDTH, 2, 1);
           ctx.fill();
           continue;
         }
-        // Brightness follows loudness: silence is the faint dotted baseline,
-        // and each bar brightens with its level up to full contrast at a peak.
-        const loudness = level < SILENCE ? 0 : Math.min(1, level);
-        ctx.globalAlpha = (QUIET_ALPHA + (1 - QUIET_ALPHA) * loudness) * lit;
-        const bar = Math.max(2, Math.round(loudness ** HEIGHT_CURVE * height));
+        // A voiced bar: its height is how loud it was, its shade the pitch it
+        // was spoken at, both frozen when it was captured.
+        const tone = pitches[pitches.length - slots + i] ?? 0.5;
+        ctx.fillStyle = ink;
+        ctx.globalAlpha = (LOW_TONE_ALPHA + (1 - LOW_TONE_ALPHA) * tone) * lit * dim;
+        const bar = Math.max(2, Math.round(Math.min(1, level) ** HEIGHT_CURVE * height));
         ctx.beginPath();
         ctx.roundRect(x, (height - bar) / 2, BAR_WIDTH, bar, 1);
         ctx.fill();
@@ -115,8 +137,11 @@ function LevelMeter({
 
   useEffect(() => {
     levelsRef.current = levels;
+    tonesRef.current = tones;
+    accentRef.current = accent;
+    processingRef.current = processing;
     drawRef.current();
-  }, [levels, processing, dark]);
+  }, [levels, tones, accent, processing, dark]);
 
   // The processing light: one pass left to right per SWEEP_MS, from off the
   // left edge to off the right edge, then again until the text arrives.
@@ -147,8 +172,8 @@ function LevelMeter({
         // Both ends fade instead of being cut: the oldest bars on the left,
         // the newest into Done on the right.
         '[mask-image:linear-gradient(to_right,transparent,black_3rem,black_calc(100%-2rem),transparent)]',
-        // Reduced motion has no sweep: the frozen bars dim instead.
-        processing && !sweep ? 'text-muted-foreground/60' : 'text-foreground',
+        // The baseline's colour; voiced bars draw in the accent.
+        'text-muted-foreground',
       )}
     />
   );
@@ -189,6 +214,7 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
       {/* Reduced motion keeps the live level: it is the only sign the mic hears you. */}
       <LevelMeter
         levels={dictation.levels}
+        tones={dictation.tones}
         processing={transcribing}
         sweep={!reduceMotion}
       />

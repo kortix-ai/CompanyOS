@@ -18,6 +18,8 @@ export interface ComposerDictation {
   phase: DictationPhase;
   /** Live meter levels (0..1), newest last. */
   levels: number[];
+  /** Each bar's pitch when it was captured, 0 (low) to 1 (high), aligned with `levels`. */
+  tones: number[];
   /** The microphone level now (0..1), read once per frame by the glow. */
   level: () => number;
   maxSeconds: number;
@@ -58,6 +60,7 @@ export function useComposerDictation({
 
   const [phase, setPhase] = useState<DictationPhase>('idle');
   const [levels, setLevels] = useState<number[]>([]);
+  const [tones, setTones] = useState<number[]>([]);
   const recorderRef = useRef<DictationRecorder | null>(null);
   const uploadRef = useRef<AbortController | null>(null);
   const frameRef = useRef<number | null>(null);
@@ -176,6 +179,7 @@ export function useComposerDictation({
     recorderRef.current = recorder;
     enter('starting');
     setLevels([]);
+    setTones([]);
     recorder
       .start()
       .then(() => {
@@ -186,13 +190,19 @@ export function useComposerDictation({
         const startedAt = performance.now();
         let lastBar = 0;
         let bars: number[] = [];
+        let pitches: number[] = [];
+        let tone = 0.5;
         const tick = (now: number) => {
           if (recorderRef.current !== recorder) return;
           const elapsed = now - startedAt;
           if (now - lastBar >= BAR_INTERVAL_MS) {
             lastBar = now;
             bars = pushLevel(bars, recorder.level(), DICTATION_BARS);
+            // An unvoiced tick (a consonant, a breath) keeps the last voiced pitch.
+            tone = recorder.tone() ?? tone;
+            pitches = pushLevel(pitches, tone, DICTATION_BARS);
             setLevels(bars);
+            setTones(pitches);
           }
           if (elapsed >= maxSeconds * 1000) {
             infoToast(t('limitReached', { minutes: Math.round(maxSeconds / 60) }));
@@ -239,6 +249,7 @@ export function useComposerDictation({
   return {
     phase,
     levels,
+    tones,
     level,
     maxSeconds,
     creditsPerMinute: info.data.credits_per_minute,

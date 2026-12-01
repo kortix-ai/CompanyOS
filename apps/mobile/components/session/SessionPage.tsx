@@ -2022,6 +2022,34 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [runtimeReady, canStop, handleStop],
   );
 
+  // The question step on screen, so a clarification names that question.
+  const questionStepRef = useRef(0);
+  const handleQuestionStepChange = useCallback((step: number) => {
+    questionStepRef.current = step;
+  }, []);
+  useEffect(() => {
+    questionStepRef.current = 0;
+  }, [activeQuestion?.id]);
+
+  // The chat input while a question is open: a clarification, sent as a
+  // steer (web's `onDiscuss`), never an answer. The question stays open.
+  const handleQuestionClarify = useCallback(
+    (text: string, options: PromptOptions) => {
+      const trimmed = text.trim();
+      if (!trimmed || !activeQuestion) return;
+      const asked =
+        activeQuestion.questions[questionStepRef.current]?.question ??
+        activeQuestion.questions.map((q) => q.question).join('\n');
+      void handleEnqueue(
+        `Please clarify this question (this is not my answer):\n${asked}\n\n${trimmed}`,
+        options,
+        undefined,
+        'steer',
+      ).catch(() => {});
+    },
+    [activeQuestion, handleEnqueue],
+  );
+
   // Command handler — executes a slash command via the server
   const handleCommand = useCallback(
     async (cmd: Command, args?: string) => {
@@ -2439,24 +2467,30 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
         <View onLayout={handleBottomAreaLayout}>
+        {/* A question docks above the chat input, which stays: answers are
+            given in the card, and the chat input asks the agent about the
+            question (a clarification, never an answer), as on web. */}
         {hasQuestion && activeQuestion ? (
           <QuestionPrompt
             key={activeQuestion.id}
             request={activeQuestion}
             onReply={handleQuestionReply}
             onReject={handleQuestionReject}
-            autoFocus={bottomSwap.keepKeyboard}
+            onStepChange={handleQuestionStepChange}
           />
-        ) : (
+        ) : null}
           <SessionChatInput
+            // A new field per question: the draft typed before it waits (and
+            // comes back after), and the keyboard stays as it was.
+            key={activeQuestion ? `clarify-${activeQuestion.id}` : 'composer'}
             autoFocus={bottomSwap.keepKeyboard}
             inputNativeID={composerInputNativeID}
-            onSend={handleSend}
-            onStop={canStop ? handleStop : undefined}
-            isBusy={isBusy}
-            initialText={savedInputText}
-            onTextChange={handleTextChange}
-            draftKey={draftKey({ kind: 'session', sessionId })}
+            onSend={hasQuestion ? handleQuestionClarify : handleSend}
+            onStop={hasQuestion ? undefined : canStop ? handleStop : undefined}
+            isBusy={hasQuestion ? false : isBusy}
+            initialText={hasQuestion ? '' : savedInputText}
+            onTextChange={hasQuestion ? undefined : handleTextChange}
+            draftKey={hasQuestion ? null : draftKey({ kind: 'session', sessionId })}
             agent={resolved.agent}
             agents={resolvedAgents}
             onAgentChange={handleAgentChange}
@@ -2478,15 +2512,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             projectId={projectId}
             // Files go through the prompt inbox, which delivers to the
             // session's root: a sub-agent's thread sends text only.
-            canAttach={Boolean(projectId && projectSessionId) && !isSubThread}
+            canAttach={Boolean(projectId && projectSessionId) && !isSubThread && !hasQuestion}
             disabled={subThreadReadOnly}
-            placeholder={subThreadReadOnly ? 'This sub-agent takes no messages' : undefined}
-            onEnqueue={handleEnqueue}
-            commands={composerCommands}
-            onCommand={handleCommand}
+            placeholder={
+              subThreadReadOnly
+                ? 'This sub-agent takes no messages'
+                : hasQuestion
+                  ? 'Have a question? Ask for clarification'
+                  : undefined
+            }
+            onEnqueue={hasQuestion ? undefined : handleEnqueue}
+            commands={hasQuestion ? undefined : composerCommands}
+            onCommand={hasQuestion ? undefined : handleCommand}
             inputSlot={inputSlot}
           />
-        )}
         </View>
       </View>
       </Reanimated.View>

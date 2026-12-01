@@ -11,7 +11,7 @@
  * `lib/session/question-prompt.ts`.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,6 @@ import { ComposerList } from '@/components/kortix/composer-popover';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { INPUT_FONT_FAMILY, INPUT_FONT_SIZE } from '@/components/kortix/pill-input';
 import {
-  ArrowUpIcon,
   CaretLeftIcon,
   CaretRightIcon,
   CaretUpIcon,
@@ -42,11 +41,13 @@ interface QuestionPromptProps {
   request: QuestionRequest;
   onReply: (requestId: string, answers: QuestionAnswer[]) => void | Promise<void>;
   onReject: (requestId: string) => void | Promise<void>;
-  /** Focus the answer field at mount: the card replaces a composer that had the keyboard up. */
+  /** Focus the answer field at mount. */
   autoFocus?: boolean;
+  /** The step on screen, so the host's chat input can name it in a clarification. */
+  onStepChange?: (step: number) => void;
 }
 
-export function QuestionPrompt({ request, onReply, onReject, autoFocus }: QuestionPromptProps) {
+export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepChange }: QuestionPromptProps) {
   const tone = useTone();
   const colors = THEME[tone];
 
@@ -121,12 +122,15 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus }: Questi
   }, [onReject, request.id, submit]);
 
   const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    onStepChange?.(step);
+  }, [step, onStepChange]);
   const canGoBack = step > 0 && !replying;
 
   if (!question) return null;
 
   return (
-    <View className="px-4 pb-3 pt-1">
+    <View className="px-4 pb-2 pt-1">
       {/* One muted tray holds the question and the answer card, as on web. */}
       <View className="rounded-3xl bg-sidebar p-1.5">
         <View className="flex-row items-start gap-2 pb-1 pl-2.5 pt-1">
@@ -244,9 +248,10 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus }: Questi
 
         {error ? <Text variant="muted" className="px-2.5 pb-1">{error}</Text> : null}
 
-        {/* The answer card: your own answer, and send (Next on a step). */}
+        {/* The answer row: your own answer, and the step's action. The chat
+            input under the card is for asking about the question. */}
         {showCustom || isMulti ? (
-          <View className="mt-1 flex-row items-end gap-2 rounded-2xl border border-border bg-background p-1.5">
+          <View className="flex-row items-center gap-2 pl-2.5 pr-1">
             {showCustom ? (
               <TextInput
                 value={draft}
@@ -279,14 +284,14 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus }: Questi
             )}
             <Button
               variant={canSend ? 'default' : 'secondary'}
-              size="icon-md"
+              size="sm"
               className="rounded-full"
               hitSlop={COMPOSER_CONTROL_HIT_SLOP}
               onPress={send}
               disabled={replying || !canSend}
               accessibilityLabel={isLast ? 'Send answer' : 'Next question'}
             >
-              <Icon as={ArrowUpIcon} size={18} />
+              <Text>{isLast ? 'Send' : 'Next'}</Text>
             </Button>
           </View>
         ) : null}

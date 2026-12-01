@@ -53,6 +53,7 @@ import { log, setLoggerUserId } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
+import { settleDictationDraftWrites } from '@/stores/composer-draft-store';
 import { releaseDictation } from '@/lib/session/dictation-lifecycle';
 import { removeAllClips } from '@/lib/session/dictation-clips';
 
@@ -979,6 +980,7 @@ export function useAuth() {
       await releaseSavedCopies();
       if (authState.user?.id) {
         await releaseDictation(authState.user.id);
+        await settleDictationDraftWrites();
         await removeAllClips(authState.user.id);
       }
 

@@ -73,13 +73,14 @@ for (const name of [
   'last-project-store:useLastProjectStore',
   'selected-project-store:useSelectedProjectStore',
   'tab-screenshot-store:useTabScreenshotStore',
-  'composer-draft-store:useComposerDraftStore',
+
   'session-filter-store:useSessionFilterStore',
   'session-tree-store:useSessionTreeStore',
 ]) {
   const [file, hook] = name.split(':');
   mock.module(`@/stores/${file}`, () => ({ [hook]: store }));
 }
+mock.module('@/stores/composer-draft-store', () => ({ useComposerDraftStore: store, settleDictationDraftWrites: async () => {} }));
 mock.module('@/contexts/TrackingContext', () => ({
   useTracking: () => ({ canTrack: false, isLoading: false }),
 }));

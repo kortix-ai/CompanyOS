@@ -139,3 +139,8 @@ export async function isDictationConsumed(uri: string): Promise<boolean> {
   if (!useComposerDraftStore.persist.hasHydrated()) await useComposerDraftStore.persist.rehydrate();
   return useComposerDraftStore.getState().consumedDictation[uri] === true;
 }
+
+/** Drain the current acknowledged draft write before sign-out clears the same storage. */
+export async function settleDictationDraftWrites(): Promise<void> {
+  await draftWrite.catch(() => undefined);
+}

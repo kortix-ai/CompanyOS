@@ -149,6 +149,7 @@ export {
   type UseWorkspacesResult,
   type UseWorkspaceOptions,
 } from './use-workspaces';
+export { useSessionStatsTotals } from './use-session-stats';
 export { useWorkspaceSecrets, useProjectSecrets, workspaceSecretsKey, projectSecretsKey } from './use-project-secrets';
 export { useAccountSecretResources, useSessionProviderSecretPools, useSubscriptionUsage, useSubscriptionUsages, useSubscriptionConnections } from './use-provider-secrets';
 export {
@@ -200,7 +201,7 @@ export {
 } from './use-calendar';
 export { useRoom, useRoomConversations, useRoomMessages, useRoomThread, useRooms, useSpaceRoom } from './use-rooms';
 export { usePeerMessages, useReachableAgents, useSessionWorkflows, useTeamTasks, useTeammates } from './use-multi-agent';
-export { prefetchArtifact, useArtifact, useArtifactMutations, useArtifactText, useArtifactTypes, useArtifactVersions, useArtifacts } from './use-artifacts';
+export { useArtifactFolders, useArtifactFolderMutations, prefetchArtifact, useArtifact, useArtifactMutations, useArtifactText, useArtifactTypes, useArtifactVersions, useArtifacts } from './use-artifacts';
 export {
   useApproveCaptureDevice,
   useApproveCaptureEnrollment,
@@ -305,6 +306,7 @@ export {
   useJoinWorkspaceSpace, useJoinProjectSpace,
   useLeaveWorkspaceSpace, useLeaveProjectSpace,
   useWorkspaceSpaceMembers, useProjectSpaceMembers,
+  useWorkspaceSpaceActivity,
   useRemoveWorkspaceSpaceMember, useRemoveProjectSpaceMember,
   useCreateWorkspaceSpace, useCreateProjectSpace,
   useMarkChannelsOnboarding,
@@ -322,6 +324,8 @@ export {
   useWorkspaceSpaceProactive, useProjectSpaceProactive,
   useSetWorkspaceSpaceProactive, useSetProjectSpaceProactive,
 } from './use-project-spaces';
+// Agent directory (`channels`): the workspace's agents a person can message.
+export { useSetWorkspaceAgentPaused, useWorkspaceAgentDirectory } from './use-workspace-agent-directory';
 // Session groups (`session_groups`): the project's shared folders of sessions.
 export {
   useCreateWorkspaceSessionGroup, useCreateProjectSessionGroup,
@@ -329,6 +333,7 @@ export {
   useWorkspaceSessionGroups, useProjectSessionGroups,
   useRenameWorkspaceSessionGroup, useRenameProjectSessionGroup,
   useUpdateWorkspaceSessionGroup,
+  useUpdateWorkspaceSessionGroupMemory,
   useSetWorkspaceSessionGroupSharing,
   useSetWorkspaceSessionGroupTabs,
   useReorderWorkspaceSessionGroups, useReorderProjectSessionGroups,
@@ -336,6 +341,7 @@ export {
 } from './use-session-groups';
 export * from './use-sessions-needing-input';
 export * from './use-session-asks';
+export * from './use-message-reactions';
 // The review inbox: needs-you counts for badges, and the paged list (KRTX-2316).
 export * from './use-review-summary';
 // The caller's notification inbox, preferences and session watch (KRTX-1742).

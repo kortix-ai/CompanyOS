@@ -58,6 +58,7 @@
     "./checkbox": "./src/primitives/checkbox.tsx",
     "./checkbox-group": "./src/primitives/checkbox-group.tsx",
     "./collapsible": "./src/primitives/collapsible.tsx",
+    "./color-picker": "./src/primitives/color-picker.tsx",
     "./command": "./src/primitives/command.tsx",
     "./components.css": "./src/styles/components.css",
     "./composer": "./src/session/composer/index.ts",
@@ -214,6 +215,7 @@
     "./glyph-picker": "./src/primitives/glyph-picker.tsx",
     "./glyph-registry": "./src/primitives/glyph-registry.tsx",
     "./glyph-tint": "./src/primitives/glyph-tint.ts",
+    "./gradient-wallpaper": "./src/primitives/gradient-wallpaper.tsx",
     "./hint": "./src/primitives/hint.tsx",
     "./histogram-bars": "./src/primitives/histogram-bars.tsx",
     "./hover-card": "./src/primitives/hover-card.tsx",
@@ -518,7 +520,6 @@
     "./theme.css": "./src/styles/theme.css",
     "./theme/wallpapers": "./src/theme/wallpapers.ts",
     "./toast": "./src/primitives/toast.tsx",
-    "./toast-clearance": "./src/primitives/toast-clearance.ts",
     "./toggle": "./src/primitives/toggle.tsx",
     "./tokens.css": "./src/styles/tokens.css",
     "./tooltip": "./src/primitives/tooltip.tsx",
@@ -530,6 +531,7 @@
     "./wallpaper-shaders": "./src/primitives/wallpaper-shaders.tsx",
     "./workspace": "./src/workspace/index.ts",
     "./workspace/admin/project-admin-dashboard": "./src/workspace/admin/project-admin-dashboard.tsx",
+    "./workspace/admin/workspace-settings-rail": "./src/workspace/admin/workspace-settings-rail.tsx",
     "./workspace/calendar/calendar-page": "./src/workspace/calendar/calendar-page.tsx",
     "./workspace/home/access-requests-bell": "./src/workspace/home/access-requests-bell.tsx",
     "./workspace/home/first-chat": "./src/workspace/home/first-chat.tsx",
@@ -545,6 +547,7 @@
     "./workspace/new/new-workspace-form": "./src/workspace/new/new-workspace-form.ts",
     "./workspace/new/source-param": "./src/workspace/new/source-param.ts",
     "./workspace/new/use-create-workspace": "./src/workspace/new/use-create-workspace.ts",
+    "./workspace/new/use-git-account-choice": "./src/workspace/new/use-git-account-choice.ts",
     "./workspace/new/use-project-quota": "./src/workspace/new/use-project-quota.ts",
     "./workspace/new/workspace-handoff": "./src/workspace/new/workspace-handoff.tsx",
     "./workspace/new/workspace-name": "./src/workspace/new/workspace-name.ts",
@@ -723,6 +726,10 @@
       "./collapsible": {
         "types": "./dist/primitives/collapsible.d.ts",
         "import": "./dist/primitives/collapsible.js"
+      },
+      "./color-picker": {
+        "types": "./dist/primitives/color-picker.d.ts",
+        "import": "./dist/primitives/color-picker.js"
       },
       "./command": {
         "types": "./dist/primitives/command.d.ts",
@@ -1338,6 +1345,10 @@
       "./glyph-tint": {
         "types": "./dist/primitives/glyph-tint.d.ts",
         "import": "./dist/primitives/glyph-tint.js"
+      },
+      "./gradient-wallpaper": {
+        "types": "./dist/primitives/gradient-wallpaper.d.ts",
+        "import": "./dist/primitives/gradient-wallpaper.js"
       },
       "./hint": {
         "types": "./dist/primitives/hint.d.ts",
@@ -2540,10 +2551,6 @@
         "types": "./dist/primitives/toast.d.ts",
         "import": "./dist/primitives/toast.js"
       },
-      "./toast-clearance": {
-        "types": "./dist/primitives/toast-clearance.d.ts",
-        "import": "./dist/primitives/toast-clearance.js"
-      },
       "./toggle": {
         "types": "./dist/primitives/toggle.d.ts",
         "import": "./dist/primitives/toggle.js"
@@ -2584,6 +2591,10 @@
       "./workspace/admin/project-admin-dashboard": {
         "types": "./dist/workspace/admin/project-admin-dashboard.d.ts",
         "import": "./dist/workspace/admin/project-admin-dashboard.js"
+      },
+      "./workspace/admin/workspace-settings-rail": {
+        "types": "./dist/workspace/admin/workspace-settings-rail.d.ts",
+        "import": "./dist/workspace/admin/workspace-settings-rail.js"
       },
       "./workspace/calendar/calendar-page": {
         "types": "./dist/workspace/calendar/calendar-page.d.ts",
@@ -2644,6 +2655,10 @@
       "./workspace/new/use-create-workspace": {
         "types": "./dist/workspace/new/use-create-workspace.d.ts",
         "import": "./dist/workspace/new/use-create-workspace.js"
+      },
+      "./workspace/new/use-git-account-choice": {
+        "types": "./dist/workspace/new/use-git-account-choice.d.ts",
+        "import": "./dist/workspace/new/use-git-account-choice.js"
       },
       "./workspace/new/use-project-quota": {
         "types": "./dist/workspace/new/use-project-quota.d.ts",

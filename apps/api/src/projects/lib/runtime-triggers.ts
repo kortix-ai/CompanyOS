@@ -24,6 +24,7 @@ import { formatDurationSeconds } from '@kortix/manifest-schema';
 import { and, asc, eq, like, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import type { GitTriggerSpec, GitTriggerType } from '../triggers';
+import { parseTargetField } from '../trigger-entry';
 import { buildPublicWebhookUrl, draftToSpec, parseTriggerDraft } from './trigger-draft';
 import { normalizeString } from './serializers';
 import { type ReminderDraft, insertRuntimeTriggerRow, parseReminderDraft, reminderSpec, serializeSessionReminder } from './session-reminders';
@@ -82,7 +83,11 @@ export interface RuntimeTriggerBody {
   name: string | null;
   prompt: string;
   source: TriggerSource;
-  target: { kind: 'session'; session_id: string } | { kind: 'agent'; agent: string };
+  target:
+    | { kind: 'session'; session_id: string }
+    | { kind: 'agent'; agent: string }
+    /** Deterministic code: each fire calls this App route with the payload; no agent, no model. */
+    | { kind: 'app'; app: string; path?: unknown; method?: unknown; payload?: unknown };
   /** Schedule into a session: the loop draft, parsed with the loop rules. */
   reminderDraft?: ReminderDraft;
   /** Every other case: a trigger-shaped body (`POST /triggers` keys). */
@@ -103,12 +108,17 @@ export function parseRuntimeTriggerBody(body: Record<string, unknown>, now: Date
   const source = isObject(body.source) ? body.source : null;
   const target = isObject(body.target) ? body.target : null;
   if (!source) return { error: 'source is required: { type, … }' };
-  if (!target) return { error: 'target is required: { session_id } or { agent }' };
+  if (!target) return { error: 'target is required: { session_id }, { agent } or { app, path?, method? }' };
   const sessionId = normalizeString(target.session_id);
   const agent = normalizeString(target.agent);
-  if (sessionId && agent) return { error: 'target takes session_id or agent, not both' };
-  if (!sessionId && !agent) return { error: 'target is required: { session_id } or { agent }' };
-  const parsedTarget = sessionId ? { kind: 'session' as const, session_id: sessionId } : { kind: 'agent' as const, agent: agent! };
+  const app = normalizeString(target.app);
+  if ([sessionId, agent, app].filter(Boolean).length > 1) return { error: 'target takes one of session_id, agent or app' };
+  if (!sessionId && !agent && !app) return { error: 'target is required: { session_id }, { agent } or { app, path?, method? }' };
+  const parsedTarget: RuntimeTriggerBody['target'] = sessionId
+    ? { kind: 'session', session_id: sessionId }
+    : agent
+      ? { kind: 'agent', agent }
+      : { kind: 'app', app: app!, path: target.path, method: target.method, payload: target.payload };
   const type = normalizeString(source.type);
   if (!type || !(TRIGGER_SOURCES as readonly string[]).includes(type)) {
     return { error: `source.type must be one of ${TRIGGER_SOURCES.join(', ')}` };
@@ -121,7 +131,8 @@ export function parseRuntimeTriggerBody(body: Record<string, unknown>, now: Date
     if ('error' in draft) return draft;
     return { ...common, reminderDraft: draft };
   }
-  if (!prompt) return { error: 'prompt is required' };
+  // An App target receives the payload, not a prompt.
+  if (!prompt && parsedTarget.kind !== 'app') return { error: 'prompt is required' };
   switch (kind) {
     case 'schedule': {
       const at = normalizeString(source.at);
@@ -186,10 +197,16 @@ export function runtimeTriggerSpec(input: {
   if (body.reminderDraft && session) {
     return reminderSpec({ id, sessionId: session, agent: input.agent, draft: body.reminderDraft, now: input.now, promptAuthorUserId: input.promptAuthorUserId });
   }
-  const triggerBody = body.triggerBody ?? {};
+  const appTarget = body.target.kind === 'app'
+    ? { target: { app: body.target.app, ...(body.target.path !== undefined ? { path: body.target.path } : {}), ...(body.target.method !== undefined ? { method: body.target.method } : {}), ...(body.target.payload !== undefined ? { payload: body.target.payload } : {}) } }
+    : {};
+  const triggerBody: Record<string, unknown> = { ...(body.triggerBody ?? {}), ...appTarget };
   let spec: GitTriggerSpec;
   if (triggerBody.type === 'change_request') {
+    const target = parseTargetField(triggerBody, 'change_request');
+    if ('error' in target) return target;
     spec = {
+      ...target,
       slug: id, path: '', name: body.name ?? id, type: 'change_request', agent: input.agent, model: null, enabled: true,
       promptTemplate: body.prompt, cron: null, runAt: null, timezone: 'UTC', secretEnv: null,
       sessionMode: 'fresh', pinnedSessionId: null, sessionKey: null, filter: null,
@@ -246,6 +263,7 @@ export function serializeRuntimeTrigger(row: RuntimeRow, sessionName?: string | 
     agent: spec.agent,
     source: sourceFields(row.projectId, spec),
     target: target.kind === 'session' ? { ...target, session_name: sessionName ?? null } : target,
+    created_by_session: spec.createdBySession ?? null,
   };
 }
 

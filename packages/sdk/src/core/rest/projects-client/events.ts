@@ -73,6 +73,32 @@ export interface WorkspaceEventDetail {
   effects: WorkspaceEvent[];
   /** The sessions this event started. */
   sessions: Array<{ session_id: string; agent: string; trigger_slug: string | null; created_at: string }>;
+  /**
+   * What happened to it: `handled` (a handler run fired), `pending` (a run
+   * waits or runs), `failed` (a run failed, none fired), `skipped` (every run
+   * was held: a filter, a pause, a cap, the loop guard), `ignored` (no handler
+   * names it).
+   */
+  handled: WorkspaceEventHandledState;
+  /** One row per handler run, oldest first. */
+  handlers: WorkspaceEventHandlerRun[];
+}
+
+export type WorkspaceEventHandledState = 'handled' | 'pending' | 'failed' | 'skipped' | 'ignored';
+
+/** One run of a handler (a trigger) for one event. */
+export interface WorkspaceEventHandlerRun {
+  run_id: string;
+  /** The trigger's slug or runtime id. */
+  trigger: string;
+  /** What bound it: the event's own source (`cron`, `webhook`, …) or a match (`log`, `app`, `change_request`). */
+  source: string;
+  status: 'queued' | 'running' | 'fired' | 'skipped' | 'failed';
+  /** Why it was skipped or failed. */
+  reason: string | null;
+  session_id: string | null;
+  attempts: number;
+  at: string;
 }
 
 /** A custom event to record. */
@@ -95,6 +121,8 @@ export interface EmittedWorkspaceEvent {
   depth: number;
   /** True when `id` named an event already recorded: nothing new was written. */
   deduped: boolean;
+  /** The handler runs the event queued: every trigger whose `on: { event }` names it. */
+  handlers: number;
 }
 
 export interface WorkspaceEventTypeCount {

@@ -23,7 +23,9 @@ reacts to any of them (kortix triggers add … --on log --event <type>).
 Subcommands:
   ls                      The newest events (or a page from --after).
   show <event-id>         One event, the events that caused it, the events it
-                          caused, and the sessions it started.
+                          caused, the sessions it started, and what happened
+                          to it: handled, pending, failed, skipped or ignored,
+                          with each handler run.
   emit <type> [--data <json>] [--subject <s>] [--id <your-id>] [--caused-by <event-id>]
                           Record a custom event. Every trigger that names the
                           type fires. --id makes a retry a no-op.
@@ -112,6 +114,9 @@ function printDetail(detail: WorkspaceEventDetail): void {
   if (event.actor) field('actor', `${event.actor.type}${event.actor.id ? ` ${printable(event.actor.id)}` : ''}`);
   if (event.session_id) field('session', event.session_id);
   field('depth', String(event.depth));
+  const handled = detail.handled ?? 'ignored';
+  const tone = handled === 'handled' ? C.green : handled === 'failed' ? C.red : handled === 'ignored' ? C.dim : C.yellow;
+  field('handled', `${tone}${handled}${C.reset}${handled === 'ignored' ? `${C.dim} (no trigger names ${printable(event.type)})${C.reset}` : ''}`);
   process.stdout.write(`  ${C.dim}data${C.reset}\n${printable(JSON.stringify(event.data, null, 2)).replace(/^/gm, '    ')}\n`);
   if (detail.causes.length > 0) {
     process.stdout.write(`\n  ${C.dim}Caused by (nearest first)${C.reset}\n`);
@@ -120,6 +125,13 @@ function printDetail(detail: WorkspaceEventDetail): void {
   if (detail.effects.length > 0) {
     process.stdout.write(`\n  ${C.dim}Caused${C.reset}\n`);
     for (const effect of detail.effects) process.stdout.write(oneLine(effect));
+  }
+  if ((detail.handlers ?? []).length > 0) {
+    process.stdout.write(`\n  ${C.dim}Handlers${C.reset}\n`);
+    for (const run of detail.handlers) {
+      const reason = run.reason ? `  ${C.dim}${printable(run.reason).slice(0, 80)}${C.reset}` : '';
+      process.stdout.write(`  ${pad(printable(run.trigger), 28)} ${pad(run.source, 14)} ${pad(run.status, 8)}${run.session_id ? ` ${run.session_id}` : ''}${reason}\n`);
+    }
   }
   if (detail.sessions.length > 0) {
     process.stdout.write(`\n  ${C.dim}Started sessions${C.reset}\n`);
@@ -266,7 +278,13 @@ export async function runEvents(argv: string[]): Promise<number> {
         ...(flags.causedBy ? { caused_by: flags.causedBy } : {}),
       });
       if (json) emitJson(event);
-      else process.stdout.write(`${status.ok(`${event.deduped ? 'Already recorded' : 'Emitted'} ${C.bold}${type}${C.reset} #${event.position} ${C.dim}${event.id}${C.reset}`)}\n`);
+      else {
+        process.stdout.write(`${status.ok(`${event.deduped ? 'Already recorded' : 'Emitted'} ${C.bold}${type}${C.reset} #${event.position} ${C.dim}${event.id}${C.reset}`)}\n`);
+        if (!event.deduped) {
+          const runs = event.handlers ?? 0;
+          process.stdout.write(`  ${C.dim}${runs === 0 ? 'No trigger names this type: nothing runs.' : `${runs} handler run${runs === 1 ? '' : 's'} queued.`} Follow it: kortix events show ${event.id}${C.reset}\n`);
+        }
+      }
       return 0;
     }
     if (sub === 'show' || sub === 'get') {

@@ -200,9 +200,12 @@ export function registerRuntimeTriggersRoutes(): void {
           name: z.string().optional().openapi({ description: 'Label.' }),
           source: z.record(z.string(), z.any()).openapi({
             description:
-              '{ type: "schedule", every | cron | at | in, timezone? } · { type: "webhook", secret_env } · { type: "event", connector, event, config?, account? } · { type: "app", app, expect_event_within? } (5m–30d: no App event for that long alerts its owner) · { type: "change_request", cr_id?, base? }',
+              '{ type: "schedule", every | cron | at | in, timezone? } · { type: "webhook", secret_env } · { type: "event", connector, event, config?, account? } · { type: "app", app, expect_event_within? } (5m–30d: no App event for that long alerts its owner) · { type: "change_request", cr_id?, base? } · { type: "log", event | events, source?, subject? } (any workspace event type or glob)',
           }),
-          target: z.record(z.string(), z.any()).openapi({ description: '{ session_id } wakes that session; { agent } starts a new session of that agent.' }),
+          target: z.record(z.string(), z.any()).openapi({
+            description:
+              '{ session_id } wakes that session; { agent } starts a new session of that agent; { app, path?, method?, payload? } calls that App route with the event (deterministic code, no agent).',
+          }),
         }) } } },
       },
       responses: {
@@ -242,12 +245,21 @@ export function registerRuntimeTriggersRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
-      // ponytail: `default` resolves at fire time, as for a kortix.yaml trigger; a named agent is checked now.
-      if (parsed.target.agent !== 'default') {
+      // A handler never runs wider than its creator: a named agent must be one the caller may
+      // run now (`default` resolves at fire time, as for a kortix.yaml trigger), and an App
+      // target must be an App of this workspace.
+      if (parsed.target.kind === 'agent' && parsed.target.agent !== 'default') {
         await assertMayRunAgent(c, loaded.row.accountId, projectId, parsed.target.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       }
-      const spec = runtimeTriggerSpec({ id, body: parsed, agent: parsed.target.agent, now });
-      if ('error' in spec) return c.json({ error: spec.error }, 400);
+      if (parsed.target.kind === 'app') {
+        const missing = await validateAppTriggerTarget(projectId, parsed.target.app);
+        if (missing) return c.json({ error: missing }, 400);
+      }
+      const built = runtimeTriggerSpec({ id, body: parsed, agent: parsed.target.kind === 'agent' ? parsed.target.agent : 'default', now });
+      if ('error' in built) return c.json({ error: built.error }, 400);
+      // The session that built the handler, when an agent did: `kortix triggers ls` names it.
+      const creatorSession = callerKortixSessionId(c);
+      const spec: GitTriggerSpec = creatorSession ? { ...built, createdBySession: creatorSession } : built;
       const problem = await sourceProblem(c, projectId, loaded.row.metadata, spec);
       if (problem) return problem;
       const row = await insertRuntimeAgentTrigger({

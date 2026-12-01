@@ -64,6 +64,8 @@ export interface UnifiedTrigger {
   path?: string;
   /** Runtime only: the creator's user id. */
   created_by?: string | null;
+  /** Runtime only: the session that built it, when an agent did. */
+  created_by_session?: string | null;
 }
 
 export interface UnifiedTriggerList {
@@ -74,13 +76,16 @@ export interface UnifiedTriggerList {
 }
 
 /**
- * A runtime trigger. `target.session_id` wakes that session on each fire (a
- * loop); `target.agent` starts a new session of that agent. A schedule into a
- * session keeps the loop rules (every at least 5m). Prompts render
- * `{{ body.x }}` and `{{ change_request.number }}` against the fire's payload.
+ * A runtime trigger: a handler of the workspace's events. `target.session_id`
+ * wakes that session on each fire (a loop); `target.agent` starts a new
+ * session of that agent; `target.app` calls that App route with the payload
+ * (deterministic code: no agent, no prompt). A schedule into a session keeps
+ * the loop rules (every at least 5m). Prompts render `{{ body.x }}` and
+ * `{{ change_request.number }}` against the fire's payload.
  */
 export interface CreateRuntimeTriggerInput {
-  prompt: string;
+  /** What the agent is told. Required unless `target` is an App. */
+  prompt?: string;
   name?: string;
   source:
     | { type: 'schedule'; every?: string | number; cron?: string; at?: string; in?: string | number; timezone?: string }
@@ -99,7 +104,11 @@ export interface CreateRuntimeTriggerInput {
      * how an agent waits for something to happen.
      */
     | { type: 'log'; event: string | string[]; source?: string; subject?: string };
-  target: { session_id: string } | { agent: string };
+  target:
+    | { session_id: string }
+    | { agent: string }
+    /** `path` defaults to `/`, `method` to `POST`; `payload` is merged under each fire's payload. */
+    | { app: string; path?: string; method?: 'POST' | 'GET'; payload?: Record<string, unknown> };
 }
 
 const runtimePath = (projectId: string, triggerId: string) =>

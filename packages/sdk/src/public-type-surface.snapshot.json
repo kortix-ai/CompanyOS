@@ -1946,6 +1946,8 @@
     "WorkspaceEvalUsage",
     "WorkspaceEvent",
     "WorkspaceEventDetail",
+    "WorkspaceEventHandledState",
+    "WorkspaceEventHandlerRun",
     "WorkspaceEventInput",
     "WorkspaceEventPage",
     "WorkspaceEventQuery",

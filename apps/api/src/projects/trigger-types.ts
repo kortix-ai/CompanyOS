@@ -196,6 +196,8 @@ export interface GitTriggerSpec {
    * its old name: stored rows carry it in `schedule_spec`.
    */
   reminder?: SessionReminderFields | null;
+  /** A runtime handler an agent built: the session that created it. */
+  createdBySession?: string | null;
 }
 
 export interface SessionReminderFields {

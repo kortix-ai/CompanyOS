@@ -3,6 +3,7 @@
  * and every enabled app trigger that names it fires. Maps to spec section 12.
  */
 import { flow } from "../core/flow";
+import { CliSandbox } from "../fixtures/cli";
 import { withDb } from "../fixtures/chat";
 
 type Listed = {
@@ -30,6 +31,9 @@ flow(
       "POST /v1/workspaces/:projectId/apps/:appId/events",
       "POST /v1/workspaces/:projectId/apps/:appId/runs",
       "DELETE /v1/workspaces/:projectId/apps/:appId/runs/:runId",
+      "POST /v1/workspaces/:projectId/triggers/runtime",
+      "POST /v1/workspaces/:projectId/events",
+      "GET /v1/workspaces/:projectId/events/:eventId",
     ],
   },
   async (ctx) => {
@@ -166,6 +170,42 @@ flow(
       const cancel = () => anon.del("/v1/workspaces/:projectId/apps/:appId/runs/:runId", { params: { ...params, appId, runId }, headers: { authorization: `Bearer ${token}` } });
       (await cancel()).status(200).body().has("$.cancelled", true);
       (await cancel()).status(404);
+    });
+
+    await ctx.step("a runtime handler runs deterministic App code on any event: order.* → POST /orders; an unknown App is 400", async () => {
+      const created = (await owner.post("/v1/workspaces/:projectId/triggers/runtime", {
+        name: "Orders to the App", source: { type: "log", event: "order.*" }, target: { app: appSlug, path: "/orders", method: "POST" },
+      }, { params })).status(201).json<{ id: string; target: { kind: string; app?: string } }>();
+      if (created.target.kind !== "app" || created.target.app !== appSlug) throw new Error(`runtime App handler: ${JSON.stringify(created)}`);
+      (await owner.post("/v1/workspaces/:projectId/triggers/runtime", {
+        source: { type: "log", event: "order.*" }, target: { app: "no-such-app", path: "/orders" },
+      }, { params })).status(400);
+      const emitted = (await owner.post("/v1/workspaces/:projectId/events", { type: "order.placed", data: { total: 42 } }, { params }))
+        .status(201).json<{ events: Array<{ id: string; handlers: number }> }>().events[0]!;
+      if (emitted.handlers !== 1) throw new Error(`order.placed queued ${emitted.handlers} runs`);
+      const detail = (await owner.get("/v1/workspaces/:projectId/events/:eventId", { params: { ...params, eventId: emitted.id } }))
+        .status(200).json<{ handled: string; handlers: Array<{ trigger: string; source: string; status: string }> }>();
+      const [run] = detail.handlers;
+      if (detail.handled !== "pending" || run?.trigger !== created.id || run.source !== "log" || run.status !== "queued") {
+        throw new Error(`handled: ${JSON.stringify(detail)}`);
+      }
+    });
+
+    await ctx.step("the real CLI wires the same kind of handler with --run-app, emits, and shows what happened to the event", async () => {
+      const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("trg40-cli") });
+      const sandbox = new CliSandbox("trg40");
+      const env = { KORTIX_TOKEN: pat, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id };
+      const added = await sandbox.run(["triggers", "add", "--on", "log", "--event", "invoice.*", "--run-app", appSlug, "--path", "/invoices", "--json"], { env });
+      if (added.exitCode !== 0) throw new Error(`triggers add exit ${added.exitCode}: ${added.all.slice(0, 600)}`);
+      const handler = JSON.parse(added.stdout) as { id: string; target: { kind: string; app?: string } };
+      if (handler.target.kind !== "app" || handler.target.app !== appSlug) throw new Error(`CLI handler: ${added.stdout.slice(0, 400)}`);
+      const emitted = await sandbox.run(["events", "emit", "invoice.paid", "--data", '{"amount":12}'], { env });
+      if (emitted.exitCode !== 0 || !emitted.stdout.includes("1 handler run queued")) throw new Error(`emit: ${emitted.all.slice(0, 600)}`);
+      const id = /kortix events show (\S+)/.exec(emitted.stdout)?.[1];
+      const shown = await sandbox.run(["events", "show", id ?? "missing"], { env });
+      if (shown.exitCode !== 0 || !shown.stdout.includes("pending") || !shown.stdout.includes(handler.id)) throw new Error(`show: ${shown.all.slice(0, 800)}`);
+      const bad = await sandbox.run(["triggers", "add", "--on", "log", "--event", "invoice.*", "--run-app", appSlug, "--agent", "kortix"], { env });
+      if (bad.exitCode === 0 || !bad.all.includes("Pass one of --session, --agent or --run-app")) throw new Error(`two targets: ${bad.all.slice(0, 400)}`);
     });
 
     await ctx.step("a disabled app trigger matches no event: triggers 0, unmatched 1, and the log keeps it with the reason", async () => {

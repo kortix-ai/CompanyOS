@@ -63,7 +63,7 @@ describe('workspace events', () => {
   });
 
   test('getWorkspaceEvent returns the event with its causes, effects and sessions', async () => {
-    const detail = { event: event(3), causes: [event(1)], effects: [], sessions: [{ session_id: 's1', agent: 'sales', trigger_slug: 'qualify', created_at: '2026-11-30T12:00:01.000Z' }] };
+    const detail = { event: event(3), causes: [event(1)], effects: [], sessions: [{ session_id: 's1', agent: 'sales', trigger_slug: 'qualify', created_at: '2026-11-30T12:00:01.000Z' }], handled: 'ignored' as const, handlers: [] };
     routes[`GET /workspaces/p1/events/${event(3).id}`] = { status: 200, body: detail };
     expect(await getWorkspaceEvent('p1', event(3).id)).toEqual(detail);
   });
@@ -79,6 +79,21 @@ describe('workspace events', () => {
     const many = await emitWorkspaceEvents('p1', [{ type: 'a.b' }, { type: 'a.c' }]);
     expect(many.map((e) => e.id)).toEqual(['e2', 'e3']);
     expect(calls[1]!.body).toEqual({ events: [{ type: 'a.b' }, { type: 'a.c' }] });
+  });
+
+  test('an event says what happened to it: its handled state and each handler run; an emit says how many runs it queued', async () => {
+    const detail = {
+      event: event(4), causes: [], effects: [], sessions: [],
+      handled: 'failed' as const,
+      handlers: [{ run_id: 'r1', trigger: 'qualify', source: 'log', status: 'failed' as const, reason: 'no usable model', session_id: null, attempts: 5, at: '2026-11-30T12:00:05.000Z' }],
+    };
+    routes[`GET /workspaces/p1/events/${event(4).id}`] = { status: 200, body: detail };
+    const read = await getWorkspaceEvent('p1', event(4).id);
+    expect(read.handled).toBe('failed');
+    expect(read.handlers[0]!.reason).toBe('no usable model');
+    routes['POST /workspaces/p1/events'] = { status: 201, body: { events: [{ id: 'e9', position: 19, type: 'sales.lead.won', depth: 0, deduped: false, handlers: 2 }] } };
+    const [emitted] = await emitWorkspaceEvents('p1', { type: 'sales.lead.won' });
+    expect(emitted!.handlers).toBe(2);
   });
 
   test('a refused emit throws with the server message', async () => {

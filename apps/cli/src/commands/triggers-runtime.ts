@@ -53,6 +53,9 @@ Runtime target (add):
   --session <id>           Wake this session (default: $KORTIX_SESSION_ID).
                            A trigger that wakes its own session is a loop.
   --agent <name>           Start a new session of this agent on each fire.
+  --run-app <slug> [--path </route>] [--method POST|GET]
+                           Run code, no agent: call this App's route with the
+                           event on each fire (the prompt is optional).
 
 Examples:
   kortix triggers add "Did the deploy go green?" --runtime --every 1h
@@ -60,12 +63,13 @@ Examples:
   kortix triggers add "The export finished: {{ event.data }}" --on log --event build.export.finished
   kortix triggers add "Qualify {{ event.data.text }}" --on log --event "*.message.received" --agent sales
   kortix triggers add "Triage {{ body.issue.title }}" --on webhook --secret-env ISSUE_SECRET --agent triage
+  kortix triggers add --on log --event "order.*" --run-app orders --path /placed
   kortix triggers rm trigger.3f9a1c2e7b04`;
 
 export const RUNTIME_ID = /^(?:reminder|trigger|automation)\.[0-9a-f]{12}$/;
 
 /** `add` creates a runtime trigger when one of these flags is present; else it edits kortix.yaml. */
-const RUNTIME_ADD_FLAGS = ['--runtime', '--on', '--source-type', '--session', '--in', '--at'];
+const RUNTIME_ADD_FLAGS = ['--runtime', '--on', '--source-type', '--session', '--in', '--at', '--run-app'];
 export function isRuntimeAdd(argv: string[]): boolean {
   return argv.some((arg) => RUNTIME_ADD_FLAGS.includes(arg.split('=')[0]!));
 }
@@ -226,6 +230,9 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
       subject: takeFlagValue(rest, ['--subject']),
       session: takeFlagValue(rest, ['--session']),
       agent: takeFlagValue(rest, ['--agent']),
+      runApp: takeFlagValue(rest, ['--run-app']),
+      path: takeFlagValue(rest, ['--path']),
+      method: takeFlagValue(rest, ['--method']),
       name: takeFlagValue(rest, ['--name']),
       project: takeFlagValue(rest, ['--project', '--workspace']),
       host: takeFlagValue(rest, ['--host']),
@@ -238,17 +245,24 @@ export async function runRuntimeTriggers(argv: string[]): Promise<number> {
   let body: CreateRuntimeTriggerInput | null = null;
   if (sub === 'add' || sub === 'create') {
     const prompt = rest.join(' ').trim();
-    if (!prompt) return missing('the prompt, e.g. kortix triggers add "Did it arrive?" --in 24h');
+    // An App target runs code: it takes the event, not a prompt.
+    if (!prompt && !flags.runApp) return missing('the prompt, e.g. kortix triggers add "Did it arrive?" --in 24h');
     const source = sourceOf(flags);
     if (typeof source === 'string') return missing(source);
-    if (flags.session && flags.agent) return fail('Pass --session or --agent, not both.');
-    const sessionId = flags.agent ? undefined : (flags.session ?? process.env.KORTIX_SESSION_ID);
-    if (!flags.agent && !sessionId) return missing('a target: --agent <name>, or --session <id> (inside a session it defaults to $KORTIX_SESSION_ID)');
+    if ([flags.session, flags.agent, flags.runApp].filter(Boolean).length > 1) return fail('Pass one of --session, --agent or --run-app.');
+    if ((flags.path || flags.method) && !flags.runApp) return fail('--path and --method go with --run-app.');
+    if (flags.method && flags.method !== 'POST' && flags.method !== 'GET') return fail('--method is POST or GET.');
+    const sessionId = flags.agent || flags.runApp ? undefined : (flags.session ?? process.env.KORTIX_SESSION_ID);
+    if (!flags.agent && !flags.runApp && !sessionId) return missing('a target: --agent <name>, --run-app <slug>, or --session <id> (inside a session it defaults to $KORTIX_SESSION_ID)');
     body = {
-      prompt,
+      ...(prompt ? { prompt } : {}),
       ...(flags.name ? { name: flags.name } : {}),
       source,
-      target: flags.agent ? { agent: flags.agent } : { session_id: sessionId! },
+      target: flags.runApp
+        ? { app: flags.runApp, ...(flags.path ? { path: flags.path } : {}), ...(flags.method ? { method: flags.method as 'POST' | 'GET' } : {}) }
+        : flags.agent
+          ? { agent: flags.agent }
+          : { session_id: sessionId! },
     };
   }
 

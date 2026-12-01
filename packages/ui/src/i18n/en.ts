@@ -11409,7 +11409,10 @@ const catalog = {
       "resolvedEmpty": "Nothing resolved yet",
       "resolvedLoadFailed": "Resolved requests did not load",
       "noteLabel": "Note",
-      "sendAnswer": "Send answer"
+      "sendAnswer": "Send answer",
+      "addNote": "Add a note",
+      "showMore": "Show more",
+      "showLess": "Show less"
     },
     "settings": {
       "instructionsPlaceholder": "How this bot should work. It follows these in every chat and run.",

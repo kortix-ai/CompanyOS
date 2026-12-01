@@ -2,7 +2,8 @@
 
 import type { Bot, BotRun } from '@kortix/sdk';
 import { useBotInbox, useBotRuns } from '@kortix/sdk/react';
-import { CheckCircleIcon, CircleDashedIcon, ClockIcon, XCircleIcon } from '@phosphor-icons/react';
+import { ClockIcon } from '@phosphor-icons/react';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -14,8 +15,10 @@ import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { InlineMetaTime } from '../../primitives/inline-meta';
 import Loading from '../../primitives/loading';
-import { STATUS_TEXT } from '../../primitives/status';
 import { UiLink as Link } from '../../providers/ui-provider';
+import { shortRelative } from '../../session/actions/project-session-list-helpers';
+import type { SessionDisplayStatus } from '../../session/actions/session-label';
+import { SessionStatusMark } from '../../session/list/session-status-mark';
 
 type Group = 'running' | 'needs' | 'done';
 const GROUPS: readonly Group[] = ['running', 'needs', 'done'];
@@ -83,16 +86,19 @@ export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
   const waiting = new Set((inbox.data ?? []).map((item) => item.session_id));
   const groupOf = (run: BotRun): Group => (waiting.has(run.session_id) ? 'needs' : run.status === 'running' ? 'running' : 'done');
   return (
-    <div className="space-y-4 px-3 py-3">
+    // `px-2.5` plus the row's `px-2.5` puts every glyph and header on the tab row's first label.
+    <div className="space-y-3 px-2.5 py-2">
       {GROUPS.map((group) => {
         const rows = list.filter((run) => groupOf(run) === group);
         if (rows.length === 0) return null;
+        // A live group shows the longest-running first; the others the latest first.
+        if (group === 'running') rows.reverse();
         return (
           <section key={group} aria-label={t(`group.${group}`)}>
-            <h3 className="text-muted-foreground px-2 pb-1 text-xs">{t(`group.${group}`)}</h3>
+            <h3 className="text-muted-foreground flex h-7 items-center px-2.5 text-xs">{t(`group.${group}`)}</h3>
             <ul>
               {rows.map((run) => (
-                <RunRow key={run.run_id} projectId={projectId} run={run} now={now} />
+                <RunRow key={run.run_id} projectId={projectId} run={run} needsYou={group === 'needs'} now={now} />
               ))}
             </ul>
           </section>
@@ -102,33 +108,45 @@ export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
   );
 }
 
+/** The session list's status for a run: a run that waits on the viewer is `needs-you`. */
+function runMarkStatus(run: BotRun, needsYou: boolean): SessionDisplayStatus {
+  return needsYou ? 'needs-you' : run.status;
+}
+
 /**
- * One run on one line: its state glyph, its title, what started it and how
- * long it ran. Only a live or failed run carries a hue; a done run is meta ink.
+ * One run on one `h-8` line, as a sidebar session row: the session status
+ * glyph, the title, what started it when that is not the chat, and a time.
+ * A running row shows how long it has run; any other row how long ago it
+ * ended, with the exact time on hover. Name ink only where the viewer acts
+ * (Needs you, Failed); a running or done row reads in meta ink.
  */
-function RunRow({ projectId, run, now }: { projectId: string; run: BotRun; now: number }) {
+function RunRow({ projectId, run, needsYou, now }: { projectId: string; run: BotRun; needsYou: boolean; now: number }) {
   const t = useTranslations('botPage.work');
-  const failed = run.status === 'failed';
   const running = run.status === 'running';
-  const Glyph = running ? CircleDashedIcon : failed ? XCircleIcon : CheckCircleIcon;
-  const tone = running ? STATUS_TEXT.success : failed ? STATUS_TEXT.destructive : 'text-muted-foreground';
+  const attention = needsYou || run.status === 'failed';
+  const at = run.finished_at ?? run.created_at;
+  const label = needsYou ? t('group.needs') : t(`status.${run.status}`);
   return (
-    <li>
+    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-md px-2.5 transition-colors">
+      <span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center">
+        <SessionStatusMark status={runMarkStatus(run, needsYou)} waitingOn="answer" />
+      </span>
       <Link
         href={uiRoutes().session(projectId, run.session_id)}
-        className="hover:bg-hover focus-visible:ring-ring duration-fast flex h-11 items-center gap-3 rounded-md px-2 transition-colors outline-none focus-visible:ring-2"
+        className="focus-visible:after:ring-ring flex min-w-0 flex-1 items-baseline gap-1.5 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2"
       >
-        <span className="flex w-5 shrink-0 items-center justify-center">
-          <Glyph role="img" aria-label={t(`status.${run.status}`)} className={cn('size-4', tone)} />
-        </span>
-        <span className={cn('min-w-0 flex-1 truncate text-sm', running || failed ? 'text-foreground' : 'text-muted-foreground')}>
+        <span className={cn('min-w-0 truncate text-sm', attention ? 'text-foreground' : 'text-muted-foreground')}>
           {run.title || t('untitled')}
         </span>
-        <span className="text-muted-foreground shrink-0 text-xs">{t(`trigger.${run.trigger}`)}</span>
-        <span className="text-muted-foreground w-12 shrink-0 text-right text-xs tabular-nums">
-          <InlineMetaTime date={run.finished_at ?? run.created_at}>{runDuration(run, now)}</InlineMetaTime>
-        </span>
+        {run.trigger === 'chat' ? null : (
+          <span className="text-muted-foreground shrink-0 text-xs">{t(`trigger.${run.trigger}`)}</span>
+        )}
       </Link>
+      <span className="text-muted-foreground relative z-10 w-10 shrink-0 text-right text-xs tabular-nums">
+        <InlineMetaTime date={at}>
+          {running ? runDuration(run, now) : shortRelative(formatDistanceToNowStrict(new Date(at), { addSuffix: false }))}
+        </InlineMetaTime>
+      </span>
     </li>
   );
 }

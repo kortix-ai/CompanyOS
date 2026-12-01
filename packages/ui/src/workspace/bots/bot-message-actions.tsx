@@ -132,7 +132,8 @@ export function BotMessageActions({
   );
   // Read outward from the bubble: Copy, Reply, More. A Bot reply's actions sit
   // right of its bubble, a person's left of theirs, so the person's run mirrors.
-  const actions = [copyButton, replyButton, moreMenu];
+  // A person's message has no More menu: Copy and Reply only.
+  const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
   return (
     <div
       data-slot="message-actions"

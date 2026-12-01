@@ -28260,7 +28260,10 @@
       "resolvedEmpty": "まだ解決済みはありません",
       "resolvedLoadFailed": "解決済みのリクエストを読み込めませんでした",
       "noteLabel": "メモ",
-      "sendAnswer": "回答を送信"
+      "sendAnswer": "回答を送信",
+      "addNote": "メモを追加",
+      "showMore": "もっと見る",
+      "showLess": "表示を減らす"
     },
     "settings": {
       "instructionsPlaceholder": "このボットの働き方。すべてのチャットと実行で従います。",

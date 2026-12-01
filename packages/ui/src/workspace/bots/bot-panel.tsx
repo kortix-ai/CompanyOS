@@ -82,7 +82,7 @@ export function BotPanel({
   return (
     <aside aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
       <div className="kx-titlebar-row border-border relative flex shrink-0 items-center gap-2 border-b px-2">
-        <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center px-3">
+        <div className="kx-titlebar-tabs flex h-10 min-w-0 flex-1 items-center px-3">
           <h2 className="text-sm font-medium">{t('title')}</h2>
         </div>
         <Hint label={t('close')} side="bottom">
@@ -100,7 +100,13 @@ export function BotPanel({
               <span aria-hidden className="size-6 shrink-0" />
               <h3 className="min-w-0 truncate text-lg font-semibold">{bot.name}</h3>
               <Hint label={t('editDetails')} side="bottom">
-                <Button variant="ghost" size="icon-xs" className="text-muted-foreground shrink-0" aria-label={t('editDetails')} onClick={() => setEditing(true)}>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-muted-foreground shrink-0"
+                  aria-label={t('editDetails')}
+                  onClick={() => setEditing(true)}
+                >
                   <PencilSimpleIcon />
                 </Button>
               </Hint>
@@ -111,28 +117,32 @@ export function BotPanel({
           {bot.description ? <p className="text-muted-foreground line-clamp-2 text-sm text-pretty">{bot.description}</p> : null}
         </div>
         <Tabs value={current} onValueChange={(next) => onTabChange(next as BotPanelTab)} className="gap-0">
-          <TabsList type="underline" size="sm" className="border-border w-full shrink-0 justify-start gap-4 border-b px-5">
-            <TabsTrigger value="needs" className="w-fit flex-none gap-1.5">
-              {tTabs('tabs.needsYou')}
-              {waiting > 0 ? <BotNeedsYouBadge count={waiting} /> : null}
-            </TabsTrigger>
-            <TabsTrigger value="work" className="w-fit flex-none">
-              {tTabs('tabs.work')}
-            </TabsTrigger>
-            <TabsTrigger value="media" className="w-fit flex-none">
-              {tTabs('tabs.media')}
-            </TabsTrigger>
-            {configure ? (
-              <>
-                <TabsTrigger value="apps" className="w-fit flex-none">
-                  {tTabs('tabs.apps')}
-                </TabsTrigger>
-                <TabsTrigger value="settings" className="w-fit flex-none">
-                  {tTabs('tabs.settings')}
-                </TabsTrigger>
-              </>
-            ) : null}
-          </TabsList>
+          {/* Small button tabs (the sidebar's secondary tabs) in a bordered row; `px-2.5` on the
+              row puts the first label on the panel's content edge, as the header's. */}
+          <div className="border-border flex shrink-0 items-center border-b px-2.5 py-2">
+            <TabsList variant="secondary" size="sm" className="w-full justify-start gap-0.5 overflow-x-auto">
+              <TabsTrigger value="needs" className="w-fit flex-none gap-1.5 px-2.5">
+                {tTabs('tabs.needsYou')}
+                {waiting > 0 ? <BotNeedsYouBadge count={waiting} /> : null}
+              </TabsTrigger>
+              <TabsTrigger value="work" className="w-fit flex-none px-2.5">
+                {tTabs('tabs.work')}
+              </TabsTrigger>
+              <TabsTrigger value="media" className="w-fit flex-none px-2.5">
+                {tTabs('tabs.media')}
+              </TabsTrigger>
+              {configure ? (
+                <>
+                  <TabsTrigger value="apps" className="w-fit flex-none px-2.5">
+                    {tTabs('tabs.apps')}
+                  </TabsTrigger>
+                  <TabsTrigger value="settings" className="w-fit flex-none px-2.5">
+                    {tTabs('tabs.settings')}
+                  </TabsTrigger>
+                </>
+              ) : null}
+            </TabsList>
+          </div>
           <TabsContent value="needs">
             <BotInbox projectId={projectId} bot={bot} onOpenFile={onOpenFile} />
           </TabsContent>

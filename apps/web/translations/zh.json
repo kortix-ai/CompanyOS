@@ -28260,7 +28260,10 @@
       "resolvedEmpty": "尚无已解决项",
       "resolvedLoadFailed": "已解决的请求未加载",
       "noteLabel": "备注",
-      "sendAnswer": "发送回答"
+      "sendAnswer": "发送回答",
+      "addNote": "添加备注",
+      "showMore": "显示更多",
+      "showLess": "收起"
     },
     "settings": {
       "instructionsPlaceholder": "这个机器人应如何工作。每次聊天和运行都会遵循。",

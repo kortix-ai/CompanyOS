@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError, type Bot } from '@kortix/sdk';
-import { useBot, useBotChat, useSession, type UseSessionResult } from '@kortix/sdk/react';
+import { useBot, useBotChat, useSession, useSessionLogThread, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretLeftIcon, ChatCircleIcon, GearSixIcon, LockSimpleIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
@@ -22,6 +22,7 @@ import Loading from '../../primitives/loading';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link } from '../../providers/ui-provider';
+import { TokenProgress } from '../../session/composer/token-progress';
 import { SessionDetailPanel } from '../../session/panel/session-detail-panel';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
@@ -260,7 +261,14 @@ function BotLayout({ projectId, bot, session, children }: { projectId: string; b
         defaultSize={65}
         className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
       >
-        <BotHeader projectId={projectId} bot={bot} detailsOpen={mode === 'details'} onGear={toggleDetails} onOpenNeeds={openNeeds} />
+        <BotHeader
+          projectId={projectId}
+          bot={bot}
+          session={session}
+          detailsOpen={mode === 'details'}
+          onGear={toggleDetails}
+          onOpenNeeds={openNeeds}
+        />
         {children}
       </ResizablePanel>
       {mode ? (
@@ -297,12 +305,15 @@ function BotLayout({ projectId, bot, session, children }: { projectId: string; b
 function BotHeader({
   projectId,
   bot,
+  session,
   detailsOpen,
   onGear,
   onOpenNeeds,
 }: {
   projectId: string;
   bot: Bot;
+  /** The chat's session, for the conversation space meter. */
+  session?: UseSessionResult;
   detailsOpen: boolean;
   onGear: () => void;
   onOpenNeeds: () => void;
@@ -321,7 +332,7 @@ function BotHeader({
       className="kx-titlebar-row kx-capability-titlebar border-border relative flex shrink-0 items-center gap-2 border-b px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-1.5 px-1">
+      <div className="kx-titlebar-tabs flex h-10 min-w-0 flex-1 items-center gap-1.5 px-1">
         {botsHref ? (
           <Button asChild variant="ghost" size="icon-base" className="md:hidden">
             <Link href={botsHref} aria-label={t('backToBots')}>
@@ -364,6 +375,7 @@ function BotHeader({
             <BotNeedsYouBadge count={waiting} />
           </Button>
         ) : null}
+        {session ? <BotContextMeter session={session} /> : null}
         <Hint
           side="bottom"
           label={
@@ -391,4 +403,12 @@ function BotHeader({
       {bot.access.configure ? <BotEditDetailsDialog projectId={projectId} bot={bot} open={editing} onOpenChange={setEditing} /> : null}
     </div>
   );
+}
+
+/** How full the chat's conversation is: the composer's meter, moved up beside the gear. */
+function BotContextMeter({ session }: { session: UseSessionResult }) {
+  const thread = useSessionLogThread(session);
+  const messages = thread?.messages.length ? thread.messages : undefined;
+  if (!messages) return null;
+  return <TokenProgress messages={messages} />;
 }

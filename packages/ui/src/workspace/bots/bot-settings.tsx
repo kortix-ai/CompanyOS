@@ -321,7 +321,7 @@ function ArchiveSection({ projectId, bot }: { projectId: string; bot: Bot }) {
   const archived = !!bot.archived_at;
 
   return (
-    <section className="border-border flex min-h-14 items-center justify-between gap-4 border-t pt-4">
+    <section className="flex min-h-10 items-center justify-between gap-4">
       <p className="text-muted-foreground text-sm">{archived ? t('unarchiveLabel') : t('archiveLabel')}</p>
       {archived ? (
         <Button

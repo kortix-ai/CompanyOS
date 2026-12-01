@@ -421,6 +421,12 @@ export interface SessionChatInputProps {
    */
   hideModelPicker?: boolean;
   /**
+   * The host shows the conversation space meter elsewhere (a Bot shows it in its
+   * header): the underbar drops its ring. `messages` still feed prompt history.
+   * Default false.
+   */
+  hideContextMeter?: boolean;
+  /**
    * The agent picker shows the agent's tile alone, its name in the tooltip
    * and the menu. A narrow inline toolbar (a channel's thread panel) gives
    * the model name the width instead.

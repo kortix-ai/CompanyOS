@@ -2,7 +2,7 @@
 
 import type { Bot, ToolCallBlock } from '@kortix/sdk';
 import { useAddBotMemoryNote, useSessionLogThread, useUnarchiveBot, type UseSessionResult } from '@kortix/sdk/react';
-import { ArrowDownIcon, XCircleIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -16,13 +16,14 @@ import Loading from '../../primitives/loading';
 import { STATUS_TEXT } from '../../primitives/status';
 import { errorToast, successToast } from '../../primitives/toast';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
-import { TypingIndicator } from '../../session/thread/typing-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
 import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
 import '../../session/tool/tools/register';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
+import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
   bubbleCorners,
@@ -248,21 +249,23 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     return canChat && !working && text ? () => submit(text) : undefined;
   })();
   const groupProps = {
-    botName: bot.name,
     enter,
     workHref,
     runtimeSessionId: session.runtimeSessionId ?? undefined,
+    sessionId: session.sessionId,
     onReply: canChat ? startReply : undefined,
   };
 
+  // The composer floats over the bottom of the conversation: no band behind it, the
+  // messages scroll under it, and the column's bottom padding keeps the last one clear.
   return (
-    <>
+    <div className="relative flex min-h-0 flex-1 flex-col">
       <BotRememberContext.Provider value={canChat ? remember : null}>
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working ? (
             <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
           ) : (
-            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-4')}>
+            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
@@ -283,23 +286,32 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
           )}
         </div>
       </BotRememberContext.Provider>
-      <div className={cn(COLUMN, 'relative shrink-0 pb-4')}>
-        <ScrollButton unseen={unseen} far={far} onClick={jump} />
-        {canChat ? (
-          <BotComposer
-            session={session}
-            placeholder={t('chat.placeholder', { name: bot.name })}
-            onSend={fromComposer}
-            prefill={draft}
-            replyTo={replyTo}
-            onReplyChange={setReplyTo}
-            onStop={session.isBusy && session.canStop ? () => void session.cancel() : undefined}
-          />
-        ) : (
-          <ClosedComposer projectId={session.projectId} bot={bot} />
-        )}
+      <div className="absolute inset-x-0 bottom-0">
+        {/* The fade: the page colour at the bottom, clear a little above the composer, so
+            messages dissolve as they scroll under it. Never takes a click. */}
+        <div
+          aria-hidden
+          className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent"
+        />
+        <div className={cn(COLUMN, 'relative pb-4')}>
+          <ScrollButton unseen={unseen} far={far} onClick={jump} />
+          {canChat ? (
+            <BotComposer
+              session={session}
+              placeholder={t('chat.placeholder', { name: bot.name })}
+              onSend={fromComposer}
+              prefill={draft}
+              replyTo={replyTo}
+              onReplyChange={setReplyTo}
+              messages={thread?.messages.length ? thread.messages : undefined}
+              onStop={session.isBusy && session.canStop ? () => void session.cancel() : undefined}
+            />
+          ) : (
+            <ClosedComposer projectId={session.projectId} bot={bot} />
+          )}
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -309,7 +321,7 @@ function ClosedComposer({ projectId, bot }: { projectId: string; bot: Bot }) {
   const unarchive = useUnarchiveBot(projectId);
   const archived = !!bot.archived_at;
   return (
-    <div className="text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-xl border px-3.5 text-sm">
+    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-xl border px-3.5 text-sm">
       <span className="text-pretty">{archived ? t('chat.archivedLine') : t('chat.noAccessLine')}</span>
       {archived && bot.access.configure ? (
         <Button
@@ -338,9 +350,15 @@ function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean;
   return (
     // 12px above the composer card, whatever its height: the button hangs off the composer slot's top edge.
     <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
-      <Button variant="outline" size="sm" className="bg-popover pointer-events-auto" onClick={onClick}>
-        <ArrowDownIcon />
-        {unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
+      {/* The session page's scroll button: an icon-only round outline button. */}
+      <Button
+        variant="outline"
+        size="icon-md"
+        aria-label={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
+        className="hit-area-2 bg-background hover:bg-muted pointer-events-auto rounded-full active:scale-[0.96] motion-reduce:scale-100"
+        onClick={onClick}
+      >
+        <CaretDownIcon className="size-4" />
       </Button>
     </div>
   );
@@ -349,12 +367,12 @@ function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean;
 type UnreadMarker = ReturnType<typeof useUnreadMarker>;
 
 interface GroupProps {
-  /** For the typing dots' accessible label only: the chat never shows the name. */
-  botName: string;
   enter: ReadonlySet<string>;
   workHref: string;
   runtimeSessionId?: string;
-  /** The Bot works and no reply streams in yet: this group ends in the typing bubble. */
+  /** The chat's session: its dot matrix is the working indicator, as on the session page. */
+  sessionId: string;
+  /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
   /** Resend the person's last message (a reply that failed). */
   retry?: () => void;
@@ -399,7 +417,7 @@ function withUnread(item: ConversationItem, index: number, unread: UnreadMarker,
  * in a bubble with the typing dots.
  */
 function BotGroup({
-  botName,
+  sessionId,
   items,
   enter,
   workHref,
@@ -409,6 +427,7 @@ function BotGroup({
   unread,
   onReply,
 }: GroupProps & { items: ConversationItem[] }) {
+  const t = useTranslations('botPage');
   const last = items[items.length - 1];
   return (
     <div className="flex flex-col items-start gap-1">
@@ -420,7 +439,7 @@ function BotGroup({
           <BotItem
             key={item.key}
             item={item}
-            shape={bubbleCorners(index, items.length + (typing ? 1 : 0))}
+            shape={bubbleCorners(index, items.length)}
             entering={enter.has(item.key)}
             workHref={workHref}
             runtimeSessionId={runtimeSessionId}
@@ -430,9 +449,9 @@ function BotGroup({
         ),
       )}
       {typing ? (
-        <Bubble variant="secondary" align="start" className={cn(bubbleCorners(items.length, items.length + 1), ENTER)}>
-          <TypingIndicator name={botName} />
-        </Bubble>
+        // The Bot is working: the glyph on the bubbles' left edge, then the session page's
+        // shimmering status ("Thinking", then the rotating working labels).
+        <SessionBusyIndicator ambient sessionId={sessionId} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="h-9 px-1" />
       ) : null}
     </div>
   );
@@ -556,14 +575,27 @@ function PersonItem({
   return (
     <div className={cn('group/message flex w-full items-center justify-end gap-1', entering && ENTER)}>
       <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />
-      <Bubble align="end" className={cn('ml-0', shape, BUBBLE_WIDTH)}>
-        {quote ? (
-          <blockquote className="bg-background mb-1.5 rounded-lg px-2.5 py-1.5">
-            <p className="text-muted-foreground line-clamp-2 text-sm leading-5 wrap-break-word">{quote}</p>
+      {quote ? (
+        // A reply: a tight inset holds the quote, one line in a page-coloured block, then the
+        // person's words on the quote text's left edge.
+        <Bubble align="end" className={cn('ml-0 flex flex-col gap-0.5 p-1 pb-1.5', shape, BUBBLE_WIDTH)}>
+          <blockquote
+            className={cn(
+              'bg-background min-w-0 rounded-b-sm px-2 py-1',
+              // Concentric with the bubble: its top radius minus the p-1 inset (xl 14px → lg 10px,
+              // a run's 6px join → xs 2px).
+              shape.includes('rounded-t-sm') || shape === 'rounded-sm' ? 'rounded-t-xs' : 'rounded-t-lg',
+            )}
+          >
+            <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
           </blockquote>
-        ) : null}
-        {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
-      </Bubble>
+          {text ? <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>{text}</BubbleContent> : null}
+        </Bubble>
+      ) : (
+        <Bubble align="end" className={cn('ml-0', shape, BUBBLE_WIDTH)}>
+          {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
+        </Bubble>
+      )}
     </div>
   );
 }

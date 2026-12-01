@@ -1,5 +1,6 @@
 'use client';
 
+import type { SessionLogMessage } from '@kortix/sdk';
 import type { UseSessionResult } from '@kortix/sdk/react';
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 
@@ -74,8 +75,11 @@ export function BotComposer({
   prefill,
   replyTo = null,
   onReplyChange,
+  messages,
 }: {
   session: UseSessionResult;
+  /** The chat's messages: Up and Down in an empty field walk back through what the person sent. */
+  messages?: SessionLogMessage[];
   placeholder: string;
   /** Draw the message in the chat and deliver it. Throw to give the draft back. */
   onSend: (outgoing: BotOutgoing) => void | Promise<void>;
@@ -216,6 +220,8 @@ export function BotComposer({
         draftScope={draftScope}
         hideAgentPicker
         hideModelPicker
+        hideContextMeter
+        messages={messages}
         underbarPlacement="inline"
         slashMenuPlacement="above"
         // The message column already carries the gutter: the card's edges are its edges.
@@ -272,9 +278,9 @@ function ReplyChip({ target, onCancel }: { target: BotReplyTarget; onCancel: () 
     onCancel();
     if (event.detail === 0) focusBotComposer();
   };
-  // A muted pill the card's width (the dock tray's `bg-sidebar`), no border, no rule.
+  // A muted pill the card's width (`bg-muted`, the chat bubbles' fill), no border, no rule.
   return (
-    <div className="bg-sidebar mb-1.5 flex w-full items-center gap-2 rounded-full py-1 pr-1 pl-4" title={target.quote}>
+    <div className="bg-muted mb-1.5 flex w-full items-center gap-2 rounded-full py-1 pr-1 pl-4" title={target.quote}>
       <p className="min-w-0 flex-1 truncate text-sm leading-5">
         <span className="text-foreground">
           {target.author ? t('chat.replyingTo', { name: target.author }) : t('chat.replyingToYourself')}

@@ -28260,7 +28260,10 @@
       "resolvedEmpty": "Još ništa nije rešeno",
       "resolvedLoadFailed": "Rešeni zahtevi nisu učitani",
       "noteLabel": "Napomena",
-      "sendAnswer": "Pošalji odgovor"
+      "sendAnswer": "Pošalji odgovor",
+      "addNote": "Dodaj belešku",
+      "showMore": "Prikaži više",
+      "showLess": "Prikaži manje"
     },
     "settings": {
       "instructionsPlaceholder": "Kako ovaj bot treba da radi. Prati ovo u svakom ćaskanju i pokretanju.",

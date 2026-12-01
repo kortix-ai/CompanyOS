@@ -2,38 +2,52 @@
 
 import type { Bot, BotInboxItem } from '@kortix/sdk';
 import { useBotInbox, useResolveBotInboxItem } from '@kortix/sdk/react';
-import { CaretRightIcon, EyeIcon, InfoIcon, TrayIcon } from '@phosphor-icons/react';
-import { useId, useState } from 'react';
+import { CaretRightIcon, FileTextIcon, LinkSimpleIcon } from '@phosphor-icons/react';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
-import { EmptyArt } from '../../primitives/empty-art';
-import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { InlineMetaTime } from '../../primitives/inline-meta';
 import { Label } from '../../primitives/label';
-import { LocalTime } from '../../primitives/local-time';
 import Loading from '../../primitives/loading';
-import { STATUS_TEXT } from '../../primitives/status';
 import { Textarea } from '../../primitives/textarea';
 import { errorToast } from '../../primitives/toast';
-
-const TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
+import { shortRelative } from '../../session/actions/project-session-list-helpers';
 
 /** A link the inbox opens in a new tab; anything else that names a file opens in the panel. */
 const isUrl = (link: string) => /^https?:\/\//i.test(link);
 
+/** What a link chip shows: a URL's host and path, a path's file name. The full link is its title. */
+function linkLabel(link: string): string {
+  if (!isUrl(link)) return link.split('/').filter(Boolean).pop() ?? link;
+  try {
+    const url = new URL(link);
+    return `${url.host}${url.pathname === '/' ? '' : url.pathname}`;
+  } catch {
+    return link;
+  }
+}
+
 /**
  * "Needs you": the open items the Bot raised for the viewer, newest first,
- * then a collapsed "Resolved" group that loads when opened.
+ * then a collapsed "Resolved" group that loads when opened. Items are
+ * separated by a hairline; nothing is boxed.
  */
 export function BotInbox({ projectId, bot, onOpenFile }: { projectId: string; bot: Bot; onOpenFile: (path: string) => void }) {
   const t = useTranslations('botPage.inbox');
   const tPage = useTranslations('botPage');
   const inbox = useBotInbox(projectId, bot.bot_id, { status: 'open' });
 
-  if (inbox.isLoading) return <InboxSkeleton />;
+  if (inbox.isLoading) {
+    return (
+      <div aria-busy className="flex justify-center py-10">
+        <Loading className="size-5" />
+      </div>
+    );
+  }
   if (inbox.isError && !inbox.data) {
     return (
       <ErrorState
@@ -52,15 +66,9 @@ export function BotInbox({ projectId, bot, onOpenFile }: { projectId: string; bo
   return (
     <div className="pb-4">
       {items.length === 0 ? (
-        <EmptyState
-          size="sm"
-          className="py-16"
-          media={<EmptyArt icon={TrayIcon} />}
-          title={t('emptyTitle')}
-          description={t('emptyDescription', { name: bot.name })}
-        />
+        <p className="text-muted-foreground px-5 py-6 text-sm">{t('emptyTitle')}</p>
       ) : (
-        <ul className="divide-border divide-y">
+        <ul className="divide-y">
           {items.map((item) => (
             <InboxItem key={item.item_id} projectId={projectId} botId={bot.bot_id} item={item} readOnly={!!bot.archived_at} onOpenFile={onOpenFile} />
           ))}
@@ -71,15 +79,7 @@ export function BotInbox({ projectId, bot, onOpenFile }: { projectId: string; bo
   );
 }
 
-function InboxSkeleton() {
-  return (
-    <div aria-busy className="flex justify-center py-10">
-      <Loading className="size-5" />
-    </div>
-  );
-}
-
-/** "Resolved": a heading that toggles the answered items, read only when opened. */
+/** "Resolved": a small header that toggles the answered items, read only when opened. */
 function ResolvedItems({ projectId, botId, onOpenFile }: { projectId: string; botId: string; onOpenFile: (path: string) => void }) {
   const t = useTranslations('botPage.inbox');
   const [open, setOpen] = useState(false);
@@ -87,16 +87,16 @@ function ResolvedItems({ projectId, botId, onOpenFile }: { projectId: string; bo
   const resolved = useBotInbox(projectId, botId, { status: 'resolved', enabled: open });
   const items = [...(resolved.data ?? [])].sort((a, b) => (b.resolved_at ?? b.created_at).localeCompare(a.resolved_at ?? a.created_at));
   return (
-    <section className="pt-2">
+    <section className="border-t pt-2">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((value) => !value)}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast mx-3 flex items-center gap-1 rounded-sm px-2 py-1 text-xs transition-colors outline-none focus-visible:ring-2"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring duration-fast mx-2.5 flex h-7 items-center gap-1 rounded-sm px-2.5 text-xs transition-colors outline-none focus-visible:ring-2"
       >
         {t('resolved')}
-        <CaretRightIcon aria-hidden className={cn('size-3', open && 'rotate-90')} />
+        <CaretRightIcon aria-hidden className={cn('duration-fast size-3 transition-transform', open && 'rotate-90')} />
       </button>
       {open ? (
         <div id={listId}>
@@ -109,13 +109,17 @@ function ResolvedItems({ projectId, botId, onOpenFile }: { projectId: string; bo
           ) : items.length === 0 ? (
             <p className="text-muted-foreground px-5 py-3 text-sm">{t('resolvedEmpty')}</p>
           ) : (
-            <ul className="divide-border divide-y">
+            <ul className="divide-y">
               {items.map((item) => (
-                <li key={item.item_id} className="space-y-1 px-5 py-4">
-                  <ItemMeta item={item} />
+                <li key={item.item_id} className="space-y-1 px-5 py-3">
+                  <ItemMeta item={item} at={item.resolved_at ?? item.created_at} />
                   <p className="text-foreground text-sm font-medium break-words">{item.title}</p>
                   {item.answer ? <p className="text-muted-foreground text-sm whitespace-pre-wrap break-words">{item.answer}</p> : null}
-                  {item.link ? <InboxLink link={item.link} onOpenFile={onOpenFile} /> : null}
+                  {item.link ? (
+                    <div className="pt-1">
+                      <InboxLink link={item.link} onOpenFile={onOpenFile} />
+                    </div>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -126,27 +130,60 @@ function ResolvedItems({ projectId, botId, onOpenFile }: { projectId: string; bo
   );
 }
 
-/** The kind word with its glyph, then the time. Decision, review and permission wait in the waiting hue; a report is meta ink. */
-function ItemMeta({ item }: { item: BotInboxItem }) {
+/** The kind as a small meta-ink label, and on the right how long ago, with the exact time on hover. */
+function ItemMeta({ item, at }: { item: BotInboxItem; at: string }) {
   const t = useTranslations('botPage.inbox');
-  const report = item.kind === 'report';
-  const Glyph = report ? InfoIcon : EyeIcon;
   return (
-    <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      <Glyph aria-hidden className={cn('size-3.5 shrink-0', report ? 'text-muted-foreground' : STATUS_TEXT.warning)} />
+    <div className="text-muted-foreground flex items-center justify-between gap-2 text-xs">
       <span>{t(`kind.${item.kind}`)}</span>
-      <InlineMetaTime date={item.created_at}>
-        <LocalTime value={item.created_at} options={TIME} className="tabular-nums" />
-      </InlineMetaTime>
+      <span className="tabular-nums">
+        <InlineMetaTime date={at}>{shortRelative(formatDistanceToNowStrict(new Date(at), { addSuffix: false }))}</InlineMetaTime>
+      </span>
+    </div>
+  );
+}
+
+/** The body in meta ink, clamped to three lines with "Show more" when it runs longer. */
+function ItemBody({ body }: { body: string }) {
+  const t = useTranslations('botPage.inbox');
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node || expanded) return;
+    const measure = () => setOverflows(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [body, expanded]);
+
+  return (
+    <div>
+      <p ref={ref} className={cn('text-muted-foreground text-sm whitespace-pre-wrap break-words', !expanded && 'line-clamp-3')}>
+        {body}
+      </p>
+      {overflows || expanded ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="text-foreground hover:text-muted-foreground focus-visible:ring-ring duration-fast rounded-sm text-xs transition-colors outline-none focus-visible:ring-2"
+        >
+          {expanded ? t('showLess') : t('showMore')}
+        </button>
+      ) : null}
     </div>
   );
 }
 
 /**
- * One open item: what kind it is and when, its title and body, the result
- * under review. A decision offers its options as buttons, the Bot's pick in
- * the primary style, and takes an optional note. Review and permission take
- * a written answer; a report only needs "Mark read".
+ * One open item: its kind and age, its title and body, the result under
+ * review. A decision offers its options as buttons, the Bot's pick in the
+ * primary style, and a note only when the viewer asks for one. Review and
+ * permission take a written answer; a report only needs "Mark read".
  */
 function InboxItem({
   projectId,
@@ -165,6 +202,7 @@ function InboxItem({
   const id = useId();
   const resolve = useResolveBotInboxItem(projectId, botId);
   const [answer, setAnswer] = useState('');
+  const [noting, setNoting] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const pending = resolve.isPending;
   const report = item.kind === 'report';
@@ -187,81 +225,88 @@ function InboxItem({
   const busy = (key: string) => (pending && sent === key ? { 'aria-busy': true as const } : {});
   const spinner = (key: string) => (pending && sent === key ? <Loading className="size-4 shrink-0" /> : null);
 
+  const answerField = (
+    <div className="space-y-1.5">
+      <Label htmlFor={`${id}-answer`} className="text-muted-foreground text-xs font-normal">
+        {decision ? t('noteLabel') : t('answerLabel')}
+      </Label>
+      <Textarea
+        id={`${id}-answer`}
+        value={answer}
+        minHeight={52}
+        maxHeight={200}
+        autoFocus={decision}
+        onChange={(event) => setAnswer(event.target.value)}
+      />
+    </div>
+  );
+
   return (
     <li className="space-y-3 px-5 py-4">
       <div className="space-y-1">
-        <ItemMeta item={item} />
+        <ItemMeta item={item} at={item.created_at} />
         <p className="text-foreground text-sm font-medium break-words">{item.title}</p>
-        {item.body ? <p className="text-muted-foreground text-sm whitespace-pre-wrap break-words">{item.body}</p> : null}
-        {item.link ? <InboxLink link={item.link} onOpenFile={onOpenFile} /> : null}
+        {item.body ? <ItemBody body={item.body} /> : null}
       </div>
+      {item.link ? <InboxLink link={item.link} onOpenFile={onOpenFile} /> : null}
       {readOnly ? null : report ? (
         <Button variant="outline" size="sm" disabled={pending} {...busy('read')} onClick={() => send(undefined, 'read')}>
           {spinner('read')}
           {t('markRead')}
         </Button>
+      ) : decision ? (
+        <fieldset disabled={pending} className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {item.options.map((option) => (
+              <Button
+                key={option}
+                size="sm"
+                variant={option === item.recommended ? 'default' : 'outline'}
+                {...busy(`option:${option}`)}
+                onClick={() => send(note ? `${option}\n\n${note}` : option, `option:${option}`)}
+              >
+                {spinner(`option:${option}`)}
+                {option}
+              </Button>
+            ))}
+            {noting ? null : (
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setNoting(true)}>
+                {t('addNote')}
+              </Button>
+            )}
+          </div>
+          {noting ? answerField : null}
+        </fieldset>
       ) : (
         <fieldset disabled={pending} className="min-w-0 space-y-3">
-          {decision ? (
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap gap-2">
-                {item.options.map((option) => (
-                  <Button
-                    key={option}
-                    size="sm"
-                    variant={option === item.recommended ? 'default' : 'outline'}
-                    {...busy(`option:${option}`)}
-                    onClick={() => send(note ? `${option}\n\n${note}` : option, `option:${option}`)}
-                  >
-                    {spinner(`option:${option}`)}
-                    {option}
-                  </Button>
-                ))}
-              </div>
-              {item.recommended && item.options.includes(item.recommended) ? (
-                <p className="text-muted-foreground text-xs">{t('recommended', { option: item.recommended })}</p>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="space-y-1.5">
-            <Label htmlFor={`${id}-answer`} className="text-muted-foreground text-xs font-normal">
-              {decision ? t('noteLabel') : t('answerLabel')}
-            </Label>
-            <Textarea
-              id={`${id}-answer`}
-              value={answer}
-              minHeight={52}
-              maxHeight={200}
-              onChange={(event) => setAnswer(event.target.value)}
-            />
-          </div>
-          {decision ? null : (
-            <Button size="sm" {...busy('resolve')} onClick={() => send(note || undefined, 'resolve')}>
-              {spinner('resolve')}
-              {t('sendAnswer')}
-            </Button>
-          )}
+          {answerField}
+          <Button size="sm" {...busy('resolve')} onClick={() => send(note || undefined, 'resolve')}>
+            {spinner('resolve')}
+            {t('sendAnswer')}
+          </Button>
         </fieldset>
       )}
     </li>
   );
 }
 
-/** A URL opens in a new tab; a workspace path opens the file in this panel. */
+/** A compact chip: a URL opens in a new tab; a workspace path opens the file in this panel. */
 function InboxLink({ link, onOpenFile }: { link: string; onOpenFile: (path: string) => void }) {
-  const t = useTranslations('botPage.inbox');
   const className =
-    'text-foreground hover:text-muted-foreground focus-visible:ring-ring duration-fast block max-w-full rounded-sm text-left text-sm underline underline-offset-4 transition-colors outline-none [overflow-wrap:anywhere] focus-visible:ring-2';
+    'text-foreground hover:bg-hover focus-visible:ring-ring duration-fast inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border px-2 text-xs transition-colors outline-none focus-visible:ring-2';
+  const label = <span className="min-w-0 truncate font-mono">{linkLabel(link)}</span>;
   if (isUrl(link)) {
     return (
-      <a href={link} target="_blank" rel="noreferrer" className={className}>
-        {t('openLink')}
+      <a href={link} target="_blank" rel="noreferrer" title={link} className={className}>
+        <LinkSimpleIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+        {label}
       </a>
     );
   }
   return (
-    <button type="button" className={cn(className, 'font-mono text-xs')} onClick={() => onOpenFile(link)}>
-      {link}
+    <button type="button" title={link} className={className} onClick={() => onOpenFile(link)}>
+      <FileTextIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+      {label}
     </button>
   );
 }

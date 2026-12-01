@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-/** One Settings section: its heading on a hairline, an optional action on the same line, then its rows. */
+/** One Settings section: its heading, an optional action on the same line, then its rows. Sections are set apart by space, not rules. */
 export function BotSettingsSection({
   title,
   action,
@@ -16,8 +16,8 @@ export function BotSettingsSection({
   labelId?: string;
 }) {
   return (
-    <section className="space-y-3" aria-labelledby={labelId}>
-      <div className="border-border flex min-h-8 items-center justify-between gap-2 border-b pb-2">
+    <section className="space-y-2" aria-labelledby={labelId}>
+      <div className="flex min-h-8 items-center justify-between gap-2">
         <h4 id={labelId} className="text-foreground text-sm font-medium">
           {title}
         </h4>

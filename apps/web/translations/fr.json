@@ -28260,7 +28260,10 @@
       "resolvedEmpty": "Rien de résolu pour l’instant",
       "resolvedLoadFailed": "Les demandes résolues n’ont pas été chargées",
       "noteLabel": "Note",
-      "sendAnswer": "Envoyer la réponse"
+      "sendAnswer": "Envoyer la réponse",
+      "addNote": "Ajouter une note",
+      "showMore": "Afficher plus",
+      "showLess": "Afficher moins"
     },
     "settings": {
       "instructionsPlaceholder": "Comment ce bot doit travailler. Il les suit dans chaque chat et exécution.",

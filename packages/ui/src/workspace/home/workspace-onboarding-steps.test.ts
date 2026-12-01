@@ -1,9 +1,6 @@
 import { expect, test } from 'bun:test';
-import type { AdminConnector } from '@kortix/sdk';
 
 import {
-  ONBOARDING_APPS,
-  appConnector,
   firstOnboardingStep,
   normalizeDomain,
   profileToSave,
@@ -43,30 +40,4 @@ test('the note is sent with "other" only, trimmed', () => {
     use_case: 'other',
     use_case_note: 'Research lab',
   });
-});
-
-function connector(partial: Partial<AdminConnector>): AdminConnector {
-  return {
-    slug: 'x',
-    name: 'X',
-    provider: 'composio',
-    status: 'active',
-    credentialMode: 'shared',
-    authorizationStrategy: 'project',
-    sensitive: false,
-    actions: [],
-    authSecret: null,
-    secretSet: false,
-    ...partial,
-  };
-}
-
-test('an app is matched to the Composio connector named after it, not to a lookalike', () => {
-  const github = ONBOARDING_APPS.find((app) => app.slug === 'github')!;
-  const connectors = [
-    connector({ slug: 'github-mcp', name: 'GitHub', provider: 'mcp' }),
-    connector({ slug: 'github-x1', name: 'GitHub', provider: 'composio' }),
-  ];
-  expect(appConnector(connectors, github)?.slug).toBe('github-x1');
-  expect(appConnector([connector({ name: 'GitLab' })], github)).toBeUndefined();
 });

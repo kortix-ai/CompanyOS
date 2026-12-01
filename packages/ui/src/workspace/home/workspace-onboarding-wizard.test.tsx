@@ -42,6 +42,12 @@ let models: Array<{ enabled: boolean; available: boolean }> = [];
 let connectors: AdminConnector[] = [];
 let extraCatalog: DiscoverConnector[] = [];
 let installedProfiles: string[] | undefined;
+/** The server's installed profiles per managed app id (catalog `installed`). */
+let managedInstalled: Record<string, string[]> = {};
+const catalog = (): DiscoverConnector[] => [
+  ...extraCatalog,
+  ...["GitHub", "Gmail", "Notion", "Figma"].map((name): DiscoverConnector => ({ id: name.toLowerCase(), slug: name.toLowerCase(), name, kind: "composio", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: managedInstalled[name.toLowerCase()] ?? [] })),
+];
 const saveProfile = mock(async (_id: string, profile: OnboardingProfile) =>
   project({ onboarding: profile }),
 );
@@ -67,10 +73,10 @@ mock.module("@kortix/sdk", () => ({
   setWorkspaceOnboardingComplete: stamp,
   getWorkspaceModelPicker: async () => ({ models }),
   listConnectors: async () => ({ connectors }),
-  listDiscoverConnectors: async () => ({ items: [...extraCatalog, ...["GitHub", "Gmail", "Notion", "Figma"].map((name): DiscoverConnector => ({ id: name.toLowerCase(), slug: name.toLowerCase(), name, kind: "composio", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null }))], hasMore: false }),
+  listDiscoverConnectors: async () => ({ items: catalog(), hasMore: false }),
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
   listConnectToolkits: async (_id: string, query: { q?: string }) => ({ provider: 'composio', toolkits: query.q === 'Slack' ? [{ slug: 'Slack', name: 'Slack', connected: false, isNoAuth: false, logo: null }] : query.q === 'Figma' ? [{ slug: 'figma', name: 'Figma', connected: false, isNoAuth: false, logo: null }] : [], hasMore: false }),
-  getDiscoverConnector: async () => ({ item: extraCatalog[0], variants: [], installed: installedProfiles ?? extraCatalog[0]?.installed }),
+  getDiscoverConnector: async (_id: string, id: string) => ({ item: catalog().find((item) => item.id === id), variants: [], installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed }),
   getSlackInstallation: async () => null,
   getSlackMode: async () => ({
     oauth_available: true,
@@ -192,6 +198,7 @@ afterEach(async () => {
   connectors = [];
   extraCatalog = [];
   installedProfiles = undefined;
+  managedInstalled = {};
   saveProfile.mockClear();
   stamp.mockClear();
   connectApp.mockClear();
@@ -293,6 +300,7 @@ test("a runnable model and a connected app read as connected, from the server li
       state: "connected",
     } as AdminConnector,
   ];
+  managedInstalled = { github: ["github-a1"] };
   await render({ use_case: "founder" });
   expect(text()).toContain("2 models ready");
   await click("Continue");
@@ -414,3 +422,33 @@ test("MCP setup refreshes installation identity after a new profile arrives", as
   expect(heading()).toBe("Set up your selected apps");
   expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
 });
+
+for (const match of ["same-name-other-app", "renamed-installed", "installed-needs-auth"] as const) {
+  test(`managed setup uses the server-installed profile, not the name: ${match}`, async () => {
+    const installed = match !== "same-name-other-app";
+    connectors = [{
+      slug: installed ? "work-github" : "slack-x1",
+      name: installed ? "Work code" : "GitHub",
+      provider: "composio",
+      status: match === "installed-needs-auth" ? "needs_auth" : "active",
+      state: match === "installed-needs-auth" ? "needs_account" : "connected",
+      credentialMode: "shared", authorizationStrategy: "project",
+      sensitive: false, actions: [], authSecret: null, secretSet: true,
+    }];
+    if (installed) managedInstalled = { github: ["work-github"] };
+    await render({ use_case: "engineering" });
+    await click("Skip for now");
+    await click("GitHub");
+    await click("Continue");
+    expect(heading()).toBe("Set up your selected apps");
+    const row = Array.from(host.querySelectorAll("li")).find((item) => item.textContent?.includes("GitHub"));
+    expect(row?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "renamed-installed" ? "Connected" : null);
+    if (match === "renamed-installed") return;
+    await click("Connect GitHub");
+    const input = connectApp.mock.calls[0]?.[0] as { connectorSlug: string; created: boolean };
+    // An installed profile is reused; a same-name profile of another app is never taken over.
+    expect(input.created).toBe(installed);
+    if (installed) expect(input.connectorSlug).toBe("work-github");
+    else expect(input.connectorSlug).not.toBe("slack-x1");
+  });
+}

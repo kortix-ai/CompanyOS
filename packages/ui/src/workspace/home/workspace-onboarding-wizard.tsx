@@ -48,7 +48,6 @@ import {
 import { OnboardingArt } from "./onboarding-art";
 import {
   ONBOARDING_STEPS,
-  appConnector,
   companySizes,
   firstOnboardingStep,
   hasSavedProfile,
@@ -599,7 +598,7 @@ function AppsStep({ projectId, apps, selected, onSelected, setup = false, onNext
     queries: selected.map((entry) => ({
       queryKey: ["onboarding-installed", projectId, entry.connector.id, apps.connectors],
       queryFn: () => getDiscoverConnector(projectId, entry.connector.id),
-      enabled: setup && entry.connector.kind !== "composio" && entry.connector.kind !== "kortix",
+      enabled: setup && entry.connector.kind !== "kortix",
       staleTime: 0,
     })),
   });
@@ -612,9 +611,16 @@ function AppsStep({ projectId, apps, selected, onSelected, setup = false, onNext
   // it created instead of adding a second one.
   const chosenSlugs = useRef<Record<string, string>>({});
 
-  const connect = (app: OnboardingApp) => {
+  // The server's installed profiles of a selected app (refreshed by
+  // connector changes), matched by kind: never a profile that only shares its name.
+  const installedConnectors = (entry: CatalogEntry, index: number) => {
+    const installed = installedDetails[index]?.data?.installed ?? entry.connector.installed ?? [];
+    return apps.connectors.filter((connector) =>
+      connector.provider === entry.connector.kind && installed.includes(connector.slug));
+  };
+
+  const connect = (app: OnboardingApp, existing: AdminConnector | undefined) => {
     if (connecting) return;
-    const existing = appConnector(apps.connectors, app);
     const slug =
       existing?.slug ??
       connectionSlugFor(
@@ -666,19 +672,15 @@ function AppsStep({ projectId, apps, selected, onSelected, setup = false, onNext
           const app = entry.connector.composio ?? entry;
           const managed = entry.connector.kind === "composio";
           const slack = entry.connector.kind === "kortix" && entry.slug === "slack";
-          const done = slack ? apps.slackInstalled : managed
-            ? connectorState(appConnector(apps.connectors, app)) === "connected"
-            : apps.connectors.some((connector) =>
-              connector.provider === entry.connector.kind &&
-              (installedDetails[index]?.data?.installed ?? entry.connector.installed)?.includes(connector.slug) &&
-              connectorState(connector) === "connected",
-            );
+          const installed = installedConnectors(entry, index);
+          const done = slack ? apps.slackInstalled
+            : installed.some((connector) => connectorState(connector) === "connected");
           return <AppRow key={entry.key} name={entry.name} meta={entry.description ?? entry.name}
             logo={<ConnectorLogo source={{ icon: entry.icon }} size="md" />}
             done={done} error={failures[app.slug]}
             action={managed ? <Button type="button" variant="outline" size="sm"
               disabled={connecting !== null} aria-busy={connecting === app.slug || undefined}
-              aria-label={t("apps.connectName", { name: entry.name })} onClick={() => connect(app)}>
+              aria-label={t("apps.connectName", { name: entry.name })} onClick={() => connect(app, installed[0])}>
               {connecting === app.slug ? <Loading className="size-4 shrink-0" /> : null}{t("apps.connect")}
             </Button> : <Button asChild variant="outline" size="sm"><UiLink target="_blank" rel="noopener noreferrer"
               href={slack && apps.slackInstallUrl ? apps.slackInstallUrl : appHref(projectId, appRefFromEntry(entry))}>

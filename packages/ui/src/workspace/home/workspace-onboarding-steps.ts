@@ -1,5 +1,4 @@
 import type {
-  AdminConnector,
   OnboardingCompanySize,
   OnboardingProfile,
   OnboardingUseCase,
@@ -23,25 +22,12 @@ export const useCases: readonly OnboardingUseCase[] = [
 
 export const companySizes: readonly OnboardingCompanySize[] = ['1-10', '11-50', '51-200', '201-1000', '1000+'];
 
-/** Apps a new workspace is offered, one click each (Composio, as the project's shared account). */
+/** A selected app the setup step connects through Composio. */
 export interface OnboardingApp {
   /** The Composio app id. */
   slug: string;
   name: string;
 }
-
-/** The app's logo, from the Composio catalogue it connects through. */
-export function appLogoUrl(app: OnboardingApp): string {
-  return `https://logos.composio.dev/api/${app.slug}`;
-}
-
-export const ONBOARDING_APPS: readonly OnboardingApp[] = [
-  { slug: 'github', name: 'GitHub' },
-  { slug: 'gmail', name: 'Gmail' },
-  { slug: 'googlecalendar', name: 'Google Calendar' },
-  { slug: 'notion', name: 'Notion' },
-  { slug: 'linear', name: 'Linear' },
-];
 
 /** Whether the workspace holds any profile answer the API keeps. */
 export function hasSavedProfile(profile: OnboardingProfile): boolean {
@@ -85,14 +71,4 @@ export function profileToSave(input: {
   const domain = normalizeDomain(input.company_domain);
   if (domain) profile.company_domain = domain;
   return profile;
-}
-
-/**
- * The workspace's connector for an app: a Composio connector this wizard (or
- * the connectors page's one-click add) named after the app.
- */
-export function appConnector(connectors: readonly AdminConnector[], app: OnboardingApp): AdminConnector | undefined {
-  return connectors.find(
-    (connector) => connector.provider === 'composio' && connector.name.trim().toLowerCase() === app.name.toLowerCase(),
-  );
 }

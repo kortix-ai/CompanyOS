@@ -40,7 +40,6 @@ with sync_playwright() as pw:
     except Exception as e:  # the page itself broke (navigated away, threw): its roles do not work
         print(f'role check: {e}')
         shown = {}
-    browser.close()
 
 sessions = [SESSION] + [c.get('session_id', '') for c in children()]
 everything = {sid: calls(sid) for sid in sessions if sid}

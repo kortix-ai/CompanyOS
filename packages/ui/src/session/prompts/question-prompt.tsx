@@ -93,7 +93,8 @@ interface QuestionPromptProps {
   onReject: (requestId: string) => void;
   onDiscuss?: (text: string) => Promise<unknown>;
   /** Called whenever the question's action state changes (for syncing to the send button). */
-  onActionChange?: (action: QuestionAction, canAct: boolean) => void;
+  /** `acceptsCustom`: the current step takes a typed answer (a host may say so in its composer). */
+  onActionChange?: (action: QuestionAction, canAct: boolean, acceptsCustom: boolean) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -272,21 +273,22 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     }, [action, submit, advanceToNext]);
 
     // Notify parent of action state changes
+    const acceptsCustom = showCustom && !isConfirm;
     useEffect(() => {
-      onActionChange?.(action, canAct);
-    }, [action, canAct, onActionChange]);
+      onActionChange?.(action, canAct, acceptsCustom);
+    }, [action, canAct, acceptsCustom, onActionChange]);
 
     // Expose imperative handle for parent-driven interaction
     useImperativeHandle(
       ref,
       () => ({
         submitCustomAnswer: handleCustomSubmit,
-        acceptsCustom: showCustom && !isConfirm,
+        acceptsCustom,
         action,
         canAct,
         performAction,
       }),
-      [handleCustomSubmit, showCustom, isConfirm, action, canAct, performAction],
+      [handleCustomSubmit, acceptsCustom, action, canAct, performAction],
     );
 
     const reject = useCallback(() => {
@@ -424,10 +426,11 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           </p>
         )}
 
-        {/* Body — scrollable so long option lists don't blow up the card. */}
-        {!collapsed && (
-          <div
+        {/* Body — scrollable so long option lists don't blow up the card.
+            Minimized, it stays mounted (hidden) so `aria-controls` resolves. */}
+        <div
             id={`${request.id}-panel`}
+            hidden={collapsed}
             aria-label={isSingle ? undefined : tI18nComplete.raw('text9a72221a2747')}
             className="max-h-[420px] min-h-0 overflow-y-auto pb-1"
           >
@@ -506,6 +509,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                     key={answer}
                     type="button"
                     onClick={() => toggle(answer)}
+                    aria-pressed
                     aria-label={tQuestion('removeCustom', { answer })}
                     className={cn(ROW, 'items-start gap-3')}
                   >
@@ -523,7 +527,11 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                       if (!isSingle) setCustom('');
                     }}
                   >
-                    <OptionMarker multi={isMulti} picked={false} index={options.length} />
+                    {isMulti ? (
+                      <span aria-hidden="true" className="size-[18px] shrink-0" />
+                    ) : (
+                      <OptionMarker multi={false} picked={false} index={options.length} />
+                    )}
                     <input
                       id={`${request.id}-custom`}
                       value={custom}
@@ -623,7 +631,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               </div>
             )}
           </div>
-        )}
       </div>
     );
   },

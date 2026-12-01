@@ -173,6 +173,7 @@ test("uses host translations for custom-answer and clarification controls", asyn
   const messages = {
     ...defaultUiMessages,
     questionPrompt: {
+      ...defaultUiMessages.questionPrompt,
       customAnswer: "Eigene Antwort",
       customPlaceholder: "Antwort eingeben",
       submitAnswer: "Antwort senden",

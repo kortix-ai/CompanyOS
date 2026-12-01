@@ -596,11 +596,15 @@ export function SessionChat({
   const [questionAction, setQuestionAction] = useState<{
     label: string | null;
     canAct: boolean;
-  }>({ label: null, canAct: true });
-  const handleQuestionActionChange = useCallback((action: QuestionAction, canAct: boolean) => {
-    const label = action === 'next' ? 'Next question' : action === 'submit' ? 'Submit answers' : null;
-    setQuestionAction({ label, canAct });
-  }, []);
+    acceptsCustom: boolean;
+  }>({ label: null, canAct: true, acceptsCustom: false });
+  const handleQuestionActionChange = useCallback(
+    (action: QuestionAction, canAct: boolean, acceptsCustom = false) => {
+      const label = action === 'next' ? 'Next question' : action === 'submit' ? 'Submit answers' : null;
+      setQuestionAction({ label, canAct, acceptsCustom });
+    },
+    [],
+  );
 
   // ---- Reply quotes (text selection → the composer's quote list) ----
   // Each "Reply" asks the composer to add one quote to the card above its
@@ -5404,9 +5408,9 @@ export function SessionChat({
                 // says so while there is something to take.
                 onArrowUpAtStart={() => queueEdit.takeBack()}
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
-                // While a question is open, composer text is its answer: the placeholder says so.
+                // While a question takes a typed answer, composer text is that answer: the placeholder says so.
                 hint={
-                  questionLock
+                  questionLock && questionAction.acceptsCustom
                     ? tQuestionPrompt('customPlaceholder')
                     : canTakeBackQueue
                       ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa')

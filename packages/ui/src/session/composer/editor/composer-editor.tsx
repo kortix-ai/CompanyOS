@@ -17,7 +17,6 @@ import type { DriveMentionSource } from '../menus/mention-menu';
 import { createMentionSuggestion } from '../menus/mention-controller';
 import type { SlashAction } from '../menus/slash-actions';
 import { localizedSlashActions } from '../menus/slash-actions';
-import { createSlashSuggestion } from '../menus/slash-controller';
 import type { SlashFile } from '../menus/slash-files';
 import type { TrackedMention } from '../types';
 import { baseExtensions } from './extensions';
@@ -462,21 +461,6 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     const currentSessionIdRef = useLatestRef(currentSessionId);
     const commandsRef = useLatestRef(commands ?? []);
 
-    // Same live-getter reasoning as commandsRef — defaults to SLASH_ACTIONS
-    // (buildSlashSections' own default, made explicit here rather than left
-    // implicit) so an unset `actions` prop is byte-identical to before this
-    // prop existed.
-    const actionsRef = useLatestRef(actions ?? defaultActions);
-
-    // Same live-getter reasoning again, and it matters MORE here than for any
-    // ref above: this list grows while the user watches. The agent finishes a
-    // file mid-turn, the panel re-derives, and the very next `/` must already
-    // offer it — a value closed over at editor construction would offer the
-    // session's files as they were when the tab was opened, forever.
-    const filesRef = useLatestRef(files ?? []);
-
-    const onSelectCommandRef = useLatestRef(onSelectCommand);
-    const onSelectActionRef = useLatestRef(onSelectAction);
     const onMenuOpenChangeRef = useLatestRef(onMenuOpenChange);
 
     /**
@@ -519,7 +503,6 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
      * to close and swallow Enter into a no-op paragraph split.
      */
     const mentionOwnsEnterRef = useRef(false);
-    const slashOwnsEnterRef = useRef(false);
 
     /**
      * Task 9's `onMenuOpenChange` — the OR of the two controllers' own
@@ -535,11 +518,10 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
      * a genuine closed->open transition.
      */
     const mentionMenuOpenRef = useRef(false);
-    const slashMenuOpenRef = useRef(false);
     const reportedMenuOpenRef = useRef(false);
     const reportMenuOpenChange = useMemo(
       () => () => {
-        const next = mentionMenuOpenRef.current || slashMenuOpenRef.current;
+        const next = mentionMenuOpenRef.current;
         if (next === reportedMenuOpenRef.current) return;
         reportedMenuOpenRef.current = next;
         onMenuOpenChangeRef.current?.(next);
@@ -560,7 +542,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       () =>
         createSubmitOnEnterHandler(
           (placement) => onSubmitRef.current(placement),
-          () => disabledRef.current || mentionOwnsEnterRef.current || slashOwnsEnterRef.current,
+          () => disabledRef.current || mentionOwnsEnterRef.current,
           // An open `@`/`/` menu claims arrow keys through `mentionOwnsEnterRef`
           // / `slashOwnsEnterRef` above, so Up never reaches this while one is open.
           () => onArrowUpAtStartRef.current?.() ?? false,
@@ -603,31 +585,6 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
             },
             onOpenChange: (isOpen) => {
               mentionMenuOpenRef.current = isOpen;
-              reportMenuOpenChange();
-            },
-          }),
-        ),
-        createSuggestionExtension(
-          'slashSuggestion',
-          createSlashSuggestion({
-            getCommands: () => commandsRef.current,
-            getActions: () => actionsRef.current,
-            getFiles: () => filesRef.current,
-            actionsHeading: tI18nComplete.raw('textff8059dc6752'),
-            // NOT read through a ref, unlike every getter around it. This is
-            // frozen at construction on purpose: it is a per-instance
-            // selector string that identifies this composer's dock element
-            // and never changes for the component's lifetime. The plugin
-            // resolves it with `document.querySelector` at MOUNT time, so the
-            // dock is free to render after the editor does — which it does.
-            dockSelector: slashDockSelector,
-            onSelectCommand: (command) => onSelectCommandRef.current?.(command),
-            onSelectAction: (action) => onSelectActionRef.current?.(action),
-            onOwnsEnterChange: (ownsEnter) => {
-              slashOwnsEnterRef.current = ownsEnter;
-            },
-            onOpenChange: (isOpen) => {
-              slashMenuOpenRef.current = isOpen;
               reportMenuOpenChange();
             },
           }),

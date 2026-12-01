@@ -38,13 +38,13 @@ export const FeaturedAgentsContext = createContext<{
 /**
  * Agents on screen before the popover grows a search field.
  *
- * The list caps at 320px and a row is one line (~32px), so roughly nine fit
- * without scrolling. Up to that point the whole set is readable in one glance
+ * Seven, the same threshold as the `chat_input` agent control, so both
+ * pickers grow a search field at the same roster size. Up to that point the whole set is readable in one glance
  * and a search field is pure chrome — it costs a row of height and a focus
  * stop to filter something the eye has already finished reading. Past it,
  * scanning becomes scrolling and search starts paying for itself.
  */
-const SEARCH_MIN_AGENTS = 10;
+const SEARCH_MIN_AGENTS = 7;
 
 /**
  * The agent a selector shows: the selected one, even before the roster has it,

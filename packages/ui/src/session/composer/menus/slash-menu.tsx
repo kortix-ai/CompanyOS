@@ -112,15 +112,29 @@ export function fitHeightBelow(top: number, viewportHeight: number): number {
   return Math.max(MIN_FIT_PX, Math.floor(viewportHeight - top - VIEWPORT_GAP_PX));
 }
 
+/**
+ * The height left between the list's bottom edge and the viewport top. The
+ * detail card in a dock ABOVE the composer hangs from that edge and grows
+ * upward, so this, not the space below, is what it may use.
+ */
+export function fitHeightAbove(bottom: number): number {
+  return Math.max(MIN_FIT_PX, Math.floor(bottom - VIEWPORT_GAP_PX));
+}
+
 function useViewportFitHeight(mounted: boolean) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [maxHeight, setMaxHeight] = useState<number | null>(null);
+  const [detailMaxHeight, setDetailMaxHeight] = useState<number | null>(null);
   useLayoutEffect(() => {
     const measure = () => {
       const el = cardRef.current;
       if (!el || !el.isConnected) return;
-      const next = fitHeightBelow(el.getBoundingClientRect().top, window.innerHeight);
+      const rect = el.getBoundingClientRect();
+      const next = fitHeightBelow(rect.top, window.innerHeight);
       setMaxHeight((prev) => (prev === next ? prev : next));
+      const above = el.closest<HTMLElement>('[data-placement]')?.dataset.placement === 'above';
+      const detail = above ? fitHeightAbove(rect.bottom) : next;
+      setDetailMaxHeight((prev) => (prev === detail ? prev : detail));
     };
     measure();
     // The suggestion plugin renders this card BEFORE it appends it to the dock
@@ -139,7 +153,7 @@ function useViewportFitHeight(mounted: boolean) {
       window.removeEventListener('scroll', measure, { capture: true });
     };
   }, [mounted]);
-  return { cardRef, maxHeight };
+  return { cardRef, maxHeight, detailMaxHeight };
 }
 
 /**
@@ -160,7 +174,8 @@ function useViewportFitHeight(mounted: boolean) {
  *
  * The floating mount (no dock) is list-only: its container is the list's own
  * 22rem, under the 36rem the detail card needs. A file row carries its full
- * path as a native tooltip, so a narrow dock still tells two `index.ts` apart.
+ * path as a native tooltip (any other row: its full name), so a narrow dock
+ * still tells two `index.ts` apart.
  *
  * The detail card is a container query on the dock, not a viewport
  * breakpoint: the composer can be narrow on a wide window (a side panel is
@@ -189,7 +204,7 @@ export function SlashMenu({
 }) {
   const t = useTranslations('sessionUi.composerMenus');
   // The list card mounts only when a section exists: measure again when it does.
-  const { cardRef, maxHeight } = useViewportFitHeight(sections.length > 0);
+  const { cardRef, maxHeight, detailMaxHeight } = useViewportFitHeight(sections.length > 0);
   // A query that matches nothing keeps the card, with one dead row saying so.
   // Returning `null` made the palette DISAPPEAR mid-word — the user could not
   // tell "no match" from "the menu closed", and one backspace brought it back
@@ -220,8 +235,9 @@ export function SlashMenu({
       : undefined;
 
   const detail = active?.row.description || activeUsage;
-  const fitStyle =
-    maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` };
+  const capStyle = (px: number | null) =>
+    px === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${px}px)` };
+  const fitStyle = capStyle(maxHeight);
 
   return (
     // `min-w-*`, floating mount only: that mount is `max-content`, and an
@@ -256,7 +272,8 @@ export function SlashMenu({
                       selected={row.index === selectedIndex}
                       onSelect={() => onSelect(row)}
                       onHover={() => onHover?.(row)}
-                      title={row.type === 'file' ? row.description : undefined}
+                      // The whole name, and a file's full path: both truncate in the row.
+                      title={row.type === 'file' ? row.description : row.name}
                     >
                       <SlashRowIcon
                         row={row}
@@ -283,7 +300,7 @@ export function SlashMenu({
 
         {active && detail && (
           <MenuCard
-            style={fitStyle}
+            style={capStyle(detailMaxHeight)}
             // Out of flow: the detail card's height never changes the list's,
             // so a tall description cannot move the rows under the pointer.
             // It hangs from the list's edge nearest the composer: the bottom

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { fitHeightBelow } from './slash-menu';
+import { fitHeightAbove, fitHeightBelow } from './slash-menu';
 
 describe('fitHeightBelow', () => {
   test('a menu at y 543 in a 900 px window ends 8 px above the bottom', () => {
@@ -9,5 +9,15 @@ describe('fitHeightBelow', () => {
 
   test('a short window keeps a usable minimum', () => {
     expect(fitHeightBelow(700, 720)).toBe(120);
+  });
+});
+
+describe('fitHeightAbove', () => {
+  test('a detail card hanging from y 600 may grow to 8 px below the top', () => {
+    expect(fitHeightAbove(600)).toBe(592);
+  });
+
+  test('a list near the top keeps a usable minimum', () => {
+    expect(fitHeightAbove(60)).toBe(120);
   });
 });

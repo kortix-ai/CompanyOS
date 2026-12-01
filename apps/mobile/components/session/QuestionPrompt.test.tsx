@@ -32,7 +32,7 @@ mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light'
 // `expo-router/react-navigation`, whose native graph (fonts, PNG assets) bun
 // cannot parse outside Metro. The question behavior under test does not
 // depend on the palette's values — only that both tones index THEME.
-const THEME_STUB = { light: { secondary: '#eee', popover: '#fff', mutedForeground: '#666' }, dark: { secondary: '#111', popover: '#000', mutedForeground: '#999' } };
+const THEME_STUB = { light: { secondary: '#eee', popover: '#fff', mutedForeground: '#666', background: '#fff', border: '#ddd' }, dark: { secondary: '#111', popover: '#000', mutedForeground: '#999', background: '#000', border: '#333' } };
 mock.module('@/lib/utils/theme', () => ({
   THEME: THEME_STUB,
   useTone: () => 'light' as const,

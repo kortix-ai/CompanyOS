@@ -185,7 +185,12 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                     paddingHorizontal: 10,
                     paddingVertical: 10,
                     borderRadius: 16,
-                    backgroundColor: (isPicked && !isMulti) || pressed ? colors.secondary : 'transparent',
+                    // Picked: a raised card on the muted tray (page colour and a
+                    // hairline), clear in both themes. The border is always 1px,
+                    // so picking never shifts the row.
+                    borderWidth: 1,
+                    borderColor: isPicked ? colors.border : 'transparent',
+                    backgroundColor: isPicked ? colors.background : pressed ? colors.secondary : 'transparent',
                   })}
                 >
                   {isMulti ? (

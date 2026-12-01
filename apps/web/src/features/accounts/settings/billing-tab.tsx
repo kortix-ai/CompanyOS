@@ -195,9 +195,7 @@ export function BillingTab({
           ) : null}
         </>
       ) : accountState ? (
-        <>
-          <PlanCard state={accountState} />
-        </>
+        <PlanCard state={accountState} />
       ) : null}
 
       <SettingsRowGroup>

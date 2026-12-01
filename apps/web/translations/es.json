@@ -2935,7 +2935,7 @@
         },
         "models": {
           "question": "¿Los modelos consumen créditos?",
-          "answer": "Tu proveedor factura directamente el uso de modelos. Kortix exime su comisión BYOK en los primeros 1.000 $ de uso a precio de lista por mes natural UTC y después cobra un 5 % por solicitud en créditos. Las licencias Enterprise o excepciones de la cuenta pueden eximir esta comisión. Los cargos de ordenador y almacenamiento siguen aplicándose. Las llamadas a modelos gestionados por Kortix cuestan el precio base del proveedor más un {fee} % de comisión de plataforma. Conecta tu suscripción de ChatGPT para llamadas a modelos sin cargos de Kortix por llamada. Los cargos del ordenador en marcha y del almacenamiento siguen aplicándose."
+          "answer": "Tu proveedor factura directamente el uso de modelos. Kortix exime su comisión BYOK en los primeros 1.000 $ de uso a precio de lista por mes natural UTC y después cobra un 5 % por solicitud en créditos. Las licencias Enterprise o excepciones de la cuenta pueden eximir esta comisión. Las llamadas a modelos gestionados por Kortix cuestan el precio base del proveedor más un {fee} % de comisión de plataforma. Conecta tu suscripción de ChatGPT para llamadas a modelos sin cargos de Kortix por llamada. Los cargos del ordenador en marcha y del almacenamiento siguen aplicándose."
         },
         "topup": {
           "question": "¿Puedo añadir créditos a mitad de mes?",
@@ -2969,7 +2969,6 @@
       "hours": {
         "eyebrow": "Horas de agente",
         "title": "1 crédito equivale a unos {minutes} minutos de ordenador de agente",
-        "description": "Tu agente usa este ordenador incluso para tareas que solo utilizan conectores. El cómputo se factura mientras el ordenador está en marcha, incluido el tiempo de inactividad, no solo cuando usa un navegador o terminal.",
         "rate": {
           "value": "1 crédito = 0,01 $",
           "note": "Cada nivel ofrece créditos a esta tarifa."
@@ -3021,13 +3020,11 @@
         "summary": "Los cargos de modelos son independientes de las horas del ordenador en marcha y del almacenamiento. Las suscripciones y tus propias claves no eliminan los cargos del ordenador."
       },
       "computer": {
-        "title": "Cada sesión inicia un ordenador de agente",
         "running": "Tu agente usa este ordenador incluso para tareas que solo utilizan conectores. El cómputo se factura mientras el ordenador está en marcha, incluido el tiempo de inactividad, no solo cuando usa un navegador o terminal.",
         "rate": "Ordenador predeterminado ({spec}): ≈ {rate} por hora en marcha (≈ {credits} créditos). Los recursos reservados se facturan por segundo; otros tamaños tienen costes distintos.",
         "concurrent": "Las horas se suman: 3 ordenadores × 1 hora = 3 horas de ordenador, ≈ {concurrent} de cómputo. El uso de modelos y los archivos almacenados se cobran aparte.",
         "sleep": "La suspensión detiene los cargos de cómputo. Los archivos guardados pueden seguir generando cargos de almacenamiento. Cerrar el chat no equivale a suspender el ordenador.",
         "models": "El uso de modelos va aparte. Una suscripción de ChatGPT conectada no tiene cargos de Kortix por llamadas a modelos; los cargos del ordenador siguen aplicándose. Con tu propia clave API pagas al proveedor, más la comisión BYOK de Kortix que corresponda.",
-        "summary": "Cada sesión usa un ordenador. ≈ {rate} / hora en ejecución.",
         "separate": "Configuración predeterminada. Modelos y almacenamiento se cobran aparte.",
         "details": "Cómo se factura",
         "label": "Cloud computer",

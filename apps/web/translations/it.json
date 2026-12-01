@@ -2935,7 +2935,7 @@
         },
         "models": {
           "question": "I modelli consumano crediti?",
-          "answer": "Il provider fattura direttamente l'uso dei modelli. Kortix rinuncia alla commissione BYOK sui primi 1.000 $ di uso a prezzo di listino per mese di calendario UTC, poi addebita il 5% per richiesta in crediti. Una licenza Enterprise o eccezioni dell'account possono eliminare questa commissione. I costi del computer e dell'archiviazione restano. Le chiamate ai modelli gestiti da Kortix costano il prezzo base del provider più una commissione di piattaforma del {fee}%. Collega il tuo abbonamento ChatGPT per chiamate ai modelli senza costi Kortix per chiamata. I costi del computer in esecuzione e dell'archiviazione restano."
+          "answer": "Il provider fattura direttamente l'uso dei modelli. Kortix rinuncia alla commissione BYOK sui primi 1.000 $ di uso a prezzo di listino per mese di calendario UTC, poi addebita il 5% per richiesta in crediti. Una licenza Enterprise o eccezioni dell'account possono eliminare questa commissione. Le chiamate ai modelli gestiti da Kortix costano il prezzo base del provider più una commissione di piattaforma del {fee}%. Collega il tuo abbonamento ChatGPT per chiamate ai modelli senza costi Kortix per chiamata. I costi del computer in esecuzione e dell'archiviazione restano."
         },
         "topup": {
           "question": "Posso aggiungere crediti a metà mese?",
@@ -2969,7 +2969,6 @@
       "hours": {
         "eyebrow": "Ore di agente",
         "title": "1 credito vale circa {minutes} minuti di computer dell'agente",
-        "description": "Il tuo agente usa questo computer anche per le attività che richiedono solo connettori. Il calcolo viene fatturato mentre il computer è in esecuzione, anche quando è inattivo, non solo quando usa il browser o il terminale.",
         "rate": {
           "value": "1 credito = 0,01 $",
           "note": "Ogni livello offre crediti a questa tariffa."
@@ -3021,13 +3020,11 @@
         "summary": "I costi dei modelli sono separati dalle ore di esecuzione del computer e dall'archiviazione. Abbonamenti e chiavi proprie non eliminano i costi del computer."
       },
       "computer": {
-        "title": "Ogni sessione avvia un computer dell'agente",
         "running": "Il tuo agente usa questo computer anche per le attività che richiedono solo connettori. Il calcolo viene fatturato mentre il computer è in esecuzione, anche quando è inattivo, non solo quando usa il browser o il terminale.",
         "rate": "Computer predefinito ({spec}): ≈ {rate} per ora di esecuzione (≈ {credits} crediti). Risorse riservate fatturate al secondo; computer di altre dimensioni hanno costi diversi.",
         "concurrent": "Le ore si sommano: 3 computer × 1 ora = 3 ore-computer, ≈ {concurrent} di calcolo. Uso dei modelli e file salvati sono extra.",
         "sleep": "La sospensione interrompe i costi di calcolo. I file salvati possono continuare a generare costi di archiviazione. Chiudere la chat non equivale a sospendere il computer.",
         "models": "L'uso dei modelli è separato. Un abbonamento ChatGPT collegato non comporta costi Kortix per le chiamate ai modelli; i costi del computer restano. Con la tua chiave API paghi il provider, più l'eventuale commissione BYOK di Kortix.",
-        "summary": "Ogni sessione usa un computer. ≈ {rate} / ora di esecuzione.",
         "separate": "Dimensione predefinita. Modelli e spazio di archiviazione fatturati separatamente.",
         "details": "Come funziona la fatturazione",
         "label": "Cloud computer",

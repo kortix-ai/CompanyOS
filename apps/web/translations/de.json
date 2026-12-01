@@ -2935,7 +2935,7 @@
         },
         "models": {
           "question": "Verbrauchen Modelle Credits?",
-          "answer": "Dein Anbieter stellt die Modellnutzung direkt in Rechnung. Kortix erlässt seine BYOK-Gebühr für die ersten 1.000 $ Nutzung zum Listenpreis pro UTC-Kalendermonat und berechnet danach 5 % pro Anfrage aus Credits. Bei lizenziertem Enterprise oder kontospezifischen Ausnahmen kann diese Gebühr entfallen. Computer- und Speicherkosten fallen weiterhin an. Kortix-verwaltete Modellaufrufe kosten den Basispreis des Anbieters plus {fee} % Plattformgebühr. Verbinde dein ChatGPT-Abo für Modellaufrufe ohne Kortix-Modellaufrufgebühr. Kosten für laufende Computer und Speicher fallen weiterhin an."
+          "answer": "Dein Anbieter stellt die Modellnutzung direkt in Rechnung. Kortix erlässt seine BYOK-Gebühr für die ersten 1.000 $ Nutzung zum Listenpreis pro UTC-Kalendermonat und berechnet danach 5 % pro Anfrage aus Credits. Bei lizenziertem Enterprise oder kontospezifischen Ausnahmen kann diese Gebühr entfallen. Kortix-verwaltete Modellaufrufe kosten den Basispreis des Anbieters plus {fee} % Plattformgebühr. Verbinde dein ChatGPT-Abo für Modellaufrufe ohne Kortix-Modellaufrufgebühr. Kosten für laufende Computer und Speicher fallen weiterhin an."
         },
         "topup": {
           "question": "Kann ich mitten im Monat Credits hinzufügen?",
@@ -2969,7 +2969,6 @@
       "hours": {
         "eyebrow": "Agent-Stunden",
         "title": "1 Credit entspricht etwa {minutes} Minuten Agent-Computer",
-        "description": "Dein Agent läuft auf diesem Computer, auch bei Aufgaben, die nur Konnektoren nutzen. Rechenleistung wird während der gesamten Laufzeit berechnet, auch im Leerlauf, nicht nur bei Browser- oder Terminalnutzung.",
         "rate": {
           "value": "1 Credit = 0,01 $",
           "note": "Jede Stufe bietet Credits zu diesem Preis."
@@ -3021,13 +3020,11 @@
         "summary": "Modellkosten sind von den Betriebsstunden der Computer und vom Speicher getrennt. Abos und eigene Schlüssel beseitigen die Computerkosten nicht."
       },
       "computer": {
-        "title": "Jede Sitzung startet einen Agentencomputer",
         "running": "Dein Agent läuft auf diesem Computer, auch bei Aufgaben, die nur Konnektoren nutzen. Rechenleistung wird während der gesamten Laufzeit berechnet, auch im Leerlauf, nicht nur bei Browser- oder Terminalnutzung.",
         "rate": "Standardcomputer ({spec}): ≈ {rate} pro Betriebsstunde (≈ {credits} Credits). Sekundengenaue Abrechnung der reservierten Ressourcen; andere Computergrößen kosten unterschiedlich viel.",
         "concurrent": "Die Laufzeiten addieren sich: 3 Computer × 1 Stunde = 3 Computerstunden, ≈ {concurrent} für Rechenleistung. Modellnutzung und gespeicherte Dateien kosten extra.",
         "sleep": "Der Ruhezustand stoppt die Rechenkosten. Für gespeicherte Dateien können weiterhin Speicherkosten anfallen. Den Chat zu schließen versetzt den Computer nicht in den Ruhezustand.",
         "models": "Modellnutzung wird separat berechnet. Mit einem verbundenen ChatGPT-Abo fällt keine Kortix-Gebühr für Modellaufrufe an; Computerkosten bleiben bestehen. Mit deinem eigenen API-Schlüssel zahlst du deinen Anbieter sowie gegebenenfalls die Kortix-BYOK-Gebühr.",
-        "summary": "Jede Sitzung nutzt einen Computer. Ca. {rate} / Laufzeitstunde.",
         "separate": "Standardgröße. Modelle und Speicher werden separat berechnet.",
         "details": "So funktioniert die Abrechnung",
         "label": "Cloud computer",

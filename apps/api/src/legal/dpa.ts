@@ -27,7 +27,7 @@
 import { randomUUID } from 'node:crypto';
 import { dpaAgreements } from '@kortix/db';
 import { SUBPROCESSORS_OPTIONAL, subprocessorEffectiveDate } from '@kortix/shared/subprocessors';
-import { and, count, desc, eq, gt } from 'drizzle-orm';
+import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { recordAuditEvent } from '../shared/audit';
@@ -325,13 +325,33 @@ async function cancelPending(client: DocumensoClient, row: Row, reason: string):
  * Hand the member a signing link. The open document is reused when the same
  * member asks again with the same names; otherwise it is cancelled and a new
  * one is made.
+ *
+ * One start per account runs at a time. A second concurrent start is refused
+ * before any Documenso call, so the daily cap counts every document made. The
+ * lock is tried, never awaited: a refused start holds no connection.
  */
 export async function startDpaSigning(input: StartDpaInput): Promise<StartDpaResult> {
   const client = configuredClient();
-  const template = templateId();
   if (!client) {
     return { ok: false, code: 'dpa_unavailable', message: 'This deployment does not offer DPA signing.' };
   }
+  return db.transaction(async (tx) => {
+    const [lock] = await tx.execute<{ locked: boolean }>(
+      sql`select pg_try_advisory_xact_lock(hashtextextended(${`kortix-dpa-start:${input.accountId}`}, 0)) as locked`,
+    );
+    if (!lock?.locked) return IN_PROGRESS;
+    return startLocked(client, input);
+  });
+}
+
+const IN_PROGRESS: StartDpaResult = {
+  ok: false,
+  code: 'dpa_in_progress',
+  message: 'Another DPA request just started. Reload and try again.',
+};
+
+async function startLocked(client: DocumensoClient, input: StartDpaInput): Promise<StartDpaResult> {
+  const template = templateId();
   const now = input.now ?? Date.now();
   try {
     const pending = await reconcile(client, await pendingRow(input.accountId));
@@ -401,9 +421,7 @@ export async function startDpaSigning(input: StartDpaInput): Promise<StartDpaRes
     } catch (err) {
       // Another start won the one-open-document slot; drop this document.
       await client.deleteEnvelope(created.envelopeId).catch(() => undefined);
-      if (isOnePendingViolation(err)) {
-        return { ok: false, code: 'dpa_in_progress', message: 'Another DPA request just started. Reload and try again.' };
-      }
+      if (isOnePendingViolation(err)) return IN_PROGRESS;
       throw err;
     }
 

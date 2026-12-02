@@ -280,19 +280,24 @@ describe('starting', () => {
     ]);
   });
 
-  test('two starts at once leave one open document and drop the other', async () => {
+  test('two starts at once make one Documenso document; the other is refused before any call', async () => {
     const accountId = await freshAccount('dpa-race');
+    // Documenso answers slowly, so both starts are in flight together.
+    const useTemplate = fake.useTemplate.bind(fake);
+    fake.useTemplate = async (input) => {
+      await Bun.sleep(100);
+      return useTemplate(input);
+    };
     const results = await Promise.all([
       start(accountId),
       start(accountId, { userId: ADMIN, email: ADMIN_EMAIL, signerName: 'Synthetic Admin' }),
     ]);
+    expect(fake.uses).toHaveLength(1);
+    expect(fake.deleted).toHaveLength(0);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok)).toEqual([expect.objectContaining({ ok: false, code: 'dpa_in_progress' })]);
     const pending = (await rows(accountId)).filter((r) => r.status === 'pending');
     expect(pending).toHaveLength(1);
-    const lost = results.filter((r) => !r.ok);
-    if (lost.length) {
-      expect(lost[0]).toMatchObject({ code: 'dpa_in_progress' });
-      expect(fake.deleted).toHaveLength(1);
-    }
   });
 
   test(`stops after ${DPA_STARTS_PER_DAY} starts in 24 hours`, async () => {

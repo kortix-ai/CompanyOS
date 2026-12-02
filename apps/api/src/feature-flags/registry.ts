@@ -678,7 +678,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'config_volume',
     name: 'Config volume',
     description:
-      "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Not a toggle in Workspace settings: Kortix turns it on, one workspace at a time.",
+      "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Kortix turns it on, one workspace at a time.",
     stability: 'experimental',
     // A config volume is a Platinum block volume: a deployment without Platinum
     // cannot have one. KORTIX_CONFIG_VOLUMES=off is the kill switch: unavailable,
@@ -704,7 +704,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'change_request_automerge',
     name: 'Change request auto-merge',
     description:
-      "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Not a toggle in Workspace settings: Kortix turns it on, one workspace at a time.",
+      "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time.",
     stability: 'experimental',
     available: () => true,
     // Off everywhere: no environment switch. A project's own choice turns it on.

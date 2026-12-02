@@ -302,6 +302,13 @@ async function channelToken(
     const account = await loadDefaultEmailInboxAccount(projectId);
     return account ? resolveEmailApiKey(await emailOwnKeyForAccount(account)) : null;
   }
+  if (platform === 'phone') {
+    // A call outside the gateway's phone context: the default number, with no session.
+    const { listPhoneNumberAccounts } = await import('../channels/phone/numbers');
+    const { mintPhoneActionToken } = await import('../channels/phone/actions');
+    const account = (await listPhoneNumberAccounts(projectId).catch(() => []))[0];
+    return account ? mintPhoneActionToken({ p: projectId, c: account.connectionId, s: null }) : null;
+  }
   if (platform === 'telegram') return loadTelegramBotToken(projectId);
   // The Kortix Discord application's token, for a project with a server installed.
   if (platform === 'discord') return (await loadDiscordInstall(projectId)) && discordConfigured() ? config.DISCORD_BOT_TOKEN : null;
@@ -760,6 +767,13 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     },
     resolveEmailCredentialForInbox: async (projectId, inboxId) =>
       resolveEmailApiKey(await emailOwnKeyForInbox(projectId, inboxId)),
+    phoneActionToken: async (projectId, connectionId, sessionId) => {
+      const { listPhoneNumberAccounts } = await import('../channels/phone/numbers');
+      const { mintPhoneActionToken } = await import('../channels/phone/actions');
+      const accounts = await listPhoneNumberAccounts(projectId).catch(() => []);
+      const account = connectionId ? accounts.find((a) => a.connectionId === connectionId) : accounts[0];
+      return account ? mintPhoneActionToken({ p: projectId, c: account.connectionId, s: sessionId }) : null;
+    },
     loadPolicies: loadConnectorPoliciesFor,
     loadPolicySet: loadConnectorPolicySetFor,
     loadProjectPolicies: loadProjectPoliciesFor,

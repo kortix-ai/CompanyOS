@@ -1,0 +1,236 @@
+import { phoneCalls, phoneMessages } from '@kortix/db';
+import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { db } from '../../shared/db';
+
+/**
+ * The phone channel's history: every text and call of a project's numbers.
+ * The agent reads conversations from here (Telnyx keeps no per-number thread),
+ * and billing charges each row once its Telnyx cost is known.
+ */
+
+export type PhoneMessageRow = typeof phoneMessages.$inferSelect;
+export type PhoneCallRow = typeof phoneCalls.$inferSelect;
+
+export interface StoredMessageInput {
+  projectId: string;
+  connectionId: string;
+  number: string;
+  counterpart: string;
+  direction: 'inbound' | 'outbound';
+  providerMessageId: string;
+  text: string;
+  media: Array<{ url: string; content_type: string | null; size: number | null }>;
+  status: string;
+  parts: number | null;
+  sessionId: string | null;
+  costUsd: number | null;
+}
+
+/** Store a message once per Telnyx id. Returns the row and whether this call inserted it. */
+export async function storePhoneMessage(input: StoredMessageInput): Promise<{ row: PhoneMessageRow; inserted: boolean }> {
+  const [inserted] = await db
+    .insert(phoneMessages)
+    .values({ ...input, costUsd: input.costUsd === null ? null : String(input.costUsd) })
+    .onConflictDoNothing({ target: phoneMessages.providerMessageId })
+    .returning();
+  if (inserted) return { row: inserted, inserted: true };
+  const [existing] = await db.select().from(phoneMessages).where(eq(phoneMessages.providerMessageId, input.providerMessageId)).limit(1);
+  return { row: existing!, inserted: false };
+}
+
+/** A delivery update: status, error, parts and, once Telnyx billed it, the cost. */
+export async function updatePhoneMessage(
+  providerMessageId: string,
+  patch: { status?: string; error?: string | null; parts?: number | null; costUsd?: number | null },
+): Promise<PhoneMessageRow | null> {
+  const set: Record<string, unknown> = {};
+  if (patch.status) set.status = patch.status;
+  if (patch.error !== undefined) set.error = patch.error;
+  if (patch.parts !== undefined && patch.parts !== null) set.parts = patch.parts;
+  if (patch.costUsd !== undefined && patch.costUsd !== null) set.costUsd = String(patch.costUsd);
+  if (Object.keys(set).length === 0) return null;
+  const [row] = await db.update(phoneMessages).set(set).where(eq(phoneMessages.providerMessageId, providerMessageId)).returning();
+  return row ?? null;
+}
+
+export async function markPhoneMessageCharged(messageId: string): Promise<void> {
+  await db.update(phoneMessages).set({ chargedAt: new Date() }).where(eq(phoneMessages.messageId, messageId));
+}
+
+export async function getPhoneMessage(projectId: string, number: string, messageId: string): Promise<PhoneMessageRow | null> {
+  const [row] = await db
+    .select()
+    .from(phoneMessages)
+    .where(
+      and(
+        eq(phoneMessages.projectId, projectId),
+        eq(phoneMessages.number, number),
+        or(eq(phoneMessages.messageId, isUuid(messageId) ? messageId : '00000000-0000-0000-0000-000000000000'), eq(phoneMessages.providerMessageId, messageId)),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/** Messages of one conversation, newest first; `before` pages back. */
+export async function listPhoneMessages(input: {
+  projectId: string;
+  number: string;
+  counterpart?: string;
+  before?: Date;
+  limit: number;
+}): Promise<PhoneMessageRow[]> {
+  const where = [eq(phoneMessages.projectId, input.projectId), eq(phoneMessages.number, input.number)];
+  if (input.counterpart) where.push(eq(phoneMessages.counterpart, input.counterpart));
+  if (input.before) where.push(lt(phoneMessages.createdAt, input.before));
+  return db.select().from(phoneMessages).where(and(...where)).orderBy(desc(phoneMessages.createdAt)).limit(input.limit);
+}
+
+export interface PhoneConversation {
+  counterpart: string;
+  last_text: string;
+  last_direction: 'inbound' | 'outbound';
+  last_at: string;
+  messages: number;
+}
+
+/** One row per person the number texted with, most recent first. */
+export async function listPhoneConversations(input: { projectId: string; number: string; limit: number }): Promise<PhoneConversation[]> {
+  const rows = await db.execute<{ counterpart: string; text: string; direction: string; created_at: Date; total: number }>(sql`
+    select distinct on (counterpart) counterpart, text, direction, created_at,
+           count(*) over (partition by counterpart)::int as total
+    from kortix.phone_messages
+    where project_id = ${input.projectId} and number = ${input.number}
+    order by counterpart, created_at desc`);
+  const list = (Array.isArray(rows) ? rows : (rows as { rows: any[] }).rows) as Array<{ counterpart: string; text: string; direction: string; created_at: Date | string; total: number }>;
+  return list
+    .map((r) => ({
+      counterpart: r.counterpart,
+      last_text: r.text,
+      last_direction: (r.direction === 'inbound' ? 'inbound' : 'outbound') as 'inbound' | 'outbound',
+      last_at: new Date(r.created_at).toISOString(),
+      messages: Number(r.total),
+    }))
+    .sort((a, b) => b.last_at.localeCompare(a.last_at))
+    .slice(0, input.limit);
+}
+
+/**
+ * Whether `counterpart` reached the number first: a text or a call from them.
+ * A number on `replies_only` contacts nobody else (the 10DLC opt-in).
+ */
+export async function counterpartReachedNumber(projectId: string, number: string, counterpart: string): Promise<boolean> {
+  const [text] = await db
+    .select({ id: phoneMessages.messageId })
+    .from(phoneMessages)
+    .where(
+      and(
+        eq(phoneMessages.projectId, projectId),
+        eq(phoneMessages.number, number),
+        eq(phoneMessages.counterpart, counterpart),
+        eq(phoneMessages.direction, 'inbound'),
+      ),
+    )
+    .limit(1);
+  if (text) return true;
+  const [call] = await db
+    .select({ id: phoneCalls.callId })
+    .from(phoneCalls)
+    .where(
+      and(eq(phoneCalls.projectId, projectId), eq(phoneCalls.number, number), eq(phoneCalls.counterpart, counterpart), eq(phoneCalls.direction, 'inbound')),
+    )
+    .limit(1);
+  return Boolean(call);
+}
+
+// ── Calls ──────────────────────────────────────────────────────────────────
+
+export async function insertPhoneCall(input: {
+  projectId: string;
+  connectionId: string;
+  number: string;
+  counterpart: string;
+  direction: 'inbound' | 'outbound';
+  mode: string;
+  status: string;
+  callControlId: string;
+  callSessionId: string | null;
+  sessionId: string | null;
+}): Promise<PhoneCallRow> {
+  const [row] = await db
+    .insert(phoneCalls)
+    .values(input)
+    .onConflictDoNothing({ target: phoneCalls.callControlId })
+    .returning();
+  if (row) return row;
+  return (await loadPhoneCallByControlId(input.callControlId))!;
+}
+
+export async function loadPhoneCallByControlId(callControlId: string): Promise<PhoneCallRow | null> {
+  const [row] = await db.select().from(phoneCalls).where(eq(phoneCalls.callControlId, callControlId)).limit(1);
+  return row ?? null;
+}
+
+export async function loadPhoneCall(projectId: string, callId: string): Promise<PhoneCallRow | null> {
+  if (!isUuid(callId)) return null;
+  const [row] = await db.select().from(phoneCalls).where(and(eq(phoneCalls.projectId, projectId), eq(phoneCalls.callId, callId))).limit(1);
+  return row ?? null;
+}
+
+export async function updatePhoneCall(
+  callControlId: string,
+  patch: Partial<Pick<PhoneCallRow, 'status' | 'sessionId' | 'hangupCause' | 'answeredBy' | 'answeredAt' | 'endedAt' | 'mode'>> & { costUsd?: number },
+): Promise<PhoneCallRow | null> {
+  const { costUsd, ...rest } = patch;
+  const set: Record<string, unknown> = { ...rest };
+  if (costUsd !== undefined) set.costUsd = String(costUsd);
+  if (Object.keys(set).length === 0) return loadPhoneCallByControlId(callControlId);
+  const [row] = await db.update(phoneCalls).set(set).where(eq(phoneCalls.callControlId, callControlId)).returning();
+  return row ?? null;
+}
+
+/** Append one recording or one transcript line. */
+export async function appendToPhoneCall(
+  callControlId: string,
+  field: 'recordings' | 'transcript',
+  item: Record<string, unknown>,
+): Promise<void> {
+  const column = field === 'recordings' ? phoneCalls.recordings : phoneCalls.transcript;
+  await db
+    .update(phoneCalls)
+    .set({ [field]: sql`${column} || ${JSON.stringify([item])}::jsonb` })
+    .where(eq(phoneCalls.callControlId, callControlId));
+}
+
+export async function markPhoneCallCharged(callId: string): Promise<void> {
+  await db.update(phoneCalls).set({ chargedAt: new Date() }).where(eq(phoneCalls.callId, callId));
+}
+
+/** Calls of a number, newest first. */
+export async function listPhoneCalls(input: { projectId: string; number: string; counterpart?: string; voicemailOnly?: boolean; limit: number }): Promise<PhoneCallRow[]> {
+  const where = [eq(phoneCalls.projectId, input.projectId), eq(phoneCalls.number, input.number)];
+  if (input.counterpart) where.push(eq(phoneCalls.counterpart, input.counterpart));
+  if (input.voicemailOnly) where.push(eq(phoneCalls.mode, 'voicemail'));
+  return db.select().from(phoneCalls).where(and(...where)).orderBy(desc(phoneCalls.createdAt)).limit(input.limit);
+}
+
+/** Ended calls with a known cost that were not charged yet. */
+export async function unchargedPhoneCalls(limit: number): Promise<PhoneCallRow[]> {
+  return db
+    .select()
+    .from(phoneCalls)
+    .where(and(isNull(phoneCalls.chargedAt), sql`${phoneCalls.costUsd} is not null`))
+    .limit(limit);
+}
+
+export async function unchargedPhoneMessages(limit: number): Promise<PhoneMessageRow[]> {
+  return db
+    .select()
+    .from(phoneMessages)
+    .where(and(isNull(phoneMessages.chargedAt), sql`${phoneMessages.costUsd} is not null`))
+    .limit(limit);
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}

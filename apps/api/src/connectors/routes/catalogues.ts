@@ -379,6 +379,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
 async function hiddenKortixApps(deps: ConnectorRouterDeps, projectId: string): Promise<Set<string>> {
   const hidden = new Set<string>();
   if (!(await deps.featureFlagEnabled(projectId, 'email_channel'))) hidden.add('native:email');
+  if (!(await deps.featureFlagEnabled(projectId, 'phone_channel'))) hidden.add('native:phone');
   if (deps.discordAvailable && !deps.discordAvailable()) hidden.add('native:discord');
   return hidden;
 }

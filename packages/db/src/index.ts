@@ -92,6 +92,8 @@ export {
   chatInstalls,
   chatPendingAuthMessages,
   chatThreads,
+  phoneCalls,
+  phoneMessages,
   chatThreadParticipants,
   chatTurnStreams,
   voiceCallTurns,

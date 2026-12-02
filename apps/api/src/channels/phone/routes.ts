@@ -1,0 +1,122 @@
+import { createRoute, z } from '@hono/zod-openapi';
+import { errors, json, makeOpenApiApp } from '../../openapi';
+import { emitIntegrationEvent } from '../../integrations/event-inbox';
+import { logger } from '../../lib/logger';
+import { bindIntegrationPrincipal } from '../../shared/audit-scope';
+import { chargePhoneMessage } from './billing';
+import { handlePhoneCallEvent } from './calls';
+import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber } from './numbers';
+import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
+import { storePhoneMessage, updatePhoneMessage } from './store';
+import { telnyxMessage, telnyxSignatureValid } from './telnyx-api';
+
+export const phoneWebhookApp = makeOpenApiApp();
+
+/**
+ * Telnyx's webhook for every number: messages (`message.*`) and calls
+ * (`call.*`). Each environment's messaging profile and Call Control app point
+ * here, and one Telnyx account signs every event with its Ed25519 key.
+ */
+export function registerPhoneWebhookRoutes(): void {
+  phoneWebhookApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/telnyx',
+      tags: ['channels'],
+      summary: 'Telnyx message and call webhook (Ed25519 signature verified)',
+      request: { body: { content: { 'application/json': { schema: z.any() } } } },
+      responses: {
+        200: json(
+          z.object({
+            ok: z.boolean(),
+            ignored: z.boolean().optional().describe("True when the event needs nothing from this API: another environment's number, the channel off, or an event Kortix does not use."),
+            duplicate: z.boolean().optional().describe('True when this message was already stored: a Telnyx retry.'),
+          }),
+          'Accepted',
+        ),
+        ...errors(400, 401, 500),
+      },
+    }),
+    async (c: any) => {
+      const rawBody = await c.req.text();
+      const signature = c.req.header('telnyx-signature-ed25519') ?? '';
+      const timestamp = c.req.header('telnyx-timestamp') ?? '';
+      if (!telnyxSignatureValid(rawBody, signature, timestamp)) {
+        logger.warn('[phone-webhook] signature verification failed', { hasSignature: Boolean(signature) });
+        return c.json({ error: 'Invalid signature' }, 401);
+      }
+      let body: any;
+      try {
+        body = JSON.parse(rawBody);
+      } catch {
+        return c.json({ error: 'Invalid JSON' }, 400);
+      }
+      const eventType = String(body?.data?.event_type ?? '');
+      const payload = body?.data?.payload;
+      const occurredAt = String(body?.data?.occurred_at ?? new Date().toISOString());
+      if (!eventType || !payload || typeof payload !== 'object') return c.json({ error: 'Missing data.event_type or data.payload' }, 400);
+
+      try {
+        if (eventType.startsWith('call.')) {
+          await handlePhoneCallEvent(eventType, payload, occurredAt);
+          return c.json({ ok: true });
+        }
+        if (eventType === 'message.received') return c.json(await receiveMessage(payload));
+        if (eventType === 'message.sent' || eventType === 'message.finalized') {
+          const m = telnyxMessage(payload);
+          const row = await updatePhoneMessage(m.id, {
+            status: m.status ?? undefined,
+            error: m.errors.length ? m.errors.join('; ').slice(0, 500) : null,
+            parts: m.parts,
+            costUsd: m.cost?.amount ?? null,
+          });
+          if (row) await chargePhoneMessage(row);
+          return c.json({ ok: true, ...(row ? {} : { ignored: true }) });
+        }
+        return c.json({ ok: true, ignored: true });
+      } catch (error) {
+        // Telnyx retries a 5xx: the event is handled again.
+        logger.error('[phone-webhook] event failed', { eventType, error: error instanceof Error ? error.message : String(error) });
+        return c.json({ error: 'handling failed' }, 500);
+      }
+    },
+  );
+}
+
+/** An inbound text: stored, charged, and handed to the conversation's session. */
+async function receiveMessage(payload: Record<string, unknown>): Promise<{ ok: true; ignored?: true; duplicate?: true }> {
+  const m = telnyxMessage(payload);
+  const number = normalizeE164(m.to[0]);
+  const from = normalizeE164(m.from);
+  if (!number || !from || !m.id) return { ok: true, ignored: true };
+  const projectId = await resolveProjectForPhoneNumber(number);
+  if (!projectId || !(await phoneChannelOnForProject(projectId))) return { ok: true, ignored: true };
+  const account = await loadPhoneNumberAccountForNumber(projectId, number);
+  if (!account) return { ok: true, ignored: true };
+  bindIntegrationPrincipal('telnyx', { projectId });
+
+  // Stored and charged whoever sent it: Telnyx bills a received text either way.
+  const { row, inserted } = await storePhoneMessage({
+    projectId,
+    connectionId: account.connectionId,
+    number,
+    counterpart: from,
+    direction: 'inbound',
+    providerMessageId: m.id,
+    text: m.text,
+    media: m.media,
+    status: 'received',
+    parts: m.parts,
+    sessionId: null,
+    costUsd: m.cost?.amount ?? null,
+  });
+  await chargePhoneMessage(row);
+  if (!inserted) return { ok: true, duplicate: true };
+  // STOP, HELP and START are the carrier's: Telnyx answers and blocks them itself.
+  if (/^\s*(stop|stopall|unsubscribe|cancel|end|quit|help|info|start)\s*$/i.test(m.text)) return { ok: true, ignored: true };
+  if (!isPhoneSenderAllowed(from, account.senderPolicy)) return { ok: true, ignored: true };
+  await emitIntegrationEvent(
+    phoneEvent(projectId, PHONE_MESSAGE_EVENT, { number, from, message_id: m.id, text: m.text, media: m.media }, m.received_at ?? undefined),
+  );
+  return { ok: true };
+}

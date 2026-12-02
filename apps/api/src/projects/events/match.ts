@@ -103,14 +103,16 @@ export function logEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent, fir
 }
 
 /**
- * What a matched run of a private event (one with an audience) stores,
- * whatever its source: a reference, never the content, so run history and a
- * replay hold nothing the event's audience withholds. The executor reads the
- * event again and rebuilds the payload before it fires (`eventRunPayload`).
+ * What every matched run stores, whatever its source: a reference to its
+ * event, never a copy of the content. The event is the one copy; run history
+ * and a replay hold nothing the event's audience withholds, and N handlers of
+ * one event store no N copies. A public event's reference keeps its subject
+ * for run lists. The executor reads the event again and rebuilds the payload
+ * before it fires (`eventRunPayload`).
  */
 export function withheldEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent): Record<string, unknown> {
   return {
-    event: { id: event.id, type: event.type, withheld: true },
+    event: { id: event.id, type: event.type, ...(event.audience ? {} : { subject: event.subject }), withheld: true },
     trigger: { slug: spec.slug, type: spec.type, kind: 'git' },
   };
 }
@@ -299,7 +301,7 @@ export async function matchEvent(
     if (!run) continue;
     // A delivery the trigger's filter refuses is not a run of it.
     if (!triggerFilterMatches(spec, run.payload)) continue;
-    if (event.audience) run.payload = withheldEventPayload(spec, event);
+    run.payload = withheldEventPayload(spec, event);
     if (event.depth >= EVENT_MAX_DEPTH) {
       run.skip = `event ${event.id} is ${event.depth} hops from its root (limit ${EVENT_MAX_DEPTH}): a loop guard held it`;
     } else if (spec.type === 'app' && !app?.test) {

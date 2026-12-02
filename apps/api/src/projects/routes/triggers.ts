@@ -1011,7 +1011,20 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
             typeof mirroredDefault === 'string' && mirroredDefault.trim() ? mirroredDefault.trim() : null,
         })
       : spec.agent;
-  await assertMayRunAgent(c, loaded.row.accountId, projectId, firedAgent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+  if (spec.sessionMode === 'pinned' && spec.pinnedSessionId) {
+    // A pinned fire prompts the pinned session, whose own agent runs: that is the agent the firer must be allowed.
+    const pinned = await guardSession(c, loaded, spec.pinnedSessionId, 'read');
+    if (!pinned.ok) return c.json({ error: `Pinned session "${spec.pinnedSessionId}" was not found in this project.` }, 404);
+    await assertMayRunAgent(c, loaded.row.accountId, projectId, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+  } else {
+    await assertMayRunAgent(c, loaded.row.accountId, projectId, firedAgent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+  }
+  // A trigger that calls an App: the firer must be allowed to use that App.
+  const namedApp = spec.target?.app ?? (spec.type === 'app' ? spec.app : null);
+  if (namedApp) {
+    const problem = await handlerAppProblem(c, loaded, namedApp);
+    if (problem) return c.json({ error: problem }, 403);
+  }
   return { projectId, loaded, spec } satisfies FireTarget;
 }
 

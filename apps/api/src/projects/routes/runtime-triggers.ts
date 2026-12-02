@@ -437,7 +437,13 @@ export function registerRuntimeTriggersRoutes(): void {
         return runReminderResponse(c, access, row.slug);
       }
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: row.slug });
-      if (!spec.target?.app) await authorizeHandlerAgent(c, loaded, spec.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+      if (spec.target?.app) {
+        // Running a handler that calls an App: the caller must be allowed to use that App.
+        const problem = await handlerAppProblem(c, loaded, spec.target.app);
+        if (problem) return c.json({ error: problem }, 403);
+      } else {
+        await authorizeHandlerAgent(c, loaded, spec.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+      }
       const now = new Date();
       const payload = { trigger: { slug: spec.slug, type: spec.type, kind: 'runtime' }, fired_at: now.toISOString() };
       const caller = callerKortixSessionId(c);

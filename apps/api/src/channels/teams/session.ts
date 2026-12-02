@@ -297,11 +297,15 @@ export interface TeamsFollowUp {
   userId: string;
   /** The message reports an already-authorized decision: see createOrJoinTeamsConversationSession. */
   authorizedResume?: boolean;
+  /** Runs once the join policy admits the sender: the message becomes an event then, never on a refusal. */
+  onAdmitted?: (userId: string) => Promise<unknown>;
 }
 
 async function deliverFollowUp(input: TeamsFollowUp): Promise<'done' | 'revive'> {
   const admitted = await admitTeamsFollowUp(input);
-  return 'refusal' in admitted ? 'done' : deliverAdmittedFollowUp(input, admitted.selection);
+  if ('refusal' in admitted) return 'done';
+  await input.onAdmitted?.(input.userId);
+  return deliverAdmittedFollowUp(input, admitted.selection);
 }
 
 /**
@@ -536,7 +540,6 @@ export async function createOrJoinTeamsConversationSession(input: {
     !input.followUpOnly,
   );
   if (!userId) return;
-  await input.onAdmitted?.(userId);
 
   let revived = false;
   if (tenantId && conversationId) {
@@ -558,6 +561,7 @@ export async function createOrJoinTeamsConversationSession(input: {
         activity,
         userId,
         authorizedResume,
+        onAdmitted: input.onAdmitted,
       });
       if (next === 'done') return;
       revived = true;
@@ -598,6 +602,7 @@ export async function createOrJoinTeamsConversationSession(input: {
         activity,
         userId,
         authorizedResume,
+        onAdmitted: input.onAdmitted,
       });
     } else {
       console.warn('[teams-webhook] lost thread-create claim but winner never published a session', {
@@ -623,6 +628,8 @@ export async function createOrJoinTeamsConversationSession(input: {
     else if (shared) await tellSender(activity, tenantId, conversationId, projectId, refusal);
     return;
   }
+  // Admitted to start the conversation's session: the message becomes an event now.
+  await input.onAdmitted?.(userId);
   handle = await liveCard();
 
   // A conversation that OPENS with an image has to start on a model that can

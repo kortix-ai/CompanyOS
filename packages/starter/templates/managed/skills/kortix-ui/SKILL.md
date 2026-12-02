@@ -2,13 +2,10 @@
 name: kortix-ui
 description: "Load to implement or theme React hosts with @kortix/ui components, session modules, or SDK dashboards."
 ---
-
 # @kortix/ui
-
 `@kortix/ui` is the one React component library for every Kortix surface: `apps/web`, Kortix Apps, the
 white-label demo and SDK customer apps. Components are Tailwind v4 class strings that read CSS variables.
 Docs: https://kortix.com/docs/developers#kortix-ui. Live catalog: https://kortix.com/design-system.
-
 Install: `npm i @kortix/ui @kortix/sdk`, the same version of each (peers: `references/custom-dashboard.md`).
 Module entries and `@kortix/ui/theme` need 0.14.4+. Inside `kortix-ai/CompanyOS`: `"workspace:*"`. Never copy component source.
 

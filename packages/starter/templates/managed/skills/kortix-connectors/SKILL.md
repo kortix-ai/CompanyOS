@@ -6,27 +6,15 @@ description: "Load to discover, install, connect, select accounts, govern, or ca
 <skill name="kortix-connectors">
 
 <model>
-Three things, one per question:
+| Concept | Meaning |
+| --- | --- |
+| Profile (connector) | One transport to an app (for example Linear/MCP), installed once per way; its slug identifies calls. |
+| Account | Call identity: workspace-shared or member-private sign-in; several per profile. |
+| Rule/policy set | Named tool rules for one agent on a profile, assigned in `agents.<name>.policy_sets`. |
 
-- **Profile** (a connector): ONE way to reach an app, such as Linear over MCP.
-  Its slug is what `kortix connectors call <slug> <action>` takes. An app is
-  installed once per way.
-- **Account**: WHO a call runs as. A sign-in on the profile, shared with the
-  workspace or private to one member. One profile holds several.
-- **Rule set** (a policy set): WHAT one agent may do on the profile. Named
-  tool rules, given to an agent in `agents.<name>.policy_sets`.
-
-Every call is decided in this order. The first layer with a matching rule
-decides:
-
-1. workspace `policies:` (nothing overrides them);
-2. the calling agent's rule set on this profile;
-3. the profile's base `policies:`;
-4. `sensitive: true` → approval;
-5. `policy.default_mode`.
-
-The gateway holds every credential, applies these rules, runs the call, and
-audits it. The sandbox carries only `KORTIX_TOKEN`.
+First matching layer wins: workspace `policies:` (unoverrideable) → agent's profile rule set →
+profile base `policies:` → `sensitive: true` approval → `policy.default_mode`.
+Gateway holds credentials, enforces, executes and audits; sandbox holds only `KORTIX_TOKEN`.
 </model>
 
 <fast-path>
@@ -73,20 +61,16 @@ and which layer decided.
 </fast-path>
 
 <accounts>
-Never assume one profile means one account. Never infer accounts from a
-`get_profile`/`whoami` call: it answers only for the account it ran as.
+List uninspected profiles with `kortix connectors accounts <slug>` (default first).
+Never infer account count from `get_profile`/`whoami`: those describe only the selected account.
 
-Every time you call a profile you have not listed accounts for:
+| Accounts | Action |
+| --- | --- |
+| One | Call. |
+| Several, human named one | `--account <label|id|me|project>`; `me` = private default, `project` = shared default. |
+| Several, unclear | Ask. No selection/default → `account_required`; human pins with `accounts <slug> --default <label>`. |
 
-1. `kortix connectors accounts <slug>` lists them, default first.
-2. One account: call.
-3. Several, and the human named one: pass `--account <label|id|me|project>`
-   (`me` = your own private default, `project` = the shared default).
-4. Several, and it is unclear which one: ASK. With nothing named and nothing
-   pinned the call is refused (`account_required`). A human pins a default
-   with `kortix connectors accounts <slug> --default <label>`.
-
-Report which account ran when it could matter: read the result's `account`.
+Read result `account`; report the identity when relevant.
 
 **Which agents can call a profile** is two gates, and both must pass: the
 agent's grant (`connectors:` in kortix.yaml) and an account the agent may use.
@@ -102,15 +86,8 @@ when the only allowed account still needs a sign-in. A private account
 reaches an agent only in its owner's private sessions: it is counted in
 `private_accounts`, never credited to an agent.
 
-```sh
-$ kortix connectors accounts gmail
-  LABEL                 CONNECTED AS          OWNER    DEFAULT  CONNECTION ID
-  personal@example.com  personal@example.com  private  no       11111111-…
-  work@example.com      work@example.com      private  no       22222222-…
-```
-
-Asked "check my gmail" here, ask which mailbox. Told "the work one", call
-with `--account "work@example.com"` and say "Checked work@example.com — …".
+Example: two Gmail mailboxes and “check my gmail” → ask which. For “the work one”,
+pass its label in `--account` and report “Checked <work label>”.
 
 **Another account** ("connect my other Gmail"): mint a link with a label,
 `kortix connectors connect <slug> --label "Personal Gmail"`. The human names
@@ -127,10 +104,8 @@ kortix connectors call kortix_email reply_message \
 </accounts>
 
 <approvals>
-A rule may hold a call for a human. Pass `--reason "<what this does>"` on
-every write whose args are only ids (`send_draft`: who it goes to, the
-subject, the body; a delete: what goes). The approver sees it next to the
-args.
+For writes with id-only args, pass `--reason "<what this does>"` for the approver:
+`send_draft` needs recipients/subject/body; deletion needs what goes.
 
 A held call returns `approval_url`: share it, then stop the turn. Approve
 runs the call once, as you, and your next prompt carries the result. Do not
@@ -180,19 +155,15 @@ kortix connectors catalog install kortix:gmail --name "Support inbox"
 kortix connectors catalog install <id> --way <way-id>
 ```
 
-Install is idempotent: the same app the same way exits 3 and names the slug
-it already has. `--new-profile` makes a second profile; use it only for a
-human who asks for one. Another way of connecting (Stripe over MCP and over
-REST) is its own profile: different tools, different sign-in.
+Install is idempotent (same app/way → exit 3 + existing slug).
+`--new-profile` requires a human request. Different transports (Stripe MCP vs REST)
+are separate profiles with different tools/sign-ins.
 
-The catalog is an index, not a list of what may be connected. Prefer the
-vendor's own MCP server over Composio whenever it exists. A way marked
-`catalogue has no URL` installs with the server URL: get it from the human or
-the vendor's docs, then
+Prefer vendor MCP over Composio. The catalog is an incomplete index, not an allowlist.
+For `catalogue has no URL`, obtain the URL from vendor docs/human, then
 `kortix connectors catalog install <id> --way <way-id> --url <url>`.
-The catalog is large, not complete. When it lacks the app, search the web for
-the vendor's MCP server (its developer docs, registry.modelcontextprotocol.io)
-or OpenAPI spec, then add it:
+For a missing app, find vendor MCP (developer docs/registry.modelcontextprotocol.io)
+or OpenAPI spec, then add:
 
 ```sh
 kortix connectors add acme --provider mcp --url https://mcp.acme.com/mcp --transport http --apply

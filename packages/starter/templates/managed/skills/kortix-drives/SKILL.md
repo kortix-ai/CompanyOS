@@ -41,6 +41,10 @@ state the limit and offer only a permitted fallback.
 </deliverables>
 
 <memory>
+`/drives/me` belongs to the session owner. In shared sessions and channel
+threads, store only that owner's personal facts there, never another
+participant's. Private-channel confinement below takes precedence.
+
 Memory is Markdown files in these folders. People read and edit the same
 files in the Kortix web app (Memory tabs and Drive). This is the one table of
 where a durable fact goes:

@@ -12,7 +12,8 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
-import { Kbd, KbdGroup } from '../../primitives/kbd';
+import { Kbd } from '../../primitives/kbd';
+import { cn } from '../../lib/utils';
 import { IS_MAC } from './use-upload-shortcut';
 import type { MentionCategoryId } from './menus/mention-categories';
 import { MentionCategoryIcon, useMentionCategoryLabel } from './menus/mention-menu';
@@ -26,7 +27,7 @@ import { MentionCategoryIcon, useMentionCategoryLabel } from './menus/mention-me
  * editor has to take it after that.
  */
 /** A visible key cap: `Kbd` alone is bare muted text, which reads as a label in a menu row. */
-const KEY_CAP = 'bg-muted h-5 w-auto min-w-5 rounded-sm px-1';
+const KEY_CAP = 'bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5';
 
 export function ComposerAttachMenu({
   categories,
@@ -59,10 +60,7 @@ export function ComposerAttachMenu({
           <PaperclipIcon />
           {t('uploadFiles')}
           {/* The shortcut works anywhere in the composer: `use-upload-shortcut.ts`. */}
-          <KbdGroup className="ml-auto gap-0.5">
-            <Kbd className={KEY_CAP}>{IS_MAC ? '⌘' : 'Ctrl'}</Kbd>
-            <Kbd className={KEY_CAP}>U</Kbd>
-          </KbdGroup>
+          <Kbd className={cn(KEY_CAP, 'ml-auto')}>{IS_MAC ? '⌘U' : 'Ctrl+U'}</Kbd>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {categories.map((id) => (

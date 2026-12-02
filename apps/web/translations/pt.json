@@ -2928,7 +2928,7 @@
           "f3": "RBAC avançado + logs de auditoria",
           "f4": "Nuvem, VPC ou local",
           "f5": "BYOK, assinatura do ChatGPT e controles de modelos gerenciados",
-          "f6": "SLA, DPA e suporte dedicado"
+          "f6": "SLA e suporte dedicado"
         }
       },
       "faq": {
@@ -2970,7 +2970,11 @@
         },
         "enterprise": {
           "question": "E o Enterprise?",
-          "answer": "Tudo do Créditos mais SAML SSO, sincronização de diretório SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avançado, logs de auditoria, SLA e DPA, e implantação em nuvem / VPC / local. Fale conosco sobre preços por volume."
+          "answer": "Tudo do Créditos mais SAML SSO, sincronização de diretório SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avançado, logs de auditoria, SLA, e implantação em nuvem / VPC / local. Fale conosco sobre preços por volume."
+        },
+        "dpa": {
+          "question": "Posso assinar um acordo de tratamento de dados (DPA)?",
+          "answer": "Sim, em todos os planos, e é opcional. Um proprietário ou administrador assina em Configurações → Jurídico e baixa o PDF assinado ali."
         },
         "computer": {
           "question": "Quando um computador na nuvem consome créditos?",
@@ -21623,7 +21627,10 @@
       "text1bf7b3dade91": "Tornar {value0} administrador?",
       "textb448661eefae": "A pessoa poderá abrir este console e gerenciar este servidor.",
       "text87e058c3675b": "Este e-mail não está verificado. O provedor SSO da conta {value0} (id {value1}) o informou, então este login pode pertencer a outra pessoa. Torne-o administrador só se souber quem entra por esse provedor.",
-      "text7085530253b0": "Este e-mail não está verificado: este servidor confirma cadastros sem e-mail, então o endereço é de quem se cadastrou primeiro. Torne-o administrador só se souber quem se cadastrou."
+      "text7085530253b0": "Este e-mail não está verificado: este servidor confirma cadastros sem e-mail, então o endereço é de quem se cadastrou primeiro. Torne-o administrador só se souber quem se cadastrou.",
+      "textff580f50f6cc": "O acordo de tratamento de dados (DPA) deste espaço de trabalho.",
+      "text56b85b1967c1": "Espaço de trabalho · Legal",
+      "text0d26fd7a76f6": "dpa acordo de tratamento de dados operador data processing addendum lgpd gdpr rgpd jurídico contrato assinar assinatura privacidade"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -27093,6 +27100,40 @@
     "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
     "openSettings": "Abrir configurações do ChatGPT"
   },
+  "accountDpa": {
+    "intro": "O DPA define as condições em que a Kortix trata dados pessoais para este espaço de trabalho. Assinar é opcional.",
+    "signedLabel": "Acordo de tratamento de dados",
+    "signedOldLabel": "Acordo de tratamento de dados, versão anterior",
+    "signedDescription": "Assinado em {date} por {name} em nome de {company}.",
+    "awaitingLabel": "Aguardando a Kortix",
+    "awaitingDescription": "{name} assinou em {date}. A Kortix assina em seguida e o PDF aparece aqui.",
+    "openLabel": "Assinatura em andamento",
+    "openMineDescription": "Você começou a assinar em {date}.",
+    "openOtherDescription": "{name} começou a assinar em {date}.",
+    "continue": "Continuar assinatura",
+    "download": "Baixar PDF",
+    "companyLabel": "Razão social",
+    "companyDescription": "Como consta no registro da empresa.",
+    "nameLabel": "Seu nome completo",
+    "nameDescription": "Você assina com o seu próprio e-mail.",
+    "redirectNote": "Abre o Documenso para assinar. Você volta para cá ao terminar.",
+    "replaceNote": "Substitui a solicitação de assinatura aberta.",
+    "sign": "Assinar o DPA",
+    "unavailableTitle": "A assinatura do DPA não está configurada aqui",
+    "unavailableDescription": "Escreva para legal@kortix.com para receber um DPA assinado.",
+    "loadError": "Não foi possível carregar o DPA.",
+    "retry": "Tentar novamente",
+    "errors": {
+      "dpa_unavailable": "A assinatura do DPA não está configurada aqui.",
+      "dpa_already_signed": "Este espaço de trabalho já assinou o DPA vigente.",
+      "dpa_awaiting_countersignature": "Você já assinou. A Kortix assina em seguida.",
+      "dpa_in_progress": "Outro administrador acabou de começar a assinar.",
+      "dpa_start_limit": "Muitas solicitações de assinatura hoje. Tente amanhã.",
+      "documenso_error": "O Documenso não respondeu. Tente de novo em um minuto.",
+      "generic": "Não foi possível iniciar a assinatura. Tente novamente.",
+      "download": "Não foi possível baixar o PDF. Tente novamente."
+    }
+  },
   "contextReset": {
     "pill": "Contexto novo · histórico completo mantido",
     "pillRunning": "Liberando contexto…",
@@ -27271,6 +27312,7 @@
         "help": "Ajuda",
         "plan": "Plano",
         "usage": "Uso",
+        "legal": "Jurídico",
         "agents": "Agentes",
         "connectors": "Conectores",
         "skills": "Habilidades",

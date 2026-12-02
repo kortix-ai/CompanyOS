@@ -2928,7 +2928,7 @@
           "f3": "Erweitertes RBAC + Audit-Logs",
           "f4": "Cloud, VPC oder On-Prem",
           "f5": "BYOK, ChatGPT-Abo und Steuerung verwalteter Modelle",
-          "f6": "SLA, DPA und dedizierter Support"
+          "f6": "SLA und dedizierter Support"
         }
       },
       "faq": {
@@ -2970,7 +2970,11 @@
         },
         "enterprise": {
           "question": "Was ist mit Enterprise?",
-          "answer": "Alles aus Credits plus SAML-SSO, SCIM-Verzeichnissynchronisierung (Okta, Microsoft Entra, JumpCloud), erweitertes RBAC, Audit-Logs, SLA und DPA sowie Cloud-/VPC-/On-Prem-Deployment. Sprich uns für Mengenpreise an."
+          "answer": "Alles aus Credits plus SAML-SSO, SCIM-Verzeichnissynchronisierung (Okta, Microsoft Entra, JumpCloud), erweitertes RBAC, Audit-Logs, SLA sowie Cloud-/VPC-/On-Prem-Deployment. Sprich uns für Mengenpreise an."
+        },
+        "dpa": {
+          "question": "Kann ich einen Auftragsverarbeitungsvertrag (DPA) unterschreiben?",
+          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin unterschreibt ihn unter Einstellungen → Rechtliches und lädt dort das unterschriebene PDF herunter."
         },
         "computer": {
           "question": "Wann verbraucht ein Cloud-Computer Credits?",
@@ -21623,7 +21627,10 @@
       "text1bf7b3dade91": "{value0} zum Admin machen?",
       "textb448661eefae": "Die Person kann diese Konsole öffnen und diesen Server verwalten.",
       "text87e058c3675b": "Diese E-Mail ist nicht verifiziert. Der SSO-Anbieter des Kontos {value0} (ID {value1}) hat sie angegeben, daher kann diese Anmeldung jemand anderem gehören. Mach sie nur zum Admin, wenn du weißt, wer sich über diesen Anbieter anmeldet.",
-      "text7085530253b0": "Diese E-Mail ist nicht verifiziert: Dieser Server bestätigt Registrierungen ohne E-Mail, daher gehört die Adresse dem, der sich zuerst registriert hat. Mach sie nur zum Admin, wenn du weißt, wer sich registriert hat."
+      "text7085530253b0": "Diese E-Mail ist nicht verifiziert: Dieser Server bestätigt Registrierungen ohne E-Mail, daher gehört die Adresse dem, der sich zuerst registriert hat. Mach sie nur zum Admin, wenn du weißt, wer sich registriert hat.",
+      "textff580f50f6cc": "Der Auftragsverarbeitungsvertrag (DPA) für diesen Workspace.",
+      "text56b85b1967c1": "Workspace · Rechtliches",
+      "text0d26fd7a76f6": "dpa avv auftragsverarbeitung auftragsverarbeitungsvertrag data processing addendum dsgvo gdpr rechtliches vertrag unterschreiben signatur datenschutz"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -27093,6 +27100,40 @@
     "description": "ChatGPT lehnt diesen Code ab, bis die Anmeldung per Gerätecode aktiviert ist. Öffne in ChatGPT Settings → Security and login und aktiviere „Enable device code sign-in for Codex“. Das ist nur einmal nötig.",
     "openSettings": "ChatGPT-Einstellungen öffnen"
   },
+  "accountDpa": {
+    "intro": "Der DPA regelt, wie Kortix personenbezogene Daten für diesen Workspace verarbeitet. Die Unterschrift ist optional.",
+    "signedLabel": "Auftragsverarbeitungsvertrag",
+    "signedOldLabel": "Auftragsverarbeitungsvertrag, frühere Version",
+    "signedDescription": "Am {date} von {name} für {company} unterschrieben.",
+    "awaitingLabel": "Wartet auf Kortix",
+    "awaitingDescription": "{name} hat am {date} unterschrieben. Kortix unterschreibt als Nächstes, dann liegt das PDF hier.",
+    "openLabel": "Unterschrift läuft",
+    "openMineDescription": "Du hast am {date} mit der Unterschrift begonnen.",
+    "openOtherDescription": "{name} hat am {date} mit der Unterschrift begonnen.",
+    "continue": "Weiter unterschreiben",
+    "download": "PDF herunterladen",
+    "companyLabel": "Rechtlicher Firmenname",
+    "companyDescription": "Wie im Handelsregister eingetragen.",
+    "nameLabel": "Dein vollständiger Name",
+    "nameDescription": "Du unterschreibst mit deiner eigenen E-Mail-Adresse.",
+    "redirectNote": "Öffnet Documenso zum Unterschreiben. Danach kommst du hierher zurück.",
+    "replaceNote": "Ersetzt die offene Unterschriftsanfrage.",
+    "sign": "DPA unterschreiben",
+    "unavailableTitle": "DPA-Unterschrift ist hier nicht eingerichtet",
+    "unavailableDescription": "Schreib an legal@kortix.com für einen unterschriebenen DPA.",
+    "loadError": "Der DPA konnte nicht geladen werden.",
+    "retry": "Erneut versuchen",
+    "errors": {
+      "dpa_unavailable": "DPA-Unterschrift ist hier nicht eingerichtet.",
+      "dpa_already_signed": "Dieser Workspace hat den aktuellen DPA bereits unterschrieben.",
+      "dpa_awaiting_countersignature": "Du hast bereits unterschrieben. Kortix unterschreibt als Nächstes.",
+      "dpa_in_progress": "Ein anderer Admin hat gerade mit der Unterschrift begonnen.",
+      "dpa_start_limit": "Heute zu viele Unterschriftsanfragen. Versuch es morgen erneut.",
+      "documenso_error": "Documenso antwortet nicht. Versuch es in einer Minute erneut.",
+      "generic": "Die Unterschrift konnte nicht gestartet werden. Versuch es erneut.",
+      "download": "Das PDF konnte nicht heruntergeladen werden. Versuch es erneut."
+    }
+  },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",
     "pillRunning": "Kontext wird frei…",
@@ -27271,6 +27312,7 @@
         "help": "Hilfe",
         "plan": "Plan",
         "usage": "Nutzung",
+        "legal": "Rechtliches",
         "agents": "Agenten",
         "connectors": "Konnektoren",
         "skills": "Fähigkeiten",

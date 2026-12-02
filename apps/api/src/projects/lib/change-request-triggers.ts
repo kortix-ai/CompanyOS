@@ -9,14 +9,14 @@
  * or not (KRTX-5211): a platform notice, unless one of the merge's handler
  * runs already queued it into that session.
  */
-import { projectSessions } from '@kortix/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { changeRequests, projectSessions } from '@kortix/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
 import { emit } from '../events/emit';
-import { changeRequestMergedEvent } from '../events/producers';
+import { changeRequestMergedEvent, sessionAudience } from '../events/producers';
 import { enqueueSessionNotice } from '../session-notice-batch';
 import type { MergedChangeRequest } from './runtime-triggers';
 import type { ProjectRow } from './serializers';
@@ -31,6 +31,16 @@ import { runHandlersNow } from './trigger-execution-run';
  */
 const NOTICE_WAITS_FOR_RUNS_MS = 5_000;
 
+/** Each request's audience: its origin session's, so the log reads a request as its routes do. */
+async function originAudiences(projectId: string, crIds: readonly string[]): Promise<Map<string, string[] | null>> {
+  const rows = await db
+    .select({ crId: changeRequests.crId, sessionId: projectSessions.sessionId, visibility: projectSessions.visibility, spaceId: projectSessions.spaceId })
+    .from(changeRequests)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, changeRequests.originSessionId))
+    .where(and(eq(changeRequests.projectId, projectId), inArray(changeRequests.crId, [...crIds])));
+  return new Map(rows.map((row) => [row.crId, sessionAudience(row)]));
+}
+
 /**
  * Emit one event per merged request, run its handler runs now, and tell
  * `originSessionId` (the session that opened `merged[0]`) that its request
@@ -44,7 +54,8 @@ export async function emitChangeRequestsMerged(
 ): Promise<number> {
   if (merged.length === 0) return 0;
   try {
-    const emitted = await emit(project.projectId, merged.map((cr) => ({ event: changeRequestMergedEvent(cr) })));
+    const audiences = await originAudiences(project.projectId, merged.map((cr) => cr.cr_id));
+    const emitted = await emit(project.projectId, merged.map((cr) => ({ event: changeRequestMergedEvent(cr, audiences.get(cr.cr_id) ?? null) })));
     const queued = emitted.flatMap((item) => (item.event.deduped ? [] : item.runs.filter((run) => run.status === 'queued')));
     // Run them here (the drain is the backstop): the notice below must see a run that reached the origin.
     const runs = runHandlersNow(queued).catch((error: unknown) => {

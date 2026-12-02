@@ -26,13 +26,11 @@ import { eventTypeCounts, headPosition, listEvents, type EventQuery } from '../.
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, type EventEmitter } from '../events/service';
-import { visibleEvents, type EventReader } from '../events/visibility';
+import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
 import { waitForRoom } from '../events/tail';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
-import { resolveSessionAgentName } from '../lib/session-create';
-import { withProjectGitAuth } from '../lib/git';
-import { loadProjectAgents } from '../agents';
+import { resolveHandlerAgent } from '../lib/handler-agent';
 import type { WorkspaceEvent } from '../../events/envelope';
 
 const EventSchema = z.object({
@@ -85,19 +83,12 @@ function readerAudiences(_c: Context<AppEnv>, loaded: Loaded): string[] {
  * session start resolves it; each name is checked once per request.
  */
 function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer {
+  const names = new Map<string, Promise<string>>();
   const verdicts = new Map<string, Promise<string | null>>();
-  let defaultAgent: Promise<string> | null = null;
-  const resolveDefault = async (): Promise<string> => {
-    const mirrored = (loaded.row.metadata as Record<string, unknown> | null)?.default_agent;
-    const manifestDefault = (await loadProjectAgents(await withProjectGitAuth(loaded.row)).catch(() => null))?.defaultAgent?.trim() || null;
-    return resolveSessionAgentName({
-      requestedAgent: null,
-      manifestDefaultAgent: manifestDefault,
-      mirroredDefaultAgent: typeof mirrored === 'string' && mirrored.trim() ? mirrored.trim() : null,
-    });
-  };
   return async (spec) => {
-    const agent = spec.agent === 'default' ? await (defaultAgent ??= resolveDefault()) : spec.agent;
+    let name = names.get(spec.agent);
+    if (!name) names.set(spec.agent, (name = resolveHandlerAgent(loaded.row, spec.agent)));
+    const agent = await name;
     let verdict = verdicts.get(agent);
     if (!verdict) {
       verdict = assertMayRunAgent(c, loaded.row.accountId, loaded.row.projectId, agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE)
@@ -226,12 +217,6 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
     ),
     { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } },
   );
-}
-
-/** An event as a reader gets it: who else may read it stays on the server. */
-function publicEvent(event: WorkspaceEvent): WorkspaceEvent {
-  const { audience: _audience, ...rest } = event;
-  return rest;
 }
 
 export function registerEventsRoutes(): void {

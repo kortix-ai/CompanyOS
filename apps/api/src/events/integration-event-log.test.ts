@@ -298,7 +298,7 @@ describe('producers', () => {
     const event = { name: 'price.changed', id: 'tick-1', data: { sku: 'A1', price: 12 } };
     await ingestAppEvents({ projectId: on.project_id, appId, appSlug: 'shop-watch', events: [event] });
     await ingestAppEvents({ projectId: on.project_id, appId, appSlug: 'shop-watch', events: [event] });
-    const recorded = await listEvents(on.project_id, { types: ['app.shop-watch.*'] });
+    const recorded = await listEvents(on.project_id, { types: ['app.shop-watch.*'], audiences: 'all' });
     expect(recorded).toHaveLength(1);
     expect(recorded[0]).toMatchObject({ type: 'app.shop-watch.price.changed', source: 'app:shop-watch', subject: 'shop-watch', data: { app: 'shop-watch', name: 'price.changed', id: 'tick-1', payload: { sku: 'A1', price: 12 } } });
   });
@@ -321,7 +321,7 @@ describe('producers', () => {
     expect(result).toMatchObject({ accepted: 30, suppressed: 1, unmatched: 0, triggers: 1 });
     const crash = await emitAppPlatformEvent({ projectId: on.project_id, appSlug: 'feed', name: 'kortix.app.crashed', id: 'crash-1', data: { restarts: 3 } });
     expect(crash).toMatchObject({ accepted: 1 });
-    const [crashed] = await listEvents(on.project_id, { types: ['app.feed.crashed'] });
+    const [crashed] = await listEvents(on.project_id, { types: ['app.feed.crashed'], audiences: 'all' });
     const crashRuns = await runsOf(crashed!.id);
     expect(crashRuns.map((run) => run.slug)).toEqual(['feed-crash']);
     // A test event never enters the log.

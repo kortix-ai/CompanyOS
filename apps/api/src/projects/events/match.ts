@@ -103,6 +103,20 @@ export function logEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent, fir
   };
 }
 
+/**
+ * What a run of a private event (one with an audience) stores: a reference,
+ * never the content, so run history and a replay hold nothing the event's
+ * audience withholds. The executor reads the event again before it fires
+ * (`logRunEvent`, lib/trigger-execution-run.ts).
+ */
+export function withheldEventPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const event = payload.event as Record<string, unknown>;
+  return {
+    ...payload,
+    event: { id: event.id, position: event.position, type: event.type, source: event.source, subject: event.subject, time: event.time, depth: event.depth, withheld: true },
+  };
+}
+
 // ── `type: app` ─────────────────────────────────────────────────────────────
 
 /** The App event an `app.<app>.<event>` event carries: what the App posted. */
@@ -276,6 +290,7 @@ export async function matchEvent(
     if (!run) continue;
     // A delivery the trigger's filter refuses is not a run of it.
     if (!triggerFilterMatches(spec, run.payload)) continue;
+    if (run.source === 'log' && event.audience) run.payload = withheldEventPayload(run.payload);
     if (event.depth >= EVENT_MAX_DEPTH) {
       run.skip = `event ${event.id} is ${event.depth} hops from its root (limit ${EVENT_MAX_DEPTH}): a loop guard held it`;
     } else if (spec.type === 'app' && !app?.test) {

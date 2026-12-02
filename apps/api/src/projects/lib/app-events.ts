@@ -183,12 +183,14 @@ export async function ingestAppEvents(input: {
     result.accepted = await queueTestRuns(input.projectId, live.map((row) => row.spec), events.map((event) => appEventData(input.appSlug, event, true)), now);
     result.unmatched = result.accepted === 0 ? events.length : 0;
   } else if (events.length > 0) {
+    // An App's events are its own content: they count against the workspace's daily quota, as
+    // custom emits do (EventQuotaError past it; the route answers 429).
     const emitted = await emit(
       input.projectId,
       events.map((event) => ({
         event: appEvent({ appSlug: input.appSlug, appId: input.appId, name: event.name, id: event.id ?? null, data: event.data, eventData: appEventData(input.appSlug, event, false) }),
       })),
-      { now },
+      { now, quota: true },
     );
     for (const item of emitted) {
       if (item.event.deduped) {

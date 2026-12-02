@@ -73,11 +73,11 @@ export async function produce(projectId: string, input: EventInput): Promise<str
 
 /**
  * The audience of an event about a session: public only for a session every
- * member can open (`project` visibility); a private or restricted session's
- * events read only for whoever may open that session.
+ * member can open (`project` visibility outside any channel space); a private,
+ * restricted or channel session's events read only for whoever may open it.
  */
-export function sessionAudience(session: { sessionId: string; visibility?: string | null }): string[] | null {
-  return session.visibility === 'project' ? null : [`session:${session.sessionId}`];
+export function sessionAudience(session: { sessionId: string; visibility?: string | null; spaceId?: string | null }): string[] | null {
+  return session.visibility === 'project' && !session.spaceId ? null : [`session:${session.sessionId}`];
 }
 
 /** The audience of a trigger source's payload (a webhook body, a connector event, a manual fire): its handler runs'. */
@@ -94,7 +94,7 @@ export async function sessionEventContext(
 ): Promise<{ audience: string[] | null; causedBy: string | null } | null> {
   if (!(await eventTypeWanted(projectId, type))) return null;
   const [row] = await db
-    .select({ sessionId: projectSessions.sessionId, visibility: projectSessions.visibility, metadata: projectSessions.metadata })
+    .select({ sessionId: projectSessions.sessionId, visibility: projectSessions.visibility, spaceId: projectSessions.spaceId, metadata: projectSessions.metadata })
     .from(projectSessions)
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
@@ -245,11 +245,17 @@ export function appEvent(input: {
     subject: input.appSlug,
     data: (input.eventData as Record<string, unknown> | undefined) ?? { name: input.name, app: input.appSlug, payload: input.data ?? null, id: input.id },
     actor: { type: 'agent', id: `app:${input.appSlug}` },
+    // An App's payloads read as the App: its access policy decides.
+    audience: [`app:${input.appId}`],
     dedupKey: input.id ? `app:${input.appId}:${input.id}` : null,
   };
 }
 
-/** A merged change request. `data` is the request itself: what a `type: change_request` trigger's payload carries. */
+/**
+ * A merged change request. `data` is the request itself: what a `type:
+ * change_request` trigger's payload carries. `audience`: its origin session's
+ * (`sessionAudience`), as the change-request routes read it.
+ */
 export function changeRequestMergedEvent(cr: {
   cr_id: string;
   number?: number | null;
@@ -257,7 +263,7 @@ export function changeRequestMergedEvent(cr: {
   base_ref: string;
   head_ref?: string | null;
   merge_commit_sha?: string | null;
-}): EventInput {
+}, audience: string[] | null = null): EventInput {
   return {
     type: 'change_request.merged',
     source: 'kortix',
@@ -271,6 +277,7 @@ export function changeRequestMergedEvent(cr: {
       merge_commit_sha: cr.merge_commit_sha ?? null,
     },
     actor: { type: 'system' },
+    audience,
     dedupKey: `change_request.merged:${cr.cr_id}`,
   };
 }

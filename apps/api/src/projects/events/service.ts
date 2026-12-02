@@ -14,7 +14,8 @@ import {
 } from '../../events/envelope';
 import { EventQuotaError, eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
 import { emit, type RunAuthorizer } from './emit';
-import { eventVisibleTo, visibleEvents, type EventReader } from './visibility';
+import { eventVisibleTo, publicEvent, visibleEvents, type EventReader } from './visibility';
+import { loadVisibleSessionsForList } from '../lib/session-visibility';
 import { eventHandlerRuns } from './handler-runs';
 import { db } from '../../shared/db';
 
@@ -180,7 +181,7 @@ export async function eventDetail(reader: EventReader, eventId: string, audience
   const projectId = reader.loaded.row.projectId;
   const found = await getEvent(projectId, eventId, audiences);
   if (!found || !(await eventVisibleTo(reader, found))) return null;
-  const { audience: _audience, ...event } = found;
+  const event = publicEvent(found);
   const [causesAll, effectsAll, runs, sessions] = await Promise.all([
     eventCauses(projectId, found, audiences),
     eventEffects(projectId, eventId, audiences),
@@ -201,7 +202,15 @@ export async function eventDetail(reader: EventReader, eventId: string, audience
       )
       .limit(50),
   ]);
-  const handlers: EventHandlerRun[] = runs.map((run) => ({
+  // A run or session the reader may not open is left out, as run history leaves it out.
+  const visibleSessions = await loadVisibleSessionsForList(
+    reader.loaded,
+    [...runs.flatMap((run) => (run.sessionId ? [run.sessionId] : [])), ...sessions.map((row) => row.sessionId)],
+    reader.binding,
+    reader.binding,
+    { triggerReaderRead: true, personRead: true },
+  );
+  const handlers: EventHandlerRun[] = runs.filter((run) => !run.sessionId || visibleSessions.has(run.sessionId)).map((run) => ({
     run_id: run.executionId,
     trigger: run.slug,
     source: run.source,
@@ -212,15 +221,15 @@ export async function eventDetail(reader: EventReader, eventId: string, audience
     at: (run.completedAt ?? run.createdAt).toISOString(),
   }));
   // Causes and effects this reader may not read are left out (a gap in the chain, not its content).
-  const strip = ({ audience: _a, ...rest }: WorkspaceEvent) => rest;
   const [causes, effects] = await Promise.all([visibleEvents(reader, causesAll), visibleEvents(reader, effectsAll)]);
   return {
     event,
-    causes: causes.map(strip),
-    effects: effects.map(strip),
-    handled: eventHandledState(handlers),
+    causes: causes.map(publicEvent),
+    effects: effects.map(publicEvent),
+    // Every run counts toward the state: a run hidden from this reader still handled the event.
+    handled: eventHandledState(runs.map((run) => ({ status: handlerRunStatus(run.status) }))),
     handlers,
-    sessions: sessions.map((row) => ({
+    sessions: sessions.filter((row) => visibleSessions.has(row.sessionId)).map((row) => ({
       session_id: row.sessionId,
       agent: row.agent,
       trigger_slug: row.triggerSlug ?? null,

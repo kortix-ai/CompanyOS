@@ -28,10 +28,16 @@ import {
 
 /** A source key resolves to its event for this long; an older replay records a new event. */
 export const EVENT_KEY_RETENTION_DAYS = 30;
-/** Custom events (POST /events, `kortix events emit`) one workspace may record per UTC day. */
+/** Custom events (POST /events, `kortix events emit`, an App's events) one workspace may record per UTC day. */
 export const EVENT_EMIT_DAILY_MAX = 100_000;
-/** Bytes of custom event data one workspace may record per UTC day. */
+/**
+ * Bytes of event data one workspace may record per UTC day, every producer
+ * counted. Past it a custom emit is refused, and Kortix's own producers record
+ * the envelope without its data (`EVENT_DATA_WITHHELD`).
+ */
 export const EVENT_EMIT_DAILY_BYTES = 256 * 1024 * 1024;
+/** The data of an event recorded past the daily byte budget. */
+export const EVENT_DATA_WITHHELD = { withheld: 'event_quota' } as const;
 
 /** A custom emit past the workspace's daily quota: nothing was recorded. */
 export class EventQuotaError extends Error {
@@ -164,21 +170,30 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
   }
   if (rows.length === 0) return out;
 
-  // Custom emits count against the workspace's daily quota, under the head lock.
-  let emit: { emitDay: string; emitCount: number; emitBytes: number } | null = null;
+  // Every append counts its data against the workspace's daily byte budget, under the head lock;
+  // custom emits also count against the daily event quota.
+  const sameDay = head!.emitDay === today;
+  const dataBytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data ?? {}));
+  const emit = {
+    emitDay: today,
+    emitCount: sameDay ? head!.emitCount : 0,
+    emitBytes: (sameDay ? head!.emitBytes : 0) + rows.reduce((sum, row) => sum + dataBytes(row.data), 0),
+  };
   if (quota) {
-    const sameDay = head!.emitDay === today;
-    const count = (sameDay ? head!.emitCount : 0) + rows.length;
-    const bytes = (sameDay ? head!.emitBytes : 0) + rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.data ?? {})), 0);
-    if (count > EVENT_EMIT_DAILY_MAX) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
-    if (bytes > EVENT_EMIT_DAILY_BYTES) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_BYTES / 1024 / 1024} MiB of custom event data today (UTC): the quota resets at 00:00 UTC`);
-    emit = { emitDay: today, emitCount: count, emitBytes: bytes };
+    emit.emitCount += rows.length;
+    if (emit.emitCount > EVENT_EMIT_DAILY_MAX) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
+    if (emit.emitBytes > EVENT_EMIT_DAILY_BYTES) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_BYTES / 1024 / 1024} MiB of event data today (UTC): the quota resets at 00:00 UTC`);
+  } else if (emit.emitBytes > EVENT_EMIT_DAILY_BYTES) {
+    // Kortix's own producers are never refused (a webhook still fires): the event keeps its envelope, not its data.
+    for (const row of rows) row.data = EVENT_DATA_WITHHELD;
+    for (const appended of out) if (appended.event) appended.event = { ...appended.event, data: EVENT_DATA_WITHHELD };
+    emit.emitBytes = (sameDay ? head!.emitBytes : 0) + rows.length * dataBytes(EVENT_DATA_WITHHELD);
   }
   await db.insert(workspaceEvents).values(rows);
   if (keyRows.length > 0) await db.insert(workspaceEventKeys).values(keyRows).onConflictDoNothing();
   await db
     .update(workspaceEventHeads)
-    .set({ position, ...(emit ?? {}), updatedAt: sql`now()` })
+    .set({ position, ...emit, updatedAt: sql`now()` })
     .where(eq(workspaceEventHeads.projectId, projectId));
   return out;
 }
@@ -258,13 +273,13 @@ export async function listEvents(projectId: string, query: EventQuery = {}): Pro
 /**
  * Who reads. `'all'`: the server itself. A list: a person's direct grants
  * (`user:<id>`); the query then also returns the rows whose grants need a
- * per-reader check (a session, a channel thread, handler runs), which the
+ * per-reader check (a session, a channel thread, an App, its source's runs), which the
  * caller filters (projects/events/visibility.ts). Absent: public rows only.
  */
 export type EventAudiences = string[] | 'all';
 
 /** The grant kinds the database cannot decide alone. */
-const SCOPED_GRANT = /^(?:session:|thread:|runs$)/;
+const SCOPED_GRANT = /^(?:session:|thread:|app:|runs$)/;
 export function isScopedGrant(grant: string): boolean {
   return SCOPED_GRANT.test(grant);
 }
@@ -278,7 +293,7 @@ function audienceCondition(audiences: EventAudiences | undefined): SQL | undefin
   return or(
     isNull(workspaceEvents.audience),
     direct,
-    sql`EXISTS (SELECT 1 FROM unnest(${workspaceEvents.audience}) AS grant_ WHERE grant_ LIKE 'session:%' OR grant_ LIKE 'thread:%' OR grant_ = 'runs')`,
+    sql`EXISTS (SELECT 1 FROM unnest(${workspaceEvents.audience}) AS grant_ WHERE grant_ LIKE 'session:%' OR grant_ LIKE 'thread:%' OR grant_ LIKE 'app:%' OR grant_ = 'runs')`,
   )!;
 }
 

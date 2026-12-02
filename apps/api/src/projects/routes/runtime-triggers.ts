@@ -51,7 +51,7 @@ import {
   serializeDeclaredTrigger,
   serializeRuntimeTrigger,
 } from '../lib/runtime-triggers';
-import { assertMayRunAgent } from '../lib/http-agent-access';
+import { authorizeHandlerAgent } from '../lib/handler-agent';
 import { setSessionReminderEnabled } from '../lib/session-reminders';
 import { loadTriggersForResponse, validateAppTriggerTarget } from '../lib/trigger-draft';
 import { deleteTriggerWatchers, triggerWatcherOf, upsertTriggerWatcher } from '../lib/trigger-watchers';
@@ -244,11 +244,10 @@ export function registerRuntimeTriggersRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
-      // A handler never runs wider than its creator: a named agent must be one the caller may
-      // run now (`default` resolves at fire time, as for a kortix.yaml trigger), and an App
-      // target must be an App of this workspace.
-      if (parsed.target.kind === 'agent' && parsed.target.agent !== 'default') {
-        await assertMayRunAgent(c, loaded.row.accountId, projectId, parsed.target.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
+      // A handler never runs wider than its creator: the agent it starts (`default` resolved)
+      // must be one the caller may run now, and an App target must be an App of this workspace.
+      if (parsed.target.kind === 'agent') {
+        await authorizeHandlerAgent(c, loaded, parsed.target.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       }
       if (parsed.target.kind === 'app') {
         const missing = await validateAppTriggerTarget(projectId, parsed.target.app);
@@ -365,9 +364,7 @@ export function registerRuntimeTriggersRoutes(): void {
         return runReminderResponse(c, access, row.slug);
       }
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: row.slug });
-      if (spec.agent !== 'default') {
-        await assertMayRunAgent(c, loaded.row.accountId, projectId, spec.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
-      }
+      if (!spec.target?.app) await authorizeHandlerAgent(c, loaded, spec.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
       const now = new Date();
       const payload = { trigger: { slug: spec.slug, type: spec.type, kind: 'runtime' }, fired_at: now.toISOString() };
       const caller = callerKortixSessionId(c);

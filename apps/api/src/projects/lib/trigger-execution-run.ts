@@ -12,6 +12,8 @@
 import { and, sql } from 'drizzle-orm';
 import { projectTriggerRuntime } from '@kortix/db';
 import { getEvent } from '../../events/log';
+import type { WorkspaceEvent } from '../../events/envelope';
+import { logEventPayload } from '../events/match';
 import { handlerMayRead } from '../events/visibility';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -33,6 +35,8 @@ import type { GitTriggerSpec } from '../trigger-types';
 import { assertRepositoryConnected } from './git';
 import { appEventPromptPreamble } from './monitor-events';
 import { mergeNoticeKey } from './change-request-keys';
+import { ownerAgentRefusal } from './handler-agent';
+import { triggerTargetOf } from './runtime-triggers';
 import type { RequestAuditContext } from './serializers';
 import { raiseTriggerAlert } from './trigger-alerts';
 import { pauseTriggerIfAlwaysFailing } from './trigger-failure-pause';
@@ -112,17 +116,50 @@ async function connectorFailureAlerts(projectId: string, key: string): Promise<b
   }
 }
 
-/** Why a matched handler may not react to its private event, or null when it may. */
-async function privateEventRefusal(project: Parameters<typeof handlerMayRead>[0]['project'], row: TriggerExecutionRow, spec: GitTriggerSpec): Promise<string | null> {
-  const event = await getEvent(row.projectId, row.eventId!, 'all');
-  if (!event?.audience) return null;
+/**
+ * The event a log handler's run reacts to, read again at fire time: the payload
+ * names it (a replay's run names the event of the run it replays, not its own
+ * `trigger.fired_manually`). A private event is read only when the handler may
+ * read it (`privateEventRefusal`); its data then fills the stored reference.
+ */
+async function logRunEvent(
+  project: Parameters<typeof handlerMayRead>[0]['project'],
+  row: TriggerExecutionRow,
+  spec: GitTriggerSpec,
+  payload: Record<string, unknown>,
+): Promise<{ refusal: string } | { payload: Record<string, unknown> }> {
+  const stored = payload.event as Record<string, unknown> | undefined;
+  const eventId = typeof stored?.id === 'string' ? stored.id : row.eventId;
+  if (!eventId) return { payload };
+  const event = await getEvent(row.projectId, eventId, 'all');
+  if (!event) return stored?.withheld ? { refusal: `event ${eventId} is gone` } : { payload };
+  const refusal = await privateEventRefusal(project, row, spec, event);
+  if (refusal) return { refusal };
+  if (!stored?.withheld) return { payload };
+  return { payload: { ...payload, event: logEventPayload(spec, event, new Date()).event } };
+}
+
+/** The person who built a runtime handler (`trigger.<id>`), or null for a kortix.yaml one or none. */
+async function handlerOwner(row: TriggerExecutionRow): Promise<string | null> {
+  if (!row.slug.includes('.')) return null;
   const [owner] = await db
     .select({ ownerUserId: projectTriggerRuntime.ownerUserId })
     .from(projectTriggerRuntime)
     .where(and(eq(projectTriggerRuntime.projectId, row.projectId), eq(projectTriggerRuntime.slug, row.slug)))
     .limit(1);
+  return owner?.ownerUserId ?? null;
+}
+
+/** Why a matched handler may not react to its private event, or null when it may. */
+async function privateEventRefusal(
+  project: Parameters<typeof handlerMayRead>[0]['project'],
+  row: TriggerExecutionRow,
+  spec: GitTriggerSpec,
+  event: WorkspaceEvent,
+): Promise<string | null> {
+  if (!event.audience) return null;
   // A runtime handler reads as the person who built it; a kortix.yaml one, as any member.
-  const ownerUserId = row.slug.includes('.') ? (owner?.ownerUserId ?? null) : null;
+  const ownerUserId = await handlerOwner(row);
   const allowed = await handlerMayRead({ project, ownerUserId, pinnedSessionId: spec.pinnedSessionId ?? null, event });
   return allowed
     ? null
@@ -159,10 +196,18 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
   }
 
   const spec = row.spec as unknown as GitTriggerSpec;
-  const payload = row.payload as Record<string, unknown>;
+  let payload = row.payload as Record<string, unknown>;
   // A handler that matched a private event reads it only as its owner may (projects/events/visibility.ts).
-  if (source === 'log' && row.eventId) {
-    const refusal = await privateEventRefusal(project, row, spec);
+  if (source === 'log') {
+    const read = await logRunEvent(project, row, spec, payload);
+    if ('refusal' in read) return skip(read.refusal);
+    payload = read.payload;
+  }
+  // An automatic fire of a runtime handler that starts an agent re-asks whether its owner may
+  // still run it (a reminder prompts its own session; an App target runs code).
+  if (!opts.fire?.deliberate && triggerTargetOf(spec).kind === 'agent') {
+    const ownerUserId = await handlerOwner(row);
+    const refusal = ownerUserId ? await ownerAgentRefusal(project, ownerUserId, spec.agent) : null;
     if (refusal) return skip(refusal);
   }
   const key = handlerFireKey(row);

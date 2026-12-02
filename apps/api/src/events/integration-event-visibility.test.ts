@@ -3,16 +3,19 @@
  * may react to it.
  *
  * An event with no audience is public; otherwise a reader needs one of its
- * grants: a session's events read as the session (private, restricted,
- * project), a channel message as the session its thread landed in (no session:
- * nobody), a trigger source's payload as its handler runs. A handler reads as
- * its owner; a kortix.yaml handler as any member. An emitter may not start,
- * through a handler, an agent it may not run. Custom emits stop at the daily
- * quota; old weekly partitions leave by retention. Session creation is
- * stubbed; every query is real.
+ * grants: a session's events read as the session (private, restricted, in a
+ * channel), a channel message as the session its thread landed in (no session:
+ * nobody), an App's as the App, a merged request's as its origin session, a
+ * trigger source's payload as the runs that source started (none: nobody).
+ * A handler reads as its owner; a kortix.yaml handler as any member; a run of
+ * a private event stores a reference, and a replay is judged on that event.
+ * An emitter, a handler's creator and its owner at fire time must each be
+ * allowed to run the agent it starts. Custom and App emits stop at the daily
+ * quota, every producer counts its bytes; old weekly partitions leave by
+ * retention. Session creation is stubbed; every query is real.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, chatThreads, projectSessionGrants, projectSessions, projectTriggerExecutions, projectTriggerRuntime, projects, workspaceEventHeads } from '@kortix/db';
+import { accountMembers, apps, changeRequests, chatThreads, projectSessionGrants, projectSessions, projectTriggerExecutions, projectTriggerRuntime, projects, workspaceEventHeads } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
@@ -29,13 +32,19 @@ mock.module('../projects/lib/sessions', () => ({
 }));
 
 const { emitOne } = await import('../projects/events/emit');
-const { appendEvents, eventTypeCounts, EventQuotaError, EVENT_EMIT_DAILY_MAX, dropOldEventPartitions, ensureEventPartitions, getEvent } = await import('./log');
-const { sessionAudience, RUNS_AUDIENCE } = await import('../projects/events/producers');
-const { visibleEvents, handlerMayRead } = await import('../projects/events/visibility');
+const { appendEvents, eventTypeCounts, EventQuotaError, EVENT_DATA_WITHHELD, EVENT_EMIT_DAILY_BYTES, EVENT_EMIT_DAILY_MAX, dropOldEventPartitions, ensureEventPartitions, getEvent, listEvents } = await import('./log');
+const { appEvent, sessionAudience, RUNS_AUDIENCE } = await import('../projects/events/producers');
+const { visibleEvents, handlerMayRead, publicEvent } = await import('../projects/events/visibility');
+const { eventDetail } = await import('../projects/events/service');
 const { runHandlersNow } = await import('../projects/lib/trigger-execution-run');
+const { fireTriggerNow } = await import('../projects/lib/trigger-fire-now');
+const { emitChangeRequestsMerged } = await import('../projects/lib/change-request-triggers');
+const { ingestAppEvents } = await import('../projects/lib/app-events');
+const { ownerAgentRefusal } = await import('../projects/lib/handler-agent');
 
 const ANA = crypto.randomUUID();
 const BEN = crypto.randomUUID();
+const OWNER = crypto.randomUUID();
 let seeded: SeededProject;
 let project: ProjectRow;
 const ids = { shared: crypto.randomUUID(), anaPrivate: crypto.randomUUID(), restricted: crypto.randomUUID() };
@@ -57,10 +66,11 @@ beforeAll(async () => {
   seeded = await seedProject('event-visibility');
   [project] = (await db.select().from(projects).where(eq(projects.projectId, seeded.project_id))) as ProjectRow[];
   const user = (id: string) => sql`(${id}::uuid, ${`evtvis-${id.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`;
-  await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([ANA, BEN].map(user), sql`, `)}`);
+  await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([ANA, BEN, OWNER].map(user), sql`, `)}`);
   await insertIntoView(db, accountMembers, [
     { userId: ANA, accountId: seeded.account_id, accountRole: 'member' },
     { userId: BEN, accountId: seeded.account_id, accountRole: 'member' },
+    { userId: OWNER, accountId: seeded.account_id, accountRole: 'owner' },
   ]);
   const base = { accountId: seeded.account_id, projectId: seeded.project_id, createdBy: ANA, origin: 'user', agentName: 'kortix', metadata: { source: 'ui' } };
   await db.insert(projectSessions).values([
@@ -94,15 +104,62 @@ describe('who reads an event', () => {
     expect(await read(BEN, [dm, orphan])).toEqual([]);
   });
 
-  test("a webhook body reads as its runs: public while no run has a session, then only for who may open the run's session", async () => {
-    const hook = (await emitOne(seeded.project_id, { type: 'webhook.received', source: 'trigger:hook', subject: 'hook', data: { body: { card: '4242' } }, audience: RUNS_AUDIENCE })).event.id;
+  test("a webhook body reads as the runs its trigger started: none, nobody; a handler's own run grants nothing; a private run, only who may open it", async () => {
+    const hook = (await emitOne(seeded.project_id, { type: 'webhook.received', source: 'trigger:hook', subject: 'hook', data: { body: { card: '4242' }, api_key: 'sk-live' }, audience: RUNS_AUDIENCE })).event.id;
+    const run = (slug: string, source: string, sessionId: string | null) => db.insert(projectTriggerExecutions).values({
+      projectId: seeded.project_id, slug, scheduleRevision: `${source}:${hook}`, scheduledFor: new Date(), source,
+      status: 'succeeded', spec: {}, payload: {}, eventId: hook, sessionId,
+    }).returning({ executionId: projectTriggerExecutions.executionId });
+    expect(await read(BEN, [hook])).toEqual([]);
+    await run('trigger.bens-watch', 'log', null);
+    expect(await read(BEN, [hook])).toEqual([]);
+    const [bound] = await run('hook', 'webhook', null);
     expect(await read(BEN, [hook])).toEqual([hook]);
-    await db.insert(projectTriggerExecutions).values({
-      projectId: seeded.project_id, slug: 'hook', scheduleRevision: `webhook:${hook}`, scheduledFor: new Date(), source: 'webhook',
-      status: 'succeeded', spec: {}, payload: {}, eventId: hook, sessionId: ids.anaPrivate,
-    });
+    // Served as run history serves it: a credential-named key reads [redacted].
+    expect(publicEvent((await getEvent(seeded.project_id, hook, 'all'))!).data).toEqual({ body: { card: '4242' }, api_key: '[redacted]' });
+    await db.update(projectTriggerExecutions).set({ sessionId: ids.anaPrivate }).where(eq(projectTriggerExecutions.executionId, bound!.executionId));
     expect(await read(BEN, [hook])).toEqual([]);
     expect(await read(ANA, [hook])).toEqual([hook]);
+  });
+
+  test('a session in a channel reads as the session, even with project visibility', () => {
+    expect(sessionAudience({ sessionId: 's1', visibility: 'project' })).toBeNull();
+    expect(sessionAudience({ sessionId: 's1', visibility: 'project', spaceId: 'space-1' })).toEqual(['session:s1']);
+  });
+
+  test("an App's events read as the App: a private App's for its owner, a project App's for every member", async () => {
+    const insertApp = async (slug: string, accessMode: string) =>
+      (await db.insert(apps).values({ projectId: seeded.project_id, accountId: seeded.account_id, slug, name: slug, routeKey: `${slug}-${crypto.randomUUID().slice(0, 8)}`, accessMode, createdBy: ANA } as never).returning({ appId: apps.appId }))[0]!.appId;
+    const privateApp = await insertApp('ana-crm', 'private');
+    const teamApp = await insertApp('team-board', 'project');
+    const post = async (appSlug: string, appId: string) =>
+      (await emitOne(seeded.project_id, appEvent({ appSlug, appId, name: 'deal.won', id: crypto.randomUUID(), data: { customer: 'synthetic' } }))).event.event!;
+    const secret = await post('ana-crm', privateApp);
+    const shared = await post('team-board', teamApp);
+    expect(await read(ANA, [secret.id, shared.id])).toEqual([secret.id, shared.id]);
+    expect(await read(BEN, [secret.id, shared.id])).toEqual([shared.id]);
+    expect(await handlerMayRead({ project, ownerUserId: null, pinnedSessionId: null, event: secret })).toBe(false);
+    expect(await handlerMayRead({ project, ownerUserId: null, pinnedSessionId: null, event: shared })).toBe(true);
+  });
+
+  test('a merged change request reads as its origin session', async () => {
+    const crId = crypto.randomUUID();
+    await db.insert(changeRequests).values({ crId, accountId: seeded.account_id, projectId: seeded.project_id, number: 7, title: 'synthetic private plan', baseRef: 'main', headRef: 'kortix/plan', createdBy: ANA, status: 'merged', originSessionId: ids.anaPrivate } as never);
+    await emitChangeRequestsMerged(project, [{ cr_id: crId, number: 7, title: 'synthetic private plan', base_ref: 'main', head_ref: 'kortix/plan', merge_commit_sha: 'a'.repeat(40) }]);
+    const [merged] = await listEvents(seeded.project_id, { types: ['change_request.merged'], audiences: 'all' });
+    expect(merged!.audience).toEqual([`session:${ids.anaPrivate}`]);
+    expect(await read(BEN, [merged!.id])).toEqual([]);
+    expect(await read(ANA, [merged!.id])).toEqual([merged!.id]);
+  });
+
+  test("an event's detail leaves out the runs and sessions the reader may not open, and still reads handled", async () => {
+    const tick = (await emitOne(seeded.project_id, { type: 'schedule.fired', source: 'trigger:nightly', subject: 'nightly' })).event.id;
+    await db.insert(projectTriggerExecutions).values({
+      projectId: seeded.project_id, slug: 'nightly', scheduleRevision: `cron:${tick}`, scheduledFor: new Date(), source: 'cron',
+      status: 'succeeded', spec: {}, payload: {}, eventId: tick, sessionId: ids.anaPrivate, lastError: 'private failure text',
+    });
+    expect(await eventDetail(reader(BEN), tick, [`user:${BEN}`])).toMatchObject({ handled: 'handled', handlers: [] });
+    expect((await eventDetail(reader(ANA), tick, [`user:${ANA}`]))!.handlers.map((run) => run.session_id)).toEqual([ids.anaPrivate]);
   });
 
   test("a reader's type counts never name a type only private events have", async () => {
@@ -116,6 +173,10 @@ describe('who reacts to an event', () => {
   test('a handler reads as its owner; a kortix.yaml handler as any member; a handler that wakes a session reads its own events', async () => {
     const event = (await emitOne(seeded.project_id, { type: 'session.turn.completed', source: 'test', subject: ids.anaPrivate, audience: [`session:${ids.anaPrivate}`] })).event.event!;
     const hookEvent = (await emitOne(seeded.project_id, { type: 'webhook.received', source: 'trigger:x', audience: RUNS_AUDIENCE })).event.event!;
+    await db.insert(projectTriggerExecutions).values({
+      projectId: seeded.project_id, slug: 'x', scheduleRevision: `webhook:${hookEvent.id}`, scheduledFor: new Date(), source: 'webhook',
+      status: 'succeeded', spec: {}, payload: {}, eventId: hookEvent.id, sessionId: null,
+    });
     expect(await handlerMayRead({ project, ownerUserId: null, pinnedSessionId: null, event })).toBe(false);
     expect(await handlerMayRead({ project, ownerUserId: BEN, pinnedSessionId: null, event })).toBe(false);
     expect(await handlerMayRead({ project, ownerUserId: ANA, pinnedSessionId: null, event })).toBe(true);
@@ -128,10 +189,33 @@ describe('who reacts to an event', () => {
       projectId: seeded.project_id, slug: 'watch-turns', triggerType: 'log', enabled: true, scheduleRevision: 'w'.repeat(64),
       scheduleSpec: logSpec('watch-turns', ['private.turn.*']),
     });
-    const emitted = await emitOne(seeded.project_id, { type: 'private.turn.done', source: 'test', subject: ids.anaPrivate, audience: [`session:${ids.anaPrivate}`] });
+    const emitted = await emitOne(seeded.project_id, { type: 'private.turn.done', source: 'test', subject: ids.anaPrivate, data: { text: 'ana private words' }, audience: [`session:${ids.anaPrivate}`] });
+    // The run stores a reference: run history and a replay hold none of the event's content.
+    const stored = emitted.runs[0]!;
+    expect(stored.payload).toMatchObject({ event: { id: emitted.event.id, type: 'private.turn.done', withheld: true } });
+    expect(JSON.stringify(stored.payload)).not.toContain('ana private words');
     const [run] = await runHandlersNow(emitted.runs);
     expect(run).toMatchObject({ outcome: 'skipped' });
     expect(run!.reason).toContain('is private');
+    // A replay is judged on the event the run reacted to, not on its own trigger.fired_manually.
+    const replay = await fireTriggerNow({
+      projectId: seeded.project_id, spec: stored.spec as never, payload: stored.payload as Record<string, unknown>, source: 'log',
+      actor: { type: 'person', id: BEN }, replayOf: stored.executionId, fireKey: `replay:${stored.executionId}`,
+    });
+    expect(replay.result).toMatchObject({ outcome: 'skipped' });
+    expect(replay.result!.reason).toContain(`event ${emitted.event.id} is private`);
+  });
+
+  test('a runtime handler fires only while its owner may run its agent', async () => {
+    expect(await ownerAgentRefusal(project, OWNER, 'kortix')).toBeNull();
+    expect(await ownerAgentRefusal(project, BEN, 'kortix')).toBe("this handler's owner may not run the kortix agent");
+    await db.insert(projectTriggerRuntime).values({
+      projectId: seeded.project_id, slug: 'trigger.bens-handler', triggerType: 'log', enabled: true, scheduleRevision: 'b'.repeat(64), ownerUserId: BEN,
+      scheduleSpec: logSpec('trigger.bens-handler', ['ops.page.*'], { agent: 'kortix' }),
+    } as never);
+    const emitted = await emitOne(seeded.project_id, { type: 'ops.page.opened', source: 'test' });
+    const [run] = await runHandlersNow(emitted.runs);
+    expect(run).toMatchObject({ outcome: 'skipped', reason: "this handler's owner may not run the kortix agent" });
   });
 
   test('an emitter may not start, through a handler, an agent it may not run', async () => {
@@ -165,6 +249,23 @@ describe('bounds', () => {
     expect((await appendEvents(seeded.project_id, [{ type: 'sales.lead.created', source: 'test' }], { quota: true, now: tomorrow }))[0]!.deduped).toBe(false);
     const [head] = await db.select().from(workspaceEventHeads).where(eq(workspaceEventHeads.projectId, seeded.project_id));
     expect(head).toMatchObject({ emitDay: tomorrow.toISOString().slice(0, 10), emitCount: 1 });
+  });
+
+  test("an App's events count against the quota; Kortix's own producers past the byte budget keep the envelope, not the data", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    await db.update(workspaceEventHeads).set({ emitDay: today, emitCount: EVENT_EMIT_DAILY_MAX, emitBytes: 0 }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    const [app] = await db.select({ appId: apps.appId }).from(apps).where(and(eq(apps.projectId, seeded.project_id), eq(apps.slug, 'team-board')));
+    let refused: unknown = null;
+    try {
+      await ingestAppEvents({ projectId: seeded.project_id, appId: app!.appId, appSlug: 'team-board', events: [{ name: 'deal.won', id: crypto.randomUUID(), data: {} }] });
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(EventQuotaError);
+    await db.update(workspaceEventHeads).set({ emitCount: 0, emitBytes: EVENT_EMIT_DAILY_BYTES }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    const [webhook] = await appendEvents(seeded.project_id, [{ type: 'webhook.received', source: 'trigger:hook', data: { body: 'x'.repeat(1_000) } }]);
+    expect((await getEvent(seeded.project_id, webhook!.id, 'all'))!.data).toEqual(EVENT_DATA_WITHHELD);
+    await db.update(workspaceEventHeads).set({ emitBytes: 0 }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
   });
 
   test('retention drops the weekly partitions past the window and keeps the rest', async () => {

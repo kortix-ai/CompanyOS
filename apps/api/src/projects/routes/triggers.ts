@@ -9,6 +9,7 @@ import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gat
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { loadProjectAgents } from '../agents';
 import { assertMayRunAgent } from '../lib/agent-access';
+import { authorizeHandlerAgent } from '../lib/handler-agent';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { EVENT_BODY_KEYS, TRIGGER_MANIFEST_KEYS, TRIGGER_PATCH_SHAPE, TYPE_SPECIFIC_BODY_KEYS } from './trigger-patch-body';
@@ -407,6 +408,8 @@ export function registerTriggersRoutes(): void {
         });
         if (configurationError) return c.json(configurationError, 409);
       }
+      // A trigger never runs wider than its creator: the agent it starts (`default` resolved).
+      if (!draft.target) await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       // The channel or DM its runs post to, and who sees its threads.
       const placed = await resolveTriggerSpaceCreate(projectId, { ...loaded, bound: callerKortixSessionId(c) }, body, draft.agent);
       if ('error' in placed) return c.json(placed.error.body, placed.error.status);
@@ -612,6 +615,10 @@ export function registerTriggersRoutes(): void {
           if ('error' in draft) return { ok: false, error: draft.error, status: 400 };
           const mismatch = dmAgentMismatch(agentSpace, draft.agent);
           if (mismatch) return { ok: false, status: 400, ...mismatch };
+          // An edit that changes what the trigger starts asks about the new agent, as a create does.
+          if (!draft.target && ('agent' in body || 'target' in body || 'type' in body)) {
+            await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE);
+          }
           if (draft.type === 'event' && !resolveFeatureFlag(loaded.row.metadata, 'event_triggers')) {
             return { ok: false, error: featureDisabledBody('event_triggers').error, status: 403, code: 'feature_disabled' };
           }

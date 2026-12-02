@@ -6,19 +6,24 @@
  *   session:<id>   whoever may open that session
  *   thread:<key>   whoever may open the session the channel thread landed in
  *                  (a thread no session holds reads for nobody)
- *   runs           whoever may see one of the event's handler runs: a run with
- *                  no session, or one whose session they may open (the rule of
- *                  a trigger's run history)
+ *   app:<id>       whoever may see that App (its access policy)
+ *   runs           whoever may see one of the runs its source started (a
+ *                  webhook's, a connector subscription's, a manual fire's): a
+ *                  run with no session, or one whose session they may open,
+ *                  the rule of a trigger's run history. No such run: nobody.
  *
- * Session decisions are the session routes' own (`loadVisibleSessionsForList`).
- * A handler reads the same way as its owner (`handlerMayRead`); a kortix.yaml
- * handler has no owner and reads what every workspace member may read.
+ * Session decisions are the session routes' own (`loadVisibleSessionsForList`),
+ * App decisions the App routes' (`filterAppsVisibleToUser`). A handler reads
+ * the same way as its owner (`handlerMayRead`); a kortix.yaml handler has no
+ * owner and reads what every workspace member may read.
  */
-import { chatThreads, projectSessions, projectTriggerExecutions } from '@kortix/db';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { apps, chatThreads, projectSessions, projectTriggerExecutions } from '@kortix/db';
+import { and, eq, inArray, isNotNull, notInArray } from 'drizzle-orm';
+import { appTeamScope, filterAppsVisibleToUser, type AppAccessMode } from '../../apps/access';
 import type { WorkspaceEvent } from '../../events/envelope';
 import { db } from '../../shared/db';
 import { loadVisibleSessionsForList } from '../lib/session-visibility';
+import { redactRunPayload } from '../trigger-runs';
 import { privateSpaceMemberIds } from '../../shared/space-access';
 import type { ProjectRow } from '../lib/serializers';
 
@@ -28,15 +33,16 @@ export interface EventReader {
   binding: string | null;
 }
 
-type Grants = { users: string[]; sessions: string[]; threads: string[]; runs: boolean };
+type Grants = { users: string[]; sessions: string[]; threads: string[]; apps: string[]; runs: boolean };
 
 function grantsOf(event: Pick<WorkspaceEvent, 'audience'>): Grants | null {
   if (!event.audience) return null;
-  const grants: Grants = { users: [], sessions: [], threads: [], runs: false };
+  const grants: Grants = { users: [], sessions: [], threads: [], apps: [], runs: false };
   for (const grant of event.audience) {
     if (grant.startsWith('user:')) grants.users.push(grant.slice(5));
     else if (grant.startsWith('session:')) grants.sessions.push(grant.slice(8));
     else if (grant.startsWith('thread:')) grants.threads.push(grant.slice(7));
+    else if (grant.startsWith('app:')) grants.apps.push(grant.slice(4));
     else if (grant === 'runs') grants.runs = true;
   }
   return grants;
@@ -50,7 +56,13 @@ function threadKey(key: string): { platform: string; workspaceId: string; thread
   return { platform: key.slice(0, first), workspaceId: key.slice(first + 1, second), threadId: key.slice(second + 1) };
 }
 
-/** The sessions the scoped grants of these events point at: by thread, and by event (its runs). */
+/**
+ * The runs an event's source started itself. A matched handler's run (a log,
+ * App or change-request handler) never grants a read: anyone may build one.
+ */
+const HANDLER_RUN_SOURCES = ['log', 'app', 'change_request'];
+
+/** The sessions the scoped grants of these events point at: by thread, and by event (its source's runs). */
 async function scopedSessions(projectId: string, events: ReadonlyArray<WorkspaceEvent & { grants: Grants }>) {
   const threadKeys = [...new Set(events.flatMap((event) => event.grants.threads))];
   const runEvents = events.filter((event) => event.grants.runs).map((event) => event.id);
@@ -70,30 +82,41 @@ async function scopedSessions(projectId: string, events: ReadonlyArray<Workspace
     const rows = await db
       .select({ eventId: projectTriggerExecutions.eventId, sessionId: projectTriggerExecutions.sessionId })
       .from(projectTriggerExecutions)
-      .where(and(eq(projectTriggerExecutions.projectId, projectId), inArray(projectTriggerExecutions.eventId, runEvents)));
+      .where(and(eq(projectTriggerExecutions.projectId, projectId), inArray(projectTriggerExecutions.eventId, runEvents), notInArray(projectTriggerExecutions.source, HANDLER_RUN_SOURCES)));
     for (const row of rows) runsByEvent.set(row.eventId!, [...(runsByEvent.get(row.eventId!) ?? []), row.sessionId ?? null]);
   }
   return { byThread, runsByEvent };
 }
 
-/** The decision for one event, given the sessions the reader may open. */
+/** The Apps these grants name, with what their access decision needs. */
+async function grantedApps(projectId: string, appIds: readonly string[]) {
+  if (appIds.length === 0) return [];
+  return db
+    .select({ appId: apps.appId, accountId: apps.accountId, projectId: apps.projectId, accessMode: apps.accessMode, createdBy: apps.createdBy })
+    .from(apps)
+    .where(and(eq(apps.projectId, projectId), inArray(apps.appId, [...new Set(appIds)])));
+}
+
+/** The decision for one event, given the sessions and Apps the reader may open. */
 function granted(
   event: WorkspaceEvent & { grants: Grants },
   mayOpen: (sessionId: string) => boolean,
   userId: string | null,
   scoped: Awaited<ReturnType<typeof scopedSessions>>,
+  mayReadApp: (appId: string) => boolean,
 ): boolean {
   const { grants } = event;
   if (userId && grants.users.includes(userId)) return true;
   if (grants.sessions.some(mayOpen)) return true;
+  if (grants.apps.some(mayReadApp)) return true;
   if (grants.threads.some((key) => {
     const sessionId = scoped.byThread.get(key);
     return Boolean(sessionId && mayOpen(sessionId));
   })) return true;
   if (grants.runs) {
+    // A run with no session reads as a trigger's run history does; no run at all, for nobody.
     const runs = scoped.runsByEvent.get(event.id) ?? [];
-    // No run yet, or a run with no session: as public as a trigger's run history.
-    if (runs.length === 0 || runs.some((sessionId) => !sessionId || mayOpen(sessionId))) return true;
+    if (runs.some((sessionId) => !sessionId || mayOpen(sessionId))) return true;
   }
   return false;
 }
@@ -112,13 +135,26 @@ export async function visibleEvents(reader: EventReader, events: readonly Worksp
     ...scoped.byThread.values(),
     ...[...scoped.runsByEvent.values()].flat().filter((id): id is string => Boolean(id)),
   ];
-  const visible = await loadVisibleSessionsForList(reader.loaded, sessionIds, reader.binding, reader.binding, { triggerReaderRead: true, personRead: true });
+  const [visible, readableApps] = await Promise.all([
+    loadVisibleSessionsForList(reader.loaded, sessionIds, reader.binding, reader.binding, { triggerReaderRead: true, personRead: true }),
+    grantedApps(projectId, scopedEvents.flatMap((event) => event.grants.apps)).then(async (rows) =>
+      new Set((await filterAppsVisibleToUser(rows, reader.loaded.userId)).map((row) => row.appId))),
+  ]);
   const allowed = new Set(
     scopedEvents
-      .filter((event) => granted(event, (id) => visible.has(id), reader.loaded.userId, scoped))
+      .filter((event) => granted(event, (id) => visible.has(id), reader.loaded.userId, scoped, (id) => readableApps.has(id)))
       .map((event) => event.id),
   );
   return events.filter((event) => !event.audience || allowed.has(event.id));
+}
+
+/**
+ * An event as a reader gets it: who else may read it stays on the server, and
+ * a credential-named key reads `[redacted]`, as in a trigger's run history.
+ */
+export function publicEvent(event: WorkspaceEvent): Omit<WorkspaceEvent, 'audience'> {
+  const { audience: _audience, ...rest } = event;
+  return { ...rest, data: redactRunPayload(rest.data) as WorkspaceEvent['data'] };
 }
 
 /** One event: may this reader read it? */
@@ -162,10 +198,15 @@ export async function handlerMayRead(input: {
   }
   const scopedEvent = { ...input.event, grants };
   const scoped = await scopedSessions(input.project.projectId, [scopedEvent]);
-  const open = await workspaceSessions(input.project.projectId, [
-    ...grants.sessions,
-    ...scoped.byThread.values(),
-    ...[...scoped.runsByEvent.values()].flat().filter((id): id is string => Boolean(id)),
+  const [open, teamApps] = await Promise.all([
+    workspaceSessions(input.project.projectId, [
+      ...grants.sessions,
+      ...scoped.byThread.values(),
+      ...[...scoped.runsByEvent.values()].flat().filter((id): id is string => Boolean(id)),
+    ]),
+    // An App every member may see (`project`, `public`, `password`), not a private or restricted one.
+    grantedApps(input.project.projectId, grants.apps).then((rows) =>
+      new Set(rows.filter((row) => appTeamScope(row.accessMode as AppAccessMode) === 'team').map((row) => row.appId))),
   ]);
-  return granted(scopedEvent, (id) => open.has(id), null, scoped);
+  return granted(scopedEvent, (id) => open.has(id), null, scoped, (id) => teamApps.has(id));
 }

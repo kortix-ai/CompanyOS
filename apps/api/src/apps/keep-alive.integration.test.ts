@@ -14,7 +14,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 
 /** The App events of the test project, oldest first. */
-const appEvents = async () => (await (await import('../events/log')).listEvents(PROJECT_ID, { types: ['app.*'], limit: 500 })).reverse();
+const appEvents = async () => (await (await import('../events/log')).listEvents(PROJECT_ID, { types: ['app.*'], limit: 500, audiences: 'all' })).reverse();
 const stops: string[] = [];
 const wakes: string[] = [];
 const renewals: string[] = [];

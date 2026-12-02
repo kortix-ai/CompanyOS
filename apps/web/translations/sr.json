@@ -27098,6 +27098,11 @@
     "connectClaude": "Poveži Claude",
     "reconnectClaude": "Ponovo poveži Claude"
   },
+  "chatgptDeviceCode": {
+    "title": "Прво дозволите кодове уређаја у ChatGPT-у",
+    "description": "ChatGPT одбија овај кôд док пријава кодом уређаја није укључена. У ChatGPT-у отворите Settings → Security and login и укључите „Enable device code sign-in for Codex“. То се ради само једном.",
+    "openSettings": "Отвори ChatGPT подешавања"
+  },
   "contextReset": {
     "pill": "Нови контекст · цела историја сачувана",
     "pillRunning": "Ослобађање контекста…",

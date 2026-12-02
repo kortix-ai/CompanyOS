@@ -27098,6 +27098,11 @@
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
   },
+  "chatgptDeviceCode": {
+    "title": "先に ChatGPT でデバイスコードを許可してください",
+    "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
+    "openSettings": "ChatGPT の設定を開く"
+  },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
     "pillRunning": "コンテキストを空けています…",

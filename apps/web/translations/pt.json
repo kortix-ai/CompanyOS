@@ -27098,6 +27098,11 @@
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Reconectar Claude"
   },
+  "chatgptDeviceCode": {
+    "title": "Primeiro, permita códigos de dispositivo no ChatGPT",
+    "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
+    "openSettings": "Abrir configurações do ChatGPT"
+  },
   "contextReset": {
     "pill": "Contexto novo · histórico completo mantido",
     "pillRunning": "Liberando contexto…",

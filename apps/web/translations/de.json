@@ -27098,6 +27098,11 @@
     "connectClaude": "Claude verbinden",
     "reconnectClaude": "Claude erneut verbinden"
   },
+  "chatgptDeviceCode": {
+    "title": "Erst Gerätecodes in ChatGPT erlauben",
+    "description": "ChatGPT lehnt diesen Code ab, bis die Anmeldung per Gerätecode aktiviert ist. Öffne in ChatGPT Settings → Security and login und aktiviere „Enable device code sign-in for Codex“. Das ist nur einmal nötig.",
+    "openSettings": "ChatGPT-Einstellungen öffnen"
+  },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",
     "pillRunning": "Kontext wird frei…",

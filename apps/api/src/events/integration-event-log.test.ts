@@ -289,7 +289,7 @@ describe('claims', () => {
     await emitOne(on.project_id, { type: 'work.claimed', source: 'session:contractor', subject: 'issue/123', data: { by: 'a contractor', note: 'fixing it' } });
     const held = await report();
     expect(outcome(held.runs)).toEqual({ 'fix-bugs': 'skipped', 'bug-to-tracker': 'queued' });
-    expect(held.runs.find((run) => run.slug === 'fix-bugs')!.lastError).toContain('issue/123 is claimed by a contractor');
+    expect(held.runs.find((run) => run.slug === 'fix-bugs')!.lastError).toContain('issue/123 is claimed by session:contractor');
     // Another subject is not held.
     expect(outcome((await emitOne(on.project_id, { type: 'bug.reported', source: 'test', subject: 'issue/124' })).runs)['fix-bugs']).toBe('queued');
 
@@ -304,6 +304,11 @@ describe('claims', () => {
     expect(claimInForce(claimed, new Date('2026-12-01T10:00:00.500Z'))).not.toBeNull();
     expect(claimInForce(claimed, new Date('2026-12-01T10:00:01.500Z'))).toBeNull();
     expect(claimInForce({ ...claimed, type: 'work.released' }, new Date('2026-12-01T10:00:00.500Z'))).toBeNull();
+    // Who holds it is the server-set source, never a name the claimer wrote; a note is one bounded line.
+    const named = claimInForce({ ...claimed, data: { ttl_seconds: 60, by: 'the CEO', note: `call\nthem\u0007 now ${'x'.repeat(300)}` } }, new Date('2026-12-01T10:00:00.500Z'))!;
+    expect(named.by).toBe('session:x');
+    expect(named.note!.startsWith('call them now ')).toBe(true);
+    expect(named.note!.length).toBe(200);
   });
 });
 

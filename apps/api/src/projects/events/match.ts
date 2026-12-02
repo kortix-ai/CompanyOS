@@ -254,7 +254,15 @@ export function claimInForce(latest: { type: string; source: string; data: Recor
   const seconds = Number.isFinite(ttl) && ttl > 0 ? Math.min(ttl, 30 * 86_400) : CLAIM_DEFAULT_TTL_SECONDS;
   const until = new Date(latest.recordedAt.getTime() + seconds * 1000);
   if (until <= now) return null;
-  return { by: typeof latest.data.by === 'string' ? latest.data.by : latest.source, until, note: typeof latest.data.note === 'string' ? latest.data.note : null };
+  // Who holds it is the server-set source (`person:<id>`, `session:<id>`), never a name the claimer wrote.
+  return { by: latest.source, until, note: claimNote(latest.data.note) };
+}
+
+/** A claim's note as it may appear in a run's reason: one line of printable text, at most 200 characters. */
+function claimNote(note: unknown): string | null {
+  if (typeof note !== 'string') return null;
+  const line = note.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return line || null;
 }
 
 async function openClaim(projectId: string, subject: string, now: Date): Promise<OpenClaim | null> {

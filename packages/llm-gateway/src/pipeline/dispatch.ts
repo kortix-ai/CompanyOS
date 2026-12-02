@@ -226,11 +226,13 @@ function isBedrock(descriptor: UpstreamDescriptor): boolean {
 }
 
 // A Bedrock descriptor whose resolved id carries no profile prefix — the only
-// shape the inference-profile variant applies to.
+// shape the inference-profile variant applies to. An ARN or a path is never a
+// bare id: a profile prefix in front of it makes no valid id.
 function bedrockBareModelId(descriptor: UpstreamDescriptor): string | null {
   if (descriptor.kind !== 'bedrock') return null;
   const id = descriptor.resolvedModel;
-  if (!id || /^(global|us|eu|jp|apac|au|ca|sa|us-gov)\./.test(id)) return null;
+  if (!id || id.startsWith('arn:') || id.includes('/')) return null;
+  if (/^(global|us|eu|jp|apac|au|ca|sa|us-gov)\./.test(id)) return null;
   return id;
 }
 

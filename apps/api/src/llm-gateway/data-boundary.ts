@@ -23,6 +23,13 @@ import { normalizeBedrockInferenceProfileRegion } from './resolution/descriptors
 // bare id. No Bedrock model vendor has a two-letter name.
 const PROFILE_PREFIX = /^(global|apac|us-gov|[a-z]{2})\./;
 
+// The only id shapes the rule reads: dotted lowercase segments
+// (`vendor.model`, or `<profile>.vendor.model`) with an optional `:version`
+// suffix (`:0`, `:0:200k`). An ARN (`arn:aws:bedrock:…:inference-profile/…`
+// names its own regions), a path, or any other shape is refused, never read
+// as a bare id: an allow-list, so a shape AWS adds later fails closed.
+const MODEL_ID_SHAPE = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9_.-]*)+(:[a-z0-9]+){0,2}$/;
+
 const SUGGESTION =
   'Use your own Amazon Bedrock key with AWS_REGION set to an EU region (for example eu-central-1), ' +
   'and a bare or eu. model id. An account admin can change the EU data boundary in Workspace settings → Settings → Security.';
@@ -39,12 +46,12 @@ export function isEuAwsRegion(region: string | null | undefined): boolean {
 export function bedrockModelStaysInEu(modelId: string, region: string | null | undefined): boolean {
   if (!isEuAwsRegion(region)) return false;
   const invoked = normalizeBedrockInferenceProfileRegion(modelId, region);
-  const prefix = PROFILE_PREFIX.exec(invoked)?.[1];
-  return prefix === undefined || prefix === 'eu';
+  return isEuNativeBedrockId(invoked);
 }
 
 /** A Bedrock model id that names the EU itself: an `eu.` profile or a bare id, served without a rewrite. */
 export function isEuNativeBedrockId(modelId: string): boolean {
+  if (!MODEL_ID_SHAPE.test(modelId)) return false;
   const prefix = PROFILE_PREFIX.exec(modelId)?.[1];
   return prefix === undefined || prefix === 'eu';
 }

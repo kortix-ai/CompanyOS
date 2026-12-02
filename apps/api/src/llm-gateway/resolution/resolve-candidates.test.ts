@@ -1396,6 +1396,18 @@ describe('resolveCandidates — EU data boundary', () => {
     // Fail closed: any two-letter geography is a profile outside the EU, including ones AWS adds later.
     expect(await refusal(eu(), 'amazon-bedrock/in.openai.gpt-5.6-luna')).toMatchObject({ code: 'data_boundary' });
     expect(await refusal(eu(), 'amazon-bedrock/kr.moonshotai.kimi-k3')).toMatchObject({ code: 'data_boundary' });
+    // An id that names its own regions is never read as a bare id: an
+    // inference-profile ARN (even in an eu-* account), or any path.
+    expect(
+      await refusal(eu(), 'amazon-bedrock/arn:aws:bedrock:eu-central-1:000000000000:inference-profile/global.anthropic.claude-opus-4-8'),
+    ).toMatchObject({ code: 'data_boundary' });
+    expect(
+      await refusal(eu(), 'amazon-bedrock/arn:aws:bedrock:eu-central-1:000000000000:application-inference-profile/abc123'),
+    ).toMatchObject({ code: 'data_boundary' });
+    expect(await refusal(eu(), 'amazon-bedrock/anthropic.claude-opus-4-8/global')).toMatchObject({ code: 'data_boundary' });
+    // A bare id with a version, and an eu. profile, still pass.
+    expect((await resolveCandidates(eu(), 'amazon-bedrock/meta.llama3-1-70b-instruct-v1:0'))[0]).toMatchObject({ resolvedModel: 'meta.llama3-1-70b-instruct-v1:0' });
+    expect((await resolveCandidates(eu(), 'amazon-bedrock/eu.anthropic.claude-opus-4-8'))[0]).toMatchObject({ resolvedModel: 'eu.anthropic.claude-opus-4-8' });
     bedrock('us-east-1');
     expect(await refusal(eu(), 'amazon-bedrock/anthropic.claude-opus-4-8')).toMatchObject({ code: 'data_boundary' });
     // No region means us-east-1.

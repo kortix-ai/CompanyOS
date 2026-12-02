@@ -11,10 +11,16 @@ import { db } from '../../shared/db';
 import { jsonbSafeValue } from '../../shared/jsonb-safe';
 import { projectsView } from '../../workspaces/rows';
 import { type ChannelFile, type ChannelPort, type ChannelSessionPlan, routeChannelMessage } from '../core/conversation';
-import { recordChannelFailure } from '../core/delivery-health';
+import { recordChannelFailure, registerChannelAccountScope } from '../core/delivery-health';
 import { connectorReply } from '../core/prompt';
 import { listProjectsForWorkspace } from '../install-store';
-import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, type PhoneNumberAccount, resolveProjectForPhoneNumber } from './numbers';
+import {
+  isPhoneSenderAllowed,
+  listPhoneNumberAccounts,
+  loadPhoneNumberAccountForNumber,
+  type PhoneNumberAccount,
+  resolveProjectForPhoneNumber,
+} from './numbers';
 
 /**
  * Inbound texts and voicemails on the conversation core. A conversation is
@@ -99,6 +105,18 @@ export async function handlePhoneEvent(event: IntegrationEvent, run: { finalAtte
 }
 
 registerEventConsumer('phone.', handlePhoneEvent, { visibilityMs: 7 * 60_000, batch: 2 });
+
+// A private ("only me") number's delivery health is its owner's alone, as on the number list.
+registerChannelAccountScope('phone', {
+  async visible(projectId, userId) {
+    const numbers = await listPhoneNumberAccounts(projectId);
+    return new Set(numbers.filter((a) => a.ownerType === 'project' || a.ownerId === userId).map((a) => a.phoneNumber));
+  },
+  async privateOwner(projectId, number) {
+    const account = await loadPhoneNumberAccountForNumber(projectId, number);
+    return account?.ownerType === 'member' ? account.ownerId : null;
+  },
+});
 
 /** MMS pictures and files: Telnyx serves each at a short-lived URL. */
 function mediaFiles(data: PhoneEventData): ChannelFile[] {

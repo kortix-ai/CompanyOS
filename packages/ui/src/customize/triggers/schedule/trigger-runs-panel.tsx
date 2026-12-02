@@ -51,10 +51,12 @@ import {
   canReplay,
   inRunRange,
   isDefaultSource,
+  logEventOf,
   runState,
   runsInFlight,
 } from './trigger-runs-logic';
 import { fireResultToast } from './trigger-toast';
+import { workspaceEventHref } from '../events/events-href';
 
 const absoluteFormatter = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
@@ -377,6 +379,7 @@ export function RunRow({
   initialOpen?: boolean;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
+  const tEvents = useTranslations('workspaceEvents');
   const locale = useLocale();
   const [open, setOpen] = useState(initialOpen);
   const state = runState(run);
@@ -392,6 +395,9 @@ export function RunRow({
   const eventHref = appEvent && appsHref
     ? `${appsHref}?app=${encodeURIComponent(appEvent.app)}${appEvent.id ? `&event=${encodeURIComponent(appEvent.id)}` : ''}`
     : null;
+  // A workspace event run (any log trigger): the event it reacted to, and that event in the Events view.
+  const logEvent = appEvent ? null : logEventOf(run.payload);
+  const logEventHref = logEvent ? workspaceEventHref(projectId, logEvent.id) : null;
   const replayButton = (className?: string) =>
     replay ? (
       <Button
@@ -446,6 +452,11 @@ export function RunRow({
             </span>
             {showsReason && error ? (
               <span className="text-muted-foreground min-w-0 truncate">{error}</span>
+            ) : logEvent ? (
+              <span className="text-muted-foreground flex min-w-0 items-baseline gap-2 truncate font-mono">
+                <span className="shrink-0">{logEvent.type}</span>
+                {logEvent.subject ? <span className="min-w-0 truncate">{logEvent.subject}</span> : null}
+              </span>
             ) : run.replay_of ? (
               <Badge variant="secondary" size="sm" className="font-sans normal-case">
                 {t.raw('textc8dae6371b33')}
@@ -528,6 +539,16 @@ export function RunRow({
                   </span>
                 </div>
               ) : null}
+              {logEvent ? (
+                <div className="flex gap-3 text-xs">
+                  <span className="text-muted-foreground w-22 shrink-0">
+                    {t.raw('text4e1f49a9c8ae')}
+                  </span>
+                  <span className="text-foreground min-w-0 font-mono [overflow-wrap:anywhere]">
+                    {logEvent.subject ? `${logEvent.type} ${logEvent.subject}` : logEvent.type}
+                  </span>
+                </div>
+              ) : null}
               {error ? (
                 <div className="flex gap-3 text-xs">
                   <span className="text-muted-foreground w-22 shrink-0">
@@ -536,7 +557,7 @@ export function RunRow({
                   <span className="text-foreground min-w-0 break-words">{error}</span>
                 </div>
               ) : null}
-              {replay || run.session_id || eventHref ? (
+              {replay || run.session_id || eventHref || logEventHref ? (
                 <div className="flex gap-1 pt-1">
                   {replayButton()}
                   {run.session_id ? (
@@ -549,6 +570,14 @@ export function RunRow({
                       <Link href={projectSessionHref(projectId, run.session_id)}>
                         <ArrowSquareOutIcon className="size-3 shrink-0" />
                         {t.raw('textb205bb47f81a')}
+                      </Link>
+                    </Button>
+                  ) : null}
+                  {logEventHref ? (
+                    <Button variant="ghost" size="xs" className="text-muted-foreground gap-1.5 text-xs" asChild>
+                      <Link href={logEventHref}>
+                        <ArrowSquareOutIcon className="size-3 shrink-0" />
+                        {tEvents('openEvent')}
                       </Link>
                     </Button>
                   ) : null}

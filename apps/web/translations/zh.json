@@ -4099,7 +4099,8 @@
     },
     "art": {
       "workspace": "你的工作区",
-      "shared": "共享的智能体、技能和记忆"
+      "shared": "共享的智能体、技能和记忆",
+      "changeRequest": "更改请求"
     }
   },
   "firstChat": {
@@ -22386,6 +22387,7 @@
     "addMcpFailed": "无法添加 MCP 服务器",
     "install": "安装",
     "installNamed": "安装 {name}",
+    "selectNamed": "选择 {name}",
     "added": "已添加",
     "installedIn": "已安装在 {project}",
     "installedHere": "已安装",

@@ -4099,7 +4099,8 @@
     },
     "art": {
       "workspace": "Votre workspace",
-      "shared": "Agents, skills et mémoire partagés"
+      "shared": "Agents, skills et mémoire partagés",
+      "changeRequest": "demande de modification"
     }
   },
   "firstChat": {
@@ -22386,6 +22387,7 @@
     "addMcpFailed": "Impossible d'ajouter le serveur MCP",
     "install": "Installer",
     "installNamed": "Installer {name}",
+    "selectNamed": "Sélectionner {name}",
     "added": "Ajouté",
     "installedIn": "Installé dans {project}",
     "installedHere": "Installé",

@@ -385,14 +385,15 @@ describe('turnWorkSplit (KRTX-2113, web TurnToolBlocks fold)', () => {
       data: { id: 'reminder.0123456789ab' },
     });
     const read = tool('read');
-    const remind = tool('kortix_schedules', { input: { action: 'follow_up' }, output });
+    const remindId = 'call_remind';
+    const remind = tool('kortix_schedules', { input: { action: 'follow_up' }, output }, remindId);
     const final = text('Reminder set.');
     const blocks = blocksOf([read, remind, final]);
-    const split = turnWorkSplit(turnSegments(blocks, new Set([remind.callID])), false);
+    const split = turnWorkSplit(turnSegments(blocks, new Set([remindId])), false);
     expect(split?.work.map((s) => s.kind)).toEqual(['burst']);
-    expect(split?.hoisted.map((s) => (s.kind === 'standalone' ? s.block.call_id : null))).toEqual([remind.callID]);
+    expect(split?.hoisted.map((s) => (s.kind === 'standalone' ? s.block.call_id : null))).toEqual([remindId]);
     // Only the notice was work: nothing left to fold.
-    expect(turnWorkSplit(turnSegments(blocksOf([remind, text('Reminder set.')]), new Set([remind.callID])), false)).toBeNull();
+    expect(turnWorkSplit(turnSegments(blocksOf([remind, text('Reminder set.')]), new Set([remindId])), false)).toBeNull();
   });
 
   test('settled with no work (text, or deliverable + text): null', () => {

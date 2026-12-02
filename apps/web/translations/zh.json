@@ -21630,7 +21630,8 @@
       "text7085530253b0": "此邮箱未经验证：此服务器不通过邮件确认注册，因此该地址属于最先注册的人。只有在你知道是谁注册的情况下，才将其设为管理员。",
       "text56b85b1967c1": "工作区 · 法律",
       "text0d26fd7a76f6": "dpa 数据处理协议 数据处理附录 data processing addendum gdpr 法律 合同 签署 签名 隐私",
-      "textb63ea0e1cfef": "DPA 规定了 Kortix 为此工作区处理个人数据的条件。签署是可选的。"
+      "textb63ea0e1cfef": "DPA 规定了 Kortix 为此工作区处理个人数据的条件。签署是可选的。",
+      "text077a293d1263": "空间"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",

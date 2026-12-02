@@ -7,10 +7,16 @@ import { chargePhoneMessage } from './billing';
 import { handlePhoneCallEvent } from './calls';
 import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber } from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
-import { storePhoneMessage, updatePhoneMessage } from './store';
+import { countInboundPhoneMessages, storePhoneMessage, updatePhoneMessage } from './store';
+import { recordChannelFailure } from '../core/delivery-health';
 import { telnyxMessage, telnyxSignatureValid } from './telnyx-api';
 
 export const phoneWebhookApp = makeOpenApiApp();
+
+/** Texts per hour from one person that start agent turns. */
+const TEXTS_PER_HOUR = 30;
+/** The same, when the other side is a Kortix number: an agent. */
+const AGENT_PEER_TEXTS_PER_HOUR = 10;
 
 /**
  * Telnyx's webhook for every number: messages (`message.*`) and calls
@@ -115,6 +121,19 @@ async function receiveMessage(payload: Record<string, unknown>): Promise<{ ok: t
   // STOP, HELP and START are the carrier's: Telnyx answers and blocks them itself.
   if (/^\s*(stop|stopall|unsubscribe|cancel|end|quit|help|info|start)\s*$/i.test(m.text)) return { ok: true, ignored: true };
   if (!isPhoneSenderAllowed(from, account.senderPolicy)) return { ok: true, ignored: true };
+  // Two agents texting each other never stop on their own: past the cap, a
+  // conversation's texts are stored but start no agent turn for the hour.
+  const cap = (await resolveProjectForPhoneNumber(from)) ? AGENT_PEER_TEXTS_PER_HOUR : TEXTS_PER_HOUR;
+  if ((await countInboundPhoneMessages(projectId, number, from, new Date(Date.now() - 60 * 60_000))) > cap) {
+    await recordChannelFailure({
+      projectId,
+      platform: 'phone',
+      workspaceId: number,
+      code: 'phone_conversation_rate_limited',
+      message: `${from} sent more than ${cap} texts in an hour: the agent reads them again after the hour. Its texts are kept.`,
+    });
+    return { ok: true, ignored: true };
+  }
   await emitIntegrationEvent(
     phoneEvent(projectId, PHONE_MESSAGE_EVENT, { number, from, message_id: m.id, text: m.text, media: m.media }, m.received_at ?? undefined),
   );

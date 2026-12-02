@@ -14,7 +14,7 @@ import {
   type PhoneCallRow,
   updatePhoneCall,
 } from './store';
-import { dialTelnyx, telnyxCallAction, TelnyxApiError, telnyxStreamParams } from './telnyx-api';
+import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxStreamParams } from './telnyx-api';
 
 /**
  * Calls on Telnyx Call Control. One `phone_calls` row per call leg, keyed by
@@ -186,7 +186,8 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
       return;
     }
     case 'call.recording.transcription.saved': {
-      const text = String(payload.transcription_text ?? '').trim();
+      // Telnyx names the audio channel first ("Channel 0: …"): the words are what follow.
+      const text = String(payload.transcription_text ?? '').replace(/^\s*Channel \d+:\s*/i, '').trim();
       if (row && text) await appendToPhoneCall(cc, 'transcript', { who: 'caller', text, at: occurredAt });
       if (row && state?.m === 'voicemail') {
         await emitIntegrationEvent(
@@ -261,6 +262,7 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
   const state: PhoneClientState = { p: projectId, c: account.connectionId, m: mode };
   const answer = {
     client_state: encodeClientState(state),
+    ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl(), webhook_url_method: 'POST' } : {}),
     ...(mode === 'agent' ? telnyxStreamParams(phoneMediaUrl(state)) : {}),
   };
   if (mode === 'agent') {

@@ -206,6 +206,15 @@ async function startReplicaServices(kind: ProcessKind) {
   // Warm the maintenance config, so a fresh pod serves the stored config from
   // request #1, not the cold-cache default.
   await maintenanceSetting.refresh().catch(() => {});
+  // The phone channel's Telnyx webhooks follow KORTIX_URL (a local tunnel moves on every start).
+  if (serving && config.TELNYX_API_KEY && config.KORTIX_URL) {
+    void import('./channels/phone/telnyx-api')
+      .then((m) => m.ensureTelnyxWebhookTargets(config.KORTIX_URL!))
+      .then((changed) => {
+        if (changed.length) appLogger.info('[phone] Telnyx webhooks now point at this API', { changed });
+      })
+      .catch((err) => appLogger.warn('[phone] Telnyx webhook targets not checked', { error: err instanceof Error ? err.message : String(err) }));
+  }
   // The durable job queue (Capture ingest, held connector calls): every web process runs jobs.
   if (serving && (config.KORTIX_WORKERS_ENABLED || config.KORTIX_JOB_WORKER_ENABLED)) startJobWorker();
   if (config.KORTIX_WORKERS_ENABLED) {

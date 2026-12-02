@@ -28,6 +28,15 @@ export class TelnyxApiError extends Error {
   }
 }
 
+/**
+ * Where Telnyx reports a call's and a message's events: this API. Passed on
+ * every dial, answer and send, so an event never goes to the URL Telnyx cached
+ * for the app before a local tunnel moved (it kept the old one for minutes).
+ */
+export function phoneWebhookUrl(): string | undefined {
+  return config.KORTIX_URL ? `${config.KORTIX_URL.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx` : undefined;
+}
+
 /** Whether this server can add numbers: a key and this environment's profiles. */
 export function telnyxConfigured(): boolean {
   return Boolean(config.TELNYX_API_KEY && config.TELNYX_MESSAGING_PROFILE_ID && config.TELNYX_CALL_CONTROL_APP_ID);
@@ -269,6 +278,7 @@ export async function sendTelnyxMessage(input: {
       to: input.to,
       ...(input.text ? { text: input.text } : {}),
       ...(input.mediaUrls?.length ? { media_urls: input.mediaUrls, type: 'MMS' } : {}),
+      ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl() } : {}),
     },
   });
   return telnyxMessage(r.data);
@@ -317,6 +327,7 @@ export async function dialTelnyx(input: {
       to: input.to,
       client_state: input.clientState,
       timeout_secs: input.timeoutSecs ?? 30,
+      ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl(), webhook_url_method: 'POST' } : {}),
       ...(input.detectMachine ? { answering_machine_detection: 'detect' } : {}),
       ...(input.streamUrl ? telnyxStreamParams(input.streamUrl) : {}),
     },
@@ -338,6 +349,31 @@ export async function getTelnyxRecording(id: string): Promise<{ id: string; url:
     duration_ms: typeof r.data.duration_millis === 'number' ? r.data.duration_millis : null,
     status: String(r.data.status ?? ''),
   };
+}
+
+// ── Webhook targets ────────────────────────────────────────────────────────
+
+/**
+ * Point this environment's messaging profile and Call Control app at
+ * `<origin>/v1/webhooks/phone/telnyx` when they point elsewhere. A local stack's
+ * tunnel URL changes on every start; a deployed one never moves, so there the
+ * check changes nothing. Returns the targets it changed.
+ */
+export async function ensureTelnyxWebhookTargets(origin: string): Promise<string[]> {
+  if (!telnyxConfigured()) return [];
+  const url = `${origin.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx`;
+  const changed: string[] = [];
+  const profile = await telnyxRequest<{ data: { webhook_url: string | null } }>(`/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID!)}`);
+  if (profile.data.webhook_url !== url) {
+    await telnyxRequest(`/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID!)}`, { method: 'PATCH', body: { webhook_url: url } });
+    changed.push('messaging_profile');
+  }
+  const app = await telnyxRequest<{ data: { webhook_event_url: string | null } }>(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`);
+  if (app.data.webhook_event_url !== url) {
+    await telnyxRequest(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`, { method: 'PATCH', body: { webhook_event_url: url } });
+    changed.push('call_control_application');
+  }
+  return changed;
 }
 
 // ── Webhook signature ──────────────────────────────────────────────────────

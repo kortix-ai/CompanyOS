@@ -305,7 +305,7 @@ function numberView(a: PhoneNumberAccount) {
     inbound_calls: a.inboundCalls,
     forward_to: a.forwardTo,
     outbound: a.outbound,
-    sender_policy: a.senderPolicy,
+    sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
   };
 }
 

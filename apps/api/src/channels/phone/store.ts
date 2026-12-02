@@ -243,3 +243,20 @@ export async function unpricedPhoneMessages(before: Date, limit: number): Promis
     .where(and(isNull(phoneMessages.costUsd), lt(phoneMessages.createdAt, before), sql`${phoneMessages.createdAt} > now() - interval '3 days'`))
     .limit(limit);
 }
+
+/** Inbound texts of one conversation since `since`: the loop guard reads it. */
+export async function countInboundPhoneMessages(projectId: string, number: string, counterpart: string, since: Date): Promise<number> {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(phoneMessages)
+    .where(
+      and(
+        eq(phoneMessages.projectId, projectId),
+        eq(phoneMessages.number, number),
+        eq(phoneMessages.counterpart, counterpart),
+        eq(phoneMessages.direction, 'inbound'),
+        sql`${phoneMessages.createdAt} >= ${since.toISOString()}`,
+      ),
+    );
+  return row?.n ?? 0;
+}

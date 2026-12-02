@@ -27,7 +27,7 @@ export const SUBPROCESSOR_NOTICE_DAYS = 30;
 /** The time a merged row has to reach prod before its notice gives fewer than 30 days. */
 export const SUBPROCESSOR_RELEASE_DAYS = 7;
 
-export const SUBPROCESSORS_UPDATED = "2026-11-19";
+export const SUBPROCESSORS_UPDATED = "2026-12-02";
 
 /** The first day `row` may process customer personal data (`YYYY-MM-DD`), or null for an established row. */
 export function subprocessorEffectiveDate(row: Subprocessor): string | null {
@@ -172,6 +172,13 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     purpose:
       "Transactional email delivery (fallback providers); agent email inboxes, when you connect one (Resend)",
     location: "United States",
+  },
+  {
+    name: "Telnyx LLC",
+    purpose:
+      "Agent phone numbers: text messages, calls and call recordings, when you add a number",
+    location: "United States",
+    addedOn: "2026-12-02",
   },
   {
     name: "Better Stack, Inc.",

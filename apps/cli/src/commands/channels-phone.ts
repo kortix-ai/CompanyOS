@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { ApiError } from '../api/client.ts';
 import { toWorkspaceAlias } from '../command-argv.ts';
 import { emitJson, fail, query, resolveProjectContext, surfaceApiError } from '../command-helpers.ts';
@@ -25,6 +26,8 @@ export interface PhoneNumberView {
   forward_to: string | null;
   outbound: PhoneOutbound;
   greeting: string | null;
+  /** kortix: on Kortix's Telnyx account, paid from credits; own: the workspace's own Telnyx account. */
+  carrier_account?: 'kortix' | 'own';
   created_at: string;
   delivery?: {
     failing_since: string | null;
@@ -260,14 +263,20 @@ export async function phoneCommand(
     }
     if (extra.country && !/^[A-Za-z]{2}$/.test(extra.country)) return fail('--country is a 2-letter ISO code, e.g. US.');
     if (!extra.yes && (json || !interactive())) {
-      return fail('`add` buys a real phone number. Workspace credits pay its setup and its rent every 30 days until you release it. Pass --yes to buy it.');
+      return fail(
+        extra.apiKey
+          ? '`add --api-key` attaches the number from your Telnyx account, or buys one there that Telnyx bills you for. Pass --yes to go ahead.'
+          : '`add` buys a real phone number. Workspace credits pay its setup and its rent every 30 days until you release it. Pass --yes to buy it.',
+      );
     }
   } else if (action === 'set') {
     if (!ref) return fail('Usage: kortix channels phone set <number|connection_id> [options]');
   } else if (action === 'rm' || action === 'remove' || action === 'release') {
     if (!ref) return fail('Usage: kortix channels phone rm <number|connection_id> --yes');
     if (!extra.yes) {
-      return fail(`\`rm\` releases ${ref} to the carrier. The number cannot be recovered. Pass --yes to release it.`);
+      return fail(
+        `\`rm\` removes ${ref} from this workspace. A number Kortix bought goes back to the carrier and cannot be recovered; a number from your own Telnyx account stays there. Pass --yes to remove it.`,
+      );
     }
   } else if (!['numbers', 'ls', 'list', 'status'].includes(action)) {
     return fail(`unknown phone action "${action}": numbers|search|add|set|rm`);
@@ -357,6 +366,9 @@ export async function phoneCommand(
         if (extra.share) body.share = extra.share;
         if (extra.label) body.label = extra.label;
         if (extra.agent) body.agent_name = extra.agent;
+        // Your own Telnyx account: the number is attached (or bought) there, and Telnyx bills you directly.
+        const apiKey = extra.apiKey === '-' ? readFileSync(0, 'utf-8').trim() : extra.apiKey;
+        if (apiKey) body.api_key = apiKey;
         const added = await ctx.client.post<PhoneNumberView>(`${base}/numbers`, body);
         if (json) {
           emitJson(added);

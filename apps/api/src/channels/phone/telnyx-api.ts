@@ -168,6 +168,7 @@ export async function searchTelnyxNumbers(account: TelnyxAccount, input: {
   contains?: string;
   limit?: number;
 }): Promise<TelnyxAvailableNumber[]> {
+  // Telnyx answers a search with no match as an error; for a caller it is an empty list.
   const r = await telnyxRequest<{ data: any[] }>(account.apiKey, '/available_phone_numbers', {
     query: {
       'filter[country_code]': input.country.toUpperCase(),
@@ -178,6 +179,9 @@ export async function searchTelnyxNumbers(account: TelnyxAccount, input: {
       // Every number Kortix sells texts and calls.
       'filter[features]': ['sms', 'voice'],
     },
+  }).catch((err: unknown) => {
+    if (err instanceof TelnyxApiError && /no numbers found/i.test(err.message)) return { data: [] };
+    throw err;
   });
   return (r.data ?? []).map((n) => ({
     phone_number: n.phone_number,

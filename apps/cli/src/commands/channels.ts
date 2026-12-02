@@ -97,8 +97,15 @@ Phone (Telnyx, experimental — kortix workspaces features enable phone_channel)
                                   --outbound replies_only|any,
                                   --greeting <text> | --no-greeting,
                                   --allow <+number,…> | --allow-all, --label.
-  phone rm <number> --yes         RELEASE the number to the carrier. It cannot
-                                  be recovered. --yes is required.
+  phone add --api-key <KEY…> [<+number>]
+                                  Your own Telnyx account (\`-\` reads the key
+                                  from stdin): a number it holds is attached,
+                                  else one is bought there. Telnyx bills you;
+                                  Kortix charges no credits for it.
+  phone rm <number> --yes         Remove the number. One Kortix bought goes back
+                                  to the carrier and cannot be recovered; one
+                                  from your own Telnyx account stays there.
+                                  --yes is required.
   In a session, the agent texts and calls through the connector:
     kortix connectors call kortix_phone.<action> '<json>'
     Actions: get_number, list_numbers, send_message, get_message,

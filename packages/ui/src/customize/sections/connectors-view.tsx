@@ -130,6 +130,7 @@ import {
   EmailInboxHome,
   EmailSenderPolicyDialog,
 } from '../connectors/detail/email-inboxes';
+import { ChannelDeliveryFailure } from './component/channel-delivery-failure';
 import { credentialWriteTarget, oauth2DiscoveryConnectionKey } from './connector-credential-target';
 import {
   buildOAuth2ApplicationInput,
@@ -714,8 +715,10 @@ export function ConnectionsList({
           : null;
   // Re-open the credential entry for an existing direct-provider account —
   // wired from the row menu ("Set credential") and reused right after
-  // `useAddAccount` creates a brand new one.
-  const setCredential = isDirectProvider
+  // `useAddAccount` creates a brand new one. Never for a connector whose
+  // credential Kortix mints (`platform`, the Agent Authenticator): a pasted
+  // value would replace the account's encrypted key ring.
+  const setCredential = isDirectProvider && connector.credentialSource !== 'platform'
     ? (connection: Connection) =>
         openCredential({
           connectionId: connection.connection_id,
@@ -739,6 +742,10 @@ export function ConnectionsList({
           ? [
               inbox.email !== connection.label ? <span key="address">{inbox.email}</span> : null,
               <EmailInboxHome key="home" inbox={inbox} />,
+              // Its emails start no session until the cause is fixed: say so on the row.
+              inbox.delivery?.failing_since ? (
+                <ChannelDeliveryFailure key="delivery" outcome={inbox.delivery} unit="email" />
+              ) : null,
             ]
           : undefined
       }
@@ -877,7 +884,8 @@ export function ConnectionsList({
                 canManageConnections={canManageConnections}
                 accountId={accountId}
                 everyoneLabel={everyoneLabel}
-                hint={tI18nComplete.raw('text99953938d987')}
+                // Kortix mints a platform account's credential: there is no next step.
+                hint={connector.credentialSource === 'platform' ? undefined : tI18nComplete.raw('text99953938d987')}
                 disabled={adding || disabled}
                 autoFocus
               />

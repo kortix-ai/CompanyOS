@@ -5,12 +5,28 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-### Changed (the Sidebar rail flag is withdrawn)
-- The `sidebar_rail` project flag ("Sidebar rail", experimental, off by default) is withdrawn
-  (2026-11-30): the desktop icon rail beside the sidebar was removed, and navigation lives in the
-  one sidebar. `FeatureFlagKey` keeps `sidebar_rail`, marked `@deprecated`; `FEATURE_FLAG_KEYS`
-  no longer lists it, the API no longer sends `experimental.sidebar_rail`, and
-  `useFeatureFlag(projectId, 'sidebar_rail')` reports `enabled: false`.
+### Added (feature flags `config_volume` and `change_request_automerge`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `config_volume`: the workspace config on one
+  versioned Platinum volume. Operator-only and off by default; the API lists it only while it is
+  on, and no feature code reads it yet. `KortixProject.experimental.config_volume` carries it.
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_automerge`: an agent's change
+  request will merge by itself when the flag is on and the agent holds `project.config.automerge`.
+  Operator-only and off by default; the API lists it only while it is on, and no feature code
+  reads it yet. The reader lands in a later change. `KortixProject.experimental.change_request_automerge`
+  carries it.
+
+### Added (channel delivery health; additive)
+- `getChannelDeliveryHealth(projectId)` and `kortix.project(id).channels.health()`: `GET
+  /workspaces/{id}/channels/health`, one `ChannelDeliveryHealth` per channel install that has
+  received a message: `platform`, `workspace_id`, the open failure streak (`failing_since`,
+  `failure_count`) and the last failure (`last_failure_at`, `last_failure_code`,
+  `last_failure_message`) and success (`last_success_at`). A failed message starts no session.
+- `EmailInbox.delivery`: the same outcome for one inbox (`ChannelDeliveryOutcome`), `null` until
+  its first email. Optional: an older API does not send it.
+- `INBOX_NOTIFICATION_KINDS` and `DEFAULT_NOTIFICATION_PREFERENCES` list `channel_failed` (push
+  and email on) and `channel_recovered` (push on, email off): a channel stops turning its
+  messages into sessions, or works again. They go to the workspace managers and a private
+  inbox's owner.
 
 ### Added (session statistics; additive)
 - `getSessionStats(messages)`: a transcript's message count, `getSessionCost`, the five

@@ -27,7 +27,7 @@ import {
   type SessionWithheldSecrets,
 } from '../projects/lib/session-secret-reach';
 import { isValidSecretName, projectSecretsDeletedSince, writeSharedProjectSecret } from '../projects/secrets';
-import { browserLoginSavedPrompt, saveBrowserLoginsFromLink } from '../projects/surface';
+import { browserLoginSavedPrompt, saveBrowserLoginsFromLink, secretValueWriteRefusalFor } from '../projects/surface';
 import { writeWorkspaceProviderKey } from '../secrets/llm-credential-move';
 import { clearSecretAudience, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveUserIdentities } from '../projects/lib/user-identity';
@@ -354,6 +354,21 @@ setupLinksPublicApp.openapi(createRoute({
       }
       return { saved: outcome.saved, providerKeys: [] as Array<{ name: string; value: string }>, logins: true };
     }
+    // Every value first, before any write: a link that names two keys must
+    // not save one and refuse the other. A value the sandbox environment
+    // cannot carry would make every spawn in the workspace's sandboxes fail.
+    for (const [rawName, rawValue] of Object.entries(values)) {
+      const name = rawName.toUpperCase();
+      if (!allowed.has(name) || typeof rawValue !== 'string' || !rawValue) continue;
+      const refusal = await secretValueWriteRefusalFor({
+        projectId: resolved.projectId,
+        label: name,
+        name,
+        value: rawValue,
+        envDelivered: payload.scope === 'runtime',
+      });
+      if (refusal) return c.json(refusal, 400);
+    }
     let spent = 0;
     const saved: string[] = [];
     const providerKeys: Array<{ name: string; value: string }> = [];
@@ -364,12 +379,15 @@ setupLinksPublicApp.openapi(createRoute({
       if (!allowed.has(name) || !isValidSecretName(name)) continue;
       const value = typeof rawValue === 'string' ? rawValue : '';
       if (!value) continue;
-      const [login] = await db.select({ consumer: projectSecrets.consumer }).from(projectSecrets)
+      const [login] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked }).from(projectSecrets)
         .where(and(
           eq(projectSecrets.projectId, resolved.projectId),
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
+      if (login?.consumer === 'connector' && login.strategy === 'runtime' && login.strategyLocked) {
+        return c.json({ error: `${name} is an App-only credential and cannot be replaced through this link.` }, 409);
+      }
       if (login?.consumer === 'browser') {
         return c.json({ error: `${name} is a website login. Ask the agent for a login link instead.` }, 409);
       }

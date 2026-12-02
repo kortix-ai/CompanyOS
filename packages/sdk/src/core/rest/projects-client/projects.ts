@@ -150,8 +150,14 @@ export type FeatureFlagKey =
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
-  /** @deprecated Withdrawn 2026-11-30 — the desktop icon rail beside the sidebar was removed; navigation is the one sidebar. The API no longer lists, resolves, or accepts it. Removed in the next major. */
+  /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default; no feature code reads it yet. */
+  | 'config_volume'
+  /** Change-request auto-merge: an agent that holds `project.config.automerge` has its change merged by itself. Operator-only, off by default; no feature code reads it yet. */
+  | 'change_request_automerge'
+  /** Agent Authenticator: the Kortix Agent Authenticator connector (two-factor keys and codes for agents). Off by default. */
+  | 'agent_authenticator'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -189,8 +195,7 @@ type GraduatedFeatureFlagKey =
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
-  | 'chrome'
-  | 'sidebar_rail';
+  | 'chrome';
 /** The keys `KortixProject.experimental` carries on every response. */
 type ServedFeatureFlagKey = Exclude<FeatureFlagKey, GraduatedFeatureFlagKey>;
 
@@ -220,6 +225,10 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'calendar',
   'review_swipe',
   'platinum_cache',
+  'sidebar_rail',
+  'config_volume',
+  'change_request_automerge',
+  'agent_authenticator',
 ] as const;
 
 /**
@@ -248,7 +257,7 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (none since `workspace_volume` graduated on 2026-11-23). The
+   * True for an internal-only flag (`config_volume` and `change_request_automerge` today). The
    * catalog lists one only while it is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.

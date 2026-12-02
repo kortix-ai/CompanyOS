@@ -68,7 +68,7 @@ export function registerSetupLinksRoutes(): void {
         ...errors(400, 404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       // Floor 'read'; project.secret.write is the real gate — the same leaf as
@@ -240,7 +240,7 @@ export function registerSetupLinksRoutes(): void {
         ...errors(400, 403, 404, 409, 501),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const body = await readJsonObject(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -300,6 +300,17 @@ export function registerSetupLinksRoutes(): void {
                 'already on this project — connect it the way that provider is connected rather ' +
                 'than adding it to kortix.yaml again.',
               code: 'CONNECTOR_PROVIDER_UNSUPPORTED',
+            },
+            409,
+          );
+        }
+        if (eligibility.reason === 'kortix_minted') {
+          return c.json(
+            {
+              error:
+                `"${slug}" needs no sign-in: Kortix creates each account's credential, and its accounts are ready to call. ` +
+                `A person adds another account in Settings → Connectors → ${slug} → Add account.`,
+              code: 'CONNECTOR_NEEDS_NO_SIGN_IN',
             },
             409,
           );

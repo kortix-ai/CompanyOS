@@ -62,6 +62,7 @@ import {
   summarizeDeliverySync,
 } from '../lib/secret-writes';
 import { SECRET_DELIVERY_NEEDS_PERSON, resolveSecretWriteInput } from '../lib/secret-write-input';
+import { secretIsEnvDelivered, secretValueWriteRefusalFor } from '../lib/secret-env-budget';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { loadConnectionSharing } from '../lib/connection-sharing';
 import {
@@ -74,6 +75,7 @@ import {
 
 import { registerSecretRateLimitRoutes } from './secret-rate-limit';
 import { registerSecretPersonalRoutes } from './secret-personal';
+import { registerSecretServiceAccountRoutes } from './secret-service-account';
 import { registerSecretSyncRoutes } from './secret-sync';
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -107,6 +109,7 @@ export function registerSecretsRoutes(): void {
   registerSecretRateLimitRoutes();
   registerSecretPersonalRoutes();
   registerSecretSyncRoutes();
+  registerSecretServiceAccountRoutes();
 
   // GET /v1/projects/:projectId/secrets
   // Readable by any project member: returns each secret IDENTIFIER as the
@@ -148,7 +151,7 @@ export function registerSecretsRoutes(): void {
           ...errors(404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const started = performance.now();
     const stages: Record<string, number> = {};
@@ -354,11 +357,11 @@ export function registerSecretsRoutes(): void {
           },
         },
       responses: {
-          200: json(SecretWriteResultSchema, 'The created secret'),
-          ...errors(400, 404, 409),
+          200: json(SecretWriteResultSchema.or(z.object({ identifier: z.string(), name: z.string(), strategy: z.string(), consumer: z.string(), configured: z.boolean(), stored_in: z.string(), secret_resource_id: z.string(), provider_id: z.string(), delivery_sync: z.null(), verification: z.object({}).passthrough().nullable() })), 'The created secret'),
+          ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const body = await readJsonObject(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -379,7 +382,7 @@ export function registerSecretsRoutes(): void {
     // a name the gateway reads.
     // A write with no consumer to an existing provider key row (the web
     // secrets manager, an agent) is the same provider key write.
-    const redirectProviderKey = async (): Promise<Response | null> => {
+    const redirectProviderKey = async () => {
       if (sharedWith.value && sharedWith.value.length > 0) {
         return c.json({
           error: 'A provider key is shared from Models → Providers, not with shared_with.',
@@ -436,6 +439,7 @@ export function registerSecretsRoutes(): void {
         name: projectSecrets.name,
         strategy: projectSecrets.strategy,
         consumer: projectSecrets.consumer,
+        strategyLocked: projectSecrets.strategyLocked,
       })
       .from(projectSecrets)
       .where(and(
@@ -444,6 +448,7 @@ export function registerSecretsRoutes(): void {
         isNull(projectSecrets.ownerUserId),
       ))
       .limit(1);
+    if (existing?.strategyLocked && existing.consumer === 'connector' && existing.strategy === 'runtime') return c.json({ error: 'App-only credential cannot be overwritten; disable the previous service account, delete this secret, then create a new credential.', code: 'secret_strategy_locked' }, 409);
     if (!existing && value === null) {
       return c.json({ error: 'value is required' }, 400);
     }
@@ -468,6 +473,22 @@ export function registerSecretsRoutes(): void {
       return c.json({
         error: `identifier "${identifier}" already exists with key "${existing!.name}" — delete it first to reuse the identifier with a different key`,
       }, 409);
+    }
+
+    // A value the sandbox environment cannot carry would make every spawn in
+    // the workspace's sandboxes fail. Refuse it here, with its size.
+    if (value !== null) {
+      const refusal = await secretValueWriteRefusalFor({
+        projectId,
+        label: identifier,
+        name,
+        value,
+        envDelivered: secretIsEnvDelivered(
+          explicitStrategy ?? existing?.strategy,
+          explicitConsumer !== undefined ? explicitConsumer : existing?.consumer,
+        ),
+      });
+      if (refusal) return c.json(refusal, 400);
     }
 
     // A NEW secret narrowed to an audience: write the audience first, under the
@@ -656,7 +677,7 @@ export function registerSecretsRoutes(): void {
           ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
     const projectId = workspaceIdParam(c);
     const identifier = c.req.param('name')?.trim();
     const loaded = await loadProjectForUser(c, projectId, 'read');

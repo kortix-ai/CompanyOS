@@ -1916,8 +1916,15 @@
     {
       "idx": 273,
       "version": "7",
-      "when": 1796209607766,
-      "tag": "20261202110647_events_core_schema",
+      "when": 1796214427000,
+      "tag": "20261202122707_trigger_pause_exempt",
+      "breakpoints": true
+    },
+    {
+      "idx": 274,
+      "version": "7",
+      "when": 1796220545574,
+      "tag": "20261202140905_events_core_schema",
       "breakpoints": true
     }
   ]

@@ -28,6 +28,7 @@ import {
   markTriggerExecutionRequeued,
   markTriggerExecutionSkipped,
   markTriggerExecutionSucceeded,
+  triggerPauseExempt,
   type TriggerExecutionRow,
 } from '../trigger-execution-store';
 import * as subscriptions from '../trigger-events/store';
@@ -178,7 +179,7 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
   if (project.status !== 'active') return skip('project is not active');
   // The project's own pause, then the account's Pause all triggers (KRTX-1721).
   // A deliberate fire (a person's or an agent's `…/fire`) is not automatic.
-  const paused = opts.fire?.deliberate ? null : await automaticFirePauseReason(project);
+  const paused = opts.fire?.deliberate ? null : await automaticFirePauseReason(project, { exempt: () => triggerPauseExempt(row.projectId, row.slug) });
   if (paused) return skip(paused);
 
   const source = row.source as TriggerFireSource;

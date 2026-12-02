@@ -6,7 +6,7 @@
  * pseudo-element paints it (`.kortix-chip-tip` in `styles/components.css`).
  * Inside the editor it cannot: the editor is a scroll container one line tall,
  * so anything drawn in it is clipped. This draws the same card as one element
- * on `document.body`, under the hovered chip, after the tooltip delay (150ms)
+ * on `document.body`, above the hovered chip, after the tooltip delay (150ms)
  * and with no animation (motion.md).
  */
 const SHOW_DELAY_MS = 150;
@@ -42,10 +42,15 @@ export function attachChipHoverCard(root: HTMLElement): () => void {
       line.textContent = info;
       card.append(line);
     }
+    // Above the chip, the side `Hint` opens on (`side="top"`); below it only
+    // when there is no room above.
     const rect = chip.getBoundingClientRect();
     card.style.left = `${Math.round(rect.left)}px`;
-    card.style.top = `${Math.round(rect.bottom + 6)}px`;
+    card.style.visibility = 'hidden';
     document.body.append(card);
+    const above = rect.top - card.offsetHeight - 6;
+    card.style.top = `${Math.round(above >= 4 ? above : rect.bottom + 6)}px`;
+    card.style.visibility = '';
   };
 
   const onOver = (event: MouseEvent) => {

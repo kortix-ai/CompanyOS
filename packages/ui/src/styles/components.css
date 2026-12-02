@@ -227,10 +227,9 @@
    does not animate (motion.md: tooltips open with no animation). */
 .kortix-chip-tip::after {
   content: attr(data-chip-kind);
-  /* Below the chip: the editor is a scroll container, so a card above a
-     first-line chip would be clipped by its top edge. */
+  /* Above the chip, the side `Hint` opens on. */
   position: absolute;
-  top: calc(100% + 6px);
+  bottom: calc(100% + 6px);
   left: 0;
   z-index: 50;
   width: max-content;

@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { EVAL_LIMITS, type EvalTaskSource } from '@kortix/api-contract';
 import { RELEASE_COMMIT } from '../../config';
 import { ttlMemo } from '../../shared/ttl-memo';
-import { listRepoDirectory, listRepoFiles, readRepoFileBytes, type GitBackedProject } from '../git';
+import { listRepoDirectory, listRepoFiles, prefetchRepoFiles, readRepoFileBytes, type GitBackedProject } from '../git';
 import { runGit, runGitBuffer } from '../git/mirror';
 import { HarborTaskError, parseHarborTask, taskNameMatches, type HarborTask } from './harbor-task';
 import { hubTaskFiles, listHubDatasets, type HubTaskVersion } from './hub';
@@ -54,6 +54,8 @@ export interface TaskTree {
   /** Every file under `path` with its size in bytes. */
   listSized(path: string): Promise<Array<{ path: string; size: number }>>;
   read(path: string): Promise<Uint8Array<ArrayBuffer>>;
+  /** Batch metadata on partial project stores; other sources already hold their files. */
+  prefetch?(paths: string[]): Promise<void>;
 }
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -61,6 +63,7 @@ const under = (path: string, folder: string) => !folder || path === folder || pa
 
 export function projectTree(project: GitBackedProject, commit: string): TaskTree {
   return {
+    prefetch: (paths) => prefetchRepoFiles(project, paths, commit),
     async list(path) {
       return (await listRepoFiles(project, commit, path || null)).map((entry) => entry.path);
     },
@@ -312,6 +315,13 @@ export async function discoverTasks(
     .map((file) => file.slice(0, Math.max(0, file.length - '/task.toml'.length)))
     .sort();
   const top = folders.filter((folder) => !folders.some((other) => other !== folder && under(folder, other) && other.length < folder.length));
+  // Batch cold-store metadata instead of paying one host round trip per file.
+  await tree.prefetch?.(
+    paths.filter((path) => top.some((folder) => {
+      const relative = folder ? path.slice(folder.length + 1) : path;
+      return under(path, folder) && /^(task\.toml|instruction\.md|environment\/Dockerfile|tests\/Dockerfile|steps\/[^/]+\/instruction\.md)$/.test(relative);
+    })),
+  );
   const out: DiscoveredTask[] = [];
   for (const folder of top) {
     try {

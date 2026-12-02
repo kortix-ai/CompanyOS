@@ -4099,7 +4099,8 @@
     },
     "art": {
       "workspace": "Ihr Workspace",
-      "shared": "Gemeinsame Agenten, Skills und Gedächtnis"
+      "shared": "Gemeinsame Agenten, Skills und Gedächtnis",
+      "changeRequest": "Änderungsanfrage"
     }
   },
   "firstChat": {
@@ -22386,6 +22387,7 @@
     "addMcpFailed": "Der MCP-Server konnte nicht hinzugefügt werden",
     "install": "Installieren",
     "installNamed": "{name} installieren",
+    "selectNamed": "{name} auswählen",
     "added": "Hinzugefügt",
     "installedIn": "Installiert in {project}",
     "installedHere": "Installiert",

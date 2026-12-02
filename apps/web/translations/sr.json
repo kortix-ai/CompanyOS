@@ -4099,7 +4099,8 @@
     },
     "art": {
       "workspace": "Твој радни простор",
-      "shared": "Заједнички агенти, вештине и меморија"
+      "shared": "Заједнички агенти, вештине и меморија",
+      "changeRequest": "захтев за промену"
     }
   },
   "firstChat": {
@@ -22386,6 +22387,7 @@
     "addMcpFailed": "MCP сервер није могуће додати",
     "install": "Инсталирај",
     "installNamed": "Инсталирај {name}",
+    "selectNamed": "Изабери {name}",
     "added": "Додато",
     "installedIn": "Инсталирано у {project}",
     "installedHere": "Инсталирано",

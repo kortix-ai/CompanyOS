@@ -4099,7 +4099,8 @@
     },
     "art": {
       "workspace": "あなたのワークスペース",
-      "shared": "共有のエージェント、スキル、記憶"
+      "shared": "共有のエージェント、スキル、記憶",
+      "changeRequest": "変更リクエスト"
     }
   },
   "firstChat": {
@@ -22386,6 +22387,7 @@
     "addMcpFailed": "MCP サーバーを追加できませんでした",
     "install": "インストール",
     "installNamed": "{name} をインストール",
+    "selectNamed": "{name} を選択",
     "added": "追加済み",
     "installedIn": "{project} にインストール済み",
     "installedHere": "インストール済み",

@@ -1300,6 +1300,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `run.agent` | string | `default_agent`. A program agent (`agents.<name>.run`) runs its command with the prompt as input | A declared agent. |
 | `run.prompt` | string | — | The first message of the run, as a template over the fire payload. `{{ body.order.id }}` is one value (an object renders as JSON); `{{ payload }}` is the whole payload as JSON. Roots: `trigger` and `fired_at` always; `body` and `headers` for a webhook; `event` for an event or App trigger; `change_request` for a change request; `source`, `actor` and `message` for a manual fire. A program agent reads the rendered prompt on stdin; omitted, it reads the whole payload as JSON. Required unless `run.app` is set or the agent is a program agent. |
 | `run.session` | `fresh`, `reuse`, `pinned`, `keyed` | `fresh` | `fresh`: a new session for each fire. `reuse`: the last session this trigger created, or a new one when none can continue. `pinned`: the session `run.session_id` only; when it failed or was deleted the run fails and no other session gets the prompt. `keyed`: one session for each value of `run.session_key`. |
+| `run.capacity_fallback_models` | list | — | Optional exhaustion-only fallback for an explicit `claude-agent/opus` or `claude-agent/sonnet` model: `["claude-agent/sonnet", "codex/gpt-6.1-sol"]` or `["codex/gpt-6.1-sol"]`. Each fire checks fresh project-shared Claude capacity; only confirmed exhaustion selects an available fallback. Unknown or stale capacity holds the fire. The configured model stays unchanged and is re-evaluated on every fire, restoring Claude after reset. Not a network or authentication error retry chain. |
 | `run.session_key` | string | — | With `keyed`: a template over the payload, such as `"{{ body.chat_id }}"`. A key that renders empty runs `fresh`. |
 | `run.session_id` | string | — | The session to run in. Required with `pinned`. |
 | `run.model` | string | the agent's model | `provider/model`. |
@@ -1310,6 +1311,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `type` | `cron`, `webhook`, `app`, `change_request`, `log` | — | Required in the flat form: the trigger without `on` and `run`. `type` next to `on` is an error. |
 | `agent` | string | — | Flat form of `run.agent`. |
 | `session_mode` | `fresh`, `reuse`, `pinned`, `keyed` | — | Flat form of `run.session`. |
+| `capacity_fallback_models` | list | — | Flat form of `run.capacity_fallback_models`: the same explicit Claude exhaustion-only fallback policy. |
 | `session_key` | string | — | Flat form of `run.session_key`. |
 | `session_id` | string | — | Flat form of `run.session_id`. |
 | `prompt` | string | — | Flat form of `run.prompt`. |

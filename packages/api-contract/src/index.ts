@@ -24,6 +24,7 @@ export * from './memory';
 export * from './goals';
 export * from './evals';
 export * from './calendar';
+export * from './config-change';
 export * from './wire-values';
 
 /** Loose JSON object — jsonb metadata/config columns surfaced as-is. */

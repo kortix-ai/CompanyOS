@@ -24,14 +24,15 @@ describe('resolveSecretWriteInput: names another part of Kortix owns', () => {
 // identifier, never the value.
 describe('resolveSecretWriteInput: a value with a NUL byte', () => {
   const NUL = String.fromCharCode(0);
-  test.each([
-    { name: 'KV_T_NUL', value: `before${NUL}after` },
-    { name: 'KV_T_NUL', value: `before${NUL}after`, strategy: 'broker', consumer: 'connector' },
-    { name: 'KV_T_NUL', identifier: 'kv-alias', value: NUL },
-  ])('is refused with 400: %o', (body) => {
+  const bodies: Array<[label: string, body: Record<string, unknown>]> = [
+    ['KV_T_NUL', { name: 'KV_T_NUL', value: `before${NUL}after` }],
+    ['KV_T_NUL', { name: 'KV_T_NUL', value: `before${NUL}after`, strategy: 'broker', consumer: 'connector' }],
+    ['kv-alias', { name: 'KV_T_NUL', identifier: 'kv-alias', value: NUL }],
+  ];
+  test.each(bodies)('is refused with 400 and names %s', (label, body) => {
     const result = resolveSecretWriteInput(body, false);
     expect(result).toMatchObject({ ok: false, status: 400, body: { code: 'secret_value_contains_nul' } });
-    expect(JSON.stringify(result)).toContain(body.identifier ?? 'KV_T_NUL');
+    expect(JSON.stringify(result)).toContain(label);
     expect(JSON.stringify(result)).not.toContain('before');
   });
 });

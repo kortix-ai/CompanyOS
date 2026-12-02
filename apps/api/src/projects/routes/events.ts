@@ -19,6 +19,8 @@ import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-sco
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
+import { bodyLimit } from 'hono/body-limit';
+import { EVENT_DATA_MAX_BYTES, EVENT_EMIT_MAX_BATCH } from '../../events/envelope';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
 import { onWorkspaceEvent } from '../../shared/pg-broadcast';
@@ -101,6 +103,13 @@ function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer
     return verdict;
   };
 }
+
+/** A full batch at the data cap, plus room for each envelope: the emit body is refused past it before anything parses it. */
+const EMIT_BODY_MAX_BYTES = EVENT_EMIT_MAX_BATCH * (EVENT_DATA_MAX_BYTES + 4 * 1024);
+const EMIT_BODY_LIMIT = bodyLimit({
+  maxSize: EMIT_BODY_MAX_BYTES,
+  onError: (c) => c.json({ error: `the request body is over ${Math.floor(EMIT_BODY_MAX_BYTES / 1024 / 1024)} MiB`, code: 'payload_too_large' }, 413),
+});
 
 /** Who reads: the person, and the session credential they call with. */
 function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
@@ -217,6 +226,8 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
 }
 
 export function registerEventsRoutes(): void {
+  // Before the route's body validation reads the body (POST only: a list or a tail has none).
+  projectsApp.on('POST', '/:workspaceId/events', EMIT_BODY_LIMIT);
   projectsApp.openapi(
     createRoute({
       method: 'get',
@@ -389,7 +400,7 @@ export function registerEventsRoutes(): void {
           }),
           'The recorded events; `deduped` when the id named a stored event; `handlers`: the handler runs queued',
         ),
-        ...errors(400, 403, 404, 429),
+        ...errors(400, 403, 404, 413, 429),
       },
     }),
     async (c) => {

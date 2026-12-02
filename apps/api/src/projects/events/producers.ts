@@ -263,7 +263,7 @@ export function changeRequestMergedEvent(cr: {
   base_ref: string;
   head_ref?: string | null;
   merge_commit_sha?: string | null;
-}, audience: string[] | null = null): EventInput {
+}, audience: string[]): EventInput {
   return {
     type: 'change_request.merged',
     source: 'kortix',

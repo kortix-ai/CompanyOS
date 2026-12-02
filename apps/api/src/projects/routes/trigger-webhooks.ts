@@ -4,6 +4,7 @@
  * (permanent) fire a webhook trigger.
  */
 import { triggerSourceEvent } from '../events/producers';
+import { readBodyWithinCap } from '../../shared/http-body';
 import { emitOne, reopenFailedRuns } from '../events/emit';
 import { runHandlersNow } from '../lib/trigger-execution-run';
 import { db } from '../../shared/db';
@@ -42,28 +43,6 @@ import { projectsView } from '../../workspaces/rows';
  * the source's routes, so middleware mounted here would not cover it.
  */
 export const TRIGGER_INGRESS_MAX_BYTES = 1024 * 1024;
-
-/**
- * The raw request body, or `null` when it exceeds `maxBytes`. KRTX-4473: the
- * trigger handler must verify an HMAC over the exact bytes, so it cannot let a
- * parser read them first - but it also must not buffer an unauthenticated
- * caller's chosen size. Reading stops at the cap and cancels the stream.
- */
-async function readBodyWithinCap(request: Request, maxBytes: number): Promise<string | null> {
-  const reader = request.body?.getReader();
-  if (!reader) return '';
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let r = await reader.read(); !r.done; r = await reader.read()) {
-    size += r.value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(r.value);
-  }
-  return new TextDecoder().decode(Buffer.concat(chunks));
-}
 
 export function registerTriggerWebhooksRoutes(): void {
   projectWebhooksApp.use('/projects/:workspaceId/:slug', createProjectWebhookRateLimitMiddleware());

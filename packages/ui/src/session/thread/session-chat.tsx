@@ -1,6 +1,7 @@
 'use client';
 
 
+import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool } from '@kortix/sdk';
@@ -318,6 +319,7 @@ import { ModelSwitchMarkers, RestoreNotice, hasOutOfContext, type FullTextState 
 
 import { useAgentRunLayout } from './agent-run-props';
 import { AgentsWorkingContext } from '../turn/activity-burst';
+import { AgentHandlesContext } from '../turn/subagent-notice-row';
 import {
   TranscriptTurnRow,
   isAgentNoticeTurn,
@@ -521,6 +523,7 @@ export function SessionChat({
   hostQuote,
 }: SessionChatProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tQuestionPrompt = useTranslations('questionPrompt');
   // A channel's thread panel: turns are message rows, full width, end-anchored.
   const rowsContext = useContext(TranscriptRowsContext);
   const composerAutoFocus = useContext(ComposerAutoFocusContext);
@@ -2565,6 +2568,16 @@ export function SessionChat({
     .sort()
     .join(',');
   const workingAgents = useMemo(() => new Set(workingAgentsKey ? workingAgentsKey.split(',') : []), [workingAgentsKey]);
+  // Each agent's handle, so its report names it from the first frame (`AgentHandlesContext`).
+  const agentHandlesKey = JSON.stringify(
+    childSessions
+      .flatMap((child) => (child.agent_handle?.trim() ? [[child.session_id, child.agent_handle.trim()] as const] : []))
+      .sort((a, b) => a[0].localeCompare(b[0])),
+  );
+  const agentHandles = useMemo(
+    () => new Map<string, string>(JSON.parse(agentHandlesKey) as [string, string][]),
+    [agentHandlesKey],
+  );
   const agentRunLayout = useAgentRunLayout(turns, transcriptRows, endedAgents);
   // Each turn reads only its own ending (`turnEndNotice` matches by message id): a row gets its
   // slice of the control plane's reading, and every other row one empty object that never
@@ -4075,7 +4088,13 @@ export function SessionChat({
     questionPromptRef.current?.performAction();
   }, []);
 
-  const chatCommands = useMemo(() => agentCommands || [], [agentCommands]);
+  // The runtime's list; workspace skills fill in while it lists none
+  // (`withWorkspaceSkills`). Only the runtime's list runs a chip as a command.
+  const chatCommands = useMemo(
+    () => withWorkspaceSkills(agentCommands, projectConfig?.skills),
+    [agentCommands, projectConfig?.skills],
+  );
+  const runnableChatCommands = useMemo(() => agentCommands || [], [agentCommands]);
 
   /**
    * Where this session's unsent draft is persisted.
@@ -4955,6 +4974,7 @@ export function SessionChat({
                             />
                           )}
                         <AgentsWorkingContext.Provider value={workingAgents}>
+                        <AgentHandlesContext.Provider value={agentHandles}>
                         {turns.map((turn, turnIndex) => {
                           // Check if this turn is a compaction summary — and
                           // whether it actually PRODUCED one. A failed/aborted
@@ -5199,6 +5219,7 @@ export function SessionChat({
                             </Fragment>
                           );
                         })}
+                        </AgentHandlesContext.Provider>
                         </AgentsWorkingContext.Provider>
                         {modelSwitches.atEnd.length > 0 && (
                           <ModelSwitchMarkers
@@ -5421,6 +5442,7 @@ export function SessionChat({
                 onAgentChange={handleAgentChange}
                 noAccessibleAgents={noAccessibleAgents}
                 commands={chatCommands}
+                runnableCommands={runnableChatCommands}
                 commandsResolved={agentCommands !== undefined}
                 slashFiles={chatSlashFiles}
                 onOpenPastedContent={panel ? stableOpenPastedContent : undefined}
@@ -5454,6 +5476,9 @@ export function SessionChat({
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
                 questionActive={!!renderedQuestion || approvalDocked || accessDocked}
+                // A docked question's answers are given in its card; the
+                // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
+                questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}

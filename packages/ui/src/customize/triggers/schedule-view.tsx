@@ -249,6 +249,8 @@ export function useTriggersActivation(projectId: string) {
     mutationFn: (next: boolean) => setProjectTriggersActivation(projectId, next),
     onSuccess: (data, next) => {
       queryClient.setQueryData(qk.project.triggers(projectId), data);
+      // The paused notice under a tool call reads the switch through `useSchedulingState`.
+      void queryClient.invalidateQueries({ queryKey: qk.project.schedulingState(projectId) });
       successToast(
         next ? tI18nComplete.raw('text5f6f23bff165') : tI18nComplete.raw('text5e4efd91b927'),
       );
@@ -326,9 +328,9 @@ export function TriggerActivationMenu({
 function triggerChatPrompt(agentName: string | null): string {
   if (!agentName) return newConfigPrompt('trigger');
   return (
-    `I want to set up a trigger that starts the "${agentName}" agent in this workspace. ` +
-    'Ask me what it should do and on what schedule or event, then create it with the ' +
-    'Kortix CLI and show me the result.'
+    `I want to set up a trigger that starts the "${agentName}" agent in this workspace and ` +
+    '[describe what it should do and when]. Ask me anything that is still unclear, then create it ' +
+    'with the Kortix CLI and show me the result.'
   );
 }
 
@@ -712,13 +714,16 @@ export function ScheduleView({
                   />
                 ) : null}
                 {canWrite ? (
-                  <NewEntityMenu
-                    label={copy.createLabel}
-                    pending={configure.pending}
-                    onChat={() => configure.start(triggerChatPrompt(agentName))}
-                    manual={{ onSelect: () => openCreate() }}
-                    caret={false}
-                  />
+                  <>
+                    <NewEntityMenu
+                      label={copy.createLabel}
+                      pending={configure.pending}
+                      onChat={() => configure.compose(triggerChatPrompt(agentName))}
+                      manual={{ onSelect: () => openCreate() }}
+                      caret={false}
+                    />
+                    {configure.composer}
+                  </>
                 ) : null}
               </ButtonGroup>
             ) : undefined

@@ -42,6 +42,7 @@ import {
   isNoGroupActivityTool,
   toolCallMetadata,
   toolCallConnectorSignIns,
+  toolCallScheduledTriggers,
   toolKind,
   normalizeActivityToolName,
 } from '@kortix/sdk';
@@ -165,6 +166,7 @@ import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessi
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
+import { callArmedWhilePaused, keepPauseCardsOpen, useLiveSchedulingPaused } from '../tool/scheduling-pause-notice';
 
 /** The agent whose mark stands in when a row does not name its agent. */
 const DEFAULT_AGENT_SLUG = 'kortix';
@@ -1449,16 +1451,6 @@ function useTurnSettledMeta({
 // now SessionTurnMeta's job, from turnDurationMs.
 const turnEndedAt = useMemo(() => sessionTurnEndedAt(turn), [turn]);
 const turnDurationMs = useMemo(() => sessionTurnDurationMs(turn), [turn]);
-const [liveDuration, setLiveDuration] = useState('');
-useEffect(() => {
-  if (!working) return;
-  const { startedAt } = sessionTurnSpan(turn);
-  if (startedAt == null) return;
-  const update = () => setLiveDuration(formatDuration(Date.now() - startedAt));
-  update();
-  const timer = setInterval(update, 1000);
-  return () => clearInterval(timer);
-}, [working, turn]);
 // Cost info (only when not working): the turn's cost, priced by the
 // transcript's `sessionLogTurns` call with the model pricing lookup.
 const costInfo = !working ? (turn.cost ?? undefined) : undefined;
@@ -1473,12 +1465,15 @@ function useTurnSegments({
   shouldUseInlineContent,
   permissions,
   sessionId,
+  schedulingPaused,
 }: {
   blocks: TurnModelState['blocks'];
   answeredQuestionCallsById: TurnAnsweredState['answeredQuestionCallsById'];
   shouldUseInlineContent: boolean;
   permissions: PermissionRequest[];
   sessionId: string;
+  /** The project pauses its triggers now (`useLiveSchedulingPaused`). */
+  schedulingPaused: boolean;
 }) {
 // Parts with a pending permission need a visible, actionable surface — they
 // must never fold into a collapsed burst. Answered questions are NOT
@@ -1501,8 +1496,13 @@ const standaloneCallIds = useMemo(() => {
       ids.add(permission.tool.callID);
     }
   }
+  // A call that armed a schedule while triggers were paused: its paused card
+  // waits on the person, so the call stands alone, out of its burst.
+  for (const block of blocks) {
+    if (block.type === 'tool_call' && callArmedWhilePaused(toolCallScheduledTriggers(block), schedulingPaused)) ids.add(block.call_id);
+  }
   return ids;
-}, [permissions, sessionId]);
+}, [permissions, sessionId, blocks, schedulingPaused]);
 /**
  * The turn's blocks, cut into bursts / standalone tools / text.
  *
@@ -1847,7 +1847,7 @@ function TurnToolBlocks(
   // "Worked for" line; its deliverables and its final words stay open. Off by default.
   const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
   const workSplit = useMemo(
-    () => (foldFinishedWork ? splitSessionLogTurnWork(segments, { working }) : null),
+    () => (foldFinishedWork ? keepPauseCardsOpen(splitSessionLogTurnWork(segments, { working })) : null),
     [foldFinishedWork, segments, working],
   );
   const folded = useMemo(() => new Set(workSplit?.work ?? []), [workSplit]);
@@ -2004,7 +2004,7 @@ function segmentRendersSomething(segment: SessionLogSegment): boolean {
  */
 export function messageOnlySegments(
   segments: TurnSegments,
-  options: { working: boolean; permissions: readonly PermissionRequest[] },
+  options: { working: boolean; permissions: readonly PermissionRequest[]; schedulingPaused?: boolean },
 ): TurnSegments {
   const visible = segments.filter(segmentRendersSomething);
   const kept = (segment: SessionLogSegment) => {
@@ -2017,7 +2017,9 @@ export function messageOnlySegments(
       isNoGroupActivityTool(segment.block.name) ||
       !!getPermissionForTool(options.permissions, segment.block.call_id) ||
       // The call that started a connector sign-in: its Connect card waits on the person.
-      toolCallConnectorSignIns(segment.block).length > 0
+      toolCallConnectorSignIns(segment.block).length > 0 ||
+      // The call that armed a schedule while triggers were paused: its paused card does too.
+      callArmedWhilePaused(toolCallScheduledTriggers(segment.block), options.schedulingPaused === true)
     );
   };
   // Settled: the agent's own words stay where it said them (the sentences between its steps), then
@@ -2778,12 +2780,14 @@ function SessionTurnImpl(props: SessionTurnProps) {
         : deriveTurnSources([model.blocks, ...(props.runTurns ?? []).map(turnBlocks)].flat().filter(isToolCallBlock)),
     [model.working, model.blocks, props.runTurns],
   );
+  const schedulingPaused = useLiveSchedulingPaused(model.blocks);
   const segments = useTurnSegments({
     blocks: model.blocks,
     answeredQuestionCallsById: answered.answeredQuestionCallsById,
     shouldUseInlineContent: answered.shouldUseInlineContent,
     permissions,
     sessionId,
+    schedulingPaused,
   });
   // Inside an agent run, the agent's relays between colleagues (`send_message`) are noise:
   // the reports say what happened (KRTX-4732).
@@ -2797,9 +2801,12 @@ function SessionTurnImpl(props: SessionTurnProps) {
   const lastSegment = turnSegments.at(-1);
   const liveLabel = status.statusPhrase.replace(/(\.\.\.|…)$/, '');
   const liveInSteps = model.agentWorking && !!liveLabel && lastSegment?.kind === 'burst' && burstDrawsRow(lastSegment.blocks);
+  // The live line's clock is the turn's, from the server's start time: it agrees with every step
+  // under it after a reload, and only the line's own clock ticks (`LiveElapsed`), not the turn.
+  const liveStartedAt = model.working ? sessionTurnSpan(turn).startedAt : null;
   const liveSteps = useMemo(
-    () => (liveInSteps ? { sessionId, label: liveLabel, elapsed: status.statusElapsedLabel } : null),
-    [liveInSteps, sessionId, liveLabel, status.statusElapsedLabel],
+    () => (liveInSteps ? { sessionId, label: liveLabel, startedAt: liveStartedAt } : null),
+    [liveInSteps, sessionId, liveLabel, liveStartedAt],
   );
   const { runTurns, agentRun } = props;
   // The run's report turns, after this turn's own, each whole and in call order: its notice, its
@@ -2908,7 +2915,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     const messagesOnly = rows.messagesOnly === true;
     // Messages only: the agent's words and deliverables, never its work.
     const shownSegments = messagesOnly
-      ? messageOnlySegments(segments, { working: model.working, permissions })
+      ? messageOnlySegments(segments, { working: model.working, permissions, schedulingPaused })
       : segments;
     const showAnswer = messagesOnly
       ? model.working ||

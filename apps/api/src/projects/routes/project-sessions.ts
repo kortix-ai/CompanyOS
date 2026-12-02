@@ -77,6 +77,7 @@ import { readSessionReplyCounts } from '../lib/session-reply-counts';
 import { readActiveChildAgents } from '../lib/session-active-child';
 import { turnPublishVerdict } from '../lib/http-session-access';
 import { workspaceIdParam } from '../../shared/route-params';
+import { analyticsSource } from '../../middleware/analytics-source';
 
 const NO_USER_STATE = { pinnedAt: null, archivedAt: null };
 
@@ -103,6 +104,7 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
   // A read: a subagent finds the session that spawned it (`kortix sessions log <parent>`).
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
     spawnAncestorRead: true,
+    peerRead: true,
     triggerReaderRead: true,
     personRead: true,
   });
@@ -365,6 +367,7 @@ export function registerProjectSessionsRoutes(): void {
     const result = await createSession({
       // The surface it came through: ui, cli or mobile (KRTX-2914).
       source: sessionCreateSurface(c.req.header('x-kortix-client-version')),
+      analyticsSource: analyticsSource(c),
       project: loaded.row,
       userId: loaded.userId,
       requestingPrincipalType:

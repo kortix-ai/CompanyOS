@@ -49,24 +49,22 @@ defaults keep today's behavior, so a valid file stays valid.
 | `connectors`, `secrets`, `apps` | `"*"`, `none` (default) or names. |
 | `policy_sets` | Connector slug → policy set name for this agent. |
 | `kortix_permissions` | `"*"`, `none` (default) or a list of `workspace.*` values (`project.*` names still validate). |
+| `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
+| `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
 
 `"*"` is every name, on every grant above. Quote it: a bare `*` is a YAML
 alias, so `tools: *` does not parse and `kortix validate` prints the quoted
 line. `all` is the accepted alias, and a list that holds `"*"` is every name
 too.
-| `environment` | The `environments` entry its sessions run in, or `default` (the Kortix image, open internet). Omitted: `default_environment`. A name `environments` does not declare is a sandbox template made in the dashboard (a warning). |
-| `space` | Work in progress: the space the agent works in. Grouping only, never a grant. |
 
 ## spaces (work in progress)
 
-A space is a channel for one area of work, with configured tabs
-(`goals`, `apps`, `artifacts`, `files`, `app`, `artifact`, `link`, `board`).
-It grants nothing. Spaces show only while the workspace flag
-`chat` is on; it is off by default, and while it is off the
-keys are kept but have no effect. A Goals tab needs `goals` (off by
-default). Do not build a space
-unless the user asks and `kortix workspaces features` lists
-`chat` on.
+A space is a channel for one area of work, with configured tabs (`goals`,
+`apps`, `artifacts`, `files`, `app`, `artifact`, `link`, `board`). It grants
+nothing. Spaces show only while the workspace flag `chat` is on (off by
+default; while it is off, the keys are kept but have no effect). A Goals tab
+needs `goals` (off by default). Build a space only when the user asks and
+`kortix workspaces features` lists `chat` on.
 
 ```yaml
 spaces:
@@ -103,8 +101,6 @@ What an agent may do to the workspace through the CLI, the API and Git.
   `workspace.delete`). No agent session holds them, whatever its grant.
 - Your effective grant is your `kortix_permissions` within your ceiling role.
   `workspace.read` in your own workspace is always granted.
-- Old names (`project.cr.*`, `project.customize.*`) still validate and are
-  rewritten to the current values. Write the current values.
 - You grant only what you hold, in the agent editor, a scope route or a
   merged CR.
 
@@ -157,16 +153,11 @@ environments:
 default_environment: research    # agents with no `environment: <name>`; `default`/omitted: Kortix image, open
 ```
 
-- Image or machine keys (`image`, `dockerfile`, `dockerfile_inline`, `cpu`, `memory`, `disk`, `entrypoint`, `container_runtime`) build an image when the CR merges (`kortix sandboxes builds`). Only `network`, `repos`, `setup`: the Kortix image, no build.
-- `repos` (needs `workspace.gitops.read`) and `setup` run in the background after start; progress: `/tmp/kortix/workspace-setup.json`.
-- `kortix validate` lints every Dockerfile, inline too: no `COPY` from the repository, no `RUN` heredoc, a Debian-family base. A package installed in a session can vanish on reopen: put it in the image.
-- Changing `environments`, `default_environment` or an agent's `environment` needs `workspace.sandbox.write`.
+- Image or machine keys (`image`, `dockerfile`, `dockerfile_inline`, `cpu`, `memory`, `disk`, `entrypoint`, `container_runtime`) build an image when the CR merges (`kortix sandboxes builds`); only `network`, `repos`, `setup`: the Kortix image. `repos` (needs `workspace.gitops.read`) and `setup` run in the background (`/tmp/kortix/workspace-setup.json`). `kortix validate` lints every Dockerfile, inline too. A session-installed package can vanish: put it in the image. Edits need `workspace.sandbox.write`.
 - `network`, enforced by Platinum outside the sandbox. Kortix (API, CLI, git, secrets, models) stays reachable:
   - omitted: open. `allow: [...]`: only those (`[]`: none), each a domain, `*.domain` (not the domain itself), an IPv4 address or CIDR; at most 56. `deny: [...]`: open except IPv4 ranges, each `/8` or narrower. `residential_proxy: true` or `{ country: us }`.
-  - A domain covers ports 80 and 443; any other port, SSH included, needs an address. No IPv6, UDP or QUIC.
-  - Blocked HTTPS closes; blocked HTTP is `403` `X-Platinum-Egress: blocked`. `kortix sessions network` lists the policy and the blocked hosts.
-  - Restricted runs on Platinum only; elsewhere the session does not start (`[network-policy]`). A merged change reaches running sandboxes at once.
-  - Build hosts: `registry.npmjs.org`; `pypi.org`, `files.pythonhosted.org`; `github.com`, `codeload.github.com`, `objects.githubusercontent.com`; `deb.debian.org`, `archive.ubuntu.com`, `security.ubuntu.com`.
+  - A domain covers ports 80 and 443; other ports, SSH included, need an address. No IPv6, UDP or QUIC. A name outside `allow` does not resolve; a blocked address closes or times out. `kortix sessions network` lists the policy and blocked hosts.
+  - Restricted runs on Platinum only; elsewhere the session does not start (`[network-policy]`). A merged change reaches running sandboxes at once. Build hosts: `registry.npmjs.org`; `pypi.org`, `files.pythonhosted.org`; `github.com`, `codeload.github.com`, `objects.githubusercontent.com`; `deb.debian.org`, `archive.ubuntu.com`, `security.ubuntu.com`.
 
 ## triggers
 

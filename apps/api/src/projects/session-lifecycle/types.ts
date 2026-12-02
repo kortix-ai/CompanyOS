@@ -4,6 +4,7 @@ import type { ProjectRow, ProjectSessionRow, RequestAuditContext } from '../lib/
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import type { SessionCreateError } from '../lib/sessions';
 import type { SessionStartResult } from '../session-open';
+import type { AnalyticsSource } from '../../middleware/analytics-source';
 
 export type SessionInvocationSource =
   | 'ui'
@@ -26,6 +27,8 @@ export type SessionInvocationSource =
   | 'system:approval-resume'
   | 'system:secret-submitted'
   | 'system:connector-connected'
+  /** A change request the session opened was merged (`projects/lib/change-request-triggers.ts`). */
+  | 'system:cr-merged'
   /** A background subagent finished a turn: its report, delivered into the parent (`projects/subagent-notice.ts`). */
   | 'system:subagent-finished'
   /** A cross-session message (`send_message`) or its idle notice (`projects/peer-messages`). */
@@ -123,6 +126,12 @@ export interface CreateSessionCommand {
    */
   createCommandId?: string;
   source: SessionInvocationSource;
+  /**
+   * The client that asked (`web`, `desktop`, `mobile`, `cli`, …), for the
+   * product events of the create. `source` has no `desktop`: it is a policy
+   * input, and the desktop app is the web app (`ui`).
+   */
+  analyticsSource?: AnalyticsSource;
   project: ProjectRow;
   userId: string;
   requestingPrincipalType: 'human' | 'service_account';
@@ -164,6 +173,7 @@ export interface QueuedCreateSessionPayload {
   inSession?: boolean | null;
   callerSessionId?: string | null;
   parentActor?: Actor;
+  analyticsSource?: AnalyticsSource;
 }
 
 export interface ContinueSessionCommand {

@@ -2376,6 +2376,46 @@ export const TriggerListSchema = z.object({
 export type TriggerList = z.infer<typeof TriggerListSchema>;
 
 /**
+ * Whether a schedule fires on its own right now, and what the caller may do
+ * about it. Two switches stop every automatic fire: the account's Pause all
+ * triggers (`account_paused`, lifted with `account.write`) and the project's
+ * own pause (`project_paused`, lifted with `project.trigger.update`). Clients
+ * name both "this workspace". A schedule a person exempted ("Run just this
+ * one") fires through both.
+ *
+ * The `can_*` fields are the caller's: an agent's session credential reads
+ * false for each, since only a person resumes or exempts.
+ *
+ * Returned as `scheduling` by `POST …/sessions/{sid}/reminders`,
+ * `POST …/triggers/runtime`, their single-row `GET` and their `PATCH`.
+ */
+export const SchedulingStateSchema = z.object({
+  /** True when this trigger will NOT fire on its own: a switch is on and it is not exempt. */
+  paused: z.boolean(),
+  /** The account's Pause all triggers is on. */
+  account_paused: z.boolean(),
+  /** The project's own pause (the Triggers page switch) is on. */
+  project_paused: z.boolean(),
+  /** A person let this trigger run while paused (`pause_exempt`). Kept until it is removed or a pause is turned on again. */
+  exempt: z.boolean(),
+  /** The caller may turn the account switch off (`account.write`). */
+  can_resume_account: z.boolean(),
+  /** The caller may turn the project switch off (`project.trigger.update`). */
+  can_resume_project: z.boolean(),
+  /** The caller may set `pause_exempt` on this trigger: a person with the right for each switch that is on; schedules only. */
+  can_exempt: z.boolean(),
+});
+export type SchedulingState = z.infer<typeof SchedulingStateSchema>;
+
+/**
+ * `GET /v1/workspaces/{workspaceId}/triggers/scheduling-state`: the same
+ * state for the workspace, with no trigger (`paused` = either switch is on;
+ * `can_exempt` = the caller holds the right for each switch that is on).
+ */
+export const WorkspaceSchedulingStateSchema = SchedulingStateSchema.omit({ exempt: true });
+export type WorkspaceSchedulingState = z.infer<typeof WorkspaceSchedulingStateSchema>;
+
+/**
  * One run of a trigger (KRTX-1743): one fire from any source, its outcome, and
  * the agent turn it started. `payload` is display-redacted: every value under a
  * credential-named key reads `[redacted]`. A payload over 64 KiB reads
@@ -2862,12 +2902,35 @@ export const SecretDeliveryBlockedReasonSchema = z.enum(['no_agent_grant']);
 export type SecretDeliveryBlockedReason = z.infer<typeof SecretDeliveryBlockedReasonSchema>;
 
 /**
+ * Why the calling session does NOT receive this secret, on `GET /secrets` read
+ * by a session's agent token. The same decision the session's env sync makes
+ * (`resolveSecretDelivery`). Null or absent: delivered, or not read from a session.
+ *
+ *   'agent_grant_unscoped' — the agent's grant is `secrets: all`, and an
+ *     egress or broker secret reaches only an agent that names it. My Kortix
+ *     is the exception: it receives every secret its person can use.
+ *   'agent_grant_excludes' — the agent's grant list does not name it.
+ *   'denied'               — the secret's delivery is off.
+ */
+export const SecretWithheldReasonSchema = z.enum(['agent_grant_unscoped', 'agent_grant_excludes', 'denied']);
+export type SecretWithheldReason = z.infer<typeof SecretWithheldReasonSchema>;
+
+/**
  * Can the server decrypt the stored value? `undecryptable`: the server's
  * encryption key (`API_KEY_SECRET`) changed after the value was written, or the
  * stored row is damaged. The value is lost; a person must enter it again.
  */
 export const SecretValueStatusSchema = z.enum(['ok', 'undecryptable']);
 export type SecretValueStatus = z.infer<typeof SecretValueStatusSchema>;
+
+/**
+ * Why the sandbox environment cannot carry a stored value, so no sandbox
+ * receives it (`@kortix/api-contract/secret-env-value`). `contains_nul`: the
+ * value has a NUL byte. `too_large`: `NAME=VALUE` is over the 128 KiB Linux
+ * limit for one env var. A person enters a new value or deletes the secret.
+ */
+export const SecretValueIssueSchema = z.enum(['contains_nul', 'too_large']);
+export type SecretValueIssue = z.infer<typeof SecretValueIssueSchema>;
 
 export const SecretInjectionSlotSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('header'), name: z.string(), template: z.string().optional() }),
@@ -2953,7 +3016,12 @@ export const SecretSchema = z.object({
   /** The caller's private override (value omitted), or null. `status`: can the
    *  server decrypt it? While `active`, it is the value the caller's sessions read. */
   mine: z
-    .object({ active: z.boolean(), updated_at: z.string(), status: SecretValueStatusSchema.optional() })
+    .object({
+      active: z.boolean(),
+      updated_at: z.string(),
+      status: SecretValueStatusSchema.optional(),
+      value_issue: SecretValueIssueSchema.nullable().optional(),
+    })
     .nullable(),
   /** Which value actually gets injected into the caller's sessions. */
   effective_source: z.enum(['mine', 'shared', 'none']),
@@ -2966,6 +3034,8 @@ export const SecretSchema = z.object({
    *  any agent may actually receive the secret. See
    *  `SecretDeliveryBlockedReasonSchema` for the tri-state rule. */
   delivery_blocked_reason: SecretDeliveryBlockedReasonSchema.nullable().optional(),
+  /** Why the calling session does not receive this secret. See `SecretWithheldReasonSchema`. */
+  withheld_reason: SecretWithheldReasonSchema.nullable().optional(),
   /** Manifest agent grants; null means the roster could not be loaded. */
   agents: z.union([z.array(z.string()), z.literal('all')]).nullable().optional(),
   network_boundary_available: z.boolean().optional(),
@@ -2983,6 +3053,10 @@ export const SecretSchema = z.object({
    *  (`configured: false`). `mine.status` reports the caller's override. Never
    *  carries the value. */
   status: SecretValueStatusSchema.optional(),
+  /** Why no sandbox receives the shared value, for a secret delivered as an
+   *  env var. Null when it is deliverable. `mine.value_issue` reports the
+   *  caller's override. Never carries the value. */
+  value_issue: SecretValueIssueSchema.nullable().optional(),
 });
 export type Secret = z.infer<typeof SecretSchema>;
 

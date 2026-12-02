@@ -74,6 +74,7 @@ import {
 import { type ProjectRow, type ProjectSessionRow, type RequestAuditContext, normalizeString } from './serializers';
 import { normalizeJsonObject } from '../../shared/json';
 import { isUuid } from '../../shared/validate';
+import { agentRunsProgram } from '../agents/program';
 import {
   canonicalConnectorAlias,
   isSessionChannelConnector,
@@ -136,6 +137,7 @@ import { surfaceSessionIdOf } from './session-asks';
 import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
+import type { AnalyticsSource } from '../../middleware/analytics-source';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
 export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
@@ -937,10 +939,14 @@ async function resolveSessionModel(params: {
 > {
   const { input, accountId, projectId, agentName, loadedAgents, visibility, origin } = params;
   const { project, userId, body } = input;
-  const freeModelsOnly = !(await accountMayUseManagedModels(accountId));
   // The key selection this session starts with: the caller's, else none, and
   // the gateway uses every key the session may use when it runs.
   const providerSecretPools = body.provider_secret_pools as Record<string, string[]> | undefined;
+  // A program agent runs its command for each turn and never calls a model: it
+  // pins none, a requested model is ignored, and no catalog refuses it.
+  const spec = loadedAgents.specs.find((candidate) => candidate.name === agentName);
+  if (agentRunsProgram(spec, project.metadata)) return { providerSecretPools, sessionModel: null, sessionModelSource: null };
+  const freeModelsOnly = !(await accountMayUseManagedModels(accountId));
   // Whose personal keys the gateway will use for this session (spec 2026-09-22
   // §2.3): a private session's person, nobody for a shared or unattended one.
   // Every model check below uses it, so a model reached only through one
@@ -1863,6 +1869,17 @@ async function provisionCreatedSession(params: {
   }
 }
 
+/**
+ * The `source` of a create's product events: the client the request named
+ * (`desktop` included), else the invocation source in the analytics names
+ * (the web app's `ui` is `web`).
+ */
+function createEventSource(analyticsSource: AnalyticsSource | undefined, invocationSource: unknown): string | null {
+  if (analyticsSource) return analyticsSource;
+  if (invocationSource === 'ui') return 'web';
+  return typeof invocationSource === 'string' ? invocationSource : null;
+}
+
 export async function createProjectSession(input: {
   attachmentSourceCommandId?: string;
   /** The `create_session` command to link the new session to, atomically. */
@@ -1901,6 +1918,8 @@ export async function createProjectSession(input: {
   /** The request-time capability verdict for operator-managed (non-member)
    * connections. Personal connections ignore this and remain owner-only. */
   mayManageSystemConnections?: boolean;
+  /** The client that asked, for the product events (`CreateSessionCommand.analyticsSource`). */
+  analyticsSource?: AnalyticsSource;
 }): Promise<{
   row?: ProjectSessionRow;
   error?: SessionCreateError;
@@ -2095,7 +2114,7 @@ export async function createProjectSession(input: {
           project_id: projectId,
           reason: String((billingCheck.error.body as { code?: unknown }).code ?? 'unknown'),
           where: 'session_create',
-          source: createSource === 'ui' ? 'web' : createSource,
+          source: createEventSource(input.analyticsSource, createSource),
         },
       });
     }
@@ -2248,8 +2267,7 @@ export async function createProjectSession(input: {
       properties: {
         project_id: projectId,
         session_id: sessionId,
-        // The analytics surface names: the web app's `ui` is `web`.
-        source: source === 'ui' ? 'web' : typeof source === 'string' ? source : null,
+        source: createEventSource(input.analyticsSource, source),
         with_prompt: Boolean(body.pending_prompt ?? body.initial_prompt),
       },
     });
@@ -2270,7 +2288,7 @@ export async function createProjectSession(input: {
           session_id: sessionId,
           model: promptModelRef(pendingModel) ?? sessionModel ?? 'default',
           attachment_count: parts.filter((part) => part.type === 'file').length,
-          source: source === 'ui' ? 'web' : typeof source === 'string' ? source : null,
+          source: createEventSource(input.analyticsSource, source),
           at_create: true,
         },
       });

@@ -27,7 +27,7 @@ import {
   type SessionWithheldSecrets,
 } from '../projects/lib/session-secret-reach';
 import { isValidSecretName, projectSecretsDeletedSince, writeSharedProjectSecret } from '../projects/secrets';
-import { browserLoginSavedPrompt, saveBrowserLoginsFromLink } from '../projects/surface';
+import { browserLoginSavedPrompt, saveBrowserLoginsFromLink, secretValueWriteRefusalFor } from '../projects/surface';
 import { writeWorkspaceProviderKey } from '../secrets/llm-credential-move';
 import { clearSecretAudience, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveUserIdentities } from '../projects/lib/user-identity';
@@ -64,7 +64,7 @@ const SecretLinkErrors = errors(400, 404, 409, 410);
 const ConnectorLinkErrors = errors(400, 404, 409, 410, 501, 502);
 
 const SecretLinkSchema = z.object({
-  scope: z.enum(['runtime', 'connector', 'browser']),
+  scope: z.enum(['runtime', 'connector', 'browser', 'provider']),
   kind: z.literal('secret'),
   project_name: z.string(),
   requester: z.object({ label: z.string().nullable() }).nullable(),
@@ -248,7 +248,9 @@ setupLinksPublicApp.openapi(createRoute({
     kind: 'secret' as const,
     scope: resolved.payload.scope,
     project_name: project.name,
-    requester: requester ? { label: requester.label } : null,
+    // A provider key is a workspace key (Models → Providers): it cannot be
+    // kept to the person who asked, so the form offers no audience.
+    requester: requester && resolved.payload.scope !== 'provider' ? { label: requester.label } : null,
     fields: resolved.payload.fields.map((f) => ({
       name: f.name,
       label: f.label ?? null,
@@ -319,6 +321,9 @@ setupLinksPublicApp.openapi(createRoute({
     if (payload.uid && !(await linkRequester(resolved.projectId, payload.uid))) {
       return c.json({ error: 'This link is no longer valid — ask the agent for a fresh one' }, 410);
     }
+    if (body?.only_requester === true && payload.scope === 'provider') {
+      return c.json({ error: 'A provider key is shared with the workspace; it cannot be kept to one person' }, 400);
+    }
     const requester = body?.only_requester === true ? await linkRequester(resolved.projectId, payload.uid) : null;
     if (body?.only_requester === true && !requester) {
       return c.json({ error: 'This link cannot keep the values to one person' }, 400);
@@ -349,6 +354,21 @@ setupLinksPublicApp.openapi(createRoute({
       }
       return { saved: outcome.saved, providerKeys: [] as Array<{ name: string; value: string }>, logins: true };
     }
+    // Every value first, before any write: a link that names two keys must
+    // not save one and refuse the other. A value the sandbox environment
+    // cannot carry would make every spawn in the workspace's sandboxes fail.
+    for (const [rawName, rawValue] of Object.entries(values)) {
+      const name = rawName.toUpperCase();
+      if (!allowed.has(name) || typeof rawValue !== 'string' || !rawValue) continue;
+      const refusal = await secretValueWriteRefusalFor({
+        projectId: resolved.projectId,
+        label: name,
+        name,
+        value: rawValue,
+        envDelivered: payload.scope === 'runtime',
+      });
+      if (refusal) return c.json(refusal, 400);
+    }
     let spent = 0;
     const saved: string[] = [];
     const providerKeys: Array<{ name: string; value: string }> = [];
@@ -359,12 +379,15 @@ setupLinksPublicApp.openapi(createRoute({
       if (!allowed.has(name) || !isValidSecretName(name)) continue;
       const value = typeof rawValue === 'string' ? rawValue : '';
       if (!value) continue;
-      const [login] = await db.select({ consumer: projectSecrets.consumer }).from(projectSecrets)
+      const [login] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked }).from(projectSecrets)
         .where(and(
           eq(projectSecrets.projectId, resolved.projectId),
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
+      if (login?.consumer === 'connector' && login.strategy === 'runtime' && login.strategyLocked) {
+        return c.json({ error: `${name} is an App-only credential and cannot be replaced through this link.` }, 409);
+      }
       if (login?.consumer === 'browser') {
         return c.json({ error: `${name} is a website login. Ask the agent for a login link instead.` }, 409);
       }
@@ -384,7 +407,9 @@ setupLinksPublicApp.openapi(createRoute({
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
-      if (shared?.consumer === 'llm_gateway' && payload.uid) {
+      // A `provider` link (minted only for provider key names) and a value for
+      // an existing provider key both go to the named account.
+      if ((payload.scope === 'provider' || shared?.consumer === 'llm_gateway') && payload.uid) {
         // Single use, as for every key: a provider key is spent once its
         // named account was written after the link was minted.
         const [writtenNamed] = await db.select({ id: accountSecretResources.secretId }).from(accountSecretResources)
@@ -399,6 +424,8 @@ setupLinksPublicApp.openapi(createRoute({
         saved.push(name);
         continue;
       }
+      // A provider link with no minting member has no one to own the key.
+      if (payload.scope === 'provider') continue;
       const audience =
         requester && accountId
           ? { accountId, projectId: resolved.projectId, principals: [{ principal_type: 'user' as const, principal_id: requester.id }], grantedBy: requester.id }
@@ -437,21 +464,31 @@ setupLinksPublicApp.openapi(createRoute({
     if (sid) void notifyRequestingSession(sid, resolved.projectId, resolved.payload.uid, saved, reach, 'login');
     return c.json({ ok: true as const, saved, ...(reach ? { agent: reach.agent, withheld: reach.withheld } : {}) });
   }
+  const unsaved: string[] = [];
   if (providerKeys.length) {
     const accountId = await projectAccount(resolved.projectId);
     for (const key of providerKeys) {
       const moved = accountId
         ? await writeWorkspaceProviderKey({ accountId, projectId: resolved.projectId, userId: payload.uid!, ...key })
         : null;
-      // A name no reader reads keeps the old write.
-      // Provider keys come only from runtime or connector links.
+      // A name no reader reads keeps the old write. A `provider` link names
+      // only provider keys (checked at mint), so it never writes a sandbox secret.
       const scope = payload.scope === 'connector' ? 'connector' : 'runtime';
-      if (!moved) await writeSharedProjectSecret({ projectId: resolved.projectId, ...key, scope, createdBy: payload.uid });
+      if (moved) continue;
+      if (payload.scope === 'provider') {
+        unsaved.push(key.name);
+        continue;
+      }
+      await writeSharedProjectSecret({ projectId: resolved.projectId, ...key, scope, createdBy: payload.uid });
     }
   }
+  if (unsaved.length > 0) {
+    return c.json({ error: `${unsaved.join(', ')} could not be saved as a provider key of this workspace.` }, 409);
+  }
 
-  // Live-propagate so an active session sees the new value without a restart.
-  void propagateProjectSecretsToActiveSandboxes(resolved.projectId);
+  // Live-propagate so an active session sees the new value without a restart;
+  // a provider key changes the models the session is served.
+  void propagateProjectSecretsToActiveSandboxes(resolved.projectId, { refreshModels: providerKeys.length > 0 });
 
   // Notify the requesting session that the secret was submitted, so the agent
   // can immediately retry whatever needed the credential instead of re-minting

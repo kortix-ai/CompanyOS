@@ -1985,7 +1985,7 @@
       "off": "Desativado",
       "noMessages": "Nenhuma mensagem ainda",
       "newAgent": "Novo agente",
-      "newAgentPrompt": "Quero um novo agente. Pergunte-me pelo que ele deve ser responsável e como saberemos que terminou. Depois proponha-o e, quando eu disser sim, adicione-o ao kortix.yaml como agente com todos os apps do workspace (connectors: all). Defina mode: primary para que apareça na barra lateral."
+      "newAgentPrompt": "Quero um novo agente. Pergunte-me pelo que ele deve ser responsável e como saberemos que terminou. Depois proponha-o e, quando eu disser sim, adicione-o ao kortix.yaml como agente com todos os apps do workspace (connectors: all). Defina primary: true para que apareça na barra lateral."
     }
   },
   "dashboard": {
@@ -2364,7 +2364,7 @@
         "title": "Agentes",
         "description": "Outros agentes a quem este pode passar trabalho com a ferramenta agent.",
         "all": "Todos os subagentes deste espaço de trabalho, incluindo os adicionados depois.",
-        "empty": "Ainda nenhum outro agente pode ser chamado. Defina “Quem pode iniciá-lo” de um agente como Subagente ou Todos para listá-lo aqui."
+        "empty": "Ainda não há outro agente neste projeto."
       },
       "commands": {
         "title": "Comandos",
@@ -11326,7 +11326,6 @@
       "text12cef29dfa4d": "Duas formas de entrar",
       "text12dc6dbd8fc8": "Usa como fallback o agente padrão configurado para o espaço de trabalho.",
       "text12e59d221a29": "href renderiza um link esticado por todo o card; onClick, um botão esticado. Em ambos os casos, as ações do rodapé permanecem clicáveis de forma independente acima dele. external abre uma nova aba.",
-      "text12f67f8539c4": "Disponibilidade",
       "text12f89c97fe94": "A tela de Agendamentos é um seletor — a cada poucos minutos, dias úteis, todo mês ou uma vez no momento que você escolher. O cron bruto é a alternativa avançada por trás dela, não uma barreira de entrada.",
       "text130011756125": "Ativado",
       "text131829d7a832": "Lista Attributes & Claims com as claims configuradas",
@@ -14749,7 +14748,6 @@
       "text77b330358055": "Nada publicado, nada afirmado, sem uma pessoa.",
       "text77d1cb4e55a5": "Configuração de aplicativo SAML SaaS do Cloudflare com os campos Entity ID e ACS URL",
       "text77d50891d3e8": "JSON de Settings do Auth0 SAML2 Web App com os valores audience e NameID",
-      "text77e2bc11f6ab": "Obrigatório. É assim que outros agentes decidem chamá-lo.",
       "text77f3d2bcb376": "enterpriseCtaPrimary",
       "text77fe4eba38d8": "Todos os repositórios",
       "text77ff6343ff46": "Qualquer pessoa cuja função de acesso inclua a permissão project.trigger.update (gerente por padrão), além de proprietários e administradores do espaço de trabalho. O próprio agente do gatilho sempre pode.",
@@ -17518,7 +17516,6 @@
       "textc7a1b38bba89": "Falha ao adicionar o mapeamento",
       "textc7a9aa43558f": "Ainda não há modelos",
       "textc7affccb91f2": "para que uma credencial não possa acabar no registro.",
-      "textc7bcb471c03d": "Mostrar nos seletores",
       "textc7ce396fcd33": "Prompts na fila",
       "textc7d4ebcd952a": "# quem pode acessar a chave do Stripe?",
       "textc7d9554dd4da": "skills da plataforma injetadas em toda sessão na inicialização",
@@ -18311,7 +18308,6 @@
       "textdd422a57c3ed": "Nenhum recurso corresponde à sua pesquisa.",
       "textdd430cfb3b0a": "Falha ao validar o código de indicação",
       "textdd465809683b": "Reiniciando \"{value0}\"…",
-      "textdd4971af3f91": "Desativado remove o agente do seletor de sessões. Outros agentes ainda podem chamá-lo.",
       "textdd61d5ff27c4": "ativado",
       "textdd69a8f7d8d9": "Configuração da política do Cloudflare Access com regras",
       "textdd6abe6fa86c": "Descartável por design",
@@ -20820,8 +20816,6 @@
       "textdae75dce541f": "Pausa todos os agendamentos e webhooks deste espaço de trabalho.",
       "textced57bebd466": "Reativa os agendamentos e webhooks deste espaço de trabalho.",
       "agentsListSubagentsTitle": "Subagentes",
-      "agentsListSubagentsHint": "Outros agentes os chamam durante uma sessão. Ninguém inicia um chat com eles.",
-      "agentsListAlsoSubagent": "Também subagente",
       "servedModelTurnRow": "{requested} falhou ({reason}) — alterado para {served}.",
       "servedModelTurnRowRepeated": "{requested} falhou ({reason}) em {count, number} solicitações — alterado para {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {limite atingido} rate_limit_exceeded {limite de requisições} model_busy {ocupado} provider_reauth_required {requer reconexão} authentication_error {login recusado} provider_not_connected {não conectado} model_unavailable {indisponível} context_length_exceeded {contexto longo demais} upstream_timeout {tempo esgotado} upstream_inactivity_timeout {tempo esgotado} upstream_incomplete_stream {stream interrompido} upstream_stream_error {stream interrompido} other {erro}}",
@@ -25179,13 +25173,10 @@
       "description": "Description",
       "descriptionPlaceholder": "O que este agente faz, em uma linha",
       "descriptionHelp": "Uma linha sobre o que este agente faz. Outros agentes a leem ao escolher um subagente.",
-      "descriptionHelpSubagent": "Obrigatório. Outros agentes leem para decidir quando chamar este agente.",
       "builtIn": "Built-in",
       "default": "Default",
       "disabled": "Disabled",
       "kindPrimary": "Agent",
-      "kindSubagent": "Subagent",
-      "kindBoth": "Agent and subagent",
       "instructions": "Instructions",
       "instructionsEdit": "Edit instructions",
       "instructionsWrite": "Write instructions",
@@ -25224,10 +25215,8 @@
       "projectWide": "Em todo o espaço de trabalho",
       "spaceValue": "Canal: {space}",
       "startPrimary": "People start it",
-      "startSubagent": "Agents call it",
       "startBoth": "Pessoas e agentes podem iniciar",
       "startDisabled": "Este agente está desativado.",
-      "startSubagentBlocked": "Subagentes são chamados por outros agentes, não iniciados diretamente.",
       "defaultAgent": "Default agent",
       "actsAsYou": "Age como a pessoa que inicia a sessão",
       "askToEditAgent": "Pedir ao My Kortix para editar",
@@ -25292,9 +25281,6 @@
       "needsSignInShort": "Needs sign-in",
       "availability": "Availability",
       "enabledHelp": "Off stops new sessions of {name}.",
-      "showInPickers": "Show in pickers",
-      "showInPickersHelp": "As pessoas o escolhem ao iniciar uma sessão.",
-      "whoStarts": "Quem pode iniciar",
       "modeDefault": "Padrão do espaço de trabalho",
       "space": "Canal",
       "model": "Model",
@@ -25366,8 +25352,6 @@
       "statusEnabled": "Ativado",
       "statusDisabled": "Desativado",
       "inPickers": "Nos seletores",
-      "pickerShown": "Visível",
-      "pickerHidden": "Oculto",
       "startedBy": "Iniciado por",
       "inThePicker": "No seletor",
       "source": "Origem",
@@ -27170,6 +27154,11 @@
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Reconectar Claude"
   },
+  "chatgptDeviceCode": {
+    "title": "Primeiro, permita códigos de dispositivo no ChatGPT",
+    "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
+    "openSettings": "Abrir configurações do ChatGPT"
+  },
   "contextReset": {
     "pill": "Contexto novo · histórico completo mantido",
     "pillRunning": "Liberando contexto…",
@@ -28279,16 +28268,15 @@
     "title": "Novo chat",
     "description": "Edite o pedido e depois envie-o. Nada é enviado nem alterado até você clicar em Enviar."
   },
-  "agentTiers": {
-    "primaryTitle": "Principal",
+  "agentPrimary": {
+    "primaryTitle": "Na barra lateral",
     "primaryHint": "Na barra lateral e no compositor de todos. As pessoas falam com eles.",
-    "primaryTooMany": "{count} agentes principais. A barra lateral funciona melhor com 7 ou menos.",
-    "backgroundTitle": "Em segundo plano",
-    "backgroundHint": "Gatilhos, canais e outros agentes os iniciam. Pesquise no compositor, ou abra um, para iniciar uma sessão.",
-    "modeDefault": "Em segundo plano (sem modo)",
-    "modeDefaultHelp": "Sem modo significa Em segundo plano: fora da barra lateral. Escolha Principal para exibi-lo lá.",
-    "modeHelpPrimary": "As pessoas falam com ele: está na barra lateral e no compositor. Outros agentes não podem chamá-lo.",
-    "modeHelpBackground": "Gatilhos, canais e outros agentes o iniciam. Fica fora da barra lateral.",
-    "modeHelpSubagent": "Outros agentes o chamam. Nunca aparece no seletor de sessão."
+    "primaryTooMany": "{count} agentes na barra lateral. Ela funciona melhor com 7 ou menos.",
+    "otherTitle": "Outros agentes",
+    "otherHint": "Não estão na barra lateral. Funcionam do mesmo jeito: pessoas, gatilhos, canais e outros agentes os iniciam. Pesquise no compositor para iniciar um.",
+    "showInSidebar": "Mostrar na barra lateral",
+    "showInSidebarHelp": "Coloca-o na barra lateral e no compositor de todos. Pessoas, gatilhos, canais e outros agentes podem iniciá-lo de qualquer forma.",
+    "shown": "Visível",
+    "notShown": "Não visível"
   }
 }

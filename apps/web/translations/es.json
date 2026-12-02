@@ -1384,6 +1384,10 @@
         "config_volume": {
           "name": "Volumen de configuración",
           "description": "La configuración de este espacio de trabajo (kortix.yaml, agents/, skills/) vive en un volumen de Platinum con versiones en lugar de en git. No es un interruptor de Ajustes: Kortix lo activa, un espacio de trabajo a la vez."
+        },
+        "change_request_automerge": {
+          "name": "Fusión automática de solicitudes de cambio",
+          "description": "Una solicitud de cambio de un agente con el permiso project.config.automerge se fusiona sola en lugar de esperar una revisión. No es un interruptor de Ajustes: Kortix lo activa, un espacio de trabajo a la vez."
         }
       },
       "channelsSwitch": {

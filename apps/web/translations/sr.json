@@ -1384,6 +1384,10 @@
         "config_volume": {
           "name": "Volumen konfiguracije",
           "description": "Konfiguracija ovog radnog prostora (kortix.yaml, agents/, skills/) nalazi se na jednom Platinum volumenu sa verzijama umesto u gitu. Nije prekidač u Podešavanjima: Kortix ga uključuje, jedan radni prostor po jedan."
+        },
+        "change_request_automerge": {
+          "name": "Automatsko spajanje zahteva za izmenu",
+          "description": "Zahtev za izmenu agenta koji ima dozvolu project.config.automerge spaja se sam umesto da čeka pregled. Nije prekidač u Podešavanjima: Kortix ga uključuje, jedan radni prostor po jedan."
         }
       },
       "channelsSwitch": {

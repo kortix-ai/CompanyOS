@@ -884,6 +884,10 @@ const catalog = {
         "config_volume": {
           "name": "Config volume",
           "description": "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Not a Settings toggle: Kortix turns it on, one workspace at a time."
+        },
+        "change_request_automerge": {
+          "name": "Change request auto-merge",
+          "description": "A change request from an agent that holds the permission project.config.automerge merges by itself instead of waiting for a review. Not a Settings toggle: Kortix turns it on, one workspace at a time."
         }
       },
       "channelsSwitch": {

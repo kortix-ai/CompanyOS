@@ -691,6 +691,25 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
       'for every project, whatever is stored), unset leaves it to each project (default off).',
   },
+  {
+    key: 'change_request_automerge',
+    name: 'Change request auto-merge',
+    description:
+      "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Not a Settings toggle: Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan: it graduates, or is deleted, with it.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL, but NO CODE READS THE FLAG YET: turning it on or off changes nothing. Auto-merge will run only ' +
+      'when this flag is on for the project AND the agent holds project.config.automerge. The reader for change ' +
+      'requests is plan task P1.3; the same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

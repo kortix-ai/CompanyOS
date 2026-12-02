@@ -21628,9 +21628,9 @@
       "textb448661eefae": "Podrá abrir esta consola y gestionar este servidor.",
       "text87e058c3675b": "Este correo no está verificado. Lo indicó el proveedor SSO de la cuenta {value0} (id {value1}), así que este inicio de sesión puede pertenecer a otra persona. Hazlo administrador solo si sabes quién inicia sesión con ese proveedor.",
       "text7085530253b0": "Este correo no está verificado: este servidor confirma los registros sin enviar correo, así que la dirección es de quien se registró primero. Hazlo administrador solo si sabes quién se registró.",
-      "textff580f50f6cc": "El acuerdo de tratamiento de datos (DPA) de este espacio de trabajo.",
       "text56b85b1967c1": "Espacio de trabajo · Legal",
-      "text0d26fd7a76f6": "dpa acuerdo de tratamiento de datos encargado del tratamiento data processing addendum rgpd gdpr legal contrato firmar firma privacidad"
+      "text0d26fd7a76f6": "dpa acuerdo de tratamiento de datos encargado del tratamiento data processing addendum rgpd gdpr legal contrato firmar firma privacidad",
+      "textb63ea0e1cfef": "El DPA fija las condiciones en las que Kortix trata datos personales para este espacio de trabajo. Firmarlo es opcional."
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -27101,7 +27101,6 @@
     "openSettings": "Abrir los ajustes de ChatGPT"
   },
   "accountDpa": {
-    "intro": "El DPA fija las condiciones en las que Kortix trata datos personales para este espacio de trabajo. Firmarlo es opcional.",
     "signedLabel": "Acuerdo de tratamiento de datos",
     "signedOldLabel": "Acuerdo de tratamiento de datos, versión anterior",
     "signedDescription": "Firmado el {date} por {name} en nombre de {company}.",
@@ -27114,8 +27113,10 @@
     "download": "Descargar PDF",
     "companyLabel": "Razón social",
     "companyDescription": "Tal como figura en el registro mercantil.",
+    "companyRequired": "Introduce la razón social.",
     "nameLabel": "Tu nombre completo",
     "nameDescription": "Firmas con tu propio correo electrónico.",
+    "nameRequired": "Introduce tu nombre completo.",
     "redirectNote": "Abre Documenso para firmar. Vuelves aquí al terminar.",
     "replaceNote": "Sustituye la solicitud de firma abierta.",
     "sign": "Firmar el DPA",

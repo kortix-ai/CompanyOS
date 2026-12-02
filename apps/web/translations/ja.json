@@ -21628,9 +21628,9 @@
       "textb448661eefae": "このコンソールを開き、このサーバーを管理できるようになります。",
       "text87e058c3675b": "このメールアドレスは確認されていません。アカウント {value0}（ID {value1}）の SSO プロバイダーが申告したものなので、このログインは別の人のものかもしれません。そのプロバイダーで誰がサインインするか分かっている場合にだけ管理者にしてください。",
       "text7085530253b0": "このメールアドレスは確認されていません。このサーバーはメールなしで登録を確認するため、最初に登録した人がこのアドレスを持っています。誰が登録したか分かっている場合にだけ管理者にしてください。",
-      "textff580f50f6cc": "このワークスペースのデータ処理契約（DPA）。",
       "text56b85b1967c1": "ワークスペース · 法務",
-      "text0d26fd7a76f6": "dpa データ処理契約 データ処理補遺 data processing addendum gdpr 法務 契約 署名 サイン プライバシー"
+      "text0d26fd7a76f6": "dpa データ処理契約 データ処理補遺 data processing addendum gdpr 法務 契約 署名 サイン プライバシー",
+      "textb63ea0e1cfef": "DPA は、Kortix がこのワークスペースのために個人データを処理する条件を定めます。署名は任意です。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -27101,7 +27101,6 @@
     "openSettings": "ChatGPT の設定を開く"
   },
   "accountDpa": {
-    "intro": "DPA は、Kortix がこのワークスペースのために個人データを処理する条件を定めます。署名は任意です。",
     "signedLabel": "データ処理契約",
     "signedOldLabel": "データ処理契約（旧バージョン）",
     "signedDescription": "{date} に {name} が {company} の代表として署名しました。",
@@ -27114,8 +27113,10 @@
     "download": "PDF をダウンロード",
     "companyLabel": "会社の正式名称",
     "companyDescription": "登記簿の表記どおりに入力します。",
+    "companyRequired": "会社の正式名称を入力してください。",
     "nameLabel": "あなたの氏名",
     "nameDescription": "ご自身のメールアドレスで署名します。",
+    "nameRequired": "氏名を入力してください。",
     "redirectNote": "署名のため Documenso を開きます。完了後、この画面に戻ります。",
     "replaceNote": "進行中の署名依頼を置き換えます。",
     "sign": "DPA に署名",

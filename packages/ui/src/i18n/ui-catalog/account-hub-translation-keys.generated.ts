@@ -27,6 +27,7 @@ export const ACCOUNT_HUB_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   Support: 'textbe91940b79f4',
   Tokens: 'texta039dfb9628b',
   Usage: 'text8d59829c1e15',
-  'The data processing addendum (DPA) for this workspace.': 'textff580f50f6cc',
+  'The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional.':
+    'textb63ea0e1cfef',
   'Your logo, icon, favicon, and product name for everyone in this workspace.': 'text710afdcc45d8',
 };

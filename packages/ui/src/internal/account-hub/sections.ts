@@ -154,7 +154,8 @@ export const PANE_META: Partial<Record<AccountSection, { title: string; descript
   settings: { title: 'Settings', description: 'Name and security for this workspace.' },
   legal: {
     title: 'Legal',
-    description: 'The data processing addendum (DPA) for this workspace.',
+    description:
+      'The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional.',
   },
   branding: {
     title: 'Branding',

@@ -145,8 +145,6 @@ export function LegalTab({ accountId }: { accountId: string }) {
 
   return (
     <div className="space-y-5">
-      <p className="text-muted-foreground text-sm text-pretty">{t('intro')}</p>
-
       {signed || pending ? (
         <SettingsRowGroup>
           {signed ? (
@@ -216,6 +214,8 @@ export function LegalTab({ accountId }: { accountId: string }) {
           key={open?.agreement_id ?? signed?.agreement_id ?? 'new'}
           defaults={open ?? signed}
           replacing={open !== null}
+          // "Continue signing" is the primary action while it is shown.
+          secondary={open?.started_by_me === true}
           pending={start.isPending}
           onSubmit={(input) => start.mutate(input)}
         />
@@ -227,23 +227,30 @@ export function LegalTab({ accountId }: { accountId: string }) {
 function SignForm({
   defaults,
   replacing,
+  secondary,
   pending,
   onSubmit,
 }: {
   defaults: AccountDpaAgreement | null;
   /** True when submitting replaces an open document. */
   replacing: boolean;
+  /** True when another button on the pane is the primary action. */
+  secondary: boolean;
   pending: boolean;
   onSubmit: (input: StartAccountDpaSigningInput) => void;
 }) {
   const t = useTranslations('accountDpa');
   const [company, setCompany] = useState(defaults?.company_name ?? '');
   const [name, setName] = useState(defaults?.started_by_me ? defaults.signer_name : '');
-  const canSubmit = company.trim().length > 0 && name.trim().length > 0 && !pending;
+  // Errors show after the first submit, where the field is, never as a disabled button.
+  const [submitted, setSubmitted] = useState(false);
+  const companyMissing = submitted && company.trim().length === 0;
+  const nameMissing = submitted && name.trim().length === 0;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!canSubmit) return;
+    setSubmitted(true);
+    if (pending || !company.trim() || !name.trim()) return;
     onSubmit({ company_name: company.trim(), signer_name: name.trim() });
   }
 
@@ -251,10 +258,23 @@ function SignForm({
     <form onSubmit={handleSubmit}>
       <fieldset disabled={pending}>
         <SettingsRowGroup>
-          <SettingsRow label={t('companyLabel')} description={t('companyDescription')}>
+          <SettingsRow
+            label={t('companyLabel')}
+            description={
+              companyMissing ? (
+                <span id="dpa-company-error" className="text-destructive">
+                  {t('companyRequired')}
+                </span>
+              ) : (
+                t('companyDescription')
+              )
+            }
+          >
             <Input
               id="dpa-company"
               aria-label={t('companyLabel')}
+              aria-invalid={companyMissing || undefined}
+              aria-describedby={companyMissing ? 'dpa-company-error' : undefined}
               className="h-8 w-56"
               value={company}
               onChange={(e) => setCompany(e.target.value)}
@@ -262,10 +282,23 @@ function SignForm({
               autoComplete="organization"
             />
           </SettingsRow>
-          <SettingsRow label={t('nameLabel')} description={t('nameDescription')}>
+          <SettingsRow
+            label={t('nameLabel')}
+            description={
+              nameMissing ? (
+                <span id="dpa-signer-error" className="text-destructive">
+                  {t('nameRequired')}
+                </span>
+              ) : (
+                t('nameDescription')
+              )
+            }
+          >
             <Input
               id="dpa-signer"
               aria-label={t('nameLabel')}
+              aria-invalid={nameMissing || undefined}
+              aria-describedby={nameMissing ? 'dpa-signer-error' : undefined}
               className="h-8 w-56"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -277,7 +310,12 @@ function SignForm({
             <p className="text-muted-foreground text-xs text-pretty">
               {replacing ? t('replaceNote') : t('redirectNote')}
             </p>
-            <Button type="submit" size="sm" disabled={!canSubmit} className="shrink-0">
+            <Button
+              type="submit"
+              size="sm"
+              variant={secondary ? 'outline' : 'default'}
+              className="shrink-0"
+            >
               {pending ? <Loading className="size-3.5 shrink-0" /> : null}
               {t('sign')}
             </Button>

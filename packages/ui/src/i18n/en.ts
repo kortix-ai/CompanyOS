@@ -6518,7 +6518,7 @@ const catalog = {
       "text82cbc4a4def0": "Connector events are not set up on this deployment, so no connector can send them yet.",
       "text458ceb31019b": "Connector event triggers",
       "text27ca9df9dbaa": "Connector event triggers are off",
-      "textff580f50f6cc": "The data processing addendum (DPA) for this workspace."
+      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",

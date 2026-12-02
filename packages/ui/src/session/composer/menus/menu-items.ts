@@ -309,7 +309,8 @@ export function buildMentionSections({
       kind: 'person',
       label: person.name,
       value: person.token,
-      detail: person.email || undefined,
+      // The email in the tooltip, unless the row already shows it as the name.
+      detail: person.email && person.email !== person.name ? person.email : undefined,
       avatar: { kind: 'person', key: person.userId, name: person.name, url: person.avatarUrl ?? null },
     });
   }

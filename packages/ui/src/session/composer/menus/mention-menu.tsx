@@ -180,7 +180,7 @@ function RowAvatar({ avatar }: { avatar: NonNullable<MenuRow['avatar']> }) {
   return avatar.kind === 'agent' ? (
     <AgentMark slug={avatar.key} size={14} tile={22} />
   ) : (
-    <span className="flex shrink-0 [&_[data-slot=avatar]]:rounded-full">
+    <span className="flex shrink-0">
       <UserAvatar email="" name={avatar.name} avatarUrl={avatar.url} colorKey={avatar.key} size="sm" />
     </span>
   );

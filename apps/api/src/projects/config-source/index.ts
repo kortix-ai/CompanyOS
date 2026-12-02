@@ -31,3 +31,5 @@ export function configSourceFor(project: ConfigStoreProject): ConfigSource {
 export function configWriterFor(project: ConfigStoreProject): ConfigWriter {
   return gitConfigWriter(project);
 }
+export { NO_CONFIG_REFERENCES, configReferences, isConfigPath, type ConfigReferences } from './config-paths';
+export { gitConfigImportReader, type GitConfigImportReader, type GitConfigTip } from './git-import';

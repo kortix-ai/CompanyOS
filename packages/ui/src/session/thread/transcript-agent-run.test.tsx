@@ -6,10 +6,9 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-import { sessionLogAgentRuns, sessionLogOfV1Rows, sessionLogTurns } from '@kortix/sdk';
+import { hostAgentRuns, sessionLogAgentRuns, sessionLogOfV1Rows, sessionLogTurns } from '@kortix/sdk';
 
 import { TranscriptTurnRow } from '../index';
-import { hostAgentRuns } from './agent-run-props';
 
 /**
  * KRTX-4732, the run fold: a person's agents report back as one unit. KRTX-5238: the run's row

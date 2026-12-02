@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1902,
-  "aliases": 742,
+  "count": 1899,
+  "aliases": 745,
   "routes": [
     {
       "method": "GET",
@@ -4799,6 +4799,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
+    },
+    {
       "method": "PATCH",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/reminders/:reminderId",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
@@ -5117,6 +5122,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/triggers/runtime/:id",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
+    },
+    {
       "method": "PATCH",
       "path": "/v1/projects/:workspaceId/triggers/runtime/:id",
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
@@ -5125,6 +5135,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/triggers/runtime/:id/run",
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/runtime/:id/run"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/triggers/scheduling-state",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/scheduling-state"
     },
     {
       "method": "POST",
@@ -5419,42 +5434,6 @@
     {
       "method": "POST",
       "path": "/v1/setup-links/secret/:token"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/setup/bootstrap-owner"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/health"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/install-status"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/sandbox-providers"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/setup/setup-complete"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/setup-status"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/setup-wizard-step"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/setup/setup-wizard-step"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/setup/status"
     },
     {
       "method": "GET",
@@ -7986,6 +7965,10 @@
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
+    },
+    {
       "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId"
     },
@@ -8258,12 +8241,20 @@
       "path": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
+    },
+    {
       "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/triggers/runtime/:id"
     },
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/triggers/runtime/:id/run"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/triggers/scheduling-state"
     },
     {
       "method": "POST",

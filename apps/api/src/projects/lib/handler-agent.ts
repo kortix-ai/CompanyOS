@@ -20,6 +20,8 @@ import { appVisibleToUser } from '../../apps/access';
 import { authorize } from '../../iam';
 import { agentMayOpenApp } from '../../iam/agent-scope';
 import { getAgentGrant } from '../../middleware/agent-scope';
+import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { db } from '../../shared/db';
 import { projectCapabilityAllowed } from './http-project-access';
 import type { Actor } from '../../iam/actor';
@@ -80,16 +82,37 @@ async function liveApp(projectId: string, slug: string) {
 
 const missingApp = (slug: string) => `No App "${slug}" in this project. Create or deploy it first: kortix apps deploy ${slug}`;
 
-/** Why the caller may not bind a handler to App `slug`, or null when they may. */
+/**
+ * Why the caller may not bind a handler to App `slug`, or null when they may.
+ * A person: `project.app.read` and the App's access policy. An agent session:
+ * as the App routes judge it, by its own App grant; My Kortix acts for its
+ * person with exactly their rights (AGENT = HUMAN), so it is judged as that
+ * person. An agent refused for an App its person may use is told how to
+ * grant it; anyone else reads the App as missing.
+ */
 export async function handlerAppProblem(c: Context, loaded: { row: ProjectRow; userId: string }, slug: string): Promise<string | null> {
   const app = await liveApp(loaded.row.projectId, slug);
   if (!app) return missingApp(slug);
   const grant = getAgentGrant(c);
+  const person = getRequestOnBehalfOf(c);
+  const personMay = async (userId: string) =>
+    (await authorize(actorForUser(userId, loaded.row.accountId), PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: loaded.row.projectId })).allowed &&
+    (await appVisibleToUser(app, userId));
+  if (!grant) {
+    const allowed =
+      (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ)) &&
+      (await appVisibleToUser(app, loaded.userId));
+    return allowed ? null : missingApp(slug);
+  }
+  if (isMyKortixAgentName(grant.agent) && person) return (await personMay(person)) ? null : missingApp(slug);
   const allowed =
     (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ)) &&
-    (await appVisibleToUser(app, loaded.userId)) &&
-    (!grant || app.accessMode === 'project' || app.accessMode === 'public' || agentMayOpenApp(grant, slug));
-  return allowed ? null : missingApp(slug);
+    (app.accessMode === 'project' || app.accessMode === 'public' || agentMayOpenApp(grant, slug));
+  if (allowed) return null;
+  if (person && (await personMay(person))) {
+    return `Agent "${grant.agent}" has no grant for App "${slug}": add the App to agents.${grant.agent}.apps in kortix.yaml, or share the App with the workspace.`;
+  }
+  return missingApp(slug);
 }
 
 /** Why a runtime handler's owner may no longer reach App `slug`, or null when they may. */

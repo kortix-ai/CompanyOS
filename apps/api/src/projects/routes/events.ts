@@ -31,6 +31,7 @@ import { waitForRoom } from '../events/tail';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { resolveHandlerAgent } from '../lib/handler-agent';
+import { projectCapabilityAllowed } from '../lib/http-project-access';
 import type { WorkspaceEvent } from '../../events/envelope';
 
 const EventSchema = z.object({
@@ -266,7 +267,10 @@ export function registerEventsRoutes(): void {
       const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
       if ('response' in auth) return auth.response as never;
       const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 90);
-      const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined, readerAudiences(c, auth.loaded));
+      // The route asks project.trigger.read: the reader reads run history (`runs`) and holds that capability.
+      const held = ['runs', 'perm:project.trigger.read'];
+      if (await projectCapabilityAllowed(c, auth.loaded.userId, auth.loaded.row.accountId, auth.loaded.row.projectId, PROJECT_ACTIONS.PROJECT_GITOPS_READ)) held.push('perm:project.gitops.read');
+      const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined, [...readerAudiences(c, auth.loaded), ...held]);
       return c.json({ types }, 200);
     },
   );

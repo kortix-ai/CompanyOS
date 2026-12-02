@@ -188,6 +188,12 @@ describe('who reads an event', () => {
     await emitOne(seeded.project_id, { type: 'secret.only.private', source: 'test', audience: [`session:${ids.anaPrivate}`] });
     const since = new Date(Date.now() - 3_600_000);
     expect((await eventTypeCounts(seeded.project_id, since, undefined, [`user:${BEN}`])).some((row) => row.type === 'secret.only.private')).toBe(false);
+    // A type whose events read through a grant the reader holds outright (`runs` for a trigger reader, a capability) is named.
+    await emitOne(seeded.project_id, { type: 'webhook.catalog.seen', source: 'trigger:hook', audience: RUNS_AUDIENCE });
+    const types = async (held: string[]) => (await eventTypeCounts(seeded.project_id, since, undefined, [`user:${BEN}`, ...held])).map((row) => row.type);
+    expect(await types([])).not.toContain('webhook.catalog.seen');
+    expect(await types(['runs'])).toContain('webhook.catalog.seen');
+    expect(await types(['runs'])).not.toContain('secret.only.private');
   });
 });
 

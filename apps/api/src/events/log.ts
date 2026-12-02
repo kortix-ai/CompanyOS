@@ -447,7 +447,12 @@ export async function eventTypeCounts(
   projectId: string,
   since: Date,
   prefix?: string,
-  /** The reader's direct grants: counts cover public events and these only, never a type the reader may not see. */
+  /**
+   * The grants the reader holds outright: their `user:` grant, `runs` (a trigger
+   * reader reads run history) and each `perm:<action>` they hold. Counts cover
+   * public events and these; a type only session-, thread- or App-scoped
+   * events carry is never named.
+   */
   direct: string[] = [],
 ): Promise<Array<{ type: string; count: number; last_at: string }>> {
   const rows = await db

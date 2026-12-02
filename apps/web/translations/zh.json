@@ -26660,7 +26660,8 @@
   },
   "appsModal": {
     "title": "应用和扩展",
-    "subtitle": "在浏览器、电脑和你的工具中使用 Kortix。",
+    "subtitle": "在浏览器、电脑、手机和你的工具中使用 Kortix。",
+    "allDownloads": "全部下载",
     "mock": {
       "group": "Kortix · 退回我的订单",
       "button": "开始退货",
@@ -26680,7 +26681,7 @@
       "summary": "{count, plural, other {# 个浏览器}} · {online} 个在线"
     },
     "computer": {
-      "title": "你的电脑",
+      "title": "你的设备",
       "thisComputer": "这台电脑",
       "thisComputerDescription": "会话可以使用你的文件和终端。",
       "connected": "已连接",
@@ -26690,6 +26691,9 @@
       "desktopDescription": "电脑上的 Kortix 应用。",
       "desktopRunning": "你正在使用它。",
       "download": "下载",
+      "phone": "手机应用",
+      "phoneDescription": "在 iPhone、iPad 和 Android 上使用 Kortix。",
+      "getPhoneApp": "获取应用",
       "manageLabel": "管理这台电脑",
       "connectLabel": "连接这台电脑"
     },
@@ -28080,7 +28084,6 @@
     "trigger": "帮助",
     "shortcuts": "键盘快捷键",
     "status": "状态",
-    "downloadApps": "下载应用",
     "community": "Discord 社区",
     "whatsNew": "新功能",
     "fullChangelog": "完整更新日志"

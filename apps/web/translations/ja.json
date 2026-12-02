@@ -26660,7 +26660,8 @@
   },
   "appsModal": {
     "title": "アプリと拡張機能",
-    "subtitle": "ブラウザー、コンピューター、ツールから Kortix を使えます。",
+    "subtitle": "ブラウザー、コンピューター、スマートフォン、ツールから Kortix を使えます。",
+    "allDownloads": "すべてのダウンロード",
     "mock": {
       "group": "Kortix · 注文を返品する",
       "button": "返品を開始",
@@ -26680,7 +26681,7 @@
       "summary": "{count, plural, other {# 台のブラウザー}} · {online} 台オンライン"
     },
     "computer": {
-      "title": "あなたのコンピューター",
+      "title": "あなたのデバイス",
       "thisComputer": "このコンピューター",
       "thisComputerDescription": "セッションがあなたのファイルとターミナルを使えます。",
       "connected": "接続済み",
@@ -26690,6 +26691,9 @@
       "desktopDescription": "コンピューターで使う Kortix アプリ。",
       "desktopRunning": "使用中です。",
       "download": "ダウンロード",
+      "phone": "スマートフォンアプリ",
+      "phoneDescription": "iPhone、iPad、Android で Kortix を使えます。",
+      "getPhoneApp": "アプリを入手",
       "manageLabel": "このコンピューターを管理",
       "connectLabel": "このコンピューターを接続"
     },
@@ -28080,7 +28084,6 @@
     "trigger": "ヘルプ",
     "shortcuts": "キーボードショートカット",
     "status": "ステータス",
-    "downloadApps": "アプリをダウンロード",
     "community": "Discord コミュニティ",
     "whatsNew": "新機能",
     "fullChangelog": "すべての変更履歴"

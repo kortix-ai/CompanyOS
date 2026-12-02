@@ -26660,7 +26660,8 @@
   },
   "appsModal": {
     "title": "Апликације и проширења",
-    "subtitle": "Користи Kortix у свом прегледачу, на свом рачунару и из својих алата.",
+    "subtitle": "Користи Kortix у свом прегледачу, на свом рачунару, на свом телефону и из својих алата.",
+    "allDownloads": "Сва преузимања",
     "mock": {
       "group": "Kortix · Врати моју поруџбину",
       "button": "Покрени повраћај",
@@ -26680,7 +26681,7 @@
       "summary": "{count, plural, one {# прегледач} few {# прегледача} other {# прегледача}} · {online} на мрежи"
     },
     "computer": {
-      "title": "Твој рачунар",
+      "title": "Твоји уређаји",
       "thisComputer": "Овај рачунар",
       "thisComputerDescription": "Сесије користе твоје датотеке и терминал.",
       "connected": "Повезано",
@@ -26690,6 +26691,9 @@
       "desktopDescription": "Kortix као апликација на твом рачунару.",
       "desktopRunning": "Користиш је.",
       "download": "Преузми",
+      "phone": "Апликација за телефон",
+      "phoneDescription": "Kortix на iPhone, iPad и Android уређајима.",
+      "getPhoneApp": "Преузми апликацију",
       "manageLabel": "Управљај овим рачунаром",
       "connectLabel": "Повежи овај рачунар"
     },
@@ -28080,7 +28084,6 @@
     "trigger": "Pomoć",
     "shortcuts": "Prečice na tastaturi",
     "status": "Status",
-    "downloadApps": "Preuzmi aplikacije",
     "community": "Discord zajednica",
     "whatsNew": "Šta je novo",
     "fullChangelog": "Ceo dnevnik izmena"

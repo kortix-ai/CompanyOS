@@ -1454,7 +1454,7 @@ const catalog = {
       "off": "Off",
       "noMessages": "No messages yet",
       "newAgent": "New agent",
-      "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all)."
+      "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all). Make it mode: primary, so it shows in the sidebar."
     }
   },
   "thread": {
@@ -7233,6 +7233,7 @@ const catalog = {
     "statusNoTools": "No tools",
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
+    "perAgentKeyRings": "Each agent keeps its own key ring",
     "credentialRejected": "Credential rejected: replace it",
     "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
     "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",
@@ -10455,7 +10456,13 @@ const catalog = {
     "title": "Use your Claude subscription",
     "description": "Claude models run through Claude Code on your own Claude Pro or Max plan. Only your sessions use your plan.",
     "starting": "Opening Claude…",
-    "approveDescription": "Sign in with the Claude account that has your plan, approve the request, and copy the code Claude shows you.",
+    "stepApproveTitle": "Approve on claude.com",
+    "stepApproveDescription": "Sign in with the Claude account that has your Pro or Max plan, then select Authorize.",
+    "stepCopyTitle": "Copy the code claude.com shows",
+    "stepCopyDescription": "claude.com shows the code after you select Authorize.",
+    "stepPasteTitle": "Paste the code here",
+    "stepPasteDescription": "Claude connects only after you paste the code. The code works for 10 minutes.",
+    "codePlaceholder": "Paste the code",
     "codeLabel": "Code from claude.com",
     "connect": "Connect Claude",
     "connecting": "Connecting…",
@@ -10467,6 +10474,11 @@ const catalog = {
     "codeError": "Could not connect Claude with that code. Sign in again and paste the new code.",
     "connectClaude": "Connect Claude",
     "reconnectClaude": "Reconnect Claude"
+  },
+  "chatgptDeviceCode": {
+    "title": "First, allow device codes in ChatGPT",
+    "description": "ChatGPT refuses this code until device code sign-in is on. In ChatGPT, open Settings → Security and login and turn on “Enable device code sign-in for Codex”. You do this once.",
+    "openSettings": "Open ChatGPT settings"
   },
   "contextReset": {
     "pill": "Fresh context · full history kept",
@@ -11376,6 +11388,18 @@ const catalog = {
   "configureComposer": {
     "title": "New chat",
     "description": "Edit the request, then send it. Nothing is sent or changed until you press Send."
+  },
+  "agentTiers": {
+    "primaryTitle": "Primary",
+    "primaryHint": "In everyone’s sidebar and composer. People talk to them.",
+    "primaryTooMany": "{count} primary agents. The sidebar works best with 7 or fewer.",
+    "backgroundTitle": "Background",
+    "backgroundHint": "Triggers, channels and other agents start these. Search the composer, or open one, to start a session.",
+    "modeDefault": "Background (no mode)",
+    "modeDefaultHelp": "No mode means Background: out of the sidebar. Choose Primary to put it there.",
+    "modeHelpPrimary": "People talk to it: it is in the sidebar and the composer. Other agents cannot call it.",
+    "modeHelpBackground": "Triggers, channels and other agents start it. It stays out of the sidebar.",
+    "modeHelpSubagent": "Other agents call it. It never shows in the session picker."
   }
 };
 

@@ -1659,7 +1659,7 @@
           "slug": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,127}$",
-            "description": "Unique. Lowercase letters, digits, `-` and `_`, at most 128 characters. `kortix_slack`, `kortix_teams`, `kortix_email`, `kortix_telegram`, `kortix_discord` and `computer` are reserved for the built-in connectors."
+            "description": "Unique. Lowercase letters, digits, `-` and `_`, at most 128 characters. `kortix_slack`, `kortix_teams`, `kortix_email`, `kortix_telegram`, `kortix_discord`, `kortix_phone` and `computer` are reserved for the built-in connectors."
           },
           "name": {
             "type": "string",
@@ -1739,11 +1739,12 @@
                   "teams",
                   "email",
                   "telegram",
-                  "discord"
+                  "discord",
+                  "phone"
                 ]
               },
               {
-                "pattern": "^\\s*(?:[sS][lL][aA][cC][kKK]|[tT][eE][aA][mM][sS]|[eE][mM][aA][iI][lL]|[tT][eE][lL][eE][gG][rR][aA][mM]|[dD][iI][sS][cC][oO][rR][dD])\\s*$(?![\\s\\S])"
+                "pattern": "^\\s*(?:[sS][lL][aA][cC][kKK]|[tT][eE][aA][mM][sS]|[eE][mM][aA][iI][lL]|[tT][eE][lL][eE][gG][rR][aA][mM]|[dD][iI][sS][cC][oO][rR][dD]|[pP][hH][oO][nN][eE])\\s*$(?![\\s\\S])"
               }
             ]
           },
@@ -2088,6 +2089,32 @@
               "properties": {
                 "slug": {
                   "const": "kortix_discord"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "channel"
+                      ]
+                    },
+                    {
+                      "pattern": "^\\s*(?:[cC][hH][aA][nN][nN][eE][lL])\\s*$(?![\\s\\S])"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "slug": {
+                  "const": "kortix_phone"
                 }
               }
             },
@@ -3717,7 +3744,7 @@
               "all"
             ],
             "default": "all",
-            "description": "`primary`: people and triggers run it; no agent starts it. `subagent`: only another agent starts it; agent pickers hide it. `all`: both."
+            "description": "The agent's tier. `primary`: a person talks to it; it is in every person's sidebar and composer, people and triggers run it, and no agent starts it. `all` (Background): triggers, channels and other agents start it; it stays out of the sidebar, and a person starts it from Customize › Agents or by searching the composer. `subagent`: only another agent starts it; agent pickers hide it. `kortix validate` warns past 7 enabled `primary` agents."
           },
           "variant": {
             "type": "string",

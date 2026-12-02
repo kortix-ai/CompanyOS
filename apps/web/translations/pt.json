@@ -1986,7 +1986,7 @@
       "off": "Desativado",
       "noMessages": "Nenhuma mensagem ainda",
       "newAgent": "Novo agente",
-      "newAgentPrompt": "Quero um novo agente. Pergunte-me pelo que ele deve ser responsável e como saberemos que terminou. Depois proponha-o e, quando eu disser sim, adicione-o ao kortix.yaml como agente com todos os apps do workspace (connectors: all)."
+      "newAgentPrompt": "Quero um novo agente. Pergunte-me pelo que ele deve ser responsável e como saberemos que terminou. Depois proponha-o e, quando eu disser sim, adicione-o ao kortix.yaml como agente com todos os apps do workspace (connectors: all). Defina mode: primary para que apareça na barra lateral."
     }
   },
   "dashboard": {
@@ -22448,6 +22448,7 @@
     "statusNoTools": "Sem ferramentas",
     "connectAccount": "Conectar",
     "notSignedIn": "Sem login",
+    "perAgentKeyRings": "Cada agente tem o próprio chaveiro",
     "credentialRejected": "Credencial rejeitada: substitua-a",
     "deliveryEmailFailed": "{count, plural, one {Um e-mail falhou {time}} other {# e-mails falharam, o último {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Uma mensagem falhou {time}} other {# mensagens falharam, a última {time}}}",
@@ -27147,7 +27148,13 @@
     "title": "Usar sua assinatura do Claude",
     "description": "Os modelos do Claude rodam pelo Claude Code no seu próprio plano Claude Pro ou Max. Só as suas sessões usam o seu plano.",
     "starting": "Abrindo o Claude…",
-    "approveDescription": "Entre com a conta do Claude que tem o seu plano, aprove o pedido e copie o código que o Claude mostrar.",
+    "stepApproveTitle": "Aprove no claude.com",
+    "stepApproveDescription": "Entre com a conta Claude que tem seu plano Pro ou Max e selecione Authorize.",
+    "stepCopyTitle": "Copie o código que o claude.com mostra",
+    "stepCopyDescription": "O claude.com mostra o código depois que você seleciona Authorize.",
+    "stepPasteTitle": "Cole o código aqui",
+    "stepPasteDescription": "O Claude só conecta depois que você cola o código. O código vale por 10 minutos.",
+    "codePlaceholder": "Cole o código",
     "codeLabel": "Código do claude.com",
     "connect": "Conectar Claude",
     "connecting": "Conectando…",
@@ -27159,6 +27166,11 @@
     "codeError": "Não foi possível conectar o Claude com esse código. Entre de novo e cole o novo código.",
     "connectClaude": "Conectar Claude",
     "reconnectClaude": "Reconectar Claude"
+  },
+  "chatgptDeviceCode": {
+    "title": "Primeiro, permita códigos de dispositivo no ChatGPT",
+    "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
+    "openSettings": "Abrir configurações do ChatGPT"
   },
   "contextReset": {
     "pill": "Contexto novo · histórico completo mantido",
@@ -28268,5 +28280,17 @@
   "configureComposer": {
     "title": "Novo chat",
     "description": "Edite o pedido e depois envie-o. Nada é enviado nem alterado até você clicar em Enviar."
+  },
+  "agentTiers": {
+    "primaryTitle": "Principal",
+    "primaryHint": "Na barra lateral e no compositor de todos. As pessoas falam com eles.",
+    "primaryTooMany": "{count} agentes principais. A barra lateral funciona melhor com 7 ou menos.",
+    "backgroundTitle": "Em segundo plano",
+    "backgroundHint": "Gatilhos, canais e outros agentes os iniciam. Pesquise no compositor, ou abra um, para iniciar uma sessão.",
+    "modeDefault": "Em segundo plano (sem modo)",
+    "modeDefaultHelp": "Sem modo significa Em segundo plano: fora da barra lateral. Escolha Principal para exibi-lo lá.",
+    "modeHelpPrimary": "As pessoas falam com ele: está na barra lateral e no compositor. Outros agentes não podem chamá-lo.",
+    "modeHelpBackground": "Gatilhos, canais e outros agentes o iniciam. Fica fora da barra lateral.",
+    "modeHelpSubagent": "Outros agentes o chamam. Nunca aparece no seletor de sessão."
   }
 }

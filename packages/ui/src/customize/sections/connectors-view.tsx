@@ -882,7 +882,8 @@ export function ConnectionsList({
                 canManageConnections={canManageConnections}
                 accountId={accountId}
                 everyoneLabel={everyoneLabel}
-                hint={tI18nComplete.raw('text99953938d987')}
+                // Kortix mints a platform account's credential: there is no next step.
+                hint={connector.credentialSource === 'platform' ? undefined : tI18nComplete.raw('text99953938d987')}
                 disabled={adding || disabled}
                 autoFocus
               />

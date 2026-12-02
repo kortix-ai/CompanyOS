@@ -311,14 +311,21 @@ const GIT_CONFIG_READER_MODULES = new Set(['projects/git/files', 'projects/manif
  * - a member use of a reader on a namespace import or a dynamic-import binding
  *   (`files.readRepoFile(...)`, `(await import('../git/files')).readRepoFile`);
  * - a use of a reader destructured from a dynamic import, renamed or not;
+ * - the same in `import(...).then(({ readRepoFile }) => ...)` and `import(...).then((mod) => mod.readRepoFile(...))`;
  * - a named re-export of a reader under any name, and `export *` of a reader module.
  * A type-only use passes (`import type`, `typeof readManifestFromRepo` in a type).
  *
  * The violations that existed when the rule was added are recorded in
  * eslint-suppressions.json, one count per file. Plan tasks P3.5, P3.7 and P3.8
  * move those callers to the seam and prune the file until no violation is left.
- * Two limits remain:
- * - a reader reached through an untyped dependency object (`deps.git['readRepoFile']`) is not seen;
+ * Limits that remain, each passes the lint (the rule does not follow a binding past its first hop):
+ * - a reader reached through an untyped dependency object (`deps.git['readRepoFile']`);
+ * - a reader destructured from a namespace import or from a dynamic-import binding
+ *   (`const { readRepoFile: r } = files`, `const { readRepoFile } = mod`);
+ * - a namespace import or dynamic-import binding assigned to another name (`const ns = files; ns.readRepoFile(...)`);
+ * - a dynamic import held in a variable and awaited later (`const lazy = import(...); (await lazy).readRepoFile(...)`);
+ * - a renamed re-export added inside a home barrel (`export { readRepoFile as x } from './git/files'`
+ *   in `projects/git.ts`), and every importer of `x`;
  * - the count is per file: in a recorded file, one use removed and a different
  *   git read added leaves the count unchanged and passes.
  * The rule sees names and not the path argument, so it flags every use of a reader.
@@ -384,6 +391,20 @@ const gitConfigRead = {
           if (!GIT_CONFIG_READERS.has(name)) continue;
           const target = prop.value.type === 'AssignmentPattern' ? prop.value.left : prop.value;
           if (target.type === 'Identifier') reportUses(node, target.name, name);
+        }
+      },
+      // `import('...').then(({ readRepoFile: r }) => r(...))` and `.then((mod) => mod.readRepoFile(...))`
+      CallExpression(/** @type {any} */ node) {
+        const fn = node.arguments[0];
+        if (node.callee.type !== 'MemberExpression' || memberName(node.callee) !== 'then' || node.callee.object?.type !== 'ImportExpression') return;
+        if (fn?.type !== 'ArrowFunctionExpression' && fn?.type !== 'FunctionExpression') return;
+        const param = fn.params[0];
+        if (param?.type === 'Identifier') return reportMemberUses(fn);
+        if (param?.type !== 'ObjectPattern') return;
+        for (const prop of param.properties) {
+          const name = prop.type === 'Property' && !prop.computed ? (prop.key.name ?? prop.key.value) : undefined;
+          const target = prop.value?.type === 'AssignmentPattern' ? prop.value.left : prop.value;
+          if (GIT_CONFIG_READERS.has(name) && target.type === 'Identifier') reportUses(fn, target.name, name);
         }
       },
       // `(await import('...')).readRepoFile`

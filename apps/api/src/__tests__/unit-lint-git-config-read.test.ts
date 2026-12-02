@@ -50,6 +50,14 @@ describe('kortix-api/git-config-read: fails', () => {
     expect(await hits("const mod = await import('../git/files');\nmod.readRepoFile(p, 'a');")).toBe(1);
   });
 
+  test('a reader used inside .then() of a dynamic import, destructured or on the module', async () => {
+    expect(await hits("import('../git/files').then(({ readRepoFile }) => readRepoFile(p, 'x'));")).toBe(1);
+    expect(await hits("import('../git/files').then(({ readRepoFile: r }) => r(p, 'x'));")).toBe(1);
+    expect(await hits("import('../git/files').then((mod) => mod.listRepoFiles(p));")).toBe(1);
+    // A function that is not a reader, destructured the same way, passes.
+    expect(await hits("import('../git/commits').then(({ resolveCommitSha }) => resolveCommitSha(p, 'x'));")).toBe(0);
+  });
+
   test('a named re-export under any name, and export * of a reader module', async () => {
     expect(await hits("export { readRepoFile as readWorkspaceFile } from '../git/files';")).toBe(1);
     expect(await hits("export { readRepoFile } from '../git/files';")).toBe(1);
@@ -93,6 +101,16 @@ describe('kortix-api/git-config-read: passes', () => {
 
   test('a reader that is not listed', async () => {
     expect(await hits("import { findLastGoodManifestCommit, materializeRepoContext } from '../git';\nfindLastGoodManifestCommit(p);\nmaterializeRepoContext(p, 'a');")).toBe(0);
+  });
+
+  test('the limits the rule states: spellings it does not follow', async () => {
+    const ns = "import * as files from '../git/files';\n";
+    expect(await hits(ns + "const { readRepoFile: r } = files;\nr(p, 'a');")).toBe(0);
+    expect(await hits(ns + "const ns2 = files;\nns2.readRepoFile(p, 'a');")).toBe(0);
+    expect(await hits("const lazy = import('../git/files');\n(await lazy).readRepoFile(p, 'a');")).toBe(0);
+    expect(await hits("const mod = await import('../git/files');\nconst { readRepoFile } = mod;\nreadRepoFile(p, 'a');")).toBe(0);
+    expect(await hits("export { readRepoFile as x } from './git/files';", 'projects/git.ts')).toBe(0);
+    expect(await hits("import { x } from '../git';\nx(p, 'a');")).toBe(0);
   });
 
   test('every home', async () => {

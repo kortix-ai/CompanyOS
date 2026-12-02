@@ -561,13 +561,15 @@ describe('kortix secrets ls — identifier-first', () => {
         (row: {
           identifier: string;
           name: string;
+          key: string;
+          source: string;
           available: boolean;
           has_value: boolean;
-        }) => [row.identifier, row.name, row.available, row.has_value],
+        }) => [row.identifier, row.name, row.key, row.source, row.available, row.has_value],
       ),
     ).toEqual([
-      ['STRIPE_API_KEY', 'STRIPE_API_KEY', false, false],
-      ['GMAPS-backup', 'GOOGLE_MAPS_API_KEY', true, true],
+      ['STRIPE_API_KEY', 'STRIPE_API_KEY', 'STRIPE_API_KEY', 'required', false, false],
+      ['GMAPS-backup', 'GOOGLE_MAPS_API_KEY', 'GOOGLE_MAPS_API_KEY', 'undeclared', true, true],
     ]);
   });
 

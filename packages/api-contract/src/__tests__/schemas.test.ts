@@ -175,6 +175,8 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       calendar: false,
       platinum_cache: false,
       sidebar_rail: false,
+      config_volume: false,
+      change_request_automerge: false,
       agent_authenticator: false,
     },
     experimental_features: [],
@@ -970,6 +972,8 @@ describe('envelopes', () => {
       'review_swipe',
       'platinum_cache',
       'sidebar_rail',
+      'config_volume',
+      'change_request_automerge',
       'agent_authenticator',
     ]);
   });

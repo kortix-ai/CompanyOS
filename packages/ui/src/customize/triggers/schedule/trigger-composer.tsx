@@ -126,8 +126,9 @@ export function TriggerComposer(props: TriggerComposerProps) {
     >
       {/* The form mounts with the content, so each opening starts from a clean draft. */}
       <ModalContent
-        className="flex flex-col gap-0 space-y-0 overflow-hidden p-0 outline-none sm:max-w-2xl"
-        modalClassName="lg:max-w-2xl"
+        // `3xl`: the six sources (Event first) fit one tab row at `lg`; `2xl` clipped both ends.
+        className="flex flex-col gap-0 space-y-0 overflow-hidden p-0 outline-none sm:max-w-3xl"
+        modalClassName="lg:max-w-3xl"
         // No tab wears a focus ring on open; focus rests on the dialog itself.
         onOpenAutoFocus={(event) => {
           event.preventDefault();

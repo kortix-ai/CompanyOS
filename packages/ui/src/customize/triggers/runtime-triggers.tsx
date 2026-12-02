@@ -55,6 +55,12 @@ export function logWhenText(source: UnifiedTrigger['source']): string | null {
   return source.subject ? `When ${types} for ${source.subject}` : `When ${types}`;
 }
 
+/** A log trigger's globs, and its subject after `for`: "lead.*", "lead.* for lead-42". */
+function logGlobText(source: UnifiedTrigger['source']): string {
+  const types = (source.events ?? []).join(', ') || '*';
+  return source.subject ? `${types} for ${source.subject}` : types;
+}
+
 function scheduleText(source: UnifiedTrigger['source']): string | null {
   if (source.type !== 'schedule') return null;
   return source.cron ?? source.every ?? null;
@@ -128,7 +134,7 @@ export function RuntimeTriggers({ projectId, agentName = null }: { projectId: st
                   {/* A log trigger names its event, not the word "Event": "When lead.* → Starts sales". */}
                   {logWhenText(a.source) ? (
                     <span className="min-w-0 truncate">
-                      <span className="font-mono">{logWhenText(a.source)}</span> → {target(a)}
+                      {t.raw('textcf9c7aa24a26')} <span className="font-mono">{logGlobText(a.source)}</span> → {target(a)}
                     </span>
                   ) : (
                     <span>{t.raw(SOURCE_KEY[a.source.type])}</span>

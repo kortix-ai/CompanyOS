@@ -76,7 +76,8 @@ const STATE_DOT: Partial<Record<WorkspaceEventHandledState, string>> = {
 const LANE = {
   mark: 'flex w-5 shrink-0 justify-center',
   actor: 'hidden w-36 shrink-0 items-center gap-1.5 @3xl/events:flex',
-  state: 'flex w-28 shrink-0 items-baseline justify-end gap-1.5 whitespace-nowrap',
+  // Beside an open event the list is a narrow column: the state keeps its word, the run count waits for room.
+  state: 'flex shrink-0 items-baseline justify-end gap-1.5 whitespace-nowrap @md/events:w-28',
   time: 'w-16 shrink-0 text-right whitespace-nowrap tabular-nums',
 } as const;
 
@@ -108,7 +109,8 @@ export function EventsFilters({
     ignored: t('stateIgnored'),
   };
   return (
-    <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+    // Wraps instead of a breakpoint: beside an open event the column is narrow at any window width.
+    <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <Tabs value={search.state} onValueChange={(state) => onChange({ state: state as EventStateFilter })}>
         <TabsList type="secondary" size="sm" aria-label={t('stateFilterLabel')}>
           {EVENT_STATE_FILTERS.map((state) => (
@@ -127,7 +129,7 @@ export function EventsFilters({
           autoComplete="off"
           spellCheck={false}
           size="sm"
-          className="min-w-0 flex-1 font-mono text-xs sm:w-44 sm:flex-none"
+          className="w-44 min-w-0 font-mono text-xs"
         />
         <Input
           value={search.subject}
@@ -137,7 +139,7 @@ export function EventsFilters({
           autoComplete="off"
           spellCheck={false}
           size="sm"
-          className="min-w-0 flex-1 font-mono text-xs sm:w-36 sm:flex-none"
+          className="w-36 min-w-0 font-mono text-xs"
         />
       </div>
     </div>
@@ -296,7 +298,9 @@ function EventRow({
           {handled ? (
             <>
               <span className={attention ? 'text-foreground' : 'text-muted-foreground'}>{stateLabel(handled)}</span>
-              {runs ? <span className="text-muted-foreground tabular-nums">{t('runs', { count: runs })}</span> : null}
+              {runs ? (
+                <span className="text-muted-foreground hidden tabular-nums @md/events:inline">{t('runs', { count: runs })}</span>
+              ) : null}
             </>
           ) : (
             <Skeleton className="h-3 w-14" />

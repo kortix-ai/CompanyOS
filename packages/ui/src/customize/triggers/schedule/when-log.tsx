@@ -24,6 +24,8 @@ import { type ComposerDraft, globMatches, logProblem, logTypeGlobs } from './tri
 const TYPE_ERROR_ID = 'trigger-log-types-error';
 /** Matching events the preview shows. */
 const PREVIEW_LIMIT = 5;
+/** Events read to find matches for a subject glob, which the list API cannot filter. */
+const GLOB_PAGE = 100;
 /** Suggested types under the field. */
 const SUGGESTIONS = 8;
 
@@ -40,16 +42,22 @@ export function useLogPreview(projectId: string, draft: ComposerDraft) {
   );
   const { debouncedValue } = useDebounce(fields, 300);
   const valid = draft.kind === 'log' && logProblem(debouncedValue, tI18nComplete) === null;
+  // The list API reads one exact subject; a trigger's subject is a glob. A glob is matched
+  // here, over a wider page, the way the trigger matches it.
+  const subject = debouncedValue.logSubject.trim();
+  const subjectGlob = subject.includes('*');
   const query = useWorkspaceEvents(
     projectId,
     {
       types: logTypeGlobs(debouncedValue),
-      subject: debouncedValue.logSubject.trim() || null,
+      subject: subject && !subjectGlob ? subject : null,
       sources: debouncedValue.logSource.trim() ? [debouncedValue.logSource.trim()] : undefined,
     },
-    { limit: PREVIEW_LIMIT, enabled: valid },
+    { limit: subjectGlob ? GLOB_PAGE : PREVIEW_LIMIT, enabled: valid },
   );
-  const events: WorkspaceEvent[] = query.data?.pages[0]?.events.slice(0, PREVIEW_LIMIT) ?? [];
+  const events: WorkspaceEvent[] = (query.data?.pages[0]?.events ?? [])
+    .filter((event) => !subjectGlob || (event.subject !== null && globMatches(subject, event.subject)))
+    .slice(0, PREVIEW_LIMIT);
   return { events, valid, isLoading: valid && query.isLoading, isError: query.isError };
 }
 

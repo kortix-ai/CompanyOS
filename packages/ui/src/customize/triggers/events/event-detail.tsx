@@ -317,7 +317,10 @@ function HandlerRuns({ projectId, detail }: { projectId: string; detail: Workspa
   return (
     <ul className="divide-border divide-y">
       {detail.handlers.map((run) => {
-        const triggerHref = uiRoutes().admin(projectId, `triggers?id=${encodeURIComponent(run.trigger)}&tab=runs`);
+        // A trigger deleted since the run reads as its id, with no link and no retry: neither would land.
+        const exists = names.has(run.trigger);
+        const triggerHref = exists ? uiRoutes().admin(projectId, `triggers?id=${encodeURIComponent(run.trigger)}&tab=runs`) : null;
+        const canRetry = run.status === 'failed' && canFire && exists;
         const pending = replay.isPending && replay.variables?.runId === run.run_id;
         return (
           <li key={run.run_id} className="space-y-1.5 py-2.5 first:pt-0">
@@ -339,9 +342,9 @@ function HandlerRuns({ projectId, detail }: { projectId: string; detail: Workspa
             {run.reason ? (
               <p className="text-muted-foreground pl-4 text-xs text-pretty [overflow-wrap:anywhere]">{run.reason}</p>
             ) : null}
-            {(run.status === 'failed' && canFire) || run.session_id ? (
+            {canRetry || run.session_id ? (
               <div className="flex gap-1 pl-4">
-                {run.status === 'failed' && canFire ? (
+                {canRetry ? (
                   <Button
                     variant="outline"
                     size="xs"

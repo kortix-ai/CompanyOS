@@ -78,8 +78,11 @@ export interface McpApp {
   categories: string[];
   /** The MCP endpoint (Streamable HTTP). */
   url: string;
-  /** `apps/web/public/connector-icons/<slug>.svg` exists. */
-  icon: boolean;
+  /**
+   * `true`: `apps/web/public/connector-icons/<slug>.svg` exists. A string names
+   * another file there: a Kortix-built server's mark (`authenticator`).
+   */
+  icon: boolean | string;
   auth: { kind: 'dcr' } | { kind: 'none' } | KortixClientAuth;
   /**
    * What a sign-in lets agents do, in plain words, written from `auth.scopes`.
@@ -146,7 +149,7 @@ export const MCP_APPS: readonly McpApp[] = [
   // Kortix's agent-identity servers (./kortix-agent): served in-process, no sign-in;
   // Kortix mints each account's credential. The URLs never reach the network.
   {
-    slug: 'kortix_agent_authenticator', name: 'Kortix Agent Authenticator', description: 'An authenticator app for agents, like Google Authenticator: two-factor (2FA, MFA, TOTP) keys, one-time verification codes and recovery codes.', domain: 'authenticator.kortix', categories: ['security'], url: kortixAgentMcpUrl('authenticator'), icon: false, auth: NONE,
+    slug: 'kortix_agent_authenticator', name: 'Kortix Agent Authenticator', description: 'An authenticator app for agents, like Google Authenticator: two-factor (2FA, MFA, TOTP) keys, one-time verification codes and recovery codes.', domain: 'authenticator.kortix', categories: ['security'], url: kortixAgentMcpUrl('authenticator'), icon: 'authenticator', auth: NONE,
     access: 'Store two-factor (TOTP) keys and recovery codes for the sites an agent signs in to, and read their current codes. The keys stay encrypted in Kortix and are never shown.',
   },
   { slug: 'cloudflare', name: 'Cloudflare', description: 'Accounts, Workers and DNS.', domain: 'cloudflare.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.cloudflare.com/mcp', icon: true, auth: DCR },
@@ -316,6 +319,7 @@ export function kortixClientIdentity(
 const POPULAR = ['gmail', 'google_calendar', 'slack', 'github', 'notion', 'linear', 'google_drive', 'hubspot', 'atlassian', 'figma', 'airtable', 'stripe'];
 
 export function mcpAppIcon(app: McpApp): string | null {
+  if (typeof app.icon === 'string') return `/connector-icons/${app.icon}.svg`;
   return app.icon ? `/connector-icons/${app.slug}.svg` : null;
 }
 

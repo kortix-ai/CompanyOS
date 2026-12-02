@@ -21844,10 +21844,11 @@
     "threads": "话题",
     "recentThreads": "最近的话题",
     "searchChannels": "搜索频道、话题、命令...",
-    "searchAppearance": "搜索主题和壁纸...",
+    "searchAppearance": "搜索主题...",
     "themesHeading": "主题",
     "wallpapersHeading": "壁纸",
-    "appearanceSettings": "外观设置"
+    "appearanceSettings": "外观设置",
+    "searchWallpapers": "搜索壁纸..."
   },
   "personalWelcome": {
     "dismiss": "关闭",

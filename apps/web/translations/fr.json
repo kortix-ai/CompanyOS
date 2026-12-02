@@ -21844,10 +21844,11 @@
     "threads": "Fils",
     "recentThreads": "Fils récents",
     "searchChannels": "Rechercher des canaux, fils, commandes...",
-    "searchAppearance": "Rechercher des thèmes et des fonds d'écran...",
+    "searchAppearance": "Rechercher des thèmes...",
     "themesHeading": "Thèmes",
     "wallpapersHeading": "Fonds d'écran",
-    "appearanceSettings": "Paramètres d'apparence"
+    "appearanceSettings": "Paramètres d'apparence",
+    "searchWallpapers": "Rechercher des fonds d'écran..."
   },
   "personalWelcome": {
     "dismiss": "Fermer",

@@ -21844,10 +21844,11 @@
     "threads": "Threads",
     "recentThreads": "Letzte Threads",
     "searchChannels": "Kanäle, Threads, Befehle suchen...",
-    "searchAppearance": "Designs und Hintergründe suchen...",
+    "searchAppearance": "Designs suchen...",
     "themesHeading": "Designs",
     "wallpapersHeading": "Hintergründe",
-    "appearanceSettings": "Darstellungseinstellungen"
+    "appearanceSettings": "Darstellungseinstellungen",
+    "searchWallpapers": "Hintergründe suchen..."
   },
   "personalWelcome": {
     "dismiss": "Schließen",

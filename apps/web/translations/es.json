@@ -21844,10 +21844,11 @@
     "threads": "Hilos",
     "recentThreads": "Hilos recientes",
     "searchChannels": "Buscar canales, hilos, comandos...",
-    "searchAppearance": "Buscar temas y fondos...",
+    "searchAppearance": "Buscar temas...",
     "themesHeading": "Temas",
     "wallpapersHeading": "Fondos",
-    "appearanceSettings": "Ajustes de apariencia"
+    "appearanceSettings": "Ajustes de apariencia",
+    "searchWallpapers": "Buscar fondos..."
   },
   "personalWelcome": {
     "dismiss": "Cerrar",

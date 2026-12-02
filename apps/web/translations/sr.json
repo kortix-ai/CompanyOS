@@ -21844,10 +21844,11 @@
     "threads": "Теме",
     "recentThreads": "Недавне теме",
     "searchChannels": "Претражи канале, теме, команде...",
-    "searchAppearance": "Претражи теме и позадине...",
+    "searchAppearance": "Претражи теме...",
     "themesHeading": "Теме",
     "wallpapersHeading": "Позадине",
-    "appearanceSettings": "Подешавања изгледа"
+    "appearanceSettings": "Подешавања изгледа",
+    "searchWallpapers": "Претражи позадине..."
   },
   "personalWelcome": {
     "dismiss": "Затвори",

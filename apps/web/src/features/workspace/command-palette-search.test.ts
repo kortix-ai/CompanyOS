@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildPaletteSearchText, paletteScore } from '@/features/workspace/command-palette';
+import { buildPaletteSearchText, queryIsGeneric } from '@/features/workspace/command-palette';
 import {
   type SettingsPaletteParams,
   settingsPaletteGroups,
@@ -548,17 +548,13 @@ describe('subscription usage destinations', () => {
   });
 });
 
-describe('sessions rank after commands', () => {
-  test('a session row that matches better still scores below a command row', () => {
-    // The command core re-sorts groups by their best row's score, so this
-    // weight is what keeps the Sessions group last for a query like "session".
-    const session = paletteScore('session Session notes for review', 'session');
-    const command = paletteScore('Sessions all sessions list', 'session');
-    expect(command).toBeGreaterThan(0);
-    expect(session).toBeLessThan(command);
-  });
-
-  test('non-session rows keep the core score', () => {
-    expect(paletteScore('Appearance theme', 'appea')).toBeGreaterThan(0.5);
+describe('opening a theme or wallpaper sub-command palette', () => {
+  test('a generic query opens the full list, a name filters it', () => {
+    for (const query of ['wallp', 'wallpaper', 'theme', 'appearance', 'background']) {
+      expect({ query, generic: queryIsGeneric(query) }).toEqual({ query, generic: true });
+    }
+    for (const query of ['dither', 'tokyo night', 'dark']) {
+      expect({ query, generic: queryIsGeneric(query) }).toEqual({ query, generic: false });
+    }
   });
 });

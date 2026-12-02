@@ -1195,9 +1195,10 @@ export const menuRegistry: MenuItemDef[] = [
   // APPEARANCE — the door to the Appearance sub-command palette
   // ──────────────────────────────────────────────────────────────────────────
   // The palette maps this id to its 'appearance' page (SUBMENU_PAGE_BY_ID in
-  // command-palette.tsx), which lists the theme and wallpaper rows below. The
-  // palette never lists those rows at its root: one "Appearance" row stands
-  // for all of them, and a theme or wallpaper name typed at the root opens it.
+  // command-palette.tsx), which lists the theme rows below; the `wallpaper`
+  // row opens the wallpaper sub-command palette. The palette never lists
+  // theme or wallpaper rows at its root: a theme name typed at the root opens
+  // Appearance, a wallpaper name opens Wallpaper.
   {
     id: 'appearance',
     label: 'Appearance',
@@ -1206,7 +1207,19 @@ export const menuRegistry: MenuItemDef[] = [
     showIn: ['commandPalette'],
     kind: 'action',
     actionId: 'openAppearance',
-    keywords: 'appearance theme themes dark light mode wallpaper wallpapers background colors look',
+    keywords: 'appearance theme themes dark light mode colors look',
+  },
+  {
+    // The door to the wallpaper sub-command palette (`wallpaper` in
+    // SUBMENU_PAGE_BY_ID). The Appearance page opens it too.
+    id: 'wallpaper',
+    label: 'Wallpaper',
+    icon: WallpaperIcon,
+    group: 'view',
+    showIn: ['commandPalette'],
+    kind: 'action',
+    actionId: 'openWallpapers',
+    keywords: 'wallpaper wallpapers background appearance shader',
   },
 
   // ──────────────────────────────────────────────────────────────────────────

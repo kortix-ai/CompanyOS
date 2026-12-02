@@ -21844,10 +21844,11 @@
     "threads": "Threads",
     "recentThreads": "Threads recentes",
     "searchChannels": "Pesquisar canais, threads, comandos...",
-    "searchAppearance": "Pesquisar temas e papéis de parede...",
+    "searchAppearance": "Pesquisar temas...",
     "themesHeading": "Temas",
     "wallpapersHeading": "Papéis de parede",
-    "appearanceSettings": "Configurações de aparência"
+    "appearanceSettings": "Configurações de aparência",
+    "searchWallpapers": "Pesquisar papéis de parede..."
   },
   "personalWelcome": {
     "dismiss": "Fechar",

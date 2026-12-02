@@ -11,6 +11,7 @@
  */
 import { hostAgentRuns, sessionLogAgentRunLabel, sessionLogAgentRuns, type SessionLogTurn } from '@kortix/sdk';
 import { useMemo, useState } from 'react';
+import { turnDurationMs } from './turn-meta';
 
 /** What one transcript row receives from its agent run. */
 export interface AgentRunRowProps {
@@ -45,7 +46,7 @@ export function useAgentRunLayout(turns: readonly SessionLogTurn[]): AgentRunLay
   const [previous] = useState(() => new Map<string, AgentRunRowProps>());
   const [last] = useState<{ layout: AgentRunLayout }>(() => ({ layout: EMPTY }));
   return useMemo(() => {
-    const layout = hostAgentRuns(turns, sessionLogAgentRuns(turns));
+    const layout = hostAgentRuns(turns, sessionLogAgentRuns(turns), turnDurationMs);
     if (layout.runs.size === 0 && layout.settledLaunches.size === 0) {
       previous.clear();
       last.layout = EMPTY;

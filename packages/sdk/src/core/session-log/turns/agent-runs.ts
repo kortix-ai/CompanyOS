@@ -383,22 +383,20 @@ export function sessionLogAgentRuns(turns: readonly SessionLogTurn[], options: S
 /** A turn no person prompted: another agent's report, or the harness's own continuation. */
 const isReportTurn = (turn: SessionLogTurn) => turn.internal || isSessionLogAgentNotice(turn.user);
 
-/** The person's turn's own time: its prompt to the end of its last reply. Null when unknown. */
-function turnSpanMs(turn: SessionLogTurn): number | null {
-  const start = ms(turn.user.created_at);
-  const end = ms(ended(turn));
-  return start === null || end === null || end <= start ? null : end - start;
-}
-
 /**
  * Each run moves to the turn it follows: the person's prompt that started the work (KRTX-5238).
  * `sessionLogAgentRuns` draws a run on its last turn, so every report that ended a run made a new
  * row further down, and the row the reader had opened went away with the old anchor. Here the
  * run stands on the turn before it, which never moves: every turn of the run (its last one too)
  * is absorbed there, and consecutive runs after one prompt merge into one run whose time starts
- * at the prompt. A run with no turn before it keeps its own anchor. Web and mobile host the same.
+ * at the prompt: the host's own time (`turnDurationMs`, as the host app measures a turn) plus each
+ * run's. A run with no turn before it keeps its own anchor. Web and mobile host the same.
  */
-export function hostAgentRuns(turns: readonly SessionLogTurn[], layout: SessionLogAgentRuns): SessionLogAgentRuns {
+export function hostAgentRuns(
+  turns: readonly SessionLogTurn[],
+  layout: SessionLogAgentRuns,
+  turnDurationMs: (turn: SessionLogTurn) => number | null,
+): SessionLogAgentRuns {
   if (layout.runs.size === 0 && !turns.some((turn) => turn.queued && isReportTurn(turn))) return layout;
   const index = new Map(turns.map((turn, i) => [turn.id, i] as const));
   const absorbed = new Set(layout.absorbed);
@@ -419,7 +417,7 @@ export function hostAgentRuns(turns: readonly SessionLogTurn[], layout: SessionL
       anchorOf.set(id, host.id);
     }
     const held = runs.get(host.id);
-    const hostMs = held ? 0 : turnSpanMs(host);
+    const hostMs = held ? 0 : turnDurationMs(host);
     runs.set(host.id, {
       ...run,
       anchor: host.id,

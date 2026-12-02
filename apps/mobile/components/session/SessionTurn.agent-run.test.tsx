@@ -216,8 +216,9 @@ describe('an agent that reports back three times (KRTX-5377)', () => {
     ];
     expect(order.map(at).every((i) => i > -1)).toBe(true);
     expect(order.map(at)).toEqual([...order.map(at)].sort((a, b) => a - b));
-    // One action bar for the whole run, under its last answer.
+    // One action bar for the whole run, under its last answer: its Copy copies that answer.
     expect(open.filter((word) => word === 'actions')).toHaveLength(1);
+    expect(tree!.root.findByType('actions' as never).props.response).toBe('Answer 3.');
     toggleRow();
   });
 

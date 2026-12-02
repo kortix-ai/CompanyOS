@@ -645,10 +645,12 @@ function SessionTurnImpl({
     body.push(<SessionChangeRequests key="change-requests" items={changeRequests} onOpen={onOpenChangeRequest} />);
   }
 
-  // 7. Action bar — one per run, once no report of it still works.
+  // 7. Action bar — one per run, once no report of it still works. A hosted run's bar sits under
+  // its last answer and copies that answer.
   const runWorking = !!runHosted && !!runTurns?.some((member) => member.live);
   if (!runMember && !runWorking && showTurnActions({ working })) {
-    body.push(<TurnActions key="actions" turn={turn} response={copyText} costInfo={costInfo} sources={sources} />);
+    const lastAnswer = runHosted ? runTurns?.map((member) => member.response?.text.trim() ?? '').findLast(Boolean) : undefined;
+    body.push(<TurnActions key="actions" turn={turn} response={lastAnswer || copyText} costInfo={costInfo} sources={sources} />);
   }
 
   // A run member (KRTX-4732): its report and work in the anchor's fold, or its answer under the row.

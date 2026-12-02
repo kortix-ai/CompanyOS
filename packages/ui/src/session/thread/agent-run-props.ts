@@ -2,6 +2,7 @@
 
 import { hostAgentRuns, sessionLogAgentRuns, type SessionLogAgentRun, type SessionLogTurn } from '@kortix/sdk';
 import { useMemo, useState } from 'react';
+import { sessionTurnDurationMs } from './session-turn-meta-rows';
 
 /** What one transcript row receives from its agent run (KRTX-4732). */
 export interface AgentRunRowProps {
@@ -49,7 +50,7 @@ export function useAgentRunLayout(
   const [previous] = useState(() => new Map<string, AgentRunRowProps>());
   return useMemo(() => {
     if (disabled) return EMPTY;
-    const layout = hostAgentRuns(turns, sessionLogAgentRuns(turns, { ended }));
+    const layout = hostAgentRuns(turns, sessionLogAgentRuns(turns, { ended }), sessionTurnDurationMs);
     if (layout.runs.size === 0 && layout.settledLaunches.size === 0) {
       previous.clear();
       return EMPTY;

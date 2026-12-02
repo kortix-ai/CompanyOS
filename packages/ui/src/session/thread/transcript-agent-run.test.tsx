@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { hostAgentRuns, sessionLogAgentRuns, sessionLogOfV1Rows, sessionLogTurns } from '@kortix/sdk';
 
 import { TranscriptTurnRow } from '../index';
+import { sessionTurnDurationMs } from './session-turn-meta-rows';
 
 /**
  * KRTX-4732, the run fold: a person's agents report back as one unit. KRTX-5238: the run's row
@@ -86,7 +87,7 @@ const byId = new Map(turns.map((turn) => [turn.id, turn]));
 const anchor = byId.get('r3')!;
 const run = layout.runs.get('r3')!;
 const runTurns = run.turns.slice(0, -1).map((id) => byId.get(id)!);
-const hosted = hostAgentRuns(turns, layout);
+const hosted = hostAgentRuns(turns, layout, sessionTurnDurationMs);
 const launch = byId.get('launch')!;
 const hostedRun = hosted.runs.get('launch')!;
 const hostedTurns = hostedRun?.turns.map((id) => byId.get(id)!) ?? [];
@@ -131,7 +132,7 @@ describe('agent runs (KRTX-4732)', () => {
     const turn = (id: string, internal: boolean, queued = false) =>
       ({ id, internal, queued, live: false, user: { ...turns[0]!.user, message_id: id }, assistant: [] }) as unknown as (typeof turns)[number];
     const list = [turn('launch', false), turn('later', false), turn('report', true, true)];
-    const out = hostAgentRuns(list, { runs: new Map(), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() });
+    const out = hostAgentRuns(list, { runs: new Map(), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() }, sessionTurnDurationMs);
     // The newest person's turn holds it: the report reads after the message sent before it.
     expect([...out.runs.keys()]).toEqual(['later']);
     expect(out.runs.get('later')!.turns).toEqual(['report']);
@@ -140,7 +141,7 @@ describe('agent runs (KRTX-4732)', () => {
     // Placed, the SDK's run lands on the same host: the report does not move.
     const placed = [turn('launch', false), turn('later', false), turn('report', true)];
     const run = { anchor: 'report', turns: ['report'], agents: 1, started: 1, reported: 1, durationMs: null, live: true, stopped: false };
-    const next = hostAgentRuns(placed, { runs: new Map([['report', run]]), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() });
+    const next = hostAgentRuns(placed, { runs: new Map([['report', run]]), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() }, sessionTurnDurationMs);
     expect([...next.runs.keys()]).toEqual(['later']);
     expect(next.runs.get('later')!.turns).toEqual(['report']);
   });
@@ -150,7 +151,7 @@ describe('agent runs (KRTX-4732)', () => {
       ({ id, internal, queued, live: false, user: { ...turns[0]!.user, message_id: id }, assistant: [] }) as unknown as (typeof turns)[number];
     const list = [turn('launch', false), turn('waiting', false, true)];
     const layoutIn = { runs: new Map(), absorbed: new Set<string>(), anchorOf: new Map(), settledLaunches: new Set<string>() };
-    expect(hostAgentRuns(list, layoutIn)).toBe(layoutIn);
+    expect(hostAgentRuns(list, layoutIn, sessionTurnDurationMs)).toBe(layoutIn);
   });
 
   test('a report turn that asks the person joins the run it follows, never a row of its own (KRTX-5238)', () => {
@@ -159,7 +160,7 @@ describe('agent runs (KRTX-4732)', () => {
       ({ id, internal, live: false, user: { ...turns[0]!.user, message_id: id }, assistant: [] }) as unknown as (typeof turns)[number];
     const list = [turn('p', false), turn('r1', true), turn('ask', true), turn('r3', true)];
     const run = (id: string) => ({ anchor: id, turns: [id], agents: 1, started: 2, reported: 1, durationMs: 1000, live: false, stopped: false });
-    const out = hostAgentRuns(list, { runs: new Map([['r1', run('r1')], ['r3', run('r3')]]), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() });
+    const out = hostAgentRuns(list, { runs: new Map([['r1', run('r1')], ['r3', run('r3')]]), absorbed: new Set(), anchorOf: new Map(), settledLaunches: new Set() }, sessionTurnDurationMs);
     expect([...out.runs.keys()]).toEqual(['p']);
     expect(out.runs.get('p')!.turns).toEqual(['r1', 'ask', 'r3']);
     expect([...out.absorbed].sort()).toEqual(['ask', 'r1', 'r3']);

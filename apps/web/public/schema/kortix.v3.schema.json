@@ -623,7 +623,8 @@
                   "type": "string"
                 },
                 "minItems": 1,
-                "maxItems": 2
+                "maxItems": 2,
+                "description": "Flat form of `run.capacity_fallback_models`: the same explicit Claude exhaustion-only fallback policy."
               },
               "session_key": {
                 "type": "string",
@@ -1598,7 +1599,8 @@
                       "type": "string"
                     },
                     "minItems": 1,
-                    "maxItems": 2
+                    "maxItems": 2,
+                    "description": "Optional exhaustion-only fallback for an explicit `claude-agent/opus` or `claude-agent/sonnet` model: `[\"claude-agent/sonnet\", \"codex/gpt-6.1-sol\"]` or `[\"codex/gpt-6.1-sol\"]`. Each fire checks fresh project-shared Claude capacity; only confirmed exhaustion selects an available fallback. Unknown or stale capacity holds the fire. The configured model stays unchanged and is re-evaluated on every fire, restoring Claude after reset. Not a network or authentication error retry chain."
                   },
                   "session_key": {
                     "type": "string",

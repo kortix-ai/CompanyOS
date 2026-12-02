@@ -116,6 +116,10 @@ does not show the pane.
   `POST /v1/workspaces/:id/dpa/sign` and
   `GET /v1/workspaces/:id/dpa/:agreementId/document` (`account.write`),
   `POST /v1/webhooks/documenso` (`X-Documenso-Secret`).
+- Only the person signs. Staff act-as (`IMPERSONATION_FORBIDDEN_ROUTES`) and a
+  connected app's delegated token (`DELEGATED_WRITE_DENIED`, plus a handler
+  refusal) cannot start signing; a connected app cannot download the PDF
+  either. Both can read the state. Flow `WS-AUTH-17`.
 - A start makes one Documenso document from the template (`envelope/use`):
   the member is the customer signer, the company field is prefilled,
   distribution is `NONE` (Documenso sends no email), and the redirect is the
@@ -174,6 +178,7 @@ Each change leaves an audit event in the customer's log: `legal.dpa.started`
 (the system, from Documenso's state).
 
 Tests: `pnpm test -- --db-only integration-dpa`, `pnpm test -- --id DPA-1`,
+`pnpm test -- --id WS-AUTH-17`,
 `pnpm --filter kortix-api test src/__tests__/unit-dpa-subprocessor-hold.test.ts`.
 
 ## Change the Terms of Service

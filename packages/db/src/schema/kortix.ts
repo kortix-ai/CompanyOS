@@ -9757,7 +9757,65 @@ export const configVolumes = kortixSchema.table('config_volumes', {
   headVersionId: text('head_version_id'),
   region: text('region'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * The newest version known to compile (`config_compiled.valid`): what a
+   * head read serves while the head does not compile. Moves only to the
+   * version that is the head when it compiles valid. Null until one does.
+   */
+  lastValidVersionId: text('last_valid_version_id'),
 }).enableRLS();
+
+/**
+ * The compiled config of one config volume version (Config Volume Plan P3.3,
+ * apps/api/src/projects/config-volume/compiled.ts): what a hot-path reader
+ * needs with no Platinum call. A version never changes, so a row is written
+ * once and never updated.
+ * - `valid`: the manifest reads (parses, imports resolve). False: `compiled`
+ *   is null and `issues` says why.
+ * - `compiled`: the manifest file and the validator's verdict (shape in
+ *   compiled.ts, `CompiledConfig`); null when `valid` is false.
+ * - `issues`: why the version does not compile; `[]` when valid.
+ * The R2a workspace twin is SQL-managed:
+ * config_compiled_project_id_workspaces_fk is NO ACTION, DEFERRABLE INITIALLY
+ * DEFERRED (not expressible in Drizzle).
+ */
+export const configCompiled = kortixSchema.table('config_compiled', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  compiled: jsonb('compiled').$type<Record<string, unknown>>(),
+  valid: boolean('valid').notNull(),
+  issues: jsonb('issues').$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId] }),
+  check('config_compiled_valid_has_compiled_check', sql`${table.valid} = (${table.compiled} IS NOT NULL)`),
+]).enableRLS();
+
+/**
+ * Which paths each config volume version changed, who made it and why
+ * (Config Volume Plan P3.3, apps/api/src/projects/config-volume/paths.ts).
+ * Postgres holds it because Platinum stores no author and no message in
+ * production yet. `author_*` is the save's `ConfigAuthor`: `author_id` is
+ * null for a `system` author. Every row of one version has one `created_at`.
+ * Kept for the lifetime of the workspace; rows go with the project. The R2a
+ * workspace twin is SQL-managed: config_version_paths_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configVersionPaths = kortixSchema.table('config_version_paths', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  path: text('path').notNull(),
+  authorKind: text('author_kind').notNull(),
+  authorId: text('author_id'),
+  authorLabel: text('author_label').notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId, table.path] }),
+  // "The versions that changed this path", newest first.
+  index('idx_config_version_paths_path').on(table.projectId, table.path, table.createdAt.desc(), table.versionId.desc()),
+  check('config_version_paths_author_kind_check', sql`${table.authorKind} IN ('person', 'agent', 'system')`),
+]).enableRLS();
 
 // Session sandboxes whose folder access narrowed but whose mounts could not be
 // brought in line yet (a hot detach the provider refused or never answered).

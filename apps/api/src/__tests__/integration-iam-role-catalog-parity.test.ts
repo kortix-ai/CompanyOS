@@ -306,7 +306,7 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
       scopeType: 'project',
       delegable: true,
       description:
-        'Lets an agent merge its own configuration change requests without review. Applies only where change request auto-merge is on.',
+        "Skip review for an agent's own configuration change requests. Applies only where change request auto-merge is on.",
       area: 'git',
       level: 'edit',
       implies: [],

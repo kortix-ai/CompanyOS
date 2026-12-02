@@ -45,7 +45,7 @@ set statement_timeout = '30s';
 INSERT INTO kortix.permissions
   (action, scope_type, resource_type, delegable, description, area, level, implies)
 VALUES ('project.config.automerge', 'project', 'project', true,
-  'Lets an agent merge its own configuration change requests without review. Applies only where change request auto-merge is on.',
+  'Skip review for an agent''s own configuration change requests. Applies only where change request auto-merge is on.',
   'git', 'edit', '{}'::text[])
 ON CONFLICT (action) DO NOTHING;
 

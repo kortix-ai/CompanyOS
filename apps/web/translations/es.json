@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "¿Puedo firmar un acuerdo de tratamiento de datos (DPA)?",
-          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo firma en Configuración → Legal y descarga allí el PDF firmado."
+          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo firma en Configuración → Legal y descarga allí el PDF firmado. Si la firma aún no está disponible, escribe a legal@kortix.com."
         },
         "computer": {
           "question": "¿Cuándo consume créditos un ordenador en la nube?",

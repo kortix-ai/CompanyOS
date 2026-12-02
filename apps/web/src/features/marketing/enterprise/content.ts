@@ -253,7 +253,7 @@ export const topics = {
       description: 'A demo, a contract, a team behind it.',
       body: [
         'Try it first: an owner or admin can turn on the Enterprise demo in your own account.',
-        'An Enterprise contract adds an SLA and dedicated support. Every plan can sign the DPA in Settings.',
+        'An Enterprise contract adds an SLA and dedicated support. The DPA is on every plan.',
       ],
     },
   ],
@@ -389,7 +389,7 @@ export const faqItems = [
     id: 'enterprise-support',
     question: 'What comes with an Enterprise contract?',
     answer:
-      'An SLA and dedicated support. Every plan can sign the DPA in Settings. You pay by invoice or by card. If a contract ends, single sign-on and directory sync stay on for 14 days, so nobody is locked out.',
+      'An SLA and dedicated support. The DPA is on every plan. You pay by invoice or by card. If a contract ends, single sign-on and directory sync stay on for 14 days, so nobody is locked out.',
   },
   {
     id: 'enterprise-sso',

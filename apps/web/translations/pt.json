@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Posso assinar um acordo de tratamento de dados (DPA)?",
-          "answer": "Sim, em todos os planos, e é opcional. Um proprietário ou administrador assina em Configurações → Jurídico e baixa o PDF assinado ali."
+          "answer": "Sim, em todos os planos, e é opcional. Um proprietário ou administrador assina em Configurações → Jurídico e baixa o PDF assinado ali. Se a assinatura ainda não estiver disponível, escreva para legal@kortix.com."
         },
         "computer": {
           "question": "Quando um computador na nuvem consome créditos?",

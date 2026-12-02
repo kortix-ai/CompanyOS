@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Can I sign a data processing addendum (DPA)?",
-          "answer": "Yes, on every plan, and it is optional. An owner or admin signs it in Settings → Legal and downloads the signed PDF there."
+          "answer": "Yes, on every plan, and it is optional. An owner or admin signs it in Settings → Legal and downloads the signed PDF there. Where signing is not set up yet, email legal@kortix.com."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",

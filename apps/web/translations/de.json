@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Kann ich einen Auftragsverarbeitungsvertrag (DPA) unterschreiben?",
-          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin unterschreibt ihn unter Einstellungen → Rechtliches und lädt dort das unterschriebene PDF herunter."
+          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin unterschreibt ihn unter Einstellungen → Rechtliches und lädt dort das unterschriebene PDF herunter. Wo das noch nicht eingerichtet ist, schreib an legal@kortix.com."
         },
         "computer": {
           "question": "Wann verbraucht ein Cloud-Computer Credits?",

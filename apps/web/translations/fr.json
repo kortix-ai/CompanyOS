@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Puis-je signer un accord de traitement des données (DPA) ?",
-          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur le signe dans Paramètres → Juridique et y télécharge le PDF signé."
+          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur le signe dans Paramètres → Juridique et y télécharge le PDF signé. Si la signature n’est pas encore disponible, écrivez à legal@kortix.com."
         },
         "computer": {
           "question": "Quand un ordinateur cloud consomme-t-il des crédits ?",

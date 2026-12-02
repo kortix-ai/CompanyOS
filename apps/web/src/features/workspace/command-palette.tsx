@@ -20,13 +20,13 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
-  CommandShortcut,
   useCommandState,
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
 import { FadedScrollArea } from '@kortix/ui/faded-scroll-area';
-import { Kbd } from '@kortix/ui/kbd';
+import { Kbd, KbdGroup } from '@kortix/ui/kbd';
+import { keyLabel, toAriaKeyshortcuts } from '@kortix/ui/action-bar';
 import Loading from '@kortix/ui/loading';
 import { SidebarContext } from '@kortix/ui/sidebar';
 import { TextShimmer } from '@kortix/ui/text-shimmer';
@@ -184,7 +184,16 @@ import {
 } from '@phosphor-icons/react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter } from 'next/navigation';
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Copy,
   SidebarGlyph as PanelLeftClose,
@@ -227,6 +236,31 @@ function PaletteEmpty({ children, hint }: { children: React.ReactNode; hint?: Re
       <p className="text-muted-foreground text-sm">{children}</p>
       {hint && <p className="text-muted-foreground text-xs">{hint}</p>}
     </div>
+  );
+}
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
+const noopSubscribe = () => () => {};
+
+/**
+ * A registry shortcut ("Ctrl+O") as one key cap per key: ⌘ on a Mac, Ctrl
+ * elsewhere. Every palette shortcut handler accepts Meta or Ctrl, so the cap
+ * names the key the person actually presses. The server renders ⌘; the client
+ * corrects it after hydration (same rule as `ActionBar`).
+ */
+function PaletteShortcut({ shortcut }: { shortcut: string }) {
+  const isMac = useSyncExternalStore(noopSubscribe, () => IS_MAC, () => true);
+  const keys = shortcut
+    .split('+')
+    .map((key) => (/^(ctrl|cmd|mod|meta)$/i.test(key) ? 'mod' : key));
+  return (
+    <KbdGroup className="ml-auto gap-0.5" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
+      {keys.map((key) => (
+        <Kbd key={key} className="bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5">
+          {keyLabel(key, isMac)}
+        </Kbd>
+      ))}
+    </KbdGroup>
   );
 }
 
@@ -2630,7 +2664,7 @@ export function CommandPalette() {
                     {openChangeRequestCount}
                   </span>
                 )}
-                {item.shortcut && <CommandShortcut>{item.shortcut}</CommandShortcut>}
+                {item.shortcut && <PaletteShortcut shortcut={item.shortcut} />}
                 {submenuPage && (
                   <ChevronRight className="text-muted-foreground size-3" />
                 )}
@@ -2815,7 +2849,7 @@ export function CommandPalette() {
                                     }
                                   </span>
                                 )}
-                                {item.shortcut && <CommandShortcut>{item.shortcut}</CommandShortcut>}
+                                {item.shortcut && <PaletteShortcut shortcut={item.shortcut} />}
                                 {submenuPage && (
                                   <ChevronRight className="text-muted-foreground size-3" />
                                 )}

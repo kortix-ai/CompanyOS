@@ -157,6 +157,9 @@ $$;--> statement-breakpoint
 
 SELECT kortix.workspace_events_ensure_partitions(current_date, 8);--> statement-breakpoint
 
+-- mixed-version-safe: this migration drops nothing; the DROP TABLE below runs only inside
+-- workspace_events_drop_partitions, which the maintenance job calls on weekly partitions
+-- past retention, never on a table any code version still writes.
 -- Retention: drop the weekly partitions that ended more than keep_weeks weeks
 -- ago (DETACH, then DROP: an old week leaves without a DELETE). The DEFAULT
 -- partition stays. Returns how many weeks it dropped.

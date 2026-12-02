@@ -18,29 +18,28 @@ import { useSessionConnectRequests } from '../prompts/session-connect-card';
 export { schedulingPauseNotice, type SchedulingPauseNotice } from '@kortix/sdk';
 
 /**
- * The call armed a schedule a pause may hold: the transcript keeps that call
- * out of its burst, so the card under it stays in view. A row the call
- * reported held counts on its own. A row it reported no state for (a daemon
- * older than the card) counts while the project pauses its triggers now
- * (`schedulingPaused`, from `useLiveSchedulingPaused`).
+ * The call armed a schedule a pause may hold, and the project pauses its
+ * triggers now (`schedulingPaused`, from `useLiveSchedulingPaused`): the
+ * transcript keeps that call out of its burst, so the card under it stays in
+ * view. Once triggers resume, the call goes back into its burst.
  */
 export function callArmedWhilePaused(triggers: readonly ScheduledTriggerCall[], schedulingPaused = false): boolean {
-  return pausedScheduledTriggers(triggers).some((trigger) => trigger.scheduling !== null || schedulingPaused);
+  return schedulingPaused && pausedScheduledTriggers(triggers).length > 0;
 }
 
 /**
  * Whether the session's project pauses its triggers now. Reads the live state
- * only when a call in `blocks` armed a row with no reported state, and only
- * in a session that can act on it (the connect-requests context names the
+ * only when a call in `blocks` armed a row a pause may hold, and only in a
+ * session that can act on it (the connect-requests context names the
  * project); otherwise false, with no request.
  */
 export function useLiveSchedulingPaused(blocks: readonly SessionLogBlock[]): boolean {
   const projectId = useSessionConnectRequests()?.projectId ?? null;
-  const unreported = useMemo(
-    () => blocks.some((block) => block.type === 'tool_call' && toolCallScheduledTriggers(block).some((trigger) => trigger.scheduling === null)),
+  const mayHold = useMemo(
+    () => blocks.some((block) => block.type === 'tool_call' && pausedScheduledTriggers(toolCallScheduledTriggers(block)).length > 0),
     [blocks],
   );
-  const live = useSchedulingState(unreported ? projectId : null);
+  const live = useSchedulingState(mayHold ? projectId : null);
   return live.data?.paused === true;
 }
 

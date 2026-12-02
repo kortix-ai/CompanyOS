@@ -249,7 +249,7 @@ describe('messages only: a schedules list that names a held follow-up', () => {
       ok: true, tool: 'kortix_schedules', action: 'list', card: { title: '1 follow-up', status: 'done' },
       data: { ...(scheduling ? { scheduling } : {}), follow_ups: [{ id: 'reminder.0123456789ab', text: 'Remind me', state: 'active' }], wake_ons: [], schedules: [] },
     }));
-  test('a list taken while paused stays; an older list (no scheduling) stays only while the project pauses now', () => {
+  test('a list taken while paused, or an older list (no scheduling), stays only while the project pauses now', () => {
     const standalone = (block: unknown) => ({ kind: 'standalone' as const, block }) as never;
     const old = listed('c1', null);
     const paused = listed('c2', { paused: true, account_paused: true, project_paused: false });
@@ -260,7 +260,7 @@ describe('messages only: a schedules list that names a held follow-up', () => {
           (segment) => (segment as { block: { id: string } }).block.id,
         );
       expect(ids(true)).toEqual(['c1', 'c2']);
-      expect(ids(false)).toEqual(['c2']);
+      expect(ids(false)).toEqual([]);
     }
   });
 });

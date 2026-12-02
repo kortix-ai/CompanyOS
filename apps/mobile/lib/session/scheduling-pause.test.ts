@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { SchedulingState, ToolCallBlock } from '@kortix/sdk';
 
-import { callHeldByPause, hasUnreportedSchedule, pauseAskKey, pauseBodyKey, pausedTriggersOfCall } from './scheduling-pause';
+import { callHeldByPause, hasHeldSchedule, pauseAskKey, pauseBodyKey, pausedTriggersOfCall } from './scheduling-pause';
 import { standaloneCallIdsFor } from './turn-body';
 
 const PAUSED: SchedulingState = {
@@ -53,15 +53,17 @@ describe('pausedTriggersOfCall: the call decides, never the prompt', () => {
     expect(pausedTriggersOfCall(schedules('c1', { ...PAUSED, paused: false, exempt: true }))).toEqual([]);
   });
 
-  test('no reported state (a daemon older than the card): the row counts, and the call stands alone only while the project pauses now', () => {
+  test('a reported or unreported held row: the call stands alone only while the project pauses now', () => {
     const old = schedules('c1', undefined);
     expect(pausedTriggersOfCall(old).map((trigger) => trigger.scheduling)).toEqual([null]);
-    expect(hasUnreportedSchedule([old])).toBe(true);
+    expect(hasHeldSchedule([old])).toBe(true);
     expect(callHeldByPause(old, true)).toBe(true);
     expect(callHeldByPause(old, false)).toBe(false);
     expect([...standaloneCallIdsFor([], undefined, [old], true)]).toEqual(['c1']);
     expect([...standaloneCallIdsFor([], undefined, [old], false)]).toEqual([]);
-    expect(callHeldByPause(schedules('c2', PAUSED), false)).toBe(true);
+    // Reported held, but triggers resumed since: back in its burst.
+    expect(callHeldByPause(schedules('c2', PAUSED), false)).toBe(false);
+    expect(callHeldByPause(schedules('c2', PAUSED), true)).toBe(true);
   });
 
   test('a list call arms nothing', () => {
@@ -94,7 +96,9 @@ describe('the copy the row picks, as web picks it', () => {
 
 describe('standaloneCallIdsFor: the notice stays in the transcript, not in a burst', () => {
   test('a call that armed a paused schedule is its own row; one that fires is not', () => {
-    const ids = standaloneCallIdsFor([], undefined, [schedules('paused', PAUSED), schedules('fires', { ...PAUSED, paused: false, account_paused: false })]);
-    expect([...ids]).toEqual(['paused']);
+    const calls = [schedules('paused', PAUSED), schedules('fires', { ...PAUSED, paused: false, account_paused: false })];
+    expect([...standaloneCallIdsFor([], undefined, calls, true)]).toEqual(['paused']);
+    // Resumed since: nothing stands alone.
+    expect([...standaloneCallIdsFor([], undefined, calls, false)]).toEqual([]);
   });
 });

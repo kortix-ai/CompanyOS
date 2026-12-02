@@ -24,19 +24,17 @@ export function pausedTriggersOfCall(call: Pick<ToolCallBlock, 'name' | 'input' 
 }
 
 /**
- * The call stands out of its burst so its notice stays in view: a row it
- * reported held counts on its own; a row with no reported state counts while
- * the project pauses its triggers now (`schedulingPaused`). Same rule as web.
+ * The call stands out of its burst so its notice stays in view: it armed a
+ * row a pause may hold, and the project pauses its triggers now
+ * (`schedulingPaused`). Once triggers resume, it goes back. Same rule as web.
  */
 export function callHeldByPause(call: Pick<ToolCallBlock, 'name' | 'input' | 'status' | 'result'>, schedulingPaused: boolean): boolean {
-  return pausedTriggersOfCall(call).some((trigger) => trigger.scheduling !== null || schedulingPaused);
+  return schedulingPaused && pausedTriggersOfCall(call).length > 0;
 }
 
-/** A call in `blocks` armed a row with no reported state: only then the live state is worth a read. */
-export function hasUnreportedSchedule(blocks: ReadonlyArray<{ type: string }>): boolean {
-  return blocks.some(
-    (block) => block.type === 'tool_call' && toolCallScheduledTriggers(block as ToolCallBlock).some((trigger) => trigger.scheduling === null),
-  );
+/** A call in `blocks` armed a row a pause may hold: only then the live state is worth a read. */
+export function hasHeldSchedule(blocks: ReadonlyArray<{ type: string }>): boolean {
+  return blocks.some((block) => block.type === 'tool_call' && pausedTriggersOfCall(block as ToolCallBlock).length > 0);
 }
 
 type Paused = Extract<SchedulingPauseNotice, { kind: 'paused' }>;

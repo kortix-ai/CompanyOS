@@ -32,7 +32,6 @@ import type { RuntimeCapability } from '@kortix/sdk';
 import {
   ActivityIcon as Activity,
   AlarmIcon as AlarmClock,
-  SquaresFourIcon as Blocks,
   RobotIcon as Bot,
   ChatCircleIcon as ChatCircle,
   GearSixIcon as CogOne,
@@ -73,6 +72,8 @@ import {
   UserPlusIcon as UserPlus,
   UsersIcon as UsersSolid,
   ImagesSquareIcon as WallpaperIcon,
+  LightningIcon as Zap,
+  CirclesThreePlusIcon as CirclesThreePlus,
 } from '@phosphor-icons/react';
 import type { ComponentType } from 'react';
 
@@ -592,7 +593,7 @@ export const menuRegistry: MenuItemDef[] = [
   {
     id: 'proj-skills',
     label: 'Skills',
-    icon: Blocks,
+    icon: Zap,
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
@@ -756,6 +757,20 @@ export const menuRegistry: MenuItemDef[] = [
     requiresProject: true,
     requiresFlag: 'artifacts',
     keywords: 'artifacts artefacts artefact docs doc slides deck presentation board design dashboard page published share',
+  },
+  {
+    // The workspace's Spaces: named folders of its sessions (flag
+    // `session_groups`). One space is /workspaces/<id>/space/<groupId>.
+    id: 'proj-spaces',
+    label: 'Spaces',
+    icon: CirclesThreePlus,
+    group: 'navigation',
+    showIn: ['commandPalette'],
+    kind: 'navigate',
+    href: '/workspaces/{projectId}/spaces',
+    requiresProject: true,
+    requiresFlag: 'session_groups',
+    keywords: 'spaces space folders groups session groups organize',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row

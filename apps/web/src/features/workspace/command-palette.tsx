@@ -13,6 +13,7 @@ import {
   AlertDialogTitle,
 } from '@kortix/ui/alert-dialog';
 import { Badge } from '@kortix/ui/badge';
+import { Button } from '@kortix/ui/button';
 import {
   CommandDialog,
   CommandFooter,
@@ -2731,12 +2732,12 @@ export function CommandPalette() {
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
         //
-        // Translucent: the popover colour at 80% over a 20px backdrop blur, so
+        // Translucent: the popover colour at 65% over a 40px backdrop blur, so
         // the page reads through the panel. The inner command root drops its
-        // own opaque fill, and the scroll fades use the same 80%.
+        // own opaque fill, and the scroll fades use the same 65%.
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
-          'bg-popover/80 overflow-hidden backdrop-blur-xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
+          'bg-popover/65 overflow-hidden backdrop-blur-2xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
           // `px-3` on rows and headings: the row icons and the heading start on
           // the same vertical line as the search icon in the input.
           '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3!',
@@ -2751,34 +2752,38 @@ export function CommandPalette() {
             page === 'root' || !pageTitle ? (
               <Search className="text-muted-foreground size-4 shrink-0" />
             ) : (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-xs"
                 aria-label={tI18nComplete.raw('text76900f1bfd16')}
                 title={tI18nComplete.raw('text76900f1bfd16')}
                 onClick={() => {
                   goBack();
                   inputRef.current?.focus();
                 }}
-                className="text-muted-foreground hover:bg-hover hover:text-foreground -ml-1 flex size-6 shrink-0 items-center justify-center rounded-md"
+                className="text-muted-foreground -ml-1 shrink-0"
               >
                 <ChevronLeft className="size-4" />
-              </button>
+              </Button>
             )
           }
           rightElement={
             query ? (
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon-xs"
                 aria-label={tI18nComplete.raw('text3b7ea51793e9')}
                 title={tI18nComplete.raw('text3b7ea51793e9')}
                 onClick={() => {
                   setQuery('');
                   inputRef.current?.focus();
                 }}
-                className="text-muted-foreground hover:bg-hover hover:text-foreground -mr-1 flex size-6 shrink-0 items-center justify-center rounded-md"
+                className="text-muted-foreground -mr-1 shrink-0"
               >
                 <X className="size-4" />
-              </button>
+              </Button>
             ) : null
           }
           placeholder={placeholder}
@@ -2786,7 +2791,7 @@ export function CommandPalette() {
           onValueChange={setQuery}
         />
 
-        <FadedScrollArea fadeColor="from-popover/80" className="max-h-[min(60vh,420px)]">
+        <FadedScrollArea fadeColor="from-popover/65" className="max-h-[min(60vh,420px)]">
           {/* `scroll-my-10` = the fade's `h-10`: cmdk scrolls the highlighted
               row with `scrollIntoView({ block: 'nearest' })`, which stops at
               the edge — under the fade. The margin stops it clear of it. */}

@@ -1,0 +1,132 @@
+import { createRoute, z } from '@hono/zod-openapi';
+import { json, errors, auth } from '../../openapi';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { ACCOUNT_ACTIONS } from '../../iam/actions';
+import { actorOf } from '../../iam/actor';
+import { assertAuthorized, authorize } from '../../iam/authorize';
+import { readJsonObject } from '../../shared/http-body';
+import { accountIdParam } from '../../shared/route-params';
+import { auditIam } from '../iam/http-helpers';
+import { dataBoundaryBlockers, dataBoundaryStatus, setAccountDataBoundary, type DataBoundaryStatus } from '../data-boundary';
+import { AccountIdParam, accountsRouter } from './app';
+
+const Part = z.object({
+  id: z.enum(['hosting', 'workspace_config', 'sandboxes', 'models', 'connectors', 'channels', 'web_search', 'push_notifications']),
+  name: z.string(),
+  /** in_eu: runs in the EU. blocked: refused while the boundary is on. open: still outside the EU. */
+  state: z.enum(['in_eu', 'blocked', 'open']),
+  detail: z.string(),
+});
+
+const Blocker = z.object({ id: z.enum(['files_region', 'channel', 'connector']), message: z.string() });
+
+const DataBoundaryResponse = z.object({
+  /** 'eu' while the account keeps its data in the EU; null = no boundary. */
+  boundary: z.enum(['eu']).nullable(),
+  /** True when the boundary is on and no part is still outside the EU. */
+  complete: z.boolean(),
+  parts: z.array(Part),
+  /** What must go before the boundary can turn on. Empty while it is on. */
+  blockers: z.array(Blocker),
+  /** True when the caller may turn the boundary on or off (account.write). */
+  can_change: z.boolean(),
+});
+
+function body(status: DataBoundaryStatus, canChange: boolean) {
+  return { ...status, can_change: canChange };
+}
+
+/**
+ * EU data boundary (accounts/data-boundary.ts): one switch per account keeps
+ * its data in the EU. Any member may read it; changing it takes
+ * `account.write` (owners and admins by default). An agent's session
+ * credential may read it but never change it.
+ */
+export function registerDataBoundaryRoutes(): void {
+  accountsRouter.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/data-boundary',
+      tags: ['accounts'],
+      summary: "The account's EU data boundary and where each part of its data is",
+      ...auth,
+      request: { params: AccountIdParam },
+      responses: {
+        200: json(DataBoundaryResponse, 'Data boundary status'),
+        ...errors(401, 403, 404),
+      },
+    }),
+    async (c) => {
+      const accountId = accountIdParam(c);
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_READ);
+      const canChange = !isProjectSessionPrincipal(c) && (await authorize(actor, ACCOUNT_ACTIONS.ACCOUNT_WRITE)).allowed;
+      return c.json(body(await dataBoundaryStatus(accountId), canChange), 200);
+    },
+  );
+
+  accountsRouter.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/{workspaceId}/data-boundary',
+      tags: ['accounts'],
+      summary: 'Turn the EU data boundary on or off',
+      description:
+        "boundary: 'eu' keeps the account's data in the EU: every feature that would send it outside the EU answers 403 " +
+        "`data_boundary`. Turning it on answers 409 `data_boundary_blocked` with `blockers` while the account still has " +
+        'Files outside the EU, a connected chat channel, or a Composio or Pipedream connection. boundary: null turns it off. An agent session credential gets 403.',
+      ...auth,
+      request: {
+        params: AccountIdParam,
+        body: { content: { 'application/json': { schema: z.object({ boundary: z.enum(['eu']).nullable() }) } } },
+      },
+      responses: {
+        200: json(DataBoundaryResponse, 'Data boundary status after the change'),
+        409: json(z.object({ error: z.string(), code: z.literal('data_boundary_blocked'), blockers: z.array(Blocker) }), 'Blocked'),
+        ...errors(400, 401, 403, 404),
+      },
+    }),
+    async (c) => {
+      const accountId = accountIdParam(c);
+      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
+      // A prompt-injected agent must not lift the boundary, nor set it: only a person changes it.
+      if (isProjectSessionPrincipal(c)) {
+        return c.json({ error: 'Only a person can change the EU data boundary.', code: 'person_only' }, 403);
+      }
+      // `boundary` is required: `{}` must never change the switch.
+      const raw = await readJsonObject(c);
+      if (!('boundary' in raw) || (raw.boundary !== 'eu' && raw.boundary !== null)) {
+        return c.json({ error: "boundary ('eu' or null) is required" }, 400);
+      }
+      const boundary = raw.boundary === 'eu' ? 'eu' : null;
+      if (boundary) {
+        const blockers = await dataBoundaryBlockers(accountId);
+        if (blockers.length) {
+          return c.json(
+            {
+              error:
+                blockers.length === 1
+                  ? 'The EU data boundary cannot turn on yet: 1 part of this workspace still sends data outside the EU.'
+                  : `The EU data boundary cannot turn on yet: ${blockers.length} parts of this workspace still send data outside the EU.`,
+              code: 'data_boundary_blocked' as const,
+              blockers,
+            },
+            409,
+          );
+        }
+      }
+      const before = await setAccountDataBoundary(accountId, boundary);
+      if (before !== boundary) {
+        await auditIam(c, {
+          accountId,
+          action: boundary ? 'account.data_boundary.enable' : 'account.data_boundary.disable',
+          resourceType: 'account',
+          resourceId: accountId,
+          before: { data_boundary: before },
+          after: { data_boundary: boundary },
+        });
+      }
+      return c.json(body(await dataBoundaryStatus(accountId), true), 200);
+    },
+  );
+}

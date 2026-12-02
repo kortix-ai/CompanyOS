@@ -2902,7 +2902,7 @@ export const projectMonitorEvents = kortixSchema.table(
  * and every handler reacts to a row. Append-only: a trigger refuses UPDATE.
  *
  * RANGE-partitioned by `recorded_at`, one partition per week, plus a DEFAULT
- * partition (migration 20261202131727000_workspace_events). drizzle-kit has no
+ * partition (migration 20261202171302000_workspace_events). drizzle-kit has no
  * syntax for that: this declares the parent's columns and indexes. A unique
  * index on a partitioned table must contain the partition key, so the primary
  * key carries `recorded_at`. `position` comes from one sequence: unique,

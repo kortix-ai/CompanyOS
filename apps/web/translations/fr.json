@@ -24072,6 +24072,25 @@
     "bannerTitle": "Tous les déclencheurs de cet espace de travail sont en pause",
     "bannerDescription": "Rien ne s'exécute seul ici tant qu'un propriétaire ou un administrateur ne les reprend pas dans les paramètres de l'espace de travail. Lancer un déclencheur à la main fonctionne toujours."
   },
+  "schedulingPause": {
+    "title": "Les déclencheurs sont en pause",
+    "bodyReminder": "Ce rappel est enregistré, mais il ne s'exécutera pas tant que les déclencheurs de cet espace de travail ne reprennent pas.",
+    "bodyTrigger": "Ce déclencheur est enregistré, mais il ne s'exécutera pas tant que les déclencheurs de cet espace de travail ne reprennent pas.",
+    "bodyMany": "Ces planifications sont enregistrées, mais elles ne s'exécuteront pas tant que les déclencheurs de cet espace de travail ne reprennent pas.",
+    "askManager": "Toute personne qui gère cet espace de travail peut les reprendre.",
+    "askOwner": "Un propriétaire ou un administrateur peut les reprendre.",
+    "resume": "Reprendre tous les déclencheurs",
+    "runThisOne": "Exécuter seulement celui-ci",
+    "runThese": "Exécuter seulement ceux-ci",
+    "viewTriggers": "Voir les déclencheurs",
+    "exempt": "S'exécute pendant que les déclencheurs sont en pause",
+    "confirmTitle": "Reprendre tous les déclencheurs ?",
+    "confirmDescription": "Les déclencheurs en pause pour cet espace de travail recommencent à s'exécuter. Ceux que vous avez mis en pause un par un restent en pause. Une planification manquée pendant la pause s'exécute une fois.",
+    "confirmAction": "Tout reprendre",
+    "resumedToast": "Déclencheurs repris",
+    "resumeFailed": "Impossible de reprendre les déclencheurs. Réessayez.",
+    "exemptFailed": "Impossible de laisser celui-ci s'exécuter. Réessayez."
+  },
   "triggerConditions": {
     "operatorLabel": "Condition {value0} — opérateur",
     "equals": "est",

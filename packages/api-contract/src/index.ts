@@ -2883,6 +2883,15 @@ export type SecretWithheldReason = z.infer<typeof SecretWithheldReasonSchema>;
 export const SecretValueStatusSchema = z.enum(['ok', 'undecryptable']);
 export type SecretValueStatus = z.infer<typeof SecretValueStatusSchema>;
 
+/**
+ * Why the sandbox environment cannot carry a stored value, so no sandbox
+ * receives it (`@kortix/api-contract/secret-env-value`). `contains_nul`: the
+ * value has a NUL byte. `too_large`: `NAME=VALUE` is over the 128 KiB Linux
+ * limit for one env var. A person enters a new value or deletes the secret.
+ */
+export const SecretValueIssueSchema = z.enum(['contains_nul', 'too_large']);
+export type SecretValueIssue = z.infer<typeof SecretValueIssueSchema>;
+
 export const SecretInjectionSlotSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('header'), name: z.string(), template: z.string().optional() }),
   z.object({ kind: z.literal('query'), name: z.string() }),
@@ -2967,7 +2976,12 @@ export const SecretSchema = z.object({
   /** The caller's private override (value omitted), or null. `status`: can the
    *  server decrypt it? While `active`, it is the value the caller's sessions read. */
   mine: z
-    .object({ active: z.boolean(), updated_at: z.string(), status: SecretValueStatusSchema.optional() })
+    .object({
+      active: z.boolean(),
+      updated_at: z.string(),
+      status: SecretValueStatusSchema.optional(),
+      value_issue: SecretValueIssueSchema.nullable().optional(),
+    })
     .nullable(),
   /** Which value actually gets injected into the caller's sessions. */
   effective_source: z.enum(['mine', 'shared', 'none']),
@@ -2999,6 +3013,10 @@ export const SecretSchema = z.object({
    *  (`configured: false`). `mine.status` reports the caller's override. Never
    *  carries the value. */
   status: SecretValueStatusSchema.optional(),
+  /** Why no sandbox receives the shared value, for a secret delivered as an
+   *  env var. Null when it is deliverable. `mine.value_issue` reports the
+   *  caller's override. Never carries the value. */
+  value_issue: SecretValueIssueSchema.nullable().optional(),
 });
 export type Secret = z.infer<typeof SecretSchema>;
 

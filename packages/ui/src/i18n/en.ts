@@ -9928,7 +9928,8 @@ const catalog = {
   },
   "appsModal": {
     "title": "Apps and extensions",
-    "subtitle": "Use Kortix in your browser, on your computer and from your tools.",
+    "subtitle": "Use Kortix in your browser, on your computer, on your phone and from your tools.",
+    "allDownloads": "All downloads",
     "mock": {
       "group": "Kortix · Return my order",
       "button": "Start return",
@@ -9948,7 +9949,7 @@ const catalog = {
       "summary": "{count, plural, one {# browser} other {# browsers}} · {online} online"
     },
     "computer": {
-      "title": "Your computer",
+      "title": "Your devices",
       "thisComputer": "This computer",
       "thisComputerDescription": "Let sessions use your files and terminal.",
       "connected": "Connected",
@@ -9958,6 +9959,9 @@ const catalog = {
       "desktopDescription": "Kortix as an app on your computer.",
       "desktopRunning": "You are using it.",
       "download": "Download",
+      "phone": "Phone app",
+      "phoneDescription": "Kortix on iPhone, iPad and Android.",
+      "getPhoneApp": "Get the app",
       "manageLabel": "Manage this computer",
       "connectLabel": "Connect this computer"
     },

@@ -22448,6 +22448,7 @@
     "statusNoTools": "Sem ferramentas",
     "connectAccount": "Conectar",
     "notSignedIn": "Sem login",
+    "perAgentKeyRings": "Cada agente tem o próprio chaveiro",
     "credentialRejected": "Credencial rejeitada: substitua-a",
     "deliveryEmailFailed": "{count, plural, one {Um e-mail falhou {time}} other {# e-mails falharam, o último {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Uma mensagem falhou {time}} other {# mensagens falharam, a última {time}}}",

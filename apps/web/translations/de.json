@@ -22448,6 +22448,7 @@
     "statusNoTools": "Keine Tools",
     "connectAccount": "Verbinden",
     "notSignedIn": "Nicht angemeldet",
+    "perAgentKeyRings": "Jeder Agent hat einen eigenen Schlüsselbund",
     "credentialRejected": "Zugangsdaten abgelehnt: ersetzen",
     "deliveryEmailFailed": "{count, plural, one {Eine E-Mail ist {time} fehlgeschlagen} other {# E-Mails fehlgeschlagen, die letzte {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Eine Nachricht ist {time} fehlgeschlagen} other {# Nachrichten fehlgeschlagen, die letzte {time}}}",

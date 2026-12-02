@@ -27069,7 +27069,13 @@
     "title": "Claude-Abo verwenden",
     "description": "Claude-Modelle laufen über Claude Code mit deinem eigenen Claude-Pro- oder -Max-Plan. Nur deine Sitzungen nutzen deinen Plan.",
     "starting": "Claude wird geöffnet…",
-    "approveDescription": "Melde dich mit dem Claude-Konto an, das deinen Plan hat, bestätige die Anfrage und kopiere den Code, den Claude dir zeigt.",
+    "stepApproveTitle": "Auf claude.com bestätigen",
+    "stepApproveDescription": "Melde dich mit dem Claude-Konto an, das deinen Pro- oder Max-Plan hat, und wähle dann „Authorize“.",
+    "stepCopyTitle": "Den Code von claude.com kopieren",
+    "stepCopyDescription": "claude.com zeigt den Code, nachdem du „Authorize“ gewählt hast.",
+    "stepPasteTitle": "Den Code hier einfügen",
+    "stepPasteDescription": "Claude wird erst verbunden, wenn du den Code einfügst. Der Code gilt 10 Minuten.",
+    "codePlaceholder": "Code einfügen",
     "codeLabel": "Code von claude.com",
     "connect": "Claude verbinden",
     "connecting": "Wird verbunden…",
@@ -27081,6 +27087,11 @@
     "codeError": "Claude konnte mit diesem Code nicht verbunden werden. Melde dich erneut an und füge den neuen Code ein.",
     "connectClaude": "Claude verbinden",
     "reconnectClaude": "Claude erneut verbinden"
+  },
+  "chatgptDeviceCode": {
+    "title": "Erst Gerätecodes in ChatGPT erlauben",
+    "description": "ChatGPT lehnt diesen Code ab, bis die Anmeldung per Gerätecode aktiviert ist. Öffne in ChatGPT Settings → Security and login und aktiviere „Enable device code sign-in for Codex“. Das ist nur einmal nötig.",
+    "openSettings": "ChatGPT-Einstellungen öffnen"
   },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",

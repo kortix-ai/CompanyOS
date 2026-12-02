@@ -1007,20 +1007,26 @@ export function ModelSelector({
             size="xs"
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
-            className="min-w-0 shrink"
+            // While models load, the button itself is the skeleton: the same
+            // height and full rounding as the controls beside it, no caret.
+            className={cn('min-w-0 shrink', triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
           >
-            <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
-            {showEffort && (
-              <span className="shrink-0">
-                {currentEffort ? effortLabel(currentEffort) : t('auto')}
-              </span>
+            {triggerLoading ? null : (
+              <>
+                <span className={cn('max-w-30 truncate', triggerLabelClassName)}>{triggerLabel}</span>
+                {showEffort && (
+                  <span className="shrink-0">
+                    {currentEffort ? effortLabel(currentEffort) : t('auto')}
+                  </span>
+                )}
+                <ChevronDown
+                  className={cn(
+                    'duration-moderate size-3 transition-transform ease-out',
+                    open && 'rotate-180',
+                  )}
+                />
+              </>
             )}
-            <ChevronDown
-              className={cn(
-                'duration-moderate size-3 transition-transform ease-out',
-                open && 'rotate-180',
-              )}
-            />
           </Button>
           )}
         </CommandPopoverTrigger>

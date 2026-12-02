@@ -307,15 +307,18 @@ describe('claims', () => {
   });
 });
 
+// The events route passes the emitter's authorizer (routes/events.ts); these tests are about recording and reach.
+const mayRunEvery = async () => null;
+
 describe('emit', () => {
   const person = () => ({ source: `person:${on.account_id}`, actorType: 'person' as const, actorId: on.account_id, sessionId: null });
 
   test('a custom event is recorded with the emitter as its source and reaches its handlers; an id makes a retry a no-op', async () => {
-    const lead = await emitEvents(on.project_id, person(), { type: 'sales.lead.won', data: { stage: 'won' } });
+    const lead = await emitEvents(on.project_id, person(), { type: 'sales.lead.won', data: { stage: 'won' } }, mayRunEvery);
     expect(lead.ok && lead.events[0]!.handlers).toBe(1);
-    const first = await emitEvents(on.project_id, person(), { type: 'deal.stage.changed', subject: 'deal-7', data: { stage: 'won' }, id: 'crm-123' });
+    const first = await emitEvents(on.project_id, person(), { type: 'deal.stage.changed', subject: 'deal-7', data: { stage: 'won' }, id: 'crm-123' }, mayRunEvery);
     expect(first.ok).toBe(true);
-    const again = await emitEvents(on.project_id, person(), { type: 'deal.stage.changed', subject: 'deal-7', data: { stage: 'won' }, id: 'crm-123' });
+    const again = await emitEvents(on.project_id, person(), { type: 'deal.stage.changed', subject: 'deal-7', data: { stage: 'won' }, id: 'crm-123' }, mayRunEvery);
     expect(again.ok && again.events[0]!.deduped).toBe(true);
     const stored = await getEventAt(on.project_id, first.ok ? first.events[0]!.position : -1);
     expect(stored).toMatchObject({ type: 'deal.stage.changed', source: `person:${on.account_id}`, actor: { type: 'person', id: on.account_id } });

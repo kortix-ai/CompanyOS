@@ -31,7 +31,12 @@ import { assertActorMayRunAgent } from './agent-access';
 import { assertMayRunAgent } from './http-agent-access';
 import type { ProjectRow } from './serializers';
 
-export async function resolveHandlerAgent(project: ProjectRow, agent: string): Promise<string> {
+/**
+ * `fresh`: read kortix.yaml at the branch tip (a person creating or firing a
+ * handler, rare and deliberate). Otherwise the mirrored manifest, as every
+ * emit and every automatic fire would otherwise pay a git round trip.
+ */
+export async function resolveHandlerAgent(project: ProjectRow, agent: string, opts: { fresh?: boolean } = {}): Promise<string> {
   if (agent !== 'default') return agent;
   // Loaded here, not at the top: only `default` needs the manifest, and session-create is a large module graph.
   const [{ loadProjectAgents }, { withProjectGitAuth }, { resolveSessionAgentName }] = await Promise.all([
@@ -40,7 +45,7 @@ export async function resolveHandlerAgent(project: ProjectRow, agent: string): P
     import('./session-create'),
   ]);
   const mirrored = (project.metadata as Record<string, unknown> | null)?.default_agent;
-  const manifest = await loadProjectAgents(await withProjectGitAuth(project), { forceRefresh: 'tip-proof' }).catch(() => null);
+  const manifest = await loadProjectAgents(await withProjectGitAuth(project), opts.fresh ? { forceRefresh: 'tip-proof' } : {}).catch(() => null);
   return resolveSessionAgentName({
     requestedAgent: null,
     manifestDefaultAgent: manifest?.defaultAgent?.trim() || null,
@@ -50,7 +55,7 @@ export async function resolveHandlerAgent(project: ProjectRow, agent: string): P
 
 /** May the caller start, through a handler, the agent `agent` names? Throws `403 agent_not_accessible`; returns the agent. */
 export async function authorizeHandlerAgent(c: Context, loaded: { row: ProjectRow; userId: string }, agent: string, action: string): Promise<string> {
-  const name = await resolveHandlerAgent(loaded.row, agent);
+  const name = await resolveHandlerAgent(loaded.row, agent, { fresh: true });
   await assertMayRunAgent(c, loaded.row.accountId, loaded.row.projectId, name, action);
   return name;
 }
@@ -121,4 +126,25 @@ export async function ownerAppRefusal(project: ProjectRow, ownerUserId: string, 
   if (!app) return `App "${slug}" is gone`;
   const verdict = await authorize(actorForUser(ownerUserId, project.accountId), PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: project.projectId });
   return verdict.allowed && (await appVisibleToUser(app, ownerUserId)) ? null : `this handler's owner may not use App "${slug}"`;
+}
+
+/**
+ * The run authorizer of an event a person wrote (a prompt, a channel message,
+ * a goal): they may not start, through a handler, an agent they may not run
+ * themselves. Memoized per agent for one event.
+ */
+export function personRunAuthorizer(project: ProjectRow, userId: string): (spec: { agent: string }) => Promise<string | null> {
+  const verdicts = new Map<string, Promise<string | null>>();
+  const actor = actorForUser(userId, project.accountId);
+  return async (spec) => {
+    const name = await resolveHandlerAgent(project, spec.agent);
+    let verdict = verdicts.get(name);
+    if (!verdict) {
+      verdict = assertActorMayRunAgent(actor, null, project.projectId, name, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE)
+        .then(() => null)
+        .catch(() => `the person who wrote this event may not run the ${name} agent, so it does not start through this handler`);
+      verdicts.set(name, verdict);
+    }
+    return verdict;
+  };
 }

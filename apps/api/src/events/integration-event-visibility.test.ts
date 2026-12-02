@@ -275,6 +275,20 @@ describe('who reacts to an event', () => {
     expect(await read(BEN, [failed!.id])).toEqual([failed!.id]);
   });
 
+  test("an event a person writes (a prompt, a message) starts a handler's agent only if that person may run it; a session's write starts none", async () => {
+    await db.insert(projectTriggerRuntime).values({
+      projectId: seeded.project_id, slug: 'on-notes', triggerType: 'log', enabled: true, scheduleRevision: 'n'.repeat(64),
+      scheduleSpec: logSpec('on-notes', ['note.taken.*'], { agent: 'kortix' }),
+    } as never);
+    const write = (actor: { type: 'person' | 'session'; id: string }) =>
+      emitOne(seeded.project_id, { type: 'note.taken.now', source: `${actor.type}:${actor.id}`, actor });
+    expect((await write({ type: 'person', id: BEN })).runs.map((run) => [run.status, run.lastError])).toEqual([
+      ['skipped', 'the person who wrote this event may not run the kortix agent, so it does not start through this handler'],
+    ]);
+    expect((await write({ type: 'person', id: OWNER })).runs.map((run) => run.status)).toEqual(['queued']);
+    expect((await write({ type: 'session', id: ids.shared })).runs.map((run) => run.status)).toEqual(['skipped']);
+  });
+
   test('an emitter may not start, through a handler, an agent it may not run', async () => {
     await db.insert(projectTriggerRuntime).values({
       projectId: seeded.project_id, slug: 'deploys', triggerType: 'log', enabled: true, scheduleRevision: 'd'.repeat(64),

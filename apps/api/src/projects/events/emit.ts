@@ -10,7 +10,7 @@
  * carries the runs the first delivery queued.
  */
 import { projectSessions, projectTriggerExecutions } from '@kortix/db';
-import { and, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { appendEvents, type AppendedEvent } from '../../events/log';
 import type { EventInput } from '../../events/envelope';
 import { db, withDbTransaction } from '../../shared/db';
@@ -41,7 +41,6 @@ export type RunAuthorizer = (spec: HandlerRun['spec']) => Promise<string | null>
 export async function emit(projectId: string, emissions: readonly Emission[], opts: { now?: Date; authorizeRun?: RunAuthorizer; quota?: boolean } = {}): Promise<Emitted[]> {
   if (emissions.length === 0) return [];
   const now = opts.now ?? new Date();
-  // Read before the append: the head lock is held from the append to commit.
   const handlers = await loadMatchedHandlers(projectId);
   return withDbTransaction(async () => {
     const appended = await appendEvents(projectId, emissions.map((emission) => emission.event), { now, quota: opts.quota });
@@ -52,11 +51,45 @@ export async function emit(projectId: string, emissions: readonly Emission[], op
         continue;
       }
       const bound = (emissions[i]!.bound ?? []).map((run) => ({ ...run, eventId: event.id }));
-      const matched = await matchEvent(projectId, event.event, handlers, now, opts.authorizeRun);
+      const matched = await matchEvent(projectId, event.event, handlers, now, opts.authorizeRun ?? (await defaultRunAuthorizer(projectId, emissions[i]!.event)));
       out.push({ event, runs: await queueHandlerRuns(projectId, [...bound, ...matched], now) });
     }
     return out;
   });
+}
+
+/**
+ * Who an event's author is, as a right to start handler agents, when the
+ * caller passed none (the events API passes its own). A person: their own agent
+ * rights. A session: the person it acts for, else (no person) only its own
+ * agent, the delegation rule of an agent credential. Kortix's facts about a
+ * session (`session.turn.*`), an App's own events (its App token) and
+ * third-party or scheduled sources: the handler's creator and owner, checked
+ * when it was built and at every automatic fire, decide.
+ */
+async function defaultRunAuthorizer(projectId: string, event: EventInput): Promise<RunAuthorizer | undefined> {
+  const actor = event.actor;
+  if (!actor?.id || actor.type === 'system' || actor.type === 'external') return undefined;
+  if (actor.type === 'agent' && actor.id.startsWith('app:')) return undefined;
+  if (actor.type === 'session' && event.type.startsWith('session.turn.')) return undefined;
+  const [{ projectsView }, { personRunAuthorizer, resolveHandlerAgent }] = await Promise.all([import('../../workspaces/rows'), import('../lib/handler-agent')]);
+  const [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (!project) return async () => 'the workspace is gone';
+  if (actor.type === 'person') return personRunAuthorizer(project as never, actor.id);
+  if (actor.type === 'session') {
+    const [session] = await db
+      .select({ createdBy: projectSessions.createdBy, agentName: projectSessions.agentName, origin: projectSessions.origin })
+      .from(projectSessions)
+      .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, actor.id)))
+      .limit(1);
+    if (!session) return async () => 'the session that wrote this event is gone';
+    if (session.createdBy && session.origin !== 'trigger') return personRunAuthorizer(project as never, session.createdBy);
+    return async (spec) =>
+      (await resolveHandlerAgent(project as never, spec.agent)) === session.agentName
+        ? null
+        : `a session with no person behind it starts only its own agent (${session.agentName}) through a handler`;
+  }
+  return async () => `an event an ${actor.type} writes outside the events API starts no agent handler`;
 }
 
 /** Emit one event; see `emit`. */

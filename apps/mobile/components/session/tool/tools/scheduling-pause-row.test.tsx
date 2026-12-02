@@ -86,7 +86,14 @@ beforeAll(async () => {
   ({ SchedulingPauseRow } = await import('./scheduling-pause-row'));
 });
 
-async function draw(options: { live?: WorkspaceSchedulingState; rows?: Record<string, unknown>[]; triggers?: ScheduledTriggerCall[] }): Promise<string[]> {
+type DrawOptions = { live?: WorkspaceSchedulingState; rows?: Record<string, unknown>[]; triggers?: ScheduledTriggerCall[] };
+
+async function draw(options: DrawOptions): Promise<string[]> {
+  return (await drawTree(options)).texts;
+}
+
+/** The texts, and each button's label: a button is a real `Button`, never a link or hidden text. */
+async function drawTree(options: DrawOptions): Promise<{ texts: string[]; buttons: { label: string; variant: unknown }[] }> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (options.live) client.setQueryData(qk.project.schedulingState(PROJECT), options.live);
   if (options.rows) {
@@ -103,9 +110,14 @@ async function draw(options: { live?: WorkspaceSchedulingState; rows?: Record<st
       </QueryClientProvider>,
     );
   });
-  const texts = renderer!.root.findAll((node) => (node.type as unknown) === 'text').flatMap((node) => node.children.filter((c): c is string => typeof c === 'string'));
+  const textOf = (node: ReactTestRenderer['root']) =>
+    node.findAll((n) => (n.type as unknown) === 'text').flatMap((n) => n.children.filter((c): c is string => typeof c === 'string'));
+  const texts = textOf(renderer!.root);
+  const buttons = renderer!.root
+    .findAll((node) => (node.type as unknown) === 'button')
+    .map((node) => ({ label: textOf(node).join(''), variant: node.props.variant }));
   act(() => renderer!.unmount());
-  return texts;
+  return { texts, buttons };
 }
 
 describe('SchedulingPauseRow', () => {
@@ -113,8 +125,8 @@ describe('SchedulingPauseRow', () => {
     expect(await draw({ live: LIVE, rows: [row()] })).toEqual([
       'triggers.pausedNotice.title',
       'triggers.pausedNotice.bodyReminder',
-      'triggers.pausedNotice.resume',
       'triggers.pausedNotice.runThisOne',
+      'triggers.pausedNotice.resume',
     ]);
   });
 
@@ -139,10 +151,33 @@ describe('SchedulingPauseRow', () => {
     expect(await draw({ live: LIVE, rows: [row({ pause_exempt: true })] })).toEqual(['triggers.pausedNotice.runningWhilePaused']);
   });
 
-  test('resumed, live state not loaded, row removed, or no reported state: nothing', async () => {
+  test('resumed, live state not loaded, or row removed: nothing', async () => {
     expect(await draw({ live: { ...LIVE, paused: false, account_paused: false }, rows: [row()] })).toEqual([]);
     expect(await draw({ rows: [row()] })).toEqual([]);
     expect(await draw({ live: LIVE, rows: [] })).toEqual([]);
-    expect(await draw({ live: LIVE, rows: [row()], triggers: [{ ...armed, scheduling: null }] })).toEqual([]);
+  });
+
+  test('no reported state (a daemon older than the card): the live state and the stored row decide', async () => {
+    const unreported = { ...armed, scheduling: null };
+    expect(await draw({ live: LIVE, rows: [row()], triggers: [unreported] })).toContain('triggers.pausedNotice.title');
+    expect(await draw({ live: { ...LIVE, paused: false, account_paused: false }, rows: [row()], triggers: [unreported] })).toEqual([]);
+    expect(await draw({ live: LIVE, rows: [row({ enabled: false })], triggers: [unreported] })).toEqual([]);
+  });
+
+  test('a held follow-up a `list` named (no reported state): both actions are real buttons, Run just this one primary, then Resume as the warning-tinted ghost', async () => {
+    const listed: ScheduledTriggerCall = { kind: 'reminder', id: LOOP, scheduling: null, listed: true };
+    const { texts, buttons } = await drawTree({ live: LIVE, rows: [row()], triggers: [listed] });
+    expect(texts[0]).toBe('triggers.pausedNotice.title');
+    expect(buttons).toEqual([
+      { label: 'triggers.pausedNotice.runThisOne', variant: undefined },
+      { label: 'triggers.pausedNotice.resume', variant: 'ghost' },
+    ]);
+  });
+
+  test('two held rows from a list: "Run just these"', async () => {
+    const a: ScheduledTriggerCall = { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', scheduling: null, listed: true };
+    const b: ScheduledTriggerCall = { kind: 'reminder', id: 'reminder.bbbbbbbbbbbb', scheduling: null, listed: true };
+    const { buttons } = await drawTree({ live: LIVE, rows: [row({ id: a.id }), row({ id: b.id })], triggers: [a, b] });
+    expect(buttons.map((button) => button.label)).toEqual(['triggers.pausedNotice.runThese', 'triggers.pausedNotice.resume']);
   });
 });

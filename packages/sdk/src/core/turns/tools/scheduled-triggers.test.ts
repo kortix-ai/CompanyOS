@@ -69,6 +69,59 @@ describe('toolCallScheduledTriggers: the kortix_schedules tool', () => {
   });
 });
 
+describe('toolCallScheduledTriggers: a kortix_schedules list names this session\'s own rows', () => {
+  const listCall = (data: unknown, action = 'list') =>
+    block({
+      name: 'kortix_schedules',
+      kind: 'other' as ToolCallBlock['kind'],
+      input: { action },
+      result: text(JSON.stringify({ ok: true, tool: 'kortix_schedules', action, card: { title: '1 follow-up, 2 schedules', status: 'done' }, data }), undefined),
+    });
+  const WS_PAUSED = { paused: true, account_paused: true, project_paused: false };
+  const followUp = { id: 'reminder.0123456789ab', text: 'Remind the person', schedule: 'once at 2026-12-02 00:29 UTC', next_fire: null, state: 'active', session_id: SESSION };
+  const projectSchedule = { id: 'trigger.0123456789ab', text: 'Every minute', schedule: '0 */1 * * * *', agent: 'worker', next_fire: null, state: 'active' };
+  const heldRow = (extra: Partial<SchedulingState> = {}): SchedulingState => ({ ...PAUSED, ...WS_PAUSED, exempt: false, ...extra });
+
+  test('a held follow-up in a paused listing: its ref, its session, listed, and the state the listing saw', () => {
+    expect(toolCallScheduledTriggers(listCall({ scheduling: WS_PAUSED, follow_ups: [followUp], wake_ons: [], schedules: [projectSchedule] }))).toEqual([
+      { kind: 'reminder', id: 'reminder.0123456789ab', sessionId: SESSION, scheduling: heldRow(), listed: true },
+    ]);
+  });
+
+  test('an older listing without `scheduling` or `session_id` (the reported transcript): the row, state unknown', () => {
+    const { session_id: _omit, ...old } = followUp;
+    const rows = toolCallScheduledTriggers(listCall({ follow_ups: [old], wake_ons: [], schedules: [projectSchedule] }));
+    expect(rows).toEqual([{ kind: 'reminder', id: 'reminder.0123456789ab', scheduling: null, listed: true }]);
+    expect(pausedScheduledTriggers(rows)).toEqual(rows);
+  });
+
+  test('wake-ons count; paused, done and exempt rows and the project schedules do not', () => {
+    const wake = { id: 'trigger.aaaaaaaaaaaa', text: 'CR merged', condition: 'change request 42 merges', next_fire: null, state: 'active' };
+    const rows = toolCallScheduledTriggers(
+      listCall({
+        scheduling: WS_PAUSED,
+        follow_ups: [followUp, { ...followUp, id: 'reminder.bbbbbbbbbbbb', state: 'paused' }, { ...followUp, id: 'reminder.cccccccccccc', state: 'done' }, { ...followUp, id: 'reminder.dddddddddddd', pause_exempt: true }],
+        wake_ons: [wake],
+        schedules: [projectSchedule],
+      }),
+    );
+    expect(rows.map((row) => row.id)).toEqual(['reminder.0123456789ab', 'trigger.aaaaaaaaaaaa']);
+    expect(pausedScheduledTriggers(rows).map((row) => row.id)).toEqual(['reminder.0123456789ab', 'trigger.aaaaaaaaaaaa']);
+  });
+
+  test('a listing taken while triggers ran: rows named, none held', () => {
+    const rows = toolCallScheduledTriggers(listCall({ scheduling: { paused: false, account_paused: false, project_paused: false }, follow_ups: [followUp], wake_ons: [], schedules: [] }));
+    expect(rows).toHaveLength(1);
+    expect(pausedScheduledTriggers(rows)).toEqual([]);
+  });
+
+  test('a get or status read reads the same rows', () => {
+    for (const action of ['get', 'status']) {
+      expect(toolCallScheduledTriggers(listCall({ scheduling: WS_PAUSED, follow_ups: [followUp] }, action)).map((row) => row.id)).toEqual(['reminder.0123456789ab']);
+    }
+  });
+});
+
 describe('toolCallScheduledTriggers: a shell `kortix loop` or `kortix triggers add`', () => {
   test('--json output: the id, the session and the scheduling state', () => {
     const output = JSON.stringify({ id: 'reminder.0123456789ab', session_id: SESSION, state: 'active', scheduling: PAUSED }, null, 2);
@@ -179,9 +232,10 @@ const armed = (scheduling: SchedulingState | null, id = 'reminder.0123456789ab',
 const schedule = (id: string, extra: Partial<SchedulingPauseNoticeRow> = {}): SchedulingPauseNoticeRow => ({ id, enabled: true, source: { type: 'schedule' }, ...extra });
 
 describe('pausedScheduledTriggers', () => {
-  test('keeps only rows the call reported held: paused and not exempt', () => {
+  test('keeps rows the call reported held, and rows it reported no state for; drops running and exempt ones', () => {
     const held = armed(PAUSED);
-    expect(pausedScheduledTriggers([held, armed(SEEN_RUNNING, 'reminder.aaaaaaaaaaaa'), armed(null, 'reminder.bbbbbbbbbbbb'), armed({ ...PAUSED, exempt: true }, 'reminder.cccccccccccc')])).toEqual([held]);
+    const unknown = armed(null, 'reminder.bbbbbbbbbbbb');
+    expect(pausedScheduledTriggers([held, armed(SEEN_RUNNING, 'reminder.aaaaaaaaaaaa'), unknown, armed({ ...PAUSED, exempt: true }, 'reminder.cccccccccccc')])).toEqual([held, unknown]);
   });
 });
 
@@ -198,8 +252,21 @@ describe('schedulingPauseNotice: the card under a call, web and mobile alike', (
     });
   });
 
-  test('a call with no reported state draws nothing (old transcripts, shell text output)', () => {
-    expect(schedulingPauseNotice({ triggers: [armed(null)], live: LIVE_PAUSED, rows }).kind).toBe('hidden');
+  test('a call with no reported state (a daemon older than the card): the live state and the stored row decide', () => {
+    expect(schedulingPauseNotice({ triggers: [armed(null)], live: LIVE_PAUSED, rows })).toEqual({
+      kind: 'paused',
+      pending: [armed(null)],
+      resume: { account: true, project: false },
+      canResume: true,
+      canExempt: true,
+    });
+    expect(schedulingPauseNotice({ triggers: [armed(null)], live: LIVE_RUNNING, rows }).kind).toBe('hidden');
+  });
+
+  test('no reported state, and the stored row is off by itself (an agent schedule saved paused): nothing', () => {
+    for (const extra of [{ enabled: false }, { auto_paused: true }] as Partial<SchedulingPauseNoticeRow>[]) {
+      expect(schedulingPauseNotice({ triggers: [armed(null)], live: LIVE_PAUSED, rows: [schedule('reminder.0123456789ab', extra)] }).kind).toBe('hidden');
+    }
   });
 
   test('a row armed while triggers ran draws nothing, even when paused now', () => {
@@ -248,6 +315,38 @@ describe('schedulingPauseNotice: the card under a call, web and mobile alike', (
       const notice = schedulingPauseNotice({ triggers: [armed(PAUSED)], live: LIVE_PAUSED, rows: [schedule('reminder.0123456789ab', extra)] });
       expect(notice.kind === 'paused' && [notice.canResume, notice.canExempt]).toEqual([true, false]);
     }
+  });
+
+  describe('a listing (`list`): the live state alone decides', () => {
+    const listed = (id = 'reminder.0123456789ab'): ScheduledTriggerCall => ({ kind: 'reminder', id, scheduling: null, listed: true });
+
+    test('a held follow-up in a list, live paused: the notice names it, both actions', () => {
+      expect(schedulingPauseNotice({ triggers: [listed()], live: LIVE_PAUSED, rows })).toEqual({
+        kind: 'paused',
+        pending: [listed()],
+        resume: { account: true, project: false },
+        canResume: true,
+        canExempt: true,
+      });
+    });
+
+    test('the same list while triggers run: nothing', () => {
+      expect(schedulingPauseNotice({ triggers: [listed()], live: LIVE_RUNNING, rows }).kind).toBe('hidden');
+    });
+
+    test('the listed row is exempt: the quiet line, no buttons', () => {
+      expect(schedulingPauseNotice({ triggers: [listed()], live: LIVE_PAUSED, rows: [schedule('reminder.0123456789ab', { pause_exempt: true })] }).kind).toBe('exempt');
+    });
+
+    test('two held rows: both pending ("Run just these"); a wake-on webhook among them keeps Resume only', () => {
+      const a = listed('reminder.aaaaaaaaaaaa');
+      const b = listed('reminder.bbbbbbbbbbbb');
+      const two = schedulingPauseNotice({ triggers: [a, b], live: LIVE_PAUSED, rows: [schedule(a.id), schedule(b.id)] });
+      expect(two.kind === 'paused' && [two.pending.length, two.canResume, two.canExempt]).toEqual([2, true, true]);
+      const hook = { ...listed('trigger.cccccccccccc'), kind: 'runtime' as const };
+      const mixed = schedulingPauseNotice({ triggers: [a, hook], live: LIVE_PAUSED, rows: [schedule(a.id), { id: hook.id, source: { type: 'webhook' } }] });
+      expect(mixed.kind === 'paused' && [mixed.canResume, mixed.canExempt]).toEqual([true, false]);
+    });
   });
 
   describe('rights decide the buttons', () => {

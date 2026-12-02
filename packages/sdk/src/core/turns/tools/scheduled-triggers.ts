@@ -14,6 +14,12 @@
  * `scheduling` included. A row whose call reported no `scheduling` (an older
  * server, an old transcript, a shell run without `--json`) draws no card.
  *
+ * A `list` (or a `get` / `status` read) names rows it did not arm: the
+ * follow-ups and wake-ons of this session that are on (`data.follow_ups`,
+ * `data.wake_ons`), marked `listed`. The project's own schedules are not this
+ * session's and never count. A listed row with no reported state (an older
+ * server) still counts: the live state alone decides whether a card shows.
+ *
  * `schedulingPauseNotice` is the one rule every client draws the card by.
  *
  * Pure data → data, no framework.
@@ -26,6 +32,12 @@ import { toolKind } from '../tool-kind';
 /** One armed row, with the state the call saw (null when the call reported none). */
 export interface ScheduledTriggerCall extends ScheduledTriggerRef {
   scheduling: SchedulingState | null;
+  /**
+   * The call listed this row (`list`, `get`, `status`); it did not arm it. A
+   * listed row with no reported state still counts as held: the live state
+   * decides.
+   */
+  listed?: true;
 }
 
 /** The ids the API issues for runtime rows. `automation.` is the name before the rename. */
@@ -37,6 +49,12 @@ const RUNTIME_ID = /^(?:reminder|trigger|automation)\.[0-9a-f]{12}$/;
  * fires on no switch).
  */
 const ARMING_ACTIONS = new Set(['follow_up', 'wake_on', 'create', 'resume']);
+
+/** The `kortix_schedules` actions that read rows back: this session's rows in them count too. */
+const LISTING_ACTIONS = new Set(['list', 'get', 'status']);
+
+/** A row state that fires on its own when no pause holds it. `held`: on, but held by a pause. */
+const ON_STATES = new Set(['active', 'held']);
 
 const kindOf = (id: string): ScheduledTriggerCall['kind'] => (id.startsWith('reminder.') ? 'reminder' : 'runtime');
 
@@ -59,6 +77,34 @@ function call(id: string, sessionId: unknown, scheduling: unknown): ScheduledTri
     ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
     scheduling: schedulingOf(scheduling),
   };
+}
+
+/**
+ * This session's rows a listing named that are on and not exempt: the
+ * follow-ups and the wake-ons. `data.scheduling` is the workspace state the
+ * listing saw (no rights); a listing without it reports none.
+ */
+function listedRows(data: Record<string, unknown>): ScheduledTriggerCall[] {
+  const seen = isRecord(data.scheduling) && typeof data.scheduling.paused === 'boolean' ? data.scheduling : null;
+  const own = [data.follow_ups, data.wake_ons].flatMap((rows) => (Array.isArray(rows) ? rows : []));
+  return own.flatMap((row) => {
+    if (!isRecord(row) || typeof row.id !== 'string' || !RUNTIME_ID.test(row.id)) return [];
+    const state = typeof row.state === 'string' ? row.state : 'active';
+    if (!ON_STATES.has(state) || row.enabled === false || row.pause_exempt === true) return [];
+    const scheduling: SchedulingState | null = seen
+      ? {
+          paused: seen.paused === true,
+          account_paused: seen.account_paused === true,
+          project_paused: seen.project_paused === true,
+          exempt: false,
+          can_resume_account: false,
+          can_resume_project: false,
+          can_exempt: false,
+        }
+      : null;
+    const sessionId = typeof row.session_id === 'string' && row.session_id ? row.session_id : undefined;
+    return [{ kind: kindOf(row.id), id: row.id, ...(sessionId ? { sessionId } : {}), scheduling, listed: true as const }];
+  });
 }
 
 // ─── the shell command ──────────────────────────────────────────────────────
@@ -250,8 +296,10 @@ export function toolCallScheduledTriggers(
   const input = isRecord(block.input) ? block.input : {};
   if (kortixPlatformTool(block.name) === 'kortix_schedules') {
     const parsed = parseKortixToolResult(resultText(block.result), block.name);
-    if (!parsed?.ok || !ARMING_ACTIONS.has(parsed.action)) return [];
+    if (!parsed?.ok) return [];
     const data = isRecord(parsed.data) ? parsed.data : {};
+    if (LISTING_ACTIONS.has(parsed.action)) return listedRows(data);
+    if (!ARMING_ACTIONS.has(parsed.action)) return [];
     const ref = isRecord(data.trigger_ref) ? data.trigger_ref : null;
     const id = typeof ref?.id === 'string' ? ref.id : typeof data.id === 'string' ? data.id : '';
     if (!RUNTIME_ID.test(id)) return [];
@@ -265,11 +313,14 @@ export function toolCallScheduledTriggers(
 // ─── the card ───────────────────────────────────────────────────────────────
 
 /**
- * The rows the call reported held by a pause: `scheduling.paused` and not
- * exempt. Only these can draw a card; a row with no reported state never does.
+ * The rows that may be held by a pause: the call reported them paused and
+ * not exempt, or it reported no state at all. A row with no reported state
+ * (a daemon older than the card, an older listing) still counts: the live
+ * state and the stored row decide (`schedulingPauseNotice`). A row the call
+ * reported armed while triggers ran never counts.
  */
 export function pausedScheduledTriggers(triggers: readonly ScheduledTriggerCall[]): ScheduledTriggerCall[] {
-  return triggers.filter((trigger) => trigger.scheduling?.paused === true && !trigger.scheduling.exempt);
+  return triggers.filter((trigger) => trigger.scheduling === null || (trigger.scheduling.paused && !trigger.scheduling.exempt));
 }
 
 /** The part of a stored trigger row (`getRuntimeTrigger`, `listUnifiedTriggers`) the card reads. */
@@ -307,12 +358,15 @@ const HIDDEN: SchedulingPauseNotice = { kind: 'hidden' };
  * What the paused card under one tool call shows. Every client draws it by
  * this rule:
  *
- * 1. Only rows the call reported held (`pausedScheduledTriggers`) count.
+ * 1. Only rows the call reported held, or reported no state for
+ *    (`pausedScheduledTriggers`), count.
  * 2. The live state (`getSchedulingState`) must still say paused; `undefined`
  *    (loading, or the read failed) draws nothing.
  * 3. The stored rows (one `getRuntimeTrigger` read per row) must have
  *    loaded; `undefined` draws nothing. A row missing from them was removed:
- *    it draws nothing.
+ *    it draws nothing. A row with no reported state counts only while the
+ *    stored row is on (`enabled`, not `auto_paused`): a row off by itself,
+ *    such as an agent schedule saved paused until tested, fires on no switch.
  * 4. A row stored exempt, or exempted in this view (`exemptIds`), reads as
  *    the quiet line once every held row is.
  * 5. "Run just this one" needs the viewer's live right, and every pending
@@ -330,7 +384,11 @@ export function schedulingPauseNotice(input: {
   const held = pausedScheduledTriggers(input.triggers);
   if (held.length === 0 || !live?.paused || !rows) return HIDDEN;
   const byId = new Map(rows.map((row) => [row.id, row] as const));
-  const present = held.filter((trigger) => byId.has(trigger.id));
+  const present = held.filter((trigger) => {
+    const row = byId.get(trigger.id);
+    if (!row) return false;
+    return trigger.scheduling !== null || (row.enabled !== false && row.auto_paused !== true);
+  });
   if (present.length === 0) return HIDDEN;
   const pending = present.filter((trigger) => byId.get(trigger.id)?.pause_exempt !== true && !exemptIds?.has(trigger.id));
   if (pending.length === 0) return { kind: 'exempt' };

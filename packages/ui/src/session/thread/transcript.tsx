@@ -166,7 +166,7 @@ import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessi
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
-import { callArmedWhilePaused } from '../tool/scheduling-pause-notice';
+import { callArmedWhilePaused, useLiveSchedulingPaused } from '../tool/scheduling-pause-notice';
 
 /** The agent whose mark stands in when a row does not name its agent. */
 const DEFAULT_AGENT_SLUG = 'kortix';
@@ -1465,12 +1465,15 @@ function useTurnSegments({
   shouldUseInlineContent,
   permissions,
   sessionId,
+  schedulingPaused,
 }: {
   blocks: TurnModelState['blocks'];
   answeredQuestionCallsById: TurnAnsweredState['answeredQuestionCallsById'];
   shouldUseInlineContent: boolean;
   permissions: PermissionRequest[];
   sessionId: string;
+  /** The project pauses its triggers now (`useLiveSchedulingPaused`). */
+  schedulingPaused: boolean;
 }) {
 // Parts with a pending permission need a visible, actionable surface — they
 // must never fold into a collapsed burst. Answered questions are NOT
@@ -1496,10 +1499,10 @@ const standaloneCallIds = useMemo(() => {
   // A call that armed a schedule while triggers were paused: its paused card
   // waits on the person, so the call stands alone, out of its burst.
   for (const block of blocks) {
-    if (block.type === 'tool_call' && callArmedWhilePaused(toolCallScheduledTriggers(block))) ids.add(block.call_id);
+    if (block.type === 'tool_call' && callArmedWhilePaused(toolCallScheduledTriggers(block), schedulingPaused)) ids.add(block.call_id);
   }
   return ids;
-}, [permissions, sessionId, blocks]);
+}, [permissions, sessionId, blocks, schedulingPaused]);
 /**
  * The turn's blocks, cut into bursts / standalone tools / text.
  *
@@ -2001,7 +2004,7 @@ function segmentRendersSomething(segment: SessionLogSegment): boolean {
  */
 export function messageOnlySegments(
   segments: TurnSegments,
-  options: { working: boolean; permissions: readonly PermissionRequest[] },
+  options: { working: boolean; permissions: readonly PermissionRequest[]; schedulingPaused?: boolean },
 ): TurnSegments {
   const visible = segments.filter(segmentRendersSomething);
   const kept = (segment: SessionLogSegment) => {
@@ -2016,7 +2019,7 @@ export function messageOnlySegments(
       // The call that started a connector sign-in: its Connect card waits on the person.
       toolCallConnectorSignIns(segment.block).length > 0 ||
       // The call that armed a schedule while triggers were paused: its paused card does too.
-      callArmedWhilePaused(toolCallScheduledTriggers(segment.block))
+      callArmedWhilePaused(toolCallScheduledTriggers(segment.block), options.schedulingPaused === true)
     );
   };
   // Settled: the agent's own words stay where it said them (the sentences between its steps), then
@@ -2777,12 +2780,14 @@ function SessionTurnImpl(props: SessionTurnProps) {
         : deriveTurnSources([model.blocks, ...(props.runTurns ?? []).map(turnBlocks)].flat().filter(isToolCallBlock)),
     [model.working, model.blocks, props.runTurns],
   );
+  const schedulingPaused = useLiveSchedulingPaused(model.blocks);
   const segments = useTurnSegments({
     blocks: model.blocks,
     answeredQuestionCallsById: answered.answeredQuestionCallsById,
     shouldUseInlineContent: answered.shouldUseInlineContent,
     permissions,
     sessionId,
+    schedulingPaused,
   });
   // Inside an agent run, the agent's relays between colleagues (`send_message`) are noise:
   // the reports say what happened (KRTX-4732).
@@ -2910,7 +2915,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
     const messagesOnly = rows.messagesOnly === true;
     // Messages only: the agent's words and deliverables, never its work.
     const shownSegments = messagesOnly
-      ? messageOnlySegments(segments, { working: model.working, permissions })
+      ? messageOnlySegments(segments, { working: model.working, permissions, schedulingPaused })
       : segments;
     const showAnswer = messagesOnly
       ? model.working ||

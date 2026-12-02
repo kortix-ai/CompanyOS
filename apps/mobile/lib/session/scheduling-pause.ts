@@ -14,9 +14,29 @@ import {
   type ToolCallBlock,
 } from '@kortix/sdk';
 
-/** The rows a call armed and reported held by a pause (`scheduling.paused`, not exempt). */
+/**
+ * The rows a call armed that a pause may hold: reported held (`scheduling.paused`,
+ * not exempt), or with no reported state (a daemon older than the card), which
+ * the live state decides.
+ */
 export function pausedTriggersOfCall(call: Pick<ToolCallBlock, 'name' | 'input' | 'status' | 'result'>): ScheduledTriggerCall[] {
   return pausedScheduledTriggers(toolCallScheduledTriggers(call));
+}
+
+/**
+ * The call stands out of its burst so its notice stays in view: a row it
+ * reported held counts on its own; a row with no reported state counts while
+ * the project pauses its triggers now (`schedulingPaused`). Same rule as web.
+ */
+export function callHeldByPause(call: Pick<ToolCallBlock, 'name' | 'input' | 'status' | 'result'>, schedulingPaused: boolean): boolean {
+  return pausedTriggersOfCall(call).some((trigger) => trigger.scheduling !== null || schedulingPaused);
+}
+
+/** A call in `blocks` armed a row with no reported state: only then the live state is worth a read. */
+export function hasUnreportedSchedule(blocks: ReadonlyArray<{ type: string }>): boolean {
+  return blocks.some(
+    (block) => block.type === 'tool_call' && toolCallScheduledTriggers(block as ToolCallBlock).some((trigger) => trigger.scheduling === null),
+  );
 }
 
 type Paused = Extract<SchedulingPauseNotice, { kind: 'paused' }>;

@@ -6,7 +6,8 @@
  * Detection comes from the tool call, never from the prompt:
  * `toolCallScheduledTriggers(call)` (`@kortix/sdk`) reads the rows a
  * `kortix_schedules` call or a `kortix loop … --json` / `kortix triggers add
- * … --json` shell run armed, with the `scheduling` state the API answered.
+ * … --json` shell run armed, with the `scheduling` state the API answered,
+ * and the follow-ups and wake-ons of this session a `list` named.
  *
  * The rule is the SDK's `useSchedulingPauseNotice`, the hook web uses: only a
  * row the call reported paused counts; the live state (`useSchedulingState`)
@@ -131,16 +132,16 @@ export function SchedulingPauseRow({ projectId, triggers }: { projectId: string;
   const footer =
     canResume || canExempt ? (
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: TURN_SPACE.gap2 }}>
-        {canResume ? (
-          <Button size="sm" disabled={busy} onPress={askResume}>
-            {resume.isPending ? <KortixLoader customSize={16} forceTheme={onPrimary} /> : null}
-            <Text>{t('triggers.pausedNotice.resume')}</Text>
+        {canExempt ? (
+          <Button size="sm" disabled={busy} onPress={() => void runPending()}>
+            {exempt.isPending ? <KortixLoader customSize={16} forceTheme={onPrimary} /> : null}
+            <Text>{pending.length > 1 ? t('triggers.pausedNotice.runThese') : t('triggers.pausedNotice.runThisOne')}</Text>
           </Button>
         ) : null}
-        {canExempt ? (
-          <Button size="sm" variant="secondary" disabled={busy} onPress={() => void runPending()}>
-            {exempt.isPending ? <KortixLoader customSize={16} /> : null}
-            <Text>{pending.length > 1 ? t('triggers.pausedNotice.runThese') : t('triggers.pausedNotice.runThisOne')}</Text>
+        {canResume ? (
+          <Button size="sm" variant="ghost" className="bg-kortix-orange/15" disabled={busy} onPress={askResume}>
+            {resume.isPending ? <KortixLoader customSize={16} /> : null}
+            <Text>{t('triggers.pausedNotice.resume')}</Text>
           </Button>
         ) : null}
       </View>

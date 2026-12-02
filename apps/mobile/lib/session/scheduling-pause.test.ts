@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { SchedulingState, ToolCallBlock } from '@kortix/sdk';
 
-import { pauseAskKey, pauseBodyKey, pausedTriggersOfCall } from './scheduling-pause';
+import { callHeldByPause, hasUnreportedSchedule, pauseAskKey, pauseBodyKey, pausedTriggersOfCall } from './scheduling-pause';
 import { standaloneCallIdsFor } from './turn-body';
 
 const PAUSED: SchedulingState = {
@@ -48,10 +48,20 @@ describe('pausedTriggersOfCall: the call decides, never the prompt', () => {
     ]);
   });
 
-  test('no notice for a schedule that fires, one already exempt, or one with no reported state', () => {
+  test('no notice for a schedule that fires or one already exempt', () => {
     expect(pausedTriggersOfCall(schedules('c1', { ...PAUSED, paused: false, account_paused: false }))).toEqual([]);
     expect(pausedTriggersOfCall(schedules('c1', { ...PAUSED, paused: false, exempt: true }))).toEqual([]);
-    expect(pausedTriggersOfCall(schedules('c1', undefined))).toEqual([]);
+  });
+
+  test('no reported state (a daemon older than the card): the row counts, and the call stands alone only while the project pauses now', () => {
+    const old = schedules('c1', undefined);
+    expect(pausedTriggersOfCall(old).map((trigger) => trigger.scheduling)).toEqual([null]);
+    expect(hasUnreportedSchedule([old])).toBe(true);
+    expect(callHeldByPause(old, true)).toBe(true);
+    expect(callHeldByPause(old, false)).toBe(false);
+    expect([...standaloneCallIdsFor([], undefined, [old], true)]).toEqual(['c1']);
+    expect([...standaloneCallIdsFor([], undefined, [old], false)]).toEqual([]);
+    expect(callHeldByPause(schedules('c2', PAUSED), false)).toBe(true);
   });
 
   test('a list call arms nothing', () => {

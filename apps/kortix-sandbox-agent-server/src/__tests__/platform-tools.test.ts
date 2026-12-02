@@ -665,11 +665,39 @@ describe('kortix_schedules follow-through', () => {
     const result = await run('kortix_schedules', { action: 'list' })
     expect(result.card.title).toBe('1 follow-up, 1 wake-on, 1 schedule')
     expect(result.data).toEqual({
-      follow_ups: [{ id: 'reminder.aaaaaaaaaaaa', text: TEXT, schedule: 'every 3h', next_fire: '2026-10-31T15:00:00.000Z', state: 'active' }],
-      wake_ons: [{ id: 'trigger.cccccccccccc', text: 'Verify prod', condition: 'change request 42 merges', next_fire: null, state: 'active' }],
+      follow_ups: [{ id: 'reminder.aaaaaaaaaaaa', text: TEXT, schedule: 'every 3h', next_fire: '2026-10-31T15:00:00.000Z', state: 'active', session_id: 'ses_1' }],
+      wake_ons: [{ id: 'trigger.cccccccccccc', text: 'Verify prod', condition: 'change request 42 merges', next_fire: null, state: 'active', session_id: 'ses_1' }],
       schedules: [{ id: 'weekly-digest', text: 'Weekly digest', schedule: '0 9 * * 1', agent: null, next_fire: '2026-11-02T09:00:00.000Z', state: 'active' }],
     })
     expect(result.card.rows?.map((row) => row.detail)).toEqual(['Follow-up · every 3h · next 2026-10-31 15:00 UTC', 'Wakes when change request 42 merges', '0 9 * * 1 · next 2026-11-02 09:00 UTC'])
+  })
+
+  test('list while triggers are paused: `scheduling` for the model, held rows badged held (not on), exempt and paused rows keep theirs', async () => {
+    fakeKortix(`'triggers ls --json') echo '{"triggers_paused":false,"account_automations_paused":true,"triggers":[],"runtime":[{"id":"trigger.eeeeeeeeeeee","origin":"runtime","prompt":"Every minute","state":"active","agent":"worker","source":{"type":"schedule","cron":"0 */1 * * * *"},"target":{"kind":"agent"},"next_fire_at":null},{"id":"trigger.ffffffffffff","origin":"runtime","prompt":"Nightly","state":"active","pause_exempt":true,"agent":"worker","source":{"type":"schedule","cron":"0 3 * * *"},"target":{"kind":"agent"},"next_fire_at":null}]}' ;;
+  'loops ls --json') echo '{"reminders":[${LOOP('reminder.aaaaaaaaaaaa', '"every":null,"every_seconds":null,"cron":null,"at":"2026-12-02T00:29:07.000Z"')},{"id":"reminder.bbbbbbbbbbbb","session_id":"ses_1","source_type":"schedule","prompt":"Old","state":"paused","at":null,"next_fire_at":null}]}' ;;`)
+    const result = await run('kortix_schedules', { action: 'list' })
+    const data = result.data as { scheduling?: unknown; scheduling_note?: string; follow_ups: Record<string, unknown>[]; schedules: Record<string, unknown>[] }
+    expect(data.scheduling).toEqual({ paused: true, account_paused: true, project_paused: false })
+    expect(data.scheduling_note).toContain('Triggers are paused for this workspace')
+    expect(data.follow_ups[0]).toMatchObject({ id: 'reminder.aaaaaaaaaaaa', session_id: 'ses_1', state: 'active', held: true })
+    expect(data.follow_ups[1]).not.toHaveProperty('held')
+    expect(data.schedules.map((row) => [row.id, row.held ?? false, row.pause_exempt ?? false])).toEqual([
+      ['trigger.eeeeeeeeeeee', true, false],
+      ['trigger.ffffffffffff', false, true],
+    ])
+    expect(result.card.rows?.map((row) => row.badge)).toEqual(['held', 'paused', 'held', 'on'])
+    expect(result.card.subtitle).toBe('Triggers are paused for this workspace')
+    expect(result.card.status).toBe('needs_you')
+  })
+
+  test('list while triggers run: `scheduling.paused` false, rows badged on, no note', async () => {
+    fakeKortix(`'triggers ls --json') echo '{"triggers_paused":false,"account_automations_paused":false,"triggers":[],"runtime":[]}' ;;
+  'loops ls --json') echo '{"reminders":[${LOOP('reminder.aaaaaaaaaaaa', '"every":"3h","every_seconds":10800,"cron":null,"at":null')}]}' ;;`)
+    const result = await run('kortix_schedules', { action: 'list' })
+    expect(result.data).toMatchObject({ scheduling: { paused: false, account_paused: false, project_paused: false } })
+    expect(result.data).not.toHaveProperty('scheduling_note')
+    expect(result.card.rows?.map((row) => row.badge)).toEqual(['on'])
+    expect(result.card.status).toBe('done')
   })
 
   test('list with one unreadable source: the card says which in plain words, the reason goes to the model in data.errors', async () => {

@@ -36,7 +36,7 @@ import {
 
 import { burstView } from './activity';
 import { connectorHandoffCallIds } from './connector-handoff';
-import { pausedTriggersOfCall } from './scheduling-pause';
+import { callHeldByPause } from './scheduling-pause';
 import { partRawOutput } from './tool-part-accessors';
 import { messageAborted } from './turn-error';
 
@@ -266,13 +266,15 @@ export function imageDigestsDrawnByImageGen(segments: ReadonlyArray<TurnSegment>
  *   would render in the activity sheet, outside that context, and the connect
  *   sheet would stack on the activity sheet;
  * - a call that armed a schedule while triggers are paused
- *   (`pausedTriggersOfCall`). Its Resume / "Run just this one" notice reads
- *   the same context and must stay in view, as on web.
+ *   (`callHeldByPause`; `schedulingPaused` is the project's live state). Its
+ *   Resume / "Run just this one" notice reads the same context and must stay
+ *   in view, as on web.
  */
 export function standaloneCallIdsFor(
   permissions: ReadonlyArray<{ sessionID?: string; tool?: { callID?: string } }>,
   sessionId: string | undefined,
   blocks: ReadonlyArray<SessionLogBlock> = [],
+  schedulingPaused = false,
 ): Set<string> {
   const ids = new Set<string>();
   for (const permission of permissions) {
@@ -280,7 +282,7 @@ export function standaloneCallIdsFor(
   }
   for (const callId of connectorHandoffCallIds(blocks)) ids.add(callId);
   for (const block of blocks) {
-    if (block.type === 'tool_call' && pausedTriggersOfCall(block).length > 0) ids.add(block.call_id);
+    if (block.type === 'tool_call' && callHeldByPause(block, schedulingPaused)) ids.add(block.call_id);
   }
   return ids;
 }

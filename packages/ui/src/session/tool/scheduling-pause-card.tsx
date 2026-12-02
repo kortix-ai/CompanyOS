@@ -4,7 +4,8 @@
  * The paused-scheduling card, drawn in the transcript under the tool call that
  * armed a schedule while the workspace pauses its triggers: the `kortix_schedules`
  * tool, or `kortix loop` / `kortix triggers add` in the shell
- * (`toolCallScheduledTriggers`). The call says which schedules; the live state
+ * (`toolCallScheduledTriggers`). A `list` that names this session's own
+ * follow-ups or wake-ons draws it too ("Why didn't you remind me?"). The call says which schedules; the live state
  * (`useSchedulingState`) says whether the card shows, so a resume anywhere
  * hides it, also on an old transcript.
  *
@@ -25,7 +26,7 @@ import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { triggerHref } from '../../internal/lib/capability-tab-routes';
 import { cn } from '../../lib/utils';
-import { Alert, AlertDescription, AlertTitle } from '../../primitives/alert';
+import { Alert, AlertActions, AlertContent, AlertDescription, AlertTitle } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import Loading from '../../primitives/loading';
@@ -92,33 +93,45 @@ export function SessionSchedulingPauseCard({
   return (
     <>
       <Alert variant="warning" className={className}>
-        <AlertTitle>{t('title')}</AlertTitle>
-        <AlertDescription>
-          {body}
-          {!canResume && !canExempt ? ` ${askWho}` : null}
-        </AlertDescription>
-        {canResume || canExempt ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {canResume ? (
-              <Button variant="default" size="sm" disabled={busy} onClick={() => setConfirmOpen(true)}>
-                {t('resume')}
-              </Button>
-            ) : null}
-            {canExempt ? (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => void onExempt()}>
-                {exempt.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
-                {pending.length > 1 ? t('runThese') : t('runThisOne')}
-              </Button>
-            ) : null}
-          </div>
-        ) : manageHref ? (
-          <HoverPrefetchLink
-            href={manageHref}
-            className="text-foreground mt-1 w-fit text-sm font-medium underline-offset-2 hover:underline"
-          >
-            {t('viewTriggers')}
-          </HoverPrefetchLink>
-        ) : null}
+        {/* The actions sit in the text column, under the sentence: full-size buttons that wrap on a
+            narrow column, never beside the text where they would squeeze it. */}
+        <AlertContent>
+          <AlertTitle>{t('title')}</AlertTitle>
+          <AlertDescription>
+            {body}
+            {!canResume && !canExempt ? ` ${askWho}` : null}
+          </AlertDescription>
+          {canResume || canExempt ? (
+            <AlertActions className="mt-2.5 flex-wrap self-start">
+              {canExempt ? (
+                // The narrow, safe action for this task leads: only this schedule runs.
+                <Button variant="default" size="sm" disabled={busy} onClick={() => void onExempt()}>
+                  {exempt.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
+                  {pending.length > 1 ? t('runThese') : t('runThisOne')}
+                </Button>
+              ) : null}
+              {canResume ? (
+                // The wide action is part of the warning surface: a warning tint, no white box, no border.
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="bg-kortix-orange/15"
+                  disabled={busy}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  {t('resume')}
+                </Button>
+              ) : null}
+            </AlertActions>
+          ) : manageHref ? (
+            <HoverPrefetchLink
+              href={manageHref}
+              className="text-foreground mt-1 w-fit text-sm font-medium underline-offset-2 hover:underline"
+            >
+              {t('viewTriggers')}
+            </HoverPrefetchLink>
+          ) : null}
+        </AlertContent>
       </Alert>
 
       <ConfirmDialog

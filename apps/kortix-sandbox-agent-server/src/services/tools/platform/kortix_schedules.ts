@@ -87,6 +87,8 @@ interface TriggerRow {
   app?: string | null
   event?: { connector?: string; type?: string } | null
   auto_paused_at?: string | null
+  /** A person let it run while the workspace pauses its triggers ("Run just this one"). */
+  pause_exempt?: boolean
   /** A create's answer: whether it fires on its own while the workspace pauses its triggers. */
   scheduling?: Scheduling
 }
@@ -105,6 +107,8 @@ interface LoopRow {
   next_fire_at?: string | null
   last_error?: string | null
   session_id?: string | null
+  /** A person let it run while the workspace pauses its triggers ("Run just this one"). */
+  pause_exempt?: boolean
   /** A create's answer: whether it fires on its own while the workspace pauses its triggers. */
   scheduling?: Scheduling
 }
@@ -468,40 +472,76 @@ function when(row: TriggerRow): string | undefined {
   return typeof value === 'string' && value ? value : undefined
 }
 
+/** What a listing says about the workspace's pause, for the model: `scheduling` is the same switches `GET /triggers/scheduling-state` reads. */
+const LIST_PAUSED_NOTE =
+  'Triggers are paused for this workspace, so no schedule, follow-up or wake-on fires on its own (rows marked held), even though they are on. That is why a reminder did not arrive. Say so plainly in one line; the card under this call lets the person resume triggers or run just this session\'s reminders.'
+
+/**
+ * The workspace's pause, from `kortix triggers ls --json`: the same two
+ * switches `GET /triggers/scheduling-state` reads (`triggers_paused` is the
+ * project's, `account_automations_paused` the account's). Null when the
+ * listing failed or carries neither flag (an older API).
+ */
+function listedScheduling(value: unknown): { paused: boolean; account_paused: boolean; project_paused: boolean } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (typeof record.triggers_paused !== 'boolean' && typeof record.account_automations_paused !== 'boolean') return null
+  const account = record.account_automations_paused === true
+  const project = record.triggers_paused === true
+  return { paused: account || project, account_paused: account, project_paused: project }
+}
+
 async function list(context: PlatformToolContext) {
   const [triggers, loops] = await Promise.all([cliJson(['triggers', 'ls', '--json'], context), runJson<{ reminders?: LoopRow[] }>(['loops', 'ls', '--json'], context)])
   if ('error' in triggers && 'error' in loops) return fail(TOOL, 'list', 'Could not list the schedules', triggers.error, context)
   const all = 'error' in triggers ? [] : rowsOf(triggers.value)
+  const scheduling = 'error' in triggers ? null : listedScheduling(triggers.value)
+  // A row that is on but will not fire on its own: a switch is on and no person exempted it.
+  const held = (state: string, exempt: boolean | undefined) => scheduling?.paused === true && state === 'active' && exempt !== true
   // Runtime rows that wake a session are loops and wake-ons: this session's come from `loops ls`, with the full source from here.
   const sources = new Map(all.filter((row) => row.id && row.source).map((row) => [row.id!, row.source!]))
   const agentRows = all.filter((row) => row.target?.kind !== 'session')
   const mine = 'error' in loops ? [] : Array.isArray(loops.value.reminders) ? loops.value.reminders : []
   const isLoop = (row: LoopRow) => !row.source_type || row.source_type === 'schedule'
+  // The ids and session a client needs to act on one row ("Run just this one").
+  const own = (row: LoopRow) => {
+    const state = row.state ?? 'active'
+    return {
+      id: row.id,
+      text: row.prompt,
+      next_fire: row.next_fire_at ?? null,
+      state,
+      ...(row.session_id ? { session_id: row.session_id } : {}),
+      ...(row.pause_exempt === true ? { pause_exempt: true } : {}),
+      ...(held(state, row.pause_exempt) ? { held: true } : {}),
+    }
+  }
 
-  const followUps = mine.filter(isLoop).map((row) => ({ id: row.id, text: row.prompt, schedule: schedule(row), next_fire: row.next_fire_at ?? null, state: row.state ?? 'active' }))
-  const wakeOns = mine.filter((row) => !isLoop(row)).map((row) => ({
-    id: row.id,
-    text: row.prompt,
-    condition: condition(sources.get(row.id) ?? { type: row.source_type }),
-    next_fire: row.next_fire_at ?? null,
-    state: row.state ?? 'active',
-  }))
-  const schedules = agentRows.map((row) => ({
-    id: row.slug ?? row.id ?? '',
-    text: row.name || row.prompt || row.prompt_template || row.slug || row.id || '',
-    schedule: when(row) ?? null,
-    agent: row.agent ?? null,
-    next_fire: row.next_fire_at ?? null,
-    state: row.enabled === false || row.paused || row.auto_paused_at || row.state === 'paused' ? 'paused' : (row.state ?? 'active'),
-  }))
+  const followUps = mine.filter(isLoop).map((row) => ({ ...own(row), schedule: schedule(row) }))
+  const wakeOns = mine.filter((row) => !isLoop(row)).map((row) => ({ ...own(row), condition: condition(sources.get(row.id) ?? { type: row.source_type }) }))
+  const schedules = agentRows.map((row) => {
+    const state = row.enabled === false || row.paused || row.auto_paused_at || row.state === 'paused' ? 'paused' : (row.state ?? 'active')
+    return {
+      id: row.slug ?? row.id ?? '',
+      text: row.name || row.prompt || row.prompt_template || row.slug || row.id || '',
+      schedule: when(row) ?? null,
+      agent: row.agent ?? null,
+      next_fire: row.next_fire_at ?? null,
+      state,
+      ...(row.pause_exempt === true ? { pause_exempt: true } : {}),
+      ...(held(state, row.pause_exempt) ? { held: true } : {}),
+    }
+  })
+  // A held row says so: "on" would claim it fires.
+  const rowBadge = (r: { state: string; held?: boolean }) => (r.held ? 'held' : badge(r.state))
 
   const rows: KortixCardRow[] = [
-    ...followUps.map((r) => ({ title: short(r.text, 80), detail: `Follow-up · ${r.schedule}${r.next_fire ? ` · next ${instant(r.next_fire)}` : ''}`, badge: badge(r.state) })),
-    ...wakeOns.map((r) => ({ title: short(r.text, 80), detail: `Wakes when ${r.condition}`, badge: badge(r.state) })),
+    ...followUps.map((r) => ({ title: short(r.text, 80), detail: `Follow-up · ${r.schedule}${r.next_fire ? ` · next ${instant(r.next_fire)}` : ''}`, badge: rowBadge(r) })),
+    ...wakeOns.map((r) => ({ title: short(r.text, 80), detail: `Wakes when ${r.condition}`, badge: rowBadge(r) })),
     ...schedules.map((r) => ({
       title: short(r.text, 80),
       ...(r.schedule || r.next_fire ? { detail: [r.schedule, r.next_fire ? `next ${instant(r.next_fire)}` : null].filter(Boolean).join(' · ') } : {}),
-      badge: badge(r.state),
+      badge: rowBadge(r),
     })),
   ]
   const count = (n: number, one: string, many: string) => (n === 0 ? null : `${n} ${n === 1 ? one : many}`)
@@ -509,11 +549,26 @@ async function list(context: PlatformToolContext) {
   // The card names what is missing; the reason is the model's (`data.errors`).
   const errors = { ...('error' in loops ? { follow_ups: loops.error.message } : {}), ...('error' in triggers ? { schedules: triggers.error.message } : {}) }
   const missing = 'error' in loops ? "This session's follow-ups could not be read." : 'error' in triggers ? 'The project schedules could not be read.' : null
+  const ownHeld = [...followUps, ...wakeOns].some((r) => r.held)
+  const subtitle = missing ?? (scheduling?.paused ? 'Triggers are paused for this workspace' : null)
   return ok(
     TOOL,
     'list',
-    { title, ...(missing ? { subtitle: missing } : {}), rows: capRows(rows), links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }] },
-    { follow_ups: followUps, wake_ons: wakeOns, schedules, ...(Object.keys(errors).length ? { errors } : {}) },
+    {
+      title,
+      ...(ownHeld ? { status: 'needs_you' as const } : {}),
+      ...(subtitle ? { subtitle } : {}),
+      rows: capRows(rows),
+      links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
+    },
+    {
+      ...(scheduling ? { scheduling } : {}),
+      ...(scheduling?.paused ? { scheduling_note: LIST_PAUSED_NOTE } : {}),
+      follow_ups: followUps,
+      wake_ons: wakeOns,
+      schedules,
+      ...(Object.keys(errors).length ? { errors } : {}),
+    },
   )
 }
 
@@ -1108,7 +1163,7 @@ export default {
     'If it answers that Loops are not enabled, tell the person and ask them or a workspace admin to turn Loops on in Workspace settings → Feature flags. ' +
     'If the answer has `scheduling.paused` (triggers are paused for this workspace), say so in one line and never claim it will fire: it runs only once someone resumes triggers or lets this one run. ' +
     'Actions: `follow_up` (text + ONE of in "3h", at ISO time, every "4h" (min 5m), cron "0 9 * * 1-5" + timezone; with several, the first of at, in, cron, every is used); ' +
-    '`wake_on` (text + on); `events` (connector); `list` (this session\'s follow-ups and wake-ons, and the project schedules, with ids); ' +
+    '`wake_on` (text + on); `events` (connector); `list` (this session\'s follow-ups and wake-ons, and the project schedules, with ids; `scheduling.paused` true means triggers are paused for this workspace and rows marked `held` will not fire: say that is why, never guess); ' +
     '`create` (prompt + agent + one schedule: each run starts a new session of that agent; with an agent it is saved paused: run_now tests it, resume puts it live); `pause`, `resume`, `run_now`, `remove` (each needs `id` as list shows it; `delete` = remove). `run_now` on a schedule or automation waits up to 2.5 min for its test run and returns the outcome and what its session said: report that in the same reply. To test several, pass them all in `ids` (up to 8) in one run_now: they run together in one wait, never one after another. To stop one, pause it: remove deletes it for good, so only when the person says delete or remove, after the yes. ' +
     'AUTOMATIONS (work that starts by itself whenever something happens, with no one asking: each new email from a customer, each new issue, each form submission, each failed build, every weekday at 9): `automate` (name + on + agent + prompt; on=connector_event: connector + event (+ config), run `events` first; an automation runs only on the shared sign-in of the workspace, so when the app still needs one, call kortix_connectors connect with for_trigger=true once (one card, never a private one first); webhook: secret_env, give the outside system the returned URL; app_event: app (+ event); schedule: every or cron + timezone). ' +
     'No event fits (none, or too coarse): have a colleague build a watcher App that posts App events, then `automate` its check (on=schedule + every + target_app + target_path "/tick": calls the App, no session, no model) and its work (on=app_event, with expect_event_within of a few check intervals). To tell the person in this chat instead, the work is `wake_on` on=app_event with expect_event_within. ' +

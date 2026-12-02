@@ -80,10 +80,46 @@ describe('SessionSchedulingPauseCard', () => {
     expect(html).not.toContain('Resume all triggers');
   });
 
-  test('resumed, live state not loaded, row removed, or no reported state: nothing', () => {
+  test('resumed, live state not loaded, or row removed: nothing', () => {
     expect(draw({ live: { ...LIVE, paused: false, account_paused: false }, rows: [row()] })).toBe('');
     expect(draw({ rows: [row()] })).toBe('');
     expect(draw({ live: LIVE, rows: [] })).toBe('');
-    expect(draw({ live: LIVE, rows: [row()], triggers: [{ ...armed, scheduling: null }] })).toBe('');
+  });
+
+  test('no reported state (a daemon older than the card): the live state and the stored row decide', () => {
+    const unreported = { ...armed, scheduling: null };
+    expect(draw({ live: LIVE, rows: [row()], triggers: [unreported] })).toContain('Resume all triggers');
+    expect(draw({ live: { ...LIVE, paused: false, account_paused: false }, rows: [row()], triggers: [unreported] })).toBe('');
+  });
+
+  test('a held follow-up a `list` named: both actions are visible buttons inside the Alert\'s action slot', () => {
+    const listed: ScheduledTriggerCall = { kind: 'reminder', id: LOOP, scheduling: null, listed: true };
+    const html = draw({ live: LIVE, rows: [row()], triggers: [listed] });
+    expect(html).toContain('role="alert"');
+    const actions = html.slice(html.indexOf('data-slot="alert-actions"'));
+    expect(actions.length).toBeLessThan(html.length);
+    const buttons = [...actions.matchAll(/<button[^>]*data-slot="button"[^>]*>(.*?)<\/button>/g)].map((match) => [match[0], match[1]]);
+    expect(buttons.map(([, label]) => label)).toEqual(['Run just this one', 'Resume all triggers']);
+    // Never behind a hover, never hidden, never truncated; the row wraps on a narrow column.
+    for (const [tag] of buttons) expect(tag).not.toMatch(/hidden|opacity-0|invisible|truncate|group-hover/);
+    expect(html).toMatch(/data-slot="alert-actions"[^>]*class="[^"]*flex-wrap/);
+    // The secondary action sits native on the warning surface: a warning tint, no white fill, no border.
+    const secondary = buttons[1]![0]!;
+    expect(secondary).toContain('bg-kortix-orange/15');
+    expect(secondary).not.toMatch(/[\s"](?:border|border-border|bg-background|bg-white)[\s"]/);
+  });
+
+  test('two held rows from a list: "Run just these"', () => {
+    const a: ScheduledTriggerCall = { kind: 'reminder', id: 'reminder.aaaaaaaaaaaa', scheduling: null, listed: true };
+    const b: ScheduledTriggerCall = { kind: 'reminder', id: 'reminder.bbbbbbbbbbbb', scheduling: null, listed: true };
+    const html = draw({ live: LIVE, rows: [row({ id: a.id }), row({ id: b.id })], triggers: [a, b] });
+    expect(html).toContain('Run just these');
+    expect(html).toContain('Resume all triggers');
+  });
+
+  test('a list while triggers run: nothing', () => {
+    const listed: ScheduledTriggerCall = { kind: 'reminder', id: LOOP, scheduling: null, listed: true };
+    expect(draw({ live: { ...LIVE, paused: false, account_paused: false }, rows: [row()], triggers: [listed] })).toBe('');
   });
 });
+

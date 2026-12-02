@@ -241,3 +241,26 @@ describe('messages only: a connector sign-in', () => {
     }
   });
 });
+
+describe('messages only: a schedules list that names a held follow-up', () => {
+  // "Why didn't you remind me?": the list call carries the paused card, so it stays in view.
+  const listed = (id: string, scheduling: unknown) =>
+    call(id, 'kortix_schedules', { action: 'list' }, JSON.stringify({
+      ok: true, tool: 'kortix_schedules', action: 'list', card: { title: '1 follow-up', status: 'done' },
+      data: { ...(scheduling ? { scheduling } : {}), follow_ups: [{ id: 'reminder.0123456789ab', text: 'Remind me', state: 'active' }], wake_ons: [], schedules: [] },
+    }));
+  test('a list taken while paused stays; an older list (no scheduling) stays only while the project pauses now', () => {
+    const standalone = (block: unknown) => ({ kind: 'standalone' as const, block }) as never;
+    const old = listed('c1', null);
+    const paused = listed('c2', { paused: true, account_paused: true, project_paused: false });
+    const running = listed('c3', { paused: false, account_paused: false, project_paused: false });
+    for (const working of [false, true]) {
+      const ids = (schedulingPaused: boolean) =>
+        messageOnlySegments([standalone(old), standalone(paused), standalone(running)], { working, permissions: [], schedulingPaused }).map(
+          (segment) => (segment as { block: { id: string } }).block.id,
+        );
+      expect(ids(true)).toEqual(['c1', 'c2']);
+      expect(ids(false)).toEqual(['c2']);
+    }
+  });
+});

@@ -391,7 +391,8 @@ export function parseTriggerDraft(
   const agent = normalizeString(body.agent ?? body.agent_name) ?? 'default';
   // null/empty model = "Default" — leave it to the resolution chain at fire time.
   const model = normalizeString(body.model) ?? null;
-  const capacityFallbackModels = body.capacity_fallback_models;
+  // PATCH null removes the opt-in; omission keeps the merged policy.
+  const capacityFallbackModels = body.capacity_fallback_models ?? undefined;
   if (capacityFallbackModels !== undefined && (!['claude-agent/opus', 'claude-agent/sonnet'].includes(model ?? '') || !Array.isArray(capacityFallbackModels) || !((capacityFallbackModels.length === 1 && capacityFallbackModels[0] === 'codex/gpt-6.1-sol') || (capacityFallbackModels.length === 2 && capacityFallbackModels[0] === 'claude-agent/sonnet' && capacityFallbackModels[1] === 'codex/gpt-6.1-sol')))) return { error: 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain' };
   const enabled = normalizeBoolean(body.enabled) ?? true;
 

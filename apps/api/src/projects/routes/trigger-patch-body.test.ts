@@ -66,3 +66,9 @@ test('PATCH documentation keeps raw boundary values for the handler', () => {
     expect(schema.parse(body)).toEqual(body);
   }
 });
+
+test('PATCH documents null as capacity policy removal without allowing empty chains', () => {
+ expect(TRIGGER_PATCH_SHAPE.capacity_fallback_models.parse(null)).toBeNull();
+ expect(TRIGGER_PATCH_SHAPE.capacity_fallback_models.parse(undefined)).toBeUndefined();
+ expect(TRIGGER_PATCH_SHAPE.capacity_fallback_models.safeParse([]).success).toBe(false);
+});

@@ -39,3 +39,22 @@ test('malformed nested and comma-joined fallback entries are rejected consistent
   expect(parseTriggerDraft({...entry,capacity_fallback_models}, {existingSlug:null})).toHaveProperty('error');
  }
 });
+
+test('PATCH null clears capacity policy and permits a later non-Claude model', () => {
+ const original = extractTriggers({raw:{triggers:[entry]},path:'kortix.yaml'}).specs[0];
+ if (!original) throw new Error('missing spec');
+ const cleared = parseTriggerDraft({...specToBody(original),capacity_fallback_models:null}, {existingSlug:original.slug});
+ if ('error' in cleared) throw new Error(cleared.error);
+ const spec = draftToSpec(cleared);
+ expect(spec.capacityFallbackModels).toBeUndefined();
+ const flat = triggerSpecToFlatEntry(spec);
+ expect(flat).not.toHaveProperty('capacity_fallback_models');
+ const reread = extractTriggers({raw:{triggers:[flat]},path:'kortix.yaml'}).specs[0];
+ if (!reread) throw new Error('missing cleared spec');
+ const updated = parseTriggerDraft({...specToBody(reread),model:'codex/gpt-6.1-sol'}, {existingSlug:original.slug});
+ if ('error' in updated) throw new Error(updated.error);
+ expect(draftToSpec(updated).model).toBe('codex/gpt-6.1-sol');
+ expect(draftToSpec(updated).capacityFallbackModels).toBeUndefined();
+ const simultaneous = parseTriggerDraft({...specToBody(original),capacity_fallback_models:null,model:'codex/gpt-6.1-sol'}, {existingSlug:original.slug});
+ expect(simultaneous).not.toHaveProperty('error');
+});

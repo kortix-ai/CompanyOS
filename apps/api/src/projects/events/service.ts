@@ -18,6 +18,7 @@ import { eventVisibleTo, publicEvent, visibleEvents, type EventReader } from './
 import { loadVisibleSessionsForList } from '../lib/session-visibility';
 import { eventHandlerRuns } from './handler-runs';
 import { db } from '../../shared/db';
+import { isUuid } from '../../shared/validate';
 
 /** Who emits: the server derives it from the credential, never from the body. */
 export interface EventEmitter {
@@ -92,6 +93,8 @@ export async function emitEvents(
   body: Record<string, unknown>,
   /** The emitter's right to start each matched handler's agent (emit.ts `RunAuthorizer`). */
   authorizeRun?: RunAuthorizer,
+  /** Who emits, as a reader: a named `caused_by` links only to an event they may read. */
+  reader?: EventReader,
 ): Promise<EmitResult> {
   const rawList = Array.isArray(body.events) ? body.events : null;
   if (rawList && rawList.length === 0) return { ok: false, status: 400, error: 'events is empty', code: 'invalid_event' };
@@ -106,11 +109,17 @@ export async function emitEvents(
     parsed.push(result.input);
   }
   const sessionCause = emitter.sessionId ? await sessionCauseEvent(projectId, emitter.sessionId) : null;
+  // A named cause joins its chain only when the emitter may read it; the session's own cause always links.
+  const linkable = new Map<string, boolean>();
+  for (const id of new Set(parsed.map((input) => input.causedBy).filter((id): id is string => Boolean(id) && id !== sessionCause))) {
+    const parent = isUuid(id) ? await getEvent(projectId, id, 'all') : null;
+    linkable.set(id, Boolean(parent && (!reader || (await eventVisibleTo(reader, parent)))));
+  }
   const inputs: EventInput[] = parsed.map((input) => ({
     ...input,
     // A key names the emitter's own id space: two emitters never collide.
     dedupKey: input.dedupKey ? `${emitter.source}:${input.dedupKey}` : null,
-    causedBy: input.causedBy ?? sessionCause,
+    causedBy: input.causedBy && (input.causedBy === sessionCause || linkable.get(input.causedBy)) ? input.causedBy : sessionCause,
     source: emitter.source,
     actor: { type: emitter.actorType, id: emitter.actorId },
     sessionId: emitter.sessionId,

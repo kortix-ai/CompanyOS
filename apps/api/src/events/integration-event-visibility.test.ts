@@ -35,7 +35,7 @@ const { emitOne } = await import('../projects/events/emit');
 const { appendEvents, eventTypeCounts, EventQuotaError, EVENT_DATA_WITHHELD, EVENT_EMIT_DAILY_BYTES, EVENT_EMIT_DAILY_MAX, dropOldEventPartitions, ensureEventPartitions, getEvent, listEvents } = await import('./log');
 const { appEvent, sessionAudience, RUNS_AUDIENCE } = await import('../projects/events/producers');
 const { visibleEvents, handlerMayRead, publicEvent } = await import('../projects/events/visibility');
-const { eventDetail } = await import('../projects/events/service');
+const { eventDetail, emitEvents } = await import('../projects/events/service');
 const { runHandlersNow } = await import('../projects/lib/trigger-execution-run');
 const { fireTriggerNow } = await import('../projects/lib/trigger-fire-now');
 const { emitChangeRequestsMerged } = await import('../projects/lib/change-request-triggers');
@@ -160,6 +160,17 @@ describe('who reads an event', () => {
     });
     expect(await eventDetail(reader(BEN), tick, [`user:${BEN}`])).toMatchObject({ handled: 'handled', handlers: [] });
     expect((await eventDetail(reader(ANA), tick, [`user:${ANA}`]))!.handlers.map((run) => run.session_id)).toEqual([ids.anaPrivate]);
+  });
+
+  test("a custom emit links its caused_by only to an event the emitter may read", async () => {
+    const privateRoot = (await emitOne(seeded.project_id, { type: 'plan.private.made', source: 'test', audience: [`session:${ids.anaPrivate}`] })).event.id;
+    const emitAs = async (userId: string) => {
+      const result = await emitEvents(seeded.project_id, { source: `person:${userId}`, actorType: 'person', actorId: userId, sessionId: null }, { type: 'plan.follow.up', caused_by: privateRoot }, undefined, reader(userId));
+      if (!result.ok) throw new Error(result.error);
+      return (await getEvent(seeded.project_id, result.events[0]!.id, 'all'))!;
+    };
+    expect((await emitAs(BEN)).caused_by).toBeNull();
+    expect((await emitAs(ANA)).caused_by).toBe(privateRoot);
   });
 
   test("a reader's type counts never name a type only private events have", async () => {

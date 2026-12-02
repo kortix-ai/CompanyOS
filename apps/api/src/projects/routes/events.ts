@@ -396,7 +396,7 @@ export function registerEventsRoutes(): void {
       const emitter: EventEmitter = session
         ? { source: `session:${session}`, actorType: 'session', actorId: session, sessionId: session }
         : { source: `person:${auth.loaded.userId}`, actorType: 'person', actorId: auth.loaded.userId, sessionId: null };
-      const result = await emitEvents(auth.loaded.row.projectId, emitter, body, emitterRunAuthorizer(c, auth.loaded));
+      const result = await emitEvents(auth.loaded.row.projectId, emitter, body, emitterRunAuthorizer(c, auth.loaded), readerOf(c, auth.loaded));
       if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
       return c.json({ events: result.events.map(({ id, position, type, depth, deduped, handlers }) => ({ id, position, type, depth, deduped, handlers })) }, 201);
     },

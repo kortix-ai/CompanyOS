@@ -253,6 +253,7 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
             type="button"
             variant="ghost"
             size="icon"
+            className="rounded-full"
             aria-label={t('discard')}
             onClick={dictation.cancel}
           >
@@ -275,6 +276,7 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
         <Button
           type="button"
           size="icon"
+            className="rounded-full"
           aria-label={t('transcribing')}
           disabled
         >
@@ -286,6 +288,7 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
             <Button
               type="button"
               size="icon"
+            className="rounded-full"
               aria-label={t('finish')}
               onClick={dictation.finish}
             >

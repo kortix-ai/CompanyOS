@@ -1,6 +1,6 @@
 ---
 name: kortix-evals
-description: "Eval-driven development for agents: write tasks with a verifier that scores them, run an agent on them, read the score, change the agent, run again, and keep only changes that score better. Tasks use the Harbor format (instruction.md, task.toml, tests/test.sh writes the reward), suites live under `evals:` in kortix.yaml, `kortix evals` runs and compares them, and `kortix evals judge` scores open-ended work with a model. Load before you build or change an agent, its prompt, skills, tools or model; when someone asks whether an agent got better or worse; when asked to benchmark, eval, evalmaxx or benchmaxx; to run Terminal-Bench or another Harbor dataset; or to write an eval task or a grader."
+description: "Load before changing agents, prompts, skills, tools, or models, or to write graders, run Harbor tasks, benchmark, and compare scores."
 metadata:
   kortix-feature-flag: evals
 ---
@@ -41,11 +41,9 @@ The eval loop. Follow it for any change to an agent.
    verifier that checks the end state, not the transcript wording. Start
    with 5 to 20 tasks that cover the real uses, the hard cases and the ways
    the agent fails today. Add a task for every bug you fix.
-   Tasks you just wrote run from your session branch: commit, `git push`,
-   then run with `--ref <branch>` (and `--path <dir>` before the suite is in
-   kortix.yaml). Do not merge first to measure: merging changes the
-   workspace for everyone, so offer it after the baseline, when the person
-   wants the tasks kept.
+   Load `kortix-system` → `<change-requests>` for workspace landing.
+   Measure unmerged tasks with `--ref <branch>` after pushing the session branch
+   (and `--path <dir>` before declaring the suite). Do not merge to measure.
    ```bash
    kortix evals run --path evals/refunds --agent support-replies --ref "$(git rev-parse --abbrev-ref HEAD)" --wait
    ```

@@ -1,6 +1,6 @@
 ---
 name: kortix-connectors
-description: Use Kortix connectors to reach external systems from a session, an App, a Convex backend, or an external program. Use the `kortix connectors` CLI for agent work, `@kortix/sdk` for durable TypeScript workflows and for App, backend, and script code, and the hosted Kortix MCP server (`<api>/v1/mcp`) for an MCP client outside Kortix. Load this skill to inspect, add, connect, or call external tools without exposing third-party credentials to the sandbox, an App, or a backend.
+description: "Load to discover, install, connect, select accounts, govern, or call external systems through Kortix connectors."
 ---
 
 <skill name="kortix-connectors">
@@ -206,10 +206,9 @@ needs a one-time approval of that exact URL: the answer is
 `custom_connector_needs_human` with a `setup_url`. Hand the human the link;
 it opens the server prefilled, and adding it is the approval. Do not retry.
 
-Credentials:
-- an API key the human gave you: `kortix secrets set NAME=- --scope connector`,
-  then `kortix connectors secret <slug> NAME`;
-- a key you lack: `kortix secrets request NAME --scope connector`;
+Credentials: load `kortix-system` → `<credentials>` for secure intake; use
+`--scope connector` and bind the stored key with `kortix connectors secret <slug> NAME`.
+Connector-specific OAuth setup:
 - OAuth2 client credentials (an OpenAPI or HTTP API with a client id and
   secret): `kortix connectors credential <slug> --oauth2-client-credentials
   --token-url <url> --client-id <id> --client-secret-from - [--scope "<a b>"]`,
@@ -283,51 +282,19 @@ kortix connectors rules                                                 # every 
 </policy-sets>
 
 <sdk-workflows>
-Use `@kortix/sdk` for dependent calls, pagination, branching, retries, or
-reusable scripts. `references/sdk.md` has the full pattern.
-
-```ts
-import { createKortix } from '@kortix/sdk';
-
-const kortix = createKortix({
-  backendUrl: process.env.KORTIX_API_URL!,
-  getToken: async () => process.env.KORTIX_TOKEN ?? null,
-});
-const connectors = process.env.KORTIX_PROJECT_ID
-  ? kortix.project(process.env.KORTIX_PROJECT_ID).connectors
-  : kortix.connectors;
-
-const result = await connectors.call(
-  'kortix_email.reply_message',
-  { thread_id: '<thread-id>', message_id: '<message-id>', text: 'Reply text' },
-  { account: '<inbox address>' },
-);
-if (!result.ok) throw new Error(`Call failed: ${result.reason ?? result.status ?? 'unknown'}`);
-```
-
-Run scripts with `bun run path/to/script.ts`. Keep provider credentials out
-of code and repository files.
+Use `@kortix/sdk` for dependent calls, pagination, branching, retries, reusable
+scripts and all App/backend/program code. Load `references/sdk.md` for client
+setup, typed calls, examples, result envelopes and ambiguous-write handling.
+Use `bun run path/to/script.ts`; never put provider credentials in code.
 </sdk-workflows>
 
 <from-apps-and-backends>
-App, Convex backend and external-program code calls connectors through
-`@kortix/sdk` too. Never give that code a provider key when a connector
-exists: a raw key skips rules, approvals and audit. The Kortix credential
-decides which accounts a call reaches:
-
-| Where the code runs | Credential | Reaches |
-|---|---|---|
-| App, browser | `backendUrl: '/_kortix/api/v1'` + `kortixAppViewerToken()` (App set to `--viewer api`) | the viewer's shared and private accounts |
-| App, server | `createAppViewerKortix(request, { backendUrl })` | the same, per request |
-| Convex action, App job with no viewer | a service account bearer (`kortix_sa_…`) in an env var | shared accounts nobody narrowed; never a private one |
-| External program, CI | a personal access token, `kortix tokens new <name> --workspace <id>` | the token owner's shared and private accounts |
-
-A service account is a human step: ask the person to run
-`kortix tokens service-accounts new <name>` and
-`kortix access grant --service-account <id> --role member --workspace <id>`,
-and to store the bearer (`npx convex env set KORTIX_API_KEY …` for Convex; a
-workspace secret under `apps.<slug>.secrets` for an App, not named `KORTIX_*`).
-Build the rest while you wait. Recipes: `references/sdk.md`.
+Load `references/sdk.md` → “Calling from an App, a backend, or a script”
+before writing integration code. It owns client setup and credential scope:
+viewer identity per request for interactive Apps; human-provisioned service
+accounts for unattended jobs (shared accounts only); workspace-bound PATs for
+external programs. Never substitute a provider key or a shared personal token
+for the viewer. Load `kortix-system` → `<credentials>` for secure intake.
 </from-apps-and-backends>
 
 <rules>

@@ -1,6 +1,6 @@
 ---
 name: kortix-onboarding
-description: "Onboard a person to Kortix in chat, end to end, for any company, role, industry, size, language or tool stack: explain what Kortix is (the operating system for the company), ask their full name and company, research both on the web, save the person to their private memory, set up the shared company workspace, invite teammates, connect their team chat and the software they use, show what Kortix can do with GenUI, and finish one real first task. Load when the first message is \"Onboard me\" (or its translation: \"Führ mich durch Kortix\", \"Guíame para empezar con Kortix\", \"Fais-moi découvrir Kortix\", \"Guidami alla scoperta di Kortix\", \"Kortixの使い方を案内して\", \"Me guie pelo Kortix\", \"Уведи ме у Kortix\", \"带我上手 Kortix\"), when the user asks to be onboarded, asks what Kortix is, what it can do or where to start, or is a teammate whose user memory is still empty."
+description: "Load when a person asks to onboard, learn what Kortix does, or get started, including translated requests and new teammates."
 ---
 
 # Onboarding
@@ -38,25 +38,21 @@ toward it. Never claim a step that has not happened.
 
 ## Where things are kept
 
-Kortix Drive holds what you learn, in two places with two owners. Tell
-the person which one you wrote to, every time, and where they find it in the
-app. Read `/drives/README.md` first: it lists what this session has mounted.
+Load `kortix-drives` before reading or saving anything: it owns the live mount
+map, file/memory routing, privacy and sharing. Load `kortix-user-memory` for
+personal facts and `kortix-memory` only for appropriate shared repository facts.
 
-| What | Path in this session | Who sees it | In the app |
-|---|---|---|---|
-| **The person**: name, role, background, preferences, corrections, their work | `/drives/me/Memory/` (`profile.md`, `preferences.md`, `feedback.md`, `work.md`, indexed by `MEMORY.md`) | Only them, until they share it | Drive → My files → Memory |
-| **The company**: what it does, customers, team, software, how work runs, glossary | `/drives/me/Memory/company/` (`company.md`, `team.md`, `software.md`, `how-we-work.md`, indexed by `/drives/me/Memory/MEMORY.md`) | Only them | Drive → My files → Memory → company |
-| **The company's files**: docs, decks, policies, data they work from | `/drives/me/Company/` | Only them | Drive → My files → Company |
+In the person's own private session, keep confirmed profile and work facts in
+their writable personal Memory folder. Company research collected for them may
+stay in `Memory/company/`, indexed by `Memory/MEMORY.md`; their working company
+files may stay in `Company/`. These are private working folders, not a shared
+company backend. Say where each save lives and who can see it.
 
-- Nothing in Drive is shared with the whole workspace: everything you write
-  here is the person's own. Say that in one line the first time you write.
-- Keep company facts in `Memory/company/`, apart from the person's own facts.
-  A fact about the person's job at the company ("runs operations") is
-  personal; a fact about the company ("6 clinics") is company.
-- `kortix-user-memory` is the protocol for the personal folder; follow it.
-- When `/drives/me` is missing, Drive is off for this workspace: keep the same
-  files in the workspace brain `memory/` (the `kortix-memory` change-request
-  flow) and say so in one line. Never create `/drives/*` yourself.
+Missing or read-only personal mount: do not create `/drives/*`, write personal
+facts to repository `memory/`, or substitute another folder. Follow drives
+routing for the actual session, explain an unavailable save, and continue the
+non-storage stages. In a private channel, channel privacy wins over the personal
+paths in the stages and visual examples below. Never claim a save that failed.
 
 ## Agnostic by construction
 
@@ -81,10 +77,10 @@ You know nothing about this one until you learn it.
 - **Speak their language.** Answer in the language of their messages. A
   translated kickoff ("Führ mich durch Kortix") means the whole onboarding runs
   in that language.
-- **Fit the surface.** In the web or desktop app, use the `question` tool and
-  GenUI. In Slack, Microsoft Teams or email, there is neither: ask in one short
-  plain-text line and send links as plain links (`kortix-slack`,
-  `kortix-teams`).
+- **Fit the surface.** Load `kortix-slack` or `kortix-teams` on those channels
+  before replying. They own question cards, asynchronous next-turn answers,
+  formatting, setup links and finalization; do not render web GenUI there.
+  Use `question` and GenUI in the web/desktop app; use plain text in email.
 - **Fit the person.** A founder, an operator, a lawyer and an engineer get the
   same stages and different words, examples and first tasks.
 
@@ -167,6 +163,11 @@ root = Table(["Part of the OS", "Now true for <company>"], [["Your data", "<…>
 
 ## How every stage runs
 
+The channel skill overrides the web visual shapes and synchronous question
+examples below. In Slack/Teams, ask then end the turn; resume the stage when
+the answer arrives. A stage's storage completion condition is waived only when
+routing forbids the save: report it as unavailable, never as completed.
+
 - **Ask with the `question` tool.** Each stage is ONE `question` call with 1–3
   questions, `custom: true` so they can answer in their own words, and
   `multiple: true` where several answers fit. Options are tap-to-answer in the
@@ -186,7 +187,8 @@ root = Table(["Part of the OS", "Now true for <company>"], [["Your data", "<…>
 ## Stage 0: read the state (silent)
 
 Run these before the first reply. Their results decide which stages run and
-what the options say.
+what the options say. Inspect only paths drives confirms accessible. Every
+personal path below is conditional on that writable personal mount.
 
 - `cat /drives/README.md`: which Drive folders this session has.
 - `cat /drives/me/Memory/MEMORY.md`: what you already know about this person
@@ -289,13 +291,9 @@ Skip when `kortix channels status` already shows a channel. Otherwise one
 `question`: Slack / Microsoft Teams / Neither (lead with the one the evidence
 points to: a Microsoft 365 mail domain suggests Teams).
 
-- Slack → `kortix channels connect`. It prints an install link.
-- Microsoft Teams → `kortix channels connect --platform teams`. It prints an
-  admin-consent link; say that a Microsoft 365 admin must open it.
-
-Show the link as a GenUI `Card` with `href`, and say what it unlocks: "Mention
-@Kortix in a channel with a task and I work there." After they say they are
-done, confirm with `kortix channels status`.
+Load `kortix-slack` or `kortix-teams` and follow its `<connecting>` protocol,
+including consent, setup-link delivery and verification. Use that surface's
+link format, or **Links** in web/desktop. Never create a channel connector by hand.
 
 ## Stage 4: the software they run
 
@@ -303,10 +301,11 @@ One `question` with `multiple: true`: the software this company and this role
 run on, built from evidence (stage 0, stages 1–2, the catalog). Leave out what
 `kortix connectors ls` already shows.
 
-For each pick, load `kortix-connectors`, add the connector, and mint its setup
-link with `kortix connectors connect <slug>`. Show all links in ONE **Links** block (**The look**), body
-= the one thing each lets you do for them, in their words. Raw credentials never pass
-through chat. Record the company's software in
+For each pick, load `kortix-connectors` and follow its account setup protocol:
+reuse installed profiles, choose private/shared ownership, mint only one sign-in,
+and verify the resulting connection. Deliver setup links as that skill and the
+current channel require; in web/desktop use ONE **Links** block (**The look**).
+Describe what each tool enables. Load `kortix-system` for credential intake. Record the company's software in
 `/drives/me/Memory/company/software.md`. This is "all software in one place": say
 so in one line.
 
@@ -330,7 +329,8 @@ file, an artifact, a hosted App, a sent message, a filled sheet. A task a
 workspace agent is made for goes to that agent with the `agent` tool (default
 `session: "separate"`): one call starts its session, waits and returns its
 final message. Ask it to end with the result and the paths of its files, and
-show that. Never delegate or wait with `kortix sessions new`, `kortix sessions
+deliver that under `kortix-artifacts` (documents/pages and sharing) or the
+channel skill (attachments). Never delegate or wait with `kortix sessions new`, `kortix sessions
 wait-for` or `kortix sessions cp`.
 
 Then take the next step toward the self-driving company: offer to run the task

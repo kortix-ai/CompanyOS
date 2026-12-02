@@ -1,6 +1,6 @@
 ---
 name: kortix-drives
-description: "The workspace's Drive under `/drives`: the user's own folder (their desktop, also at `~/Desktop`) and any other folder `/drives/README.md` lists, synced with the Kortix web app and every other session. A program the user wants \"on my desktop\" is not a file: the `kortix-computer` skill says where it goes. Load before you read or save a file the user should keep, look for the user's notes, preferences or context, keep memory across sessions (with `kortix-user-memory`), or when you see a file named `... (conflict <date> <time>)...`."
+description: "Read or save durable files, route personal and shared memory, find Drive context, or resolve sync conflicts."
 ---
 
 <skill name="kortix-drives">
@@ -26,7 +26,7 @@ rewrites it whenever access changes. Read it first; never edit it.
 **No `/drives/README.md` means no Drive is mounted here.** A My Kortix
 session outside a Space thread mounts none, and nor does an inline colleague
 or a workflow agent it starts. Then the file tools cannot see Drive: reach it
-only with `kortix drive` (below), and save a file the user keeps with
+only with `kortix drive` (below). For non-artifact files use
 `kortix drive put <local> "~/From sessions/<session title>/<file>"` (`~` is
 the user's own folder, `/Users/<name>`). `/workspace` is this session's
 alone: no other session and not the web app's Files read it.
@@ -42,13 +42,30 @@ alone: no other session and not the web app's Files read it.
 | `/drives/<name>` | any other folder a workspace admin granted to this agent | as granted |
 
 - Look in `/drives/me` for the user's context before you ask them for it.
-- Save files you make for the user in `/drives/me`. Only the user sees it.
+- Readable deliverables follow `<deliverables>` below; other personal files go in `/drives/me`.
 - Nothing in Drive is shared with the whole workspace. Another folder the README
   lists is seen by others: put work there only when it is meant for them, and
   never copy the user's own files there unless the user asks.
 - Access can change while you run. Re-read `/drives/README.md` when a path you
   expected is missing or refuses writes.
 </layout>
+
+<deliverables>
+Load `kortix-artifacts` before producing a brief, report, research summary,
+plan, comparison, call-prep document, deck or dashboard. Publish a doc or HTML
+artifact and present it with `show`, without waiting for an artifact request.
+Artifacts already store their files in Drive: do not also save a duplicate
+Markdown deliverable under `From sessions`.
+
+An explicit file format (PDF, DOCX, CSV), an image, a dataset or downloadable
+code remains that file. Save it to the user's mounted folder, or through
+`kortix drive put <local> "~/From sessions/<session title>/<file>"` when using
+the private-session API. Revisions use the same path. Show the saved file and
+name its Drive location. Scratch notes and logs stay in `/workspace`.
+
+If publication or Drive access is refused, do not widen access or copy private
+content elsewhere. State the limit and offer a permitted file or chat fallback.
+</deliverables>
 
 <memory>
 Memory is Markdown files in these folders. People read and edit the same

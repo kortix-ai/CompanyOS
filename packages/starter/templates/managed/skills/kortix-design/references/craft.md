@@ -199,8 +199,10 @@ values to use. Read the sections the task touches.
 
 ## Library picks (React)
 
-Check `package.json` first and reuse what is installed. Never add a second
-library for the same job.
+In a `@kortix/ui` host, load `kortix-ui`: use its concrete components and
+restrictions instead of the generic picks below. Its tokens override the
+starting numeric scales in this reference. Else check `package.json` and
+reuse what is installed; never add a second library for the same job.
 
 | Job | Pick |
 |---|---|

@@ -1,30 +1,9 @@
 ---
 name: kortix-artifacts
-description: "Share work from the workspace's Drive as artifacts with the `kortix artifacts` CLI: a `doc` (a Markdown file people read and edit in place, exportable as PDF) or an `html` page (a slide deck, dashboard, mockup, tool or app). The files stay plain files in Drive; every save is a version from the Drive history; people open artifacts in the Kortix app under Artifacts and share them with the project, chosen people, or anyone with a link. Load when the user asks for a doc, report, write-up, plan, proposal, spec, decision record, comparison, deck, slides, presentation, dashboard, tracker, mockup, tool, page, or anything meant to be read, kept or shared; when a reply would run past a screen of structured content; or when the user names an artifact or an artifact link."
+description: "Default for briefs, call prep, reports, research, plans, comparisons, decks and dashboards; publish, revise or share a doc or HTML artifact."
 ---
 
 <skill name="kortix-artifacts">
-
-<checklist>
-Before every publish:
-1. **Title = a name**, 2–4 words, no colon, dash or arrow: `--title "Scheduler migration"`,
-   never `--title "Scheduler migration: off the cron VM"`. The explanation goes in
-   `--description`.
-2. **Private unless told otherwise.** A named person ("send it to Ada") →
-   `--with <email>`. Only an explicit "everyone in the workspace" →
-   `--visibility project`. "The team" or "for review" names nobody: ask who,
-   or share with the people named in the thread. In a private channel
-   (`/drives/README.md` says so) never use `--visibility project` or `public`:
-   the artifact stays private to the channel's members.
-3. **Answer first**: the recommendation or result is the first paragraph.
-4. **One artifact per thing.** Revising an existing one? Save into it (`--id`).
-5. **Name the kind** of an html artifact: `--kind slides` for a deck,
-   `--kind sheet` for a spreadsheet-like table page, `--kind page` for a
-   dashboard, tool or any other page. A doc needs none (it is `doc`).
-6. **Hand it over with `show`**: `url` = the artifact's app link, `title` = its
-   name. The user sees it in the chat and opens it beside the chat. Then one
-   line on what it shows.
-</checklist>
 
 <overview>
 An artifact is a folder in the workspace's Drive, shared. Its files are ordinary
@@ -38,13 +17,14 @@ design method). For any diagram, read `references/diagrams.md`.
 </overview>
 
 <when>
-Make an artifact when the result is something the user will read, keep, share,
-present or come back to: a plan, a spec, a report, a comparison, a deck, a
-dashboard, a tool. Also make one when an answer would run past about a screen
+By default, publish an artifact without asking when the result is something the user will read, keep, share,
+present or come back to: a brief, call-prep document, research summary, plan, spec, report, comparison, deck,
+dashboard or tool. Also make one when an answer would run past about a screen
 of structured content (headings, tables, steps).
 
 Answer in chat when the answer is a few sentences, a quick fact, or a short
-list. A code change belongs in the repository, not in an artifact.
+list. An explicit requested format (PDF, DOCX, CSV or plain text) takes precedence;
+load `kortix-drives` for file delivery. Do not create a duplicate just for the gallery. A code change belongs in the repository, not in an artifact.
 
 Change the existing artifact when the user asks to revise, extend or fix one.
 Never publish a second copy (see `<update>`).
@@ -179,7 +159,8 @@ public:
     kortix artifacts share <id> --with ada@example.com      # chosen people (private)
     kortix artifacts share <id> --visibility public         # anyone with the link
 
-Ask before `public`: a public link works without a login. Never publish
+In a private channel, keep the artifact within its members; never use project
+or public visibility. Ask before `public`: a public link works without a login. Never publish
 secrets, tokens or customer data.
 </publish>
 
@@ -234,8 +215,8 @@ agent its `kortix_permissions` in kortix.yaml):
 | `workspace.artifact.public` | give an artifact a public link |
 
 Saving also needs write access to the folder in Drive. A refused public link
-answers 403 `public_link_forbidden`: share with the workspace instead and tell
-the user.
+answers 403 `public_link_forbidden`: keep it private and tell the user.
+Never widen the audience as a workaround.
 </commands>
 
 </skill>

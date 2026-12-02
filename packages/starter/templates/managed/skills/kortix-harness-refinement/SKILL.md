@@ -1,6 +1,6 @@
 ---
 name: kortix-harness-refinement
-description: The continual-harness refinement protocol — how an agent inspects its recent trajectory for failure signatures and improves its own harness (agent prompts, sub-agents, skills, memory) in place, mid-session, landing changes on the session branch immediately and promoting them to `main` only through a change request. Load this skill when a refinement prompt arrives mid-session, when a workspace's scheduled reflection agent runs, or whenever you decide your own scaffolding needs repair. The sub-agent fan-out in this skill is for a top-level reflection run only; if you loaded this as a subagent, do the four passes yourself and skip the fan-out.
+description: "Load for in-session harness repair or a scheduled reflection on recurring agent failures."
 ---
 
 <skill name="kortix-harness-refinement">
@@ -93,8 +93,8 @@ it (`skills/<name>/SKILL.md`), registered under `skills:` and added to the
 `tools:` and reaches each agent whose `tools` grant includes it. An
 unregistered file reaches no agent.
 
-**Pass 4 — Memory (ΔM).** Follow the `kortix-memory` skill's rubric with
-the file tools on `memory/`: fill gaps the trajectory exposed, update stale
+**Pass 4 — Memory (ΔM).** Load `kortix-drives` for privacy and routing, then `kortix-memory` for
+the shared-memory rubric: fill gaps the trajectory exposed, update stale
 entries, demote or delete entries about areas the workspace has moved past.
 Keep `MEMORY.md` in sync.
 
@@ -134,39 +134,15 @@ CRs. Only the orchestrating reflection agent writes.
 </project-review-fanout>
 
 <landing-rules>
-**In-session refinement (session branch — immediate):**
+Load `kortix-system` and follow `<change-requests>` for clone, sync, commit,
+push, CR and review. Keep harness changes separate from task/code work; stage
+only the harness paths you changed. Use one `harness: …` CR per session and
+update it rather than opening another. Include observed failures and evidence.
+Never merge your own harness CR: an authorized independent reviewer does.
 
-1. Apply the edits in your clone of the repository (`kortix workspaces clone`;
-   `/workspace` has none at boot). They do not change the config this
-   session runs: agents, skills and tools compile from the base branch.
-   They take effect once the change request merges, in new sessions and in
-   running ones when they are idle (`kortix sessions reload <session id>`
-   applies it now).
-2. Commit them separately from task work:
-
-   ```sh
-   # Stages the harness files this project has. Add any other harness path you edited.
-   git add -A -- $(ls -d kortix.yaml agents skills tools extensions commands memory 2>/dev/null)
-   git commit -m "harness: <one-line summary of what failed and what changed>"
-   ```
-
-3. Push and open (or update) ONE change request per session for harness
-   promotion to `main`:
-
-   ```sh
-   git push origin HEAD
-   kortix cr open --title "harness: <summary>" \
-     --description "Failure signatures observed, edits per component, evidence (commands/turns)."
-   ```
-
-   If this session already has an open `harness:` CR, push to it instead
-   of opening a second one.
-4. Return to the task. A refinement interruption ends with you resuming
-   what you were doing, with the improved harness in effect.
-
-**Workspace-level reflection:** all edits land only
-via a CR against `main`. Nothing applies immediately; the merged CR is
-what future sessions inherit.
+Edits to prompts, skills and tools do not change this session's compiled config.
+They apply after merge; `kortix sessions reload <session id>` loads it now.
+Memory is readable immediately after editing. Resume the interrupted task.
 </landing-rules>
 
 <guardrails>

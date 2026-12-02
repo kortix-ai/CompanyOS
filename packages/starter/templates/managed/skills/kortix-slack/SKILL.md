@@ -1,6 +1,6 @@
 ---
 name: kortix-slack
-description: How to CONNECT Slack (one command — `kortix channels connect`, prints a one-click install link) and how to answer in Slack as a teammate. Covers the live plan-block stream (`slack step` with --detail/--output, `slack send` to finalize the answer), file uploads, posting to other channels/threads, reactions, search, message editing/deletion, and how to write the answer (short, answer first), in Markdown that the platform renders as native Block Kit, with `--blocks-file` and validated patterns (references/block-kit-patterns.md) for cards, carousels, charts, data tables and buttons. Load this when the user asks to connect/set up Slack, when the turn is triggered from Slack (the prompt mentions a Slack workspace/channel/thread, or `$SLACK_CHANNEL_ID` is set in the env), when this session messages someone in Slack and needs their reply to come back (thread binding, `slack bind-thread`), or when the user asks how to do anything in Slack.
+description: "Load to connect Slack, handle Slack-triggered turns, bind reply threads, or read, post, search, and share files in Slack."
 ---
 
 <skill name="slack">
@@ -147,22 +147,6 @@ https://datadog.example.com/dash/api-errors|Datadog dashboard'
 
 Up to 8 sources per task, titles auto-trim at 80 chars.
 
-So the natural pattern, end-to-end, looks like:
-
-```sh
-slack step "Reading the incident logs" --detail "Last 24h, severity >= warn"
-# ... do the work ...
-slack step "Cross-referencing the deploy timeline" \
-  --output "47 ERROR lines around 14:32 UTC" \
-  --detail "Walking back from the first error"
-# ... do the work ...
-slack step "Drafting the post-mortem" \
-  --output "Pinned to api@a3f1 — auth middleware change" \
-  --detail "Writing root cause + remediation"
-# ... do the work ...
-slack send "It was api@a3f1 — the new auth middleware drops the trace header on retries. Reverting now."
-```
-
 ### Rules
 
 - **Use `slack step` to mark phase transitions, not every shell call.** ~3–6 per turn is right for most tasks; one per `bash` is noise.
@@ -201,7 +185,7 @@ A Slack reply is a message from a teammate, not a report.
 3. **No preamble and no recap.** Do not open with "Sure!" or "I took a look at…". Do not restate the question. Do not close with "Let me know if…".
 4. **Use structure only when the content has structure.** Steps are a numbered list. Three or more parallel items are bullets. Items with the same attributes are a table. A short reply has no heading.
 5. **Long-form is fine for research, reports and post-mortems.** Then: the headline answer first, `##` headed sections, a table for comparisons, sources at the end.
-6. **More than ~400 words goes in a file.** Write the full text to a file or a Drive document. Post the summary with the link, or attach the file with `slack send --file` (see `<files-and-artifacts>`).
+6. **Durable deliverables go to artifacts.** Load `kortix-artifacts`; post a short summary and its link. Explicit downloads use the attachment transport in `<files-and-artifacts>`.
 7. **Mention people only to notify them.** `<@U…>` pings the person, and `<!here>` / `<!channel>` ping everyone in the channel. Use those two only when the user asks. Write other names as plain text.
 
 ### Markdown is the default
@@ -374,9 +358,10 @@ Per the tool's schema, every option has a `label` (1–5 words) and a `descripti
 </asking-the-user>
 
 <files-and-artifacts>
+Load `kortix-artifacts` for document creation and sharing; `kortix-drives` for file placement and privacy. This section owns Slack attachment transport and finalization.
 ### Uploading files: `slack send --file <path> --channel <id>`
 
-**File upload is fully supported — `slack send --file` is the way.** When the work produces an artifact (a PDF, a CSV, a report, a diff, a screenshot), upload it with `--file` instead of pasting the contents or improvising. Do **not** conclude "uploads aren't supported", and do **not** reach for the connector MCP, a manual `files.getUploadURLExternal` call, or an HTTP-host-a-link hack — `--file` already does the multi-step upload for you, server-side. It requires a `--channel` and (typically) a `--thread` so it lands under the answer:
+**File upload is fully supported — `slack send --file` is the way.** For an explicitly requested download (PDF, CSV, diff or screenshot), upload it with `--file`. Default readable deliverables are artifacts: send their app link, not a duplicate attachment. Do **not** conclude "uploads aren't supported", and do **not** reach for the connector MCP, a manual `files.getUploadURLExternal` call, or an HTTP-host-a-link hack — `--file` already does the multi-step upload for you, server-side. It requires a `--channel` and (typically) a `--thread` so it lands under the answer:
 
 ```sh
 slack send \
@@ -471,14 +456,12 @@ Full help: `slack help`.
 </other-surfaces>
 
 <gotchas>
-- **Write the answer in Markdown.** `**bold**` and `*bold*` both render bold in the answer; write italic as `_italic_`. Inside `slack step` text and mrkdwn fields of your own blocks, use Slack syntax: `*bold*`, `<url|label>`.
-- **`--text` is the answer in one line.** With `--blocks-file`, it is the notification and the fallback when Slack rejects the blocks. Never "Done.".
-- **`slack step` after `slack send` fails** (exit 1, `turn_finalized`). The plan block is closed once the answer ships. Always send the answer last.
-- **`slack send --file` does NOT finalize the stream.** It posts a separate file message. Follow it with a regular `slack send "..."` to close the turn.
-- **`$SLACK_CHANNEL_ID`, `$SLACK_THREAD_TS`, `$SLACK_TRIGGER_TS` are pre-injected on Slack turns.** Use them — don't hard-code IDs.
-- **Stay in the thread.** Unless the task explicitly says "post in #channel-X", everything goes in the originating thread. Cross-posting to other channels needs a real reason (incident broadcast, scheduled digest).
-- **Clean up your temporary reactions.** An `eyes` (or other "working") reaction you added stays on the message until you `slack unreact` it. Remove it once you have replied.
-- **The user can hit Stop.** A red Stop button sits under the plan block; the user can click it any time. If you see the turn end abruptly, that's why — don't retry automatically.
+- Stay in the originating thread unless the task calls for a cross-post.
+- Use the injected `$SLACK_CHANNEL_ID`, `$SLACK_THREAD_TS`, `$SLACK_TRIGGER_TS`.
+- The user can Stop a run; never restart it automatically.
+
+The canonical protocols above own finalization, rendering, files, thread
+binding, question turns and reaction cleanup; do not invent alternate transports.
 </gotchas>
 
 </skill>

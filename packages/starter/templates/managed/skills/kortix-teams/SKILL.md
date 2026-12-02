@@ -1,6 +1,6 @@
 ---
 name: kortix-teams
-description: How to CONNECT Microsoft Teams (`kortix channels connect --platform teams`, prints a tenant-admin consent URL) and how to answer in Teams as a teammate. Covers the live Adaptive Card stream (`teams step` with --detail/--output/--source, `teams send` to finalize the answer), sending and downloading files (the consent-card upload flow + `teams download`), reading teams/channels/members through connector calls, asking the user, and the tone the bot should use. Load this when the turn is triggered from Teams (the prompt mentions a Teams tenant/conversation, or `$MS_TEAMS_CONVERSATION_ID` is set in the env), or when the user asks how to do anything in Teams.
+description: "Load to connect Microsoft Teams, handle Teams-triggered turns, or read, post, ask questions, and share files in Teams."
 ---
 
 <skill name="teams">
@@ -90,22 +90,6 @@ https://datadog.example.com/dash/api-errors|Datadog dashboard'
 ```
 
 Up to 8 sources per step; titles auto-trim at 80 chars.
-
-So the natural pattern, end-to-end, looks like:
-
-```sh
-teams step "Reading the incident logs" --detail "Last 24h, severity >= warn"
-# ... do the work ...
-teams step "Cross-referencing the deploy timeline" \
-  --output "47 ERROR lines around 14:32 UTC" \
-  --detail "Walking back from the first error"
-# ... do the work ...
-teams step "Drafting the post-mortem" \
-  --output "Pinned to api@a3f1 — auth middleware change" \
-  --detail "Writing root cause + remediation"
-# ... do the work ...
-teams send "It was api@a3f1 — the new auth middleware drops the trace header on retries. Reverting now."
-```
 
 ### Rules
 
@@ -232,9 +216,12 @@ Whichever you use, the reply arrives as your NEXT turn. Ask, then END the turn.
 </asking-the-user>
 
 <files-and-artifacts>
+Load `kortix-artifacts` for document/page creation, durable delivery and sharing
+scope; load `kortix-drives` for file placement and privacy. The commands below
+own only this channel's attachment transport, limits and turn finalization.
 ### Sending a file: `teams send --file <path>`
 
-When the work produces an artifact (a PDF, CSV, report, diff, screenshot), offer it with `--file`. The server picks the delivery from the env — you always just run `teams send --file`:
+For an explicitly requested download (PDF, CSV, diff or screenshot), offer it with `--file`. Default readable deliverables are artifacts: send their app link, not a duplicate attachment. The server picks the delivery from the env — you always just run `teams send --file`:
 
 - **An image** (PNG, JPEG, GIF, WebP) → shown **inline** in the conversation, in every scope: personal chat, group chat, channel.
 - **Any other file, personal chat** → a **file consent card**: you offer the file, the user clicks Accept, and only then does Teams upload it. Two-step and asynchronous.
@@ -379,15 +366,11 @@ Reply like a colleague messaging on Teams:
 </tone>
 
 <gotchas>
-- **Standard Markdown, not Slack mrkdwn.** `**bold**` and `[label](url)` — never `*bold*` / `<url|label>`.
-- **Send the answer last.** A `teams step` after `teams send` fails.
-- **Action links on their own line.** `[Connect Gmail](url)` alone on a line is a button; the same link mid-sentence is small underlined text.
-- **One `teams send` per turn** finalizes the card; a second call fails. After a `question` card, do not `teams send` at all — the card is your reply.
-- **Asking → the `question` tool + end the turn.** It renders a real card and returns at once; the answer is your next turn.
-- **`teams send --file`: an image is shown inline in every scope.** Any other file in a personal chat is a consent card — the user must Accept, and it does NOT finalize the turn, so follow it with a `teams send "..."`. In a channel a document becomes a drive link. An image too large to show inline falls back the same way; in a group chat it comes back as an error asking for a smaller one. Limit ~4 MB.
-- **Downloads come from the prompt.** Attached-file URLs are listed in your prompt; pass them to `teams download`.
-- **Don't go quiet on long work, but don't spam steps either** — Teams throttles card edits. One checkpoint per real phase.
-- **`$MS_TEAMS_*` env vars are pre-injected on Teams turns.** Use them; don't hard-code conversation/tenant IDs.
+- After a `question` card, end the turn without `teams send`: the card is the reply.
+- Use injected `$MS_TEAMS_*` identifiers, never guessed conversation or tenant IDs.
+
+The sections above own finalization, question/form turns, Markdown, throttling,
+file consent and scope limits. Follow them rather than inventing a transport.
 </gotchas>
 
 </skill>

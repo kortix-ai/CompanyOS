@@ -1,6 +1,6 @@
 ---
 name: kortix-design
-description: "How every interface you build should look: a dashboard, an analytics view, an internal tool or pipeline, a Kortix App UI, a website, a landing page, a component, a redesign. Load before you write the first className or the first user-facing string, when you review a UI, when a page looks generic or 'AI-made', when you add motion, or when you need the exact name for a design or animation concept."
+description: "Load before composing or reviewing an interface, writing UI copy, or choosing layout, visual style, and motion."
 ---
 
 # Kortix Design
@@ -202,8 +202,9 @@ Remove every one you find:
 
 - One styling system. Colors, sizes and radii come from tokens, never raw
   hex values or one-off pixel values in components.
-- Reuse installed components (shadcn/Radix, cmdk, sonner) before writing
-  your own. Tune their look to these rules.
+- In a `@kortix/ui` host, load `kortix-ui` for component APIs, tokens and
+  banned imports; its concrete contracts win over generic examples here.
+  In other hosts, reuse installed components before writing your own.
 - A repeated set of classes becomes a component or a variant.
 - No dead code, no unused props, no comments that repeat the code.
 - Use real elements: `<button>` for actions, `<a>` for links, a `<label>`

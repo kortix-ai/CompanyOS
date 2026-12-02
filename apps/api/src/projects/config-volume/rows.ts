@@ -1,7 +1,9 @@
 /**
- * The `kortix.config_volumes` row of a workspace: the only SQL of the config
- * volume. A delete of the row (any path, cascades included) queues the volume
- * for deletion through a trigger (migration 20261202162857715_config_volumes).
+ * The SQL of the `kortix.config_volumes` row of a workspace: its volume, its
+ * head and its last-valid pointer. (The compiled config cache and the path
+ * index keep their own SQL in compiled.ts and paths.ts.) A delete of the row
+ * (any path, cascades included) queues the volume for deletion through a
+ * trigger (migration 20261202162857715_config_volumes).
  */
 import { configVolumes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -49,6 +51,27 @@ export async function moveConfigVolumeHead(projectId: string, from: string | nul
     .update(configVolumes)
     .set({ headVersionId: to })
     .where(and(eq(configVolumes.projectId, projectId), sql`${configVolumes.headVersionId} is not distinct from ${from}::text`))
+    .returning({ projectId: configVolumes.projectId });
+  return moved.length > 0;
+}
+
+/**
+ * Move the last-valid pointer to `versionId`, only while `versionId` is the
+ * head, so the pointer never names a version older than one a head read
+ * already served. False when it is not the head, the pointer is already
+ * there, or the row is gone.
+ */
+export async function moveLastValid(projectId: string, versionId: string): Promise<boolean> {
+  const moved = await db
+    .update(configVolumes)
+    .set({ lastValidVersionId: versionId })
+    .where(
+      and(
+        eq(configVolumes.projectId, projectId),
+        eq(configVolumes.headVersionId, versionId),
+        sql`${configVolumes.lastValidVersionId} is distinct from ${versionId}::text`,
+      ),
+    )
     .returning({ projectId: configVolumes.projectId });
   return moved.length > 0;
 }

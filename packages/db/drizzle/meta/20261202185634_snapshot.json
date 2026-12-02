@@ -1,5 +1,5 @@
 {
-  "id": "3a75e860-9739-4799-bba2-c6ca286cfc66",
+  "id": "78a3902a-96dd-497f-ae74-ea56f6ba336b",
   "prevId": "cb1fb635-06ba-4cf5-933e-7fa37d151821",
   "version": "7",
   "dialect": "postgresql",
@@ -11121,24 +11121,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "compiled": {
-          "name": "compiled",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "valid": {
-          "name": "valid",
-          "type": "boolean",
+        "source": {
+          "name": "source",
+          "type": "json",
           "primaryKey": false,
           "notNull": true
-        },
-        "issues": {
-          "name": "issues",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
@@ -11176,12 +11163,7 @@
       },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "config_compiled_valid_has_compiled_check": {
-          "name": "config_compiled_valid_has_compiled_check",
-          "value": "\"kortix\".\"config_compiled\".\"valid\" = (\"kortix\".\"config_compiled\".\"compiled\" IS NOT NULL)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "kortix.config_release_failures": {
@@ -11501,8 +11483,7 @@
           "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
+          "notNull": true
         }
       },
       "indexes": {
@@ -11524,13 +11505,13 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "version_id",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             }
           ],
@@ -11572,6 +11553,10 @@
         "config_version_paths_author_kind_check": {
           "name": "config_version_paths_author_kind_check",
           "value": "\"kortix\".\"config_version_paths\".\"author_kind\" IN ('person', 'agent', 'system')"
+        },
+        "config_version_paths_path_bytes_check": {
+          "name": "config_version_paths_path_bytes_check",
+          "value": "octet_length(\"kortix\".\"config_version_paths\".\"path\") <= 1024"
         }
       },
       "isRLSEnabled": true

@@ -9772,40 +9772,37 @@ export const configVolumes = kortixSchema.table('config_volumes', {
 }).enableRLS();
 
 /**
- * The compiled config of one config volume version (Config Volume Plan P3.3,
- * apps/api/src/projects/config-volume/compiled.ts): what a hot-path reader
- * needs with no Platinum call. A version never changes, so a row is written
- * once and never updated.
- * - `valid`: the manifest reads (parses, imports resolve). False: `compiled`
- *   is null and `issues` says why.
- * - `compiled`: the manifest file and the validator's verdict (shape in
- *   compiled.ts, `CompiledConfig`); null when `valid` is false.
- * - `issues`: why the version does not compile; `[]` when valid.
- * The R2a workspace twin is SQL-managed:
- * config_compiled_project_id_workspaces_fk is NO ACTION, DEFERRABLE INITIALLY
- * DEFERRED (not expressible in Drizzle).
+ * The compile record of one config volume version (Config Volume Plan P3.3,
+ * apps/api/src/projects/config-volume/compiled.ts): every file and listing
+ * one compile read from the volume at that version. A version never changes,
+ * so its bytes never go stale; the compiled config is derived from `source`
+ * by the running code when a replica loads the row. `json`, not `jsonb`: it
+ * keeps the text as sent (key order, U+0000, lone surrogates); no query reads
+ * inside it. `created_at`: when the record was last stored; rows older than
+ * 7 days that are neither the head nor the last valid version are pruned.
+ * The R2a workspace twin is SQL-managed: config_compiled_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
  */
 export const configCompiled = kortixSchema.table('config_compiled', {
   projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
   versionId: text('version_id').notNull(),
-  compiled: jsonb('compiled').$type<Record<string, unknown>>(),
-  valid: boolean('valid').notNull(),
-  issues: jsonb('issues').$type<Array<Record<string, unknown>>>().default(sql`'[]'::jsonb`).notNull(),
+  source: json('source').$type<Record<string, unknown>>().notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   primaryKey({ columns: [table.projectId, table.versionId] }),
-  check('config_compiled_valid_has_compiled_check', sql`${table.valid} = (${table.compiled} IS NOT NULL)`),
 ]).enableRLS();
 
 /**
  * Which paths each config volume version changed, who made it and why
  * (Config Volume Plan P3.3, apps/api/src/projects/config-volume/paths.ts).
  * Postgres holds it because Platinum stores no author and no message in
- * production yet. `author_*` is the save's `ConfigAuthor`: `author_id` is
- * null for a `system` author. Every row of one version has one `created_at`.
- * Kept for the lifetime of the workspace; rows go with the project. The R2a
- * workspace twin is SQL-managed: config_version_paths_project_id_workspaces_fk
- * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ * production yet. `author_*` is the save's `ConfigAuthor`, cleaned as the
+ * save cleans it: `author_id` is null for a `system` author. `created_at` is
+ * the version's time, given by the caller; every row of one version carries
+ * it. A version that changed no path has no row. Kept for the lifetime of
+ * the workspace; rows go with the project. The R2a workspace twin is
+ * SQL-managed: config_version_paths_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
  */
 export const configVersionPaths = kortixSchema.table('config_version_paths', {
   projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
@@ -9815,12 +9812,13 @@ export const configVersionPaths = kortixSchema.table('config_version_paths', {
   authorId: text('author_id'),
   authorLabel: text('author_label').notNull(),
   message: text('message').notNull(),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 }, (table) => [
   primaryKey({ columns: [table.projectId, table.versionId, table.path] }),
-  // "The versions that changed this path", newest first.
-  index('idx_config_version_paths_path').on(table.projectId, table.path, table.createdAt.desc(), table.versionId.desc()),
+  // "The versions that changed this path", newest first: a backward scan of this plain index.
+  index('idx_config_version_paths_path').on(table.projectId, table.path, table.createdAt, table.versionId),
   check('config_version_paths_author_kind_check', sql`${table.authorKind} IN ('person', 'agent', 'system')`),
+  check('config_version_paths_path_bytes_check', sql`octet_length(${table.path}) <= 1024`),
 ]).enableRLS();
 
 // Session sandboxes whose folder access narrowed but whose mounts could not be

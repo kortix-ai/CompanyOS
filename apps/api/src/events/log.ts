@@ -316,6 +316,23 @@ export interface EventQuery {
   rootId?: string | null;
   /** The audiences the reader may see besides the whole workspace; `'all'` for a server-side read. */
   audiences?: EventAudiences;
+  /** What happened to it, from its handler runs (projects/events/service.ts `eventHandledState`). */
+  handled?: 'handled' | 'pending' | 'failed' | 'skipped' | 'ignored' | null;
+}
+
+/** The handled state as SQL over the event's handler runs: the same order of precedence as `eventHandledState`. */
+function handledCondition(state: NonNullable<EventQuery['handled']>): SQL {
+  const runs = (statuses: string) =>
+    sql.raw(`EXISTS (SELECT 1 FROM kortix.project_trigger_executions x WHERE x.project_id = "workspace_events"."project_id" AND x.event_id = "workspace_events"."event_id" AND x.status IN (${statuses}))`);
+  const any = sql.raw(`EXISTS (SELECT 1 FROM kortix.project_trigger_executions x WHERE x.project_id = "workspace_events"."project_id" AND x.event_id = "workspace_events"."event_id")`);
+  const pending = runs(`'queued', 'running'`);
+  const fired = runs(`'succeeded', 'requeued'`);
+  const failed = runs(`'failed', 'dead_lettered'`);
+  if (state === 'ignored') return sql`NOT ${any}`;
+  if (state === 'pending') return pending;
+  if (state === 'handled') return sql`(NOT ${pending} AND ${fired})`;
+  if (state === 'failed') return sql`(NOT ${pending} AND NOT ${fired} AND ${failed})`;
+  return sql`(${any} AND NOT ${pending} AND NOT ${fired} AND NOT ${failed})`;
 }
 
 function globCondition(column: typeof workspaceEvents.type | typeof workspaceEvents.source, patterns: string[]): SQL | undefined {
@@ -348,6 +365,7 @@ export async function listEvents(projectId: string, query: EventQuery = {}): Pro
   if (query.sessionId) conditions.push(eq(workspaceEvents.sessionId, query.sessionId));
   if (query.rootId) conditions.push(eq(workspaceEvents.rootId, query.rootId));
   conditions.push(audienceCondition(query.audiences));
+  if (query.handled) conditions.push(handledCondition(query.handled));
   const ascending = after !== null;
   const rows = await db
     .select()

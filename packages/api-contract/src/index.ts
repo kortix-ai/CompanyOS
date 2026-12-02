@@ -2439,6 +2439,8 @@ export const TriggerRunSchema = z.object({
   command_id: z.string().nullable(),
   /** The run this one replayed, or null. */
   replay_of: z.string().nullable(),
+  /** The workspace event this run reacted to (null for a run from before the event log). */
+  event_id: z.string().nullable().optional(),
   /** False for a webhook delivery refused before its signature verified. */
   payload_verified: z.boolean(),
   payload: z.record(z.string(), z.unknown()),

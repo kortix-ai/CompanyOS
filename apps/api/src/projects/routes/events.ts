@@ -27,7 +27,7 @@ import { onWorkspaceEvent } from '../../shared/pg-broadcast';
 import { eventTypeCounts, headCursor, isEventCursor, listEvents, type EventQuery } from '../../events/log';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { emitEvents, eventDetail, type EventEmitter } from '../events/service';
+import { emitEvents, eventDetail, handledSummaries, type EventEmitter } from '../events/service';
 import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
 import { waitForRoom } from '../events/tail';
 import type { RunAuthorizer } from '../events/emit';
@@ -40,6 +40,8 @@ const EventSchema = z.object({
   id: z.string(),
   position: z.number().openapi({ description: 'For display: unique and rising, with gaps.' }),
   cursor: z.string().openapi({ description: 'Resume after this event with `after=<cursor>`. Opaque.' }),
+  handled: z.enum(['handled', 'pending', 'failed', 'skipped', 'ignored']).optional().openapi({ description: 'What happened to it, from its handler runs (list and tail).' }),
+  handlers: z.number().optional().openapi({ description: 'How many handler runs it queued (list and tail).' }),
   type: z.string(),
   source: z.string(),
   subject: z.string().nullable(),
@@ -62,6 +64,7 @@ const listQuery = z.object({
   subject: z.string().optional().openapi({ description: 'One subject: a thread, a session, a goal.' }),
   session_id: z.string().optional().openapi({ description: 'Events about or from this session.' }),
   root: z.string().optional().openapi({ description: 'Every event of the chain that starts at this event id.' }),
+  handled: z.enum(['handled', 'pending', 'failed', 'skipped', 'ignored']).optional().openapi({ description: 'Only events in this state.' }),
 });
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
@@ -104,6 +107,8 @@ function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer
   };
 }
 
+const HANDLED_STATES = ['handled', 'pending', 'failed', 'skipped', 'ignored'] as const;
+
 /** A full batch at the data cap, plus room for each envelope: the emit body is refused past it before anything parses it. */
 const EMIT_BODY_MAX_BYTES = EVENT_EMIT_MAX_BATCH * (EVENT_DATA_MAX_BYTES + 4 * 1024);
 const EMIT_BODY_LIMIT = bodyLimit({
@@ -129,6 +134,8 @@ function parseListQuery(c: Context<AppEnv>, loaded: Loaded): EventQuery | { erro
   if (after && !isEventCursor(after)) return { error: "after must be an event's cursor" };
   if (before && !isEventCursor(before)) return { error: "before must be an event's cursor" };
   if (q.root !== undefined && !isUuid(q.root)) return { error: 'root must be an event id' };
+  const handled = q.handled || null;
+  if (handled && !HANDLED_STATES.includes(handled as never)) return { error: `handled must be one of ${HANDLED_STATES.join(', ')}` };
   return {
     after,
     before,
@@ -138,6 +145,7 @@ function parseListQuery(c: Context<AppEnv>, loaded: Loaded): EventQuery | { erro
     subject: q.subject || null,
     sessionId: q.session_id || null,
     rootId: q.root || null,
+    handled: handled as EventQuery['handled'],
     audiences: readerAudiences(c, loaded),
   };
 }
@@ -186,7 +194,9 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
             const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
-            const events = await visibleEvents(reader, page).catch(() => []);
+            const visible = await visibleEvents(reader, page).catch(() => []);
+            const summaries = await handledSummaries(reader.loaded.row.projectId, visible.map((event) => event.id)).catch(() => new Map());
+            const events = visible.map((event) => ({ ...event, ...summaries.get(event.id) }));
             for (const event of events) {
               if (!(await room())) {
                 close();
@@ -252,7 +262,9 @@ export function registerEventsRoutes(): void {
       const projectId = auth.loaded.row.projectId;
       const [page, head_cursor] = await Promise.all([listEvents(projectId, query), headCursor()]);
       // A page can hold fewer than `limit` events: the ones this reader may not read are left out.
-      const events = (await visibleEvents(readerOf(c, auth.loaded), page)).map(publicEvent);
+      const visible = await visibleEvents(readerOf(c, auth.loaded), page);
+      const summaries = await handledSummaries(projectId, visible.map((event) => event.id));
+      const events = visible.map((event) => ({ ...publicEvent(event), ...summaries.get(event.id) }));
       return c.json({ events, head_cursor }, 200);
     },
   );

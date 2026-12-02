@@ -3,8 +3,8 @@
  * custom event, read one event with its place in the graph. The routes
  * (projects/routes/events.ts) authorize the caller and hand plain values here.
  */
-import { projectSessions } from '@kortix/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { projectSessions, projectTriggerExecutions } from '@kortix/db';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
   EVENT_EMIT_MAX_BATCH,
   checkCustomEventType,
@@ -174,6 +174,23 @@ export function handlerRunStatus(status: string): EventHandlerRun['status'] {
   if (status === 'succeeded' || status === 'requeued') return 'fired';
   if (status === 'skipped' || status === 'rejected') return 'skipped';
   return 'failed';
+}
+
+/** Each event's handled state and run count, for a page of the log: one query. */
+export async function handledSummaries(projectId: string, eventIds: readonly string[]): Promise<Map<string, { handled: EventHandledState; handlers: number }>> {
+  const out = new Map<string, { handled: EventHandledState; handlers: number }>();
+  if (eventIds.length === 0) return out;
+  const rows = await db
+    .select({ eventId: projectTriggerExecutions.eventId, status: projectTriggerExecutions.status })
+    .from(projectTriggerExecutions)
+    .where(and(eq(projectTriggerExecutions.projectId, projectId), inArray(projectTriggerExecutions.eventId, [...eventIds])));
+  const byEvent = new Map<string, Array<{ status: EventHandlerRun['status'] }>>();
+  for (const row of rows) (byEvent.get(row.eventId!) ?? byEvent.set(row.eventId!, []).get(row.eventId!)!).push({ status: handlerRunStatus(row.status) });
+  for (const id of eventIds) {
+    const runs = byEvent.get(id) ?? [];
+    out.set(id, { handled: eventHandledState(runs), handlers: runs.length });
+  }
+  return out;
 }
 
 /** The handled state of an event from its runs. Pure. */

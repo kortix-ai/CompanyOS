@@ -44,6 +44,18 @@ describe('isSecretKey', () => {
 });
 
 describe('buildArgsPreview', () => {
+  test('never shows a two-factor key or recovery code, whatever the field is called', () => {
+    const preview = buildArgsPreview({
+      uri: 'otpauth://totp/Example:otto@example.test?secret=JBSWY3DPEHPK3PXP&issuer=Example',
+      setup: { link: 'otpauth-migration://offline?data=CjEKCkhlbGxvId6tvu8' },
+      recovery_codes: ['aaaa-1111', 'bbbb 2222'],
+      backupCodes: 'cccc-3333',
+      issuer: 'Example',
+    });
+    expect(JSON.stringify(preview)).not.toMatch(/JBSWY3DPEHPK3PXP|CjEKCkhl|aaaa-1111|cccc-3333/);
+    expect(preview).toMatchObject({ uri: REDACTED, setup: { link: REDACTED }, recovery_codes: REDACTED, backupCodes: REDACTED, issuer: 'Example' });
+  });
+
   test('keeps the fields a human needs to judge an email send', () => {
     const preview = buildArgsPreview({
       to: 'stranger@other-company.test',

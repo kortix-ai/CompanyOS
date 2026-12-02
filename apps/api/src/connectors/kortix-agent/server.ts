@@ -11,34 +11,17 @@
  */
 import { bearerToken } from '../../shared/bearer-token';
 import { logger } from '../../lib/logger';
-import { AUTHENTICATOR_TOOLS } from './authenticator';
+import { kortixAgentTools, toolListing } from './catalog';
 import { kortixAgentServiceForUrl, type KortixAgentService } from './host';
-import { type AccountState, decodeAccountState, InvalidAccountToken, saveAccountState } from './state';
+import { type AccountState, decodeAccountState, InvalidAccountToken, updateAccountState } from './state';
 import { type AgentTool, ToolInputError } from './tool';
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const SERVICE_TITLES: Record<KortixAgentService, string> = {
   authenticator: 'Kortix Agent Authenticator',
-  browser: 'Kortix Browser',
-  phone: 'Kortix Phone',
 };
 
-// replica-local: the tool lists are code, identical on every process; services register theirs at import.
-const TOOLS: Record<KortixAgentService, readonly AgentTool<never>[]> = {
-  authenticator: AUTHENTICATOR_TOOLS as readonly AgentTool<never>[],
-  browser: [],
-  phone: [],
-};
-
-/** A service adds its tools (the browser and phone files call this at import). */
-export function registerKortixAgentTools(service: KortixAgentService, tools: readonly AgentTool<never>[]): void {
-  TOOLS[service] = tools;
-}
-
-export function kortixAgentTools(service: KortixAgentService): readonly AgentTool<never>[] {
-  return TOOLS[service];
-}
 
 type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 interface Rpc { id: string | number; method: string; params: Record<string, unknown> }
@@ -61,30 +44,30 @@ function toolResult(output: unknown): Record<string, unknown> {
 
 const toolError = (message: string) => ({ content: [{ type: 'text', text: message }], isError: true });
 
-export function toolListing(tool: AgentTool<never>): Record<string, unknown> {
-  return { name: tool.name, title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: { title: tool.title, ...tool.annotations } };
-}
 
 let clock = () => Date.now();
-/** Tests fix the clock; never called in production. */
-export function setKortixAgentClockForTests(fn: (() => number) | null): void {
+let sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Tests fix the clock and make waits advance it; never called in production. */
+export function setKortixAgentClockForTests(fn: (() => number) | null, wait?: (ms: number) => Promise<void>): void {
   clock = fn ?? (() => Date.now());
+  sleep = wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
 async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState): Promise<Answer> {
   const name = rpc.params.name;
   if (typeof name !== 'string') return rpcError(rpc.id, -32602, 'Invalid params: name must be a tool name');
-  const tool = TOOLS[service].find((t) => t.name === name) as AgentTool<Record<string, unknown>> | undefined;
+  const tool = kortixAgentTools(service).find((t) => t.name === name) as AgentTool<Record<string, unknown>> | undefined;
   if (!tool) return rpcError(rpc.id, -32602, `Unknown tool: ${name}. tools/list names the ${SERVICE_TITLES[service]} tools.`);
   const args = rpc.params.arguments && typeof rpc.params.arguments === 'object' ? (rpc.params.arguments as Record<string, unknown>) : {};
   let current = state;
   const ctx = {
     get state() { return current; },
-    save: async (data: Record<string, unknown>) => {
-      current = { ...current, data };
-      await saveAccountState(current);
+    update: async (mutate: (data: Record<string, unknown>) => Record<string, unknown>) => {
+      current = await updateAccountState(current, mutate);
+      return current.data;
     },
     now: () => clock(),
+    sleep: (ms: number) => sleep(ms),
   };
   try {
     const output = await tool.run(args, ctx);
@@ -146,7 +129,7 @@ async function answer(service: KortixAgentService, request: Request): Promise<An
     case 'ping':
       return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: {} } };
     case 'tools/list':
-      return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: { tools: TOOLS[service].map(toolListing) } } };
+      return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: { tools: kortixAgentTools(service).map(toolListing) } } };
     case 'tools/call':
       return callTool(service, rpc, state);
     default:

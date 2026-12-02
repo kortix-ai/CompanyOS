@@ -83,6 +83,9 @@ const SECRET_SEGMENTS = new Set([
   'cvc',
   'seed',
   'mnemonic',
+  // Joined forms: `recovery_codes`, `backupCodes` (two-factor recovery codes).
+  'recoverycodes',
+  'backupcodes',
   'refresh',
   'accesskey',
 ]);
@@ -151,7 +154,11 @@ interface PreviewState {
   complete: boolean;
 }
 
+/** A two-factor key URI carries its secret in the query: never show any of it. */
+const OTPAUTH_URI = /^\s*otpauth(-migration)?:/i;
+
 function previewString(value: string, state: PreviewState): string {
+  if (OTPAUTH_URI.test(value)) return REDACTED;
   if (isOpaqueBlob(value)) {
     state.complete = false;
     return describeBlob(value);

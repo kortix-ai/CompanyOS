@@ -1,21 +1,36 @@
 /**
  * `kortix_agent_authenticator`: an authenticator app for an agent. It keeps
- * TOTP keys (RFC 6238, the "Google Authenticator" standard) for the sites the
- * agent signs in to, and gives the current code. The secret never leaves the
- * account's encrypted state: tools return codes and labels only.
+ * the two-factor keys (TOTP, RFC 6238, the "Google Authenticator" standard,
+ * and counter-based HOTP, RFC 4226) and the one-time recovery codes of the sites the agent signs in to, and
+ * gives the current code. The TOTP secrets never leave the account's
+ * encrypted state: tools return codes and labels only.
  */
 import { randomBytes } from 'node:crypto';
-import { parseTotpKey, totp, TotpInputError, type TotpKey } from './totp';
-import { type AgentTool, DESTRUCTIVE, i, optInt, optStr, READ, s, schema, ToolInputError, WRITE } from './tool';
+import { decodeQrImage, QrImageError } from './qr';
+import { base32Decode, hotp, parseTotpKey, totp, TotpInputError, type TotpKey } from './totp';
+import { type AgentTool, DESTRUCTIVE, i, optInt, optStr, READ, s, schema, strs, ToolInputError, WRITE } from './tool';
 
-/** At most this many keys per authenticator account. */
+/** At most this many entries per authenticator account. */
 export const AUTHENTICATOR_MAX_KEYS = 200;
+/** At most this many recovery codes per entry. */
+export const RECOVERY_CODES_MAX = 50;
+/** `get_code` never hands out a code with less validity left than this: it waits for the next one. */
+export const CODE_MIN_VALIDITY_SECONDS = 8;
+
+export interface RecoveryCode {
+  code: string;
+  usedAt: string | null;
+}
 
 export interface AuthenticatorEntry {
   id: string;
   /** What the agent calls it; defaults to "<issuer> (<account>)". */
   label: string;
-  key: TotpKey;
+  issuer?: string | null;
+  account?: string | null;
+  /** The TOTP or HOTP key; absent on an entry that holds recovery codes only. */
+  key?: TotpKey;
+  recoveryCodes?: RecoveryCode[];
   addedAt: string;
 }
 
@@ -23,72 +38,228 @@ export interface AuthenticatorData {
   entries?: AuthenticatorEntry[];
 }
 
+const issuerOf = (e: AuthenticatorEntry) => e.issuer ?? e.key?.issuer ?? null;
+const accountOf = (e: AuthenticatorEntry) => e.account ?? e.key?.account ?? null;
+const codesLeft = (e: AuthenticatorEntry) => (e.recoveryCodes ?? []).filter((c) => c.usedAt === null).length;
+
 function view(entry: AuthenticatorEntry) {
-  return { id: entry.id, label: entry.label, issuer: entry.key.issuer, account: entry.key.account, digits: entry.key.digits, period: entry.key.period, added_at: entry.addedAt };
+  return {
+    id: entry.id,
+    label: entry.label,
+    issuer: issuerOf(entry),
+    account: accountOf(entry),
+    key: entry.key ? (entry.key.type === 'hotp' ? { type: 'hotp', digits: entry.key.digits } : { type: 'totp', digits: entry.key.digits, period: entry.key.period }) : null,
+    recovery_codes_left: codesLeft(entry),
+    added_at: entry.addedAt,
+  };
 }
 
-/** The one entry `args` names by id, label, issuer or account. Pure. */
-export function findEntry(entries: readonly AuthenticatorEntry[], args: Record<string, unknown>): AuthenticatorEntry {
+const defaultLabel = (issuer: string | null | undefined, account: string | null | undefined) =>
+  [issuer, account && `(${account})`].filter(Boolean).join(' ') || 'Unnamed key';
+
+const sameText = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The entries `args` names by id, or by label, issuer and account. Each name
+ * matches its own field only (an issuer never matches an account's email
+ * domain), every name given must match, and an exact value beats a partial
+ * one: "Git" matches GitHub and GitLab, "GitHub" only GitHub. Pure.
+ */
+export function matchEntries(entries: readonly AuthenticatorEntry[], args: Record<string, unknown>): AuthenticatorEntry[] | null {
   const id = optStr(args, 'id');
-  if (id) {
-    const hit = entries.find((e) => e.id === id);
-    if (!hit) throw new ToolInputError(`no key with id ${id}; list_accounts names them`);
-    return hit;
-  }
-  const query = optStr(args, 'label', 'issuer', 'account', 'site')?.toLowerCase();
-  if (!query) throw new ToolInputError('give id, or label, issuer or account');
-  const hits = entries.filter((e) => [e.label, e.key.issuer, e.key.account].some((v) => v?.toLowerCase().includes(query)));
-  if (hits.length === 1) return hits[0]!;
-  if (hits.length === 0) throw new ToolInputError(`no key matches "${query}"; list_accounts names them`);
-  throw new ToolInputError(`"${query}" matches ${hits.length} keys (${hits.map((h) => `${h.id} ${h.label}`).join(', ')}); give the id`);
+  if (id) return entries.filter((e) => e.id === id);
+  const filters: Array<{ query: string; fields: (e: AuthenticatorEntry) => Array<string | null | undefined> }> = [];
+  const label = optStr(args, 'label')?.toLowerCase();
+  const issuer = optStr(args, 'issuer', 'site')?.toLowerCase();
+  const account = optStr(args, 'account')?.toLowerCase();
+  if (label) filters.push({ query: label, fields: (e) => [e.label] });
+  // The default label holds the account: an issuer reads the label only on an entry with no issuer.
+  if (issuer) filters.push({ query: issuer, fields: (e) => [issuerOf(e) ?? e.label] });
+  if (account) filters.push({ query: account, fields: (e) => [accountOf(e)] });
+  if (filters.length === 0) return null;
+  const hits = entries.filter((e) => filters.every((f) => f.fields(e).some((v) => v?.toLowerCase().includes(f.query))));
+  const exact = hits.filter((e) => filters.every((f) => f.fields(e).some((v) => v?.toLowerCase() === f.query)));
+  return exact.length > 0 ? exact : hits;
 }
+
+/** The one entry `args` names. Throws a {@link ToolInputError} that tells the agent what to do. Pure. */
+export function findEntry(entries: readonly AuthenticatorEntry[], args: Record<string, unknown>): AuthenticatorEntry {
+  const hits = matchEntries(entries, args);
+  if (hits === null) throw new ToolInputError('give id, or label, issuer or account');
+  if (hits.length === 1) return hits[0]!;
+  const named = ['id', 'label', 'issuer', 'site', 'account'].map((k) => optStr(args, k)).filter(Boolean).join(' / ');
+  if (hits.length === 0) throw new ToolInputError(`no key matches "${named}"; list_accounts names them`);
+  throw new ToolInputError(`"${named}" matches ${hits.length} keys (${hits.map((h) => `${h.id} ${h.label}`).join(', ')}); give the id`);
+}
+
+/** Recovery codes from an array or from pasted text, one per line or comma. Spaces inside a code stay. */
+export function parseRecoveryCodes(value: unknown): string[] {
+  const raw = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : typeof value === 'string' ? value.split(/[\n,;]+/) : [];
+  const codes = [...new Set(raw.map((c) => c.trim().replace(/\s+/g, ' ')).filter(Boolean))];
+  if (codes.length === 0) throw new ToolInputError('recovery_codes is empty: give the recovery codes as a list, or as text with one code per line');
+  if (codes.length > RECOVERY_CODES_MAX) throw new ToolInputError(`at most ${RECOVERY_CODES_MAX} recovery codes per site`);
+  const long = codes.find((c) => c.length > 64);
+  if (long) throw new ToolInputError(`"${long.slice(0, 20)}…" is longer than 64 characters: not a recovery code`);
+  return codes;
+}
+
+async function keyFrom(args: Record<string, unknown>): Promise<TotpKey> {
+  let uri = optStr(args, 'uri', 'otpauth_uri');
+  const image = optStr(args, 'qr_image');
+  if (!uri && image) {
+    try {
+      uri = await decodeQrImage(image);
+    } catch (error) {
+      if (error instanceof QrImageError) throw new ToolInputError(error.message);
+      throw error;
+    }
+    if (!uri.toLowerCase().startsWith('otpauth://')) throw new ToolInputError('the QR code in qr_image is not a two-factor setup code (it holds no otpauth:// URI)');
+  }
+  try {
+    return parseTotpKey({
+      uri,
+      secret: optStr(args, 'secret', 'key', 'setup_key'),
+      issuer: optStr(args, 'issuer', 'site'),
+      account: optStr(args, 'account', 'username', 'email'),
+      digits: optInt(args, 'digits'),
+      period: optInt(args, 'period'),
+      algorithm: optStr(args, 'algorithm'),
+      type: optStr(args, 'type'),
+      counter: optInt(args, 'counter'),
+    });
+  } catch (error) {
+    if (error instanceof TotpInputError) throw new ToolInputError(error.message);
+    throw error;
+  }
+}
+
+const KEY_NAME = {
+  id: s('The key id from list_accounts.'),
+  label: s('Its label, or part of it.'),
+  issuer: s('The site, e.g. "GitHub".'),
+  account: s('The login on that site.'),
+};
+
+/** The current code, or the next one when the current has under {@link CODE_MIN_VALIDITY_SECONDS} left. */
+async function freshCode(key: TotpKey, ctx: { now(): number; sleep(ms: number): Promise<void> }) {
+  const now = totp(key, ctx.now());
+  if (now.expiresInSeconds >= CODE_MIN_VALIDITY_SECONDS) return now;
+  // Past the boundary by a little: the clock read is in whole seconds.
+  await ctx.sleep(now.expiresInSeconds * 1000 + 250);
+  return totp(key, ctx.now());
+}
+
+type IssuedCode = { code: string; expires_in_seconds: number } | { code: string; counter: number };
+
+/**
+ * The code to type now. TOTP: the current one, at least
+ * {@link CODE_MIN_VALIDITY_SECONDS} valid. HOTP: the next counter's code; the
+ * counter moves on atomically, so no code is handed out twice.
+ */
+async function issueCode(
+  entryId: string,
+  key: TotpKey,
+  ctx: { now(): number; sleep(ms: number): Promise<void>; update(mutate: (data: AuthenticatorData) => AuthenticatorData): Promise<AuthenticatorData> },
+): Promise<IssuedCode> {
+  if (key.type !== 'hotp') {
+    const now = await freshCode(key, ctx);
+    return { code: now.code, expires_in_seconds: now.expiresInSeconds };
+  }
+  let issued: { code: string; counter: number } | undefined;
+  await ctx.update((data) => ({
+    ...data,
+    entries: (data.entries ?? []).map((e) => {
+      if (e.id !== entryId || e.key?.type !== 'hotp') return e;
+      const counter = e.key.counter ?? 0;
+      issued = { code: hotp(base32Decode(e.key.secret), counter, e.key.digits, e.key.algorithm), counter };
+      return { ...e, key: { ...e.key, counter: counter + 1 } };
+    }),
+  }));
+  if (!issued) throw new ToolInputError('this key was removed while its code was read');
+  return issued;
+}
+
+const isFull = (entries: readonly AuthenticatorEntry[]) => entries.length >= AUTHENTICATOR_MAX_KEYS;
+const FULL = `this authenticator holds ${AUTHENTICATOR_MAX_KEYS} keys; remove one first`;
 
 export const AUTHENTICATOR_TOOLS: readonly AgentTool<AuthenticatorData>[] = [
   {
     name: 'add_account',
     title: 'Add a 2FA key',
     description:
-      'Store the TOTP key a site shows when you turn on two-factor authentication: the otpauth:// URI behind its QR code, or the "can\'t scan? enter this key" text. Returns the current code, which most sites ask for to finish the setup. The key itself is never shown again.',
+      'Store the two-factor key a site shows when you turn on two-factor authentication with an authenticator app (Google Authenticator, Authy, 1Password and the like: any of them works with this one). Give ONE of: uri (the otpauth:// link behind the QR code), qr_image (a screenshot of the QR code, as base64), or secret (the "can\'t scan? enter this key" text). Returns the current code: type it into the site to finish the setup. The same issuer and account again replaces the old key (sites cancel it when you set 2FA up again). The key itself is never shown again. If the site also shows recovery codes, store them with save_recovery_codes.',
     inputSchema: schema({
       uri: s('The otpauth://totp/... URI from the QR code.'),
-      secret: s('The base32 setup key, when there is no URI.'),
+      qr_image: s('A screenshot or image of the QR code, as base64 or a data: URL. With the CLI: --attach <file> --attach-path qr_image.'),
+      secret: s('The base32 setup key, when there is no URI or QR code.'),
       issuer: s('The site, e.g. "GitHub". Taken from the URI when it has one.'),
       account: s('The login on that site, e.g. the email address.'),
       label: s('Your own name for this key. Default: "<issuer> (<account>)".'),
       digits: i('6 (default) or 8.'),
       period: i('Seconds per code; 30 by default.'),
       algorithm: s('SHA1 (default), SHA256 or SHA512.'),
+      type: s('totp (default, time-based) or hotp (counter-based). Taken from the URI when it has one.'),
+      counter: i('hotp only: the counter of the next code; 0 by default.'),
     }),
     annotations: WRITE,
     async run(args, ctx) {
-      const entries = ctx.state.data.entries ?? [];
-      if (entries.length >= AUTHENTICATOR_MAX_KEYS) throw new ToolInputError(`this authenticator holds ${AUTHENTICATOR_MAX_KEYS} keys; remove one first`);
-      let key: TotpKey;
-      try {
-        key = parseTotpKey({
-          uri: optStr(args, 'uri', 'otpauth_uri'),
-          secret: optStr(args, 'secret', 'key'),
-          issuer: optStr(args, 'issuer', 'site'),
-          account: optStr(args, 'account', 'username', 'email'),
-          digits: optInt(args, 'digits'),
-          period: optInt(args, 'period'),
-          algorithm: optStr(args, 'algorithm'),
-        });
-      } catch (error) {
-        if (error instanceof TotpInputError) throw new ToolInputError(error.message);
-        throw error;
+      if (isFull(ctx.state.data.entries ?? [])) throw new ToolInputError(FULL);
+      const key = await keyFrom(args);
+      const explicitLabel = optStr(args, 'label');
+      const fresh: AuthenticatorEntry = {
+        id: `totp_${randomBytes(5).toString('hex')}`,
+        label: explicitLabel ?? defaultLabel(key.issuer, key.account),
+        issuer: key.issuer,
+        account: key.account,
+        key,
+        addedAt: new Date(ctx.now()).toISOString(),
+      };
+      let entry = fresh;
+      let outcome: 'added' | 'unchanged' | 'replaced' = 'added';
+      await ctx.update((data) => {
+        const entries = data.entries ?? [];
+        // The same key again (a retried call) is the entry already stored.
+        const same = entries.find((e) => e.key?.secret === key.secret && e.key.type === key.type);
+        if (same) {
+          entry = same;
+          outcome = 'unchanged';
+          return data;
+        }
+        // Setting 2FA up again on the same login gives a new secret and cancels the old one.
+        const relogin = entries.find((e) => sameText(issuerOf(e), key.issuer) && sameText(accountOf(e), key.account));
+        if (relogin) {
+          entry = { ...relogin, key, label: explicitLabel ?? relogin.label };
+          outcome = 'replaced';
+          return { ...data, entries: entries.map((e) => (e.id === relogin.id ? entry : e)) };
+        }
+        if (isFull(entries)) throw new ToolInputError(FULL);
+        entry = fresh;
+        outcome = 'added';
+        return { ...data, entries: [...entries, fresh] };
+      });
+      // The stored key: a retried call keeps the stored HOTP counter.
+      const issued = await issueCode(entry.id, entry.key!, ctx);
+      return { ...view(entry), result: outcome, ...issued };
+    },
+  },
+  {
+    name: 'get_code',
+    title: 'Get a 2FA code',
+    description: `The one-time code to type for one site now. Name the key by id, or by label, issuer or account. A time-based code says how many seconds it stays valid, always at least ${CODE_MIN_VALIDITY_SECONDS}: when the current one is about to expire, this waits for the next one. A counter-based (hotp) code is new on every call. Type it at once; never reuse an old code.`,
+    inputSchema: schema(KEY_NAME),
+    annotations: READ,
+    async run(args, ctx) {
+      const entry = findEntry(ctx.state.data.entries ?? [], args);
+      if (!entry.key) {
+        throw new ToolInputError(`${entry.label} has recovery codes only, no authenticator key; use use_recovery_code, or add the key with add_account`);
       }
-      const label = optStr(args, 'label') ?? ([key.issuer, key.account && `(${key.account})`].filter(Boolean).join(' ') || 'Unnamed key');
-      const entry: AuthenticatorEntry = { id: `totp_${randomBytes(5).toString('hex')}`, label, key, addedAt: new Date(ctx.now()).toISOString() };
-      await ctx.save({ ...ctx.state.data, entries: [...entries, entry] });
-      const now = totp(key, ctx.now());
-      return { ...view(entry), code: now.code, expires_in_seconds: now.expiresInSeconds };
+      return { id: entry.id, label: entry.label, ...(await issueCode(entry.id, entry.key, ctx)) };
     },
   },
   {
     name: 'list_accounts',
     title: 'List 2FA keys',
-    description: 'The keys this authenticator holds: id, label, issuer and account. Never the secrets.',
+    description: 'The sites this authenticator holds: id, label, issuer, account, its key type (totp or hotp, or null for recovery codes only), and how many recovery codes are unused. Never the secrets or the codes.',
     inputSchema: schema({}),
     annotations: READ,
     async run(_args, ctx) {
@@ -96,32 +267,75 @@ export const AUTHENTICATOR_TOOLS: readonly AgentTool<AuthenticatorData>[] = [
     },
   },
   {
-    name: 'get_code',
-    title: 'Get a 2FA code',
-    description: 'The current one-time code for one key, and how many seconds it stays valid. Name the key by id, or by label, issuer or account. If it expires in under 5 seconds, wait and call again.',
+    name: 'save_recovery_codes',
+    title: 'Save 2FA recovery codes',
+    description:
+      'Store the one-time recovery (backup) codes a site shows when you turn on two-factor authentication. Name the site like get_code does; a site with no entry yet gets one (give issuer, and account). A new set replaces the old one: sites cancel the old codes when they issue new ones. The codes are not shown again; use_recovery_code hands them out one at a time.',
     inputSchema: schema({
-      id: s('The key id from list_accounts.'),
-      label: s('Its label, or part of it.'),
-      issuer: s('The site, e.g. "GitHub".'),
-      account: s('The login on that site.'),
-    }),
-    annotations: READ,
+      ...KEY_NAME,
+      recovery_codes: strs('The recovery codes, one string per code, exactly as the site shows them.'),
+    }, ['recovery_codes']),
+    annotations: WRITE,
     async run(args, ctx) {
-      const entry = findEntry(ctx.state.data.entries ?? [], args);
-      const now = totp(entry.key, ctx.now());
-      return { id: entry.id, label: entry.label, code: now.code, expires_in_seconds: now.expiresInSeconds };
+      const codes = parseRecoveryCodes(args.recovery_codes ?? args.backup_codes ?? args.codes);
+      const fresh = (): AuthenticatorEntry => {
+        const issuer = optStr(args, 'issuer', 'site') ?? null;
+        const account = optStr(args, 'account') ?? null;
+        if (!issuer && !optStr(args, 'label')) throw new ToolInputError('no entry matches; give issuer (the site) to create one');
+        return { id: `totp_${randomBytes(5).toString('hex')}`, label: optStr(args, 'label') ?? defaultLabel(issuer, account), issuer, account, addedAt: new Date(ctx.now()).toISOString() };
+      };
+      let saved: AuthenticatorEntry | undefined;
+      await ctx.update((data) => {
+        const entries = data.entries ?? [];
+        const hits = matchEntries(entries, args);
+        if (hits && hits.length > 1) findEntry(entries, args);
+        const target = hits?.[0] ?? (isFull(entries) ? null : fresh());
+        if (!target) throw new ToolInputError(FULL);
+        saved = { ...target, recoveryCodes: codes.map((code) => ({ code, usedAt: null })) };
+        const exists = entries.some((e) => e.id === target.id);
+        return { ...data, entries: exists ? entries.map((e) => (e.id === target.id ? saved! : e)) : [...entries, saved] };
+      });
+      return { ...view(saved!), saved: codes.length };
+    },
+  },
+  {
+    name: 'use_recovery_code',
+    title: 'Use a 2FA recovery code',
+    description:
+      'Hand out one unused recovery code for a site and mark it used: each code works once. Use it only when the site asks for a recovery or backup code, or when no authenticator code is possible. When few are left, generate a new set on the site and store it with save_recovery_codes.',
+    inputSchema: schema(KEY_NAME),
+    annotations: WRITE,
+    async run(args, ctx) {
+      let picked: { entry: AuthenticatorEntry; code: string } | undefined;
+      await ctx.update((data) => {
+        const entries = data.entries ?? [];
+        const entry = findEntry(entries, args);
+        const next = (entry.recoveryCodes ?? []).find((c) => c.usedAt === null);
+        if (!next) throw new ToolInputError(`${entry.label} has no unused recovery codes; generate new ones on the site and store them with save_recovery_codes`);
+        const usedAt = new Date(ctx.now()).toISOString();
+        const updated = { ...entry, recoveryCodes: entry.recoveryCodes!.map((c) => (c === next ? { ...c, usedAt } : c)) };
+        picked = { entry: updated, code: next.code };
+        return { ...data, entries: entries.map((e) => (e.id === entry.id ? updated : e)) };
+      });
+      const left = codesLeft(picked!.entry);
+      return {
+        id: picked!.entry.id,
+        label: picked!.entry.label,
+        code: picked!.code,
+        recovery_codes_left: left,
+        ...(left <= 2 ? { warning: `${left} recovery code${left === 1 ? '' : 's'} left: generate a new set on the site and store it with save_recovery_codes` } : {}),
+      };
     },
   },
   {
     name: 'remove_account',
     title: 'Remove a 2FA key',
-    description: 'Delete one key. Do this only after two-factor authentication is turned off on that site, or the login is lost for good.',
+    description: 'Delete one site: its key and its recovery codes. Do this only after two-factor authentication is turned off on that site, or the login is lost for good.',
     inputSchema: schema({ id: s('The key id from list_accounts.') }, ['id']),
     annotations: DESTRUCTIVE,
     async run(args, ctx) {
-      const entries = ctx.state.data.entries ?? [];
-      const entry = findEntry(entries, { id: optStr(args, 'id') });
-      await ctx.save({ ...ctx.state.data, entries: entries.filter((e) => e.id !== entry.id) });
+      const entry = findEntry(ctx.state.data.entries ?? [], { id: optStr(args, 'id') });
+      await ctx.update((data) => ({ ...data, entries: (data.entries ?? []).filter((e) => e.id !== entry.id) }));
       return { removed: view(entry) };
     },
   },

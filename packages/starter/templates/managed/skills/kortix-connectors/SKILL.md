@@ -147,6 +147,53 @@ approval card in the thread (`approval_instructions` says so): do not repost
 the link.
 </approvals>
 
+<two-factor>
+**Kortix Agent Authenticator** is your own authenticator app. It works on any
+site that offers two-factor sign-in with "an authenticator app" (Google
+Authenticator, Authy, 1Password: the codes are the same open standard). It
+keeps the keys and recovery codes encrypted in Kortix. You see codes only.
+
+Install it once (ready at once, no sign-in):
+`kortix connectors catalog install kortix:kortix_agent_authenticator`. The
+slug is `kortix-agent-authenticator`; `kortix connectors ls` confirms it.
+
+Turn on two-factor on a site:
+1. In the site's security settings, choose the authenticator app method.
+2. Store the key the site shows, with ONE of these:
+   ```sh
+   A=kortix-agent-authenticator
+   # A QR code: screenshot it into /workspace/artifacts/ first.
+   kortix connectors call $A add_account '{"issuer":"GitHub","account":"<login>"}' \
+     --attach /workspace/artifacts/2fa-qr.png --attach-path qr_image
+   # An otpauth:// link (the QR code's content):
+   kortix connectors call $A add_account '{"uri":"otpauth://totp/…"}'
+   # The "can't scan? enter this key" text:
+   kortix connectors call $A add_account '{"secret":"<setup key>","issuer":"GitHub","account":"<login>"}'
+   ```
+3. Type the returned `code` into the site to finish the setup.
+4. When the site shows recovery (backup) codes, store them all:
+   `kortix connectors call $A save_recovery_codes '{"issuer":"GitHub","recovery_codes":["…","…"]}'`.
+
+Sign in when a site asks for the code:
+`kortix connectors call $A get_code '{"issuer":"GitHub"}'`. Type `code` at
+once. It has at least 8 seconds left; the tool waits for a new code when the
+current one is about to expire. A failed code means: call `get_code` again.
+When no code works, or the site asks for a recovery code:
+`use_recovery_code '{"issuer":"GitHub"}'`. It hands out each code once.
+
+Rules:
+- Never write a setup key, an `otpauth://` link, a QR image or a recovery code
+  into a message, a file you keep, a commit or memory. Give it only to
+  `add_account` or `save_recovery_codes`, then delete the screenshot.
+- Setting up two-factor again on the same login replaces the old key
+  (`result: replaced`): the site cancels the old one.
+- `list_accounts` names the stored sites. Remove a site with
+  `remove_account` only after two-factor is off there.
+- This does not receive SMS or email codes, push approvals (Duo, Okta
+  Verify push) or passkeys. When a site offers a choice, choose the
+  authenticator app.
+</two-factor>
+
 <adding-connectors>
 Search the catalog first:
 

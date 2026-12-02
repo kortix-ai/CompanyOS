@@ -153,6 +153,16 @@ describe('who reads an event', () => {
     expect(await read(ANA, [merged!.id])).toEqual([merged!.id]);
   });
 
+  test('a merged change request with no origin session reads for whoever may read change requests, never for everyone', async () => {
+    const crId = crypto.randomUUID();
+    await db.insert(changeRequests).values({ crId, accountId: seeded.account_id, projectId: seeded.project_id, number: 8, title: 'synthetic orphan plan', baseRef: 'main', headRef: 'kortix/orphan', createdBy: ANA, status: 'merged' } as never);
+    await emitChangeRequestsMerged(project, [{ cr_id: crId, number: 8, title: 'synthetic orphan plan', base_ref: 'main' }]);
+    const [merged] = (await listEvents(seeded.project_id, { types: ['change_request.merged'], audiences: 'all' })).filter((event) => event.data.cr_id === crId);
+    expect(merged!.audience).toEqual(['perm:project.gitops.read']);
+    expect(await read(BEN, [merged!.id])).toEqual([merged!.id]);
+    expect(await read(crypto.randomUUID(), [merged!.id])).toEqual([]);
+  });
+
   test("an event's detail leaves out the runs and sessions the reader may not open, and still reads handled", async () => {
     const tick = (await emitOne(seeded.project_id, { type: 'schedule.fired', source: 'trigger:nightly', subject: 'nightly' })).event.id;
     await db.insert(projectTriggerExecutions).values({

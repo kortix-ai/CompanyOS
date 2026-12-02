@@ -383,13 +383,14 @@ describe('producers', () => {
     const crId = crypto.randomUUID();
     expect(await emitChangeRequestsMerged(project as never, [{ cr_id: crId, number: 7, title: 'Add pricing page', base_ref: 'main' }])).toBe(1);
     expect(await emitChangeRequestsMerged(project as never, [{ cr_id: crId, number: 7, title: 'Add pricing page', base_ref: 'main' }])).toBe(0);
-    const [merged] = await listEvents(on.project_id, { types: ['change_request.merged'] });
+    const [merged] = await listEvents(on.project_id, { types: ['change_request.merged'], audiences: 'all' });
     expect(merged).toMatchObject({ subject: 'cr:7', data: { cr_id: crId, title: 'Add pricing page', base_ref: 'main' } });
     const [run] = await runsOf(merged!.id);
     // The merge runs its runs at once (the origin's notice waits on them); the fire key is the merge's own.
     expect(run).toMatchObject({ slug: 'on-main-merge', source: 'change_request', fireKey: `trigger:change_request:${on.project_id}:on-main-merge:${crId}` });
     expect(run!.attempts).toBe(1);
-    expect((run!.payload as { change_request: { cr_id: string } }).change_request.cr_id).toBe(crId);
+    // A merged request reads as its routes allow: the run stores a reference and the executor rebuilds the request from the event.
+    expect(run!.payload).toMatchObject({ event: { id: merged!.id, type: 'change_request.merged', withheld: true } });
   });
 
   test("a session's lifecycle events are recorded only while a trigger names their type", async () => {

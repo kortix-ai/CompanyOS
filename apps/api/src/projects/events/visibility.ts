@@ -7,6 +7,8 @@
  *   thread:<key>   whoever may open the session the channel thread landed in
  *                  (a thread no session holds reads for nobody)
  *   app:<id>       whoever may see that App (its access policy)
+ *   perm:<action>  whoever holds that project capability (a merged change
+ *                  request: `project.gitops.read`, as its routes ask)
  *   runs           whoever may see one of the runs its source started (a
  *                  webhook's, a connector subscription's, a manual fire's): a
  *                  run with no session, or one whose session they may open,
@@ -20,6 +22,8 @@
 import { apps, chatThreads, projectSessions, projectTriggerExecutions } from '@kortix/db';
 import { and, eq, inArray, isNotNull, notInArray } from 'drizzle-orm';
 import { appTeamScope, filterAppsVisibleToUser, type AppAccessMode } from '../../apps/access';
+import { authorize } from '../../iam';
+import { actorForUser } from '../../iam/actor';
 import type { WorkspaceEvent } from '../../events/envelope';
 import { db } from '../../shared/db';
 import { loadVisibleSessionsForList } from '../lib/session-visibility';
@@ -33,16 +37,17 @@ export interface EventReader {
   binding: string | null;
 }
 
-type Grants = { users: string[]; sessions: string[]; threads: string[]; apps: string[]; runs: boolean };
+type Grants = { users: string[]; sessions: string[]; threads: string[]; apps: string[]; perms: string[]; runs: boolean };
 
 function grantsOf(event: Pick<WorkspaceEvent, 'audience'>): Grants | null {
   if (!event.audience) return null;
-  const grants: Grants = { users: [], sessions: [], threads: [], apps: [], runs: false };
+  const grants: Grants = { users: [], sessions: [], threads: [], apps: [], perms: [], runs: false };
   for (const grant of event.audience) {
     if (grant.startsWith('user:')) grants.users.push(grant.slice(5));
     else if (grant.startsWith('session:')) grants.sessions.push(grant.slice(8));
     else if (grant.startsWith('thread:')) grants.threads.push(grant.slice(7));
     else if (grant.startsWith('app:')) grants.apps.push(grant.slice(4));
+    else if (grant.startsWith('perm:')) grants.perms.push(grant.slice(5));
     else if (grant === 'runs') grants.runs = true;
   }
   return grants;
@@ -104,11 +109,13 @@ function granted(
   userId: string | null,
   scoped: Awaited<ReturnType<typeof scopedSessions>>,
   mayReadApp: (appId: string) => boolean,
+  holds: (action: string) => boolean,
 ): boolean {
   const { grants } = event;
   if (userId && grants.users.includes(userId)) return true;
   if (grants.sessions.some(mayOpen)) return true;
   if (grants.apps.some(mayReadApp)) return true;
+  if (grants.perms.some(holds)) return true;
   if (grants.threads.some((key) => {
     const sessionId = scoped.byThread.get(key);
     return Boolean(sessionId && mayOpen(sessionId));
@@ -135,14 +142,15 @@ export async function visibleEvents(reader: EventReader, events: readonly Worksp
     ...scoped.byThread.values(),
     ...[...scoped.runsByEvent.values()].flat().filter((id): id is string => Boolean(id)),
   ];
-  const [visible, readableApps] = await Promise.all([
+  const [visible, readableApps, held] = await Promise.all([
     loadVisibleSessionsForList(reader.loaded, sessionIds, reader.binding, reader.binding, { triggerReaderRead: true, personRead: true }),
     grantedApps(projectId, scopedEvents.flatMap((event) => event.grants.apps)).then(async (rows) =>
       new Set((await filterAppsVisibleToUser(rows, reader.loaded.userId)).map((row) => row.appId))),
+    heldCapabilities(reader.loaded.row, reader.loaded.actor ?? actorForUser(reader.loaded.userId, reader.loaded.row.accountId), scopedEvents.flatMap((event) => event.grants.perms)),
   ]);
   const allowed = new Set(
     scopedEvents
-      .filter((event) => granted(event, (id) => visible.has(id), reader.loaded.userId, scoped, (id) => readableApps.has(id)))
+      .filter((event) => granted(event, (id) => visible.has(id), reader.loaded.userId, scoped, (id) => readableApps.has(id), (action) => held.has(action)))
       .map((event) => event.id),
   );
   return events.filter((event) => !event.audience || allowed.has(event.id));
@@ -155,6 +163,15 @@ export async function visibleEvents(reader: EventReader, events: readonly Worksp
 export function publicEvent(event: WorkspaceEvent): Omit<WorkspaceEvent, 'audience'> {
   const { audience: _audience, ...rest } = event;
   return { ...rest, data: redactRunPayload(rest.data) as WorkspaceEvent['data'] };
+}
+
+/** The project capabilities among `actions` this actor holds. */
+async function heldCapabilities(project: ProjectRow, actor: Parameters<typeof authorize>[0], actions: readonly string[]): Promise<Set<string>> {
+  const held = new Set<string>();
+  for (const action of new Set(actions)) {
+    if ((await authorize(actor, action, { type: 'project', id: project.projectId })).allowed) held.add(action);
+  }
+  return held;
 }
 
 /** One event: may this reader read it? */
@@ -208,5 +225,6 @@ export async function handlerMayRead(input: {
     grantedApps(input.project.projectId, grants.apps).then((rows) =>
       new Set(rows.filter((row) => appTeamScope(row.accessMode as AppAccessMode) === 'team').map((row) => row.appId))),
   ]);
-  return granted(scopedEvent, (id) => open.has(id), null, scoped, (id) => teamApps.has(id));
+  // A kortix.yaml handler was written by someone who may push the workspace's config: it holds what a capability grant asks.
+  return granted(scopedEvent, (id) => open.has(id), null, scoped, (id) => teamApps.has(id), () => true);
 }

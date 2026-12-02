@@ -367,7 +367,7 @@ export async function listEvents(projectId: string, query: EventQuery = {}): Pro
 export type EventAudiences = string[] | 'all';
 
 /** The grant kinds the database cannot decide alone. */
-const SCOPED_GRANT = /^(?:session:|thread:|app:|runs$)/;
+const SCOPED_GRANT = /^(?:session:|thread:|app:|perm:|runs$)/;
 export function isScopedGrant(grant: string): boolean {
   return SCOPED_GRANT.test(grant);
 }
@@ -381,7 +381,7 @@ function audienceCondition(audiences: EventAudiences | undefined): SQL | undefin
   return or(
     isNull(workspaceEvents.audience),
     direct,
-    sql`EXISTS (SELECT 1 FROM unnest(${workspaceEvents.audience}) AS grant_ WHERE grant_ LIKE 'session:%' OR grant_ LIKE 'thread:%' OR grant_ LIKE 'app:%' OR grant_ = 'runs')`,
+    sql`EXISTS (SELECT 1 FROM unnest(${workspaceEvents.audience}) AS grant_ WHERE grant_ LIKE 'session:%' OR grant_ LIKE 'thread:%' OR grant_ LIKE 'app:%' OR grant_ LIKE 'perm:%' OR grant_ = 'runs')`,
   )!;
 }
 

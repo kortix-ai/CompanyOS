@@ -31,14 +31,21 @@ import { runHandlersNow } from './trigger-execution-run';
  */
 const NOTICE_WAITS_FOR_RUNS_MS = 5_000;
 
-/** Each request's audience: its origin session's, so the log reads a request as its routes do. */
-async function originAudiences(projectId: string, crIds: readonly string[]): Promise<Map<string, string[] | null>> {
+/**
+ * Each request's audience, as its routes read it: a private or channel origin
+ * session's own grant; otherwise whoever holds `project.gitops.read`.
+ */
+const GITOPS_READERS = ['perm:project.gitops.read'];
+
+async function originAudiences(projectId: string, crIds: readonly string[]): Promise<Map<string, string[]>> {
   const rows = await db
     .select({ crId: changeRequests.crId, sessionId: projectSessions.sessionId, visibility: projectSessions.visibility, spaceId: projectSessions.spaceId })
     .from(changeRequests)
     .innerJoin(projectSessions, eq(projectSessions.sessionId, changeRequests.originSessionId))
     .where(and(eq(changeRequests.projectId, projectId), inArray(changeRequests.crId, [...crIds])));
-  return new Map(rows.map((row) => [row.crId, sessionAudience(row)]));
+  const audiences = new Map(rows.map((row) => [row.crId, sessionAudience(row) ?? GITOPS_READERS]));
+  for (const crId of crIds) if (!audiences.has(crId)) audiences.set(crId, GITOPS_READERS);
+  return audiences;
 }
 
 /**
@@ -55,7 +62,7 @@ export async function emitChangeRequestsMerged(
   if (merged.length === 0) return 0;
   try {
     const audiences = await originAudiences(project.projectId, merged.map((cr) => cr.cr_id));
-    const emitted = await emit(project.projectId, merged.map((cr) => ({ event: changeRequestMergedEvent(cr, audiences.get(cr.cr_id) ?? null) })));
+    const emitted = await emit(project.projectId, merged.map((cr) => ({ event: changeRequestMergedEvent(cr, audiences.get(cr.cr_id)!) })));
     const queued = emitted.flatMap((item) => (item.event.deduped ? [] : item.runs.filter((run) => run.status === 'queued')));
     // Run them here (the drain is the backstop): the notice below must see a run that reached the origin.
     const runs = runHandlersNow(queued).catch((error: unknown) => {

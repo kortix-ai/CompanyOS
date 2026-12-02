@@ -48,6 +48,15 @@ const SignBodySchema = z.object({
   signer_name: z.string().trim().min(1).max(DPA_TEXT_MAX),
 });
 
+/**
+ * A connected app (a delegated OAuth token) never signs or downloads the DPA:
+ * signing binds the customer, and the person signs it themselves.
+ */
+const CONNECTED_APP_DENIED = {
+  error: 'Connected apps cannot sign or download the DPA. Sign it in Workspace settings › Legal.',
+  code: 'forbidden',
+} as const;
+
 const START_STATUS = {
   dpa_unavailable: 503,
   dpa_already_signed: 409,
@@ -104,6 +113,7 @@ export function registerDpaRoutes(): void {
       },
     }),
     async (c) => {
+      if (c.get('authType') === 'oauth') return c.json(CONNECTED_APP_DENIED, 403);
       const accountId = accountIdParam(c);
       const userId = c.get('userId');
       if (!(await getMembership(userId, accountId))) return c.json({ error: 'Forbidden' }, 403);
@@ -145,6 +155,7 @@ export function registerDpaRoutes(): void {
       },
     }),
     async (c) => {
+      if (c.get('authType') === 'oauth') return c.json(CONNECTED_APP_DENIED, 403);
       const accountId = accountIdParam(c);
       const userId = c.get('userId');
       if (!(await getMembership(userId, accountId))) return c.json({ error: 'Forbidden' }, 403);

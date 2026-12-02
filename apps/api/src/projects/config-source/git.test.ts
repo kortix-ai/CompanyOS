@@ -1,68 +1,34 @@
 /**
- * The git ConfigSource and ConfigWriter return exactly what the git functions
- * they wrap return, on a real local upstream (the shared partial-store
- * fixture). Commit dates are pinned, so two upstreams seeded alike produce
- * byte-identical commits: the writer test compares commit ids, not a summary.
+ * The git ConfigSource returns exactly what the git functions it wraps return,
+ * on a real local upstream; options reach those functions; a bad version id
+ * never reads anything; and git auth is resolved lazily, once.
  */
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
-import type { ConfigAuthor } from '@kortix/api-contract';
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { RepoFileNotFoundError, listRepoFiles, readManifestFromRepo, readRepoFile, resolveCommitSha } from '../git';
-import { createPartialStoreFixture, type PartialStoreFixture } from '../git/__tests__/partial-store-fixture';
-import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/commit-writer';
+import type { GitBackedProject } from '../git/types';
+import type { ProjectRow } from '../lib/serializers';
 import { readManifest } from '../manifest-io';
-import { configSourceFor, configWriterFor } from './index';
+import { upstreamTip, useGitStoreFixtures } from './__tests__/git-store-fixture';
+import { gitConfigSource, gitConfigWriter } from './git';
+import { ConfigVersionInvalidError, configSourceFor, configWriterFor } from './index';
 
-const exec = promisify(execFile);
+const { fixture } = useGitStoreFixtures();
 
-const SEED = {
-  'kortix.yaml': 'connectors: []\n',
-  'agents/worker.md': 'You are the worker.\n',
-  'skills/notes/SKILL.md': '# Notes\n',
-};
-const AUTHOR: ConfigAuthor = { kind: 'person', id: 'user-synthetic-1', label: 'Synthetic Person' };
-const PINNED_DATES = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
-
-const fixtures: PartialStoreFixture[] = [];
-let savedDates: Record<string, string | undefined> = {};
-
-async function fixture(): Promise<PartialStoreFixture> {
-  const created = await createPartialStoreFixture(SEED);
-  fixtures.push(created);
-  return created;
+/** A projects-view row for `project`; `authed: false` drops the resolved git auth fields. */
+function rowFor(project: GitBackedProject, authed: boolean): ProjectRow {
+  const { gitAuthToken, gitAuthHeaders, ...bare } = project;
+  const auth = authed ? { gitAuthToken: gitAuthToken ?? null, gitAuthHeaders: gitAuthHeaders ?? {} } : {};
+  return { ...bare, ...auth, accountId: 'account-synthetic', metadata: {} } as unknown as ProjectRow;
 }
 
-async function upstreamTip(f: PartialStoreFixture): Promise<string> {
-  return (await exec('git', ['rev-parse', 'refs/heads/main'], { cwd: f.upstream })).stdout.trim();
-}
-
-/** The commit object as git stores it: tree, parent, author, committer, message. */
-async function commitObject(f: PartialStoreFixture, sha: string): Promise<string> {
-  return (await exec('git', ['cat-file', 'commit', sha], { cwd: f.upstream })).stdout;
-}
-
-beforeEach(() => {
-  savedDates = Object.fromEntries(Object.keys(PINNED_DATES).map((key) => [key, process.env[key]]));
-  Object.assign(process.env, PINNED_DATES);
-});
-
-afterEach(async () => {
-  // Newest first: each fixture restores the cache dir the previous one saw.
-  while (fixtures.length) await fixtures.pop()!.cleanup();
-  for (const [key, value] of Object.entries(savedDates)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-});
-
-describe('git ConfigSource', () => {
+describe('git ConfigSource reads what the wrapped functions read', () => {
   test('head is the default-branch commit resolveCommitSha returns', async () => {
     const f = await fixture();
-    const tip = await f.push({ 'agents/worker.md': 'You are the worker, v2.\n' }, 'edit worker');
+    await f.push({ 'agents/worker.md': 'You are the worker, v2.\n' }, 'edit worker');
     const source = configSourceFor(f.project);
-    expect(await source.head()).toBe(tip);
+    expect(await source.head()).toBe(await upstreamTip(f));
     expect(await source.head()).toBe(await resolveCommitSha(f.project));
   });
 
@@ -76,41 +42,41 @@ describe('git ConfigSource', () => {
     expect(await source.readFile('agents/worker.md')).toBe('You are the worker, v2.\n');
     expect(await source.readFile('agents/worker.md', { at: first })).toBe(await readRepoFile(f.project, 'agents/worker.md', first));
     expect(await source.readFile('agents/worker.md', { at: first })).toBe('You are the worker.\n');
-  });
-
-  test('readFile of an absent path throws RepoFileNotFoundError, as readRepoFile does', async () => {
-    const f = await fixture();
-    const source = configSourceFor(f.project);
-    await expect(readRepoFile(f.project, 'agents/missing.md')).rejects.toBeInstanceOf(RepoFileNotFoundError);
     await expect(source.readFile('agents/missing.md')).rejects.toBeInstanceOf(RepoFileNotFoundError);
   });
 
-  test('readTree at head, at an older version and under a prefix returns what listRepoFiles returns', async () => {
+  test('readTree returns what listRepoFiles returns; prefix names a directory, never a partial name', async () => {
     const f = await fixture();
     const first = await upstreamTip(f);
     await f.push({ 'agents/reviewer.md': 'You review.\n', 'skills/notes/SKILL.md': null }, 'add reviewer, drop notes');
     const source = configSourceFor(f.project);
+    const paths = async (opts?: { at?: string; prefix?: string }) => (await source.readTree(opts)).map((e) => e.path).sort();
 
-    const head = await source.readTree();
-    expect(head).toEqual(await listRepoFiles(f.project));
-    expect(head.map((entry) => entry.path).sort()).toEqual(['agents/reviewer.md', 'agents/worker.md', 'kortix.yaml']);
-    const older = await source.readTree({ at: first });
-    expect(older).toEqual(await listRepoFiles(f.project, first));
-    expect(older.map((entry) => entry.path).sort()).toEqual(['agents/worker.md', 'kortix.yaml', 'skills/notes/SKILL.md']);
-    expect(await source.readTree({ prefix: 'agents' })).toEqual(await listRepoFiles(f.project, undefined, 'agents'));
+    expect(await source.readTree()).toEqual(await listRepoFiles(f.project));
+    expect(await paths()).toEqual(['agents/reviewer.md', 'agents/worker.md', 'kortix.yaml']);
+    expect(await source.readTree({ at: first })).toEqual(await listRepoFiles(f.project, first));
+    expect(await paths({ at: first })).toEqual(['agents/worker.md', 'kortix.yaml', 'skills/notes/SKILL.md']);
+    expect(await paths({ prefix: 'agents' })).toEqual(['agents/reviewer.md', 'agents/worker.md']);
+    expect(await paths({ prefix: 'agents/' })).toEqual(['agents/reviewer.md', 'agents/worker.md']);
+    expect(await paths({ prefix: 'agent' })).toEqual([]);
     expect(await source.readTree({ at: first, prefix: 'skills' })).toEqual(await listRepoFiles(f.project, first, 'skills'));
   });
 
-  test('readManifest returns what readManifest returns', async () => {
+  test('readManifest returns what readManifest returns, and rethrowReadErrors reaches it', async () => {
     const f = await fixture();
     await f.push({ 'kortix.yaml': 'connectors: []\ndefault_agent: worker\n' }, 'set default agent');
-    const source = configSourceFor(f.project);
-    const viaSeam = await source.readManifest();
+    const viaSeam = await configSourceFor(f.project).readManifest();
     expect(viaSeam).toEqual(await readManifest(f.project));
     expect(viaSeam?.commit).toBe(await upstreamTip(f));
+
+    const unreachable = { ...f.project, projectId: `${f.project.projectId}-gone`, repoUrl: join(f.root, 'missing.git') };
+    expect(await readManifest(unreachable)).toBeNull();
+    expect(await configSourceFor(unreachable).readManifest()).toBeNull();
+    await expect(readManifest(unreachable, { rethrowReadErrors: true })).rejects.toThrow();
+    await expect(configSourceFor(unreachable).readManifest({ rethrowReadErrors: true })).rejects.toThrow();
   });
 
-  test('readManifestAt an older version returns what readManifestFromRepo returns', async () => {
+  test('readManifestAt returns what readManifestFromRepo returns, and strictRef reaches it', async () => {
     const f = await fixture();
     const first = await upstreamTip(f);
     await f.push({ 'kortix.yaml': 'connectors: []\ndefault_agent: worker\n' }, 'set default agent');
@@ -121,50 +87,68 @@ describe('git ConfigSource', () => {
     expect(older).toEqual(await readManifestFromRepo(f.project, candidates, first));
     expect(older?.content).toBe('connectors: []\n');
     expect(older?.commit).toBe(first);
+
+    // A full sha that names no commit (the manifest's own blob): the tree read
+    // fails, which strictRef turns from "absent" into a thrown error.
+    const notACommit = await f.upstreamBlob('kortix.yaml');
+    expect(await readManifestFromRepo(f.project, candidates, notACommit)).toBeNull();
+    expect(await source.readManifestAt(notACommit)).toBeNull();
+    await expect(readManifestFromRepo(f.project, candidates, notACommit, { strictRef: true })).rejects.toThrow(`git ls-tree ${notACommit} failed`);
+    await expect(source.readManifestAt(notACommit, { strictRef: true })).rejects.toThrow(`git ls-tree ${notACommit} failed`);
   });
 });
 
-describe('git ConfigWriter', () => {
-  test('applyChange creates the commit commitMultipleFilesToBranch creates', async () => {
-    const viaSeam = await fixture();
-    const viaWriter = await fixture();
-    const base = await upstreamTip(viaSeam);
-    expect(await upstreamTip(viaWriter)).toBe(base);
-    const files = [{ path: 'agents/worker.md', content: 'You are the worker, v3.\n' }, { path: 'agents/new.md', content: 'New.\n' }];
+describe('git ConfigSource version ids', () => {
+  test('an empty id, a branch name or a short sha is refused before any read or write', async () => {
+    const f = await fixture();
+    const source = configSourceFor(f.project);
+    const writer = configWriterFor(f.project);
+    const tip = await upstreamTip(f);
+    for (const bad of ['', 'main', tip.slice(0, 12), tip.toUpperCase()]) {
+      await expect(source.readFile('kortix.yaml', { at: bad })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+      await expect(source.readTree({ at: bad })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+      await expect(source.readManifestAt(bad)).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+      await expect(writer.applyChange({
+        files: [{ path: 'kortix.yaml', content: 'connectors: []\ndefault_agent: worker\n' }],
+        removes: [],
+        base: bad,
+        author: { kind: 'system', id: null, label: 'Kortix' },
+        message: 'refused',
+      })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+    }
+    expect(await upstreamTip(f)).toBe(tip);
+  });
+});
 
-    const result = await configWriterFor(viaSeam.project).applyChange({
-      files, removes: ['skills/notes/SKILL.md'], base, author: AUTHOR, message: 'edit worker',
-    });
-    const written = await commitMultipleFilesToBranch(viaWriter.project, {
-      files, deletes: ['skills/notes/SKILL.md'], message: 'edit worker', authorName: AUTHOR.label, expectedCommit: base,
-    });
-
-    expect(result.status).toBe('applied');
-    if (result.status !== 'applied') return;
-    expect(result.version.id).toBe(written.commitSha);
-    expect(result.version.id).toBe(await upstreamTip(viaSeam));
-    expect(await commitObject(viaSeam, result.version.id)).toBe(await commitObject(viaWriter, written.commitSha));
-    expect(result.version).toMatchObject({
-      author: AUTHOR,
-      message: 'edit worker',
-      paths: ['agents/worker.md', 'agents/new.md', 'skills/notes/SKILL.md'],
-    });
-    expect(Number.isNaN(Date.parse(result.version.created_at))).toBe(false);
-    expect(await configSourceFor(viaSeam.project).head()).toBe(result.version.id);
+describe('git auth', () => {
+  test('a row without git auth is authed on the first method call, once, and the factory does no I/O', async () => {
+    const f = await fixture();
+    let calls = 0;
+    const resolveAuth = async () => {
+      calls += 1;
+      return f.project;
+    };
+    const source = gitConfigSource(rowFor(f.project, false), resolveAuth);
+    expect(calls).toBe(0);
+    await Promise.all([source.head(), source.readFile('kortix.yaml'), source.readTree()]);
+    await source.readManifest();
+    expect(calls).toBe(1);
   });
 
-  test('applyChange on a moved base saves nothing and answers base_moved where the writer throws a conflict', async () => {
+  test('a row with git auth, and a bare GitBackedProject, are used as is', async () => {
     const f = await fixture();
-    const base = await upstreamTip(f);
-    const moved = await f.push({ 'agents/worker.md': 'Pushed from a laptop.\n' }, 'laptop edit');
-    const change = { files: [{ path: 'kortix.yaml', content: 'connectors: []\ndefault_agent: worker\n' }], removes: [] };
-
-    await expect(commitMultipleFilesToBranch(f.project, { ...change, message: 'set default', expectedCommit: base }))
-      .rejects.toBeInstanceOf(GitFileRevisionConflictError);
-    expect(await upstreamTip(f)).toBe(moved);
-
-    const result = await configWriterFor(f.project).applyChange({ ...change, base, author: AUTHOR, message: 'set default' });
-    expect(result).toEqual({ status: 'base_moved' });
-    expect(await upstreamTip(f)).toBe(moved);
+    const refuse = async (): Promise<GitBackedProject> => {
+      throw new Error('a second auth round');
+    };
+    expect(await gitConfigSource(rowFor(f.project, true), refuse).readFile('kortix.yaml')).toBe('connectors: []\n');
+    expect(await gitConfigSource(f.project, refuse).readFile('kortix.yaml')).toBe('connectors: []\n');
+    const write = gitConfigWriter(rowFor(f.project, true), refuse).applyChange({
+      files: [{ path: 'agents/worker.md', content: 'Authed once.\n' }],
+      removes: [],
+      base: await upstreamTip(f),
+      author: { kind: 'system', id: null, label: 'Kortix' },
+      message: 'authed row',
+    });
+    expect((await write).status).toBe('applied');
   });
 });

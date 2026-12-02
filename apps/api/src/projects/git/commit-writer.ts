@@ -374,7 +374,11 @@ async function buildCommit(
 /** Options for {@link commitMultipleFilesToBranch}: what to write, where, and
  *  the revisions the caller read it from. */
 interface CommitFilesOptions {
-  /** Pin a destructive operation to the exact tree it inspected. */
+  /**
+   * Pin the write to the exact commit the caller inspected: a branch tip that
+   * differs, before the write or by a push that wins the race to the remote,
+   * throws {@link GitFileRevisionConflictError}.
+   */
   expectedCommit?: string;
   files?: Array<{ path: string; content: string }>;
   /** Repo-relative paths to remove from the tree in the same commit. */
@@ -452,13 +456,17 @@ export async function commitMultipleFilesToBranch(
       identEnv,
     );
     const validated = branch === project.defaultBranch && await validateWorkspaceCommit(project, repoPath, parentSha, commitSha);
+    // A pinned commit or a validated tree holds only on the parent it was
+    // checked against: push with a lease on that parent, so a concurrent push
+    // is a revision conflict instead of a raw rejected push.
+    const leased = validated || opts.expectedCommit !== undefined;
     const landedOnRemote = await pushCommitWithRaceRecovery(
       project,
       repoPath,
       branch,
       parentSha,
       commitSha,
-      expectedFileRevision ?? (validated ? { path: branch, sha: null, candidatePaths: [] } : undefined),
+      expectedFileRevision ?? (leased ? { path: branch, sha: null, candidatePaths: [] } : undefined),
       authHost,
     );
     if (landedOnRemote) {

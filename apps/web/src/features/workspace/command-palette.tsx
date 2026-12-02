@@ -395,6 +395,46 @@ export function buildRootSuggestions(
   }).slice(0, limit);
 }
 
+/**
+ * How well a row's visible label answers a query: 0 when the row's name (the
+ * part after the last "·": "Workspace · Usage" → "usage") starts with the query, 1 when every word is
+ * in the label, 2 when only the hidden keywords matched. Rows sort by this,
+ * then by the shorter label, so "usage" lands on Workspace · Usage and "git"
+ * on Workspace · Git rather than on a row that only lists the word.
+ */
+export function paletteLabelTier(label: string, query: string, keywords?: string): number {
+  const q = query.trim().toLowerCase();
+  const text = label.toLowerCase();
+  // The part after the last "·" is the row's name; "Workspace ·" is a
+  // category every account row shares, so it does not count.
+  const name = text.split('·').pop()?.trim() ?? text;
+  if (name.startsWith(q)) return 0;
+  // The first two keywords are the row's own synonyms ("support help"), so
+  // an exact hit there counts as naming the row: "help" lands on Support.
+  const synonyms = (keywords ?? '').toLowerCase().split(/\s+/).slice(0, 2);
+  if (synonyms.includes(q)) return 0;
+  const words = q.split(/\s+/).filter(Boolean);
+  return words.every((w) => text.includes(w)) ? 1 : 2;
+}
+
+/** Rows ordered by {@link paletteLabelTier}, shorter label first; stable otherwise. */
+export function rankByLabel<T extends { label: string; keywords?: string }>(
+  items: T[],
+  query: string,
+): T[] {
+  return items
+    .map((item, index) => ({
+      item,
+      index,
+      tier: paletteLabelTier(item.label, query, item.keywords),
+    }))
+    .sort(
+      (a, b) =>
+        a.tier - b.tier || a.item.label.length - b.item.label.length || a.index - b.index,
+    )
+    .map(({ item }) => item);
+}
+
 /** Words that name a whole sub-command palette, not one row in it. */
 const GENERIC_APPEARANCE_WORDS = ['appearance', 'theme', 'themes', 'wallpaper', 'wallpapers', 'background'];
 
@@ -1372,20 +1412,24 @@ export function CommandPalette() {
     [appearanceItems],
   );
   const rootQueryNamesTheme = useMemo(
-    () => hasQuery && queryNamesChoice(debouncedQuery, 'theme'),
-    [hasQuery, debouncedQuery, queryNamesChoice],
+    () => hasQuery && queryNamesChoice(query, 'theme'),
+    [hasQuery, query, queryNamesChoice],
   );
   const rootQueryNamesWallpaper = useMemo(
-    () => hasQuery && queryNamesChoice(debouncedQuery, 'wallpaper'),
-    [hasQuery, debouncedQuery, queryNamesChoice],
+    () => hasQuery && queryNamesChoice(query, 'wallpaper'),
+    [hasQuery, query, queryNamesChoice],
   );
 
+  // The live query, not the debounced one. This is a local filter over the
+  // registry, cheap per keystroke. On the debounced query the commands
+  // arrived 250 ms after the session rows (which match the live input), so
+  // a session held the highlight and a quick Enter opened it.
   const filteredNavItems = useMemo(() => {
     if (!hasQuery) return rootPaletteItems;
-    const q = debouncedQuery.trim().toLowerCase();
+    const q = query.trim().toLowerCase();
     if (!q) return [];
     const words = q.split(/\s+/).filter(Boolean);
-    return rootPaletteItems.filter((item) => {
+    const matched = rootPaletteItems.filter((item) => {
       if (item.id === 'appearance' && rootQueryNamesTheme) return true;
       if (item.id === 'wallpaper' && rootQueryNamesWallpaper) return true;
       // Exactly the string that becomes the cmdk `value` below, so the two
@@ -1409,7 +1453,8 @@ export function CommandPalette() {
       const haystack = buildPaletteSearchText(item).toLowerCase();
       return words.every((w) => haystack.includes(w));
     });
-  }, [rootPaletteItems, hasQuery, debouncedQuery, rootQueryNamesTheme, rootQueryNamesWallpaper]);
+    return rankByLabel(matched, q);
+  }, [rootPaletteItems, hasQuery, query, rootQueryNamesTheme, rootQueryNamesWallpaper]);
 
   /** The theme and wallpaper sub-command palettes' rows, filtered by their query. */
   const filteredAppearance = useMemo(() => {
@@ -1465,7 +1510,13 @@ export function CommandPalette() {
   );
 
   const filteredSettingsGroups = useMemo(
-    () => (hasQuery ? filterSettingsPaletteGroups(allSettingsGroups, query) : []),
+    () =>
+      hasQuery
+        ? filterSettingsPaletteGroups(allSettingsGroups, query).map((group) => ({
+            ...group,
+            items: rankByLabel(group.items, query),
+          }))
+        : [],
     [allSettingsGroups, hasQuery, query],
   );
 
@@ -1564,6 +1615,16 @@ export function CommandPalette() {
   }, [hasQuery, query, currentSessionId, tHardcodedUi]);
 
   const hasNavResults = filteredNavItems.length > 0;
+  // The Settings groups render before Navigation when their best row names
+  // the query and Navigation's best row only lists it ("security" → the
+  // Security tab, not Workspace · Settings).
+  const settingsFirst = useMemo(() => {
+    const best = (items: { label: string; keywords?: string }[]) =>
+      Math.min(3, ...items.map((item) => paletteLabelTier(item.label, query, item.keywords)));
+    const settingsBest = best(filteredSettingsGroups.flatMap((g) => g.items));
+    const navBest = best(filteredNavItems);
+    return settingsBest < navBest;
+  }, [filteredSettingsGroups, filteredNavItems, query]);
   const hasSessionActionResults = sessionActionItems.length > 0;
 
   const newSession = useNewProjectSession(projectId ?? undefined);
@@ -1698,9 +1759,15 @@ export function CommandPalette() {
     // Instant local matches first, then the server's answer for the rest.
     const local = sorted.filter((s) => sessionMatchesPaletteQuery(s, q));
     const seen = new Set(local.map((s) => s.session_id));
-    const remote = serverSessionMatches.filter((s) => !seen.has(s.session_id));
+    // The server answers the debounced query. Until it catches up with the
+    // input, its rows belong to an older, shorter query ("a" for
+    // "appearance") and would list sessions that do not match.
+    const remote =
+      debouncedQuery === query.trim()
+        ? serverSessionMatches.filter((s) => !seen.has(s.session_id))
+        : [];
     return [...local, ...remote].slice(0, 50);
-  }, [projectSessionsList, query, serverSessionMatches]);
+  }, [projectSessionsList, query, debouncedQuery, serverSessionMatches]);
 
   const rootSessionResults = useMemo(() => {
     if (!hasQuery || !projectId) return [];
@@ -2517,11 +2584,111 @@ export function CommandPalette() {
     [goToPage, queryNamesChoice, query],
   );
 
+  // The Navigation and Settings groups of a root search, rendered in
+  // `settingsFirst` order below.
+  const navBlock = (
+    <>
+      {hasNavResults && (
+        <CommandGroup heading="Navigation" forceMount>
+          {filteredNavItems.map((item) => {
+            const Icon = item.icon;
+            const isToggleSidebar = item.id === 'toggle-sidebar';
+            const isTogglePanelMode = item.id === 'toggle-panel-mode';
+            const SidebarIcon = isToggleSidebar
+              ? sidebarOpen
+                ? PanelLeftClose
+                : PanelLeftIcon
+              : Icon;
+            const displayLabel = isToggleSidebar
+              ? sidebarOpen
+                ? tHardcodedUi.raw('i18nComplete.text9da0bf42ad07')
+                : tHardcodedUi.raw('i18nComplete.text2060803eeb71')
+              : isTogglePanelMode
+                ? panelMode === 'easy'
+                  ? tHardcodedUi.raw('i18nComplete.text5f7c8d97889a')
+                  : tHardcodedUi.raw('i18nComplete.text9b21dbb9a947')
+                : item.label;
+            const submenuPage = SUBMENU_PAGE_BY_ID[item.id];
+
+            return (
+              <CommandItem
+                key={item.id}
+                value={buildPaletteSearchText(item)}
+                onSelect={() =>
+                  submenuPage ? openSubPalette(submenuPage) : handleRegistryItem(item)
+                }
+                disabled={item.id === 'new-session' && isCreating}
+              >
+                {item.id === 'new-session' && isCreating ? (
+                  <Loading className="text-muted-foreground size-4 shrink-0" />
+                ) : (
+                  <SidebarIcon className="size-4" />
+                )}
+                <span className="flex-1">{displayLabel}</span>
+                {item.id === 'review-changes' && openChangeRequestCount > 0 && (
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {openChangeRequestCount}
+                  </span>
+                )}
+                {item.shortcut && <CommandShortcut>{item.shortcut}</CommandShortcut>}
+                {submenuPage && (
+                  <ChevronRight className="text-muted-foreground size-3" />
+                )}
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      )}
+    </>
+  );
+  const settingsBlock = (
+    <>
+      {/* One group per rail group, headings and order intact.
+          Flattening them would strip the only thing that tells
+          Workspace › General and Organization › General apart —
+          the same reason `filterRailGroups` keeps the rail's
+          groups through a search. */}
+      {filteredSettingsGroups.map((group) => (
+        <CommandGroup
+          key={group.label}
+          heading={`Preferences · ${group.label}`}
+          forceMount
+        >
+          {group.items.map((item) => {
+            const SettingsIcon = item.icon;
+            const submenuPage = SETTINGS_TAB_SUBMENU_PAGE[item.tab];
+            return (
+              <CommandItem
+                key={item.id}
+                // `item.tab` is deliberately absent — an internal
+                // slug, same class as the registry `id` dropped
+                // from the Navigation rows above.
+                value={sanitizeCmdkValue(
+                  `settings ${settingsPaletteSearchText(item)}`,
+                )}
+                onSelect={() =>
+                  submenuPage ? goToPage(submenuPage) : openSettingsTab(item.tab)
+                }
+              >
+                <SettingsIcon className="size-4" />
+                <span className="flex-1">{item.label}</span>
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      ))}
+    </>
+  );
+
   return (
     <>
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
+        // The palette filters and orders every row itself (each group is
+        // `forceMount`); the core's own score would re-sort rows within a
+        // group and undo `rankByLabel`.
+        shouldFilter={false}
         // Pinned at 17vh, not centred: the input stays put while the list
         // under it grows or shrinks between pages, so the eye never has to
         // re-find the field after a page change.
@@ -2832,92 +2999,17 @@ export function CommandPalette() {
                       </CommandGroup>
                     )}
 
-                    {hasNavResults && (
-                      <CommandGroup heading="Navigation" forceMount>
-                        {filteredNavItems.map((item) => {
-                          const Icon = item.icon;
-                          const isToggleSidebar = item.id === 'toggle-sidebar';
-                          const isTogglePanelMode = item.id === 'toggle-panel-mode';
-                          const SidebarIcon = isToggleSidebar
-                            ? sidebarOpen
-                              ? PanelLeftClose
-                              : PanelLeftIcon
-                            : Icon;
-                          const displayLabel = isToggleSidebar
-                            ? sidebarOpen
-                              ? tHardcodedUi.raw('i18nComplete.text9da0bf42ad07')
-                              : tHardcodedUi.raw('i18nComplete.text2060803eeb71')
-                            : isTogglePanelMode
-                              ? panelMode === 'easy'
-                                ? tHardcodedUi.raw('i18nComplete.text5f7c8d97889a')
-                                : tHardcodedUi.raw('i18nComplete.text9b21dbb9a947')
-                              : item.label;
-                          const submenuPage = SUBMENU_PAGE_BY_ID[item.id];
-
-                          return (
-                            <CommandItem
-                              key={item.id}
-                              value={buildPaletteSearchText(item)}
-                              onSelect={() =>
-                                submenuPage ? openSubPalette(submenuPage) : handleRegistryItem(item)
-                              }
-                              disabled={item.id === 'new-session' && isCreating}
-                            >
-                              {item.id === 'new-session' && isCreating ? (
-                                <Loading className="text-muted-foreground size-4 shrink-0" />
-                              ) : (
-                                <SidebarIcon className="size-4" />
-                              )}
-                              <span className="flex-1">{displayLabel}</span>
-                              {item.id === 'review-changes' && openChangeRequestCount > 0 && (
-                                <span className="text-muted-foreground text-xs tabular-nums">
-                                  {openChangeRequestCount}
-                                </span>
-                              )}
-                              {item.shortcut && <CommandShortcut>{item.shortcut}</CommandShortcut>}
-                              {submenuPage && (
-                                <ChevronRight className="text-muted-foreground size-3" />
-                              )}
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
+                    {settingsFirst ? (
+                      <>
+                        {settingsBlock}
+                        {navBlock}
+                      </>
+                    ) : (
+                      <>
+                        {navBlock}
+                        {settingsBlock}
+                      </>
                     )}
-
-                    {/* One group per rail group, headings and order intact.
-                        Flattening them would strip the only thing that tells
-                        Workspace › General and Organization › General apart —
-                        the same reason `filterRailGroups` keeps the rail's
-                        groups through a search. */}
-                    {filteredSettingsGroups.map((group) => (
-                      <CommandGroup
-                        key={group.label}
-                        heading={`Preferences · ${group.label}`}
-                        forceMount
-                      >
-                        {group.items.map((item) => {
-                          const SettingsIcon = item.icon;
-                          const submenuPage = SETTINGS_TAB_SUBMENU_PAGE[item.tab];
-                          return (
-                            <CommandItem
-                              key={item.id}
-                              // `item.tab` is deliberately absent — an internal
-                              // slug, same class as the registry `id` dropped
-                              // from the Navigation rows above.
-                              value={sanitizeCmdkValue(
-                                `settings ${settingsPaletteSearchText(item)}`,
-                              )}
-                              onSelect={() =>
-                                submenuPage ? goToPage(submenuPage) : openSettingsTab(item.tab)
-                              }
-                            >
-                              <SettingsIcon className="size-4" />
-                              <span className="flex-1">{item.label}</span>
-                            </CommandItem>
-                          );
-                        })}
-                      </CommandGroup>
-                    ))}
 
                     {hasMemoryResults && (
                       <CommandGroup heading={tMemory('palette.heading')} forceMount>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildPaletteSearchText, queryIsGeneric } from '@/features/workspace/command-palette';
+import { buildPaletteSearchText, isAppearanceChoice, queryIsGeneric, rankByLabel } from '@/features/workspace/command-palette';
 import {
   type SettingsPaletteParams,
   settingsPaletteGroups,
@@ -550,5 +550,33 @@ describe('opening a theme or wallpaper sub-command palette', () => {
     for (const query of ['dither', 'tokyo night', 'dark']) {
       expect({ query, generic: queryIsGeneric(query) }).toEqual({ query, generic: false });
     }
+  });
+});
+
+describe('a feature row that names the query ranks first', () => {
+  // The palette filters on label + keywords and then ranks by the visible
+  // label, so a row that only lists the word never outranks the row named by it.
+  const firstHit = (query: string) => {
+    const words = query.toLowerCase().split(/\s+/);
+    const matched = getItemsForSurface('commandPalette').filter(
+      (item) =>
+        !isAppearanceChoice(item) &&
+        words.every((w) => buildPaletteSearchText(item).toLowerCase().includes(w)),
+    );
+    return rankByLabel(matched, query)[0]?.id;
+  };
+
+  test.each([
+    ['usage', 'account-usage'],
+    ['git', 'account-git'],
+    ['help', 'support'],
+    ['trigger', 'proj-triggers'],
+    ['secret', 'proj-secrets'],
+    ['member', 'proj-members'],
+    ['invite', 'proj-members'],
+    ['logout', 'logout'],
+    ['workspace', 'nav-projects'],
+  ])('"%s" ranks %s first', (query, id) => {
+    expect(firstHit(query)).toBe(id);
   });
 });

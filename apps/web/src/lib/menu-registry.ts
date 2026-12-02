@@ -755,7 +755,7 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/artifacts',
     requiresProject: true,
     requiresFlag: 'artifacts',
-    keywords: 'artifacts docs doc slides deck presentation board design dashboard page published share',
+    keywords: 'artifacts artefacts artefact docs doc slides deck presentation board design dashboard page published share',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row

@@ -696,9 +696,12 @@ export function ComposerCard({
       shape the reply; this row carries what you bring to the message and
       what it costs. See `composer-underbar.tsx` for the layout rationale.
     */}
+    {/* A take hides the toolbar row INSIDE the card (`DictationBar` takes it,
+        which also takes the inline underbar on the project home). This row
+        under the card stays: attach, agent and the context ring keep working
+        while you dictate on a session page. */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
-        hidden={recording}
         hideAgentPicker={hideAgentPicker}
         onAttachClick={handleAttachClick}
         mentionCategories={mentionCategories}

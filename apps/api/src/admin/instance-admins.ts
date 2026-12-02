@@ -10,14 +10,18 @@
  *    make any user an admin, an SSO user included. An admin grants and revokes
  *    it in the console (`instance-admins-routes.ts`).
  *
- * An SSO user's email proves nothing outside its IdP's account (any account
- * admin can register an IdP that asserts any address), so every row carries
- * the name of the account whose IdP signed the user in: the person who grants
- * sees whose SSO it is.
+ * An SSO user's email proves nothing outside its IdP's account: any account
+ * admin can register an IdP that asserts any address, and names their account
+ * as they like. So every row carries `email_trusted` (`iam/email-trust.ts`,
+ * the rule every email-keyed decision uses) and the signing account's id, and
+ * a grant to an identity whose email is not proven needs an explicit
+ * `allowUnverifiedEmail`: one click on a search result never makes a
+ * stranger's look-alike account an admin.
  */
 import { platformUserRoles } from '@kortix/db';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { config } from '../config';
+import { emailTrustedSql } from '../iam/email-trust';
 import { nonSsoIdentitySql, ssoProviderIdOf } from '../shared/auth-identity';
 import { db } from '../shared/db';
 import type { PlatformRole } from '../shared/platform-roles';
@@ -30,8 +34,12 @@ export interface InstanceUser {
   email: string | null;
   /** Signed in through a SAML IdP. */
   sso: boolean;
-  /** The account whose IdP signs this user in; null when not SSO or unknown. */
+  /** The account whose IdP signs this user in; null when not SSO or unknown. Set by that account's admin. */
   sso_account_name: string | null;
+  /** That account's id: unlike the name, its admin cannot choose it. */
+  sso_account_id: string | null;
+  /** The email is proof the user owns the address (`iam/email-trust.ts`), not only what an IdP asserted. */
+  email_trusted: boolean;
   is_admin: boolean;
 }
 
@@ -41,6 +49,8 @@ export interface InstanceAdmin {
   email: string | null;
   sso: boolean;
   sso_account_name: string | null;
+  sso_account_id: string | null;
+  email_trusted: boolean;
   role: 'admin' | 'super_admin';
   /** Listed in `KORTIX_PLATFORM_ADMIN_EMAILS`: only the server config removes it. */
   from_config: boolean;
@@ -59,7 +69,9 @@ export interface InstanceAdminsView {
   admins: InstanceAdmin[];
 }
 
-export type GrantResult = { ok: true } | { ok: false; code: 'user_not_found' };
+export type GrantResult =
+  | { ok: true; emailTrusted: boolean; ssoAccountId: string | null }
+  | { ok: false; code: 'user_not_found' | 'instance_admin_email_unverified' };
 
 export type RevokeResult =
   | { ok: true }
@@ -85,7 +97,8 @@ const ssoAccountJoin = sql`
     ON sp.supabase_sso_provider_id::text = ${ssoProviderIdOf(sql`u`)}
   LEFT JOIN kortix.accounts sa ON sa.account_id = sp.account_id`;
 
-const ssoColumns = sql`NOT ${nonSsoIdentitySql(sql`u`)} AS sso, sa.name AS sso_account_name`;
+const ssoColumns = sql`NOT ${nonSsoIdentitySql(sql`u`)} AS sso, sa.name AS sso_account_name,
+  sa.account_id::text AS sso_account_id, ${emailTrustedSql(sql`u`)} AS email_trusted`;
 
 function rowsOf<T>(result: unknown): T[] {
   return (Array.isArray(result) ? result : ((result as { rows?: T[] }).rows ?? [])) as T[];
@@ -104,6 +117,8 @@ export async function listInstanceAdmins(): Promise<InstanceAdmin[]> {
     email: string | null;
     sso: boolean;
     sso_account_name: string | null;
+    sso_account_id: string | null;
+    email_trusted: boolean;
     granted_by_email: string | null;
   }>(
     await db.execute(sql`
@@ -133,6 +148,8 @@ export async function listInstanceAdmins(): Promise<InstanceAdmin[]> {
     email: row.email,
     sso: row.sso,
     sso_account_name: row.sso_account_name,
+    sso_account_id: row.sso_account_id,
+    email_trusted: row.email_trusted,
     role: row.role,
     from_config: configUserIds.has(row.user_id),
     granted: true,
@@ -158,6 +175,9 @@ function configAdmin(userId: string | null, email: string): InstanceAdmin {
     email,
     sso: false,
     sso_account_name: null,
+    sso_account_id: null,
+    // The server config names this address; the allowlist matches only a non-SSO login.
+    email_trusted: true,
     role: 'admin',
     from_config: true,
     granted: false,
@@ -187,12 +207,26 @@ export async function searchInstanceUsers(query: string): Promise<InstanceUser[]
   );
 }
 
-/** Make a user an instance admin. A super admin stays a super admin. */
-export async function grantInstanceAdmin(userId: string, grantedBy: string): Promise<GrantResult> {
-  const user = rowsOf<{ id: string }>(
-    await db.execute(sql`SELECT id::text AS id FROM auth.users WHERE id = ${userId} AND deleted_at IS NULL`),
+/**
+ * Make a user an instance admin. A super admin stays a super admin. A user
+ * whose email is not proven (an IdP asserted it, or Auth auto-confirmed the
+ * sign-up) needs `allowUnverifiedEmail`: the caller confirmed whose account it is.
+ */
+export async function grantInstanceAdmin(
+  userId: string,
+  grantedBy: string,
+  opts: { allowUnverifiedEmail?: boolean } = {},
+): Promise<GrantResult> {
+  const [user] = rowsOf<{ email_trusted: boolean; sso_account_id: string | null }>(
+    await db.execute(sql`
+      SELECT ${emailTrustedSql(sql`u`)} AS email_trusted, sa.account_id::text AS sso_account_id
+        FROM auth.users u
+        ${ssoAccountJoin}
+       WHERE u.id = ${userId} AND u.deleted_at IS NULL
+       LIMIT 1`),
   );
-  if (user.length === 0) return { ok: false, code: 'user_not_found' };
+  if (!user) return { ok: false, code: 'user_not_found' };
+  if (!user.email_trusted && !opts.allowUnverifiedEmail) return { ok: false, code: 'instance_admin_email_unverified' };
   await db
     .insert(platformUserRoles)
     .values({ accountId: userId, role: 'admin', grantedBy })
@@ -201,7 +235,7 @@ export async function grantInstanceAdmin(userId: string, grantedBy: string): Pro
       set: { role: 'admin', grantedBy, createdAt: sql`now()` },
       setWhere: eq(platformUserRoles.role, 'user'),
     });
-  return { ok: true };
+  return { ok: true, emailTrusted: user.email_trusted, ssoAccountId: user.sso_account_id };
 }
 
 /**

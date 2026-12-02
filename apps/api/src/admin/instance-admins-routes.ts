@@ -3,7 +3,9 @@
  *
  * Lists the instance's admins (server config and granted), finds users to add,
  * grants and revokes the admin role by user id, so an SSO user can be an
- * admin too. Who may grant and revoke: `canManageInstanceAdmins`.
+ * admin too. Who may grant and revoke: `canManageInstanceAdmins`. A user whose
+ * email is not proven (`email_trusted: false`) is granted only with
+ * `allow_unverified_email: true`, after the caller confirmed whose account it is.
  *
  * `admin/index.ts` calls `registerInstanceAdminsRoutes()` after its
  * `supabaseAuth` + `requireAdmin` gate, so every route here already has a
@@ -33,6 +35,8 @@ const InstanceAdmin = z
     email: z.string().nullable(),
     sso: z.boolean(),
     sso_account_name: z.string().nullable(),
+    sso_account_id: z.string().nullable(),
+    email_trusted: z.boolean(),
     role: z.enum(['admin', 'super_admin']),
     from_config: z.boolean(),
     granted: z.boolean(),
@@ -47,6 +51,8 @@ const InstanceUser = z
     email: z.string().nullable(),
     sso: z.boolean(),
     sso_account_name: z.string().nullable(),
+    sso_account_id: z.string().nullable(),
+    email_trusted: z.boolean(),
     is_admin: z.boolean(),
   })
   .openapi('InstanceUser');
@@ -80,7 +86,7 @@ function callerRole(c: Context<AppEnv>): PlatformRole {
   return (c.get('platformRole') as PlatformRole | undefined) ?? 'user';
 }
 
-async function audit(c: Context<AppEnv>, action: string, userId: string) {
+async function audit(c: Context<AppEnv>, action: string, userId: string, after: Record<string, unknown>) {
   try {
     const { recordAuditEvent } = await import('../shared/audit');
     await recordAuditEvent({
@@ -89,7 +95,7 @@ async function audit(c: Context<AppEnv>, action: string, userId: string) {
       action,
       resourceType: 'user',
       resourceId: userId,
-      after: { platform_role: action.endsWith('.grant') ? 'admin' : 'user' },
+      after,
       ip: requestClientIp(c),
       userAgent: c.req.header('user-agent') || null,
     });
@@ -154,22 +160,49 @@ export function registerInstanceAdminsRoutes(): void {
       tags: ['admin'],
       summary: 'Make a user an instance admin',
       ...auth,
-      request: { params: z.object({ userId: z.string() }) },
+      description:
+        'Grants by user id. A user whose email is not proven (an IdP asserted it, or Auth auto-confirmed the sign-up) answers 409 `instance_admin_email_unverified` unless the body says `allow_unverified_email: true`.',
+      request: {
+        params: z.object({ userId: z.string() }),
+        body: {
+          required: false,
+          content: { 'application/json': { schema: z.object({ allow_unverified_email: z.boolean().optional() }) } },
+        },
+      },
       responses: {
         200: json(z.object({ ok: z.literal(true) }), 'The user is an admin'),
         403: json(ErrorBody, 'The caller may not add admins'),
         404: json(ErrorBody, 'No such user'),
+        409: json(ErrorBody, 'The email is not proven and the body did not allow it'),
         ...errors(401),
       },
     }),
     async (c) => {
       if (!canManageInstanceAdmins(callerRole(c))) return c.json(MANAGE_DENIED, 403);
       const userId = c.req.param('userId');
+      const body = (await c.req.json().catch(() => null)) as { allow_unverified_email?: unknown } | null;
+      const allowUnverifiedEmail = body?.allow_unverified_email === true;
       const result = isUuid(userId)
-        ? await grantInstanceAdmin(userId, c.get('userId') as string)
+        ? await grantInstanceAdmin(userId, c.get('userId') as string, { allowUnverifiedEmail })
         : ({ ok: false, code: 'user_not_found' } as const);
-      if (!result.ok) return c.json({ error: 'No such user', code: result.code }, 404);
-      await audit(c, 'admin.instance_admin.grant', userId);
+      if (!result.ok) {
+        if (result.code === 'instance_admin_email_unverified') {
+          return c.json(
+            {
+              error:
+                "This user's email is not verified: an SSO provider asserted it, so the account may belong to someone else. Confirm whose account it is, then grant with allow_unverified_email.",
+              code: result.code,
+            },
+            409,
+          );
+        }
+        return c.json({ error: 'No such user', code: result.code }, 404);
+      }
+      await audit(c, 'admin.instance_admin.grant', userId, {
+        platform_role: 'admin',
+        email_trusted: result.emailTrusted,
+        sso_account_id: result.ssoAccountId,
+      });
       return c.json({ ok: true as const }, 200);
     },
   );
@@ -202,7 +235,7 @@ export function registerInstanceAdminsRoutes(): void {
         const { status, error } = REVOKE_ERRORS[result.code];
         return c.json({ error, code: result.code }, status);
       }
-      await audit(c, 'admin.instance_admin.revoke', userId);
+      await audit(c, 'admin.instance_admin.revoke', userId, { platform_role: 'user' });
       return c.json({ ok: true as const }, 200);
     },
   );

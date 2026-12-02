@@ -34,15 +34,18 @@ async function passwordUser(email: string): Promise<string> {
   return id;
 }
 
-/** An SSO user signed in through the IdP of a Kortix account named `accountName`. */
-async function ssoUser(email: string, accountName: string): Promise<string> {
+/**
+ * An SSO user signed in through the IdP of a Kortix account named `accountName`.
+ * `verified`: that account proved control of `example.test`, so the email is trusted.
+ */
+async function ssoUser(email: string, accountName: string, verified = false): Promise<string> {
   const id = crypto.randomUUID();
   const idp = crypto.randomUUID();
   const accountId = crypto.randomUUID();
   await db.execute(sql`insert into kortix.accounts (account_id, name) values (${accountId}::uuid, ${accountName})`);
   await db.execute(sql`
-    insert into kortix.account_sso_providers (account_id, supabase_sso_provider_id, name, primary_domain)
-    values (${accountId}::uuid, ${idp}::uuid, 'IdP', 'example.test')`);
+    insert into kortix.account_sso_providers (account_id, supabase_sso_provider_id, name, primary_domain, domain_verified_at)
+    values (${accountId}::uuid, ${idp}::uuid, 'IdP', 'example.test', ${verified ? sql`now()` : sql`null`})`);
   await db.execute(sql`
     insert into auth.users (id, email, is_sso_user, raw_app_meta_data)
     values (${id}::uuid, ${email}, true, ${JSON.stringify({ provider: `sso:${idp}`, providers: [`sso:${idp}`] })}::jsonb)`);
@@ -77,21 +80,35 @@ describe('instance admins', () => {
     expect(await getPlatformRole(member)).toBe('user');
     expect((await newWorkspaceRestriction(member))?.status).toBe(403);
 
-    expect(await grantInstanceAdmin(member, operator)).toEqual({ ok: true });
+    // An IdP that never proved the domain only asserted this email: one call never grants it.
+    expect(await grantInstanceAdmin(member, operator)).toEqual({ ok: false, code: 'instance_admin_email_unverified' });
+    expect(await getPlatformRole(member)).toBe('user');
+
+    expect(await grantInstanceAdmin(member, operator, { allowUnverifiedEmail: true })).toMatchObject({
+      ok: true,
+      emailTrusted: false,
+    });
 
     expect(await getPlatformRole(member)).toBe('admin');
     expect(await newWorkspaceRestriction(member)).toBeNull();
   });
 
+  test('an SSO user whose account verified the domain is trusted and granted in one call', async () => {
+    const member = await ssoUser(`verified-${RUN}@example.test`, `Verified ${RUN}`, true);
+    expect(await grantInstanceAdmin(member, operator)).toMatchObject({ ok: true, emailTrusted: true });
+    expect(await getPlatformRole(member)).toBe('admin');
+  });
+
   test('the list shows config and granted admins, with whose SSO signs each in', async () => {
     const member = await ssoUser(`listed-${RUN}@example.test`, `Listed ${RUN}`);
-    await grantInstanceAdmin(member, operator);
+    await grantInstanceAdmin(member, operator, { allowUnverifiedEmail: true });
 
     const admins = await listInstanceAdmins();
     expect(admins.find((a) => a.user_id === member)).toMatchObject({
       email: `listed-${RUN}@example.test`,
       sso: true,
       sso_account_name: `Listed ${RUN}`,
+      email_trusted: false,
       role: 'admin',
       from_config: false,
       granted: true,
@@ -107,9 +124,16 @@ describe('instance admins', () => {
   test('the picker finds SSO and password users by part of their email', async () => {
     const sso = await ssoUser(`picker-${RUN}@example.test`, `Picker ${RUN}`);
     const users = await searchInstanceUsers(`picker-${RUN}`);
-    expect(users).toEqual([
-      { user_id: sso, email: `picker-${RUN}@example.test`, sso: true, sso_account_name: `Picker ${RUN}`, is_admin: false },
-    ]);
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({
+      user_id: sso,
+      email: `picker-${RUN}@example.test`,
+      sso: true,
+      sso_account_name: `Picker ${RUN}`,
+      email_trusted: false,
+      is_admin: false,
+    });
+    expect(users[0].sso_account_id).toMatch(/^[0-9a-f-]{36}$/);
     expect((await searchInstanceUsers(`operator-${RUN}`))[0]).toMatchObject({ user_id: operator, is_admin: true });
     // LIKE wildcards in the query match themselves only.
     expect(await searchInstanceUsers(`%${RUN}%`)).toEqual([]);
@@ -134,7 +158,7 @@ describe('instance admins', () => {
 
   test('revoke refuses the caller, a config admin and, for an admin, a super admin', async () => {
     const admin = await passwordUser(`admin-${RUN}@example.test`);
-    await grantInstanceAdmin(admin, operator);
+    await grantInstanceAdmin(admin, operator, { allowUnverifiedEmail: true });
     const superAdmin = await passwordUser(`super-${RUN}@example.test`);
     await db.execute(sql`insert into kortix.platform_user_roles (account_id, role) values (${superAdmin}::uuid, 'super_admin')`);
 
@@ -151,7 +175,7 @@ describe('instance admins', () => {
       code: 'instance_admin_super_admin',
     });
     // Granting never demotes a super admin.
-    await grantInstanceAdmin(superAdmin, operator);
+    await grantInstanceAdmin(superAdmin, operator, { allowUnverifiedEmail: true });
     expect(await getPlatformRole(superAdmin)).toBe('super_admin');
 
     expect(await revokeInstanceAdmin(admin, { userId: operator, role: 'admin' })).toEqual({ ok: true });

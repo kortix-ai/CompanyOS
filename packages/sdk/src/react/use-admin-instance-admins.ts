@@ -13,8 +13,12 @@ export interface AdminInstanceAdmin {
   email: string | null;
   /** Signs in through a SAML IdP. */
   sso: boolean;
-  /** The account whose IdP signs this user in. */
+  /** The account whose IdP signs this user in. Set by that account's admin. */
   sso_account_name: string | null;
+  /** That account's id: unlike the name, its admin cannot choose it. */
+  sso_account_id: string | null;
+  /** The email is proof the user owns the address, not only what an IdP asserted. */
+  email_trusted: boolean;
   role: 'admin' | 'super_admin';
   /** Set in the server config: only the config removes it. */
   from_config: boolean;
@@ -37,7 +41,11 @@ export interface AdminInstanceUser {
   user_id: string;
   email: string | null;
   sso: boolean;
+  /** Set by the signing account's admin: never proof of identity on its own. */
   sso_account_name: string | null;
+  sso_account_id: string | null;
+  /** False: an IdP only asserted this email, so the account may belong to someone else. */
+  email_trusted: boolean;
   is_admin: boolean;
 }
 
@@ -80,12 +88,21 @@ export function useAdminInstanceAdminCandidates(query: string) {
   });
 }
 
-/** Make a user an instance admin, by user id. */
+/**
+ * Make a user an instance admin, by user id. A user whose email is not proven
+ * (`email_trusted: false`) rejects with an `ApiError` whose code is
+ * `instance_admin_email_unverified` unless `allowUnverifiedEmail` is set,
+ * after the person granting confirmed whose account it is.
+ */
 export function useAdminGrantInstanceAdmin() {
   const queryClient = useQueryClient();
-  return useMutation<void, Error, { userId: string }>({
-    mutationFn: async ({ userId }) => {
-      const response = await backendApi.put(adminInstanceAdminPath(userId), undefined, { showErrors: false });
+  return useMutation<void, Error, { userId: string; allowUnverifiedEmail?: boolean }>({
+    mutationFn: async ({ userId, allowUnverifiedEmail }) => {
+      const response = await backendApi.put(
+        adminInstanceAdminPath(userId),
+        allowUnverifiedEmail ? { allow_unverified_email: true } : undefined,
+        { showErrors: false },
+      );
       if (response.error) throw response.error;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: INSTANCE_ADMINS_KEY }),

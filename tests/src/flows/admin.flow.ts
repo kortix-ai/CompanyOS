@@ -1560,9 +1560,10 @@ flow(
       await ctx.step("the picker finds the SSO member by part of the email; one character → 400", async () => {
         const r = await sa.get("/v1/admin/api/instance-admins/candidates", { query: { q: member.email!.slice(0, 24) } });
         r.status(200);
-        const found = r.json<{ users: Array<{ user_id: string; sso: boolean; is_admin: boolean }> }>().users;
+        const found = r.json<{ users: Array<{ user_id: string; sso: boolean; email_trusted: boolean; is_admin: boolean }> }>().users;
         const row = found.find((u) => u.user_id === member.userId);
-        if (!row || row.sso !== true || row.is_admin !== false) {
+        // The fixture IdP never proved its domain: the email is only asserted.
+        if (!row || row.sso !== true || row.email_trusted !== false || row.is_admin !== false) {
           throw new Error(`picker row for the SSO member is wrong: ${JSON.stringify(row ?? found)}`);
         }
         (await sa.get("/v1/admin/api/instance-admins/candidates", { query: { q: "a" } })).status(400);
@@ -1577,8 +1578,20 @@ flow(
           .has("$.code", "instance_admin_manage_denied");
       });
 
-      await ctx.step("the super admin grants the SSO member → 200; the member is an admin", async () => {
+      await ctx.step("an IdP-asserted email is never granted in one call → 409 instance_admin_email_unverified", async () => {
         (await sa.put("/v1/admin/api/instance-admins/:userId", undefined, { params: { userId: member.userId! } }))
+          .status(409)
+          .body()
+          .has("$.code", "instance_admin_email_unverified");
+        (await sso.get("/v1/user-roles")).status(200).body().has("$.isAdmin", false);
+      });
+
+      await ctx.step("the super admin confirms (allow_unverified_email) → 200; the member is an admin", async () => {
+        (await sa.put(
+          "/v1/admin/api/instance-admins/:userId",
+          { allow_unverified_email: true },
+          { params: { userId: member.userId! } },
+        ))
           .status(200)
           .body()
           .has("$.ok", true);
@@ -1586,7 +1599,14 @@ flow(
         const list = await sso.get("/v1/admin/api/instance-admins");
         list.status(200).body().has("$.can_manage", false).exists("$.workspace_creation");
         const row = list.json<{ admins: Array<Record<string, unknown>> }>().admins.find((a) => a.user_id === member.userId);
-        if (!row || row.sso !== true || row.granted !== true || row.from_config !== false || row.granted_by_email !== superAdmin.email) {
+        if (
+          !row ||
+          row.sso !== true ||
+          row.email_trusted !== false ||
+          row.granted !== true ||
+          row.from_config !== false ||
+          row.granted_by_email !== superAdmin.email
+        ) {
           throw new Error(`list row for the granted SSO member is wrong: ${JSON.stringify(row)}`);
         }
       });

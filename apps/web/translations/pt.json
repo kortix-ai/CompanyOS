@@ -21617,7 +21617,12 @@
       "text93c97e7a1a67": "{value0} agora é administrador.",
       "textf6ff0805b7bf": "{value0} não é mais administrador.",
       "text4e34261c4390": "Não foi possível alterar os administradores.",
-      "text1a71221d0f95": "Não foi possível carregar os administradores: {value0}"
+      "text1a71221d0f95": "Não foi possível carregar os administradores: {value0}",
+      "textcadc8ba2da41": "E-mail não verificado",
+      "text1bf7b3dade91": "Tornar {value0} administrador?",
+      "textb448661eefae": "A pessoa poderá abrir este console e gerenciar este servidor.",
+      "text87e058c3675b": "Este e-mail não está verificado. O provedor SSO da conta {value0} (id {value1}) o informou, então este login pode pertencer a outra pessoa. Torne-o administrador só se souber quem entra por esse provedor.",
+      "text7085530253b0": "Este e-mail não está verificado: este servidor confirma cadastros sem e-mail, então o endereço é de quem se cadastrou primeiro. Torne-o administrador só se souber quem se cadastrou."
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",

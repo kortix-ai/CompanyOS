@@ -21617,7 +21617,12 @@
       "text93c97e7a1a67": "{value0} ist jetzt Admin.",
       "textf6ff0805b7bf": "{value0} ist kein Admin mehr.",
       "text4e34261c4390": "Admins konnten nicht geändert werden.",
-      "text1a71221d0f95": "Admins konnten nicht geladen werden: {value0}"
+      "text1a71221d0f95": "Admins konnten nicht geladen werden: {value0}",
+      "textcadc8ba2da41": "E-Mail nicht verifiziert",
+      "text1bf7b3dade91": "{value0} zum Admin machen?",
+      "textb448661eefae": "Die Person kann diese Konsole öffnen und diesen Server verwalten.",
+      "text87e058c3675b": "Diese E-Mail ist nicht verifiziert. Der SSO-Anbieter des Kontos {value0} (ID {value1}) hat sie angegeben, daher kann diese Anmeldung jemand anderem gehören. Mach sie nur zum Admin, wenn du weißt, wer sich über diesen Anbieter anmeldet.",
+      "text7085530253b0": "Diese E-Mail ist nicht verifiziert: Dieser Server bestätigt Registrierungen ohne E-Mail, daher gehört die Adresse dem, der sich zuerst registriert hat. Mach sie nur zum Admin, wenn du weißt, wer sich registriert hat."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",

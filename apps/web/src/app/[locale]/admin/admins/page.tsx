@@ -32,6 +32,7 @@ import {
   useAdminInstanceAdmins,
   useAdminRevokeInstanceAdmin,
   type AdminInstanceAdmin,
+  type AdminInstanceUser,
 } from '@kortix/sdk/react';
 
 import { useAuth } from '@/features/providers/auth-provider';
@@ -56,6 +57,22 @@ function source(admin: AdminInstanceAdmin, t: Translate) {
   return admin.granted_by_email ? t('text0b3ed3c66487', { value0: admin.granted_by_email }) : t.raw('texta4f100d2c0f7');
 }
 
+/** The grant dialog's body: an unproven email says plainly who vouched for it. */
+function grantWarning(user: AdminInstanceUser, t: Translate) {
+  if (user.email_trusted) return t.raw('textb448661eefae');
+  if (user.sso) {
+    return t('text87e058c3675b', {
+      value0: user.sso_account_name ?? '—',
+      value1: user.sso_account_id?.slice(0, 8) ?? '—',
+    });
+  }
+  return t.raw('text7085530253b0');
+}
+
+function UnverifiedBadge({ person, t }: { person: { email_trusted: boolean }; t: Translate }) {
+  return person.email_trusted ? null : <Badge variant="outline">{t.raw('textcadc8ba2da41')}</Badge>;
+}
+
 function errorMessage(err: unknown, t: Translate) {
   return err instanceof Error && err.message ? err.message : t.raw('text4e34261c4390');
 }
@@ -65,12 +82,17 @@ function AddAdmin() {
   const [query, setQuery] = useState('');
   const { data: users, isFetching } = useAdminInstanceAdminCandidates(useDebounce(query));
   const grant = useAdminGrantInstanceAdmin();
+  const [granting, setGranting] = useState<AdminInstanceUser | null>(null);
   const searching = query.trim().length >= 2;
 
-  async function makeAdmin(userId: string, email: string | null) {
+  // Every grant is confirmed in a dialog. An unproven email is granted only
+  // through it: the API refuses one without `allow_unverified_email`.
+  async function confirmGrant() {
+    if (!granting) return;
     try {
-      await grant.mutateAsync({ userId });
-      successToast(t('text93c97e7a1a67', { value0: email ?? userId }));
+      await grant.mutateAsync({ userId: granting.user_id, allowUnverifiedEmail: !granting.email_trusted });
+      successToast(t('text93c97e7a1a67', { value0: granting.email ?? granting.user_id }));
+      setGranting(null);
     } catch (err) {
       errorToast(errorMessage(err, t));
     }
@@ -88,8 +110,13 @@ function AddAdmin() {
               <TableBody>
                 {users.map((user) => (
                   <TableRow key={user.user_id}>
-                    <TableCell className="w-full max-w-0 truncate text-sm" title={user.email ?? undefined}>
-                      {user.email}
+                    <TableCell className="w-full max-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate text-sm" title={user.email ?? undefined}>
+                          {user.email}
+                        </span>
+                        <UnverifiedBadge person={user} t={t} />
+                      </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-xs whitespace-nowrap">{signIn(user, t)}</TableCell>
                     <TableCell className="text-right whitespace-nowrap">
@@ -100,7 +127,7 @@ function AddAdmin() {
                           size="xs"
                           variant="outline"
                           disabled={grant.isPending}
-                          onClick={() => void makeAdmin(user.user_id, user.email)}
+                          onClick={() => setGranting(user)}
                         >
                           {t.raw('text34d9bc4dab71')}
                         </Button>
@@ -113,6 +140,16 @@ function AddAdmin() {
           </AdminTableFrame>
         )
       ) : null}
+      <ConfirmDialog
+        open={!!granting}
+        onOpenChange={(open) => (open ? undefined : setGranting(null))}
+        title={t('text1bf7b3dade91', { value0: granting?.email ?? '' })}
+        description={granting ? grantWarning(granting, t) : ''}
+        confirmLabel={t.raw('text34d9bc4dab71')}
+        confirmVariant={granting && !granting.email_trusted ? 'destructive' : 'default'}
+        isPending={grant.isPending}
+        onConfirm={() => void confirmGrant()}
+      />
     </div>
   );
 }
@@ -174,6 +211,7 @@ function AdminsTable({ admins, canManage, busy }: { admins: AdminInstanceAdmin[]
                         {admin.email}
                       </span>
                       {isSelf ? <Badge variant="outline">{t.raw('text08b041935798')}</Badge> : null}
+                      <UnverifiedBadge person={admin} t={t} />
                       {admin.role === 'super_admin' ? <Badge variant="secondary">{t.raw('text2ed0efb6d1a5')}</Badge> : null}
                     </div>
                   </TableCell>

@@ -414,6 +414,7 @@ function OverviewSettings({
   projectId?: string;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
+  const tTier = useI18nTranslations('agentTiers');
   const behavior = block.behavior ?? {};
   const enabled = block.enabled !== false;
   const shown = !behavior.hidden;
@@ -424,7 +425,7 @@ function OverviewSettings({
   const [addingSpace, setAddingSpace] = useState(false);
   const spaces = config.spaces ?? [];
   const spaceNames = new Set(spaces.map((s) => s.name));
-  const modeLabel = behavior.mode ? AGENT_MODE_LABEL[behavior.mode] : t('modeDefault');
+  const modeLabel = behavior.mode ? AGENT_MODE_LABEL[behavior.mode] : tTier('modeDefault');
   const face = colorFace(behavior.color, t);
   const value = (text: string) => <p className="text-foreground text-sm sm:text-right">{text}</p>;
   return (

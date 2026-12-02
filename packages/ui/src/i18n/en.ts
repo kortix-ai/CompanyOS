@@ -11309,6 +11309,18 @@ const catalog = {
   "configureComposer": {
     "title": "New chat",
     "description": "Edit the request, then send it. Nothing is sent or changed until you press Send."
+  },
+  "agentTiers": {
+    "primaryTitle": "Primary",
+    "primaryHint": "In everyone’s sidebar and composer. People talk to them.",
+    "primaryTooMany": "{count} primary agents. The sidebar works best with 7 or fewer.",
+    "backgroundTitle": "Background",
+    "backgroundHint": "Triggers, channels and other agents start these. Search the composer, or open one, to start a session.",
+    "modeDefault": "Background (no mode)",
+    "modeDefaultHelp": "No mode means Background: out of the sidebar. Choose Primary to put it there.",
+    "modeHelpPrimary": "People talk to it: it is in the sidebar and the composer. Other agents cannot call it.",
+    "modeHelpBackground": "Triggers, channels and other agents start it. It stays out of the sidebar.",
+    "modeHelpSubagent": "Other agents call it. It never shows in the session picker."
   }
 };
 

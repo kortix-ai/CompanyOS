@@ -28204,5 +28204,17 @@
   "configureComposer": {
     "title": "Novo chat",
     "description": "Edite o pedido e depois envie-o. Nada é enviado nem alterado até você clicar em Enviar."
+  },
+  "agentTiers": {
+    "primaryTitle": "Principal",
+    "primaryHint": "Na barra lateral e no compositor de todos. As pessoas falam com eles.",
+    "primaryTooMany": "{count} agentes principais. A barra lateral funciona melhor com 7 ou menos.",
+    "backgroundTitle": "Em segundo plano",
+    "backgroundHint": "Gatilhos, canais e outros agentes os iniciam. Pesquise no compositor, ou abra um, para iniciar uma sessão.",
+    "modeDefault": "Em segundo plano (sem modo)",
+    "modeDefaultHelp": "Sem modo significa Em segundo plano: fora da barra lateral. Escolha Principal para exibi-lo lá.",
+    "modeHelpPrimary": "As pessoas falam com ele: está na barra lateral e no compositor. Outros agentes não podem chamá-lo.",
+    "modeHelpBackground": "Gatilhos, canais e outros agentes o iniciam. Fica fora da barra lateral.",
+    "modeHelpSubagent": "Outros agentes o chamam. Nunca aparece no seletor de sessão."
   }
 }

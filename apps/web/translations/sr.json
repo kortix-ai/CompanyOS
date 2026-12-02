@@ -28204,5 +28204,17 @@
   "configureComposer": {
     "title": "Ново ћаскање",
     "description": "Измените захтев, па га пошаљите. Ништа се не шаље нити мења док не притиснете Пошаљи."
+  },
+  "agentTiers": {
+    "primaryTitle": "Primarni",
+    "primaryHint": "U bočnoj traci i polju za unos kod svih. Ljudi razgovaraju sa njima.",
+    "primaryTooMany": "{count} primarnih agenata. Bočna traka najbolje radi sa 7 ili manje.",
+    "backgroundTitle": "U pozadini",
+    "backgroundHint": "Okidači, kanali i drugi agenti ih pokreću. Pretraži polje za unos, ili otvori jednog, da započneš sesiju.",
+    "modeDefault": "U pozadini (bez režima)",
+    "modeDefaultHelp": "Bez režima znači U pozadini: van bočne trake. Izaberi Primarni da ga staviš tamo.",
+    "modeHelpPrimary": "Ljudi razgovaraju sa njim: nalazi se u bočnoj traci i polju za unos. Drugi agenti ne mogu da ga pozovu.",
+    "modeHelpBackground": "Okidači, kanali i drugi agenti ga pokreću. Ostaje van bočne trake.",
+    "modeHelpSubagent": "Drugi agenti ga pozivaju. Nikad se ne prikazuje u izboru sesije."
   }
 }

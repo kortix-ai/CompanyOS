@@ -28,6 +28,7 @@ import { MentionCategoryIcon, useMentionCategoryLabel } from './menus/mention-me
  */
 /** A visible key cap: `Kbd` alone is bare muted text, which reads as a label in a menu row. */
 const KEY_CAP = 'bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5';
+const UPLOAD_KEYS = IS_MAC ? '⌘U' : 'Ctrl+U';
 
 export function ComposerAttachMenu({
   categories,
@@ -60,7 +61,7 @@ export function ComposerAttachMenu({
           <PaperclipIcon />
           {t('uploadFiles')}
           {/* The shortcut works anywhere in the composer: `use-upload-shortcut.ts`. */}
-          <Kbd className={cn(KEY_CAP, 'ml-auto')}>{IS_MAC ? '⌘U' : 'Ctrl+U'}</Kbd>
+          <Kbd className={cn(KEY_CAP, 'ml-auto')}>{UPLOAD_KEYS}</Kbd>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {categories.map((id) => (

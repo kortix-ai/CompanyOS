@@ -2506,7 +2506,8 @@ const catalog = {
     },
     "art": {
       "workspace": "Your Kortix workspace",
-      "shared": "Shared agents, skills and memory"
+      "shared": "Shared agents, skills and memory",
+      "changeRequest": "change request"
     }
   },
   "firstChat": {
@@ -7203,6 +7204,7 @@ const catalog = {
     "addMcpFailed": "Could not add the MCP server",
     "install": "Install",
     "installNamed": "Install {name}",
+    "selectNamed": "Select {name}",
     "added": "Added",
     "installedIn": "Installed in {project}",
     "installedHere": "Installed",

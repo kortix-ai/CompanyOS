@@ -26,6 +26,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { dpaAgreements } from '@kortix/db';
+import { SUBPROCESSORS_OPTIONAL, subprocessorEffectiveDate } from '@kortix/shared/subprocessors';
 import { and, count, desc, eq, gt } from 'drizzle-orm';
 import { config } from '../config';
 import { logger } from '../lib/logger';
@@ -93,8 +94,22 @@ function templateId(): string {
   return config.DOCUMENSO_DPA_TEMPLATE_ID.trim();
 }
 
+/**
+ * True while prod may not send Documenso customer data: before its
+ * subprocessor row takes effect (DPA section 7.3, the compliance skill), or
+ * when the row is missing. Dev, staging and previews hold synthetic data.
+ */
+export function documensoOnHold(now: number, env: string): boolean {
+  if (env !== 'prod') return false;
+  const row = SUBPROCESSORS_OPTIONAL.find((r) => r.name.startsWith('Documenso'));
+  if (!row) return true;
+  const effective = subprocessorEffectiveDate(row);
+  return effective !== null && new Date(now).toISOString().slice(0, 10) < effective;
+}
+
 function configuredClient(): DocumensoClient | null {
-  return templateId() ? documensoClient() : null;
+  if (!templateId() || documensoOnHold(Date.now(), config.INTERNAL_KORTIX_ENV)) return null;
+  return documensoClient();
 }
 
 /** Workspace settings › Legal, where Documenso sends the signer back. */

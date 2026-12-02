@@ -102,10 +102,27 @@ export const phoneMediaWsHandlers = {
       case 'start': {
         const cc = String(event.start?.call_control_id ?? '');
         if (!cc) return;
-        ws.data.callControlId = cc;
-        live.set(cc, ws);
-        logger.info('[phone-media] stream started', { cc, mode: ws.data.state.m, format: event.start?.media_format });
-        void connectUpstream(ws).catch((err) => {
+        void (async () => {
+          // The token names a workspace and a number; the stream must be a call of that number.
+          // Without this, a token seen once (an own Telnyx account's call logs show its stream URL)
+          // could claim another workspace's call and reach that workspace's agent voice.
+          // An outbound call's row is written right after the dial returns, which a stream can beat.
+          let call = await loadPhoneCallByControlId(cc);
+          for (let i = 0; !call && i < 6; i++) {
+            await new Promise((r) => setTimeout(r, 500));
+            call = await loadPhoneCallByControlId(cc);
+          }
+          if (!call || call.projectId !== ws.data.state.p || call.connectionId !== ws.data.state.c) {
+            logger.warn('[phone-media] stream refused: the call is not the token\'s', { cc });
+            ws.data.closed = true;
+            ws.close(1008, 'not this call');
+            return;
+          }
+          ws.data.callControlId = cc;
+          live.set(cc, ws);
+          logger.info('[phone-media] stream started', { cc, mode: ws.data.state.m, format: event.start?.media_format });
+          await connectUpstream(ws);
+        })().catch((err) => {
           logger.warn('[phone-media] upstream failed', { cc, error: err instanceof Error ? err.message : String(err) });
           void command(ws, 'speak', {
             payload: 'Sorry, the agent cannot take this call right now. Please try again later.',

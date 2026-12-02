@@ -26,7 +26,9 @@ import {
   type PhoneNumberPatch,
   phoneConnectorState,
   releasePhoneNumberClaim,
+  phoneNumberHeldElsewhere,
   reservePhoneNumber,
+  resolveProjectForPhoneNumber,
   revokePhoneNumberAccount,
   setPhoneRentState,
   telnyxAccountFor,
@@ -257,6 +259,10 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   if (body.phone_number !== undefined && !requested) {
     return { response: c.json({ error: 'phone_number is not a phone number: use E.164', code: 'invalid_phone_number' }, 400) };
   }
+  // A number belongs to one workspace: one that holds it already refuses it here, before any carrier change.
+  if (requested && (await resolveProjectForPhoneNumber(requested))) {
+    return { response: c.json({ error: `${requested} is already a number of a Kortix workspace`, code: 'phone_number_taken' }, 409) };
+  }
   const country = (typeof body.country === 'string' ? body.country : 'US').toUpperCase().slice(0, 2);
   const numberType = body.type === 'toll_free' ? 'toll_free' : 'local';
 
@@ -318,6 +324,12 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   };
 
   await reservePhoneNumber({ projectId, phoneNumber, agentName: agent.agentName });
+  // Two workspaces that raced past the check above: the later claim gives the number back.
+  if (await phoneNumberHeldElsewhere(projectId, phoneNumber)) {
+    await releasePhoneNumberClaim(projectId, phoneNumber);
+    if (createdByKortix) await undo();
+    return { response: c.json({ error: `${phoneNumber} is already a number of a Kortix workspace`, code: 'phone_number_taken' }, 409) };
+  }
   let connector = await phoneConnectorState(projectId);
   if (!connector?.live) {
     // The first number materializes `kortix_phone` (its claim is what the materializer reads).

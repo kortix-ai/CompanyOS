@@ -3,12 +3,20 @@ import { errors, json, makeOpenApiApp } from '../../openapi';
 import { emitIntegrationEvent } from '../../integrations/event-inbox';
 import { logger } from '../../lib/logger';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
-import { handlePhoneCallEvent } from './calls';
-import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber, webhookKeyForNumber } from './numbers';
+import { decodeClientState, handlePhoneCallEvent } from './calls';
+import {
+  isPhoneSenderAllowed,
+  loadPhoneNumberAccount,
+  loadPhoneNumberAccountForNumber,
+  normalizeE164,
+  type PhoneNumberAccount,
+  resolveProjectForPhoneNumber,
+  telnyxAccountFor,
+} from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
-import { countInboundPhoneMessages, storePhoneMessage, updatePhoneMessage } from './store';
+import { countInboundPhoneMessages, loadPhoneCallByControlId, storePhoneMessage, updatePhoneMessage } from './store';
 import { recordChannelFailure } from '../core/delivery-health';
-import { telnyxMessage, telnyxSignatureValid } from './telnyx-api';
+import { managedTelnyxAccount, telnyxMessage, telnyxSignatureValid } from './telnyx-api';
 
 export const phoneWebhookApp = makeOpenApiApp();
 
@@ -52,7 +60,10 @@ export function registerPhoneWebhookRoutes(): void {
       } catch {
         return c.json({ error: 'Invalid JSON' }, 400);
       }
-      if (!(await signedByOurAccount(rawBody, signature, timestamp, body?.data?.payload))) {
+      const eventTypeForKey = String(body?.data?.event_type ?? '');
+      const payloadForKey = (body?.data?.payload ?? {}) as Record<string, any>;
+      const key = await expectedSigningKey(eventTypeForKey, payloadForKey);
+      if (!telnyxSignatureValid(rawBody, signature, timestamp, key)) {
         logger.warn('[phone-webhook] signature verification failed', { hasSignature: Boolean(signature) });
         return c.json({ error: 'Invalid signature' }, 401);
       }
@@ -89,26 +100,35 @@ export function registerPhoneWebhookRoutes(): void {
 }
 
 /**
- * Kortix's account signs most events. A number of a workspace's own Telnyx
- * account (BYOK) is signed with that account's key: read the event's numbers
- * and try the key of each one this environment holds.
+ * The webhook key that must have signed this event: the key of the Telnyx
+ * account that holds the number or call the event is about. A number Kortix
+ * bought is Kortix's account; a number of a workspace's own Telnyx account is
+ * that account. So a workspace's own key never vouches for an event about
+ * another workspace's number, or about a call of another number. An event
+ * about a number this environment does not hold must be Kortix's (it is then
+ * ignored).
  */
-async function signedByOurAccount(rawBody: string, signature: string, timestamp: string, payload: unknown): Promise<boolean> {
-  if (telnyxSignatureValid(rawBody, signature, timestamp)) return true;
-  const p = (payload ?? {}) as Record<string, any>;
-  const candidates = new Set<string>();
-  const add = (v: unknown) => {
-    const n = normalizeE164(typeof v === 'string' ? v : (v as { phone_number?: unknown })?.phone_number);
-    if (n) candidates.add(n);
+async function expectedSigningKey(eventType: string, payload: Record<string, any>): Promise<string | null> {
+  const managedKey = managedTelnyxAccount()?.publicKey ?? null;
+  const byNumber = async (value: unknown) => {
+    const number = normalizeE164(value);
+    const projectId = number ? await resolveProjectForPhoneNumber(number) : null;
+    return projectId ? loadPhoneNumberAccountForNumber(projectId, number!) : null;
   };
-  add(p.from);
-  add(p.to);
-  if (Array.isArray(p.to)) p.to.forEach(add);
-  for (const number of candidates) {
-    const key = await webhookKeyForNumber(number);
-    if (key && telnyxSignatureValid(rawBody, signature, timestamp, key)) return true;
+  let account: PhoneNumberAccount | null = null;
+  if (eventType.startsWith('message.')) {
+    const m = telnyxMessage(payload);
+    account = await byNumber(eventType === 'message.received' ? m.to[0] : m.from);
+  } else if (eventType === 'call.initiated' && payload.direction === 'incoming') {
+    account = await byNumber(payload.to);
+  } else if (eventType.startsWith('call.')) {
+    const state = decodeClientState(payload.client_state);
+    const row = state ? null : await loadPhoneCallByControlId(String(payload.call_control_id ?? ''));
+    const owner = state ? { p: state.p, c: state.c } : row ? { p: row.projectId, c: row.connectionId } : null;
+    account = owner ? await loadPhoneNumberAccount(owner.p, owner.c) : null;
   }
-  return false;
+  if (!account || account.managed) return managedKey;
+  return (await telnyxAccountFor(account).catch(() => null))?.publicKey ?? null;
 }
 
 /** An inbound text: stored and handed to the conversation's session. */

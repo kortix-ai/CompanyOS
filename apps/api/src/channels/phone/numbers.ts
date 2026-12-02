@@ -146,6 +146,16 @@ export async function resolveProjectForPhoneNumber(phoneNumber: string): Promise
   return row?.projectId ?? null;
 }
 
+/** Whether a project other than `projectId` claims `phoneNumber`. */
+export async function phoneNumberHeldElsewhere(projectId: string, phoneNumber: string): Promise<boolean> {
+  const [row] = await db
+    .select({ projectId: chatInstalls.projectId })
+    .from(chatInstalls)
+    .where(and(eq(chatInstalls.platform, 'phone'), eq(chatInstalls.platformTeamId, phoneNumber), ne(chatInstalls.projectId, projectId)))
+    .limit(1);
+  return Boolean(row);
+}
+
 /** Whether the project holds any number (the `kortix_phone` connector is materialized from this). */
 export async function hasPhoneNumbers(projectId: string): Promise<boolean> {
   const [row] = await db
@@ -176,6 +186,8 @@ export async function reservePhoneNumber(input: { projectId: string; phoneNumber
     .onConflictDoUpdate({
       target: [chatChannelBindings.platform, chatChannelBindings.platformTeamId, chatChannelBindings.channelId],
       set: { agentName: input.agentName, channelName: input.phoneNumber },
+      // Never another workspace's binding: that number is not this project's to route.
+      setWhere: eq(chatChannelBindings.projectId, input.projectId),
     });
 }
 
@@ -405,13 +417,4 @@ export async function telnyxAccountForConnection(projectId: string, connectionId
   const account = await loadPhoneNumberAccount(projectId, connectionId);
   if (!account) throw new TelnyxApiError({ message: 'the phone number was removed', status: 404, code: null, path: '' });
   return telnyxAccountFor(account);
-}
-
-/** The webhook key of the Telnyx account that holds `phoneNumber` in this environment, or null. */
-export async function webhookKeyForNumber(phoneNumber: string): Promise<string | null> {
-  const projectId = await resolveProjectForPhoneNumber(phoneNumber);
-  if (!projectId) return null;
-  const account = await loadPhoneNumberAccountForNumber(projectId, phoneNumber);
-  if (!account || account.managed) return null;
-  return (await telnyxAccountFor(account).catch(() => null))?.publicKey ?? null;
 }

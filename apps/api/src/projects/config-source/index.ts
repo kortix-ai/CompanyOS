@@ -31,5 +31,27 @@ export function configSourceFor(project: ConfigStoreProject): ConfigSource {
 export function configWriterFor(project: ConfigStoreProject): ConfigWriter {
   return gitConfigWriter(project);
 }
-export { NO_CONFIG_REFERENCES, configReferences, isConfigPath, type ConfigReferences } from './config-paths';
-export { gitConfigImportReader, type GitConfigImportReader, type GitConfigTip } from './git-import';
+export {
+  CONFIG_PATH_CLASSES,
+  NO_CONFIG_REFERENCES,
+  configPathClass,
+  configReferences,
+  isConfigPath,
+  isContentPath,
+  type ConfigPathClass,
+  type ConfigPathRules,
+  type ConfigReferences,
+} from './config-paths';
+export {
+  CONFIG_IMPORT_FILE_MAX_BYTES,
+  CONFIG_IMPORT_TREE_MAX_BYTES,
+  ConfigImportRefusedError,
+  gitConfigImportReader,
+  type ConfigClassCounts,
+  type ConfigImportRefusal,
+  type ConfigImportRefusalDetail,
+  type GitConfigFile,
+  type GitConfigImportOptions,
+  type GitConfigImportReader,
+  type GitConfigTip,
+} from './git-import';

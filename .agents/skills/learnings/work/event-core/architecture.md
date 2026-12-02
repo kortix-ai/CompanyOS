@@ -55,7 +55,7 @@ custom wiring.
 | **Event** | An immutable fact. CloudEvents envelope: `id`, `source`, `type`, `subject`, `time`, `data` or `dataref`, plus `scope`, `actor`, `caused_by`, `root_id`, `depth`. |
 | **Emitter** | Anything that calls `emit`. Registered kinds: channel adapters, webhook endpoints, connector subscriptions, schedules, monitors, Apps, agents (CLI/SDK/tool), people, Kortix itself. |
 | **Handler** | `when <match> do <target> with <controls>`. Match: type glob, source, subject, filter expression. |
-| **Target** | What a run does: `agent` (new session), `session` (wake or steer a session), `code` (App / function, no model), `connector` (one connector action, no model), `human` (task card, approval), `emit` (transform into a new event), `webhook` (call out). |
+| **Target** (`do`) | What a run does, three kinds (2026-12-02, with Marko): `session` (a session handles it: new, or an existing one by key or id; the agent is a model agent or a program agent, which is code in a sandbox), `call` (HTTP, no session: an App's path or any URL), `person` (a task or approval card; the answer is an event). A connector call, a chain of calls, a transform or an emit is code: a `call` to an App or a program agent. |
 | **Run** | One handler's job on one event: `queued → running → fired / failed / skipped / dead`. |
 | **Wait** | A handler that fires once for a matching event or at a deadline, whichever comes first. A human task is a wait plus an assignee. |
 
@@ -169,6 +169,15 @@ average queue time; Inngest 10–100 ms).
 
 ## 7. What agents get
 
+**Making anything a source, cheapest first** (the ladder the kortix-events skill teaches):
+
+1. A connector event exists (the catalog: Attio, Vercel, GitHub, …): subscribe. No code.
+2. The provider sends webhooks: a webhook emitter endpoint (URL + secret; the type named, or read from a header or body field). No code.
+3. Nothing pushes: a monitor App. Kortix calls its `/tick` every N minutes; it fetches and emits each item with the provider's own id as the event id, so the log records it once (30-day dedup) and the poller stays stateless. A stream (websocket, IMAP IDLE) is an always-on App.
+4. The fact appears in a session: `kortix events emit`.
+5. No API at all: a session with the browser on a schedule. Last resort.
+
+
 - **Emitters they can create:** an HTTP endpoint (URL + secret + mapping →
   events of a type), a monitor (schedule + App code that polls and emits only
   what changed), a connector subscription, a custom emit from any session.
@@ -202,11 +211,11 @@ replaces in the same PR, and has a measured acceptance bar.
 
 | Phase | Content | Acceptance |
 |---|---|---|
-| **1. Foundation** (PR #13392, before merge: the migrations are unmerged, so the schema changes are free) | identity id + xid8 cursor, no head lock; dedup keys table; soft quotas; scope + `dataref` (thin events); run partial index, attempts table, outcome events; run lanes; inline claim; merge dev; Strix clean | append ≥ 5k ev/s per workspace at 32 writers, p99 ≤ 10 ms; tail never skips a late commit (test); all trigger suites + flows + live e2e 27/27 |
-| **2. Chat on the log** | channel adapters only emit; built-in `converse` handler; delete the integration inbox queues and the Slack redelivery path | Slack and Teams first-reply latency p50/p95 within +50 ms of the baseline measured before the change; per-thread order test; Slack/Teams/Telegram/Discord/email flows |
+| **1. Foundation** (PR #13392; its migrations were unmerged, so the schema changed in place) | sequence position + `(tx_id, position)` cursor, no lock (D14); key-table dedup; usage after commit; one copy of content (D15); grants `app:`/`perm:` (D16); admission before recording (D17); who may bind a handler (D18); `handler.failed` (D19); merge dev; Strix clean | tail never skips a late commit (tested); concurrent appends and keys (tested); trigger, App, CR, channel suites and flows; live e2e 27/27 |
+| **2. Chat on the log** | run lanes (per-subject order, poison parked) and the inline claim; an attempts table; channel adapters only emit; built-in `converse` handler; delete the integration inbox queues and the Slack redelivery path; a claimable-runs partial index if the claim scan measures slow | Slack and Teams first-reply latency p50/p95 within +50 ms of the baseline measured before the change; per-thread order test; Slack/Teams/Telegram/Discord/email flows |
 | **3. Sessions on the log** | `session.message.received` → `deliver`; `session.turn.ended` always emitted; turn-end side effects become built-in handlers; notifications as the `human` target | prompt-to-first-token unchanged; every turn-end side effect visible as a handler run |
-| **4. Handler power** | waits with deadlines (`since_position`, so an earlier event still matches), human tasks, `connector` / `emit` / `webhook` targets, debounce, batch, throttle, concurrency per key | one flow per control |
-| **5. Agents build automation** | catalog with schemas, HTTP emitter endpoints, the monitor recipe, My Kortix and the kortix-events skill taught the whole surface, the Events page (failed / ignored / pending, claims, replay) | My Kortix sets up an inbound-email → triage → CRM automation from one prompt in the live e2e |
+| **4. Handler power** | the `call` target to any URL, the `person` target (tasks, approvals), waits with deadlines (a cursor, so an earlier event still matches), debounce, batch, throttle, concurrency per key | one flow per control |
+| **5. Agents build automation** | catalog with schemas, webhook emitter endpoints (independent of any handler), `kortix emitters ls` with silence alerts, the monitor template, the source ladder in the kortix-events skill and a kortix-system router line, the Events page (failed / ignored / pending, claims, replay) | My Kortix builds a monitor from one prompt and a handler fires on it, in the live e2e |
 | **6. Fold the rest** | goals, spaces, CR/git side effects, sales outbox; archival to object storage | the inventory's bypass list is empty except §8 |
 
 ## 10. Decisions for Marko

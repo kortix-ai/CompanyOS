@@ -20815,6 +20815,7 @@
       "text6241684827b2": "Questo sito non consente a Kortix di mostrarlo qui.",
       "textdae75dce541f": "Mette in pausa tutte le pianificazioni e i webhook di questo workspace.",
       "textced57bebd466": "Riattiva le pianificazioni e i webhook di questo workspace.",
+      "agentsListSubagentsTitle": "Subagenti",
       "servedModelTurnRow": "{requested} non è riuscito ({reason}) — passaggio a {served}.",
       "servedModelTurnRowRepeated": "{requested} non è riuscito ({reason}) su {count, number} richieste — passaggio a {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {limite raggiunto} rate_limit_exceeded {limite di richieste} model_busy {occupato} provider_reauth_required {riconnessione necessaria} authentication_error {accesso rifiutato} provider_not_connected {non connesso} model_unavailable {non disponibile} context_length_exceeded {contesto troppo lungo} upstream_timeout {tempo scaduto} upstream_inactivity_timeout {tempo scaduto} upstream_incomplete_stream {flusso interrotto} upstream_stream_error {flusso interrotto} other {errore}}",

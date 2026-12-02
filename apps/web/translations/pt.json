@@ -20815,6 +20815,7 @@
       "text6241684827b2": "Este site não permite que o Kortix o mostre aqui.",
       "textdae75dce541f": "Pausa todos os agendamentos e webhooks deste espaço de trabalho.",
       "textced57bebd466": "Reativa os agendamentos e webhooks deste espaço de trabalho.",
+      "agentsListSubagentsTitle": "Subagentes",
       "servedModelTurnRow": "{requested} falhou ({reason}) — alterado para {served}.",
       "servedModelTurnRowRepeated": "{requested} falhou ({reason}) em {count, number} solicitações — alterado para {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {limite atingido} rate_limit_exceeded {limite de requisições} model_busy {ocupado} provider_reauth_required {requer reconexão} authentication_error {login recusado} provider_not_connected {não conectado} model_unavailable {indisponível} context_length_exceeded {contexto longo demais} upstream_timeout {tempo esgotado} upstream_inactivity_timeout {tempo esgotado} upstream_incomplete_stream {stream interrompido} upstream_stream_error {stream interrompido} other {erro}}",

@@ -20815,6 +20815,7 @@
       "text6241684827b2": "Diese Website erlaubt Kortix nicht, sie hier anzuzeigen.",
       "textdae75dce541f": "Pausiert alle Zeitpläne und Webhooks in diesem Workspace.",
       "textced57bebd466": "Schaltet die Zeitpläne und Webhooks dieses Workspace wieder ein.",
+      "agentsListSubagentsTitle": "Subagenten",
       "servedModelTurnRow": "{requested} ist fehlgeschlagen ({reason}) — zu {served} gewechselt.",
       "servedModelTurnRowRepeated": "{requested} ist bei {count, number} Anfragen fehlgeschlagen ({reason}) — zu {served} gewechselt.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {Limit erreicht} rate_limit_exceeded {Ratenlimit} model_busy {ausgelastet} provider_reauth_required {muss neu verbunden werden} authentication_error {Anmeldung abgelehnt} provider_not_connected {nicht verbunden} model_unavailable {nicht verfügbar} context_length_exceeded {Kontext zu lang} upstream_timeout {Zeitüberschreitung} upstream_inactivity_timeout {Zeitüberschreitung} upstream_incomplete_stream {Stream abgebrochen} upstream_stream_error {Stream abgebrochen} other {Fehler}}",

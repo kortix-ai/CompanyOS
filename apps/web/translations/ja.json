@@ -20815,6 +20815,7 @@
       "text6241684827b2": "このサイトは Kortix での表示を許可していません。",
       "textdae75dce541f": "このワークスペースのすべてのスケジュールと Webhook を一時停止します。",
       "textced57bebd466": "このワークスペースのスケジュールと Webhook を再開します。",
+      "agentsListSubagentsTitle": "サブエージェント",
       "servedModelTurnRow": "{requested} が失敗しました（{reason}）— {served} に切り替えました。",
       "servedModelTurnRowRepeated": "{requested} が {count, number} 件のリクエストで失敗しました（{reason}）— {served} に切り替えました。",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {上限に到達} rate_limit_exceeded {レート制限} model_busy {混雑中} provider_reauth_required {再接続が必要} authentication_error {サインインが拒否されました} provider_not_connected {未接続} model_unavailable {利用不可} context_length_exceeded {コンテキストが長すぎます} upstream_timeout {タイムアウト} upstream_inactivity_timeout {タイムアウト} upstream_incomplete_stream {ストリームが途切れました} upstream_stream_error {ストリームが途切れました} other {エラー}}",

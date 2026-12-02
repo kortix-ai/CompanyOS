@@ -20815,6 +20815,7 @@
       "text6241684827b2": "Ovaj sajt ne dozvoljava Kortixu da ga prikaže ovde.",
       "textdae75dce541f": "Паузира све распореде и webhook-ове у овом радном простору.",
       "textced57bebd466": "Поново укључује распореде и webhook-ове овог радног простора.",
+      "agentsListSubagentsTitle": "Подагенти",
       "servedModelTurnRow": "{requested} није успео ({reason}) — пребачено на {served}.",
       "servedModelTurnRowRepeated": "{requested} није успео ({reason}) у {count, number} захтева — пребачено на {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {достигнуто ограничење} rate_limit_exceeded {ограничење брзине} model_busy {заузет} provider_reauth_required {потребно поновно повезивање} authentication_error {пријава одбијена} provider_not_connected {није повезан} model_unavailable {недоступан} context_length_exceeded {контекст је предугачак} upstream_timeout {истекло време} upstream_inactivity_timeout {истекло време} upstream_incomplete_stream {стрим прекинут} upstream_stream_error {стрим прекинут} other {грешка}}",

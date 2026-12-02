@@ -20815,6 +20815,7 @@
       "text6241684827b2": "此网站不允许 Kortix 在此显示。",
       "textdae75dce541f": "暂停此工作区中的所有定时任务和 Webhook。",
       "textced57bebd466": "重新开启此工作区的定时任务和 Webhook。",
+      "agentsListSubagentsTitle": "子代理",
       "servedModelTurnRow": "{requested} 失败（{reason}）— 已切换到 {served}。",
       "servedModelTurnRowRepeated": "{requested} 在 {count, number} 个请求中失败（{reason}）— 已切换到 {served}。",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {已达上限} rate_limit_exceeded {请求频率受限} model_busy {繁忙} provider_reauth_required {需要重新连接} authentication_error {登录被拒绝} provider_not_connected {未连接} model_unavailable {不可用} context_length_exceeded {上下文过长} upstream_timeout {超时} upstream_inactivity_timeout {超时} upstream_incomplete_stream {流中断} upstream_stream_error {流中断} other {错误}}",

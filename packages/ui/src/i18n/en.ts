@@ -3836,6 +3836,7 @@ const catalog = {
       "text472590ae974d": "Provider",
       "text476b90bdc143": "@Kortix",
       "text477d50f7ddbf": "One-click OAuth 2.1 available",
+      "text4787eaf7c938": "Legal",
       "text47bd29075f8b": "Content",
       "text47c3d9d2f5c7": "Loading connectors…",
       "text47d2a515ef2f": "Loading...",
@@ -6516,7 +6517,8 @@ const catalog = {
       "textccf59f978ef6": "No connector events here yet",
       "text82cbc4a4def0": "Connector events are not set up on this deployment, so no connector can send them yet.",
       "text458ceb31019b": "Connector event triggers",
-      "text27ca9df9dbaa": "Connector event triggers are off"
+      "text27ca9df9dbaa": "Connector event triggers are off",
+      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -10573,6 +10575,7 @@ const catalog = {
         "help": "Help",
         "plan": "Plan",
         "usage": "Usage",
+        "legal": "Legal",
         "agents": "Agents",
         "connectors": "Connectors",
         "skills": "Skills",

@@ -8,7 +8,7 @@ import { addedManifestErrors, manifestIssueSummary } from '../manifest-io';
 import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { loadProjectAgents } from '../agents';
-import { assertMayRunAgent } from '../lib/agent-access';
+import { assertMayRunAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
@@ -409,8 +409,6 @@ export function registerTriggersRoutes(): void {
         });
         if (configurationError) return c.json(configurationError, 409);
       }
-      // A trigger never runs wider than its creator: the agent it starts (`default` resolved).
-      if (!draft.target) await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       // The channel or DM its runs post to, and who sees its threads.
       const placed = await resolveTriggerSpaceCreate(projectId, { ...loaded, bound: callerKortixSessionId(c) }, body, draft.agent);
       if ('error' in placed) return c.json(placed.error.body, placed.error.status);
@@ -419,6 +417,8 @@ export function registerTriggersRoutes(): void {
       // A `pinned` trigger may only target a session of THIS project that the
       // author may see — never a nonexistent, another project's, or another
       // member's private session. Every fire prompts that session.
+      // A trigger never runs wider than its creator: the agent it starts (`default` resolved), or
+      // for a pinned trigger the pinned session's own agent, which is what every fire prompts.
       if (draft.sessionMode === 'pinned' && draft.pinnedSessionId) {
         const pinned = await guardSession(c, loaded, draft.pinnedSessionId, 'read');
         if (!pinned.ok) {
@@ -427,6 +427,9 @@ export function registerTriggersRoutes(): void {
             400,
           );
         }
+        await resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE, pinned.session.row.spaceId);
+      } else if (!draft.target) {
+        await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       }
 
       let committedManifest: ParsedManifest | undefined;
@@ -615,8 +618,10 @@ export function registerTriggersRoutes(): void {
           if ('error' in draft) return { ok: false, error: draft.error, status: 400 };
           const mismatch = dmAgentMismatch(agentSpace, draft.agent);
           if (mismatch) return { ok: false, status: 400, ...mismatch };
-          // An edit that changes what the trigger starts asks about the new agent, as a create does.
-          if (!draft.target && ('agent' in body || 'target' in body || 'type' in body)) {
+          // An edit that changes what the trigger starts asks about the new agent, as a create does
+          // (a pinned trigger's: the pinned session's own agent, asked below).
+          const changesAgent = 'agent' in body || 'target' in body || 'type' in body || 'session_mode' in body || 'sessionMode' in body || 'session_id' in body;
+          if (!draft.target && draft.sessionMode !== 'pinned' && changesAgent) {
             await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE);
           }
           if (draft.type === 'event' && !resolveFeatureFlag(loaded.row.metadata, 'event_triggers')) {
@@ -655,6 +660,9 @@ export function registerTriggersRoutes(): void {
                 error: `Pinned session "${draft.pinnedSessionId}" was not found in this project.`,
                 status: 400,
               };
+            }
+            if (changesAgent) {
+              await resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE, pinned.session.row.spaceId);
             }
           }
 

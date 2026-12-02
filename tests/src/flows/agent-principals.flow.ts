@@ -468,6 +468,9 @@ flow(
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'GET /v1/workspaces/:projectId/triggers',
+      'POST /v1/workspaces/:projectId/triggers',
+      'POST /v1/accounts/:accountId/iam/roles',
+      'POST /v1/accounts/:accountId/iam/policies',
       'POST /v1/workspaces/:projectId/triggers/:slug/fire',
       'POST /v1/accounts/:accountId/iam/assignments',
       'GET /v1/workspaces/:projectId/files',
@@ -475,7 +478,7 @@ flow(
     ],
   },
   async (ctx) => {
-    const { team, project, world } = await governedWorld(ctx);
+    const { team, project, world } = await governedWorld(ctx, { enterprise: true });
     const member = await projectMember(team, project.id);
     const admin = await team.addMember('admin');
     const nightly: AgentDecl = { kortix_permissions: ['project.file.read', 'project.session.read'] };
@@ -518,6 +521,24 @@ flow(
         if (rows.length) throw new Error(`a denied fire queued ${rows.length} command(s)`);
       });
 
+      const pinTrigger = (slug: string) =>
+        ctx.client.as(member).post('/v1/workspaces/:projectId/triggers',
+          { slug, name: slug, type: 'cron', cron: '0 10 * * *', prompt_template: 'pinned check', session_mode: 'pinned', session_id: run.sessionId },
+          { params: { projectId: project.id } });
+
+      await ctx.step("a member who may create triggers but not run nightly pins one to the nightly run → 403: the pinned session's agent is asked", async () => {
+        // The member role reads and fires triggers; a custom role adds create, never an agent grant.
+        const role = (await world.owner.post('/v1/accounts/:accountId/iam/roles',
+          { key: 'trigger_author', name: 'trigger_author', resourceType: 'project', actions: ['project.trigger.create', 'project.file.write'] },
+          { params: { accountId: world.accountId } })).status(201).json<{ role_id: string }>();
+        (await world.owner.post('/v1/accounts/:accountId/iam/policies',
+          { principalType: 'member', principalId: member.userId, roleId: role.role_id, scopeType: 'project', scopeId: project.id },
+          { params: { accountId: world.accountId } })).status(201);
+        // A session every member may read (Strix's case: pinning to a teammate's readable session).
+        await world.db.query("UPDATE kortix.project_sessions SET visibility = 'project' WHERE session_id = $1", [run.sessionId]);
+        assertDenial(await pinTrigger('agp-pin-denied'), 'no_agent_access');
+      });
+
       await ctx.step('with run(member, nightly) the fire is accepted (202) and a prompt is queued for the pinned run', async () => {
         await world.grantRun('nightly', member);
         const r = await fire();
@@ -526,6 +547,10 @@ flow(
         if (rows.length !== 1 || rows[0].source !== 'trigger:manual') {
           throw new Error(`expected one trigger:manual command, got ${JSON.stringify(rows)}`);
         }
+      });
+
+      await ctx.step('with run(nightly) and no grant on the default agent, the member pins a trigger to the nightly run (201)', async () => {
+        (await pinTrigger('agp-pin-allowed')).status(201);
       });
 
       await ctx.step("the trigger run's token has no human: on_behalf_of_user_id is NULL", async () => {

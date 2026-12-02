@@ -469,7 +469,15 @@ export function isMissingVolume(err: unknown): boolean {
 export async function openDriveVolume(
   volume: DriveVolume,
   signal?: AbortSignal,
-  opts: { preferShared?: boolean } = {},
+  opts: {
+    preferShared?: boolean;
+    /**
+     * What a volume this open creates is created with: `type: 'block'` makes
+     * a block volume where an untyped open would get a shared one. An open of
+     * a volume that exists already ignores it.
+     */
+    create?: { type?: VolumeType };
+  } = {},
 ): Promise<VolumeInfo> {
   if (opts.preferShared) {
     const created = await createSharedDriveVolume(volume, signal);
@@ -478,7 +486,7 @@ export async function openDriveVolume(
   try {
     const info = await callJson<VolumeInfo & { region?: string }>(volume, v(volume), {
       method: 'PUT',
-      body: JSON.stringify({ sync_mode: 'drive' }),
+      body: JSON.stringify({ sync_mode: 'drive', ...opts.create }),
       ...(signal ? { signal } : {}),
     });
     assertOwnRegion(volume, info);
@@ -778,6 +786,18 @@ export async function commitVolumeUpload(volume: DriveVolume, uploadId: string):
   });
 }
 
+/**
+ * Drop a block upload that will not be committed. Storage holds an open
+ * upload, and one of the org's few upload slots, until it lapses (about 15
+ * minutes) otherwise.
+ */
+export async function cancelVolumeUpload(volume: DriveVolume, uploadId: string): Promise<void> {
+  await call(volume, `${v(volume)}/files/upload/${encodeURIComponent(uploadId)}`, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(30_000),
+  });
+}
+
 // ─── The block upload on a shared volume ──────────────────────────────────
 //
 // A shared volume has no block upload (422 `sharedfs_unsupported`), but the
@@ -1048,15 +1068,49 @@ export async function moveVolumeFile(volume: DriveVolume, src: string, dst: stri
   });
 }
 
-export async function removeVolumeFile(volume: DriveVolume, path: string, recursive: boolean): Promise<void> {
-  const q = new URLSearchParams({ path, recursive: String(recursive) });
-  await call(volume, `${v(volume)}/files?${q}`, { method: 'DELETE', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+/** Remove a file or folder; answers the commit it made, when storage names one. */
+export async function removeVolumeFile(
+  volume: DriveVolume,
+  path: string,
+  recursive: boolean,
+  said?: VolumeAttribution,
+): Promise<VolumeWriteCommit | undefined> {
+  const q = new URLSearchParams({ path, recursive: String(recursive), ...attributionQuery(said) });
+  const r = await callJson<unknown>(volume, `${v(volume)}/files?${q}`, { method: 'DELETE', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+  return parseVolumeWriteCommit(r);
+}
+
+/**
+ * Who a write is for and why, as Platinum records them on the commit
+ * (Platinum PR #3899: `on_behalf_of` and `message`). Platinum refuses a bad
+ * value with 400, so a caller sends only cleaned values
+ * (projects/config-volume/attribution.ts). A Platinum without the feature
+ * ignores both.
+ */
+export interface VolumeAttribution {
+  on_behalf_of: { kind: string; id: string; label: string };
+  message?: string;
+}
+
+/** The attribution as the query of `DELETE files` takes it. */
+function attributionQuery(said: VolumeAttribution | undefined): Record<string, string> {
+  if (!said) return {};
+  return {
+    on_behalf_of_kind: said.on_behalf_of.kind,
+    on_behalf_of_id: said.on_behalf_of.id,
+    on_behalf_of_label: said.on_behalf_of.label,
+    ...(said.message ? { message: said.message } : {}),
+  };
 }
 
 export interface VolumeCommit {
   id: string;
   kind: string;
   author: { kind: string; id: string | null };
+  /** Who the write was for; absent from a Platinum without the feature, null when the write named none. */
+  on_behalf_of?: { kind: string; id: string; label: string } | null;
+  /** Why; absent from a Platinum without the feature, null when the write named none. */
+  message?: string | null;
   created_at: string;
   on_head?: boolean;
   parent_id?: string | null;
@@ -1112,8 +1166,9 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
   }));
 }
 
-export async function restoreVolume(volume: DriveVolume, to: string): Promise<void> {
-  await call(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to }) });
+/** Restore the volume to a commit; answers the restore's own commit. */
+export async function restoreVolume(volume: DriveVolume, to: string, said?: VolumeAttribution): Promise<VolumeCommit> {
+  return callJson<VolumeCommit>(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to, ...said }) });
 }
 
 /** Platinum's `GET /v1/volumes/limits`, the fields Kortix reads. Every field is optional: an older Platinum sends fewer. */

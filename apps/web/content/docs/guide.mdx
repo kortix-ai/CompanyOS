@@ -629,16 +629,6 @@ Choose **Approve** or **Deny**, with an optional note to the agent. **Approve** 
 - There is no "approve everything in this session". An action that must run unattended needs an **Allow** rule.
 - A script that signs in with a workspace token gets the same treatment: **Approve** runs its call, and the script reads the outcome. A script with any other token must send the same call again within 15 minutes after the approval.
 
-### Two-factor sign-in for agents
-
-**Kortix Agent Authenticator** is an authenticator app that belongs to your agents. Install it from the catalog; it needs no sign-in. When a site offers two-factor sign-in with "an authenticator app", the agent stores the key the site shows: the QR code, the `otpauth://` link or the setup key. From then on it reads the current code by itself. It works wherever Google Authenticator, Authy or 1Password works, because the codes follow the same open standard (time-based and counter-based).
-
-- The keys and recovery codes are encrypted in Kortix. The agent receives one code at a time, never a key.
-- Recovery codes are handed out one at a time, and each only once.
-- An approval card for the authenticator shows the key and the recovery codes as hidden values.
-- Rules apply as for any connector: set **Ask** on `get_code` to approve every sign-in yourself.
-- It does not receive codes sent by SMS or email, push approvals or passkeys. When a site offers a choice, choose the authenticator app.
-
 ### Use Kortix from Claude, ChatGPT or Cursor
 
 Connectors also work the other way round: your AI tool can start Kortix sessions, read their results and call your connectors through Kortix, with your permissions. See [Other AI tools (MCP)](/docs/guide#other-ai-tools-mcp).

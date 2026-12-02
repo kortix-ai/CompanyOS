@@ -4,11 +4,16 @@
  * `POST /<service>` with `Authorization: Bearer <the account's credential>`
  * (./state.ts). Answers `initialize`, `ping`, `tools/list` and `tools/call`;
  * HTTP 401 when the credential is missing or not this service's, so the
- * gateway marks it rejected; a tool error (`isError`) for a refused call.
+ * gateway marks it rejected; a tool error (`isError`) for a refused call,
+ * and for every call while the workspace's flag for the service is off
+ * (`agent_authenticator`): however the connector was added, no code is read.
  *
  * {@link dispatchKortixAgentMcp} is the in-process entry `../egress.ts` uses
  * for every request to `https://agent.mcp.kortix.com` (./host.ts).
  */
+import { featureDisabledBody } from '../../feature-flags/gate';
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
+import type { FeatureFlagKey } from '../../feature-flags/registry';
 import { bearerToken } from '../../shared/bearer-token';
 import { logger } from '../../lib/logger';
 import { kortixAgentTools, toolListing } from './catalog';
@@ -21,6 +26,17 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const SERVICE_TITLES: Record<KortixAgentService, string> = {
   authenticator: 'Kortix Agent Authenticator',
 };
+
+/** The workspace flag each service ships behind. */
+const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey> = {
+  authenticator: 'agent_authenticator',
+};
+
+let flagEnabled: (projectId: string, key: FeatureFlagKey) => Promise<boolean> = projectFeatureFlagEnabled;
+/** Tests answer the flag; never called in production. */
+export function setKortixAgentFlagForTests(fn: ((projectId: string, key: FeatureFlagKey) => Promise<boolean>) | null): void {
+  flagEnabled = fn ?? projectFeatureFlagEnabled;
+}
 
 type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 interface Rpc { id: string | number; method: string; params: Record<string, unknown> }
@@ -56,6 +72,9 @@ async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountSta
   if (typeof name !== 'string') return rpcError(rpc.id, -32602, 'Invalid params: name must be a tool name');
   const tool = kortixAgentTools(service).find((t) => t.name === name) as AgentTool<Record<string, unknown>> | undefined;
   if (!tool) return rpcError(rpc.id, -32602, `Unknown tool: ${name}. tools/list names the ${SERVICE_TITLES[service]} tools.`);
+  if (!(await flagEnabled(state.projectId, SERVICE_FLAGS[service]))) {
+    return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(featureDisabledBody(SERVICE_FLAGS[service]).error) } };
+  }
   const args = rpc.params.arguments && typeof rpc.params.arguments === 'object' ? (rpc.params.arguments as Record<string, unknown>) : {};
   let current = state;
   const ctx = {

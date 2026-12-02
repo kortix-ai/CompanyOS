@@ -149,11 +149,11 @@ describe('a Kortix agent-identity tool takes only its declared arguments', () =>
       sensitive: true,
     }),
     loadAction: async () => ({
-      path: 'kortix-agent-authenticator.add_account',
-      relPath: 'add_account',
+      path: 'kortix-agent-authenticator.add_key',
+      relPath: 'add_key',
       inputSchema: { type: 'object', properties: { uri: { type: 'string' }, secret: { type: 'string' }, issuer: { type: 'string' } } },
       risk: 'write',
-      binding: { kind: 'mcp', tool: 'add_account' },
+      binding: { kind: 'mcp', tool: 'add_key' },
     }),
     resolveCredential: async () => 'synthetic-credential',
     loadPolicies: async () => [],
@@ -171,7 +171,7 @@ describe('a Kortix agent-identity tool takes only its declared arguments', () =>
       accountId: 'account-fake',
       subject: { userId: 'user-fake', groupIds: [] },
       connectorSlug: 'kortix-agent-authenticator',
-      actionPath: 'add_account',
+      actionPath: 'add_key',
       args,
     });
 

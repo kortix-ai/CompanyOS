@@ -1380,6 +1380,10 @@
         "sidebar_rail": {
           "name": "Barra di icone laterale",
           "description": "Su desktop, una barra di icone fissa si trova accanto alla barra laterale: Home, Cerca e Altro in alto; Aiuto, Personalizza e il pulsante del pannello in basso. Altro elenca tutte le altre pagine, e la puntina su una riga mette quella pagina sulla barra. Con il pannello compresso, passare il mouse su Home, Spazi o Personalizza mostra il pannello su quell'elenco."
+        },
+        "agent_authenticator": {
+          "name": "Autenticatore per agenti",
+          "description": "Gli agenti hanno la propria app di autenticazione: il connettore Kortix Agent Authenticator conserva chiavi a due fattori e codici di recupero, cifrati in Kortix, e fornisce all'agente un codice alla volta per accedere a qualsiasi sito che supporti un'app di autenticazione."
         }
       },
       "channelsSwitch": {

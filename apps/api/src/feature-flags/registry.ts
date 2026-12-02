@@ -667,6 +667,21 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
       'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'agent_authenticator',
+    name: 'Agent Authenticator',
+    description:
+      'Agents get their own authenticator app: the Kortix Agent Authenticator connector stores two-factor keys and recovery codes, encrypted in Kortix, and gives the agent one code at a time to sign in to any site that offers an authenticator app.',
+    stability: 'experimental',
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: the connector catalog hides kortix:kortix_agent_authenticator from listings, search and detail, and its install answers 404 ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/authenticator answers a tool error ' +
+      'naming the flag while it is off, so an account added by URL or kortix.yaml cannot read a code (connectors/kortix-agent/server.ts); stored ' +
+      'keys stay encrypted and come back when it is on. BOX: kortixd withholds the kortix-authenticator skill.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

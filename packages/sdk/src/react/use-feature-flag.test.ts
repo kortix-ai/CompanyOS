@@ -337,6 +337,7 @@ describe('useFeatureFlags', () => {
     'review_swipe',
     'platinum_cache',
     'sidebar_rail',
+    'agent_authenticator',
     'volumes',
     'drives',
     'artifacts',

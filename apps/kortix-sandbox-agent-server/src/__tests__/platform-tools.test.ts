@@ -355,14 +355,14 @@ describe('kortix_schedules', () => {
     ])
   })
 
-  test('a schedule set while triggers are paused: the card asks the person, and data names the row and the state', async () => {
+  test('a schedule set while triggers are paused: data names the row and the state; the card adds no notice (the client alert is the one)', async () => {
     const scheduling = '{"paused":true,"account_paused":true,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}'
     fakeKortix(`'loop Check the deploy --in=30m --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","prompt":"Check the deploy","state":"active","next_fire_at":"2026-10-31T15:00:00.000Z","scheduling":${scheduling}}' ;;
   'triggers add Check the report --runtime --in=2h --json') echo '{"id":"trigger.abc123abc123","origin":"runtime","state":"active","target":{"kind":"session","session_id":"ses_1"},"scheduling":${scheduling}}' ;;
   'triggers add Ping --runtime --in=2h --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":true,"project_paused":false,"exempt":true,"can_resume_account":false,"can_resume_project":false,"can_exempt":false}}' ;;`)
     const loop = await run('kortix_schedules', { action: 'follow_up', text: 'Check the deploy', in: '30m' })
-    expect(loop.card.status).toBe('needs_you')
-    expect(loop.card.rows?.[0]).toEqual({ title: 'Scheduling is paused', detail: 'Triggers are paused for this workspace: it runs once they resume', badge: 'paused' })
+    expect(loop.card.status).toBe('done')
+    expect(loop.card.rows?.map((row) => row.title)).toEqual(['Next check'])
     expect(loop.data).toMatchObject({
       id: 'reminder.aaaaaaaaaaaa',
       scheduling: { paused: true, account_paused: true },
@@ -371,10 +371,10 @@ describe('kortix_schedules', () => {
     expect((loop.data as { scheduling_note?: string }).scheduling_note).toContain('do not say it will fire')
 
     const reminder = await run('kortix_schedules', { action: 'create', prompt: 'Check the report', in: '2h' })
-    expect(reminder.card.status).toBe('needs_you')
+    expect(reminder.card.status).toBe('done')
     expect(reminder.data).toMatchObject({ trigger_ref: { kind: 'runtime', id: 'trigger.abc123abc123', session_id: 'ses_1' } })
 
-    // An exempt row fires through the pause: no notice, but the state is still reported (paused false).
+    // An exempt row fires through the pause: no note, but the state is still reported (paused false).
     const exempt = await run('kortix_schedules', { action: 'create', prompt: 'Ping', in: '2h' })
     expect(exempt.card.status).toBe('done')
     expect(exempt.data).toMatchObject({ scheduling: { paused: false, exempt: true }, trigger_ref: { kind: 'runtime', id: 'trigger.bbbbbbbbbbbb' } })
@@ -397,20 +397,20 @@ describe('kortix_schedules', () => {
     expect(saved.data).toMatchObject({ state: 'paused', scheduling: { paused: false, project_paused: true }, trigger_ref: { id: 'trigger.dddddddddddd' } })
     expect(saved.data).not.toHaveProperty('scheduling_note')
 
-    // An API that reports no state: no scheduling, so no client draws a card.
+    // An API that reports no state: no scheduling; a client decides from the live state.
     const old = await run('kortix_schedules', { action: 'follow_up', text: 'Old server', in: '1h' })
     expect(old.data).not.toHaveProperty('scheduling')
     expect(old.data).not.toHaveProperty('trigger_ref')
   })
 
-  test('resume of a runtime row while triggers are paused: the card asks the person, and data names the row and the state', async () => {
+  test('resume of a runtime row while triggers are paused: data names the row and the state; the card adds no notice', async () => {
     const paused = '{"paused":true,"account_paused":false,"project_paused":true,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":true}'
     fakeKortix(`'loops resume reminder.aaaaaaaaaaaa --json') echo '{"id":"reminder.aaaaaaaaaaaa","session_id":"ses_1","state":"active","scheduling":${paused}}' ;;
   'triggers resume trigger.bbbbbbbbbbbb --json') echo '{"id":"trigger.bbbbbbbbbbbb","origin":"runtime","state":"active","scheduling":{"paused":false,"account_paused":false,"project_paused":false,"exempt":false,"can_resume_account":false,"can_resume_project":true,"can_exempt":false}}' ;;
   'triggers resume weekly-digest --apply') echo 'Enabled' ;;`)
     const loop = await run('kortix_schedules', { action: 'resume', id: 'reminder.aaaaaaaaaaaa' })
-    expect(loop.card.status).toBe('needs_you')
-    expect(loop.card.rows?.[0]).toMatchObject({ title: 'Scheduling is paused', badge: 'paused' })
+    expect(loop.card.status).toBe('done')
+    expect(loop.card.rows ?? []).toEqual([])
     expect(loop.data).toMatchObject({
       id: 'reminder.aaaaaaaaaaaa',
       scheduling: { paused: true, project_paused: true },

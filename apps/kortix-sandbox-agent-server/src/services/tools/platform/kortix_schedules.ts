@@ -137,8 +137,9 @@ const PAUSED_NOTE =
  * is always there when the API reported it, `paused` true or false, with
  * `trigger_ref` naming the row: a client draws the paused card only for a call
  * that reported `scheduling.paused`, so a result without it draws none.
- * `notice` is set only while the row will not fire on its own: the card asks
- * the person to act (`needs_you`) and the model reads `scheduling_note`.
+ * While the row will not fire on its own, the model reads `scheduling_note`.
+ * The tool's own card adds nothing: the client's paused alert under the call
+ * is the one notice the person sees.
  *
  * `savedPaused`: the tool paused the row right after the create (an agent's
  * `create`). A disabled row fires on no switch, and "Run just this one" would
@@ -150,7 +151,7 @@ function armedScheduling(
   options: { savedPaused?: boolean } = {},
 ) {
   const id = row.id ?? row.slug ?? ''
-  if (!row.scheduling || !RUNTIME_ID.test(id)) return { data: {}, notice: null }
+  if (!row.scheduling || !RUNTIME_ID.test(id)) return { data: {} }
   const scheduling: Scheduling = options.savedPaused ? { ...row.scheduling, paused: false } : row.scheduling
   const sessionId = row.session_id ?? (row.target?.kind === 'session' ? row.target.session_id : undefined)
   const held = scheduling.paused === true && !scheduling.exempt
@@ -160,12 +161,6 @@ function armedScheduling(
       trigger_ref: { kind: id.startsWith('reminder.') ? 'reminder' : 'runtime', id, ...(sessionId ? { session_id: sessionId } : {}) },
       ...(held ? { scheduling_note: PAUSED_NOTE } : {}),
     },
-    notice: held
-      ? {
-          status: 'needs_you' as const,
-          row: { title: 'Scheduling is paused', detail: 'Triggers are paused for this workspace: it runs once they resume', badge: 'paused' } satisfies KortixCardRow,
-        }
-      : null,
   }
 }
 
@@ -323,15 +318,13 @@ async function followUp(args: Record<string, any>, context: PlatformToolContext)
   const when = key === 'in' ? `in ${value}` : key === 'at' ? `at ${instant(value)}` : key === 'every' ? `every ${value}` : `cron ${value}${timezone ? ` (${timezone})` : ''}`
   const next = instant(loop.next_fire_at)
   const armed = armedScheduling(loop)
-  const paused = armed.notice
-  const rows: KortixCardRow[] = [...(paused ? [paused.row] : []), ...(next ? [{ title: 'Next check', detail: next }] : [])]
+  const rows: KortixCardRow[] = next ? [{ title: 'Next check', detail: next }] : []
   return ok(
     TOOL,
     'follow_up',
     {
       title: `Follow-up set: ${when}`,
       subtitle: short(text, 140),
-      ...(paused ? { status: paused.status } : {}),
       ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
@@ -401,15 +394,13 @@ async function wakeOn(args: Record<string, any>, context: PlatformToolContext) {
   const trigger = made.value
   const url = trigger.source?.webhook_url
   const armed = armedScheduling(trigger)
-  const paused = armed.notice
-  const rows: KortixCardRow[] = [...(paused ? [paused.row] : []), ...(url ? [{ title: 'Webhook URL', detail: url }] : [])]
+  const rows: KortixCardRow[] = url ? [{ title: 'Webhook URL', detail: url }] : []
   return ok(
     TOOL,
     'wake_on',
     {
       title: `Will wake when ${spec.condition}`,
       subtitle: url ? `The outside system POSTs to this URL, signed with the secret ${args.secret_env}.` : short(text, 140),
-      ...(paused ? { status: paused.status } : {}),
       ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
@@ -615,11 +606,9 @@ async function create(args: Record<string, any>, context: PlatformToolContext) {
   const paused = agent && /^trigger\.[0-9a-f]+$/.test(id) ? !('error' in (await cliRun(['triggers', 'pause', id], context))) : false
   // A row saved paused runs nothing anyway (`armedScheduling`); a live one says when the workspace holds it.
   const armed = armedScheduling(made.value, { savedPaused: paused })
-  const held = armed.notice
-  const rows: KortixCardRow[] = [
-    ...(held ? [held.row] : []),
-    ...(agent ? [paused ? { title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' } : { title: 'Live now', detail: 'It could not be saved paused; pause it if it is not tested' }] : []),
-  ]
+  const rows: KortixCardRow[] = agent
+    ? [paused ? { title: 'Not running yet', detail: 'Test it with run_now, then resume it to put it live' } : { title: 'Live now', detail: 'It could not be saved paused; pause it if it is not tested' }]
+    : []
   return ok(
     TOOL,
     'create',
@@ -627,7 +616,6 @@ async function create(args: Record<string, any>, context: PlatformToolContext) {
       // The title is what the person reads first: "runs" for a schedule that does not run yet read as live (QualiLoop, Company setup journeys).
       title: agent ? (paused ? `Saved paused: ${agent}, ${spoken}` : `${agent} runs ${spoken}`) : `Reminder set: ${spoken}`,
       subtitle: prompt.length > 140 ? `${prompt.slice(0, 137)}…` : prompt,
-      ...(held ? { status: held.status } : {}),
       ...(rows.length ? { rows } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
@@ -1134,15 +1122,13 @@ async function change(action: string, verb: keyof typeof VERB, id: string, conte
   if (verb === 'run_now' && !id.startsWith('reminder.')) return testRunResult(action, id, ranAt, context)
   // An answer with no JSON (an older CLI) reports no `scheduling`, so no client draws a card.
   const resumed = resumeJson.length ? parseJson<TriggerRow>(done.text) : null
-  const armed = resumed ? armedScheduling({ ...resumed, id: resumed.id ?? id }) : { data: {}, notice: null }
-  const held = armed.notice
+  const armed = resumed ? armedScheduling({ ...resumed, id: resumed.id ?? id }) : { data: {} }
   return ok(
     TOOL,
     action,
     {
       title: cli.title,
       subtitle: id,
-      ...(held ? { status: held.status, rows: [held.row] } : {}),
       links: [{ label: 'Triggers', href: adminHref(context.env, 'triggers') }],
     },
     { ...armed.data, id },

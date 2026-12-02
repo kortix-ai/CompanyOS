@@ -129,7 +129,11 @@ describe('append', () => {
     expect(whileOpen.map((event) => event.id)).not.toContain(fast.id);
     commit();
     await slow;
-    const after = await listEvents(on.project_id, { after: from, types: ['race.*'], audiences: 'all' });
+    // The horizon is the cluster's oldest running transaction: under other load the tail waits, it never skips.
+    let after: Awaited<ReturnType<typeof listEvents>> = [];
+    for (const deadline = Date.now() + 15_000; after.length < 2 && Date.now() < deadline; await Bun.sleep(50)) {
+      after = await listEvents(on.project_id, { after: from, types: ['race.*'], audiences: 'all' });
+    }
     expect(after.map((event) => event.type)).toEqual(['race.slow.done', 'race.fast.done']);
   });
 

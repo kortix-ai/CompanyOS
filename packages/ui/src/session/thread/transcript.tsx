@@ -166,7 +166,7 @@ import { isOptimisticSessionPrompt, useRuntimeReady, useSessionPrompts, useSessi
 import { CodeBlockEndpoints, SandboxUrlDetector } from '../media/sandbox-url-detector';
 import { resolveLastTurnWorking } from '../composer/session-composer-readiness';
 import { HarnessSwitchMarker, RestoreNoteMarker, TurnFullText, type FullTextState } from './session-history';
-import { callArmedWhilePaused, useLiveSchedulingPaused } from '../tool/scheduling-pause-notice';
+import { callArmedWhilePaused, keepPauseCardsOpen, useLiveSchedulingPaused } from '../tool/scheduling-pause-notice';
 
 /** The agent whose mark stands in when a row does not name its agent. */
 const DEFAULT_AGENT_SLUG = 'kortix';
@@ -1847,7 +1847,7 @@ function TurnToolBlocks(
   // "Worked for" line; its deliverables and its final words stay open. Off by default.
   const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
   const workSplit = useMemo(
-    () => (foldFinishedWork ? splitSessionLogTurnWork(segments, { working }) : null),
+    () => (foldFinishedWork ? keepPauseCardsOpen(splitSessionLogTurnWork(segments, { working })) : null),
     [foldFinishedWork, segments, working],
   );
   const folded = useMemo(() => new Set(workSplit?.work ?? []), [workSplit]);

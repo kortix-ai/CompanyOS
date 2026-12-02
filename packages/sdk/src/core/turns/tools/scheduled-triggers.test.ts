@@ -282,6 +282,12 @@ describe('schedulingPauseNotice: the card under a call, web and mobile alike', (
     expect(schedulingPauseNotice({ triggers: [armed(PAUSED)], live: LIVE_PAUSED, rows: undefined }).kind).toBe('hidden');
   });
 
+  test('a one-shot that already fired (state done) holds nothing: nothing, reported or not', () => {
+    const done = [schedule('reminder.0123456789ab', { state: 'done' })];
+    expect(schedulingPauseNotice({ triggers: [armed(PAUSED)], live: LIVE_PAUSED, rows: done }).kind).toBe('hidden');
+    expect(schedulingPauseNotice({ triggers: [armed(null)], live: LIVE_PAUSED, rows: done }).kind).toBe('hidden');
+  });
+
   test('a row removed since the call: nothing', () => {
     expect(schedulingPauseNotice({ triggers: [armed(PAUSED)], live: LIVE_PAUSED, rows: [] }).kind).toBe('hidden');
   });

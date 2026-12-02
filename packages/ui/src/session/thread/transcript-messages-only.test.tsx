@@ -264,3 +264,23 @@ describe('messages only: a schedules list that names a held follow-up', () => {
     }
   });
 });
+
+describe('fold finished work: a call whose paused alert may show stays open', () => {
+  // Settled, "Worked for" folds the steps; the alert's Resume and "Run just this one" must stay reachable.
+  test('the standalone schedules call leaves the fold; the burst stays folded; nothing left folds to null', async () => {
+    const { keepPauseCardsOpen } = await import('../tool/scheduling-pause-notice');
+    const remind = call('c1', 'kortix_schedules', { action: 'follow_up' }, JSON.stringify({
+      ok: true, tool: 'kortix_schedules', action: 'follow_up', card: { title: 'Follow-up set: in 30s', status: 'done' },
+      data: { id: 'reminder.0123456789ab' },
+    }));
+    const read = call('c2', 'read', { path: 'a.txt' }, 'hi');
+    const standalone = { kind: 'standalone' as const, block: remind } as never;
+    const burst = { kind: 'burst' as const, blocks: [read] } as never;
+    const final = { kind: 'text' as const, block: { type: 'text', id: 't1', text: 'Reminder set.' } } as never;
+    const split = keepPauseCardsOpen({ work: [burst, standalone], hoisted: [], final: [final] });
+    expect(split?.work).toEqual([burst]);
+    expect(split?.hoisted).toEqual([standalone]);
+    expect(keepPauseCardsOpen({ work: [standalone], hoisted: [], final: [final] })).toBeNull();
+    expect(keepPauseCardsOpen({ work: [burst], hoisted: [], final: [final] })?.work).toEqual([burst]);
+  });
+});

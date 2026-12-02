@@ -36,7 +36,7 @@ import {
 
 import { burstView } from './activity';
 import { connectorHandoffCallIds } from './connector-handoff';
-import { callHeldByPause } from './scheduling-pause';
+import { callHeldByPause, pausedTriggersOfCall } from './scheduling-pause';
 import { partRawOutput } from './tool-part-accessors';
 import { messageAborted } from './turn-error';
 
@@ -359,9 +359,16 @@ export function turnWorkSplit(
 ): { [K in keyof SessionLogTurnWorkSplit]: TurnSegment[] } | null {
   if (working) return null;
   // The split hands back the segments it was given: no show group goes in, none comes out.
-  return splitSessionLogTurnWork(segments.filter(segmentRendersSomething), { working, foldStartedWork }) as {
+  const split = splitSessionLogTurnWork(segments.filter(segmentRendersSomething), { working, foldStartedWork }) as {
     [K in keyof SessionLogTurnWorkSplit]: TurnSegment[];
   } | null;
+  if (!split) return null;
+  // A standalone call that armed a schedule keeps its paused notice in view, as on web:
+  // it is standalone only while the notice can show (`standaloneCallIdsFor`).
+  const open = split.work.filter((segment) => segment.kind === 'standalone' && pausedTriggersOfCall(segment.block).length > 0);
+  if (open.length === 0) return split;
+  const work = split.work.filter((segment) => !open.includes(segment));
+  return work.length > 0 ? { work, hoisted: [...split.hoisted, ...open], final: split.final } : null;
 }
 
 // ─── Layout ──────────────────────────────────────────────────────────────────

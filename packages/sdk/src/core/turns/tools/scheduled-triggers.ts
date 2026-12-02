@@ -334,6 +334,8 @@ export interface SchedulingPauseNoticeRow {
   auto_paused?: boolean;
   /** Only a `schedule` can run while paused. */
   source?: { type?: string } | null;
+  /** `done`: a one-shot that already fired. It has nothing left to hold. */
+  state?: string;
 }
 
 export type SchedulingPauseNotice =
@@ -364,7 +366,8 @@ const HIDDEN: SchedulingPauseNotice = { kind: 'hidden' };
  *    (loading, or the read failed) draws nothing.
  * 3. The stored rows (one `getRuntimeTrigger` read per row) must have
  *    loaded; `undefined` draws nothing. A row missing from them was removed:
- *    it draws nothing. A row with no reported state counts only while the
+ *    it draws nothing, and so does a one-shot that already fired (`state:
+ *    'done'`). A row with no reported state counts only while the
  *    stored row is on (`enabled`, not `auto_paused`): a row off by itself,
  *    such as an agent schedule saved paused until tested, fires on no switch.
  * 4. A row stored exempt, or exempted in this view (`exemptIds`), reads as
@@ -386,7 +389,7 @@ export function schedulingPauseNotice(input: {
   const byId = new Map(rows.map((row) => [row.id, row] as const));
   const present = held.filter((trigger) => {
     const row = byId.get(trigger.id);
-    if (!row) return false;
+    if (!row || row.state === 'done') return false;
     return trigger.scheduling !== null || (row.enabled !== false && row.auto_paused !== true);
   });
   if (present.length === 0) return HIDDEN;

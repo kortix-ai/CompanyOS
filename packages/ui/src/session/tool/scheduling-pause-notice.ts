@@ -4,7 +4,13 @@
  * the transcript's one question about it.
  */
 import { useMemo } from 'react';
-import { pausedScheduledTriggers, toolCallScheduledTriggers, type ScheduledTriggerCall, type SessionLogBlock } from '@kortix/sdk';
+import {
+  pausedScheduledTriggers,
+  toolCallScheduledTriggers,
+  type ScheduledTriggerCall,
+  type SessionLogBlock,
+  type SessionLogTurnWorkSplit,
+} from '@kortix/sdk';
 import { useSchedulingState } from '@kortix/sdk/react';
 
 import { useSessionConnectRequests } from '../prompts/session-connect-card';
@@ -36,4 +42,20 @@ export function useLiveSchedulingPaused(blocks: readonly SessionLogBlock[]): boo
   );
   const live = useSchedulingState(unreported ? projectId : null);
   return live.data?.paused === true;
+}
+
+/**
+ * The settled-turn fold without the calls whose paused alert may still show.
+ * Such a call is standalone only while its alert can show (`callArmedWhilePaused`),
+ * so a standalone call that armed a schedule stays open under "Worked for": the
+ * person must reach Resume and "Run just this one". `null` when nothing is left to fold.
+ */
+export function keepPauseCardsOpen(split: SessionLogTurnWorkSplit | null): SessionLogTurnWorkSplit | null {
+  if (!split) return null;
+  const open = split.work.filter(
+    (segment) => segment.kind === 'standalone' && pausedScheduledTriggers(toolCallScheduledTriggers(segment.block)).length > 0,
+  );
+  if (open.length === 0) return split;
+  const work = split.work.filter((segment) => !open.includes(segment));
+  return work.length > 0 ? { work, hoisted: [...split.hoisted, ...open], final: split.final } : null;
 }

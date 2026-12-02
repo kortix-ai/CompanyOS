@@ -90,9 +90,11 @@ describe('useSchedulingPauseNotice', () => {
     expect(key.slice(0, qk.project.unifiedTriggers('p1').length)).toEqual([...qk.project.unifiedTriggers('p1')]);
   });
 
-  test('a call that reported no held row reads nothing and draws nothing', () => {
+  test('a call that reported no state (an older daemon): the live state and the stored row decide', () => {
+    const unreported = { ...held, scheduling: null };
     answer(qk.project.schedulingState('p1'), { data: LIVE });
-    expect(useSchedulingPauseNotice('p1', [{ ...held, scheduling: null }])).toEqual({ kind: 'hidden' });
+    answer(qk.project.scheduledTrigger('p1', held.id), { data: row(held.id) });
+    expect(useSchedulingPauseNotice('p1', [unreported])).toMatchObject({ kind: 'paused', pending: [unreported] });
   });
 
   test('a failed live read, a failed row read, or a row still loading draws nothing', () => {

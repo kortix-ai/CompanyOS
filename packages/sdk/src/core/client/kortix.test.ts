@@ -74,8 +74,8 @@ test('project(id) handle binds the id and hits the right endpoint', async () => 
 
 test('project(id).events binds the project id: list, emit, types', async () => {
   const events = kortix.project('PID123').events;
-  await events.list({ after: 3, types: ['sales.*'] }).catch(() => undefined);
-  expect(last().url).toContain('/workspaces/PID123/events?after=3&type=sales.*');
+  await events.list({ after: '77.3', types: ['sales.*'] }).catch(() => undefined);
+  expect(last().url).toContain('/workspaces/PID123/events?after=77.3&type=sales.*');
   await events.emit({ type: 'deal.stage.changed', data: { stage: 'won' } }).catch(() => undefined);
   expect(last().method).toBe('POST');
   expect(last().body).toEqual({ type: 'deal.stage.changed', data: { stage: 'won' } });

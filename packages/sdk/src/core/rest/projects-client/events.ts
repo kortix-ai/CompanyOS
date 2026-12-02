@@ -4,9 +4,10 @@
  * Discord and email, webhooks, schedules, connector and App events, change
  * request merges, and the custom events people, agents and Apps emit.
  *
- * `position` is gapless per workspace and rises in commit order: resume a
- * reader with `after: <last position>` and it never misses an event. A trigger
- * with `on: { event: "<type glob>" }` reacts to any of them.
+ * Resume a reader with `after: <the last event's cursor>` and it never misses
+ * an event, even one whose transaction commits late. `position` is for
+ * display only. A trigger with `on: { event: "<type glob>" }` reacts to any
+ * of them.
  *
  * A custom type is lower case `<domain>.<object>.<verb>` outside the domains
  * Kortix emits (`session`, `slack`, `email`, `app`, `connector`, …). The server
@@ -20,8 +21,10 @@ import { unwrap } from './shared';
 /** One recorded event. */
 export interface WorkspaceEvent {
   id: string;
-  /** Gapless per workspace, 1..n. */
+  /** For display: unique and rising, with gaps. */
   position: number;
+  /** Where a reader resumes after this event (`after`). Opaque. */
+  cursor: string;
   /** `<domain>.<object>.<verb>`: `slack.message.received`, `sales.lead.qualified`. */
   type: string;
   /** Who produced it: `slack:<team>`, `trigger:<slug>`, `session:<id>`, `person:<user>`, `app:<slug>`, `kortix`. */
@@ -45,10 +48,10 @@ export interface WorkspaceEvent {
 
 /** A read of the log. Globs: `*` matches any characters. */
 export interface WorkspaceEventQuery {
-  /** Events after this position, oldest first (a tail). */
-  after?: number | null;
-  /** Events before this position, newest first. */
-  before?: number | null;
+  /** Events after this cursor (an event's `cursor`, or a page's `head_cursor`), oldest first: a tail. */
+  after?: string | null;
+  /** Events before this cursor, newest first. */
+  before?: string | null;
   /** 1–500, default 50. */
   limit?: number;
   types?: string[];
@@ -61,8 +64,8 @@ export interface WorkspaceEventQuery {
 
 export interface WorkspaceEventPage {
   events: WorkspaceEvent[];
-  /** The last position of the log. */
-  head: number;
+  /** Where a tail that starts now begins (`after`). */
+  head_cursor: string;
 }
 
 export interface WorkspaceEventDetail {
@@ -195,12 +198,12 @@ export async function* tailWorkspaceEvents(
   options: Omit<WorkspaceEventQuery, 'before' | 'limit'> & { intervalMs?: number; signal?: AbortSignal } = {},
 ): AsyncGenerator<WorkspaceEvent> {
   const { intervalMs = 2_000, signal, ...query } = options;
-  let cursor = query.after ?? (await listWorkspaceEvents(projectId, { ...query, after: null, limit: 1 })).head;
+  let cursor = query.after ?? (await listWorkspaceEvents(projectId, { ...query, after: null, limit: 1 })).head_cursor;
   while (!signal?.aborted) {
     const page = await listWorkspaceEvents(projectId, { ...query, after: cursor, limit: 200 });
     for (const event of page.events) {
       if (signal?.aborted) return;
-      cursor = Math.max(cursor, event.position);
+      cursor = event.cursor;
       yield event;
     }
     if (page.events.length === 200) continue;

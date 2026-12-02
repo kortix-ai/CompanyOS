@@ -51,8 +51,10 @@ Filters (ls, tail):
   --subject <s>           One subject: a thread, a session, a goal.
   --session <id>          Events about or from this session.
   --root <event-id>       Every event of the chain that starts at this event.
-  --after <n> / --before <n> / --limit <n>
-                          Page by position (gapless per workspace).
+  --after <cursor> / --before <cursor> / --limit <n>
+                          Page from an event's cursor (--json prints it; ls
+                          prints the next one). A tail from a cursor never
+                          misses a late commit.
 
 Types:
   A type is lower case <domain>.<object>.<verb>: sales.lead.qualified. Kortix
@@ -347,12 +349,12 @@ export async function runEvents(argv: string[]): Promise<number> {
     }
     if (sub === 'watch') return await watch(client, projectId, flags, command, json);
     if (sub === 'tail') {
-      let cursor = flags.after !== undefined ? Number(flags.after) : (await client.get<WorkspaceEventPage>(`${base}?limit=1`)).head;
-      if (!json) process.stderr.write(`${C.dim}Following the event log from #${cursor}. Ctrl+C stops.${C.reset}\n`);
+      let cursor = flags.after ?? (await client.get<WorkspaceEventPage>(`${base}?limit=1`)).head_cursor;
+      if (!json) process.stderr.write(`${C.dim}Following the event log. Ctrl+C stops.${C.reset}\n`);
       for (;;) {
-        const page = await client.get<WorkspaceEventPage>(`${base}${query({ ...flags, after: String(cursor), before: undefined, limit: '200' })}`);
+        const page = await client.get<WorkspaceEventPage>(`${base}${query({ ...flags, after: cursor, before: undefined, limit: '200' })}`);
         for (const event of page.events) {
-          cursor = Math.max(cursor, event.position);
+          cursor = event.cursor;
           if (json) process.stdout.write(`${JSON.stringify(event)}\n`);
           else process.stdout.write(oneLine(event));
         }
@@ -365,12 +367,13 @@ export async function runEvents(argv: string[]): Promise<number> {
       return 0;
     }
     if (page.events.length === 0) {
-      process.stdout.write(`  ${C.dim}No events match. The log is at #${page.head}.${C.reset}\n`);
+      process.stdout.write(`  ${C.dim}No events match.${C.reset}\n`);
       return 0;
     }
     process.stdout.write(`\n  ${C.dim}${pad('#', 7)} ${pad('TIME (UTC)', 19)}  ${pad('TYPE', 32)} ${pad('SOURCE', 28)} DATA${C.reset}\n`);
     for (const event of page.events) process.stdout.write(oneLine(event));
-    process.stdout.write(`\n  ${C.dim}${page.events.length} event${page.events.length === 1 ? '' : 's'}; the log is at #${page.head}. Details: kortix events show <id>${C.reset}\n\n`);
+    const older = page.events[page.events.length - 1]!.cursor;
+    process.stdout.write(`\n  ${C.dim}${page.events.length} event${page.events.length === 1 ? '' : 's'}. Details: kortix events show <id>. Older: --before ${older}${C.reset}\n\n`);
     return 0;
   } catch (err) {
     return surfaceApiError(err);

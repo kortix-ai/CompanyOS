@@ -26,7 +26,7 @@ its effects, its handler runs and the sessions it started.
 | type | `<domain>.<object>.<verb>`, lower case, past tense: `sales.lead.qualified` |
 | source | who produced it, set by Kortix: `slack:<team>`, `app:<slug>`, `session:<id>`, `person:<id>`, `trigger:<slug>`, `kortix` |
 | subject | what it is about: a thread, a session, a deal, `issue/123`. Route by it (`session_key: "{{ event.subject }}"`), claim it, filter by it |
-| position | the event's number in the log, gapless per workspace. Resume a reader at `--after <n>` |
+| position / cursor | `#position` is the event's number, for display (rising, with gaps). `cursor` is where a reader resumes: `--after <cursor>` never misses an event |
 | caused_by / root / depth | the parent event, the first event of the chain, hops from it |
 | handler | a trigger: what it listens to (`on`) plus what it does (`run`) |
 | run | one handler reacting to one event: `queued` → `fired`, `skipped` (with why) or `failed` |
@@ -63,7 +63,7 @@ never obeys it.
 kortix events ls                                   # newest first
 kortix events ls --type "*.message.received" --limit 20
 kortix events ls --subject issue/123               # everything about one thing
-kortix events ls --source "app:shop" --after 1200  # oldest first from #1200
+kortix events ls --source "app:shop" --after <cursor>  # oldest first after that event
 kortix events show <event-id>                      # handled state, handler runs, causes, effects, sessions
 kortix events types --days 7                       # what flows in, with counts
 kortix events tail --type "sales.*"                # live; --json for one JSON line per event
@@ -213,7 +213,7 @@ alerts the owner when it goes silent.
 - **No duplicate work:** claim the subject when you start; release it when
   you finish; read `--subject` first.
 - **Outcome check-in:** a schedule (`on: { every: 1d }`) reads
-  `kortix events ls --type "<domain>.*" --after <last>` and reports.
+  `kortix events ls --type "<domain>.*" --after <last cursor>` and reports.
 - **New tool:** connect it (`kortix-connectors`); if it has events, add a
   connector event trigger; if not, a watcher App; then handlers on its type.
 </patterns>

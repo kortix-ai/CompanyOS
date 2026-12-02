@@ -14,7 +14,7 @@ const TYPES = '/v1/workspaces/:projectId/events/types';
 
 type Emitted = { id: string; position: number; type: string; depth: number; deduped: boolean; handlers: number };
 type Detail = { event: Event; handled: string; handlers: Array<{ trigger: string; source: string; status: string }> };
-type Event = { id: string; position: number; type: string; source: string; subject: string | null; actor: { type: string } | null; data: Record<string, unknown> };
+type Event = { id: string; position: number; cursor: string; type: string; source: string; subject: string | null; actor: { type: string } | null; data: Record<string, unknown> };
 
 flow(
   'EVT-1',
@@ -57,14 +57,15 @@ flow(
         (await owner.post(EVENTS, { type: 'NoDots' }, { params })).status(400);
       });
 
-      await ctx.step('the log lists it by type glob and from a position; the head covers it', async () => {
-        const page = (await owner.get(`${EVENTS}?type=deal.*`, { params })).status(200).json<{ events: Event[]; head: number }>();
+      await ctx.step('the log lists it by type glob; a page before its cursor holds older events only; a malformed cursor is 400', async () => {
+        const page = (await owner.get(`${EVENTS}?type=deal.*`, { params })).status(200).json<{ events: Event[]; head_cursor: string }>();
         const listed = page.events.find((e) => e.id === first!.id);
-        if (!listed || !listed.source.startsWith('person:') || listed.actor?.type !== 'person' || page.head < first!.position) {
+        if (!listed || !listed.source.startsWith('person:') || listed.actor?.type !== 'person' || !/^\d+\.\d+$/.test(page.head_cursor) || !/^\d+\.\d+$/.test(listed.cursor)) {
           throw new Error(`list wrong: ${JSON.stringify(page).slice(0, 600)}`);
         }
-        const tail = (await owner.get(`${EVENTS}?after=${first!.position - 1}`, { params })).status(200).json<{ events: Event[] }>().events;
-        if (tail[0]?.id !== first!.id) throw new Error(`tail does not start at the event: ${JSON.stringify(tail[0])}`);
+        const older = (await owner.get(`${EVENTS}?before=${listed.cursor}`, { params })).status(200).json<{ events: Event[] }>().events;
+        if (older.some((e) => e.id === first!.id)) throw new Error('a page before the cursor holds the event itself');
+        (await owner.get(`${EVENTS}?after=12`, { params })).status(400);
       });
 
       await ctx.step('one event reads with its causes, effects and handled state; no handler names it: ignored; an unknown id is 404', async () => {
@@ -152,7 +153,7 @@ flow(
         } finally {
           controller.abort();
         }
-        if (!text.includes(`id: ${emitted.position}`) || !text.includes(emitted.id)) throw new Error(`the tail did not deliver the event: ${text.slice(0, 400)}`);
+        if (!/id: \d+\.\d+\n/.test(text) || !text.includes(emitted.id)) throw new Error(`the tail did not deliver the event: ${text.slice(0, 400)}`);
       });
 
       await ctx.step('ANON → 401', async () => {

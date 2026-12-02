@@ -30,6 +30,7 @@ function serve(routes: Record<string, { status: number; body: unknown } | Array<
 const event = (position: number, type = 'sales.lead.qualified'): WorkspaceEvent => ({
   id: `00000000-0000-7000-8000-00000000000${position}`,
   position,
+  cursor: `77.${position}`,
   type,
   source: 'person:u1',
   subject: 'lead-1',
@@ -52,14 +53,14 @@ describe('workspace events', () => {
     serve(routes, calls);
   });
 
-  test('listWorkspaceEvents sends the filters as a query and returns the page with the head', async () => {
-    routes['GET /workspaces/p1/events?after=4&limit=2&type=sales.*%2C*.message.received&subject=lead-1'] = {
+  test('listWorkspaceEvents sends the filters and a cursor as a query and returns the page with the head cursor', async () => {
+    routes['GET /workspaces/p1/events?after=77.4&limit=2&type=sales.*%2C*.message.received&subject=lead-1'] = {
       status: 200,
-      body: { events: [event(5), event(6)], head: 9 },
+      body: { events: [event(5), event(6)], head_cursor: '80.0' },
     };
-    const page = await listWorkspaceEvents('p1', { after: 4, limit: 2, types: ['sales.*', '*.message.received'], subject: 'lead-1' });
-    expect(page.head).toBe(9);
-    expect(page.events.map((e) => e.position)).toEqual([5, 6]);
+    const page = await listWorkspaceEvents('p1', { after: '77.4', limit: 2, types: ['sales.*', '*.message.received'], subject: 'lead-1' });
+    expect(page.head_cursor).toBe('80.0');
+    expect(page.events.map((e) => e.cursor)).toEqual(['77.5', '77.6']);
   });
 
   test('getWorkspaceEvent returns the event with its causes, effects and sessions', async () => {
@@ -106,18 +107,19 @@ describe('workspace events', () => {
     expect(await listWorkspaceEventTypes('p1', { days: 7 })).toEqual([{ type: 'slack.message.received', count: 42, last_at: '2026-11-30T12:00:00.000Z' }]);
   });
 
-  test('tailWorkspaceEvents yields new events in order and resumes after the last position', async () => {
-    routes['GET /workspaces/p1/events?after=0&limit=200&type=sales.*'] = { status: 200, body: { events: [event(1), event(2)], head: 2 } };
-    routes['GET /workspaces/p1/events?after=2&limit=200&type=sales.*'] = [
-      { status: 200, body: { events: [], head: 2 } },
-      { status: 200, body: { events: [event(3)], head: 3 } },
+  test("tailWorkspaceEvents starts at the head cursor, yields new events in order and resumes after the last event's cursor", async () => {
+    routes['GET /workspaces/p1/events?limit=1&type=sales.*'] = { status: 200, body: { events: [], head_cursor: '77.0' } };
+    routes['GET /workspaces/p1/events?after=77.0&limit=200&type=sales.*'] = { status: 200, body: { events: [event(1), event(2)], head_cursor: '78.0' } };
+    routes['GET /workspaces/p1/events?after=77.2&limit=200&type=sales.*'] = [
+      { status: 200, body: { events: [], head_cursor: '78.0' } },
+      { status: 200, body: { events: [event(3)], head_cursor: '79.0' } },
     ];
     const controller = new AbortController();
-    const seen: number[] = [];
-    for await (const next of tailWorkspaceEvents('p1', { after: 0, types: ['sales.*'], intervalMs: 1, signal: controller.signal })) {
-      seen.push(next.position);
+    const seen: string[] = [];
+    for await (const next of tailWorkspaceEvents('p1', { types: ['sales.*'], intervalMs: 1, signal: controller.signal })) {
+      seen.push(next.cursor);
       if (seen.length === 3) controller.abort();
     }
-    expect(seen).toEqual([1, 2, 3]);
+    expect(seen).toEqual(['77.1', '77.2', '77.3']);
   });
 });

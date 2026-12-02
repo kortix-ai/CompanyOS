@@ -59,7 +59,8 @@ Filters (ls, tail):
 Types:
   A type is lower case <domain>.<object>.<verb>: sales.lead.qualified. Kortix
   emits the domains slack, teams, telegram, discord, email, webhook, schedule,
-  connector, app, change_request, session, goal, review, trigger and kortix;
+  connector, app, change_request, session, goal, review, trigger, handler and
+  kortix;
   a custom event uses any other domain.
 
 Options:

@@ -255,6 +255,20 @@ describe('who reacts to an event', () => {
     expect(run).toMatchObject({ outcome: 'skipped', reason: `this handler's owner may not use App "ana-crm"` });
   });
 
+  test('a run that fails for good is a handler.failed event, caused by its event, readable as its run history', async () => {
+    await db.insert(projectTriggerRuntime).values({
+      projectId: seeded.project_id, slug: 'doomed', triggerType: 'log', enabled: true, scheduleRevision: 'e'.repeat(64),
+      scheduleSpec: logSpec('doomed', ['doom.*'], { target: { app: 'no-such-app', path: '/x', method: 'POST' } }),
+    } as never);
+    const emitted = await emitOne(seeded.project_id, { type: 'doom.test.sent', source: 'test' });
+    // Its App does not exist: with no retry, the run fails for good.
+    const [run] = await runHandlersNow(emitted.runs, { retry: false });
+    expect(run).toMatchObject({ outcome: 'failed' });
+    const [failed] = (await listEvents(seeded.project_id, { types: ['handler.failed'], audiences: 'all' })).filter((event) => event.caused_by === emitted.event.id);
+    expect(failed).toMatchObject({ subject: 'trigger:doomed', data: { trigger: 'doomed', run_id: emitted.runs[0]!.executionId }, audience: ['perm:project.trigger.read'] });
+    expect(await read(BEN, [failed!.id])).toEqual([failed!.id]);
+  });
+
   test('an emitter may not start, through a handler, an agent it may not run', async () => {
     await db.insert(projectTriggerRuntime).values({
       projectId: seeded.project_id, slug: 'deploys', triggerType: 'log', enabled: true, scheduleRevision: 'd'.repeat(64),

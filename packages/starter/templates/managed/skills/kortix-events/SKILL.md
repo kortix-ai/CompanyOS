@@ -46,6 +46,7 @@ Kortix records these by itself:
 | `app.<app>.<event>` | an App posts an event; `app.<app>.crashed` / `.silent` / `.recovered` from Kortix |
 | `change_request.merged` | a change request merges; subject `cr:<number>` |
 | `trigger.fired_manually` | a person or an agent fires a trigger by hand |
+| `handler.failed` | a handler run failed for good (retries spent): `data.trigger`, `data.run_id`, `data.error`; `caused_by` is the event it reacted to |
 | `session.created`, `session.turn.completed`, `session.turn.failed` | **only while a handler names the type.** Kortix does not log each step of a session by default |
 
 Every other domain is yours: `kortix events emit deal.stage.changed`. The

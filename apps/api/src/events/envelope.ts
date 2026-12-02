@@ -28,6 +28,7 @@ export const RESERVED_EVENT_DOMAINS = [
   'schedule',
   'webhook',
   'trigger',
+  'handler',
   'connector',
   'app',
   'change_request',

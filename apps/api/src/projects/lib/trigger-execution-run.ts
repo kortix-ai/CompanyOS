@@ -14,6 +14,7 @@ import { projectTriggerRuntime } from '@kortix/db';
 import { getEvent } from '../../events/log';
 import type { WorkspaceEvent } from '../../events/envelope';
 import { eventRunPayload } from '../events/match';
+import { produce } from '../events/producers';
 import { handlerMayRead } from '../events/visibility';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -287,6 +288,18 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
   });
   await markGitTriggerAttemptFailed(row.projectId, row.slug, completedAt, error).catch(() => {});
   if (state === 'dead_lettered') {
+    // The log records what failed for good, caused by the event the run reacted to (once per run).
+    await produce(row.projectId, {
+      type: 'handler.failed',
+      source: 'kortix',
+      subject: `trigger:${row.slug}`,
+      data: { trigger: row.slug, run_id: row.executionId, source, attempts: row.attempts, error: error.slice(0, 500) },
+      actor: { type: 'system' },
+      causedBy: row.eventId ?? null,
+      // Read as the run history reads the run: its session's readers, else whoever reads triggers.
+      audience: row.sessionId ? [`session:${row.sessionId}`] : ['perm:project.trigger.read'],
+      dedupKey: `handler.failed:${row.executionId}`,
+    });
     // A connector redelivers on our 500: a failure a retry can fix alerts on its third attempt.
     const alerts = source === 'event' && result.retryable !== false ? await connectorFailureAlerts(row.projectId, key) : true;
     if (alerts) await raiseTriggerAlert({ projectId: row.projectId, accountId: project.accountId, slug: row.slug, source: 'fire', error });

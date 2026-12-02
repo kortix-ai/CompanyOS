@@ -50,12 +50,15 @@ export const CONFIG_IMPORT_AUTHOR = { kind: 'system', id: 'import', label: 'Impo
 export const CONFIG_IMPORT_SCRIPT = 'src/scripts/config-volume-import.ts';
 
 /**
- * The most config files the synchronous route imports. Measured 2026-12-02
- * against Platinum production from a laptop in Europe: 300 files (one binary)
- * import in ~N s, a re-run in ~M s. The API answers within 25 s. Workspaces
- * measured in P0.1: p50 155, p99 312, max 1,717 config files.
+ * The most config files the synchronous route imports; the API answers
+ * within 25 s. Measured 2026-12-02 against Platinum production from a laptop
+ * in Europe, every file new to Platinum's block store: a first import of 300
+ * files took 11.8 s, of 600 files 23.1 s (about 38 ms per file: half the
+ * block uploads, half the read-back); a re-run 5.1 s and 10.0 s. Workspaces
+ * measured in plan task P0.1: p50 155, p99 312, max 1,717 config files. A
+ * larger tree goes through the batch script.
  */
-export const CONFIG_IMPORT_ROUTE_MAX_FILES = 600;
+export const CONFIG_IMPORT_ROUTE_MAX_FILES = 500;
 
 /** Volume reads in flight per import. */
 const READ_CONCURRENCY = 8;

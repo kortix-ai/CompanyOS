@@ -8,8 +8,9 @@
  * import cannot mix two commits into one version.
  */
 import { manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
-import { listRepoFiles, readManifestFromRepo, readRepoFileBytes, resolveCommitSha } from '../git';
+import { listRepoFiles, readManifestFromRepo, resolveCommitSha } from '../git';
 import { prefetchRepoFiles } from '../git/files';
+import { isGitOperationError, refreshMirror, runGitBuffer } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
 import { logger } from '../../lib/logger';
@@ -19,6 +20,8 @@ import { lazyGitProject, type AuthResolver, type ConfigStoreProject } from './gi
 
 /** Git file reads in flight per import. */
 const READ_CONCURRENCY = 8;
+/** One config file's bytes at most, as a file read of the file browser (`git/files.ts`). */
+const FILE_MAX_BYTES = 64 * 1024 * 1024;
 
 export interface GitConfigTip {
   /** The pinned commit: the default-branch tip when `tip()` ran. */
@@ -76,11 +79,21 @@ export function gitConfigImportReader(project: ConfigStoreProject, resolveAuth: 
     },
     async read(sha, paths) {
       const authed = await git();
+      // One fetch of every blob a partial store lacks, then one `cat-file` per
+      // file: `readRepoFileBytes` runs four git processes per file (measured
+      // 2026-12-02: 7.4 s for 300 files). A blob the prefetch missed is
+      // fetched by `runGitBuffer` itself.
       await prefetchRepoFiles(authed, paths, sha);
-      return mapWithConcurrency(paths, READ_CONCURRENCY, async (path) => ({
-        path,
-        bytes: new Uint8Array(await readRepoFileBytes(authed, path, sha)),
-      }));
+      const repoPath = await refreshMirror(authed);
+      return mapWithConcurrency(paths, READ_CONCURRENCY, async (path) => {
+        try {
+          const { stdout } = await runGitBuffer(['cat-file', 'blob', `${sha}:${path}`], repoPath, false, undefined, undefined, undefined, undefined, undefined, FILE_MAX_BYTES);
+          return { path, bytes: new Uint8Array(stdout) };
+        } catch (err) {
+          if (isGitOperationError(err) && err.outputTooLarge) throw new Error(`The config file ${path} at ${sha} is over ${FILE_MAX_BYTES} bytes`);
+          throw err;
+        }
+      });
     },
   };
 }

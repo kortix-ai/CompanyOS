@@ -998,12 +998,20 @@ function ComposerImpl(props: SessionChatInputProps) {
       if (!files) return;
       appendAttachedFiles(Array.from(files));
       e.target.value = '';
+      // Back to typing: the caret returns to the message once the files land.
+      // One frame later, so a menu that opened the picker (the `+` menu) has
+      // finished handing focus back to its trigger first.
+      requestAnimationFrame(() => editorRef.current?.focus());
     },
     [disabled, lockForQuestion, appendAttachedFiles],
   );
 
   const handleAttachClick = useCallback(() => {
-    fileInputRef.current?.click();
+    const input = fileInputRef.current;
+    if (!input) return;
+    // A dismissed picker returns to typing too (`cancel` fires on the input).
+    input.addEventListener('cancel', () => requestAnimationFrame(() => editorRef.current?.focus()), { once: true });
+    input.click();
   }, []);
 
   // "Add context" (Task 5): a fresh `attachRequestId` opens the same file

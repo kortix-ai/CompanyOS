@@ -286,8 +286,8 @@ function agentMdFrontmatterSchema(): JsonSchemaFragment {
       mode: {
         type: 'string',
         enum: [...AGENT_MODES_V2],
-        default: 'all',
-        description: '`primary`: people and triggers run it; no agent starts it. `subagent`: only another agent starts it; agent pickers hide it. `all`: both.',
+        deprecated: true,
+        description: 'Replaced by `primary: true`. `mode: primary` reads as `primary: true`; `all` and `subagent` change nothing. `kortix validate --fix` rewrites it.',
       },
       variant: {
         type: 'string',
@@ -307,7 +307,7 @@ function agentMdFrontmatterSchema(): JsonSchemaFragment {
           { type: 'string', enum: [...AGENT_THEME_COLORS_V2] },
         ],
       },
-      hidden: { type: 'boolean', default: false, description: '`true`: agent pickers do not list the agent.' },
+      hidden: { type: 'boolean', deprecated: true, description: 'Changes nothing: an agent without `primary: true` is not shown up front. `kortix validate --fix` deletes it.' },
       disable: { type: 'boolean' },
       options: { type: 'object', description: 'Accepted. Sessions do not use it.' },
       permission: permissionConfigSchema(),
@@ -1401,6 +1401,11 @@ function agentBlockV3Schema(): JsonSchemaFragment {
         maxLength: AGENT_TITLE_MAX_LENGTH,
         description: 'The agent\'s name as people read it, e.g. "GitHub PR reviewer". The key under `agents` stays its id: sessions, triggers and @-mentions use the key. Default: the key in sentence case.',
       },
+      primary: {
+        type: 'boolean',
+        default: false,
+        description: "Show this agent up front: in the sidebar and the composer's agent list. Add it only for agents people talk to directly. Nothing else differs: every agent can be started by people, triggers, channels, Apps and other agents. `kortix validate` warns past 7 enabled primary agents.",
+      },
       ...behavior,
       permission: {
         ...permission,
@@ -1448,7 +1453,7 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       },
       skills: excludableGrantSchema('Registered skills and Kortix skills the agent may load. `{ exclude: [...] }` grants every one but those.'),
       subagents: namedGrantSchema(
-        'Agents this agent may start with the `agent` tool (alias `task`): declared, enabled, `mode` `subagent` or `all`, and not itself. A subagent cannot start another subagent.',
+        'Agents this agent may start with the `agent` tool (alias `task`): declared, enabled, and not itself. A subagent cannot start another subagent.',
       ),
       commands: namedGrantSchema('Registered commands the agent runs.'),
       extensions: excludableGrantSchema('Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those.'),
@@ -1531,7 +1536,7 @@ export function buildManifestSchema(): JsonSchemaFragment {
       },
       default_agent: {
         ...NON_BLANK_STRING,
-        description: 'The agent a session or trigger runs when it names none, and the agent My Kortix starts when it names none. A declared agent that is enabled and whose `mode` is `primary` or `all`, or `mykortix` when `builtin_agents.my_kortix` is true. Omitted: My Kortix when it is on.',
+        description: 'The agent a session or trigger runs when it names none, and the agent My Kortix starts when it names none. A declared, enabled agent, or `mykortix` when `builtin_agents.my_kortix` is true. Omitted: My Kortix when it is on.',
       },
       runtime: { type: 'string', enum: [...V2_RUNTIME_VALUES], deprecated: true, description: 'Selects nothing: every new session runs pi.' },
       ...shared,

@@ -1,6 +1,6 @@
 {
-  "id": "2583d663-0d0d-4e36-b2ff-95950a9b364f",
-  "prevId": "1572e309-5337-4599-b633-2e75f5f6e4e7",
+  "id": "6f27a432-a59a-46a0-8170-a5f727c60d04",
+  "prevId": "cb1fb635-06ba-4cf5-933e-7fa37d151821",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11371,6 +11371,73 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "kortix.config_volumes": {
+      "name": "config_volumes",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "volume_id": {
+          "name": "volume_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "head_version_id": {
+          "name": "head_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "region": {
+          "name": "region",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "config_volumes_project_id_projects_project_id_fk": {
+          "name": "config_volumes_project_id_projects_project_id_fk",
+          "tableFrom": "config_volumes",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "config_volumes_volume_id_key": {
+          "name": "config_volumes_volume_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "volume_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
     },
     "kortix.connection_credentials": {
       "name": "connection_credentials",
@@ -37700,74 +37767,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "kortix.workspace_event_heads": {
-      "name": "workspace_event_heads",
-      "schema": "kortix",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "emit_day": {
-          "name": "emit_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "emit_count": {
-          "name": "emit_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "emit_bytes": {
-          "name": "emit_bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "workspace_event_heads_project_id_projects_project_id_fk": {
-          "name": "workspace_event_heads_project_id_projects_project_id_fk",
-          "tableFrom": "workspace_event_heads",
-          "tableTo": "projects",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "project_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "kortix.workspace_event_keys": {
       "name": "workspace_event_keys",
       "schema": "kortix",
@@ -37787,12 +37786,6 @@
         "event_id": {
           "name": "event_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "bigint",
           "primaryKey": false,
           "notNull": true
         },
@@ -37856,6 +37849,75 @@
       },
       "isRLSEnabled": false
     },
+    "kortix.workspace_event_usage": {
+      "name": "workspace_event_usage",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "custom_count": {
+          "name": "custom_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "workspace_event_usage_project_id_projects_project_id_fk": {
+          "name": "workspace_event_usage_project_id_projects_project_id_fk",
+          "tableFrom": "workspace_event_usage",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "workspace_event_usage_pkey": {
+          "name": "workspace_event_usage_pkey",
+          "columns": [
+            "project_id",
+            "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "kortix.workspace_events": {
       "name": "workspace_events",
       "schema": "kortix",
@@ -37870,7 +37932,15 @@
           "name": "position",
           "type": "bigint",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "nextval('kortix.workspace_events_position_seq')"
+        },
+        "tx_id": {
+          "name": "tx_id",
+          "type": "xid8",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "pg_current_xact_id()"
         },
         "event_id": {
           "name": "event_id",
@@ -37968,6 +38038,33 @@
         }
       },
       "indexes": {
+        "idx_workspace_events_cursor": {
+          "name": "idx_workspace_events_cursor",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tx_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "idx_workspace_events_type": {
           "name": "idx_workspace_events_type",
           "columns": [

@@ -16,6 +16,8 @@ import type { MentionCategoryId } from './menus/mention-categories';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 import { TokenProgress } from './token-progress';
+import { useUploadShortcut } from './use-upload-shortcut';
+import { useRef } from 'react';
 
 /** `AgentSelector.onSelect` is required, but a picker with no host handler
  *  never calls it. Module-level so the memoized selector isn't handed a fresh
@@ -150,6 +152,9 @@ export function ComposerUnderbar({
     breakpoint but never zeroed by one.
   */
   const inline = variant === 'inline';
+  // ⌘U / Ctrl+U opens this composer's file picker (`use-upload-shortcut.ts`).
+  const rowRef = useRef<HTMLDivElement>(null);
+  useUploadShortcut(rowRef, onAttachClick, !hidden);
 
   return (
     // `kortix-composer-underbar` is not decoration — `styles/components.css` hangs the
@@ -157,6 +162,7 @@ export function ComposerUnderbar({
     // buttons stayed 32px on touch while the identical controls inside
     // `.kortix-composer-toolbar` were 40px.
     <div
+      ref={rowRef}
       // A dictation take hides the row but keeps its height, so the card does not move.
       inert={hidden}
       aria-hidden={hidden || undefined}

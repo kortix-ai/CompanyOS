@@ -12,6 +12,8 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
+import { Kbd, KbdGroup } from '../../primitives/kbd';
+import { IS_MAC } from './use-upload-shortcut';
 import type { MentionCategoryId } from './menus/mention-categories';
 import { MentionCategoryIcon, useMentionCategoryLabel } from './menus/mention-menu';
 
@@ -49,10 +51,15 @@ export function ComposerAttachMenu({
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent side="top" align="start" className="min-w-[12rem]">
+      <DropdownMenuContent side="bottom" align="start" className="min-w-[12rem]">
         <DropdownMenuItem onSelect={onAttachClick}>
           <PaperclipIcon />
           {t('uploadFiles')}
+          {/* The shortcut works anywhere in the composer: `use-upload-shortcut.ts`. */}
+          <KbdGroup className="ml-auto">
+            <Kbd>{IS_MAC ? '⌘' : 'Ctrl'}</Kbd>
+            <Kbd>U</Kbd>
+          </KbdGroup>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         {categories.map((id) => (

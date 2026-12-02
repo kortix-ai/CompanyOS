@@ -13,7 +13,7 @@
  * and an agent session's App grant. A refusal reads as a missing App, so a
  * teammate's private App is never disclosed.
  */
-import { apps } from '@kortix/db';
+import { apps, projectSessions } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { appVisibleToUser, isAppAdmin } from '../../apps/access';
@@ -159,4 +159,14 @@ export function personRunAuthorizer(project: ProjectRow, userId: string): (spec:
     }
     return verdict;
   };
+}
+
+/** The agent of a pinned session, whatever its state: the agent a pinned fire runs. Null when the session is gone. */
+export async function pinnedSessionAgent(projectId: string, sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ agentName: projectSessions.agentName })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)))
+    .limit(1);
+  return row?.agentName ?? null;
 }

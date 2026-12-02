@@ -11,7 +11,7 @@ import { loadProjectAgents } from '../agents';
 import { assertMayRunAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { eventBytesSpent } from '../../events/log';
 import { TRIGGER_RUN_PAYLOAD_MAX_BYTES } from '../events/handler-runs';
-import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
+import { authorizeHandlerAgent, handlerAppProblem, pinnedSessionAgent } from '../lib/handler-agent';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { EVENT_BODY_KEYS, TRIGGER_MANIFEST_KEYS, TRIGGER_PATCH_SHAPE, TYPE_SPECIFIC_BODY_KEYS } from './trigger-patch-body';
@@ -1013,9 +1013,9 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
       : spec.agent;
   if (spec.sessionMode === 'pinned' && spec.pinnedSessionId) {
     // A pinned fire prompts the pinned session, whose own agent runs: that is the agent the firer must be allowed.
-    const pinned = await guardSession(c, loaded, spec.pinnedSessionId, 'read');
-    if (!pinned.ok) return c.json({ error: `Pinned session "${spec.pinnedSessionId}" was not found in this project.` }, 404);
-    await assertMayRunAgent(c, loaded.row.accountId, projectId, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
+    // Whether the session can take a prompt is the fire's own answer (409 pinned_session_unavailable).
+    const pinnedAgent = await pinnedSessionAgent(projectId, spec.pinnedSessionId);
+    await assertMayRunAgent(c, loaded.row.accountId, projectId, pinnedAgent ?? firedAgent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
   } else {
     await assertMayRunAgent(c, loaded.row.accountId, projectId, firedAgent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
   }

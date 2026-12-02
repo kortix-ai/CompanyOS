@@ -253,6 +253,64 @@ const guardedStatus = {
   },
 };
 
+/**
+ * The git readers of workspace config. Every one of them reads a path in the
+ * workspace repository (kortix.yaml and what it imports, agents/, skills/,
+ * prompts, workflows/, tools/, eval tasks, Dockerfiles, connector specs).
+ * `readManifest` (manifest-io.ts) and `readManifestFromRepo` (git/files.ts) read
+ * the manifest. The other four are the git file readers that the config
+ * readers call. `prefetchRepoFiles` only warms the object store for them.
+ * Not listed: `archiveRepoSubtree`, `grepRepoFiles`, `searchRepoFileNames`
+ * (the file routes serve any path, not config) and `getFileHistory` (reads the
+ * commit log, no content).
+ */
+const GIT_CONFIG_READERS = new Set([
+  'readManifestFromRepo',
+  'readManifest',
+  'readRepoFile',
+  'readRepoFileBytes',
+  'listRepoFiles',
+  'listRepoDirectory',
+  'prefetchRepoFiles',
+]);
+
+/** The modules that may call a git config reader (paths relative to src/): the config store seam and the two files that define the readers. */
+const GIT_CONFIG_READER_HOMES = ['projects/config-source/', 'projects/git/files.ts', 'projects/manifest-io.ts'];
+
+/**
+ * `kortix-api/git-config-read` (Config Volume Plan P0.5): only the config
+ * store seam (`projects/config-source/`) reads workspace config from git. A
+ * workspace keeps its config in a store that is not always git, so a caller
+ * reads through `configSourceFor(project)`. The rule sees the callee and not
+ * the path argument: it flags every call of a git config reader, and the
+ * violations that existed when it was added are recorded in
+ * eslint-suppressions.json. Plan tasks P3.5, P3.7 and P3.8 move those callers
+ * to the seam and prune the file until no violation is left.
+ * @type {import('eslint').Rule.RuleModule}
+ */
+const gitConfigRead = {
+  meta: {
+    type: 'problem',
+    messages: {
+      direct:
+        "'{{name}}' reads workspace config from git. Read it through the config store seam: `configSourceFor(project)` from 'projects/config-source'. Add the read to `ConfigSource` when it is missing. Only projects/config-source/ calls the git readers.",
+    },
+    schema: [],
+  },
+  create(context) {
+    const rel = relative(SRC, context.filename).split(sep).join('/');
+    if (GIT_CONFIG_READER_HOMES.some((home) => rel === home || (home.endsWith('/') && rel.startsWith(home)))) return {};
+    return {
+      CallExpression: (/** @type {any} */ node) => {
+        const callee = node.callee;
+        // `readRepoFile(...)` or `files.readRepoFile(...)`
+        const name = callee.type === 'Identifier' ? callee.name : callee.type === 'MemberExpression' && !callee.computed ? callee.property?.name : undefined;
+        if (name && GIT_CONFIG_READERS.has(name)) context.report({ node: callee, messageId: 'direct', data: { name } });
+      },
+    };
+  },
+};
+
 export default tseslint.config(
   // Tests reach whatever they exercise. One-off ops scripts talk to a terminal.
   { ignores: ['src/**/*.test.ts', 'src/**/__tests__/**', 'src/scripts/**'] },
@@ -268,6 +326,7 @@ export default tseslint.config(
           'replica-local': replicaLocal,
           'workspace-store-only': workspaceStoreOnly,
           'guarded-status': guardedStatus,
+          'git-config-read': gitConfigRead,
         },
       },
     },
@@ -277,6 +336,7 @@ export default tseslint.config(
       'kortix-api/replica-local': 'error',
       'kortix-api/workspace-store-only': 'error',
       'kortix-api/guarded-status': 'error',
+      'kortix-api/git-config-read': 'error',
       'no-console': 'error',
       // A statement after a return is dead code that still reads as live.
       // KRTX-2987: a model assignment after a `return` saved every channel

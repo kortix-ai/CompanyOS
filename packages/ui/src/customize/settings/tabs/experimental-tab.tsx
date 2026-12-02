@@ -495,6 +495,10 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
         (current) => (current ? { ...current, project: updated } : current),
       );
       void invalidateProject(queryClient, projectId);
+      // A flag changes what any of the project's surfaces return (the
+      // connector catalog hides a flagged app), and some of those caches are
+      // keyed `[<name>, projectId, …]` outside `qk.project.scope`.
+      void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[1] === projectId });
       // Only projectId is known here, not the owning account_id, so this
       // can't target one qk.projects.list(accountId) entry —
       // qk.projects.scope() is the shared prefix every list form (every

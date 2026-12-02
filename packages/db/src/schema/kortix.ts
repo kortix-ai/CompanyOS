@@ -3306,7 +3306,7 @@ export const phoneCalls = kortixSchema.table(
     /** human, machine or not_sure, when answering-machine detection ran. */
     answeredBy: varchar('answered_by', { length: 16 }),
     recordings: jsonb('recordings').notNull().default([]).$type<Array<{ id: string; duration_ms: number | null; at: string }>>(),
-    transcript: jsonb('transcript').notNull().default([]).$type<Array<{ who: 'caller' | 'agent'; text: string; at: string }>>(),
+    transcript: jsonb('transcript').notNull().default([]).$type<Array<{ who: 'caller' | 'agent' | 'recording'; text: string; at: string }>>(),
     answeredAt: timestamp('answered_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
     costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),

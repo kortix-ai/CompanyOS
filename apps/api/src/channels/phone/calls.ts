@@ -188,7 +188,8 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
     case 'call.recording.transcription.saved': {
       // Telnyx names the audio channel first ("Channel 0: …"): the words are what follow.
       const text = String(payload.transcription_text ?? '').replace(/^\s*Channel \d+:\s*/i, '').trim();
-      if (row && text) await appendToPhoneCall(cc, 'transcript', { who: 'caller', text, at: occurredAt });
+      // A recording holds both sides of the call: its transcript is the recording's, not one speaker's.
+      if (row && text) await appendToPhoneCall(cc, 'transcript', { who: state?.m === 'voicemail' ? 'caller' : 'recording', text, at: occurredAt });
       if (row && state?.m === 'voicemail') {
         await emitIntegrationEvent(
           phoneEvent(

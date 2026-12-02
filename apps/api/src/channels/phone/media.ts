@@ -34,10 +34,11 @@ import type { PhoneClientState } from './calls';
 
 const TELNYX_RATE = 16_000;
 /**
- * RTP L16 is network byte order (RFC 3551). Telnyx's bidirectional `rtp` mode
- * passes RTP payloads through, so its samples are big-endian.
+ * Telnyx's L16 media payloads are little-endian, measured on a live call
+ * (2026-12-02): read as big-endian (RTP's RFC 3551 order), speech reached the
+ * agent as noise.
  */
-const TELNYX_L16_BIG_ENDIAN = true;
+const TELNYX_L16_BIG_ENDIAN = false;
 const VOICE_RELAY_PORT = 6902;
 /** How long an inbound agent call waits for its conversation's session and box. */
 const SESSION_WAIT_MS = 90_000;
@@ -67,7 +68,10 @@ const live = new Map<string, PhoneMediaSocket>();
 /** Upgrade Telnyx's media WebSocket. The token names the call; anything else is refused. */
 export function upgradePhoneMediaWs(req: Request, url: URL, server: { upgrade: (req: Request, opts: { data: PhoneMediaWsData }) => boolean }): Response | undefined {
   const state = verifyChannelState('phone-media', url.searchParams.get('token')) as (PhoneClientState & Record<string, unknown>) | null;
-  if (!state || typeof state.p !== 'string' || typeof state.c !== 'string') return new Response('unauthorized', { status: 401 });
+  if (!state || typeof state.p !== 'string' || typeof state.c !== 'string') {
+    logger.warn('[phone-media] upgrade refused: bad token');
+    return new Response('unauthorized', { status: 401 });
+  }
   const data: PhoneMediaWsData = { type: 'phone-media', state: { p: state.p, c: state.c, m: state.m, s: state.s, sp: state.sp, sh: state.sh } };
   return server.upgrade(req, { data }) ? undefined : new Response('websocket only', { status: 426 });
 }
@@ -86,8 +90,9 @@ export function closePhoneMedia(callControlId: string, reason: string): void {
 }
 
 export const phoneMediaWsHandlers = {
-  open(_ws: PhoneMediaSocket) {
+  open(ws: PhoneMediaSocket) {
     // The call is named by Telnyx's `start` event.
+    logger.info('[phone-media] socket open', { mode: ws.data.state.m });
   },
 
   message(ws: PhoneMediaSocket, message: string | Buffer) {
@@ -103,6 +108,7 @@ export const phoneMediaWsHandlers = {
         if (!cc) return;
         ws.data.callControlId = cc;
         live.set(cc, ws);
+        logger.info('[phone-media] stream started', { cc, mode: ws.data.state.m, format: event.start?.media_format });
         void connectUpstream(ws).catch((err) => {
           logger.warn('[phone-media] upstream failed', { cc, error: err instanceof Error ? err.message : String(err) });
           void telnyxCallAction(cc, 'speak', {
@@ -195,7 +201,8 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
     if (upstream.ok || upstream.status !== 503) break;
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  if (!upstream?.ok) throw new Error(upstream ? upstream.message : 'the call ended');
+  if (!upstream?.ok) throw new Error(upstream ? `${upstream.status} ${upstream.message}` : 'the call ended');
+  logger.info('[phone-media] upstream resolved', { cc, sessionId, port });
   if (ws.data.closed) return;
 
   const socket = new WebSocket(upstream.url, { headers: upstream.headers } as unknown as string[]);
@@ -204,6 +211,7 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
   const call = await loadPhoneCallByControlId(cc);
 
   socket.onopen = () => {
+    logger.info('[phone-media] upstream open', { cc });
     if (agent) return; // The relay speaks first: `ready`.
     ws.data.upstreamReady = true;
     socket.send(
@@ -235,6 +243,7 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       ws.data.inRate = Number(m.inRate) || TELNYX_RATE;
       ws.data.outRate = Number(m.outRate) || TELNYX_RATE;
       ws.data.upstreamReady = true;
+      logger.info('[phone-media] relay ready', { cc, inRate: ws.data.inRate, outRate: ws.data.outRate });
       return;
     }
     if (m.type === 'clear') {
@@ -257,7 +266,9 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       void telnyxCallAction(cc, 'hangup').catch(() => undefined);
     }
   };
-  socket.onclose = () => {
+  socket.onerror = (e) => logger.warn('[phone-media] upstream error', { cc, error: String((e as ErrorEvent).message ?? e) });
+  socket.onclose = (e) => {
+    logger.info('[phone-media] upstream closed', { cc, code: e.code, reason: e.reason });
     if (!ws.data.closed) void telnyxCallAction(cc, 'hangup').catch(() => undefined);
   };
 }

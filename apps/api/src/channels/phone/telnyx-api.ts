@@ -368,9 +368,15 @@ export async function ensureTelnyxWebhookTargets(origin: string): Promise<string
     await telnyxRequest(`/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID!)}`, { method: 'PATCH', body: { webhook_url: url } });
     changed.push('messaging_profile');
   }
-  const app = await telnyxRequest<{ data: { webhook_event_url: string | null } }>(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`);
-  if (app.data.webhook_event_url !== url) {
-    await telnyxRequest(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`, { method: 'PATCH', body: { webhook_event_url: url } });
+  // `call_cost_in_webhooks`: Telnyx reports each call's cost (`call.cost`), which billing charges 1:1.
+  const app = await telnyxRequest<{ data: { webhook_event_url: string | null; call_cost_in_webhooks?: boolean } }>(
+    `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`,
+  );
+  if (app.data.webhook_event_url !== url || app.data.call_cost_in_webhooks !== true) {
+    await telnyxRequest(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`, {
+      method: 'PATCH',
+      body: { webhook_event_url: url, call_cost_in_webhooks: true },
+    });
     changed.push('call_control_application');
   }
   return changed;

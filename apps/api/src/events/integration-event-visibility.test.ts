@@ -40,7 +40,7 @@ const { runHandlersNow } = await import('../projects/lib/trigger-execution-run')
 const { fireTriggerNow } = await import('../projects/lib/trigger-fire-now');
 const { emitChangeRequestsMerged } = await import('../projects/lib/change-request-triggers');
 const { ingestAppEvents } = await import('../projects/lib/app-events');
-const { ownerAgentRefusal } = await import('../projects/lib/handler-agent');
+const { ownerAgentRefusal, ownerAppRefusal } = await import('../projects/lib/handler-agent');
 
 const ANA = crypto.randomUUID();
 const BEN = crypto.randomUUID();
@@ -229,6 +229,19 @@ describe('who reacts to an event', () => {
     const emitted = await emitOne(seeded.project_id, { type: 'ops.page.opened', source: 'test' });
     const [run] = await runHandlersNow(emitted.runs);
     expect(run).toMatchObject({ outcome: 'skipped', reason: "this handler's owner may not run the kortix agent" });
+  });
+
+  test("a runtime handler reaches an App only while its owner may use it", async () => {
+    expect(await ownerAppRefusal(project, OWNER, 'ana-crm')).toBeNull();
+    expect(await ownerAppRefusal(project, ANA, 'ana-crm')).toBeNull();
+    expect(await ownerAppRefusal(project, BEN, 'ana-crm')).toBe(`this handler's owner may not use App "ana-crm"`);
+    await db.insert(projectTriggerRuntime).values({
+      projectId: seeded.project_id, slug: 'trigger.bens-app-call', triggerType: 'log', enabled: true, scheduleRevision: 'c'.repeat(64), ownerUserId: BEN,
+      scheduleSpec: logSpec('trigger.bens-app-call', ['crm.sync.*'], { target: { app: 'ana-crm', path: '/sync', method: 'POST' } }),
+    } as never);
+    const emitted = await emitOne(seeded.project_id, { type: 'crm.sync.requested', source: 'test' });
+    const [run] = await runHandlersNow(emitted.runs);
+    expect(run).toMatchObject({ outcome: 'skipped', reason: `this handler's owner may not use App "ana-crm"` });
   });
 
   test('an emitter may not start, through a handler, an agent it may not run', async () => {

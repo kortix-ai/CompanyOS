@@ -36,7 +36,7 @@ import type { GitTriggerSpec } from '../trigger-types';
 import { assertRepositoryConnected } from './git';
 import { appEventPromptPreamble } from './monitor-events';
 import { mergeNoticeKey } from './change-request-keys';
-import { ownerAgentRefusal } from './handler-agent';
+import { ownerAgentRefusal, ownerAppRefusal } from './handler-agent';
 import { triggerTargetOf } from './runtime-triggers';
 import type { RequestAuditContext } from './serializers';
 import { raiseTriggerAlert } from './trigger-alerts';
@@ -214,6 +214,13 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
   if (!opts.fire?.deliberate && triggerTargetOf(spec).kind === 'agent') {
     const ownerUserId = await handlerOwner(row);
     const refusal = ownerUserId ? await ownerAgentRefusal(project, ownerUserId, spec.agent) : null;
+    if (refusal) return skip(refusal);
+  }
+  // And whether its owner may still use the App it calls or hears.
+  const namedApp = spec.target?.app ?? (spec.type === 'app' ? spec.app : null);
+  if (!opts.fire?.deliberate && namedApp) {
+    const ownerUserId = await handlerOwner(row);
+    const refusal = ownerUserId ? await ownerAppRefusal(project, ownerUserId, namedApp) : null;
     if (refusal) return skip(refusal);
   }
   const key = handlerFireKey(row);

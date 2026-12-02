@@ -1,9 +1,9 @@
 import { parseTriggerReaders, type TriggerReaders } from '@kortix/manifest-schema';
 import type { TriggerList } from '@kortix/api-contract';
 import { hiddenSpaceIds } from '../../shared/space-access';
-import { apps, connectorConnections, connectors, projectSpaces, projectTriggerRuntime } from '@kortix/db';
+import { connectorConnections, connectors, projectSpaces, projectTriggerRuntime } from '@kortix/db';
 import { type TriggerFilter, cronIntervalError, formatDurationSeconds, normalizeTriggerEntry, parseChangeRequestFilter, parseTriggerFilter } from '@kortix/manifest-schema';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { config } from '../../config';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
@@ -38,16 +38,6 @@ export function buildPublicWebhookUrl(projectId: string, slug: string): string {
 // ── Git-backed trigger CRUD helpers ─────────────────────────────────────────
 
 /** Builds the GET-listing response shape (specs + runtime + errors). */
-
-/** An app trigger's `app` must name a live App of the project, or the error to answer. */
-export async function validateAppTriggerTarget(projectId: string, app: string): Promise<string | null> {
-  const [row] = await db
-    .select({ appId: apps.appId })
-    .from(apps)
-    .where(and(eq(apps.projectId, projectId), eq(apps.slug, app), isNull(apps.deletedAt)))
-    .limit(1);
-  return row ? null : `No App "${app}" in this project. Create or deploy it first: kortix apps deploy ${app}`;
-}
 
 export async function loadTriggersForResponse(
   projectId: string,

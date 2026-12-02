@@ -54,9 +54,10 @@ import {
   serializeDeclaredTrigger,
   serializeRuntimeTrigger,
 } from '../lib/runtime-triggers';
-import { authorizeHandlerAgent } from '../lib/handler-agent';
+import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
 import { setSessionReminderEnabled } from '../lib/session-reminders';
-import { loadTriggersForResponse, validateAppTriggerTarget } from '../lib/trigger-draft';
+import { loadTriggersForResponse } from '../lib/trigger-draft';
+import type { ProjectRow } from '../lib/serializers';
 import { deleteTriggerWatchers, triggerWatcherOf, upsertTriggerWatcher } from '../lib/trigger-watchers';
 import { validateWebhookSecretConfiguration } from '../lib/webhook-secret-policy';
 import {
@@ -89,7 +90,9 @@ async function holds(c: Context<AppEnv>, loaded: NonNullable<Awaited<ReturnType<
 }
 
 /** The source checks `POST /triggers` makes, for a runtime spec. Null when it may be stored. */
-async function sourceProblem(c: Context<AppEnv>, projectId: string, metadata: unknown, spec: GitTriggerSpec) {
+async function sourceProblem(c: Context<AppEnv>, loaded: { row: ProjectRow; userId: string }, spec: GitTriggerSpec) {
+  const projectId = loaded.row.projectId;
+  const metadata = loaded.row.metadata;
   if (spec.type === 'event') {
     const disabled = requireFeatureFlag(c, metadata, 'event_triggers');
     if (disabled) return disabled;
@@ -97,7 +100,7 @@ async function sourceProblem(c: Context<AppEnv>, projectId: string, metadata: un
     if (problem) return c.json({ error: problem }, 400);
   }
   if (spec.type === 'app' && spec.app) {
-    const problem = await validateAppTriggerTarget(projectId, spec.app);
+    const problem = await handlerAppProblem(c, loaded, spec.app);
     if (problem) return c.json({ error: problem }, 400);
   }
   if (spec.type === 'webhook' && spec.secretEnv) {
@@ -240,7 +243,7 @@ export function registerRuntimeTriggersRoutes(): void {
           promptAuthorUserId: agentCaller ? null : loaded.userId,
         });
         if ('error' in spec) return c.json({ error: spec.error }, 400);
-        const problem = await sourceProblem(c, projectId, loaded.row.metadata, spec);
+        const problem = await sourceProblem(c, loaded, spec);
         if (problem) return problem;
         const firstFireAt = parsed.reminderDraft?.firstFireAt ?? initialTriggerScheduleSlot(spec, now);
         const created = await createSessionTrigger(c, access, spec, firstFireAt, now);
@@ -258,7 +261,7 @@ export function registerRuntimeTriggersRoutes(): void {
         await authorizeHandlerAgent(c, loaded, parsed.target.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
       }
       if (parsed.target.kind === 'app') {
-        const missing = await validateAppTriggerTarget(projectId, parsed.target.app);
+        const missing = await handlerAppProblem(c, loaded, parsed.target.app);
         if (missing) return c.json({ error: missing }, 400);
       }
       const built = runtimeTriggerSpec({ id, body: parsed, agent: parsed.target.kind === 'agent' ? parsed.target.agent : 'default', now });
@@ -266,7 +269,7 @@ export function registerRuntimeTriggersRoutes(): void {
       // The session that built the handler, when an agent did: `kortix triggers ls` names it.
       const creatorSession = callerKortixSessionId(c);
       const spec: GitTriggerSpec = creatorSession ? { ...built, createdBySession: creatorSession } : built;
-      const problem = await sourceProblem(c, projectId, loaded.row.metadata, spec);
+      const problem = await sourceProblem(c, loaded, spec);
       if (problem) return problem;
       const row = await insertRuntimeAgentTrigger({
         projectId,

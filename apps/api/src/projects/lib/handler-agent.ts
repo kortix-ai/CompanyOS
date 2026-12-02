@@ -1,12 +1,27 @@
 /**
- * The agent a trigger or event handler starts. `default` resolves exactly as
- * session creation resolves it (KRTX-1720): kortix.yaml's `default_agent`
- * first; the metadata mirror, which can lag a git push, only when the manifest
- * names none. Every path that lets someone start a handler's agent (create,
- * manual run, an emit, an automatic fire) asks about this name, never the
- * `default` sentinel.
+ * What a trigger or event handler may reach, asked of whoever builds it and
+ * again of its owner at every automatic fire.
+ *
+ * The agent it starts: `default` resolves exactly as session creation
+ * resolves it (KRTX-1720): kortix.yaml's `default_agent` first; the metadata
+ * mirror, which can lag a git push, only when the manifest names none. Every
+ * path that lets someone start a handler's agent (create, manual run, an emit,
+ * an automatic fire) asks about this name, never the `default` sentinel.
+ *
+ * The App it names (an App target, or the App a `type: app` trigger hears):
+ * the App routes' own gate, `project.app.read` plus the App's access policy,
+ * and an agent session's App grant. A refusal reads as a missing App, so a
+ * teammate's private App is never disclosed.
  */
+import { apps } from '@kortix/db';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { appVisibleToUser } from '../../apps/access';
+import { authorize } from '../../iam';
+import { agentMayOpenApp } from '../../iam/agent-scope';
+import { getAgentGrant } from '../../middleware/agent-scope';
+import { db } from '../../shared/db';
+import { projectCapabilityAllowed } from './http-project-access';
 import type { Actor } from '../../iam/actor';
 import { actorForUser } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -49,4 +64,35 @@ export async function ownerAgentRefusal(project: ProjectRow, ownerUserId: string
   } catch {
     return `this handler's owner may not run the ${name} agent`;
   }
+}
+
+async function liveApp(projectId: string, slug: string) {
+  const [row] = await db
+    .select({ appId: apps.appId, accountId: apps.accountId, projectId: apps.projectId, accessMode: apps.accessMode, createdBy: apps.createdBy })
+    .from(apps)
+    .where(and(eq(apps.projectId, projectId), eq(apps.slug, slug), isNull(apps.deletedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
+const missingApp = (slug: string) => `No App "${slug}" in this project. Create or deploy it first: kortix apps deploy ${slug}`;
+
+/** Why the caller may not bind a handler to App `slug`, or null when they may. */
+export async function handlerAppProblem(c: Context, loaded: { row: ProjectRow; userId: string }, slug: string): Promise<string | null> {
+  const app = await liveApp(loaded.row.projectId, slug);
+  if (!app) return missingApp(slug);
+  const grant = getAgentGrant(c);
+  const allowed =
+    (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ)) &&
+    (await appVisibleToUser(app, loaded.userId)) &&
+    (!grant || app.accessMode === 'project' || app.accessMode === 'public' || agentMayOpenApp(grant, slug));
+  return allowed ? null : missingApp(slug);
+}
+
+/** Why a runtime handler's owner may no longer reach App `slug`, or null when they may. */
+export async function ownerAppRefusal(project: ProjectRow, ownerUserId: string, slug: string): Promise<string | null> {
+  const app = await liveApp(project.projectId, slug);
+  if (!app) return `App "${slug}" is gone`;
+  const verdict = await authorize(actorForUser(ownerUserId, project.accountId), PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: project.projectId });
+  return verdict.allowed && (await appVisibleToUser(app, ownerUserId)) ? null : `this handler's owner may not use App "${slug}"`;
 }

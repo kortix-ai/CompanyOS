@@ -9,7 +9,7 @@ import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gat
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { loadProjectAgents } from '../agents';
 import { assertMayRunAgent } from '../lib/agent-access';
-import { authorizeHandlerAgent } from '../lib/handler-agent';
+import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { EVENT_BODY_KEYS, TRIGGER_MANIFEST_KEYS, TRIGGER_PATCH_SHAPE, TYPE_SPECIFIC_BODY_KEYS } from './trigger-patch-body';
@@ -43,7 +43,6 @@ import {
   triggerFilterMatches,
   type TriggerFireSource,
   upsertTriggerInManifest,
-  validateAppTriggerTarget,
 } from '../lib/triggers';
 import { clearTriggerAutoPause } from '../lib/trigger-run-caps';
 import { gateTriggerSetup } from '../lib/trigger-setup-pause';
@@ -396,11 +395,11 @@ export function registerTriggersRoutes(): void {
         if (problem) return c.json({ error: problem }, 400);
       }
       if (draft.type === 'app' && draft.app) {
-        const problem = await validateAppTriggerTarget(projectId, draft.app);
+        const problem = await handlerAppProblem(c, loaded, draft.app);
         if (problem) return c.json({ error: problem }, 400);
       }
       if (draft.target) {
-        const problem = await validateAppTriggerTarget(projectId, draft.target.app);
+        const problem = await handlerAppProblem(c, loaded, draft.target.app);
         if (problem) return c.json({ error: problem }, 400);
       }
       if (draft.type === 'webhook' && draft.secretEnv) {
@@ -628,11 +627,11 @@ export function registerTriggersRoutes(): void {
             if (problem) return { ok: false, error: problem, status: 400 };
           }
           if (draft.type === 'app' && draft.app && (body.type === 'app' || 'app' in body)) {
-            const problem = await validateAppTriggerTarget(projectId, draft.app);
+            const problem = await handlerAppProblem(c, loaded, draft.app);
             if (problem) return { ok: false, error: problem, status: 400 };
           }
           if (draft.target && 'target' in body) {
-            const problem = await validateAppTriggerTarget(projectId, draft.target.app);
+            const problem = await handlerAppProblem(c, loaded, draft.target.app);
             if (problem) return { ok: false, error: problem, status: 400 };
           }
           if (draft.type === 'webhook' && draft.secretEnv) {

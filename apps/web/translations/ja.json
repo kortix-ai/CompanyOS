@@ -1026,7 +1026,16 @@
       "transferMove": "ワークスペースを移動",
       "transferMoveTo": "{name} に移動",
       "transferSuccess": "ワークスペースを移管しました",
-      "transferFailed": "移管に失敗しました"
+      "transferFailed": "移管に失敗しました",
+      "reviewAutomation": {
+        "title": "レビュー",
+        "autoMerge": "低リスクの変更を自動でマージ",
+        "grace": "Kortix が低リスクと判定した変更は、作成または更新から {minutes} 分後にマージされます。1 日最大 20 件です。オフにすると停止します。",
+        "ruleSetBy": "ルール設定者: {name}",
+        "stopped": "Kortix によりオフになりました: ルールを設定した人がマージできなくなりました。",
+        "noPermission": "変更をマージできる人だけがオン・オフを切り替えられます。",
+        "updateFailed": "設定を保存できませんでした。もう一度お試しください。"
+      }
     },
     "sandbox": {
       "states": {
@@ -1380,6 +1389,10 @@
         "sidebar_rail": {
           "name": "サイドバーのアイコンレール",
           "description": "デスクトップでは、サイドバーの横に固定のアイコンレールが表示されます。上部にホーム、検索、その他、下部にヘルプ、カスタマイズ、パネルの切り替えがあります。その他には他のすべてのページが並び、行のピンでそのページをレールに追加できます。パネルを折りたたんだ状態でホーム、スペース、カスタマイズにカーソルを合わせると、その一覧のパネルが表示されます。"
+        },
+        "review_automation": {
+          "description": "レビュー待ちの提案された変更を通知します。2 営業日目にセッションを開始した人へ、5 営業日目にはマージできる人にも通知します。最後の操作から約 1 週間、最後のリマインダーから 1 日経っても待機中の変更は却下されます。作業は保持され、再オープンで戻して待機をやり直せます。古さを理由にマージされることはありません。",
+          "name": "レビューのリマインダー"
         }
       },
       "channelsSwitch": {
@@ -2335,7 +2348,9 @@
       "mergeInto": "{branch} にマージ",
       "readyToMerge": "マージ可能",
       "mergedInto": "{branch} にマージ済み",
-      "closedNote": "マージせずにクローズ"
+      "closedNote": "マージせずにクローズ",
+      "autoDismissed": "{days, plural, other {# 日}}後に自動で却下",
+      "reopenFailed": "変更リクエストを復元できませんでした。"
     }
   },
   "agents": {
@@ -3620,7 +3635,8 @@
       "capture_device_recovered": "Capture のコンピューターが復旧",
       "mention": "メンション",
       "channel_failed": "チャネルの障害",
-      "channel_recovered": "チャネルが復旧"
+      "channel_recovered": "チャネルが復旧",
+      "review_waiting": "レビュー待ちの変更"
     },
     "kindDescription": {
       "turn_done": "ターンが終了します。",
@@ -3634,7 +3650,8 @@
       "capture_device_recovered": "停止していた Kortix Capture のコンピューターが再び記録しています。",
       "mention": "他の人があなたをメンションするか、カレンダーの項目にあなたを追加したとき。",
       "channel_failed": "メールの受信箱またはチャットアプリが、メッセージからセッションを開始できません。ワークスペースの管理者に送られます。",
-      "channel_recovered": "障害のあったチャネルが再びセッションを開始します。"
+      "channel_recovered": "障害のあったチャネルが再びセッションを開始します。",
+      "review_waiting": "変更があなたのレビューを待っています。メッセージは 1 日 1 件までです。"
     },
     "inbox": {
       "title": "受信トレイ",
@@ -21779,6 +21796,53 @@
       "reasonNotFound": "見つかりません",
       "reasonNotBulkActionable": "個別に決定してください"
     },
+    "reviewRisk": {
+      "filter": "リスク",
+      "any": "すべてのリスク",
+      "level": {
+        "none": "リスクなし",
+        "low": "低リスク",
+        "medium": "中リスク",
+        "high": "高リスク"
+      },
+      "sectionTitle": "低リスク",
+      "sectionHint": "マージできます。どれもドキュメント、データ、画像だけを編集します。",
+      "mergeAll": "すべてマージ",
+      "merging": "{total} 件中 {done} 件をマージ中",
+      "stop": "停止",
+      "confirmTitle": "{count, plural, other {# 件の変更をマージしますか？}}",
+      "confirmDescription": "Kortix はマージする前に各変更をもう一度確認します。低リスクでなくなった変更はスキップされます。",
+      "confirmAction": "{count, plural, other {# 件の変更をマージ}}",
+      "doneAll": "{count, plural, other {# 件をマージしました}}",
+      "doneSome": "{merged} 件をマージ · {skipped} 件は未マージ",
+      "stopped": "停止しました。{merged} 件をマージ、{left} 件は未開始です。",
+      "notMerged": "未マージ: {reason}",
+      "reason": {
+        "governed_manifest": "エージェントが単独で実行・開始できる内容を変更します",
+        "grant_change": "エージェントに許可される操作を変更します",
+        "secret_found": "パスワードまたはキーが含まれています",
+        "scan_incomplete": "Kortix が安全性チェックを完了できませんでした",
+        "steers_agent": "エージェントの指示を変更します",
+        "runs_code": "実行されるコードを変更します",
+        "config": "設定を変更します",
+        "special_file": "リンクまたは実行可能ファイルを追加します",
+        "deletes_files": "{count, plural, other {# 件のファイルを削除します}}",
+        "large": "大きな変更: {count, plural, other {# ファイル}}",
+        "unknown_type": "Kortix が評価しないファイル形式が含まれています"
+      },
+      "blocked": {
+        "conflict": "{count, plural, other {より新しい変更と同じファイルを # 件編集しています}}",
+        "nothing_to_merge": "すでにワークスペースにあります"
+      },
+      "checking": "リスクを確認中…",
+      "files": "{count, plural, other {# ファイル}}",
+      "guidance": {
+        "low": "読まずにマージしても安全です",
+        "medium": "変更内容を読んでください",
+        "high": "この分野に詳しい人に聞くか、セッションを開いてください"
+      },
+      "notRated": "未評価"
+    },
     "approvalWaiting": {
       "byManager": "このワークスペースを管理する人が、この呼び出しを承認または拒否するのを待っています。",
       "byName": "{name} またはこのワークスペースを管理する人が、この呼び出しを承認または拒否するのを待っています。",
@@ -21881,6 +21945,97 @@
       "cancel": "キャンセル",
       "reviews": "レビュー",
       "questions": "質問"
+    },
+    "mergeFailure": {
+      "nothingMerged": "何もマージされませんでした。",
+      "nothingUndone": "何も元に戻されませんでした。",
+      "stillMerging": "まだマージ中です…",
+      "stillUndoing": "まだ元に戻しています…",
+      "stillHint": "Kortix はまもなく変更を再確認します。",
+      "notFinished": "マージが完了しませんでした。",
+      "notFinishedHint": "変更を開いて、もう一度お試しください。",
+      "conflict": "{count, plural, =0 {この変更とより新しい変更が同じファイルを編集しています。} other {この変更とより新しい変更が同じファイルを # 件編集しています。}}",
+      "headMoved": "開いた後にエージェントがこの変更を更新しました。",
+      "alreadyInWorkspace": "この変更はすでにワークスペースにあります。",
+      "alreadyMerged": "この変更はすでに他の人がマージしました。",
+      "alreadyDismissed": "この変更はすでに他の人が却下しました。",
+      "headGone": "この変更の作業は削除されました。",
+      "secret": "{count, plural, =0 {この変更にはパスワードまたはキーが含まれています。} other {この変更には # か所にパスワードまたはキーが含まれています。}}",
+      "secretHint": "Kortix はマージしません。",
+      "scanIncomplete": "Kortix が安全性チェックを完了できませんでした。",
+      "manifest": "{count, plural, =0 {この変更のワークスペース設定にエラーがあります。} other {この変更のワークスペース設定に # 件のエラーがあります。}}",
+      "governanceUnverified": "この変更でエージェントに何が許可されるかを Kortix が確認できませんでした。",
+      "disconnected": "Kortix とリポジトリの接続が切れました。",
+      "pushRejected": "リポジトリに設定されたルールにより、変更が拒否されました。",
+      "unavailable": "リポジトリが応答しませんでした。",
+      "riskNotLow": "未マージ: この変更はもう低リスクではありません。",
+      "selfMerge": "エージェントは自分が作成した変更をマージできません。",
+      "forbidden": "ここでマージする権限がありません。",
+      "undoForbidden": "このマージを元に戻す権限がありません。",
+      "forbiddenHint": "このワークスペースを管理する人なら誰でも実行できます。",
+      "generic": "この変更をマージできませんでした。",
+      "undoGeneric": "マージを元に戻せませんでした。",
+      "reapplyGeneric": "この変更を再マージできませんでした。",
+      "notMerged": "この変更はマージされていません。",
+      "alreadyUndone": "このマージはすでに他の人が元に戻しました。",
+      "notUndone": "このマージは元に戻されていません。",
+      "undoConflict": "{count, plural, =0 {後の変更が同じファイルを編集しています。} other {後の変更が同じファイルを # 件編集しています。}}",
+      "undoNotAttributable": "この変更は別の変更の一部としてマージされました。",
+      "undoNotAttributableHint": "代わりにその変更のマージを元に戻してください。",
+      "undoGoverned": "このマージはワークスペース設定を変更しました。Kortix はまだ元に戻せません。",
+      "undoEmpty": "ファイルはすでにこのマージ前の状態です。",
+      "personOnly": "マージを元に戻せるのは人だけです。",
+      "action": {
+        "solveWithAgent": "エージェントで解決",
+        "fixWithAgent": "エージェントで修正",
+        "askAgent": "エージェントに削除を依頼",
+        "reconnect": "再接続",
+        "repositorySettings": "リポジトリ設定を開く",
+        "tryAgain": "再試行",
+        "dismiss": "却下",
+        "open": "開く"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "マージを元に戻す",
+      "mergeAgain": "再マージ",
+      "undoing": "元に戻しています…",
+      "merging": "マージ中…",
+      "mergeUndone": "マージを元に戻しました",
+      "mergedAsPartOf": "#{number} の一部としてマージ済み",
+      "mergedAsPartOfAnother": "別の変更の一部としてマージ済み",
+      "mergedAutomatically": "自動でマージ済み · ルール設定者: {name}",
+      "confirmTitle": "#{number} のマージを元に戻しますか？",
+      "confirmTitleUnnumbered": "このマージを元に戻しますか？",
+      "confirmDescription": "元に戻すとファイルが復元されます。すでに実行されたトリガーは取り消せません。",
+      "undoneToast": "#{number} のマージを元に戻しました",
+      "undoneToastUnnumbered": "マージを元に戻しました",
+      "mergedAgainToast": "変更 #{number} を再マージしました",
+      "mergedAgainToastUnnumbered": "変更を再マージしました",
+      "mergedToastUnnumbered": "変更をマージしました"
+    },
+    "reviewOutcome": {
+      "openPreview": "プレビューを開く",
+      "whatChanged": "変更内容",
+      "checked": "確認した内容",
+      "reportedByAgent": "エージェントの報告",
+      "review": "レビュー",
+      "moreActions": "その他の操作",
+      "openSession": "セッションを開く",
+      "dismiss": "却下",
+      "dismissHint": "マージせずに閉じます。あとで再オープンできます。",
+      "status": {
+        "open": "オープン",
+        "merged": "マージ済み",
+        "dismissed": "却下済み"
+      },
+      "changes": "変更",
+      "into": "マージ先",
+      "moreFiles": "{count, plural, other {他 # ファイル}}",
+      "moreOutputs": "+{count} 件",
+      "showChanges": "{name} の変更を表示",
+      "previewFile": "{name} をプレビュー",
+      "position": "{index} / {total}"
     }
   },
   "commandPalette": {

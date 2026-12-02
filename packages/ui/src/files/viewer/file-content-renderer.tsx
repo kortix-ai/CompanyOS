@@ -34,7 +34,7 @@ import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
 // Direct module import, not the feature barrel: the barrel re-exports THIS file.
-import { HtmlPreview } from './html-preview';
+import { HtmlPreview, HtmlSourcePreview } from './html-preview';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
 import { useFileContentState } from './use-file-content-state';
@@ -220,6 +220,11 @@ export interface FileContentRendererProps {
    * tile, a `show` card.
    */
   showCaption?: boolean;
+  /**
+   * Draw the file alone, with no viewer toolbar (PDF, DOCX, XLSX, CSV): a
+   * thumbnail of the file, such as a Review output tile.
+   */
+  compact?: boolean;
 }
 
 export function FileContentRenderer({
@@ -242,6 +247,7 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  compact = false,
 }: FileContentRendererProps) {
   const {
     source, Breadcrumbs, fileContent, isLoading, error,
@@ -443,6 +449,7 @@ export function FileContentRenderer({
                 fitOnOpen={fitOnOpen}
                 findText={findText}
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -455,6 +462,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -480,6 +488,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -506,6 +515,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                compact={compact}
               />
             </Suspense>
           )}
@@ -555,7 +565,12 @@ export function FileContentRenderer({
           {/* HTML preview — served by the sandbox's static file server, so the
               page's own relative assets resolve. `HtmlPreview` owns the wait,
               the retry and the frame; the session panel renders the same one. */}
-          {isHtmlFile && isHtmlPreview && (
+          {/* A source with no sandbox (a git ref) has no server to serve the
+              page: its markup renders in an opaque-origin frame instead. */}
+          {isHtmlFile && isHtmlPreview && bytesOnly && !isLoading && !error && fileContent?.type === 'text' && (
+            <HtmlSourcePreview html={fileContent.content} fileName={fileName} />
+          )}
+          {isHtmlFile && isHtmlPreview && !bytesOnly && (
             <HtmlPreview
               key={`html-preview-${filePath}`}
               path={toSandboxAbsolutePath(filePath)}
@@ -608,8 +623,7 @@ export function FileContentRenderer({
             fileContent.type === 'text' &&
             !imageDataUrl &&
             !csvAsTable &&
-            // HTML has its own preview/source branches above, except from a
-            // bytes-only source: there it is plain text in the editor.
+            // HTML has its own preview / source branches above.
             !isHtmlFile && (
               <div
                 className={cn(

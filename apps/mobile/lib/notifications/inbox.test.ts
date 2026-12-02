@@ -45,6 +45,7 @@ describe('KIND_LABEL', () => {
       mention: 'Mentions',
       channel_failed: 'Channel failing',
       channel_recovered: 'Channel working again',
+      review_waiting: 'Changes waiting for review',
       message: 'Message',
     });
   });

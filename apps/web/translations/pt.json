@@ -1026,7 +1026,16 @@
       "transferMove": "Mover espaço de trabalho",
       "transferMoveTo": "Mover para {name}",
       "transferSuccess": "Espaço de trabalho transferido",
-      "transferFailed": "Falha na transferência"
+      "transferFailed": "Falha na transferência",
+      "reviewAutomation": {
+        "title": "Revisão",
+        "autoMerge": "Mesclar automaticamente alterações de baixo risco",
+        "grace": "Uma alteração que o Kortix classifica como de baixo risco é mesclada {minutes} minutos depois de aberta ou alterada, no máximo 20 por dia. Desativar interrompe isso.",
+        "ruleSetBy": "Regra definida por {name}",
+        "stopped": "Desativado pelo Kortix: a pessoa que definiu a regra não pode mais mesclar.",
+        "noPermission": "Somente quem pode mesclar alterações pode ativar ou desativar isso.",
+        "updateFailed": "Não foi possível salvar a configuração. Tente novamente."
+      }
     },
     "sandbox": {
       "states": {
@@ -1380,6 +1389,10 @@
         "sidebar_rail": {
           "name": "Barra de ícones lateral",
           "description": "No desktop, uma barra fixa de ícones fica ao lado da barra lateral: Início, Buscar e Mais no topo; Ajuda, Personalizar e o botão do painel embaixo. Mais lista todas as outras páginas, e o alfinete de uma linha coloca essa página na barra. Com o painel recolhido, passar o cursor sobre Início, Espaços ou Personalizar mostra o painel nessa lista."
+        },
+        "review_automation": {
+          "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
+          "name": "Lembretes de revisão"
         }
       },
       "channelsSwitch": {
@@ -2335,7 +2348,9 @@
       "mergeInto": "Mesclar em {branch}",
       "readyToMerge": "pronta para mesclar",
       "mergedInto": "Mesclada em {branch}",
-      "closedNote": "Fechada sem mesclar"
+      "closedNote": "Fechada sem mesclar",
+      "autoDismissed": "Descartada automaticamente após {days, plural, one {# dia} other {# dias}}",
+      "reopenFailed": "Não foi possível restaurar a solicitação de alteração."
     }
   },
   "agents": {
@@ -3620,7 +3635,8 @@
       "capture_device_recovered": "Computador do Capture gravando de novo",
       "mention": "Menções",
       "channel_failed": "Canal com falha",
-      "channel_recovered": "Canal funcionando de novo"
+      "channel_recovered": "Canal funcionando de novo",
+      "review_waiting": "Alterações aguardando revisão"
     },
     "kindDescription": {
       "turn_done": "Um turno termina.",
@@ -3634,7 +3650,8 @@
       "capture_device_recovered": "Um computador do Kortix Capture que parou voltou a gravar.",
       "mention": "Outra pessoa menciona você ou adiciona você a um item do calendário.",
       "channel_failed": "Uma caixa de e-mail ou um app de chat não inicia nenhuma sessão a partir das mensagens. Enviado a quem gerencia o espaço de trabalho.",
-      "channel_recovered": "Um canal com falha volta a iniciar sessões."
+      "channel_recovered": "Um canal com falha volta a iniciar sessões.",
+      "review_waiting": "Há alterações aguardando sua revisão. No máximo uma mensagem por dia."
     },
     "inbox": {
       "title": "Caixa de entrada",
@@ -21779,6 +21796,53 @@
       "reasonNotFound": "não encontrado",
       "reasonNotBulkActionable": "decidir individualmente"
     },
+    "reviewRisk": {
+      "filter": "Risco",
+      "any": "Qualquer risco",
+      "level": {
+        "none": "Sem risco",
+        "low": "Risco baixo",
+        "medium": "Risco médio",
+        "high": "Risco alto"
+      },
+      "sectionTitle": "Risco baixo",
+      "sectionHint": "Prontas para mesclar. Cada uma só edita documentos, dados ou imagens.",
+      "mergeAll": "Mesclar tudo",
+      "merging": "Mesclando {done} de {total}",
+      "stop": "Parar",
+      "confirmTitle": "{count, plural, one {Mesclar # alteração?} other {Mesclar # alterações?}}",
+      "confirmDescription": "O Kortix verifica cada uma de novo antes de mesclar. Uma alteração que não é mais de baixo risco é ignorada.",
+      "confirmAction": "{count, plural, one {Mesclar # alteração} other {Mesclar # alterações}}",
+      "doneAll": "{count, plural, one {# mesclada} other {# mescladas}}",
+      "doneSome": "{merged} mescladas · {skipped} não mescladas",
+      "stopped": "Parado. {merged} mescladas, {left} não iniciadas.",
+      "notMerged": "Não mesclada: {reason}",
+      "reason": {
+        "governed_manifest": "Altera o que um agente pode fazer ou iniciar sozinho",
+        "grant_change": "Altera o que um agente tem permissão para fazer",
+        "secret_found": "Contém uma senha ou chave",
+        "scan_incomplete": "O Kortix não conseguiu concluir a verificação de segurança",
+        "steers_agent": "Altera as instruções de um agente",
+        "runs_code": "Altera código que é executado",
+        "config": "Altera a configuração",
+        "special_file": "Adiciona um link ou um arquivo executável",
+        "deletes_files": "{count, plural, one {Exclui # arquivo} other {Exclui # arquivos}}",
+        "large": "Alteração grande: {count, plural, one {# arquivo} other {# arquivos}}",
+        "unknown_type": "Tem um tipo de arquivo que o Kortix não avalia"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Edita o mesmo arquivo que uma alteração mais recente} other {Edita os mesmos # arquivos que uma alteração mais recente}}",
+        "nothing_to_merge": "Já está no espaço de trabalho"
+      },
+      "checking": "Verificando o risco…",
+      "files": "{count, plural, one {# arquivo} other {# arquivos}}",
+      "guidance": {
+        "low": "Pode mesclar sem ler",
+        "medium": "Leia o que mudou",
+        "high": "Pergunte a alguém que conhece esta área ou abra a sessão"
+      },
+      "notRated": "Ainda não avaliada"
+    },
     "approvalWaiting": {
       "byManager": "Aguardando alguém que gerencia este espaço de trabalho aprovar ou negar a chamada.",
       "byName": "Aguardando {name} ou alguém que gerencia este espaço de trabalho aprovar ou negar a chamada.",
@@ -21881,6 +21945,97 @@
       "cancel": "Cancelar",
       "reviews": "Revisões",
       "questions": "Perguntas"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Nada foi mesclado.",
+      "nothingUndone": "Nada foi desfeito.",
+      "stillMerging": "Ainda mesclando…",
+      "stillUndoing": "Ainda desfazendo…",
+      "stillHint": "O Kortix verifica a alteração de novo em instantes.",
+      "notFinished": "A mesclagem não terminou.",
+      "notFinishedHint": "Abra a alteração e tente novamente.",
+      "conflict": "{count, plural, =0 {Esta alteração e uma mais recente editam os mesmos arquivos.} one {Esta alteração e uma mais recente editam o mesmo arquivo.} other {Esta alteração e uma mais recente editam os mesmos # arquivos.}}",
+      "headMoved": "O agente atualizou esta alteração depois que você a abriu.",
+      "alreadyInWorkspace": "Esta alteração já está no espaço de trabalho.",
+      "alreadyMerged": "Alguém já mesclou esta alteração.",
+      "alreadyDismissed": "Alguém já descartou esta alteração.",
+      "headGone": "O trabalho desta alteração foi excluído.",
+      "secret": "{count, plural, =0 {Esta alteração contém uma senha ou chave.} one {Esta alteração contém uma senha ou chave em # lugar.} other {Esta alteração contém uma senha ou chave em # lugares.}}",
+      "secretHint": "O Kortix não a mescla.",
+      "scanIncomplete": "O Kortix não conseguiu concluir a verificação de segurança.",
+      "manifest": "{count, plural, =0 {A configuração do espaço de trabalho nesta alteração tem erros.} one {A configuração do espaço de trabalho nesta alteração tem # erro.} other {A configuração do espaço de trabalho nesta alteração tem # erros.}}",
+      "governanceUnverified": "O Kortix não conseguiu verificar o que esta alteração permite aos agentes.",
+      "disconnected": "O Kortix perdeu a conexão com o seu repositório.",
+      "pushRejected": "Seu repositório recusou a alteração por causa de uma regra definida nele.",
+      "unavailable": "O repositório não respondeu.",
+      "riskNotLow": "Não mesclada: esta alteração não é mais de baixo risco.",
+      "selfMerge": "Um agente não pode mesclar uma alteração que ele abriu.",
+      "forbidden": "Você não tem permissão para mesclar aqui.",
+      "undoForbidden": "Você não tem permissão para desfazer esta mesclagem.",
+      "forbiddenHint": "Qualquer pessoa que gerencia este espaço de trabalho pode fazer isso.",
+      "generic": "Não foi possível mesclar esta alteração.",
+      "undoGeneric": "Não foi possível desfazer a mesclagem.",
+      "reapplyGeneric": "Não foi possível mesclar esta alteração de novo.",
+      "notMerged": "Esta alteração não está mesclada.",
+      "alreadyUndone": "Alguém já desfez esta mesclagem.",
+      "notUndone": "Esta mesclagem não foi desfeita.",
+      "undoConflict": "{count, plural, =0 {Alterações posteriores editam os mesmos arquivos.} one {Uma alteração posterior edita o mesmo arquivo.} other {Alterações posteriores editam os mesmos # arquivos.}}",
+      "undoNotAttributable": "Esta alteração foi mesclada como parte de outra.",
+      "undoNotAttributableHint": "Desfaça a mesclagem daquela alteração.",
+      "undoGoverned": "Esta mesclagem alterou a configuração do espaço de trabalho. O Kortix ainda não consegue desfazê-la.",
+      "undoEmpty": "Os arquivos já estão como antes desta mesclagem.",
+      "personOnly": "Só uma pessoa pode desfazer uma mesclagem.",
+      "action": {
+        "solveWithAgent": "Resolver com o agente",
+        "fixWithAgent": "Corrigir com o agente",
+        "askAgent": "Pedir ao agente para remover",
+        "reconnect": "Reconectar",
+        "repositorySettings": "Abrir configurações do repositório",
+        "tryAgain": "Tentar novamente",
+        "dismiss": "Descartar",
+        "open": "Abrir"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Desfazer mesclagem",
+      "mergeAgain": "Mesclar de novo",
+      "undoing": "Desfazendo…",
+      "merging": "Mesclando…",
+      "mergeUndone": "Mesclagem desfeita",
+      "mergedAsPartOf": "Mesclada como parte de #{number}",
+      "mergedAsPartOfAnother": "Mesclada como parte de outra alteração",
+      "mergedAutomatically": "Mesclada automaticamente · regra definida por {name}",
+      "confirmTitle": "Desfazer a mesclagem de #{number}?",
+      "confirmTitleUnnumbered": "Desfazer esta mesclagem?",
+      "confirmDescription": "Desfazer restaura os arquivos. Não reverte um gatilho que já foi executado.",
+      "undoneToast": "Mesclagem de #{number} desfeita",
+      "undoneToastUnnumbered": "Mesclagem desfeita",
+      "mergedAgainToast": "Alteração #{number} mesclada de novo",
+      "mergedAgainToastUnnumbered": "Alteração mesclada de novo",
+      "mergedToastUnnumbered": "Alteração mesclada"
+    },
+    "reviewOutcome": {
+      "openPreview": "Abrir prévia",
+      "whatChanged": "O que mudou",
+      "checked": "O que foi verificado",
+      "reportedByAgent": "Informado pelo agente",
+      "review": "Revisar",
+      "moreActions": "Mais ações",
+      "openSession": "Abrir sessão",
+      "dismiss": "Descartar",
+      "dismissHint": "Fechar sem mesclar. Você pode reabrir.",
+      "status": {
+        "open": "Aberta",
+        "merged": "Mesclada",
+        "dismissed": "Descartada"
+      },
+      "changes": "Alterações",
+      "into": "em",
+      "moreFiles": "{count, plural, one {mais # arquivo} other {mais # arquivos}}",
+      "moreOutputs": "+{count} a mais",
+      "showChanges": "Mostrar as alterações em {name}",
+      "previewFile": "Prévia de {name}",
+      "position": "{index} de {total}"
     }
   },
   "commandPalette": {

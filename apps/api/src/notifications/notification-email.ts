@@ -30,6 +30,7 @@ export const KIND_LABELS: Record<NotificationKindName, string> = {
   mention: 'Mentioned you',
   channel_failed: 'Channel failing',
   channel_recovered: 'Channel working again',
+  review_waiting: 'Changes waiting for review',
 };
 
 /** The settings pane that holds the per-kind Push and Email switches. */

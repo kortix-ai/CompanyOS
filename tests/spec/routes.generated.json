@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1865,
-  "aliases": 728,
+  "count": 1873,
+  "aliases": 732,
   "routes": [
     {
       "method": "GET",
@@ -3080,6 +3080,11 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/change-requests/:crId/reapply",
+      "aliasOf": "/v1/workspaces/:workspaceId/change-requests/:crId/reapply"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/change-requests/:crId/reopen",
       "aliasOf": "/v1/workspaces/:workspaceId/change-requests/:crId/reopen"
     },
@@ -3087,6 +3092,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/change-requests/:crId/request-changes",
       "aliasOf": "/v1/workspaces/:workspaceId/change-requests/:crId/request-changes"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/change-requests/:crId/revert",
+      "aliasOf": "/v1/workspaces/:workspaceId/change-requests/:crId/revert"
     },
     {
       "method": "GET",
@@ -4177,6 +4187,16 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/restore",
       "aliasOf": "/v1/workspaces/:workspaceId/restore"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/review-policy",
+      "aliasOf": "/v1/workspaces/:workspaceId/review-policy"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/projects/:workspaceId/review-policy",
+      "aliasOf": "/v1/workspaces/:workspaceId/review-policy"
     },
     {
       "method": "POST",
@@ -6149,11 +6169,19 @@
     },
     {
       "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/change-requests/:crId/reapply"
+    },
+    {
+      "method": "POST",
       "path": "/v1/workspaces/:workspaceId/change-requests/:crId/reopen"
     },
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/change-requests/:crId/request-changes"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/change-requests/:crId/revert"
     },
     {
       "method": "GET",
@@ -7342,6 +7370,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/restore"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/review-policy"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/review-policy"
     },
     {
       "method": "POST",

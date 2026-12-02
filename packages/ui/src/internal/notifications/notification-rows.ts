@@ -161,6 +161,8 @@ const NEEDS_YOU_KINDS: ReadonlySet<InboxNotification['kind']> = new Set([
   'mention',
   // A channel's messages start no session until someone fixes the cause.
   'channel_failed',
+  // Proposed changes wait for your review (flag `review_automation`).
+  'review_waiting',
 ]);
 
 /**

@@ -1026,7 +1026,16 @@
       "transferMove": "Déplacer l’espace de travail",
       "transferMoveTo": "Déplacer vers {name}",
       "transferSuccess": "Espace de travail transféré",
-      "transferFailed": "Échec du transfert"
+      "transferFailed": "Échec du transfert",
+      "reviewAutomation": {
+        "title": "Revue",
+        "autoMerge": "Fusionner automatiquement les changements à faible risque",
+        "grace": "Un changement que Kortix juge à faible risque est fusionné {minutes} minutes après son ouverture ou sa modification, 20 par jour au maximum. Le désactiver l’arrête.",
+        "ruleSetBy": "Règle définie par {name}",
+        "stopped": "Désactivé par Kortix : la personne qui a défini la règle ne peut plus fusionner.",
+        "noPermission": "Seules les personnes qui peuvent fusionner des changements peuvent l’activer ou le désactiver.",
+        "updateFailed": "Impossible d’enregistrer le réglage. Réessayez."
+      }
     },
     "sandbox": {
       "states": {
@@ -1380,6 +1389,10 @@
         "sidebar_rail": {
           "name": "Barre d'icônes latérale",
           "description": "Sur ordinateur, une barre d'icônes fixe se place à côté de la barre latérale : Accueil, Rechercher et Plus en haut ; Aide, Personnaliser et le bouton du panneau en bas. Plus liste toutes les autres pages, et l'épingle d'une ligne place cette page sur la barre. Panneau réduit, survoler Accueil, Espaces ou Personnaliser affiche le panneau sur cette liste."
+        },
+        "review_automation": {
+          "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
+          "name": "Rappels de revue"
         }
       },
       "channelsSwitch": {
@@ -2335,7 +2348,9 @@
       "mergeInto": "Fusionner dans {branch}",
       "readyToMerge": "prête à fusionner",
       "mergedInto": "Fusionnée dans {branch}",
-      "closedNote": "Fermée sans fusion"
+      "closedNote": "Fermée sans fusion",
+      "autoDismissed": "Ignoré automatiquement après {days, plural, one {# jour} other {# jours}}",
+      "reopenFailed": "Impossible de restaurer la demande de changement."
     }
   },
   "agents": {
@@ -3620,7 +3635,8 @@
       "capture_device_recovered": "Ordinateur Capture à nouveau en marche",
       "mention": "Mentions",
       "channel_failed": "Canal en échec",
-      "channel_recovered": "Canal de nouveau opérationnel"
+      "channel_recovered": "Canal de nouveau opérationnel",
+      "review_waiting": "Changements en attente de revue"
     },
     "kindDescription": {
       "turn_done": "Un tour se termine.",
@@ -3634,7 +3650,8 @@
       "capture_device_recovered": "Un ordinateur Kortix Capture arrêté enregistre à nouveau.",
       "mention": "Quelqu’un d’autre vous mentionne ou vous ajoute à un élément du calendrier.",
       "channel_failed": "Une boîte e-mail ou une app de chat ne démarre aucune session à partir de ses messages. Envoyé aux personnes qui gèrent l’espace de travail.",
-      "channel_recovered": "Un canal en échec démarre de nouveau des sessions."
+      "channel_recovered": "Un canal en échec démarre de nouveau des sessions.",
+      "review_waiting": "Des changements attendent votre revue. Au plus un message par jour."
     },
     "inbox": {
       "title": "Boîte de réception",
@@ -21779,6 +21796,53 @@
       "reasonNotFound": "introuvable",
       "reasonNotBulkActionable": "à décider une par une"
     },
+    "reviewRisk": {
+      "filter": "Risque",
+      "any": "Tout risque",
+      "level": {
+        "none": "Aucun risque",
+        "low": "Risque faible",
+        "medium": "Risque moyen",
+        "high": "Risque élevé"
+      },
+      "sectionTitle": "Risque faible",
+      "sectionHint": "Prêts à fusionner. Chacun modifie uniquement des documents, des données ou des images.",
+      "mergeAll": "Tout fusionner",
+      "merging": "Fusion de {done} sur {total}",
+      "stop": "Arrêter",
+      "confirmTitle": "{count, plural, one {Fusionner # changement ?} other {Fusionner # changements ?}}",
+      "confirmDescription": "Kortix revérifie chaque changement avant de le fusionner. Un changement qui n’est plus à faible risque est ignoré.",
+      "confirmAction": "{count, plural, one {Fusionner # changement} other {Fusionner # changements}}",
+      "doneAll": "{count, plural, one {# fusionné} other {# fusionnés}}",
+      "doneSome": "{merged} fusionnés · {skipped} non fusionnés",
+      "stopped": "Arrêté. {merged} fusionnés, {left} non démarrés.",
+      "notMerged": "Non fusionné : {reason}",
+      "reason": {
+        "governed_manifest": "Modifie ce qu’un agent peut faire ou démarrer seul",
+        "grant_change": "Modifie ce qu’un agent est autorisé à faire",
+        "secret_found": "Contient un mot de passe ou une clé",
+        "scan_incomplete": "Kortix n’a pas pu terminer sa vérification de sécurité",
+        "steers_agent": "Modifie les instructions d’un agent",
+        "runs_code": "Modifie du code exécuté",
+        "config": "Modifie la configuration",
+        "special_file": "Ajoute un lien ou un fichier exécutable",
+        "deletes_files": "{count, plural, one {Supprime # fichier} other {Supprime # fichiers}}",
+        "large": "Changement important : {count, plural, one {# fichier} other {# fichiers}}",
+        "unknown_type": "Contient un type de fichier que Kortix n’évalue pas"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Modifie le même fichier qu’un changement plus récent} other {Modifie les mêmes # fichiers qu’un changement plus récent}}",
+        "nothing_to_merge": "Déjà dans l’espace de travail"
+      },
+      "checking": "Évaluation du risque…",
+      "files": "{count, plural, one {# fichier} other {# fichiers}}",
+      "guidance": {
+        "low": "Peut être fusionné sans lecture",
+        "medium": "Lisez ce qui a changé",
+        "high": "Demandez à quelqu’un qui connaît ce domaine, ou ouvrez la session"
+      },
+      "notRated": "Pas encore évalué"
+    },
     "approvalWaiting": {
       "byManager": "En attente d’une personne qui gère cet espace de travail pour approuver ou refuser l’appel.",
       "byName": "En attente de {name} ou d’une personne qui gère cet espace de travail pour approuver ou refuser l’appel.",
@@ -21881,6 +21945,97 @@
       "cancel": "Annuler",
       "reviews": "Revues",
       "questions": "Questions"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Rien n’a été fusionné.",
+      "nothingUndone": "Rien n’a été annulé.",
+      "stillMerging": "Fusion toujours en cours…",
+      "stillUndoing": "Annulation toujours en cours…",
+      "stillHint": "Kortix revérifie le changement dans un instant.",
+      "notFinished": "La fusion n’a pas abouti.",
+      "notFinishedHint": "Ouvrez le changement et réessayez.",
+      "conflict": "{count, plural, =0 {Ce changement et un plus récent modifient les mêmes fichiers.} one {Ce changement et un plus récent modifient le même fichier.} other {Ce changement et un plus récent modifient les mêmes # fichiers.}}",
+      "headMoved": "L’agent a mis à jour ce changement après que vous l’avez ouvert.",
+      "alreadyInWorkspace": "Ce changement est déjà dans l’espace de travail.",
+      "alreadyMerged": "Quelqu’un a déjà fusionné ce changement.",
+      "alreadyDismissed": "Quelqu’un a déjà ignoré ce changement.",
+      "headGone": "Le travail de ce changement a été supprimé.",
+      "secret": "{count, plural, =0 {Ce changement contient un mot de passe ou une clé.} one {Ce changement contient un mot de passe ou une clé à # endroit.} other {Ce changement contient un mot de passe ou une clé à # endroits.}}",
+      "secretHint": "Kortix ne le fusionne pas.",
+      "scanIncomplete": "Kortix n’a pas pu terminer sa vérification de sécurité.",
+      "manifest": "{count, plural, =0 {La configuration de l’espace de travail dans ce changement contient des erreurs.} one {La configuration de l’espace de travail dans ce changement contient # erreur.} other {La configuration de l’espace de travail dans ce changement contient # erreurs.}}",
+      "governanceUnverified": "Kortix n’a pas pu vérifier ce que ce changement permet aux agents.",
+      "disconnected": "Kortix a perdu la connexion à votre dépôt.",
+      "pushRejected": "Votre dépôt a refusé le changement à cause d’une règle qui y est définie.",
+      "unavailable": "Le dépôt n’a pas répondu.",
+      "riskNotLow": "Non fusionné : ce changement n’est plus à faible risque.",
+      "selfMerge": "Un agent ne peut pas fusionner un changement qu’il a ouvert.",
+      "forbidden": "Vous n’avez pas l’autorisation de fusionner ici.",
+      "undoForbidden": "Vous n’avez pas l’autorisation d’annuler cette fusion.",
+      "forbiddenHint": "Toute personne qui gère cet espace de travail peut le faire.",
+      "generic": "Impossible de fusionner ce changement.",
+      "undoGeneric": "Impossible d’annuler la fusion.",
+      "reapplyGeneric": "Impossible de fusionner à nouveau ce changement.",
+      "notMerged": "Ce changement n’est pas fusionné.",
+      "alreadyUndone": "Quelqu’un a déjà annulé cette fusion.",
+      "notUndone": "Cette fusion n’est pas annulée.",
+      "undoConflict": "{count, plural, =0 {Des changements ultérieurs modifient les mêmes fichiers.} one {Un changement ultérieur modifie le même fichier.} other {Des changements ultérieurs modifient les mêmes # fichiers.}}",
+      "undoNotAttributable": "Ce changement a été fusionné dans le cadre d’un autre.",
+      "undoNotAttributableHint": "Annulez plutôt la fusion de cet autre changement.",
+      "undoGoverned": "Cette fusion a modifié la configuration de l’espace de travail. Kortix ne peut pas encore l’annuler.",
+      "undoEmpty": "Les fichiers sont déjà tels qu’avant cette fusion.",
+      "personOnly": "Seule une personne peut annuler une fusion.",
+      "action": {
+        "solveWithAgent": "Résoudre avec l’agent",
+        "fixWithAgent": "Corriger avec l’agent",
+        "askAgent": "Demander à l’agent de le retirer",
+        "reconnect": "Reconnecter",
+        "repositorySettings": "Ouvrir les réglages du dépôt",
+        "tryAgain": "Réessayer",
+        "dismiss": "Ignorer",
+        "open": "Ouvrir"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Annuler la fusion",
+      "mergeAgain": "Fusionner à nouveau",
+      "undoing": "Annulation…",
+      "merging": "Fusion…",
+      "mergeUndone": "Fusion annulée",
+      "mergedAsPartOf": "Fusionné dans le cadre de #{number}",
+      "mergedAsPartOfAnother": "Fusionné dans le cadre d’un autre changement",
+      "mergedAutomatically": "Fusionné automatiquement · règle définie par {name}",
+      "confirmTitle": "Annuler la fusion de #{number} ?",
+      "confirmTitleUnnumbered": "Annuler cette fusion ?",
+      "confirmDescription": "L’annulation restaure les fichiers. Elle ne revient pas sur un déclencheur déjà exécuté.",
+      "undoneToast": "Fusion de #{number} annulée",
+      "undoneToastUnnumbered": "Fusion annulée",
+      "mergedAgainToast": "Changement #{number} fusionné à nouveau",
+      "mergedAgainToastUnnumbered": "Changement fusionné à nouveau",
+      "mergedToastUnnumbered": "Changement fusionné"
+    },
+    "reviewOutcome": {
+      "openPreview": "Ouvrir l’aperçu",
+      "whatChanged": "Ce qui a changé",
+      "checked": "Ce qui a été vérifié",
+      "reportedByAgent": "Signalé par l’agent",
+      "review": "Examiner",
+      "moreActions": "Plus d’actions",
+      "openSession": "Ouvrir la session",
+      "dismiss": "Ignorer",
+      "dismissHint": "Fermer sans fusionner. Vous pourrez le rouvrir.",
+      "status": {
+        "open": "Ouvert",
+        "merged": "Fusionné",
+        "dismissed": "Ignoré"
+      },
+      "changes": "Changements",
+      "into": "dans",
+      "moreFiles": "{count, plural, one {# autre fichier} other {# autres fichiers}}",
+      "moreOutputs": "+{count} de plus",
+      "showChanges": "Afficher les changements de {name}",
+      "previewFile": "Aperçu de {name}",
+      "position": "{index} sur {total}"
     }
   },
   "commandPalette": {

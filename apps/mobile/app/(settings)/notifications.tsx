@@ -9,6 +9,7 @@ import {
   ChatCircleIcon,
   CheckCircleIcon,
   QuestionIcon,
+  SealCheckIcon,
   ShareNetworkIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
@@ -45,6 +46,8 @@ const KIND_ICON: Record<InboxNotificationKind, AppIcon> = {
   mention: CalendarIcon,
   channel_failed: XCircleIcon,
   channel_recovered: ArrowCounterClockwiseIcon,
+  // Proposed changes waiting for review (flag `review_automation`).
+  review_waiting: SealCheckIcon,
   // Retired with Rooms (2026-11); the SDK type still carries the kind.
   message: ChatCircleIcon,
 };

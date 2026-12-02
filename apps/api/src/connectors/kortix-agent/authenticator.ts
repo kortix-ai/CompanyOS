@@ -190,7 +190,7 @@ export const AUTHENTICATOR_TOOLS: readonly AgentTool<AuthenticatorData>[] = [
       'Store the two-factor key a site shows when you turn on two-factor authentication with an authenticator app (Google Authenticator, Authy, 1Password and the like: any of them works with this one). Give ONE of: uri (the otpauth:// link behind the QR code), qr_image (a screenshot of the QR code, as base64), or secret (the "can\'t scan? enter this key" text). Returns the current code: type it into the site to finish the setup. The same issuer and account again replaces the old key (sites cancel it when you set 2FA up again). The key itself is never shown again. If the site also shows recovery codes, store them with save_recovery_codes.',
     inputSchema: schema({
       uri: s('The otpauth://totp/... URI from the QR code.'),
-      qr_image: s('A screenshot or image of the QR code, as base64 or a data: URL. With the CLI: --attach <file> --attach-path qr_image.'),
+      qr_image: s('A screenshot or image of the QR code: base64, a data: URL, or the ref `kortix connectors upload <file> --connector <slug>` prints.'),
       secret: s('The base32 setup key, when there is no URI or QR code.'),
       issuer: s('The site, e.g. "GitHub". Taken from the URI when it has one.'),
       account: s('The login on that site, e.g. the email address.'),

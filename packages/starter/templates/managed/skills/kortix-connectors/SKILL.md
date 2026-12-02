@@ -162,9 +162,9 @@ Turn on two-factor on a site:
 2. Store the key the site shows, with ONE of these:
    ```sh
    A=kortix-agent-authenticator
-   # A QR code: screenshot it into /workspace/artifacts/ first.
-   kortix connectors call $A add_account '{"issuer":"GitHub","account":"<login>"}' \
-     --attach /workspace/artifacts/2fa-qr.png --attach-path qr_image
+   # A QR code: screenshot the page into /workspace/output/, upload it, pass the ref.
+   kortix connectors upload /workspace/output/2fa-qr.png --connector $A   # prints {"$kortix_attachment":"<id>"}
+   kortix connectors call $A add_account '{"qr_image":{"$kortix_attachment":"<id>"}}'
    # An otpauth:// link (the QR code's content):
    kortix connectors call $A add_account '{"uri":"otpauth://totp/…"}'
    # The "can't scan? enter this key" text:

@@ -21674,7 +21674,8 @@
       "text1bf7b3dade91": "Make {value0} an admin?",
       "textb448661eefae": "They open this console and manage this server.",
       "text87e058c3675b": "This email is not verified. The SSO provider of the account {value0} (id {value1}) asserted it, so this login may belong to someone else. Make it an admin only if you know who signs in through that provider.",
-      "text7085530253b0": "This email is not verified: this server confirms sign-ups without mail, so whoever signed up first holds the address. Make it an admin only if you know who signed up."
+      "text7085530253b0": "This email is not verified: this server confirms sign-ups without mail, so whoever signed up first holds the address. Make it an admin only if you know who signed up.",
+      "text077a293d1263": "Spaces"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",

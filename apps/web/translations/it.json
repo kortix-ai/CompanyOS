@@ -21629,7 +21629,8 @@
       "text1bf7b3dade91": "Rendere {value0} amministratore?",
       "textb448661eefae": "Potrà aprire questa console e gestire questo server.",
       "text87e058c3675b": "Questa email non è verificata. L’ha dichiarata il provider SSO dell’account {value0} (id {value1}), quindi questo accesso può appartenere a un’altra persona. Rendilo amministratore solo se sai chi accede tramite quel provider.",
-      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato."
+      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato.",
+      "text077a293d1263": "Spazi"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",

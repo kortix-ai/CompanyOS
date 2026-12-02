@@ -21629,7 +21629,8 @@
       "text1bf7b3dade91": "¿Hacer administrador a {value0}?",
       "textb448661eefae": "Podrá abrir esta consola y gestionar este servidor.",
       "text87e058c3675b": "Este correo no está verificado. Lo indicó el proveedor SSO de la cuenta {value0} (id {value1}), así que este inicio de sesión puede pertenecer a otra persona. Hazlo administrador solo si sabes quién inicia sesión con ese proveedor.",
-      "text7085530253b0": "Este correo no está verificado: este servidor confirma los registros sin enviar correo, así que la dirección es de quien se registró primero. Hazlo administrador solo si sabes quién se registró."
+      "text7085530253b0": "Este correo no está verificado: este servidor confirma los registros sin enviar correo, así que la dirección es de quien se registró primero. Hazlo administrador solo si sabes quién se registró.",
+      "text077a293d1263": "Espacios"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",

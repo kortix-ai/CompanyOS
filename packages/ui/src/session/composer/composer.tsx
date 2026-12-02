@@ -1475,9 +1475,11 @@ function ComposerImpl(props: SessionChatInputProps) {
    * Kept out of `submitDisabled` on purpose: that value also gates the voice
    * recorder, and dictation is one of the ways out of this state.
    */
+  // A skill chip with files attached sends as an ordinary message (the skill
+  // named inline, the files carried), so it never refuses: see `handleSubmit`.
   const commandAttachmentPlan = planCommandAttachments(
     {
-      isCommand: draftWillRunCommand(draftCommandChipLabel, commands),
+      isCommand: attachedFiles.length === 0 && draftWillRunCommand(draftCommandChipLabel, commands),
       attachmentCount: attachedFiles.length,
     },
     tI18nComplete,
@@ -1843,10 +1845,15 @@ function ComposerImpl(props: SessionChatInputProps) {
       // Every quote leads the message, or the command args, as its own
       // `<reply_context>` line. A question's custom answer below reads
       // `draft.text`, so it never carries them.
+      // A skill chip runs as a command only when no file is attached. With
+      // files, the message goes out as an ordinary message that names the
+      // skill inline (`/name ...`) and carries the files: picking a skill from
+      // `@` next to a file must not refuse the send. An empty list is how
+      // `planDraftSubmission` already sends a chip it cannot run.
       const plan = planDraftSubmission({
         commandName: draft?.commandName,
         text: draft?.text ?? '',
-        commands: commands ?? [],
+        commands: filesNow.length ? [] : (commands ?? []),
         commandSplit: draft?.commandSplit,
         quotes: quotesNow.map((quote) => quote.text),
         pastes: pastesNow,
@@ -1951,7 +1958,8 @@ function ComposerImpl(props: SessionChatInputProps) {
       // the files back to the stash, so there is nothing there to lose.
       const unresolvedGuard = planUnresolvedCommandChip(
         {
-          commandName: draft?.commandName,
+          // With files the chip is sent as text by design (above), not lost.
+          commandName: filesNow.length ? undefined : draft?.commandName,
           commandsResolved,
           attachmentCount: filesNow.length,
         },

@@ -194,6 +194,8 @@ function ArtifactItem({ artifact, artifactsHref, pathname }: { artifact: Artifac
 /**
  * What the Apps page shows: the Apps (`gridApps`), then the slides, sheets and
  * docs the page lists beside them (the project's artifacts, newest first).
+ * App read and artifact read are separate rights: a list the caller may not
+ * read (or that failed) is left out, and the other one still shows.
  */
 function AppsList({ projectId, needle, onCount }: ListProps) {
   const t = useTranslations('sidebar.iconRail');
@@ -210,7 +212,7 @@ function AppsList({ projectId, needle, onCount }: ListProps) {
   const total = listed.length + docs.length;
   useCount(total, onCount);
   if (!href) return null;
-  if (!apps.data) return <LoadingRows />;
+  if (apps.isLoading || artifacts.isLoading) return <LoadingRows />;
   const shownApps = needle ? listed.filter((app) => app.name.toLowerCase().includes(needle) || app.slug.includes(needle)) : listed;
   const shownDocs = needle ? docs.filter((artifact) => artifact.title.toLowerCase().includes(needle)) : docs;
   if (shownApps.length + shownDocs.length === 0) return <Empty>{needle ? t('noMatches') : t('appsEmpty')}</Empty>;

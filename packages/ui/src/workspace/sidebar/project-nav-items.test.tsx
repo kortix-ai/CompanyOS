@@ -14,14 +14,14 @@ import { createRoot, type Root } from 'react-dom/client';
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 const win = new Window({ width: 1280, height: 800, url: 'http://localhost/workspaces/p1/sessions' });
 // The DOM is happy-dom's, events included: Floating UI and React dispatch them on its nodes, and the
-// hover card's popover watches its own open animation (MutationObserver).
+// hover card's popover watches its own open animation (MutationObserver), the rail panel its scroll size (ResizeObserver).
 Object.assign(globalThis, {
   window: win,
   document: win.document,
   navigator: win.navigator,
   getComputedStyle: win.getComputedStyle.bind(win),
   ...Object.fromEntries(
-    ['MutationObserver', 'Event', 'CustomEvent', 'FocusEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent'].map((name) => [
+    ['MutationObserver', 'ResizeObserver', 'Event', 'CustomEvent', 'FocusEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent'].map((name) => [
       name,
       Reflect.get(win, name),
     ]),
@@ -50,12 +50,22 @@ let apps: App[] = [];
 let artifacts: Artifact[] = [];
 let artifactsFlag = true;
 let allowed = new Set<string>();
+// App read and artifact read are separate rights: either list can be refused (403) while the other loads.
+type Read = 'ok' | 'loading' | 'denied';
+let appRead: Read = 'ok';
+let artifactRead: Read = 'ok';
+const query = <T,>(read: Read, data: T) =>
+  read === 'ok'
+    ? { data, isLoading: false, isError: false, error: null, isPlaceholderData: false }
+    : read === 'loading'
+      ? { data: undefined, isLoading: true, isError: false, error: null, isPlaceholderData: false }
+      : { data: undefined, isLoading: false, isError: true, error: new Error('403 Forbidden'), isPlaceholderData: false };
 
 const realSdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realSdkReact,
-  useProjectApps: () => ({ data: apps, isLoading: false }),
-  useArtifacts: (projectId: string | null) => ({ data: projectId ? artifacts : undefined, isPlaceholderData: false }),
+  useProjectApps: () => query(appRead, apps),
+  useArtifacts: (projectId: string | null) => (projectId ? query(artifactRead, artifacts) : query('ok', undefined)),
   useFeatureFlag: (_projectId: string, key: string) => ({ enabled: key === 'artifacts' && artifactsFlag, isLoading: false }),
 }));
 const realCan = await import('../../internal/lib/use-project-can');
@@ -71,7 +81,7 @@ const { PROJECT_ACTIONS } = await import('../../internal/lib/project-actions');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectNavItems } = await import('./project-nav-items');
-const { railPanelPageOf } = await import('./rail-page-panel');
+const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
 const { useRailPins } = await import('./rail-pins');
 
 let root: Root | undefined;
@@ -85,6 +95,8 @@ afterEach(async () => {
   artifacts = [];
   artifactsFlag = true;
   allowed = new Set();
+  appRead = 'ok';
+  artifactRead = 'ok';
 });
 
 async function mountNav() {
@@ -99,6 +111,26 @@ async function mountNav() {
         <IntlTestProvider>
           <SidebarProvider defaultOpen>
             <ProjectNavItems projectId="p1" review={false} customize={false} />
+          </SidebarProvider>
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+  });
+  return host;
+}
+
+/** The `sidebar_rail` panel of the Apps page (an artifact route opens it too): its row links. */
+async function mountRailPanel() {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const mounted = createRoot(host);
+  root = mounted;
+  await act(async () => {
+    mounted.render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>
+        <IntlTestProvider>
+          <SidebarProvider defaultOpen>
+            <RailPagePanel projectId="p1" page="apps" />
           </SidebarProvider>
         </IntlTestProvider>
       </QueryClientProvider>,
@@ -205,4 +237,43 @@ test('a stored rail pin of the Artifacts page becomes a pin of Apps, once', asyn
     await act(async () => mounted.unmount());
   }
   localStorage.removeItem('kortix:rail-pins:v2:p1');
+});
+
+test('a reader refused App read (403) still finds their artifacts in the rail panel and the hover card', async () => {
+  apps = [app({})];
+  artifacts = [doc];
+  appRead = 'denied';
+  const panel = await mountRailPanel();
+  expect(Array.from(panel.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual(['/workspaces/p1/artifacts/art-1']);
+  expect(panel.querySelector('.animate-pulse')).toBeNull();
+  await act(async () => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  expect(await openCard(await mountNav())).toEqual(['/workspaces/p1/artifacts/art-1']);
+});
+
+test('a reader refused artifact read (403) still finds the Apps in the rail panel', async () => {
+  apps = [app({})];
+  artifacts = [doc];
+  artifactRead = 'denied';
+  const panel = await mountRailPanel();
+  expect(Array.from(panel.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual(['/workspaces/p1/apps?app=app-1']);
+});
+
+test('the rail panel shows loading rows while either list is still on its way, then both', async () => {
+  apps = [app({})];
+  artifacts = [doc];
+  appRead = 'loading';
+  const panel = await mountRailPanel();
+  expect(panel.querySelectorAll('a[href]').length).toBe(0);
+  expect(panel.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0);
+  await act(async () => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  appRead = 'ok';
+  const loaded = await mountRailPanel();
+  expect(Array.from(loaded.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))).toEqual([
+    '/workspaces/p1/apps?app=app-1',
+    '/workspaces/p1/artifacts/art-1',
+  ]);
 });

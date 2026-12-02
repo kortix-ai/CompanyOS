@@ -1,0 +1,209 @@
+/**
+ * Admin: instance admins (`/v1/admin/api/instance-admins`).
+ *
+ * Lists the instance's admins (server config and granted), finds users to add,
+ * grants and revokes the admin role by user id, so an SSO user can be an
+ * admin too. Who may grant and revoke: `canManageInstanceAdmins`.
+ *
+ * `admin/index.ts` calls `registerInstanceAdminsRoutes()` after its
+ * `supabaseAuth` + `requireAdmin` gate, so every route here already has a
+ * platform admin and `c.get('platformRole')`.
+ */
+import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import type { AppEnv } from '../types';
+import { auth, errors, json, makeOpenApiApp } from '../openapi';
+import { requestClientIp } from '../middleware/client-ip';
+import type { PlatformRole } from '../shared/platform-roles';
+import { isUuid } from '../shared/validate';
+import {
+  canManageInstanceAdmins,
+  grantInstanceAdmin,
+  listInstanceAdmins,
+  revokeInstanceAdmin,
+  searchInstanceUsers,
+  workspaceCreation,
+} from './instance-admins';
+
+export const instanceAdminsApp = makeOpenApiApp<AppEnv>();
+
+const InstanceAdmin = z
+  .object({
+    user_id: z.string().nullable(),
+    email: z.string().nullable(),
+    sso: z.boolean(),
+    sso_account_name: z.string().nullable(),
+    role: z.enum(['admin', 'super_admin']),
+    from_config: z.boolean(),
+    granted: z.boolean(),
+    granted_at: z.string().nullable(),
+    granted_by_email: z.string().nullable(),
+  })
+  .openapi('InstanceAdmin');
+
+const InstanceUser = z
+  .object({
+    user_id: z.string(),
+    email: z.string().nullable(),
+    sso: z.boolean(),
+    sso_account_name: z.string().nullable(),
+    is_admin: z.boolean(),
+  })
+  .openapi('InstanceUser');
+
+const InstanceAdminsView = z
+  .object({
+    can_manage: z.boolean(),
+    workspace_creation: z.enum(['everyone', 'instance_admins']),
+    admins: z.array(InstanceAdmin),
+  })
+  .openapi('InstanceAdmins');
+
+const ErrorBody = z.object({ error: z.string(), code: z.string().optional() });
+
+const MANAGE_DENIED = {
+  error: 'Only a super admin adds or removes admins on this deployment',
+  code: 'instance_admin_manage_denied',
+};
+
+const REVOKE_ERRORS = {
+  instance_admin_self: { status: 409, error: 'You cannot remove your own admin role' },
+  instance_admin_from_config: {
+    status: 409,
+    error: 'This admin is set in the server config (KORTIX_PLATFORM_ADMIN_EMAILS); remove the email there',
+  },
+  instance_admin_super_admin: { status: 403, error: 'Only a super admin removes a super admin' },
+  instance_admin_not_found: { status: 404, error: 'This user is not an admin' },
+} as const;
+
+function callerRole(c: Context<AppEnv>): PlatformRole {
+  return (c.get('platformRole') as PlatformRole | undefined) ?? 'user';
+}
+
+async function audit(c: Context<AppEnv>, action: string, userId: string) {
+  try {
+    const { recordAuditEvent } = await import('../shared/audit');
+    await recordAuditEvent({
+      accountId: null,
+      actorUserId: c.get('userId') ?? null,
+      action,
+      resourceType: 'user',
+      resourceId: userId,
+      after: { platform_role: action.endsWith('.grant') ? 'admin' : 'user' },
+      ip: requestClientIp(c),
+      userAgent: c.req.header('user-agent') || null,
+    });
+  } catch {
+    /* audit is best-effort, like every admin route */
+  }
+}
+
+/** Registers the instance-admin routes. `admin/index.ts` calls it, then mounts the app. */
+export function registerInstanceAdminsRoutes(): void {
+  instanceAdminsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/',
+      tags: ['admin'],
+      summary: 'List instance admins',
+      description:
+        'Every instance admin: the server config (`KORTIX_PLATFORM_ADMIN_EMAILS`) and the granted ones. `can_manage` says whether the caller may grant and revoke; `workspace_creation` says who creates workspaces.',
+      ...auth,
+      responses: {
+        200: json(InstanceAdminsView, 'Instance admins'),
+        ...errors(401, 403),
+      },
+    }),
+    async (c) =>
+      c.json(
+        {
+          can_manage: canManageInstanceAdmins(callerRole(c)),
+          workspace_creation: workspaceCreation(),
+          admins: await listInstanceAdmins(),
+        },
+        200,
+      ),
+  );
+
+  instanceAdminsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/candidates',
+      tags: ['admin'],
+      summary: 'Find users to make instance admins',
+      description: 'Up to 20 users whose email contains `q` (at least 2 characters), SSO users included.',
+      ...auth,
+      request: { query: z.object({ q: z.string().optional() }) },
+      responses: {
+        200: json(z.object({ users: z.array(InstanceUser) }), 'Matching users'),
+        400: json(ErrorBody, 'Query too short'),
+        ...errors(401, 403),
+      },
+    }),
+    async (c) => {
+      const q = (c.req.query('q') ?? '').trim();
+      if (q.length < 2) return c.json({ error: 'Type at least 2 characters' }, 400);
+      return c.json({ users: await searchInstanceUsers(q) }, 200);
+    },
+  );
+
+  instanceAdminsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{userId}',
+      tags: ['admin'],
+      summary: 'Make a user an instance admin',
+      ...auth,
+      request: { params: z.object({ userId: z.string() }) },
+      responses: {
+        200: json(z.object({ ok: z.literal(true) }), 'The user is an admin'),
+        403: json(ErrorBody, 'The caller may not add admins'),
+        404: json(ErrorBody, 'No such user'),
+        ...errors(401),
+      },
+    }),
+    async (c) => {
+      if (!canManageInstanceAdmins(callerRole(c))) return c.json(MANAGE_DENIED, 403);
+      const userId = c.req.param('userId');
+      const result = isUuid(userId)
+        ? await grantInstanceAdmin(userId, c.get('userId') as string)
+        : ({ ok: false, code: 'user_not_found' } as const);
+      if (!result.ok) return c.json({ error: 'No such user', code: result.code }, 404);
+      await audit(c, 'admin.instance_admin.grant', userId);
+      return c.json({ ok: true as const }, 200);
+    },
+  );
+
+  instanceAdminsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{userId}',
+      tags: ['admin'],
+      summary: "Remove a user's instance admin role",
+      ...auth,
+      request: { params: z.object({ userId: z.string() }) },
+      responses: {
+        200: json(z.object({ ok: z.literal(true) }), 'The user is no longer an admin'),
+        403: json(ErrorBody, 'The caller may not remove this admin'),
+        404: json(ErrorBody, 'The user is not an admin'),
+        409: json(ErrorBody, 'The caller themselves, or a server-config admin'),
+        ...errors(401),
+      },
+    }),
+    async (c) => {
+      const role = callerRole(c);
+      if (!canManageInstanceAdmins(role)) return c.json(MANAGE_DENIED, 403);
+      const userId = c.req.param('userId');
+      if (!isUuid(userId)) {
+        return c.json({ error: REVOKE_ERRORS.instance_admin_not_found.error, code: 'instance_admin_not_found' }, 404);
+      }
+      const result = await revokeInstanceAdmin(userId, { userId: c.get('userId') as string, role });
+      if (!result.ok) {
+        const { status, error } = REVOKE_ERRORS[result.code];
+        return c.json({ error, code: result.code }, status);
+      }
+      await audit(c, 'admin.instance_admin.revoke', userId);
+      return c.json({ ok: true as const }, 200);
+    },
+  );
+}

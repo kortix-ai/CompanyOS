@@ -35,6 +35,8 @@ let nextOutcome: 'queued' | 'merged' | null = null;
 let afterCommit: (() => void) | null = null;
 /** Restore answers 200 with a body that is not JSON. */
 let restorePlain = false;
+/** Bytes equal to the head commit anyway and answer `fast`, as production Platinum does today. */
+let equalBytesCommit = false;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const refuse = (status: number, code: string) => json({ error: code, code }, status);
@@ -97,7 +99,7 @@ function handle(method: string, url: URL, body: string): Response {
     const files = new Map(headOf(vol).files);
     for (const f of upload.files) files.set(f.path, Buffer.concat(f.blocks.map((b) => blocks.get(b)!)));
     const unchanged = files.size === headOf(vol).files.size && [...files].every(([p, b]) => Buffer.compare(Buffer.from(b), Buffer.from(headOf(vol).files.get(p) ?? [])) === 0);
-    if (unchanged) return json({ commit_id: headOf(vol).id, outcome: 'noop', head_commit_id: headOf(vol).id });
+    if (unchanged && !equalBytesCommit) return json({ commit_id: headOf(vol).id, outcome: 'noop', head_commit_id: headOf(vol).id });
     const outcome = nextOutcome;
     nextOutcome = null;
     if (outcome === 'queued') return json({ commit_id: commitId(), outcome: 'queued' });
@@ -226,6 +228,7 @@ beforeEach(() => {
   nextOutcome = null;
   afterCommit = null;
   restorePlain = false;
+  equalBytesCommit = false;
   seq = 0;
 });
 afterEach(() => sleep.mockClear());
@@ -404,6 +407,20 @@ describe('config volume: a save is one commit', () => {
     expect(rows.get(PROJECT)!.headVersionId).toBe(listed.id);
   });
 
+  test('a save that changes nothing, answered fast with a new commit (production today), applies as a new version', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const first = await save(volume, 'same', { message: 'First' });
+    if (first.status !== 'applied') throw new Error('not applied');
+    equalBytesCommit = true;
+    requests = [];
+    const again = await save(volume, 'same', { message: 'Again' });
+    const head = headOf(volOf());
+    expect(head.id).not.toBe(first.version.id);
+    expect(again).toMatchObject({ status: 'applied', version: { id: head.id, author: person, message: 'Again' } });
+    expect([count(PLAN), count(COMMIT)]).toEqual([1, 1]);
+    expect(rows.get(PROJECT)!.headVersionId).toBe(head.id);
+  });
+
   test('a queued commit throws 409 config_save_queued after one plan and one commit; Postgres keeps its head', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
     const before = rows.get(PROJECT)!.headVersionId;
@@ -468,6 +485,11 @@ describe('config volume: a save is one commit', () => {
     faults = [{ match: COMMIT, status: 503, code: 'storage_unavailable' }];
     const result = await save(volume, 'second try');
     expect([count(PLAN), count(COMMIT)]).toEqual([2, 2]);
+    // The first upload is cancelled before the resend: it would hold an upload slot.
+    const firstCommit = requests.findIndex((r) => COMMIT.test(r));
+    const cancel = requests.indexOf(`DELETE /v1/volumes/${volume.volume.name}/files/upload/${requests[firstCommit]!.split('/').at(-2)}`);
+    const secondPlan = requests.map((r) => PLAN.test(r)).lastIndexOf(true);
+    expect(firstCommit < cancel && cancel < secondPlan).toBe(true);
     expect(volOf().commits.length).toBe(2);
     expect(result).toMatchObject({ status: 'applied', version: { id: headOf(volOf()).id } });
 
@@ -521,6 +543,15 @@ describe('config volume: bytes and restore', () => {
     // Text reads decode the same bytes.
     await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'naïve ✓\n' }], removes: [], author: person, message: 'Text' });
     expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('naïve ✓\n');
+  });
+
+  test('a text file that starts with a byte order mark reads and saves back as text byte for byte', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, 0x61]);
+    await cv.saveConfigVersionBytes(volume, { files: [{ path: 'notes.md', bytes: bom }], author: person, message: 'BOM' });
+    const text = await cv.readConfigFile(volume, 'notes.md');
+    await cv.saveConfigVersion(volume, { files: [{ path: 'notes.md', content: text }], removes: [], author: person, message: 'Back' });
+    expect([...(await cv.readConfigFileBytes(volume, 'notes.md'))]).toEqual([...bom]);
   });
 
   test('a restore Platinum answers with a body that is not JSON records Platinum\'s head', async () => {

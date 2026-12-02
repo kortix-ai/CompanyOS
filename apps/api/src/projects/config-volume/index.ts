@@ -6,11 +6,15 @@
  *
  * The model:
  * - Reads take the head from Postgres (`config_volumes.head_version_id`) and
- *   call Platinum only for content. A read never asks Platinum for the head.
+ *   call Platinum only for content. While the row has a head, a read never
+ *   asks Platinum for it. A row with no head (abnormal: a new volume always
+ *   has its creation commit) makes a read name no version, and Platinum
+ *   serves its own head.
  * - Writes (save, restore) first reconcile: read the row, then Platinum's
  *   head, and move Postgres to Platinum's head when they differ. A save's
  *   `base` is checked against that head. A save that landed while its head
- *   record failed is healed by the next write, which answers `head_moved`.
+ *   record failed is healed by the next write: one that carries the old
+ *   `base` answers `head_moved`; one without a base applies on top.
  * - A save that landed answers `applied` only after Postgres serves it.
  *
  * Limits until Platinum ships plan tasks P2.2 and P2.3:
@@ -29,8 +33,9 @@
  * Nothing calls this module in production yet: the volume `ConfigSource`
  * (P3.4), the import (P3.2) and the cache (P3.3) build on it, behind the
  * `config_volume` flag. It checks no flag itself. Every Platinum call goes
- * through drives/volumes.ts, addressed by the volume's id in its own region;
- * the volume is `unfenced` (no drive row holds it, so the drive write fence
+ * through drives/volumes.ts, in the volume's own region. The first open
+ * addresses the volume by name; every later call addresses it by its id.
+ * The volume is `unfenced` (no drive row holds it, so the drive write fence
  * does not apply).
  */
 import type { ConfigVersion } from '@kortix/api-contract';
@@ -87,6 +92,17 @@ const INDEX_PENDING_WAITS_MS = [250, 500, 1_000, 2_000, 4_000];
 
 /** Tries of the Postgres head update after a save landed. */
 const HEAD_RECORD_TRIES = 2;
+
+/**
+ * The codes of a save that threw but landed, or will land, at Platinum. The
+ * next write reconciles; a caller must not send the save again without a
+ * `base`.
+ */
+export const CONFIG_SAVE_MAY_HAVE_LANDED = {
+  queued: 'config_save_queued',
+  headNotRecorded: 'config_head_not_recorded',
+  unreadable: 'config_save_unreadable',
+} as const;
 
 /** A save that names files to remove: Platinum cannot remove in the same commit until plan task P2.3. */
 export class ConfigRemovesUnsupportedError extends Error {
@@ -266,9 +282,16 @@ export async function readConfigFileBytes(cv: ConfigVolume, path: string, opts: 
   }
 }
 
-/** One file's text at `at` (default: the head), decoded as UTF-8. Errors as {@link readConfigFileBytes}. */
+/**
+ * One file's text at `at` (default: the head), decoded as UTF-8. A leading
+ * byte order mark stays in the text (as `readRepoFile` keeps it), so the text
+ * saves back byte for byte. Bytes that are not valid UTF-8 are replaced
+ * (U+FFFD): a caller that needs exact bytes uses
+ * {@link readConfigFileBytes} and {@link saveConfigVersionBytes}. Errors as
+ * {@link readConfigFileBytes}.
+ */
 export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<string> {
-  return new TextDecoder().decode(await readConfigFileBytes(cv, path, opts));
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readConfigFileBytes(cv, path, opts));
 }
 
 /**
@@ -338,7 +361,7 @@ async function recordHead(cv: ConfigVolume, from: string | null, to: string): Pr
         throw new DriveStorageError(
           503,
           `The config save landed on ${cv.volume.name} as ${to}, but recording its head failed; the next save reconciles it`,
-          'config_head_not_recorded',
+          CONFIG_SAVE_MAY_HAVE_LANDED.headNotRecorded,
         );
       }
       logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: err instanceof Error ? err.message : String(err) });
@@ -452,10 +475,12 @@ async function commitFiles(
         return { commit_id: head, outcome: 'fast', head_commit_id: head };
       }
       logger.warn(`[config-volume] a save on ${cv.volume.name} whose commit answered ${(err as DriveStorageError).status} did not land; sending it once more`);
+      // The first upload would hold one of the org's upload slots until it lapses (15 min).
+      await cancelVolumeUpload(cv.volume, uploadId).catch(() => undefined);
       continue;
     }
     const commit = parseVolumeWriteCommit(raw);
-    if (!commit) throw new DriveStorageError(503, `Platinum's answer to the config save on ${cv.volume.name} names no commit`, 'config_save_unreadable');
+    if (!commit) throw new DriveStorageError(503, `Platinum's answer to the config save on ${cv.volume.name} names no commit`, CONFIG_SAVE_MAY_HAVE_LANDED.unreadable);
     return commit;
   }
 }
@@ -466,8 +491,12 @@ async function commitFiles(
  * - Reconciles first (the write path's only head read), then checks `base`
  *   against Platinum's head: a different head answers `head_moved` and saves
  *   nothing.
- * - `applied` names this save's own commit. A save that changes nothing
- *   (`noop`) answers the head version as Platinum lists it.
+ * - `applied` names this save's own commit. Its `created_at` is the API's
+ *   clock; the version list shows Platinum's time.
+ * - A save that changes nothing makes a new version today: production
+ *   Platinum answers `fast` with a new commit for bytes equal to the head.
+ *   The `noop` branch (answer the head version as Platinum lists it) is for
+ *   when Platinum sends `noop`, which plan task P2.3 asks for.
  * - A commit Platinum `queued` behind another write throws 409
  *   `config_save_queued`; the next save reconciles.
  * - A commit Platinum `merged` with another write is recorded at the merge
@@ -476,6 +505,10 @@ async function commitFiles(
  * - Throws `ConfigPathInvalidError` before any call for a path that names
  *   no file, and `config_head_not_recorded` when the save landed but Postgres
  *   could not be moved to it.
+ *
+ * A save that throws a code of {@link CONFIG_SAVE_MAY_HAVE_LANDED} landed or
+ * will land at Platinum; the next write reconciles, and a caller must not
+ * send it again without a `base`.
  */
 export async function saveConfigVersionBytes(
   cv: ConfigVolume,
@@ -489,7 +522,7 @@ export async function saveConfigVersionBytes(
   const commit = await commitFiles(cv, files, blocks, configAttribution(write.author, write.message), head);
   switch (commit.outcome) {
     case 'queued':
-      throw new DriveStorageError(409, `The config save ${commit.commit_id} on ${cv.volume.name} is queued behind another write`, 'config_save_queued');
+      throw new DriveStorageError(409, `The config save ${commit.commit_id} on ${cv.volume.name} is queued behind another write`, CONFIG_SAVE_MAY_HAVE_LANDED.queued);
     case 'noop': {
       const at = commit.head_commit_id ?? commit.commit_id;
       if (head && at !== head) await recordHead(cv, head, at);
@@ -511,7 +544,10 @@ export async function saveConfigVersionBytes(
 
 /**
  * Save text files as ONE version: {@link saveConfigVersionBytes} with each
- * file's UTF-8 bytes. A write with `removes` throws
+ * file's UTF-8 bytes (a leading byte order mark in the text is written as
+ * `EF BB BF`). Text cannot carry bytes that are not valid UTF-8: a caller
+ * that needs exact bytes uses {@link saveConfigVersionBytes} and
+ * {@link readConfigFileBytes}. A write with `removes` throws
  * {@link ConfigRemovesUnsupportedError} before any call (no removals until P2.3).
  */
 export async function saveConfigVersion(cv: ConfigVolume, write: ConfigWrite): Promise<ConfigWriteResult> {

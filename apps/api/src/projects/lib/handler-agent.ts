@@ -25,15 +25,18 @@ import { projectCapabilityAllowed } from './http-project-access';
 import type { Actor } from '../../iam/actor';
 import { actorForUser } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam';
-import { loadProjectAgents } from '../agents';
 import { assertActorMayRunAgent } from './agent-access';
-import { withProjectGitAuth } from './git';
 import { assertMayRunAgent } from './http-agent-access';
 import type { ProjectRow } from './serializers';
-import { resolveSessionAgentName } from './session-create';
 
 export async function resolveHandlerAgent(project: ProjectRow, agent: string): Promise<string> {
   if (agent !== 'default') return agent;
+  // Loaded here, not at the top: only `default` needs the manifest, and session-create is a large module graph.
+  const [{ loadProjectAgents }, { withProjectGitAuth }, { resolveSessionAgentName }] = await Promise.all([
+    import('../agents'),
+    import('./git'),
+    import('./session-create'),
+  ]);
   const mirrored = (project.metadata as Record<string, unknown> | null)?.default_agent;
   const manifest = await loadProjectAgents(await withProjectGitAuth(project), { forceRefresh: 'tip-proof' }).catch(() => null);
   return resolveSessionAgentName({

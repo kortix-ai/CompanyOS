@@ -62,22 +62,8 @@ export function triggerTargetOf(spec: Pick<GitTriggerSpec, 'agent' | 'target' | 
   return { kind: 'agent', agent: spec.agent };
 }
 
-export interface MergedChangeRequest {
-  cr_id: string;
-  number?: number | null;
-  title?: string | null;
-  base_ref: string;
-  head_ref?: string | null;
-  merge_commit_sha?: string | null;
-}
-
-export function changeRequestMatches(spec: GitTriggerSpec, cr: Pick<MergedChangeRequest, 'cr_id' | 'base_ref'>): boolean {
-  if (spec.type !== 'change_request') return false;
-  const filter = spec.changeRequest;
-  if (filter?.crId && filter.crId !== cr.cr_id) return false;
-  if (filter?.base && filter.base !== cr.base_ref) return false;
-  return true;
-}
+// Pure and light: the event router (projects/events/match.ts) imports them without this module's graph.
+export { changeRequestMatches, type MergedChangeRequest } from './change-request-keys';
 
 export interface RuntimeTriggerBody {
   name: string | null;

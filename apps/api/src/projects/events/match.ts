@@ -32,8 +32,7 @@ import {
   monitorRateVerdict,
   nextMonitorSuppression,
 } from '../lib/monitor-events';
-import { changeRequestFireKey } from '../lib/change-request-keys';
-import { changeRequestMatches, type MergedChangeRequest } from '../lib/runtime-triggers';
+import { changeRequestFireKey, changeRequestMatches, type MergedChangeRequest } from '../lib/change-request-keys';
 import { triggerFilterMatches } from '../lib/trigger-payload';
 import type { GitTriggerSpec } from '../trigger-types';
 import type { HandlerRun } from './handler-runs';

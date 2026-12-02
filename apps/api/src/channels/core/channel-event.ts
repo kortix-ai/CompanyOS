@@ -10,7 +10,6 @@
  */
 import type { ChannelEnvelope } from '@kortix/shared';
 import type { EventInput } from '../../events/envelope';
-import { produceWorkspaceEvent } from '../../projects/surface';
 
 export interface ChannelEventTarget {
   platform: string;
@@ -60,5 +59,7 @@ export async function recordChannelMessage(
   extra?: Record<string, unknown>,
   admittedUserId: string | null = null,
 ): Promise<string | null> {
+  // Loaded on use: the projects surface is a large module graph every channel module would otherwise load.
+  const { produceWorkspaceEvent } = await import('../../projects/surface');
   return produceWorkspaceEvent(target.projectId, channelMessageEvent(target, envelope, key, extra, admittedUserId));
 }

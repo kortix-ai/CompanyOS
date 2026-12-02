@@ -222,7 +222,9 @@ export function AgentSelector({
       <CommandItem
         key={agent.name}
         value={`agent-${agent.name}`}
-        className={cn('gap-2', isSelected && 'bg-primary/[0.06]')}
+        // Even inset: the row's padding is the same on every side (5.52px),
+        // and the group's `!px-1` matches its `py-1`.
+        className={cn('gap-2 px-1.5', isSelected && 'bg-primary/[0.06]')}
         onSelect={() => {
           onSelect(agent.name);
           setOpen(false);
@@ -394,7 +396,7 @@ export function AgentSelector({
               <CommandGroup
                 forceMount
                 heading={featured.label}
-                className="[&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
+                className="!px-1 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
               >
                 {filteredFeatured.map((agent) => renderAgentItem(agent))}
               </CommandGroup>
@@ -402,7 +404,7 @@ export function AgentSelector({
                 <CommandGroup
                   forceMount
                   heading={featured.restLabel}
-                  className="[&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
+                  className="!px-1 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
                 >
                   {filteredPrimary
                     .filter((agent) => !filteredFeatured.includes(agent))
@@ -415,7 +417,7 @@ export function AgentSelector({
             // otherwise draw one merged grey block.
             <CommandGroup
               forceMount
-              className="[&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
+              className="!px-1 [&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
             >
               {filteredMeta.map((agent) => renderAgentItem(agent))}
               {filteredMeta.length > 0 && filteredProject.length > 0 && (

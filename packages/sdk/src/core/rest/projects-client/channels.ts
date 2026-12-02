@@ -960,7 +960,11 @@ export interface PhoneNumber {
 
 export interface PhoneNumbersResult {
   numbers: PhoneNumber[];
-  /** The workspace has the phone channel (`phone_channel`). */
+  /**
+   * The workspace has the phone channel (`phone_channel`, an experimental flag).
+   * Off, `numbers` still lists the numbers the workspace holds, so they can be
+   * removed; their texts and calls are ignored.
+   */
   enabled: boolean;
   /** The server can sell numbers on its own carrier account. Without it, add numbers with your own Telnyx key. */
   available: boolean;

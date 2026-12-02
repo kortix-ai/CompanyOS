@@ -10,6 +10,7 @@ import { telnyxAccountForConnection } from './numbers';
 import { telnyxCallAction } from './telnyx-api';
 import { fromTelnyx, resample, toTelnyx } from './audio';
 import type { PhoneClientState } from './calls';
+import { phoneChannelOnForProject } from './session';
 
 /**
  * The live audio of a call. Telnyx opens one WebSocket per call to
@@ -103,17 +104,8 @@ export const phoneMediaWsHandlers = {
         const cc = String(event.start?.call_control_id ?? '');
         if (!cc) return;
         void (async () => {
-          // The token names a workspace and a number; the stream must be a call of that number.
-          // Without this, a token seen once (an own Telnyx account's call logs show its stream URL)
-          // could claim another workspace's call and reach that workspace's agent voice.
-          // An outbound call's row is written right after the dial returns, which a stream can beat.
-          let call = await loadPhoneCallByControlId(cc);
-          for (let i = 0; !call && i < 6; i++) {
-            await new Promise((r) => setTimeout(r, 500));
-            call = await loadPhoneCallByControlId(cc);
-          }
-          if (!call || call.projectId !== ws.data.state.p || call.connectionId !== ws.data.state.c) {
-            logger.warn('[phone-media] stream refused: the call is not the token\'s', { cc });
+          if (!(await streamIsTokens(ws, cc))) {
+            logger.warn('[phone-media] stream refused: not a live call of the token\'s number, or the phone channel is off', { cc });
             ws.data.closed = true;
             ws.close(1008, 'not this call');
             return;
@@ -165,6 +157,23 @@ export const phoneMediaWsHandlers = {
     } catch {}
   },
 };
+
+/**
+ * Whether the stream Telnyx opened is a call of the number its token names,
+ * in a workspace whose phone channel is on. A token seen once (a workspace's
+ * own Telnyx account shows its calls' stream URLs) never joins another call.
+ * An outbound call's row is written right after the dial returns, which a
+ * stream can beat: wait up to 3 s for it.
+ */
+async function streamIsTokens(ws: PhoneMediaSocket, cc: string): Promise<boolean> {
+  let call = await loadPhoneCallByControlId(cc);
+  for (let i = 0; !call && i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    call = await loadPhoneCallByControlId(cc);
+  }
+  if (!call || call.status === 'ended' || call.projectId !== ws.data.state.p || call.connectionId !== ws.data.state.c) return false;
+  return phoneChannelOnForProject(call.projectId);
+}
 
 /** The session the call talks from: the placing session, else the conversation's (an inbound call). */
 async function callSession(ws: PhoneMediaSocket): Promise<string> {

@@ -4,24 +4,10 @@ import { logger } from '../../lib/logger';
 import { signChannelState } from '../core/signed-state';
 import { assertPhoneSpendAllowed } from './billing';
 import { closePhoneMedia } from './media';
-import {
-  isPhoneSenderAllowed,
-  loadPhoneNumberAccountForNumber,
-  normalizeE164,
-  type PhoneNumberAccount,
-  resolveProjectForPhoneNumber,
-  telnyxAccountFor,
-  telnyxAccountForConnection,
-} from './numbers';
-import { phoneChannelOnForProject, phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
-import {
-  appendToPhoneCall,
-  counterpartReachedNumber,
-  insertPhoneCall,
-  loadPhoneCallByControlId,
-  type PhoneCallRow,
-  updatePhoneCall,
-} from './store';
+import { isPhoneSenderAllowed, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
+import type { PhoneEventOwner } from './owner';
+import { phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
+import { appendToPhoneCall, counterpartReachedNumber, insertPhoneCall, type PhoneCallRow, updatePhoneCall } from './store';
 import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxStreamParams } from './telnyx-api';
 
 /**
@@ -38,8 +24,9 @@ import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxSt
  *   plain      an outbound call the agent drives with commands (say, play,
  *              send_dtmf, transfer, hang up)
  *
- * Every Telnyx event of a call carries `client_state`: the project, the
- * number's account and the mode, so any replica handles any event.
+ * Every call has its row before Telnyx reports on it, and the row decides
+ * whose call an event is (`owner.ts`). `client_state` rides along on every
+ * event; it is unsigned, so it is only a hint that must agree with the row.
  */
 
 export type PhoneCallMode = 'agent' | 'stream' | 'forward' | 'voicemail' | 'plain';
@@ -85,7 +72,31 @@ export function phoneMediaUrl(state: PhoneClientState): string {
 
 const DEFAULT_GREETING = 'Hi, you have reached the voicemail of this number. Please leave a message after the tone.';
 
-export class PhoneCallRefusal extends Error {}
+export class PhoneCallRefusal extends Error {
+  constructor(
+    message: string,
+    readonly status: 402 | 422 = 422,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Why the number may not reach `to` now, or null: a "replies only" number
+ * reaches only people who texted or called it first, and a number Kortix
+ * bought needs credits (a workspace's own Telnyx account bills there).
+ * Texts, calls and transfers all ask this.
+ */
+export async function outboundRefusal(account: PhoneNumberAccount, to: string): Promise<{ status: 402 | 422; message: string } | null> {
+  if (account.outbound === 'replies_only' && !(await counterpartReachedNumber(account.projectId, account.phoneNumber, to))) {
+    return {
+      status: 422,
+      message: `${to} has not texted or called ${account.phoneNumber}, and this number only answers people who reached it first. A workspace admin can allow first contact on the number (outbound: any).`,
+    };
+  }
+  const broke = account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
+  return broke ? { status: 402, message: broke } : null;
+}
 
 /**
  * Place a call from the number. `replies_only` numbers call only people who
@@ -105,17 +116,11 @@ export async function placePhoneCall(input: {
   const to = normalizeE164(input.to);
   if (!to) throw new PhoneCallRefusal('`to` is not a phone number: use E.164, like +14155550123');
   const { account } = input;
-  if (account.outbound === 'replies_only' && !(await counterpartReachedNumber(account.projectId, account.phoneNumber, to))) {
-    throw new PhoneCallRefusal(
-      `${to} has not texted or called ${account.phoneNumber}, and this number only answers people who reached it first. A workspace admin can allow first contact on the number (outbound: any).`,
-    );
-  }
   if ((input.mode === 'agent' || input.mode === 'stream') && !input.sessionId) {
     throw new PhoneCallRefusal(`a ${input.mode} call talks from a session: place it from inside a session`);
   }
-  // A number of the workspace's own Telnyx account is billed there, not to credits.
-  const refusal = account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
-  if (refusal) throw new PhoneCallRefusal(refusal);
+  const refusal = await outboundRefusal(account, to);
+  if (refusal) throw new PhoneCallRefusal(refusal.message, refusal.status);
   const state: PhoneClientState = {
     p: account.projectId,
     c: account.connectionId,
@@ -146,29 +151,28 @@ export async function placePhoneCall(input: {
   });
 }
 
-/** One Telnyx call event (`call.*`), after the webhook verified its signature. */
-export async function handlePhoneCallEvent(eventType: string, payload: Record<string, any>, occurredAt: string): Promise<void> {
-  const cc = String(payload.call_control_id ?? '');
-  if (!cc) return;
-  if (eventType === 'call.initiated' && payload.direction === 'incoming') {
-    await handleIncomingCall(payload);
+/**
+ * One Telnyx call event (`call.*`) of `owner`'s number, after the webhook
+ * verified it. Every write goes to `owner.call`, the row the event resolved to;
+ * the call's mode is the row's. `client_state` only says how far a voicemail got.
+ */
+export async function handlePhoneCallEvent(owner: PhoneEventOwner, eventType: string, payload: Record<string, any>, occurredAt: string): Promise<void> {
+  const { account, call } = owner;
+  if (!call) {
+    if (eventType === 'call.initiated') await answerIncomingCall(account, payload);
     return;
   }
-  const state = decodeClientState(payload.client_state);
-  const row = await loadPhoneCallByControlId(cc);
+  const cc = call.callControlId;
   switch (eventType) {
     case 'call.answered': {
       const answered = await updatePhoneCall(cc, { status: 'answered', answeredAt: new Date(occurredAt) });
-      if (!answered || !state) return;
-      if (state.m === 'forward' || state.m === 'voicemail') await afterInboundAnswer(answered, state);
+      if (answered && (answered.mode === 'forward' || answered.mode === 'voicemail')) await afterInboundAnswer(account, answered);
       return;
     }
     case 'call.speak.ended':
       // The voicemail greeting finished: record the message, with a transcript.
-      if (state?.m === 'voicemail' && !state.r) {
-        const telnyx = row ? await telnyxAccountForConnection(row.projectId, row.connectionId) : null;
-        if (!telnyx) return;
-        await telnyxCallAction(telnyx, cc, 'record_start', {
+      if (call.mode === 'voicemail' && !decodeClientState(payload.client_state)?.r) {
+        await telnyxCallAction(await telnyxAccountFor(account), cc, 'record_start', {
           format: 'mp3',
           channels: 'single',
           play_beep: true,
@@ -176,7 +180,7 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
           timeout_secs: 8,
           transcription: true,
           transcription_engine: 'B',
-          client_state: encodeClientState({ ...state, r: 1 }),
+          client_state: encodeClientState({ ...callState(call), r: 1 }),
         }).catch((err) => logger.warn('[phone] voicemail record_start failed', { cc, error: String(err) }));
       }
       return;
@@ -187,36 +191,35 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
       return;
     }
     case 'call.dtmf.received':
-      await appendToPhoneCall(cc, 'transcript', { who: 'caller', text: `[pressed ${String(payload.digit ?? '')}]`, at: occurredAt });
+      await appendToPhoneCall(cc, 'transcript', { who: 'caller', text: `[pressed ${String(payload.digit ?? '').slice(0, 1)}]`, at: occurredAt });
       return;
-    case 'call.recording.saved': {
+    case 'call.recording.saved':
       await appendToPhoneCall(cc, 'recordings', {
         id: String(payload.recording_id ?? ''),
         duration_ms: typeof payload.recording_duration_millis === 'number' ? payload.recording_duration_millis : null,
         at: occurredAt,
       });
       return;
-    }
     case 'call.recording.transcription.saved': {
       // Telnyx names the audio channel first ("Channel 0: …"): the words are what follow.
-      const text = String(payload.transcription_text ?? '').replace(/^\s*Channel \d+:\s*/i, '').trim();
+      const text = String(payload.transcription_text ?? '').replace(/^\s*Channel \d+:\s*/i, '').trim().slice(0, 8000);
       // A recording holds both sides of the call: its transcript is the recording's, not one speaker's.
-      if (row && text) await appendToPhoneCall(cc, 'transcript', { who: state?.m === 'voicemail' ? 'caller' : 'recording', text, at: occurredAt });
-      if (row && state?.m === 'voicemail') {
+      if (text) await appendToPhoneCall(cc, 'transcript', { who: call.mode === 'voicemail' ? 'caller' : 'recording', text, at: occurredAt });
+      if (call.mode === 'voicemail') {
         await emitIntegrationEvent(
           phoneEvent(
-            row.projectId,
+            call.projectId,
             PHONE_VOICEMAIL_EVENT,
             {
-              number: row.number,
-              from: row.counterpart,
-              message_id: `voicemail-${row.callId}`,
+              number: call.number,
+              from: call.counterpart,
+              message_id: `voicemail-${call.callId}`,
               text,
               media: [],
               voicemail: {
                 duration_ms: typeof payload.recording_duration_millis === 'number' ? payload.recording_duration_millis : null,
                 recording_id: typeof payload.recording_id === 'string' ? payload.recording_id : null,
-                call_id: row.callId,
+                call_id: call.callId,
               },
             },
             occurredAt,
@@ -225,7 +228,7 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
       }
       return;
     }
-    case 'call.hangup': {
+    case 'call.hangup':
       await updatePhoneCall(cc, {
         status: 'ended',
         endedAt: new Date(occurredAt),
@@ -233,12 +236,10 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
       });
       closePhoneMedia(cc, 'call ended');
       return;
-    }
     case 'call.cost': {
       const amount = Number(payload.total_cost ?? payload.cost?.amount ?? payload.amount);
-      if (!Number.isFinite(amount)) return;
       // The cost shown on the row; billing charges Telnyx's detail records (billing.ts).
-      await updatePhoneCall(cc, { costUsd: amount });
+      if (Number.isFinite(amount)) await updatePhoneCall(cc, { costUsd: amount });
       return;
     }
     default:
@@ -246,23 +247,27 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
   }
 }
 
-/** An incoming call to one of our numbers: what its number says it does. */
-async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
-  const cc = String(payload.call_control_id);
-  const number = normalizeE164(payload.to);
-  const from = normalizeE164(payload.from) ?? String(payload.from ?? 'unknown');
-  const projectId = number ? await resolveProjectForPhoneNumber(number) : null;
-  // Another environment's number, or none: not ours to answer.
-  if (!number || !projectId) return;
-  const account = await loadPhoneNumberAccountForNumber(projectId, number);
-  if (!account) return;
-  const telnyx = await telnyxAccountFor(account);
-  if (!(await phoneChannelOnForProject(projectId)) || !isPhoneSenderAllowed(from, account.senderPolicy) || account.inboundCalls === 'reject') {
-    await telnyxCallAction(telnyx, cc, 'reject', { cause: 'CALL_REJECTED' }).catch(() => undefined);
+/** An incoming call while the workspace's phone channel is off. */
+export async function rejectIncomingCall(account: PhoneNumberAccount, payload: Record<string, any>): Promise<void> {
+  await telnyxCallAction(await telnyxAccountFor(account), String(payload.call_control_id ?? ''), 'reject', { cause: 'CALL_REJECTED' }).catch(() => undefined);
+}
+
+function callState(call: PhoneCallRow): PhoneClientState {
+  return { p: call.projectId, c: call.connectionId, m: call.mode as PhoneCallMode };
+}
+
+/** An incoming call to `account`'s number: what its number says it does. */
+async function answerIncomingCall(account: PhoneNumberAccount, payload: Record<string, any>): Promise<void> {
+  const cc = String(payload.call_control_id ?? '');
+  if (!cc) return;
+  const from = normalizeE164(payload.from) ?? String(payload.from ?? 'unknown').slice(0, 20);
+  if (!isPhoneSenderAllowed(from, account.senderPolicy) || account.inboundCalls === 'reject') {
+    await rejectIncomingCall(account, payload);
     return;
   }
-  const mode: PhoneCallMode = account.inboundCalls === 'agent' ? 'agent' : account.inboundCalls;
-  await insertPhoneCall({
+  const { projectId, phoneNumber: number } = account;
+  const mode: PhoneCallMode = account.inboundCalls;
+  const call = await insertPhoneCall({
     projectId,
     connectionId: account.connectionId,
     number,
@@ -275,7 +280,7 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
     callLegId: typeof payload.call_leg_id === 'string' ? payload.call_leg_id : null,
     sessionId: null,
   });
-  const state: PhoneClientState = { p: projectId, c: account.connectionId, m: mode };
+  const state = callState(call);
   const answer = {
     client_state: encodeClientState(state),
     ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl(), webhook_url_method: 'POST' } : {}),
@@ -295,27 +300,25 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
       }),
     );
   }
-  await telnyxCallAction(telnyx, cc, 'answer', answer).catch((err) => {
+  await telnyxCallAction(await telnyxAccountFor(account), cc, 'answer', answer).catch((err) => {
     logger.warn('[phone] answer failed', { cc, error: err instanceof TelnyxApiError ? err.message : String(err) });
   });
 }
 
-async function afterInboundAnswer(call: PhoneCallRow, state: PhoneClientState): Promise<void> {
-  const account = await loadPhoneNumberAccountForNumber(call.projectId, call.number);
-  if (!account) return;
+/** A forwarded call is transferred; a voicemail call (or a forward with nowhere to go) hears the greeting. */
+async function afterInboundAnswer(account: PhoneNumberAccount, call: PhoneCallRow): Promise<void> {
   const telnyx = await telnyxAccountFor(account);
-  if (state.m === 'forward' && account.forwardTo) {
+  if (call.mode === 'forward' && account.forwardTo) {
     await telnyxCallAction(telnyx, call.callControlId, 'transfer', { to: account.forwardTo, from: account.phoneNumber }).catch((err) =>
       logger.warn('[phone] forward failed', { error: String(err) }),
     );
     return;
   }
-  if (state.m === 'voicemail' || (state.m === 'forward' && !account.forwardTo)) {
-    await telnyxCallAction(telnyx, call.callControlId, 'speak', {
-      payload: account.greeting ?? DEFAULT_GREETING,
-      voice: 'female',
-      language: 'en-US',
-      client_state: encodeClientState({ ...state, m: 'voicemail' }),
-    }).catch((err) => logger.warn('[phone] voicemail greeting failed', { error: String(err) }));
-  }
+  if (call.mode === 'forward') await updatePhoneCall(call.callControlId, { mode: 'voicemail' });
+  await telnyxCallAction(telnyx, call.callControlId, 'speak', {
+    payload: account.greeting ?? DEFAULT_GREETING,
+    voice: 'female',
+    language: 'en-US',
+    client_state: encodeClientState({ ...callState(call), m: 'voicemail' }),
+  }).catch((err) => logger.warn('[phone] voicemail greeting failed', { error: String(err) }));
 }

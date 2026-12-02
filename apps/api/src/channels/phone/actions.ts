@@ -1,16 +1,18 @@
 export { PHONE_ACTION_ORIGIN, isPhoneActionUrl } from '../../connectors/phone-host';
 import { signChannelState, verifyChannelState } from '../core/signed-state';
+import { featureDisabledBody } from '../../feature-flags/gate';
 import { assertPhoneSpendAllowed } from './billing';
-import { PhoneCallRefusal, placePhoneCall } from './calls';
+import { outboundRefusal, PhoneCallRefusal, placePhoneCall } from './calls';
 import { codesIn } from './format';
-import { listPhoneNumberAccounts, loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
+import { loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
+import { phoneChannelOnForProject } from './session';
 import {
-  counterpartReachedNumber,
   getPhoneMessage,
   listPhoneCalls,
   listPhoneConversations,
   listPhoneMessages,
   loadPhoneCall,
+  loadPhoneCallWithRecording,
   type PhoneCallRow,
   type PhoneMessageRow,
   storePhoneMessage,
@@ -27,7 +29,9 @@ import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError
  * short-lived bearer token naming the project, the number's account and the
  * calling session (`mintPhoneActionToken`). The number, the project and the
  * session come only from that token, never from the arguments, so a
- * connector a user points at this origin reaches nothing.
+ * connector a user points at this origin reaches nothing. Every action is
+ * about that one number: its texts, its calls, its recordings. The workspace's
+ * `phone_channel` flag applies to every action.
  */
 
 const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -60,6 +64,7 @@ export async function dispatchPhoneAction(req: Request): Promise<Response> {
   if (!claims || typeof claims.p !== 'string' || typeof claims.c !== 'string') {
     return json(401, { error: 'this action runs only through the Kortix connector gateway' });
   }
+  if (!(await phoneChannelOnForProject(claims.p))) return json(403, featureDisabledBody('phone_channel'));
   const account = await loadPhoneNumberAccount(claims.p, claims.c);
   if (!account) return json(404, { error: 'the phone number of this account was removed' });
   const url = new URL(req.url);
@@ -78,7 +83,7 @@ export async function dispatchPhoneAction(req: Request): Promise<Response> {
     return json(200, await route(req.method, parts, args, account, typeof claims.s === 'string' ? claims.s : null));
   } catch (err) {
     if (err instanceof ActionError) return json(err.status, { error: err.message });
-    if (err instanceof PhoneCallRefusal) return json(422, { error: err.message });
+    if (err instanceof PhoneCallRefusal) return json(err.status, { error: err.message });
     if (err instanceof TelnyxApiError) return json(err.status && err.status < 500 ? 422 : 502, { error: `the carrier refused: ${err.message}` });
     throw err;
   }
@@ -103,7 +108,6 @@ function e164(args: Record<string, unknown>, key: string): string {
 async function route(method: string, parts: string[], args: Record<string, unknown>, account: PhoneNumberAccount, sessionId: string | null): Promise<unknown> {
   const [head, id, sub] = parts;
   if (method === 'GET' && head === 'number') return numberView(account);
-  if (method === 'GET' && head === 'numbers') return { numbers: (await listPhoneNumberAccounts(account.projectId)).map(numberView) };
 
   if (head === 'messages') {
     if (method === 'POST' && !id) return sendMessage(account, args, sessionId);
@@ -173,8 +177,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
 
   if (head === 'recordings' && method === 'GET' && id) {
     // Only a recording of one of this number's calls.
-    const calls = await listPhoneCalls({ projectId: account.projectId, number: account.phoneNumber, limit: 500 });
-    if (!calls.some((c) => c.recordings.some((r: { id: string }) => r.id === id))) throw new ActionError(404, 'no such recording on this number');
+    if (!(await loadPhoneCallWithRecording(account.projectId, account.phoneNumber, id))) throw new ActionError(404, 'no such recording on this number');
     return getTelnyxRecording(await telnyxAccountFor(account), id);
   }
 
@@ -187,15 +190,8 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
   const mediaUrls = Array.isArray(args.media_urls) ? args.media_urls.filter((u): u is string => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 10) : [];
   if (!text && mediaUrls.length === 0) throw new ActionError(400, 'send `text`, `media_urls`, or both');
   if (text.length > 1600) throw new ActionError(400, `a text holds up to 1,600 characters; this one has ${text.length}`);
-  if (account.outbound === 'replies_only' && !(await counterpartReachedNumber(account.projectId, account.phoneNumber, to))) {
-    throw new ActionError(
-      422,
-      `${to} has not texted or called ${account.phoneNumber}, and this number only answers people who reached it first. A workspace admin can allow first contact on the number (outbound: any).`,
-    );
-  }
-  // A number of the workspace's own Telnyx account is billed there, not to credits.
-  const refusal = account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
-  if (refusal) throw new ActionError(402, refusal);
+  const refusal = await outboundRefusal(account, to);
+  if (refusal) throw new ActionError(refusal.status, refusal.message);
   const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text, mediaUrls });
   const { row } = await storePhoneMessage({
     projectId: account.projectId,
@@ -232,6 +228,9 @@ async function waitForMessage(account: PhoneNumberAccount, args: Record<string, 
 
 async function callCommand(call: PhoneCallRow, command: string, args: Record<string, unknown>, account: PhoneNumberAccount) {
   const cc = call.callControlId;
+  // Everything but hanging up costs carrier time: a number Kortix bought needs credits.
+  const broke = command !== 'hangup' && account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
+  if (broke) throw new ActionError(402, broke);
   const telnyx = await telnyxAccountFor(account);
   switch (command) {
     case 'hangup':
@@ -261,12 +260,17 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
     }
     case 'transfer': {
       const to = e164(args, 'to');
+      const refusal = await outboundRefusal(account, to);
+      if (refusal) throw new ActionError(refusal.status, refusal.message);
       await telnyxCallAction(telnyx, cc, 'transfer', { to, from: account.phoneNumber });
       return { ok: true };
     }
     case 'bridge': {
+      // Both calls are this number's: a call of another number is not this agent's to join.
       const other = await loadPhoneCall(account.projectId, str(args, 'other_call_id') ?? '');
-      if (!other || other.status === 'ended') throw new ActionError(404, '`other_call_id` is not a live call of this workspace');
+      if (!other || other.number !== account.phoneNumber || other.callId === call.callId || other.status === 'ended') {
+        throw new ActionError(404, '`other_call_id` is not another live call of this number');
+      }
       await telnyxCallAction(telnyx, cc, 'bridge', { call_control_id: other.callControlId });
       return { ok: true };
     }

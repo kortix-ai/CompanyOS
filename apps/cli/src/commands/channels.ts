@@ -108,7 +108,7 @@ Phone (Telnyx, experimental — kortix workspaces features enable phone_channel)
                                   --yes is required.
   In a session, the agent texts and calls through the connector:
     kortix connectors call kortix_phone.<action> '<json>'
-    Actions: get_number, list_numbers, send_message, get_message,
+    Actions: get_number, send_message, get_message,
     wait_for_message, list_conversations, get_conversation, place_call,
     list_calls, get_call, hangup, send_dtmf, say, play_audio, transfer,
     bridge_calls, record, list_voicemails, get_recording.

@@ -38,8 +38,9 @@ export async function storePhoneMessage(input: StoredMessageInput): Promise<{ ro
   return { row: existing!, inserted: false };
 }
 
-/** A delivery update: status, error, parts and, once Telnyx billed it, the cost. */
+/** A delivery update of a text `number` sent: status, error, parts and, once Telnyx billed it, the cost. */
 export async function updatePhoneMessage(
+  number: string,
   providerMessageId: string,
   patch: { status?: string; error?: string | null; parts?: number | null; costUsd?: number | null },
 ): Promise<PhoneMessageRow | null> {
@@ -49,7 +50,11 @@ export async function updatePhoneMessage(
   if (patch.parts !== undefined && patch.parts !== null) set.parts = patch.parts;
   if (patch.costUsd !== undefined && patch.costUsd !== null) set.costUsd = String(patch.costUsd);
   if (Object.keys(set).length === 0) return null;
-  const [row] = await db.update(phoneMessages).set(set).where(eq(phoneMessages.providerMessageId, providerMessageId)).returning();
+  const [row] = await db
+    .update(phoneMessages)
+    .set(set)
+    .where(and(eq(phoneMessages.number, number), eq(phoneMessages.providerMessageId, providerMessageId)))
+    .returning();
   return row ?? null;
 }
 
@@ -184,6 +189,22 @@ export async function updatePhoneCall(
   if (costUsd !== undefined) set.costUsd = String(costUsd);
   if (Object.keys(set).length === 0) return loadPhoneCallByControlId(callControlId);
   const [row] = await db.update(phoneCalls).set(set).where(eq(phoneCalls.callControlId, callControlId)).returning();
+  return row ?? null;
+}
+
+/** The call of `number` that holds recording `recordingId`, if any. */
+export async function loadPhoneCallWithRecording(projectId: string, number: string, recordingId: string): Promise<PhoneCallRow | null> {
+  const [row] = await db
+    .select()
+    .from(phoneCalls)
+    .where(
+      and(
+        eq(phoneCalls.projectId, projectId),
+        eq(phoneCalls.number, number),
+        sql`${phoneCalls.recordings} @> ${JSON.stringify([{ id: recordingId }])}::jsonb`,
+      ),
+    )
+    .limit(1);
   return row ?? null;
 }
 

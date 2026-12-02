@@ -124,14 +124,15 @@ export function registerChannelPhoneRoutes(): void {
       const projectId = workspaceIdParam(c) ?? '';
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      if (!phoneChannelOn(loaded.row.metadata)) return c.json({ numbers: [], enabled: false, available: telnyxConfigured() });
+      // With the flag off the numbers stay listed (they still cost rent) so they can be removed.
+      const enabled = phoneChannelOn(loaded.row.metadata);
       const [accounts, health] = await Promise.all([
         listPhoneNumberAccounts(projectId).then((all) => all.filter((a) => visibleTo(a, loaded.userId))),
         readChannelDeliveryHealth(projectId),
       ]);
       return c.json({
         numbers: accounts.map((a) => numberView(a, health.get(`phone:${a.phoneNumber}`))),
-        enabled: true,
+        enabled,
         available: telnyxConfigured(),
       });
     },
@@ -171,7 +172,7 @@ export function registerChannelPhoneRoutes(): void {
       responses: { 200: json(z.any(), 'OK'), ...errors(400, 403, 404) },
     }),
     async (c: Context<AppEnv>) => {
-      const target = await manageableNumber(c);
+      const target = await manageableNumber(c, { removing: false });
       if ('response' in target) return target.response as never;
       let body: Record<string, unknown>;
       try {
@@ -198,7 +199,7 @@ export function registerChannelPhoneRoutes(): void {
       responses: { 200: json(z.object({ ok: z.boolean() }), 'Released'), ...errors(403, 404, 502) },
     }),
     async (c: Context<AppEnv>) => {
-      const target = await manageableNumber(c);
+      const target = await manageableNumber(c, { removing: true });
       if ('response' in target) return target.response as never;
       try {
         const telnyx = await telnyxAccountFor(target.account);
@@ -246,7 +247,9 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   const projectId = loaded.row.projectId;
   const share = body.share === 'me' ? 'me' : body.share === undefined || body.share === 'project' ? 'project' : null;
   if (!share) return { response: c.json({ error: 'share must be "me" or "project"', code: 'invalid_share' }, 400) };
-  if (share === 'project') {
+  // A shared number, and any number Kortix buys (its rent is the workspace's credits), needs connector.write.
+  // A member's own number on their own Telnyx account is billed to them.
+  if (share === 'project' || !ownKey) {
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
   }
   const agent = await checkAgent(loaded, body.agent_name);
@@ -416,11 +419,15 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
 }
 
 /** The number a PATCH/DELETE names, if the caller may manage it: a shared number needs `connector.write`. */
-async function manageableNumber(c: Context<AppEnv>): Promise<{ response: Response } | { loaded: LoadedProject; account: PhoneNumberAccount }> {
+async function manageableNumber(
+  c: Context<AppEnv>,
+  opts: { removing: boolean },
+): Promise<{ response: Response } | { loaded: LoadedProject; account: PhoneNumberAccount }> {
   const projectId = workspaceIdParam(c) ?? '';
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
-  if (!phoneChannelOn(loaded.row.metadata)) return { response: c.json(featureDisabledBody('phone_channel'), 403) };
+  // A number can always be given back: it costs rent while the workspace holds it.
+  if (!opts.removing && !phoneChannelOn(loaded.row.metadata)) return { response: c.json(featureDisabledBody('phone_channel'), 403) };
   const account = await loadPhoneNumberAccount(projectId, c.req.param('connectionId') ?? '');
   if (!account || !visibleTo(account, loaded.userId)) {
     return { response: c.json({ error: 'Number not found', code: 'phone_number_not_found' }, 404) };

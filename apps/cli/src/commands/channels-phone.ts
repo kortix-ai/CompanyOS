@@ -294,13 +294,12 @@ export async function phoneCommand(
   if (!ctx) return 1;
   const base = `/workspaces/${ctx.projectId}/channels/phone`;
   const list = () => ctx.client.get<PhoneNumbersResponse>(`${base}/numbers`);
-  /** The number `ref` names: its phone number (any notation), connection id or label. */
+  /**
+   * The number `ref` names: its phone number (any notation), connection id or label.
+   * Listed with the flag off too, so `rm` gives back a number the workspace still holds.
+   */
   const pick = async (): Promise<PhoneNumberView | number> => {
     const resp = await list();
-    if (!resp.enabled) {
-      process.stderr.write(`${status.err(PHONE_OFF_LINE)}\n`);
-      return 1;
-    }
     const wanted = normalizePhoneNumber(ref!);
     const found = resp.numbers.find(
       (n) => n.connection_id === ref || (wanted !== null && n.phone_number === wanted) || n.label.toLowerCase() === ref!.toLowerCase(),
@@ -417,6 +416,10 @@ export async function phoneCommand(
         }
         if (!resp.enabled) {
           process.stdout.write(`${C.dim}phone${C.reset}  ${PHONE_OFF_REASON}\n`);
+          if (resp.numbers.length === 0) return 0;
+          // Off, the workspace still holds its numbers: they stay listed so they can be removed.
+          printNumbersTable(resp.numbers);
+          process.stdout.write(`${C.dim}Texts and calls to these numbers are ignored. Remove one:${C.reset} ${C.cyan}kortix channels phone rm <number> --yes${C.reset}\n`);
           return 0;
         }
         if (resp.numbers.length === 0) {

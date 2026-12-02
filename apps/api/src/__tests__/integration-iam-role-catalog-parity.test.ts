@@ -106,8 +106,8 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
     // `project.room.read` and `project.room.write` (20261020130102200). Then
     // artifacts' `project.artifact.{read,write,manage,public}` (20261024055005000).
     // Session inventory enumeration is independent of transcript access (#13254).
-    // Then `project.config.automerge` (20261202140515082), held by every role that
-    // holds `project.gitops.merge` (see the test below).
+    // Then `project.config.automerge` (20261202140515082), seeded into every role
+    // that held `project.gitops.merge` when it ran (see the test below).
     expect(seeded).toHaveLength(89);
     expect(seeded).toContain('project.session.list');
     for (const key of ['member', 'manager']) {
@@ -269,9 +269,13 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
     }
   });
 
-  test('project.config.automerge is held by exactly the roles that hold project.gitops.merge', async () => {
-    // Who can merge a change request can grant an agent auto-merge; who cannot,
-    // cannot. Every role, system and custom, read straight from the table.
+  test('the seed gives project.config.automerge to the roles that hold project.gitops.merge, and to no other', async () => {
+    // The migration seeds it beside merge because the role editor puts both in
+    // the Git Edit cell (area git, level edit): a merge role without it would
+    // read as partial. This is the state the migration leaves, not a lasting
+    // pairing: the role editor can remove either action on its own. The intent
+    // is two separate actions, neither implying the other.
+    // Every role, system and custom, read straight from the table.
     const rows = await db
       .select({ roleId: iamRoleActions.roleId, action: iamRoleActions.action })
       .from(iamRoleActions);
@@ -287,10 +291,26 @@ describe.if(hasDatabase)('canonical RBAC seed == the code it replaces', () => {
     // Neither leaf implies the other: auto-merge never grants merging other
     // sessions' change requests, and merge never grants auto-merge.
     const catalog = await db
-      .select({ action: permissions.action, scopeType: permissions.scopeType, delegable: permissions.delegable, implies: permissions.implies })
+      .select({
+        action: permissions.action,
+        scopeType: permissions.scopeType,
+        delegable: permissions.delegable,
+        description: permissions.description,
+        area: permissions.area,
+        level: permissions.level,
+        implies: permissions.implies,
+      })
       .from(permissions);
     const row = catalog.find((r) => r.action === 'project.config.automerge');
-    expect(row).toMatchObject({ scopeType: 'project', delegable: true, implies: [] });
+    expect(row).toMatchObject({
+      scopeType: 'project',
+      delegable: true,
+      description:
+        'Lets an agent merge its own configuration change requests without review. Applies only where change request auto-merge is on.',
+      area: 'git',
+      level: 'edit',
+      implies: [],
+    });
     const merge = catalog.find((r) => r.action === 'project.gitops.merge');
     expect(merge?.implies ?? []).not.toContain('project.config.automerge');
     expect(catalog.filter((r) => (r.implies ?? []).includes('project.config.automerge'))).toEqual([]);

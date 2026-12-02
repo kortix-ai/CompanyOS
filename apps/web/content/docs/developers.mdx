@@ -593,7 +593,6 @@ After the merge, running sessions on that base pick up the new config, and Korti
 
 - An agent that declares `kortix_permissions` merges only when the grant includes `project.gitops.merge`. An agent without `kortix_permissions` cannot merge.
 - A session cannot merge a change request it opened unless its grant in `kortix.yaml` includes `project.gitops.merge`. Without it, the merge returns `403` `CR_SELF_MERGE_REFUSED`.
-- `project.config.automerge` (`workspace.config.automerge`) takes effect only in workspaces where change request auto-merge is turned on. There, an agent's own configuration change request merges without review. Elsewhere it changes nothing. It is separate from `project.gitops.merge`: neither grants the other. `"*"` includes it, and every role that holds `project.gitops.merge` holds it.
 - A merge also needs the permission that edits each `kortix.yaml` section it changes (table below), compared between the base branch and what the merge lands. The merging agent cannot grant any permission it does not hold. The same rule holds for a person: a custom role with `project.gitops.merge` but without `project.connector.write` cannot merge a change to a connector.
 
 | Section the change request changes | The merge also needs |

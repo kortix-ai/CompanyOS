@@ -1,6 +1,6 @@
 import { Editor, Node, mergeAttributes } from '@tiptap/core';
 
-import { CHIP_ICON_CLASS, chipAriaLabel, chipClass, chipText, chipVisual } from '../../thread/mention-chip';
+import { CHIP_ICON_CLASS, chipAriaLabel, chipClass, chipText, chipTipAttrs, chipVisual } from '../../thread/mention-chip';
 import { agentMarkVars } from '../../../internal/components/agent-mark';
 import { pixelMark } from '../../../internal/lib/pixel-mark';
 
@@ -102,6 +102,7 @@ export const MentionNode = Node.create({
     const attrs = mergeAttributes(HTMLAttributes, {
       'aria-label': chipAriaLabel(kind, label),
       class: chipClass(kind),
+      ...chipTipAttrs(kind, label, String(node.attrs.value ?? '')),
       ...(style ? { style } : {}),
     });
     if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug), chipText(kind, label)];

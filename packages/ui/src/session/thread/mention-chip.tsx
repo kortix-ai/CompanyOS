@@ -32,9 +32,65 @@ export function chipPrefix(kind: string): string {
   return kind === 'person' ? '@' : '';
 }
 
-/** The one place a chip's visible text is built. */
+/**
+ * The one place a chip's visible text is built. A file shows its name, never
+ * its path: the path is in the hover card (`chipTip`) and the message.
+ */
 export function chipText(kind: string, label: string): string {
-  return `${chipPrefix(kind)}${label}`;
+  const name = kind === 'file' || kind === 'drive' ? baseName(label) : label;
+  return `${chipPrefix(kind)}${name}`;
+}
+
+function baseName(path: string): string {
+  const clean = path.endsWith('/') ? path.slice(0, -1) : path;
+  return clean.split('/').pop() || clean;
+}
+
+const CHIP_KIND_LABEL: Record<string, string> = {
+  file: 'File',
+  drive: 'Drive file',
+  artifact: 'Artifact',
+  command: 'Skill',
+  app: 'App',
+  session: 'Session',
+  agent: 'Agent',
+  person: 'Member',
+};
+
+/**
+ * The hover card a chip opens: what kind of thing it is, and where it lives
+ * (a file's path, an artifact's Files path, an App's URL, a session's id, a
+ * member's email). Painted by `.kortix-chip-tip` in `styles/components.css`
+ * from two data attributes, so the composer's plain-DOM chip and the sent
+ * message's React chip show the same card.
+ */
+export function chipTip(kind: string, label: string, value?: string): { kind: string; info?: string } {
+  const name = CHIP_KIND_LABEL[kind] ?? 'Mention';
+  switch (kind) {
+    case 'file':
+    case 'drive':
+      return { kind: name, info: value || label };
+    case 'artifact':
+      return { kind: name, info: value || undefined };
+    case 'app': {
+      const url = /\((https?:[^)]+)\)$/.exec(value ?? '')?.[1];
+      return { kind: name, info: url };
+    }
+    case 'session':
+      return { kind: name, info: value || undefined };
+    case 'agent':
+      return { kind: name, info: value && value !== label ? value : undefined };
+    case 'person':
+      return { kind: name, info: value || undefined };
+    default:
+      return { kind: name };
+  }
+}
+
+/** The data attributes `chipTip` becomes on the chip element. */
+export function chipTipAttrs(kind: string, label: string, value?: string): Record<string, string> {
+  const tip = chipTip(kind, label, value);
+  return tip.info ? { 'data-chip-kind': tip.kind, 'data-chip-info': tip.info } : { 'data-chip-kind': tip.kind };
 }
 
 /** The one place a chip's accessible name is built. */
@@ -66,7 +122,7 @@ export function chipAriaLabel(kind: string, label: string): string {
  * this one function rather than every call site.
  */
 export function chipClass(_kind: string): string {
-  return 'inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-middle text-[0.95em] bg-primary/[0.08] text-foreground';
+  return 'kortix-chip-tip relative inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-middle text-[0.95em] bg-primary/[0.08] text-foreground';
 }
 
 /** Phosphor (regular) glyphs, as path data: the editor's chip is plain DOM, not React. */
@@ -195,10 +251,11 @@ export function MentionChip({ kind, label, onClick, className }: MentionChipProp
   const text = chipText(kind, label);
   const ariaLabel = chipAriaLabel(kind, label);
   const visual = chipVisual(kind, label);
+  const tipAttrs = chipTipAttrs(kind, label);
 
   if (!onClick) {
     return (
-      <span aria-label={ariaLabel} className={cn(chipClass(kind), className)} style={visual.style}>
+      <span aria-label={ariaLabel} className={cn(chipClass(kind), className)} style={visual.style} {...tipAttrs}>
         <ChipIcon visual={visual} />
         {text}
       </span>
@@ -215,6 +272,7 @@ export function MentionChip({ kind, label, onClick, className }: MentionChipProp
       }}
       className={cn(chipClass(kind), CHIP_INTERACTIVE, className)}
       style={visual.style}
+      {...tipAttrs}
     >
       <ChipIcon visual={visual} />
       {text}

@@ -8,6 +8,7 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { attachChipHoverCard } from './chip-hover-card';
 
 import { textToParagraphs } from '../composer-logic';
 import { COMPOSER_TEXT_METRICS } from '../composer-text-metrics';
@@ -626,6 +627,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       },
       onUpdate: handleUpdate,
     });
+
+    // Chips' hover card: drawn on the body, since the editor clips (`chip-hover-card.ts`).
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      return attachChipHoverCard(editor.view.dom as HTMLElement);
+    }, [editor]);
 
     useEffect(() => {
       /**

@@ -1985,7 +1985,7 @@
       "off": "オフ",
       "noMessages": "まだメッセージはありません",
       "newAgent": "新しいエージェント",
-      "newAgentPrompt": "新しいエージェントがほしいです。何を担当させるか、どうなれば完了と判断するかを私に聞いてください。それから提案し、私が承認したら、ワークスペースのすべてのアプリ（connectors: all）を持つエージェントとして kortix.yaml に追加してください。"
+      "newAgentPrompt": "新しいエージェントがほしいです。何を担当させるか、どうなれば完了と判断するかを私に聞いてください。それから提案し、私が承認したら、ワークスペースのすべてのアプリ（connectors: all）を持つエージェントとして kortix.yaml に追加してください。サイドバーに表示されるよう、mode: primary にしてください。"
     }
   },
   "dashboard": {
@@ -22446,6 +22446,7 @@
     "statusNoTools": "ツールなし",
     "connectAccount": "接続",
     "notSignedIn": "未サインイン",
+    "perAgentKeyRings": "エージェントごとに専用のキーリング",
     "credentialRejected": "認証情報が拒否されました: 置き換えてください",
     "deliveryEmailFailed": "{count, plural, other {# 件のメールが失敗しました（最後は{time}）}}",
     "deliveryMessageFailed": "{count, plural, other {# 件のメッセージが失敗しました（最後は{time}）}}",
@@ -27084,7 +27085,13 @@
     "title": "Claude サブスクリプションを使う",
     "description": "Claude モデルは Claude Code を通じて、あなたの Claude Pro または Max プランで動きます。プランを使うのはあなたのセッションだけです。",
     "starting": "Claude を開いています…",
-    "approveDescription": "プランのある Claude アカウントでサインインし、リクエストを承認して、Claude に表示されたコードをコピーしてください。",
+    "stepApproveTitle": "claude.com で承認する",
+    "stepApproveDescription": "Pro または Max プランのある Claude アカウントでサインインし、Authorize を選択します。",
+    "stepCopyTitle": "claude.com に表示されたコードをコピーする",
+    "stepCopyDescription": "Authorize を選択すると、claude.com にコードが表示されます。",
+    "stepPasteTitle": "ここにコードを貼り付ける",
+    "stepPasteDescription": "コードを貼り付けるまで Claude は接続されません。コードの有効期限は 10 分です。",
+    "codePlaceholder": "コードを貼り付け",
     "codeLabel": "claude.com のコード",
     "connect": "Claude を接続",
     "connecting": "接続しています…",
@@ -27096,6 +27103,11 @@
     "codeError": "そのコードで Claude を接続できませんでした。もう一度サインインし、新しいコードを貼り付けてください。",
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
+  },
+  "chatgptDeviceCode": {
+    "title": "先に ChatGPT でデバイスコードを許可してください",
+    "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
+    "openSettings": "ChatGPT の設定を開く"
   },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
@@ -28205,5 +28217,17 @@
   "configureComposer": {
     "title": "新しいチャット",
     "description": "依頼を編集してから送信してください。送信を押すまで、何も送信も変更もされません。"
+  },
+  "agentTiers": {
+    "primaryTitle": "プライマリ",
+    "primaryHint": "全員のサイドバーとコンポーザーに表示されます。人が話しかけるエージェントです。",
+    "primaryTooMany": "プライマリエージェントが{count}個あります。サイドバーは7個以下が最適です。",
+    "backgroundTitle": "バックグラウンド",
+    "backgroundHint": "トリガー、チャンネル、他のエージェントが起動します。セッションを始めるには、コンポーザーで検索するか、開いてください。",
+    "modeDefault": "バックグラウンド（モードなし）",
+    "modeDefaultHelp": "モードなしはバックグラウンドです。サイドバーには表示されません。表示するにはプライマリを選んでください。",
+    "modeHelpPrimary": "人が話しかけます。サイドバーとコンポーザーに表示されます。他のエージェントからは呼び出せません。",
+    "modeHelpBackground": "トリガー、チャンネル、他のエージェントが起動します。サイドバーには表示されません。",
+    "modeHelpSubagent": "他のエージェントが呼び出します。セッションの選択肢には表示されません。"
   }
 }

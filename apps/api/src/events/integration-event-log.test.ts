@@ -361,7 +361,14 @@ describe('producers', () => {
     // A test event never enters the log.
     const before = await eventCount(on.project_id);
     const test = await ingestAppEvents({ projectId: on.project_id, appId: app!.appId, appSlug: 'feed', events: [{ name: 'price.changed', id: 'test-1', data: { price: 1 } }], test: true, only: 'feed-any' });
-    expect(test.accepted).toBe(1);
+    // A test is held to the trigger's event rate like a real event: the window is full, so it is held too.
+    expect(test.accepted).toBe(0);
+    // The same test event again is the same run: a resend stores nothing new.
+    const runsOfTest = async () => Number((await db.select({ n: sql<number>`count(*)::int` }).from(projectTriggerExecutions)
+      .where(and(eq(projectTriggerExecutions.projectId, on.project_id), sql`${projectTriggerExecutions.scheduleRevision} like 'app:test:%'`)))[0]!.n);
+    const stored = await runsOfTest();
+    await ingestAppEvents({ projectId: on.project_id, appId: app!.appId, appSlug: 'feed', events: [{ name: 'price.changed', id: 'test-1', data: { price: 1 } }], test: true, only: 'feed-any' });
+    expect(await runsOfTest()).toBe(stored);
     expect(await eventCount(on.project_id)).toBe(before);
   });
 

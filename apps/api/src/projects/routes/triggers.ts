@@ -9,6 +9,8 @@ import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gat
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { loadProjectAgents } from '../agents';
 import { assertMayRunAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
+import { eventBytesSpent } from '../../events/log';
+import { TRIGGER_RUN_PAYLOAD_MAX_BYTES } from '../events/handler-runs';
 import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
 import { PROJECT_ACTIONS } from '../../iam';
 import { auth, errors, json, lenientBody } from '../../openapi';
@@ -809,7 +811,7 @@ export function registerTriggersRoutes(): void {
         202: json(TriggerFireResultSchema, 'Queued or fired'),
         // 402: the account has no usable model — the fire gates instead of
         // minting a session that would fail on its first turn.
-        ...errors(400, 402, 403, 404, 409, 429, 500),
+        ...errors(400, 402, 403, 404, 409, 413, 429, 500),
       },
     }),
     async (c) => {
@@ -818,11 +820,15 @@ export function registerTriggersRoutes(): void {
       if (override !== undefined && (!override || typeof override !== 'object' || Array.isArray(override))) {
         return c.json({ error: 'payload must be a JSON object' }, 400);
       }
+      if (override !== undefined && Buffer.byteLength(JSON.stringify(override)) > TRIGGER_RUN_PAYLOAD_MAX_BYTES) {
+        return c.json({ error: `payload is over ${TRIGGER_RUN_PAYLOAD_MAX_BYTES / 1024} KiB`, code: 'payload_too_large' }, 413);
+      }
       if (body.dry_run !== undefined && typeof body.dry_run !== 'boolean') {
         return c.json({ error: 'dry_run must be a boolean' }, 400);
       }
       const target = await authorizeTriggerFire(c, workspaceIdParam(c), c.req.param('slug'));
       if (!('spec' in target)) return target;
+      if (body.dry_run !== true && (await eventBytesSpent(target.projectId))) return c.json(BYTES_SPENT, 429);
       const now = new Date();
       const base = await manualFirePayload(target, now);
       // The caller's payload never rewrites who fired it.
@@ -928,6 +934,7 @@ export function registerTriggersRoutes(): void {
       if (!('spec' in target)) return target;
       const run = await loadTriggerRunForReplay(target.projectId, target.spec.slug, c.req.param('run_id'));
       if (!run) return c.json({ error: 'Not found' }, 404);
+      if (await eventBytesSpent(target.projectId)) return c.json(BYTES_SPENT, 429);
       const runStatus = triggerRunApiStatus(run.status);
       if (runStatus === 'queued' || runStatus === 'running') {
         return c.json({ error: `This run is still ${runStatus}. Replay it once it ends`, code: 'run_in_progress' }, 409);
@@ -951,6 +958,12 @@ export function registerTriggersRoutes(): void {
     },
   );
 }
+
+/** A caller-started fire once the workspace stored its daily byte budget (events and run payloads). */
+const BYTES_SPENT = {
+  error: 'This workspace stored its daily budget of event and run data (UTC). Fires start again at 00:00 UTC.',
+  code: 'event_quota',
+};
 
 type FireTarget = {
   projectId: string;

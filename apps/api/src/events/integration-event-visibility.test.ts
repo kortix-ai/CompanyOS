@@ -32,7 +32,8 @@ mock.module('../projects/lib/sessions', () => ({
 }));
 
 const { emitOne } = await import('../projects/events/emit');
-const { appendEvents, eventTypeCounts, EventQuotaError, EVENT_DATA_WITHHELD, EVENT_EMIT_DAILY_BYTES, EVENT_EMIT_DAILY_MAX, dropOldEventPartitions, ensureEventPartitions, getEvent, listEvents } = await import('./log');
+const { appendEvents, eventBytesSpent, eventTypeCounts, eventUsage, EventQuotaError, EVENT_DATA_WITHHELD, EVENT_EMIT_DAILY_BYTES, EVENT_EMIT_DAILY_MAX, dropOldEventPartitions, ensureEventPartitions, getEvent, listEvents } = await import('./log');
+const { queueHandlerRuns } = await import('../projects/events/handler-runs');
 const { appEvent, sessionAudience, RUNS_AUDIENCE } = await import('../projects/events/producers');
 const { visibleEvents, handlerMayRead, publicEvent } = await import('../projects/events/visibility');
 const { eventDetail, emitEvents } = await import('../projects/events/service');
@@ -294,6 +295,21 @@ describe('bounds', () => {
     await setUsage(today, 0, EVENT_EMIT_DAILY_BYTES);
     const [webhook] = await appendEvents(seeded.project_id, [{ type: 'webhook.received', source: 'trigger:hook', data: { body: 'x'.repeat(1_000) } }]);
     expect((await getEvent(seeded.project_id, webhook!.id, 'all'))!.data).toEqual(EVENT_DATA_WITHHELD);
+    await setUsage(today, 0, 0);
+  });
+
+  test('a run over the payload limit is stored skipped with a bounded payload; run bytes count toward the day', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    await setUsage(today, 0, 0);
+    const spec = logSpec('big-runs', ['big.*']) as never;
+    const [huge] = await queueHandlerRuns(seeded.project_id, [{ spec, source: 'manual', payload: { blob: 'x'.repeat(1_400 * 1024) }, eventId: null }], new Date());
+    expect(huge).toMatchObject({ status: 'skipped' });
+    expect(huge!.lastError).toContain('over the');
+    expect(huge!.payload).toMatchObject({ truncated: true });
+    await queueHandlerRuns(seeded.project_id, [{ spec, source: 'manual', payload: { blob: 'y'.repeat(10_000) }, eventId: null }], new Date());
+    expect((await eventUsage(seeded.project_id, today)).bytes).toBeGreaterThan(10_000);
+    await setUsage(today, 0, EVENT_EMIT_DAILY_BYTES);
+    expect(await eventBytesSpent(seeded.project_id)).toBe(true);
     await setUsage(today, 0, 0);
   });
 

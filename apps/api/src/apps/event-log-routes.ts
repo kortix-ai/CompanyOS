@@ -23,6 +23,7 @@ import {
   parseAppEventsBody,
   projectsApp,
 } from '../projects/surface';
+import { EventQuotaError } from '../events/log';
 import { readJsonObject } from '../shared/http-body';
 import { authorizedProject, visibleApp } from './route-access';
 import { appEventRateLimited } from '../middleware/rate-limit';
@@ -167,14 +168,20 @@ export function registerAppEventLogRoutes(): void {
         totals.unmatched += part.unmatched;
         if (part.hint && !totals.hints.includes(part.hint)) totals.hints.push(part.hint);
       };
-      if (appEvents.length > 0) add(await ingestAppEvents({ projectId, appId, appSlug: app.slug, events: appEvents, test: true, only }));
-      for (const event of platform) {
-        const result = await emitAppPlatformEvent({
-          projectId, appSlug: app.slug, name: event.name as Parameters<typeof emitAppPlatformEvent>[0]['name'],
-          id: event.id!, data: event.data ?? {}, test: true, only,
-        });
-        if (!result) return c.json({ error: 'Could not write the test event. Retry.' }, 503);
-        add(result);
+      try {
+        if (appEvents.length > 0) add(await ingestAppEvents({ projectId, appId, appSlug: app.slug, events: appEvents, test: true, only }));
+        for (const event of platform) {
+          const result = await emitAppPlatformEvent({
+            projectId, appSlug: app.slug, name: event.name as Parameters<typeof emitAppPlatformEvent>[0]['name'],
+            id: event.id!, data: event.data ?? {}, test: true, only,
+          });
+          if (!result) return c.json({ error: 'Could not write the test event. Retry.' }, 503);
+          add(result);
+        }
+      } catch (error) {
+        // A test run counts as a custom event: past the workspace's daily quota, nothing is queued.
+        if (error instanceof EventQuotaError) return c.json({ error: error.message, code: 'event_quota' }, 429);
+        throw error;
       }
       const { hints, ...counts } = totals;
       return c.json({ ...counts, ...(hints.length > 0 ? { hint: hints.join(' ') } : {}), ids: events.map((event) => event.id!) }, 202);

@@ -11,6 +11,7 @@
  */
 import { projectTriggerExecutions } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
+import { chargeEventUsage } from '../../events/log';
 import { db } from '../../shared/db';
 import type { TriggerFireSource } from '../lib/trigger-webhook-auth';
 import type { TriggerExecutionRow } from '../trigger-execution-store';
@@ -20,6 +21,13 @@ import type { GitTriggerSpec } from '../trigger-types';
 export const TRIGGER_RUN_PAYLOAD_MAX_BYTES = 64 * 1024;
 
 /** The payload as stored on a run: over 64 KiB it is a marker and cannot be replayed. */
+/**
+ * The most a run may store and fire with: a webhook's largest body (1 MiB)
+ * plus its envelope. A larger run is stored skipped, with a bounded payload,
+ * never fired with a cut one.
+ */
+export const RUN_PAYLOAD_HARD_MAX_BYTES = 1_280 * 1024;
+
 export function cappedRunPayload(payload: Record<string, unknown>): Record<string, unknown> {
   const bytes = Buffer.byteLength(JSON.stringify(payload));
   return bytes > TRIGGER_RUN_PAYLOAD_MAX_BYTES ? { truncated: true, bytes } : payload;
@@ -63,7 +71,11 @@ export function handlerFireKey(row: Pick<TriggerExecutionRow, 'projectId' | 'slu
  */
 export async function queueHandlerRuns(projectId: string, runs: readonly HandlerRun[], now: Date): Promise<TriggerExecutionRow[]> {
   if (runs.length === 0) return [];
+  let storedBytes = 0;
   const values = runs.map((run) => {
+    const bytes = Buffer.byteLength(JSON.stringify(run.payload));
+    if (!run.skip && bytes > RUN_PAYLOAD_HARD_MAX_BYTES) run.skip = `its payload is ${bytes} bytes, over the ${RUN_PAYLOAD_HARD_MAX_BYTES}-byte limit of a run`;
+    storedBytes += run.skip ? Math.min(bytes, TRIGGER_RUN_PAYLOAD_MAX_BYTES) : bytes;
     const slot = run.slot ?? { revision: `${run.source}:${run.eventId ?? crypto.randomUUID()}`, scheduledFor: now };
     return {
       projectId,
@@ -87,6 +99,8 @@ export async function queueHandlerRuns(projectId: string, runs: readonly Handler
       updatedAt: now,
     };
   });
+  // Run payloads count toward the workspace's daily byte budget, like event data.
+  chargeEventUsage(projectId, { bytes: storedBytes }, now);
   const inserted = await db
     .insert(projectTriggerExecutions)
     .values(values)

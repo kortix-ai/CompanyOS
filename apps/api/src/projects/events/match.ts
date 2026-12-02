@@ -50,7 +50,7 @@ export interface Handler {
   window?: { hourCount: number; burstCount: number };
 }
 
-/** The enabled matched handlers of a workspace. Read before the append takes the head lock. */
+/** The enabled matched handlers of a workspace. */
 export async function loadMatchedHandlers(projectId: string): Promise<Handler[]> {
   const rows = await db
     .select({
@@ -171,7 +171,7 @@ export function appEventPayload(spec: GitTriggerSpec, data: AppEventData, emitte
  * records `skipped`, opens a 10-minute suppression, and the third suppression
  * in 24 h turns the trigger off. Counted from the trigger's runs.
  */
-async function appRateSkip(projectId: string, handler: Handler, now: Date): Promise<string | null> {
+export async function appRateSkip(projectId: string, handler: Handler, now: Date): Promise<string | null> {
   if (!handler.window) {
     const [row] = await db
       .select({

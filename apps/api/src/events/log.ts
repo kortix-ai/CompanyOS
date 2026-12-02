@@ -89,6 +89,22 @@ export async function appendEvents(
   return appended;
 }
 
+/**
+ * Charge what an append does not count itself (a handler run's payload bytes,
+ * an App test run as a custom emit) to the workspace's day, after commit like
+ * an append's own usage.
+ */
+export function chargeEventUsage(projectId: string, charge: { bytes?: number; customCount?: number }, now: Date = new Date()): void {
+  const delta: UsageDelta = { day: now.toISOString().slice(0, 10), customCount: charge.customCount ?? 0, bytes: charge.bytes ?? 0 };
+  if (delta.bytes <= 0 && delta.customCount <= 0) return;
+  if (!afterDbCommit(() => void bumpEventUsage(projectId, delta))) void bumpEventUsage(projectId, delta);
+}
+
+/** Has the workspace spent today's byte budget? A caller-started fire is refused (429) once it has. */
+export async function eventBytesSpent(projectId: string, now: Date = new Date()): Promise<boolean> {
+  return (await eventUsage(projectId, now.toISOString().slice(0, 10))).bytes >= EVENT_EMIT_DAILY_BYTES;
+}
+
 /** Append one event; see `appendEvents`. */
 export async function appendEvent(projectId: string, input: EventInput, opts: { now?: Date } = {}): Promise<AppendedEvent> {
   return (await appendEvents(projectId, [input], opts))[0]!;

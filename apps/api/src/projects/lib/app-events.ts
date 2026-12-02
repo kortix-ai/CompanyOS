@@ -10,14 +10,15 @@
  */
 import { apps, projectTriggerRuntime } from '@kortix/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { chargeEventUsage, EventQuotaError, EVENT_EMIT_DAILY_MAX, eventUsage } from '../../events/log';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { isUuid } from '../../shared/validate';
 import { emit } from '../events/emit';
 import { queueHandlerRuns, type HandlerRun } from '../events/handler-runs';
 import { appEvent, typeSegment } from '../events/producers';
-import { appEventPayload, appTriggerMatches, type AppEventData } from '../events/match';
+import { appEventPayload, appRateSkip, appTriggerMatches, type AppEventData, type Handler } from '../events/match';
 import type { GitTriggerSpec } from '../trigger-types';
 import { APP_PLATFORM_EVENTS, isAppPlatformEventName, type AppPlatformEventName } from './app-platform-events';
 import { MONITOR_INGEST_MAX_EVENTS, truncateMonitorLine } from './monitor-events';
@@ -139,16 +140,30 @@ function appEventData(appSlug: string, event: AppEventInput, test: boolean, plat
  * event with the same id still fires later.
  */
 async function queueTestRuns(projectId: string, triggers: readonly GitTriggerSpec[], data: AppEventData[], now: Date): Promise<number> {
+  // A test is held to what a real event is: the App trigger's event rate, and the
+  // workspace's daily quota of custom events (EventQuotaError past it: 429).
+  const handlers = new Map<string, Handler>(triggers.map((spec) => [spec.slug, { spec, suppressedUntil: null, suppressionCount: null }]));
+  const day = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
   const runs: HandlerRun[] = [];
   for (const event of data) {
     for (const spec of triggers) {
       if (!appTriggerMatches(spec, event)) continue;
       const payload = appEventPayload(spec, event, now);
       if (!triggerFilterMatches(spec, payload)) continue;
-      runs.push({ spec, source: 'app', payload, eventId: null, slot: { revision: `app:test:${randomUUID()}`, scheduledFor: now } });
+      // One slot per trigger and test event id a day: a resend returns the stored run.
+      const key = createHash('sha256').update(`${spec.slug}\0${event.id ?? randomUUID()}`).digest('hex').slice(0, 40);
+      const skip = await appRateSkip(projectId, handlers.get(spec.slug)!, now);
+      runs.push({ spec, source: 'app', payload, eventId: null, skip, slot: { revision: `app:test:${key}`, scheduledFor: day } });
     }
   }
-  return (await queueHandlerRuns(projectId, runs, now)).length;
+  if (runs.length === 0) return 0;
+  const usage = await eventUsage(projectId, now.toISOString().slice(0, 10));
+  if (usage.customCount + runs.length > EVENT_EMIT_DAILY_MAX) {
+    throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
+  }
+  const queued = await queueHandlerRuns(projectId, runs, now);
+  chargeEventUsage(projectId, { customCount: runs.length }, now);
+  return queued.filter((run) => run.status === 'queued').length;
 }
 
 function unmatchedReason(appSlug: string, disabled: readonly string[]): string {
@@ -305,6 +320,8 @@ export async function emitAppPlatformEvent(input: {
     }
     return result;
   } catch (error) {
+    // A test past the daily quota is the caller's answer (429), not a failed write.
+    if (error instanceof EventQuotaError) throw error;
     logger.warn('[app-events] platform event failed', { projectId: input.projectId, app: input.appSlug, name: input.name, error: String(error) });
     return null;
   }

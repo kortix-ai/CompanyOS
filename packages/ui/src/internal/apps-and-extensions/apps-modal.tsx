@@ -49,7 +49,7 @@ import { useOwnsPairedComputer } from '../tunnel/computer-connect';
 import { errorToast } from '../../primitives/toast';
 import { useCopy } from '../hooks/use-copy';
 import { useTranslations } from '../../i18n';
-import { DESKTOP_DOWNLOAD_URL, desktopDownloadUrl, isDesktop } from '../lib/desktop';
+import { DESKTOP_DOWNLOAD_URL, desktopDownloadUrl, isDesktop, openExternalRoute } from '../lib/desktop';
 import {
   useUiHostConfig,
   useUiPathname,
@@ -115,6 +115,10 @@ export function AppsModal({
                 href={DESKTOP_DOWNLOAD_URL}
                 target="_blank"
                 rel="noopener noreferrer"
+                // The desktop shell has no /download route: the system browser opens it.
+                onClick={(event) => {
+                  if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
+                }}
                 className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 {t('allDownloads')}

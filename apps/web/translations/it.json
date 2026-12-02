@@ -1985,7 +1985,7 @@
       "off": "Disattivato",
       "noMessages": "Ancora nessun messaggio",
       "newAgent": "Nuovo agente",
-      "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all)."
+      "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Impostalo su mode: primary, così compare nella barra laterale."
     }
   },
   "dashboard": {

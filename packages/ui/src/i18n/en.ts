@@ -1453,7 +1453,7 @@ const catalog = {
       "off": "Off",
       "noMessages": "No messages yet",
       "newAgent": "New agent",
-      "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all)."
+      "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all). Make it mode: primary, so it shows in the sidebar."
     }
   },
   "thread": {

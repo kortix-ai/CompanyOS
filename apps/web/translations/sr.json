@@ -1985,7 +1985,7 @@
       "off": "Искључено",
       "noMessages": "Још нема порука",
       "newAgent": "Нови агент",
-      "newAgentPrompt": "Желим новог агента. Питај ме за шта треба да буде задужен и како ћемо знати да је готов. Затим га предложи, а кад кажем да, додај га у kortix.yaml као агента са свим апликацијама радног простора (connectors: all)."
+      "newAgentPrompt": "Желим новог агента. Питај ме за шта треба да буде задужен и како ћемо знати да је готов. Затим га предложи, а кад кажем да, додај га у kortix.yaml као агента са свим апликацијама радног простора (connectors: all). Подеси mode: primary, да се појави у бочној траци."
     }
   },
   "dashboard": {
@@ -28206,15 +28206,15 @@
     "description": "Измените захтев, па га пошаљите. Ништа се не шаље нити мења док не притиснете Пошаљи."
   },
   "agentTiers": {
-    "primaryTitle": "Primarni",
-    "primaryHint": "U bočnoj traci i polju za unos kod svih. Ljudi razgovaraju sa njima.",
-    "primaryTooMany": "{count} primarnih agenata. Bočna traka najbolje radi sa 7 ili manje.",
-    "backgroundTitle": "U pozadini",
-    "backgroundHint": "Okidači, kanali i drugi agenti ih pokreću. Pretraži polje za unos, ili otvori jednog, da započneš sesiju.",
-    "modeDefault": "U pozadini (bez režima)",
-    "modeDefaultHelp": "Bez režima znači U pozadini: van bočne trake. Izaberi Primarni da ga staviš tamo.",
-    "modeHelpPrimary": "Ljudi razgovaraju sa njim: nalazi se u bočnoj traci i polju za unos. Drugi agenti ne mogu da ga pozovu.",
-    "modeHelpBackground": "Okidači, kanali i drugi agenti ga pokreću. Ostaje van bočne trake.",
-    "modeHelpSubagent": "Drugi agenti ga pozivaju. Nikad se ne prikazuje u izboru sesije."
+    "primaryTitle": "Примарни",
+    "primaryHint": "У бочној траци и пољу за унос код свих. Људи разговарају са њима.",
+    "primaryTooMany": "{count} примарних агената. Бочна трака најбоље ради са 7 или мање.",
+    "backgroundTitle": "У позадини",
+    "backgroundHint": "Окидачи, канали и други агенти их покрећу. Претражи поље за унос, или отвори једног, да започнеш сесију.",
+    "modeDefault": "У позадини (без режима)",
+    "modeDefaultHelp": "Без режима значи У позадини: ван бочне траке. Изабери Примарни да га ставиш тамо.",
+    "modeHelpPrimary": "Људи разговарају са њим: налази се у бочној траци и пољу за унос. Други агенти не могу да га позову.",
+    "modeHelpBackground": "Окидачи, канали и други агенти га покрећу. Остаје ван бочне траке.",
+    "modeHelpSubagent": "Други агенти га позивају. Никад се не приказује у избору сесије."
   }
 }

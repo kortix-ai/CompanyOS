@@ -1985,7 +1985,7 @@
       "off": "Aus",
       "noMessages": "Noch keine Nachrichten",
       "newAgent": "Neuer Agent",
-      "newAgentPrompt": "Ich möchte einen neuen Agenten. Frag mich, wofür er zuständig sein soll und woran wir erkennen, dass er fertig ist. Schlag ihn dann vor, und wenn ich zustimme, füge ihn in kortix.yaml als Agent mit jeder Workspace-App hinzu (connectors: all)."
+      "newAgentPrompt": "Ich möchte einen neuen Agenten. Frag mich, wofür er zuständig sein soll und woran wir erkennen, dass er fertig ist. Schlag ihn dann vor, und wenn ich zustimme, füge ihn in kortix.yaml als Agent mit jeder Workspace-App hinzu (connectors: all). Setze mode: primary, damit er in der Seitenleiste erscheint."
     }
   },
   "dashboard": {

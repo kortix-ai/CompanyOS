@@ -1985,7 +1985,7 @@
       "off": "已关闭",
       "noMessages": "暂无消息",
       "newAgent": "新建智能体",
-      "newAgentPrompt": "我想要一个新的智能体。先问我它应该负责什么，以及我们如何判断它已完成。然后提出方案，在我同意后，把它作为拥有工作区所有应用（connectors: all）的智能体添加到 kortix.yaml。"
+      "newAgentPrompt": "我想要一个新的智能体。先问我它应该负责什么，以及我们如何判断它已完成。然后提出方案，在我同意后，把它作为拥有工作区所有应用（connectors: all）的智能体添加到 kortix.yaml。请设为 mode: primary，使它出现在侧边栏中。"
     }
   },
   "dashboard": {

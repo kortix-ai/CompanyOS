@@ -9,7 +9,10 @@
  * model and billing gates (inside `fireGitTrigger`), retries with backoff up to
  * 5 attempts, the dead letter, its alert, and the 24 h always-failing pause.
  */
-import { sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
+import { projectTriggerRuntime } from '@kortix/db';
+import { getEvent } from '../../events/log';
+import { handlerMayRead } from '../events/visibility';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { isRepositoryDisconnectedError } from '../../shared/repository-health';
@@ -109,6 +112,23 @@ async function connectorFailureAlerts(projectId: string, key: string): Promise<b
   }
 }
 
+/** Why a matched handler may not react to its private event, or null when it may. */
+async function privateEventRefusal(project: Parameters<typeof handlerMayRead>[0]['project'], row: TriggerExecutionRow, spec: GitTriggerSpec): Promise<string | null> {
+  const event = await getEvent(row.projectId, row.eventId!, 'all');
+  if (!event?.audience) return null;
+  const [owner] = await db
+    .select({ ownerUserId: projectTriggerRuntime.ownerUserId })
+    .from(projectTriggerRuntime)
+    .where(and(eq(projectTriggerRuntime.projectId, row.projectId), eq(projectTriggerRuntime.slug, row.slug)))
+    .limit(1);
+  // A runtime handler reads as the person who built it; a kortix.yaml one, as any member.
+  const ownerUserId = row.slug.includes('.') ? (owner?.ownerUserId ?? null) : null;
+  const allowed = await handlerMayRead({ project, ownerUserId, pinnedSessionId: spec.pinnedSessionId ?? null, event });
+  return allowed
+    ? null
+    : `event ${event.id} is private (${event.audience.join(', ')}) and this handler's ${ownerUserId ? 'owner' : 'workspace'} may not read it`;
+}
+
 /** Run one claimed (`running`) row. Never throws for a fire that failed; a DB fault throws. */
 export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOptions = {}): Promise<RunResult> {
   const base = { executionId: row.executionId };
@@ -140,6 +160,11 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
 
   const spec = row.spec as unknown as GitTriggerSpec;
   const payload = row.payload as Record<string, unknown>;
+  // A handler that matched a private event reads it only as its owner may (projects/events/visibility.ts).
+  if (source === 'log' && row.eventId) {
+    const refusal = await privateEventRefusal(project, row, spec);
+    if (refusal) return skip(refusal);
+  }
   const key = handlerFireKey(row);
   let result: FireResult;
   try {

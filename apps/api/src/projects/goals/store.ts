@@ -167,7 +167,7 @@ async function emitGoalEvent(goal: GoalRow, event: GoalEventInput, from: string 
       ...(event.data ? { data: event.data } : {}),
     },
     actor: event.actorKind === 'session' ? { type: 'session', id: event.actorId } : event.actorKind === 'user' ? { type: 'person', id: event.actorId } : { type: 'system' },
-    audience: goal.boxFolder.startsWith('/drives/me/') ? `user:${goal.createdByUserId}` : null,
+    audience: goal.boxFolder.startsWith('/drives/me/') ? [`user:${goal.createdByUserId}`] : null,
     dedupKey: event.dedupeKey ? `goal:${goal.goalId}:${event.dedupeKey}` : null,
   });
 }

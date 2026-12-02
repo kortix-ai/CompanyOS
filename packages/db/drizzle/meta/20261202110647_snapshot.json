@@ -1,5 +1,5 @@
 {
-  "id": "f26bc3b8-f3f3-4418-adca-3cc4b18b7a87",
+  "id": "ef863a14-590f-4756-9dae-74522453bc8c",
   "prevId": "b22e3253-e18d-4c0b-a6bd-8e8bd70157a5",
   "version": "7",
   "dialect": "postgresql",
@@ -37705,6 +37705,26 @@
           "notNull": true,
           "default": 0
         },
+        "emit_day": {
+          "name": "emit_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emit_count": {
+          "name": "emit_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "emit_bytes": {
+          "name": "emit_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -37924,7 +37944,7 @@
         },
         "audience": {
           "name": "audience",
-          "type": "text",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

@@ -30,14 +30,21 @@ export interface Emitted {
   runs: TriggerExecutionRow[];
 }
 
+/**
+ * A caller's right to start a matched handler's agent: null when it may, else
+ * why not. A person or an agent emitting an event may not start, through a
+ * handler, an agent it may not run itself.
+ */
+export type RunAuthorizer = (spec: HandlerRun['spec']) => Promise<string | null>;
+
 /** Emit events and queue their handler runs, in the caller's transaction when there is one. */
-export async function emit(projectId: string, emissions: readonly Emission[], opts: { now?: Date } = {}): Promise<Emitted[]> {
+export async function emit(projectId: string, emissions: readonly Emission[], opts: { now?: Date; authorizeRun?: RunAuthorizer; quota?: boolean } = {}): Promise<Emitted[]> {
   if (emissions.length === 0) return [];
   const now = opts.now ?? new Date();
   // Read before the append: the head lock is held from the append to commit.
   const handlers = await loadMatchedHandlers(projectId);
   return withDbTransaction(async () => {
-    const appended = await appendEvents(projectId, emissions.map((emission) => emission.event), { now });
+    const appended = await appendEvents(projectId, emissions.map((emission) => emission.event), { now, quota: opts.quota });
     const out: Emitted[] = [];
     for (const [i, event] of appended.entries()) {
       if (event.deduped || !event.event) {
@@ -45,7 +52,7 @@ export async function emit(projectId: string, emissions: readonly Emission[], op
         continue;
       }
       const bound = (emissions[i]!.bound ?? []).map((run) => ({ ...run, eventId: event.id }));
-      const matched = await matchEvent(projectId, event.event, handlers, now);
+      const matched = await matchEvent(projectId, event.event, handlers, now, opts.authorizeRun);
       out.push({ event, runs: await queueHandlerRuns(projectId, [...bound, ...matched], now) });
     }
     return out;

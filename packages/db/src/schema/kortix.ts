@@ -2930,7 +2930,8 @@ export const workspaceEvents = kortixSchema.table(
     rootId: uuid('root_id').notNull(),
     depth: integer('depth').default(0).notNull(),
     /** Who may read it: NULL is the whole workspace. */
-    audience: text('audience'),
+    /** NULL: the whole workspace. Else the grants that may read it: `user:<id>`, `session:<id>`, `thread:<…>`, `runs`. */
+    audience: text('audience').array(),
     dedupKey: text('dedup_key'),
   },
   (table) => [
@@ -2954,6 +2955,10 @@ export const workspaceEventHeads = kortixSchema.table('workspace_event_heads', {
     .primaryKey()
     .references(() => projects.projectId, { onDelete: 'cascade' }),
   position: bigint('position', { mode: 'number' }).default(0).notNull(),
+  /** The UTC day `emit_count` and `emit_bytes` count custom emits for (the per-workspace quota). */
+  emitDay: date('emit_day'),
+  emitCount: integer('emit_count').default(0).notNull(),
+  emitBytes: bigint('emit_bytes', { mode: 'number' }).default(0).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 

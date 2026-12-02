@@ -23,11 +23,19 @@ set statement_timeout = '30s';
 -- The primary key carries the partition key; (project_id, position) is unique
 -- by construction: the append takes the workspace's head row lock and adds 1.
 --
--- ROLL BACK: a forward migration that drops the three tables and the function.
+-- Audience: NULL is the whole workspace; otherwise a list of grants (user:,
+-- session:, thread:, runs) the API resolves per reader (projects/events/visibility.ts).
+-- Retention: kortix.workspace_events_drop_partitions(keep_weeks), run by the
+-- maintenance job. The heads row counts a workspace's custom emits per UTC day.
+--
+-- ROLL BACK: a forward migration that drops the three tables and the functions.
 
 CREATE TABLE "kortix"."workspace_event_heads" (
 	"project_id" uuid PRIMARY KEY NOT NULL,
 	"position" bigint DEFAULT 0 NOT NULL,
+	"emit_day" date,
+	"emit_count" integer DEFAULT 0 NOT NULL,
+	"emit_bytes" bigint DEFAULT 0 NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -66,7 +74,7 @@ CREATE TABLE "kortix"."workspace_events" (
 	"caused_by" uuid,
 	"root_id" uuid NOT NULL,
 	"depth" integer DEFAULT 0 NOT NULL,
-	"audience" text,
+	"audience" text[],
 	"dedup_key" text,
 	CONSTRAINT "workspace_events_pkey" PRIMARY KEY ("project_id", "position", "recorded_at"),
 	CONSTRAINT "workspace_events_type_check" CHECK (char_length("type") between 3 and 200),
@@ -147,4 +155,41 @@ BEGIN
 END;
 $$;--> statement-breakpoint
 
-SELECT kortix.workspace_events_ensure_partitions(current_date, 8);
+SELECT kortix.workspace_events_ensure_partitions(current_date, 8);--> statement-breakpoint
+
+-- Retention: drop the weekly partitions that ended more than keep_weeks weeks
+-- ago (DETACH, then DROP: an old week leaves without a DELETE). The DEFAULT
+-- partition stays. Returns how many weeks it dropped.
+CREATE OR REPLACE FUNCTION kortix.workspace_events_drop_partitions(keep_weeks integer)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path = kortix, public
+AS $$
+DECLARE
+  cutoff date := date_trunc('week', now() AT TIME ZONE 'UTC')::date - keep_weeks * 7;
+  part record;
+  dropped integer := 0;
+BEGIN
+  IF keep_weeks < 1 THEN
+    RAISE EXCEPTION 'keep_weeks must be at least 1';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('kortix.workspace_events_ensure_partitions', 0));
+  FOR part IN
+    SELECT c.relname
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_class p ON p.oid = i.inhparent
+      JOIN pg_namespace n ON n.oid = p.relnamespace
+     WHERE n.nspname = 'kortix' AND p.relname = 'workspace_events'
+       AND c.relname ~ '^workspace_events_p[0-9]{8}$'
+  LOOP
+    -- A week starting at its name's date ends 7 days later.
+    IF to_date(substring(part.relname from 19), 'YYYYMMDD') + 7 <= cutoff THEN
+      EXECUTE format('ALTER TABLE kortix.workspace_events DETACH PARTITION kortix.%I', part.relname);
+      EXECUTE format('DROP TABLE kortix.%I', part.relname);
+      dropped := dropped + 1;
+    END IF;
+  END LOOP;
+  RETURN dropped;
+END;
+$$;

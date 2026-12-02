@@ -12,8 +12,9 @@ import {
   type EventInput,
   type WorkspaceEvent,
 } from '../../events/envelope';
-import { eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
-import { emit } from './emit';
+import { EventQuotaError, eventCauses, eventEffects, getEvent, type AppendedEvent, type EventAudiences } from '../../events/log';
+import { emit, type RunAuthorizer } from './emit';
+import { eventVisibleTo, visibleEvents, type EventReader } from './visibility';
 import { eventHandlerRuns } from './handler-runs';
 import { db } from '../../shared/db';
 
@@ -29,7 +30,7 @@ export interface EventEmitter {
 
 export type EmitResult =
   | { ok: true; events: Array<AppendedEvent & { handlers: number }> }
-  | { ok: false; status: 400; error: string; code: string };
+  | { ok: false; status: 400 | 429; error: string; code: string };
 
 const SUBJECT_MAX = 512;
 const DEDUP_KEY_MAX = 200;
@@ -84,7 +85,13 @@ export async function sessionCauseEvent(projectId: string, sessionId: string): P
  * EVENT_EMIT_MAX_BATCH). An event emitted from a session without `caused_by`
  * is caused by the event that started that session, so the chain stays whole.
  */
-export async function emitEvents(projectId: string, emitter: EventEmitter, body: Record<string, unknown>): Promise<EmitResult> {
+export async function emitEvents(
+  projectId: string,
+  emitter: EventEmitter,
+  body: Record<string, unknown>,
+  /** The emitter's right to start each matched handler's agent (emit.ts `RunAuthorizer`). */
+  authorizeRun?: RunAuthorizer,
+): Promise<EmitResult> {
   const rawList = Array.isArray(body.events) ? body.events : null;
   if (rawList && rawList.length === 0) return { ok: false, status: 400, error: 'events is empty', code: 'invalid_event' };
   if (rawList && rawList.length > EVENT_EMIT_MAX_BATCH) {
@@ -108,7 +115,13 @@ export async function emitEvents(projectId: string, emitter: EventEmitter, body:
     sessionId: emitter.sessionId,
   }));
   // Each event reaches every trigger that names it, in the same transaction.
-  const emitted = await emit(projectId, inputs.map((event) => ({ event })));
+  let emitted: Awaited<ReturnType<typeof emit>>;
+  try {
+    emitted = await emit(projectId, inputs.map((event) => ({ event })), { authorizeRun, quota: true });
+  } catch (error) {
+    if (error instanceof EventQuotaError) return { ok: false, status: 429, error: error.message, code: 'event_quota' };
+    throw error;
+  }
   return { ok: true, events: emitted.map((item) => ({ ...item.event, handlers: item.runs.filter((run) => run.status !== 'skipped').length })) };
 }
 
@@ -163,11 +176,13 @@ export function eventHandledState(runs: ReadonlyArray<Pick<EventHandlerRun, 'sta
 }
 
 /** One event with its causes, its effects and the sessions it started. Null when absent or not visible. */
-export async function eventDetail(projectId: string, eventId: string, audiences: EventAudiences): Promise<EventDetail | null> {
-  const event = await getEvent(projectId, eventId, audiences);
-  if (!event) return null;
-  const [causes, effects, runs, sessions] = await Promise.all([
-    eventCauses(projectId, event, audiences),
+export async function eventDetail(reader: EventReader, eventId: string, audiences: EventAudiences): Promise<EventDetail | null> {
+  const projectId = reader.loaded.row.projectId;
+  const found = await getEvent(projectId, eventId, audiences);
+  if (!found || !(await eventVisibleTo(reader, found))) return null;
+  const { audience: _audience, ...event } = found;
+  const [causesAll, effectsAll, runs, sessions] = await Promise.all([
+    eventCauses(projectId, found, audiences),
     eventEffects(projectId, eventId, audiences),
     eventHandlerRuns(projectId, eventId),
     db
@@ -196,10 +211,13 @@ export async function eventDetail(projectId: string, eventId: string, audiences:
     attempts: run.attempts,
     at: (run.completedAt ?? run.createdAt).toISOString(),
   }));
+  // Causes and effects this reader may not read are left out (a gap in the chain, not its content).
+  const strip = ({ audience: _a, ...rest }: WorkspaceEvent) => rest;
+  const [causes, effects] = await Promise.all([visibleEvents(reader, causesAll), visibleEvents(reader, effectsAll)]);
   return {
     event,
-    causes,
-    effects,
+    causes: causes.map(strip),
+    effects: effects.map(strip),
     handled: eventHandledState(handlers),
     handlers,
     sessions: sessions.map((row) => ({

@@ -250,7 +250,14 @@ function startsAgent(spec: GitTriggerSpec): boolean {
 // ── Matching ────────────────────────────────────────────────────────────────
 
 /** The matched handler runs one new event causes. */
-export async function matchEvent(projectId: string, event: WorkspaceEvent, handlers: readonly Handler[], now: Date): Promise<HandlerRun[]> {
+export async function matchEvent(
+  projectId: string,
+  event: WorkspaceEvent,
+  handlers: readonly Handler[],
+  now: Date,
+  /** The emitter's right to start each handler's agent (a custom emit); absent for Kortix's own producers. */
+  authorizeRun?: (spec: GitTriggerSpec) => Promise<string | null>,
+): Promise<HandlerRun[]> {
   const runs: HandlerRun[] = [];
   const app = appEventData(event);
   const cr = mergedChangeRequest(event);
@@ -274,6 +281,8 @@ export async function matchEvent(projectId: string, event: WorkspaceEvent, handl
     } else if (spec.type === 'app' && !app?.test) {
       run.skip = await appRateSkip(projectId, handler, now);
     }
+    // The emitter may not start, through a handler, an agent it may not run itself.
+    if (!run.skip && authorizeRun && startsAgent(spec)) run.skip = await authorizeRun(spec);
     // Someone works on this subject (`work.claimed`): an agent handler does not start a second run of it.
     if (!run.skip && event.subject && startsAgent(spec) && !(CLAIM_TYPES as readonly string[]).includes(event.type)) {
       if (claim === undefined) claim = await openClaim(projectId, event.subject, now);

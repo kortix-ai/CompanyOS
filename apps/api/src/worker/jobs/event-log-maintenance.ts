@@ -2,7 +2,8 @@
 // ahead, and source keys past their 30-day window. Serial, one chain per
 // leadership term (shared/leader-timer.ts).
 import { logger } from '../../lib/logger';
-import { ensureEventPartitions, pruneEventKeys } from '../../events/log';
+import { config } from '../../config';
+import { dropOldEventPartitions, ensureEventPartitions, pruneEventKeys } from '../../events/log';
 import { runWorkerTick } from '../../shared/audit-scope';
 import { leaderTimer } from '../../shared/leader-timer';
 
@@ -21,9 +22,12 @@ const worker = leaderTimer(
           pruned += n;
           if (n === 0) break;
         }
-        return { ...partitions, pruned };
+        // Retention: weeks older than KORTIX_EVENT_LOG_RETENTION_DAYS leave by DETACH + DROP.
+        const dropped = await dropOldEventPartitions(config.KORTIX_EVENT_LOG_RETENTION_DAYS);
+        return { ...partitions, pruned, dropped };
       });
       if (result?.created) logger.info('[event log] created weekly partitions', { created: result.created });
+      if (result?.dropped) logger.info('[event log] dropped weekly partitions past retention', { dropped: result.dropped });
       if (result?.defaultPartitionHasRows) {
         logger.warn('[event log] kortix.workspace_events_default holds rows: a week had no partition');
       }

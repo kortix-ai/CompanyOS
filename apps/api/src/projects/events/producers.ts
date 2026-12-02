@@ -16,8 +16,11 @@
  *   change_request.merged     a change request merged
  *   trigger.fired_manually    a person or agent fired a trigger by hand
  *
- * A private session's events carry its owner as their audience: a workspace
- * reader who cannot open the session does not read them in the log.
+ * An event that carries content some members may not see names who may read
+ * it (its audience); only content every member may read is public. A session's
+ * events read as the session does; a channel message as the session its thread
+ * lands in; a trigger source's payload as its handler runs
+ * (projects/events/visibility.ts).
  */
 import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -68,10 +71,17 @@ export async function produce(projectId: string, input: EventInput): Promise<str
   }
 }
 
-/** The audience of an event about a session: its owner for a private session, else the workspace. */
-export function sessionAudience(session: { visibility?: string | null; createdBy?: string | null }): string | null {
-  return session.visibility === 'private' && session.createdBy ? `user:${session.createdBy}` : null;
+/**
+ * The audience of an event about a session: public only for a session every
+ * member can open (`project` visibility); a private or restricted session's
+ * events read only for whoever may open that session.
+ */
+export function sessionAudience(session: { sessionId: string; visibility?: string | null }): string[] | null {
+  return session.visibility === 'project' ? null : [`session:${session.sessionId}`];
 }
+
+/** The audience of a trigger source's payload (a webhook body, a connector event, a manual fire): its handler runs'. */
+export const RUNS_AUDIENCE: string[] = ['runs'];
 
 /**
  * What an event about a session needs from its row: the audience and the event
@@ -81,10 +91,10 @@ export async function sessionEventContext(
   projectId: string,
   sessionId: string,
   type: string,
-): Promise<{ audience: string | null; causedBy: string | null } | null> {
+): Promise<{ audience: string[] | null; causedBy: string | null } | null> {
   if (!(await eventTypeWanted(projectId, type))) return null;
   const [row] = await db
-    .select({ visibility: projectSessions.visibility, createdBy: projectSessions.createdBy, metadata: projectSessions.metadata })
+    .select({ sessionId: projectSessions.sessionId, visibility: projectSessions.visibility, metadata: projectSessions.metadata })
     .from(projectSessions)
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
@@ -110,7 +120,7 @@ export function sessionMessageEvent(input: {
   text: string;
   key: string;
   author: { type: 'person' | 'session'; id: string };
-  audience: string | null;
+  audience: string[] | null;
   causedBy?: string | null;
 }): EventInput {
   return {
@@ -131,7 +141,7 @@ export function sessionCreatedEvent(input: {
   agent: string;
   source: string;
   createdBy: string | null;
-  audience: string | null;
+  audience: string[] | null;
   causedBy: string | null;
   trigger?: string | null;
 }): EventInput {
@@ -154,7 +164,7 @@ export function sessionTurnEndedEvent(input: {
   failed: boolean;
   reason: string | null;
   error: string | null;
-  audience: string | null;
+  audience: string[] | null;
   causedBy: string | null;
 }): EventInput {
   return {
@@ -185,6 +195,8 @@ export function triggerSourceEvent(input: {
     subject: input.slug,
     data: { trigger: input.slug, ...input.data },
     actor: input.actor ?? (input.kind === 'webhook' ? { type: 'external' } : { type: 'system' }),
+    // A schedule slot carries no content; a webhook body or a manual fire's message reads as its runs.
+    audience: input.kind === 'schedule' ? null : RUNS_AUDIENCE,
     dedupKey: `${type}:${input.key}`,
   };
 }
@@ -212,6 +224,8 @@ export function connectorEvent(input: {
       payload: input.data,
     },
     actor: { type: 'external' },
+    // Third-party content (a mail, a message) reads as the runs it caused.
+    audience: RUNS_AUDIENCE,
     dedupKey: `connector:${input.provider}:${input.eventId}`,
   };
 }

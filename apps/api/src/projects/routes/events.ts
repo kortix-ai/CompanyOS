@@ -26,6 +26,14 @@ import { eventTypeCounts, headPosition, listEvents, type EventQuery } from '../.
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, type EventEmitter } from '../events/service';
+import { visibleEvents, type EventReader } from '../events/visibility';
+import { waitForRoom } from '../events/tail';
+import type { RunAuthorizer } from '../events/emit';
+import { assertMayRunAgent } from '../lib/http-agent-access';
+import { resolveSessionAgentName } from '../lib/session-create';
+import { withProjectGitAuth } from '../lib/git';
+import { loadProjectAgents } from '../agents';
+import type { WorkspaceEvent } from '../../events/envelope';
 
 const EventSchema = z.object({
   id: z.string(),
@@ -66,10 +74,44 @@ async function authorize(c: Context<AppEnv>, action: string): Promise<{ loaded: 
   return { loaded };
 }
 
-/** The audiences a caller sees besides the whole workspace: their own, and their session's. */
-function readerAudiences(c: Context<AppEnv>, loaded: Loaded): string[] {
-  const session = callerKortixSessionId(c);
-  return [`user:${loaded.userId}`, ...(session ? [`session:${session}`] : [])];
+/** The caller's direct grant; session, thread and run grants are decided per reader (visibility.ts). */
+function readerAudiences(_c: Context<AppEnv>, loaded: Loaded): string[] {
+  return [`user:${loaded.userId}`];
+}
+
+/**
+ * The emitter's right to start a matched handler's agent, as a manual fire
+ * checks it (`project.trigger.fire`). A `default` agent resolves the way a
+ * session start resolves it; each name is checked once per request.
+ */
+function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer {
+  const verdicts = new Map<string, Promise<string | null>>();
+  let defaultAgent: Promise<string> | null = null;
+  const resolveDefault = async (): Promise<string> => {
+    const mirrored = (loaded.row.metadata as Record<string, unknown> | null)?.default_agent;
+    const manifestDefault = (await loadProjectAgents(await withProjectGitAuth(loaded.row)).catch(() => null))?.defaultAgent?.trim() || null;
+    return resolveSessionAgentName({
+      requestedAgent: null,
+      manifestDefaultAgent: manifestDefault,
+      mirroredDefaultAgent: typeof mirrored === 'string' && mirrored.trim() ? mirrored.trim() : null,
+    });
+  };
+  return async (spec) => {
+    const agent = spec.agent === 'default' ? await (defaultAgent ??= resolveDefault()) : spec.agent;
+    let verdict = verdicts.get(agent);
+    if (!verdict) {
+      verdict = assertMayRunAgent(c, loaded.row.accountId, loaded.row.projectId, agent, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE)
+        .then(() => null)
+        .catch(() => `the emitter may not run the ${agent} agent, so it cannot start it through this handler`);
+      verdicts.set(agent, verdict);
+    }
+    return verdict;
+  };
+}
+
+/** Who reads: the person, and the session credential they call with. */
+function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
+  return { loaded, binding: callerKortixSessionId(c) };
 }
 
 function csv(value: string | undefined): string[] | undefined {
@@ -105,9 +147,19 @@ function parseListQuery(c: Context<AppEnv>, loaded: Loaded): EventQuery | { erro
 
 const STREAM_POLL_MS = 5_000;
 const STREAM_HEARTBEAT_MS = 15_000;
+/** Bytes a tail may hold for a client that does not read; past it the tail waits. */
+const STREAM_HIGH_WATER_BYTES = 1024 * 1024;
+/** A client that reads nothing for this long is closed; it resumes from its last `id:` with `after`. */
+const STREAM_STALL_MS = 30_000;
 
-/** A live tail: `data: <event json>` frames from `after`, a comment heartbeat every 15 s. */
-function tailResponse(c: Context<AppEnv>, projectId: string, query: EventQuery): Response {
+/**
+ * A live tail: `data: <event json>` frames from `after`, a comment heartbeat
+ * every 15 s, only the events this reader may read. Backpressure: the tail
+ * writes only while the client reads (at most STREAM_HIGH_WATER_BYTES queued),
+ * and closes a client that stalls for STREAM_STALL_MS.
+ */
+function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery): Response {
+  const projectId = reader.loaded.row.projectId;
   const encoder = new TextEncoder();
   let cursor = query.after ?? 0;
   let closed = false;
@@ -117,52 +169,69 @@ function tailResponse(c: Context<AppEnv>, projectId: string, query: EventQuery):
   });
   const signal = c.req.raw.signal;
   return new Response(
-    new ReadableStream({
-      async start(controller) {
-        const close = () => {
-          if (closed) return;
+    new ReadableStream<Uint8Array>(
+      {
+        async start(controller) {
+          const close = () => {
+            if (closed) return;
+            closed = true;
+            unsubscribe();
+            wake?.();
+            try {
+              controller.close();
+            } catch {
+              // Already closed by the client.
+            }
+          };
+          signal.addEventListener('abort', close, { once: true });
+          const room = () => waitForRoom({ desiredSize: () => controller.desiredSize, closed: () => closed, stallMs: STREAM_STALL_MS });
+          let lastWrite = Date.now();
+          controller.enqueue(encoder.encode(`: tail from position ${cursor}\n\n`));
+          while (!closed) {
+            const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
+            const events = await visibleEvents(reader, page).catch(() => []);
+            for (const event of events) {
+              if (!(await room())) {
+                close();
+                break;
+              }
+              controller.enqueue(encoder.encode(`id: ${event.position}\ndata: ${JSON.stringify(publicEvent(event))}\n\n`));
+              lastWrite = Date.now();
+            }
+            if (closed) break;
+            // Hidden events move the cursor too: the next page starts after them.
+            for (const event of page) cursor = Math.max(cursor, event.position);
+            if (page.length === 200) continue;
+            if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS && (controller.desiredSize ?? 1) > 0) {
+              controller.enqueue(encoder.encode(': heartbeat\n\n'));
+              lastWrite = Date.now();
+            }
+            await new Promise<void>((resolve) => {
+              const timer = setTimeout(resolve, STREAM_POLL_MS);
+              wake = () => {
+                clearTimeout(timer);
+                resolve();
+              };
+            });
+            wake = null;
+          }
+        },
+        cancel() {
           closed = true;
           unsubscribe();
           wake?.();
-          try {
-            controller.close();
-          } catch {
-            // Already closed by the client.
-          }
-        };
-        signal.addEventListener('abort', close, { once: true });
-        let lastWrite = Date.now();
-        controller.enqueue(encoder.encode(`: tail from position ${cursor}\n\n`));
-        while (!closed) {
-          const events = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
-          for (const event of events) {
-            controller.enqueue(encoder.encode(`id: ${event.position}\ndata: ${JSON.stringify(event)}\n\n`));
-            cursor = Math.max(cursor, event.position);
-            lastWrite = Date.now();
-          }
-          if (events.length === 200) continue;
-          if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS) {
-            controller.enqueue(encoder.encode(': heartbeat\n\n'));
-            lastWrite = Date.now();
-          }
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, STREAM_POLL_MS);
-            wake = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-          });
-          wake = null;
-        }
+        },
       },
-      cancel() {
-        closed = true;
-        unsubscribe();
-        wake?.();
-      },
-    }),
+      new ByteLengthQueuingStrategy({ highWaterMark: STREAM_HIGH_WATER_BYTES }),
+    ),
     { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } },
   );
+}
+
+/** An event as a reader gets it: who else may read it stays on the server. */
+function publicEvent(event: WorkspaceEvent): WorkspaceEvent {
+  const { audience: _audience, ...rest } = event;
+  return rest;
 }
 
 export function registerEventsRoutes(): void {
@@ -188,7 +257,9 @@ export function registerEventsRoutes(): void {
       const query = parseListQuery(c, auth.loaded);
       if ('error' in query) return c.json({ error: query.error }, 400);
       const projectId = auth.loaded.row.projectId;
-      const [events, head] = await Promise.all([listEvents(projectId, query), headPosition(projectId)]);
+      const [page, head] = await Promise.all([listEvents(projectId, query), headPosition(projectId)]);
+      // A page can hold fewer than `limit` events: the ones this reader may not read are left out.
+      const events = (await visibleEvents(readerOf(c, auth.loaded), page)).map(publicEvent);
       return c.json({ events, head }, 200);
     },
   );
@@ -214,7 +285,7 @@ export function registerEventsRoutes(): void {
       const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
       if ('response' in auth) return auth.response as never;
       const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 90);
-      const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined);
+      const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined, readerAudiences(c, auth.loaded));
       return c.json({ types }, 200);
     },
   );
@@ -242,7 +313,7 @@ export function registerEventsRoutes(): void {
       if ('error' in query) return c.json({ error: query.error }, 400);
       const projectId = auth.loaded.row.projectId;
       const after = query.after ?? (await headPosition(projectId));
-      return tailResponse(c, projectId, { ...query, after }) as never;
+      return tailResponse(c, readerOf(c, auth.loaded), { ...query, after }) as never;
     },
   );
 
@@ -288,7 +359,7 @@ export function registerEventsRoutes(): void {
       if ('response' in auth) return auth.response as never;
       const eventId = c.req.param('eventId');
       if (!isUuid(eventId)) return c.json({ error: 'Invalid event id' }, 400);
-      const detail = await eventDetail(auth.loaded.row.projectId, eventId, readerAudiences(c, auth.loaded));
+      const detail = await eventDetail(readerOf(c, auth.loaded), eventId, readerAudiences(c, auth.loaded));
       if (!detail) return c.json({ error: 'Not found' }, 404);
       return c.json(detail, 200);
     },
@@ -303,7 +374,8 @@ export function registerEventsRoutes(): void {
       description:
         'Record one event (`{ type, subject?, data?, time?, id?, caused_by? }`) or up to 100 (`{ events: [...] }`). ' +
         'A type is lower case `<domain>.<object>.<verb>`, outside the domains Kortix emits (`session`, `slack`, `email`, `app`, …). ' +
-        '`id` is your own id: a retry with the same id returns the stored event. Every trigger with `on: { event }` that names the type fires.',
+        '`id` is your own id: a retry with the same id returns the stored event. Every trigger with `on: { event }` that names the type fires, ' +
+        'except one whose agent the caller may not run (a skipped run says so). A workspace records at most 100,000 custom events and 256 MiB of their data per UTC day (429 `event_quota`).',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -330,7 +402,7 @@ export function registerEventsRoutes(): void {
           }),
           'The recorded events; `deduped` when the id named a stored event; `handlers`: the handler runs queued',
         ),
-        ...errors(400, 403, 404),
+        ...errors(400, 403, 404, 429),
       },
     }),
     async (c) => {
@@ -341,7 +413,7 @@ export function registerEventsRoutes(): void {
       const emitter: EventEmitter = session
         ? { source: `session:${session}`, actorType: 'session', actorId: session, sessionId: session }
         : { source: `person:${auth.loaded.userId}`, actorType: 'person', actorId: auth.loaded.userId, sessionId: null };
-      const result = await emitEvents(auth.loaded.row.projectId, emitter, body);
+      const result = await emitEvents(auth.loaded.row.projectId, emitter, body, emitterRunAuthorizer(c, auth.loaded));
       if (!result.ok) return c.json({ error: result.error, code: result.code }, result.status);
       return c.json({ events: result.events.map(({ id, position, type, depth, deduped, handlers }) => ({ id, position, type, depth, deduped, handlers })) }, 201);
     },

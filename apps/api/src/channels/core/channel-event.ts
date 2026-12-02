@@ -40,6 +40,9 @@ export function channelMessageEvent(
       ...extra,
     },
     actor: { type: 'external', id: envelope.sender },
+    // A message reads as the session its thread lands in: a direct message only
+    // for its person, a private channel's only for its members (thread unknown: nobody).
+    audience: [`thread:${target.platform}:${target.workspaceId}:${target.threadId}`],
     dedupKey: `channel:${key}`,
   };
 }

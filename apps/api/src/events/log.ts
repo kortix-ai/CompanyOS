@@ -28,6 +28,18 @@ import {
 
 /** A source key resolves to its event for this long; an older replay records a new event. */
 export const EVENT_KEY_RETENTION_DAYS = 30;
+/** Custom events (POST /events, `kortix events emit`) one workspace may record per UTC day. */
+export const EVENT_EMIT_DAILY_MAX = 100_000;
+/** Bytes of custom event data one workspace may record per UTC day. */
+export const EVENT_EMIT_DAILY_BYTES = 256 * 1024 * 1024;
+
+/** A custom emit past the workspace's daily quota: nothing was recorded. */
+export class EventQuotaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'EventQuotaError';
+  }
+}
 
 export interface AppendedEvent {
   id: string;
@@ -45,10 +57,15 @@ export interface AppendedEvent {
  * is one. Append last in a transaction: the head lock holds every other
  * append of the workspace until commit.
  */
-export async function appendEvents(projectId: string, inputs: EventInput[], opts: { now?: Date } = {}): Promise<AppendedEvent[]> {
+export async function appendEvents(
+  projectId: string,
+  inputs: EventInput[],
+  /** `quota`: custom emits, counted against the workspace's daily quota (EventQuotaError past it). */
+  opts: { now?: Date; quota?: boolean } = {},
+): Promise<AppendedEvent[]> {
   if (inputs.length === 0) return [];
   const now = opts.now ?? new Date();
-  const appended = await withDbTransaction(() => appendInTransaction(projectId, inputs, now));
+  const appended = await withDbTransaction(() => appendInTransaction(projectId, inputs, now, opts.quota === true));
   if (appended.some((event) => !event.deduped)) {
     // In a caller's transaction the NOTIFY waits for its commit; otherwise ours already committed.
     let deferred = false;
@@ -66,15 +83,16 @@ export async function appendEvent(projectId: string, input: EventInput, opts: { 
   return (await appendEvents(projectId, [input], opts))[0]!;
 }
 
-async function appendInTransaction(projectId: string, inputs: EventInput[], now: Date): Promise<AppendedEvent[]> {
+async function appendInTransaction(projectId: string, inputs: EventInput[], now: Date, quota: boolean): Promise<AppendedEvent[]> {
   // 1. Take the workspace's head row lock. Every later step runs serialized
   //    against the other appends of this workspace.
   const [head] = await db
     .insert(workspaceEventHeads)
     .values({ projectId, position: 0 })
     .onConflictDoUpdate({ target: workspaceEventHeads.projectId, set: { updatedAt: sql`now()` } })
-    .returning({ position: workspaceEventHeads.position });
+    .returning({ position: workspaceEventHeads.position, emitDay: workspaceEventHeads.emitDay, emitCount: workspaceEventHeads.emitCount, emitBytes: workspaceEventHeads.emitBytes });
   let position = head!.position;
+  const today = now.toISOString().slice(0, 10);
 
   // 2. Source keys already stored resolve to their event (a provider replay).
   const keys = [...new Set(inputs.map((input) => input.dedupKey).filter((key): key is string => Boolean(key)))];
@@ -146,11 +164,21 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
   }
   if (rows.length === 0) return out;
 
+  // Custom emits count against the workspace's daily quota, under the head lock.
+  let emit: { emitDay: string; emitCount: number; emitBytes: number } | null = null;
+  if (quota) {
+    const sameDay = head!.emitDay === today;
+    const count = (sameDay ? head!.emitCount : 0) + rows.length;
+    const bytes = (sameDay ? head!.emitBytes : 0) + rows.reduce((sum, row) => sum + Buffer.byteLength(JSON.stringify(row.data ?? {})), 0);
+    if (count > EVENT_EMIT_DAILY_MAX) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
+    if (bytes > EVENT_EMIT_DAILY_BYTES) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_BYTES / 1024 / 1024} MiB of custom event data today (UTC): the quota resets at 00:00 UTC`);
+    emit = { emitDay: today, emitCount: count, emitBytes: bytes };
+  }
   await db.insert(workspaceEvents).values(rows);
   if (keyRows.length > 0) await db.insert(workspaceEventKeys).values(keyRows).onConflictDoNothing();
   await db
     .update(workspaceEventHeads)
-    .set({ position, updatedAt: sql`now()` })
+    .set({ position, ...(emit ?? {}), updatedAt: sql`now()` })
     .where(eq(workspaceEventHeads.projectId, projectId));
   return out;
 }
@@ -174,6 +202,7 @@ export function serializeEvent(row: EventRow): WorkspaceEvent {
     caused_by: row.causedBy,
     root_id: row.rootId,
     depth: row.depth,
+    audience: row.audience ?? null,
   };
 }
 
@@ -226,14 +255,31 @@ export async function listEvents(projectId: string, query: EventQuery = {}): Pro
   return rows.map(serializeEvent);
 }
 
-/** Who reads: the audiences a person may see besides the whole workspace, or `'all'` for the server itself. */
+/**
+ * Who reads. `'all'`: the server itself. A list: a person's direct grants
+ * (`user:<id>`); the query then also returns the rows whose grants need a
+ * per-reader check (a session, a channel thread, handler runs), which the
+ * caller filters (projects/events/visibility.ts). Absent: public rows only.
+ */
 export type EventAudiences = string[] | 'all';
+
+/** The grant kinds the database cannot decide alone. */
+const SCOPED_GRANT = /^(?:session:|thread:|runs$)/;
+export function isScopedGrant(grant: string): boolean {
+  return SCOPED_GRANT.test(grant);
+}
 
 function audienceCondition(audiences: EventAudiences | undefined): SQL | undefined {
   if (audiences === 'all') return undefined;
-  return audiences && audiences.length > 0
-    ? or(isNull(workspaceEvents.audience), inArray(workspaceEvents.audience, audiences))!
-    : isNull(workspaceEvents.audience);
+  if (!audiences) return isNull(workspaceEvents.audience);
+  const direct = audiences.length > 0
+    ? sql`${workspaceEvents.audience} && ARRAY[${sql.join(audiences.map((grant) => sql`${grant}`), sql`, `)}]::text[]`
+    : sql`false`;
+  return or(
+    isNull(workspaceEvents.audience),
+    direct,
+    sql`EXISTS (SELECT 1 FROM unnest(${workspaceEvents.audience}) AS grant_ WHERE grant_ LIKE 'session:%' OR grant_ LIKE 'thread:%' OR grant_ = 'runs')`,
+  )!;
 }
 
 /** One event by id, or null. */
@@ -298,6 +344,8 @@ export async function eventTypeCounts(
   projectId: string,
   since: Date,
   prefix?: string,
+  /** The reader's direct grants: counts cover public events and these only, never a type the reader may not see. */
+  direct: string[] = [],
 ): Promise<Array<{ type: string; count: number; last_at: string }>> {
   const rows = await db
     .select({
@@ -311,6 +359,10 @@ export async function eventTypeCounts(
         eq(workspaceEvents.projectId, projectId),
         sql`${workspaceEvents.recordedAt} >= ${since.toISOString()}::timestamptz`,
         prefix ? sql`${workspaceEvents.type} LIKE ${globToLike(globPrefix(prefix))} || '%'` : undefined,
+        or(
+          isNull(workspaceEvents.audience),
+          direct.length > 0 ? sql`${workspaceEvents.audience} && ARRAY[${sql.join(direct.map((grant) => sql`${grant}`), sql`, `)}]::text[]` : sql`false`,
+        ),
       ),
     )
     .groupBy(workspaceEvents.type)
@@ -330,6 +382,18 @@ export async function ensureEventPartitions(weeksAhead = 8): Promise<{ created: 
     await db.execute<{ present: boolean }>(sql`SELECT EXISTS (SELECT 1 FROM kortix.workspace_events_default) AS present`),
   );
   return { created: Number(created?.n ?? 0), defaultPartitionHasRows: Boolean(stray?.present) };
+}
+
+/**
+ * Retention: drop the weekly partitions that ended more than `retentionDays`
+ * ago (DETACH, then DROP). Returns how many weeks it dropped.
+ */
+export async function dropOldEventPartitions(retentionDays: number): Promise<number> {
+  const keepWeeks = Math.max(1, Math.ceil(retentionDays / 7));
+  const [dropped] = Array.from(
+    await db.execute<{ n: number }>(sql`SELECT kortix.workspace_events_drop_partitions(${keepWeeks}::integer) AS n`),
+  );
+  return Number(dropped?.n ?? 0);
 }
 
 /** Delete source keys older than EVENT_KEY_RETENTION_DAYS, at most `limit` per call. */

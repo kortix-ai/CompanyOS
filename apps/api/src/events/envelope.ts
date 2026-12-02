@@ -56,7 +56,7 @@ export interface EventInput {
   /** The parent event. Depth and root follow from it. */
   causedBy?: string | null;
   /** Who may read it: NULL is the whole workspace. */
-  audience?: string | null;
+  audience?: string[] | null;
   /** The source's own id: a second append with the same key returns the stored event. */
   dedupKey?: string | null;
 }
@@ -76,6 +76,11 @@ export interface WorkspaceEvent {
   caused_by: string | null;
   root_id: string;
   depth: number;
+  /**
+   * Who may read it: null is the whole workspace; else the grants of which a
+   * reader needs one (projects/events/visibility.ts). Server-side only.
+   */
+  audience?: string[] | null;
 }
 
 export type EventTypeCheck = { ok: true } | { ok: false; error: string };

@@ -156,6 +156,8 @@ function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string {
 export interface FeatureFlagTranslator {
   (key: string): string;
   has(key: string): boolean;
+  /** The message as written, not parsed as ICU: a flag's copy is plain text and may show `<command>`. */
+  raw(key: string): string;
 }
 
 /**
@@ -175,8 +177,8 @@ export function localizeFeatureFlag<T extends FeatureFlagView>(
   const descriptionKey = `flags.${feature.key}.description`;
   return {
     ...feature,
-    name: t.has(nameKey) ? t(nameKey) : feature.name,
-    description: t.has(descriptionKey) ? t(descriptionKey) : feature.description,
+    name: t.has(nameKey) ? t.raw(nameKey) : feature.name,
+    description: t.has(descriptionKey) ? t.raw(descriptionKey) : feature.description,
   };
 }
 

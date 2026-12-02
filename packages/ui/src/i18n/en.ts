@@ -4345,7 +4345,7 @@ const catalog = {
       "text7179ea0035fc": "Clear filters",
       "text7188838c37b5": "Currently",
       "text71bf03ad1f6b": "Select a branch",
-      "text71c0873a1cc2": "Which secrets reach this session. The default is the agent’s grant — everything its kortix.yaml allows — and narrowing it here only ever takes access away.",
+      "text71c0873a1cc2": "The secrets this session can read. By default, everything the agent’s kortix.yaml allows. Narrowing the list only removes access.",
       "text71ea14bcd4ab": "Could not reset routing",
       "text72298eb4f45a": "Finish setting up billing",
       "text7251cfc3ceab": "Private key PEM",

@@ -158,10 +158,10 @@ export function SessionOverridesControlContent({
           {focused ? (
             <>
               <h3 className="text-foreground text-sm font-medium text-balance">{focused.name}</h3>
-              <p className="text-muted-foreground mt-1 text-xs leading-relaxed text-pretty">
-                {focused.description}
-              </p>
-              <div className="mt-3">{focused.editor}</div>
+              {focused.description ? (
+                <p className="text-muted-foreground mt-0.5 max-w-prose text-xs text-pretty">{focused.description}</p>
+              ) : null}
+              <div className="mt-4">{focused.editor}</div>
               {focused.overridden && focused.onReset ? (
                 <ResetAxisButton
                   disabled={controlsDisabled}
@@ -238,7 +238,12 @@ export function SessionOverridesControl({ onSave, ...contentProps }: SessionOver
         // unguarded interaction there closes THIS panel under the user's cursor.
         onInteractOutside={(event) => {
           const target = event.target as HTMLElement | null;
-          if (contentProps.saving || target?.closest('[data-kortix-floating]')) event.preventDefault();
+          // A modal opened from inside (the ChatGPT accounts dialog) is outside
+          // the panel's DOM too: a click in it must not close the panel, which
+          // would unmount the modal with it.
+          if (contentProps.saving || target?.closest('[data-kortix-floating],[role="dialog"],[role="alertdialog"]')) {
+            event.preventDefault();
+          }
         }}
       >
         <SessionOverridesControlContent {...contentProps} onSave={saveAndClose} />

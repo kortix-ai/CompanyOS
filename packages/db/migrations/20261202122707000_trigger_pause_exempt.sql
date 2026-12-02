@@ -13,5 +13,5 @@ set statement_timeout = '30s';
 -- columns with no default, a catalog-only change on project_trigger_runtime.
 -- Old code never reads them, so a row it writes stays not exempt.
 
-ALTER TABLE "kortix"."project_trigger_runtime" ADD COLUMN "pause_exempt_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "kortix"."project_trigger_runtime" ADD COLUMN "pause_exempt_by" uuid;
+ALTER TABLE "kortix"."project_trigger_runtime" ADD COLUMN IF NOT EXISTS "pause_exempt_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "kortix"."project_trigger_runtime" ADD COLUMN IF NOT EXISTS "pause_exempt_by" uuid;

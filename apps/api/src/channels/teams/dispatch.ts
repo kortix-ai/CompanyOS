@@ -176,13 +176,15 @@ export async function handleTeamsActivity(
   }
   const projectId = resolution.projectId;
 
-  // Write first: a message that reaches the bot is in the workspace event log before any reply or session.
-  const record = () =>
+  // The message is an event once the bot admits its sender (a linked member who may talk here),
+  // before it reaches a session. A sender the bot refuses, and a bot command, are never events.
+  const record = (userId: string) =>
     recordChannelMessage(
       { platform: 'teams', workspaceId: tenantId, threadId: conversationId, projectId, messageId: activity.id },
       { sender: activity.from?.name ?? activity.from?.id ?? 'unknown', where: activity.conversation?.name ?? conversationScope(activity), text: activity.text ?? '' },
       `teams:${tenantId}:${conversationId}:${activity.id}`,
       { scope: conversationScope(activity), mentioned: isBotMentioned(activity) },
+      userId,
     );
 
   // With `ChannelMessage.Read.Group` (RSC) Teams delivers every channel
@@ -193,13 +195,11 @@ export async function handleTeamsActivity(
   const ownThreadsOnly = inbound.kind === 'project';
   if (conversationScope(activity) !== 'personal' && !isBotMentioned(activity)) {
     if (!(await hasConversationSession(tenantId, conversationId, ownThreadsOnly ? projectId : undefined))) return;
-    await record();
-    await createOrJoinTeamsConversationSession({ projectId, tenantId, conversationId, activity, ownThreadsOnly });
+    await createOrJoinTeamsConversationSession({ projectId, tenantId, conversationId, activity, ownThreadsOnly, onAdmitted: record });
     await db.delete(chatEventDedup).where(lt(chatEventDedup.expiresAt, new Date())).catch(() => {});
     return;
   }
 
-  await record();
   const command = parseTeamsCommand(activity.text);
   if (command) {
     await handleTeamsCommand({ command, activity, tenantId, projectId, projectScoped: ownThreadsOnly });
@@ -207,7 +207,7 @@ export async function handleTeamsActivity(
     return;
   }
 
-  await createOrJoinTeamsConversationSession({ projectId, tenantId, conversationId, activity, ownThreadsOnly });
+  await createOrJoinTeamsConversationSession({ projectId, tenantId, conversationId, activity, ownThreadsOnly, onAdmitted: record });
 
   await db.delete(chatEventDedup).where(lt(chatEventDedup.expiresAt, new Date())).catch(() => {});
 }

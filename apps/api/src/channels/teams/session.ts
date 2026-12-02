@@ -455,6 +455,8 @@ export async function createOrJoinTeamsConversationSession(input: {
   tenantId: string;
   conversationId: string;
   activity: TeamsActivity;
+  /** Runs once the sender is admitted (linked member, project access, join policy): the message becomes an event then. */
+  onAdmitted?: (userId: string) => Promise<unknown>;
   /**
    * Set by the per-project (BYO) webhook: its activities may reach only its
    * own project, so a conversation another project's session owns is refused.
@@ -534,6 +536,7 @@ export async function createOrJoinTeamsConversationSession(input: {
     !input.followUpOnly,
   );
   if (!userId) return;
+  await input.onAdmitted?.(userId);
 
   let revived = false;
   if (tenantId && conversationId) {

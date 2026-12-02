@@ -2548,6 +2548,9 @@ export function CommandPalette() {
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
           'bg-popover/80 overflow-hidden backdrop-blur-xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
+          // `px-3` on rows and headings: the row icons and the heading start on
+          // the same vertical line as the search icon in the input.
+          '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3!',
           'transition-transform duration-(--duration-fast) ease-(--ease-out) motion-reduce:transition-none',
           pagePulse && 'scale-[0.99] motion-reduce:scale-100',
         )}

@@ -148,6 +148,7 @@ import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oau
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
 import { useAddRequest } from './use-add-request';
+import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
 import { AudienceText } from './view/audience-badge';
 import {
@@ -833,6 +834,10 @@ export function ConnectionsList({
           </ul>
         )}
       </section>
+
+      {isKortixVault(connector.slug) && rows.length > 0 ? (
+        <VaultItemsSection projectId={projectId} slug={connector.slug} disabled={disabled} />
+      ) : null}
 
       {accountId && shareTarget ? (
         <AccessDialog

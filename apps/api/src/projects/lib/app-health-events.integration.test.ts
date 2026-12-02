@@ -57,12 +57,15 @@ async function rows(slug: string) {
        order by e.recorded_at`)) as unknown as Array<{ data: Record<string, unknown> }>;
     return unmatched.map(({ data }) => ({ name: data.name as string, line: { ...data, data: data.payload }, status: 'unmatched', reason: null, epoch: epoch(data.app) }));
   }
-  const list = await db.select().from(projectTriggerExecutions)
-    .where(and(eq(projectTriggerExecutions.projectId, project.project_id), eq(projectTriggerExecutions.slug, slug), eq(projectTriggerExecutions.source, 'app')))
-    .orderBy(projectTriggerExecutions.createdAt);
+  const list = (await db.execute(sql`
+    select x.status, x.last_error, x.payload, e.data from kortix.project_trigger_executions x
+      join kortix.workspace_events e on e.project_id = x.project_id and e.event_id = x.event_id
+     where x.project_id = ${project.project_id} and x.slug = ${slug} and x.source = 'app'
+     order by x.created_at`)) as unknown as Array<{ status: string; last_error: string | null; payload: { event: Record<string, unknown> }; data: Record<string, unknown> }>;
   return list.map((row) => {
-    const payload = row.payload as { event: Record<string, unknown>; app: { slug: string } };
-    return { name: payload.event.name as string, line: payload.event, status: row.status, reason: row.lastError, epoch: epoch(payload.app.slug) };
+    // An App's event is private to the App: its run stores a reference, never the content.
+    expect(row.payload.event).toMatchObject({ withheld: true });
+    return { name: row.data.name as string, line: { ...row.data, data: row.data.payload }, status: row.status, reason: row.last_error, epoch: epoch(row.data.app) };
   });
 }
 

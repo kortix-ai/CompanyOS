@@ -13,7 +13,7 @@ import { and, sql } from 'drizzle-orm';
 import { projectTriggerRuntime } from '@kortix/db';
 import { getEvent } from '../../events/log';
 import type { WorkspaceEvent } from '../../events/envelope';
-import { logEventPayload } from '../events/match';
+import { eventRunPayload } from '../events/match';
 import { handlerMayRead } from '../events/visibility';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -118,26 +118,32 @@ async function connectorFailureAlerts(projectId: string, key: string): Promise<b
 }
 
 /**
- * The event a log handler's run reacts to, read again at fire time: the payload
+ * The event a matched run reacts to, read again at fire time: the payload
  * names it (a replay's run names the event of the run it replays, not its own
- * `trigger.fired_manually`). A private event is read only when the handler may
- * read it (`privateEventRefusal`); its data then fills the stored reference.
+ * `trigger.fired_manually`). A `log` handler reads a private event only when it
+ * may (`privateEventRefusal`); an `app` or `change_request` handler names its
+ * App or request, and who may build one is decided when it is created. A
+ * stored reference is rebuilt into the source's payload from the event.
  */
-async function logRunEvent(
+async function matchedRunEvent(
   project: Parameters<typeof handlerMayRead>[0]['project'],
   row: TriggerExecutionRow,
   spec: GitTriggerSpec,
   payload: Record<string, unknown>,
 ): Promise<{ refusal: string } | { payload: Record<string, unknown> }> {
   const stored = payload.event as Record<string, unknown> | undefined;
-  const eventId = typeof stored?.id === 'string' ? stored.id : row.eventId;
+  // Only a withheld reference names the workspace event; another payload's `event` is the source's own (an App's id).
+  const eventId = stored?.withheld === true && typeof stored.id === 'string' ? stored.id : row.eventId;
   if (!eventId) return { payload };
   const event = await getEvent(row.projectId, eventId, 'all');
   if (!event) return stored?.withheld ? { refusal: `event ${eventId} is gone` } : { payload };
-  const refusal = await privateEventRefusal(project, row, spec, event);
-  if (refusal) return { refusal };
+  if (row.source === 'log') {
+    const refusal = await privateEventRefusal(project, row, spec, event);
+    if (refusal) return { refusal };
+  }
   if (!stored?.withheld) return { payload };
-  return { payload: { ...payload, event: logEventPayload(spec, event, new Date()).event } };
+  const rebuilt = eventRunPayload(row.source as 'log' | 'app' | 'change_request', spec, event, new Date());
+  return rebuilt ? { payload: rebuilt } : { refusal: 'its event no longer carries what this handler needs' };
 }
 
 /** The person who built a runtime handler (`trigger.<id>`), or null for a kortix.yaml one or none. */
@@ -162,9 +168,8 @@ async function privateEventRefusal(
   // A runtime handler reads as the person who built it; a kortix.yaml one, as any member.
   const ownerUserId = await handlerOwner(row);
   const allowed = await handlerMayRead({ project, ownerUserId, pinnedSessionId: spec.pinnedSessionId ?? null, event });
-  return allowed
-    ? null
-    : `event ${event.id} is private (${event.audience.join(', ')}) and this handler's ${ownerUserId ? 'owner' : 'workspace'} may not read it`;
+  // Run history serves this reason to every trigger reader: it never names the event's audience.
+  return allowed ? null : `its event is private and this handler's ${ownerUserId ? 'owner' : 'workspace'} may not read it`;
 }
 
 /** Run one claimed (`running`) row. Never throws for a fire that failed; a DB fault throws. */
@@ -199,8 +204,8 @@ export async function runTriggerExecution(row: TriggerExecutionRow, opts: RunOpt
   const spec = row.spec as unknown as GitTriggerSpec;
   let payload = row.payload as Record<string, unknown>;
   // A handler that matched a private event reads it only as its owner may (projects/events/visibility.ts).
-  if (source === 'log') {
-    const read = await logRunEvent(project, row, spec, payload);
+  if (source === 'log' || source === 'app' || source === 'change_request') {
+    const read = await matchedRunEvent(project, row, spec, payload);
     if ('refusal' in read) return skip(read.refusal);
     payload = read.payload;
   }

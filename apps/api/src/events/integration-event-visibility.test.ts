@@ -197,13 +197,15 @@ describe('who reacts to an event', () => {
     const [run] = await runHandlersNow(emitted.runs);
     expect(run).toMatchObject({ outcome: 'skipped' });
     expect(run!.reason).toContain('is private');
+    // Run history serves the reason to every trigger reader: it never names who may read the event.
+    expect(run!.reason).not.toContain('session:');
     // A replay is judged on the event the run reacted to, not on its own trigger.fired_manually.
     const replay = await fireTriggerNow({
       projectId: seeded.project_id, spec: stored.spec as never, payload: stored.payload as Record<string, unknown>, source: 'log',
       actor: { type: 'person', id: BEN }, replayOf: stored.executionId, fireKey: `replay:${stored.executionId}`,
     });
     expect(replay.result).toMatchObject({ outcome: 'skipped' });
-    expect(replay.result!.reason).toContain(`event ${emitted.event.id} is private`);
+    expect(replay.result!.reason).toBe("its event is private and this handler's workspace may not read it");
   });
 
   test('a runtime handler fires only while its owner may run its agent', async () => {

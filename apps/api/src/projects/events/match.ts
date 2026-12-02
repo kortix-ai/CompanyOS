@@ -104,17 +104,27 @@ export function logEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent, fir
 }
 
 /**
- * What a run of a private event (one with an audience) stores: a reference,
- * never the content, so run history and a replay hold nothing the event's
- * audience withholds. The executor reads the event again before it fires
- * (`logRunEvent`, lib/trigger-execution-run.ts).
+ * What a matched run of a private event (one with an audience) stores,
+ * whatever its source: a reference, never the content, so run history and a
+ * replay hold nothing the event's audience withholds. The executor reads the
+ * event again and rebuilds the payload before it fires (`eventRunPayload`).
  */
-export function withheldEventPayload(payload: Record<string, unknown>): Record<string, unknown> {
-  const event = payload.event as Record<string, unknown>;
+export function withheldEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent): Record<string, unknown> {
   return {
-    ...payload,
-    event: { id: event.id, position: event.position, type: event.type, source: event.source, subject: event.subject, time: event.time, depth: event.depth, withheld: true },
+    event: { id: event.id, type: event.type, withheld: true },
+    trigger: { slug: spec.slug, type: spec.type, kind: 'git' },
   };
+}
+
+/** A matched run's payload, built from its event: what the run stores for a public event, what the executor rebuilds for a private one. */
+export function eventRunPayload(source: 'log' | 'app' | 'change_request', spec: GitTriggerSpec, event: WorkspaceEvent, now: Date): Record<string, unknown> | null {
+  if (source === 'log') return logEventPayload(spec, event, now);
+  if (source === 'app') {
+    const app = appEventData(event);
+    return app ? appEventPayload(spec, app, new Date(event.time)) : null;
+  }
+  const cr = mergedChangeRequest(event);
+  return cr ? changeRequestPayload(spec, cr, now) : null;
 }
 
 // ── `type: app` ─────────────────────────────────────────────────────────────
@@ -290,7 +300,7 @@ export async function matchEvent(
     if (!run) continue;
     // A delivery the trigger's filter refuses is not a run of it.
     if (!triggerFilterMatches(spec, run.payload)) continue;
-    if (run.source === 'log' && event.audience) run.payload = withheldEventPayload(run.payload);
+    if (event.audience) run.payload = withheldEventPayload(spec, event);
     if (event.depth >= EVENT_MAX_DEPTH) {
       run.skip = `event ${event.id} is ${event.depth} hops from its root (limit ${EVENT_MAX_DEPTH}): a loop guard held it`;
     } else if (spec.type === 'app' && !app?.test) {

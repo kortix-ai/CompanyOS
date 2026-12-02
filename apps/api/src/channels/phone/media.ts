@@ -6,7 +6,9 @@ import { db } from '../../shared/db';
 import { verifyChannelState } from '../core/signed-state';
 import { findChatThread } from '../core/threads';
 import { appendToPhoneCall, loadPhoneCallByControlId, updatePhoneCall } from './store';
+import { telnyxAccountForConnection } from './numbers';
 import { telnyxCallAction } from './telnyx-api';
+import { fromTelnyx, resample, toTelnyx } from './audio';
 import type { PhoneClientState } from './calls';
 
 /**
@@ -33,12 +35,6 @@ import type { PhoneClientState } from './calls';
  */
 
 const TELNYX_RATE = 16_000;
-/**
- * Telnyx's L16 media payloads are little-endian, measured on a live call
- * (2026-12-02): read as big-endian (RTP's RFC 3551 order), speech reached the
- * agent as noise.
- */
-const TELNYX_L16_BIG_ENDIAN = false;
 const VOICE_RELAY_PORT = 6902;
 /** How long an inbound agent call waits for its conversation's session and box. */
 const SESSION_WAIT_MS = 90_000;
@@ -111,12 +107,12 @@ export const phoneMediaWsHandlers = {
         logger.info('[phone-media] stream started', { cc, mode: ws.data.state.m, format: event.start?.media_format });
         void connectUpstream(ws).catch((err) => {
           logger.warn('[phone-media] upstream failed', { cc, error: err instanceof Error ? err.message : String(err) });
-          void telnyxCallAction(cc, 'speak', {
+          void command(ws, 'speak', {
             payload: 'Sorry, the agent cannot take this call right now. Please try again later.',
             voice: 'female',
             language: 'en-US',
           }).catch(() => undefined);
-          setTimeout(() => void telnyxCallAction(cc, 'hangup').catch(() => undefined), 6_000);
+          setTimeout(() => void command(ws, 'hangup').catch(() => undefined), 6_000);
         });
         return;
       }
@@ -259,49 +255,24 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       return;
     }
     if (m.type === 'dtmf' && typeof m.digits === 'string') {
-      void telnyxCallAction(cc, 'send_dtmf', { digits: m.digits.slice(0, 64) }).catch(() => undefined);
+      void command(ws, 'send_dtmf', { digits: m.digits.slice(0, 64) }).catch(() => undefined);
       return;
     }
     if (m.type === 'hangup' || m.type === 'closed') {
-      void telnyxCallAction(cc, 'hangup').catch(() => undefined);
+      void command(ws, 'hangup').catch(() => undefined);
     }
   };
   socket.onerror = (e) => logger.warn('[phone-media] upstream error', { cc, error: String((e as ErrorEvent).message ?? e) });
   socket.onclose = (e) => {
     logger.info('[phone-media] upstream closed', { cc, code: e.code, reason: e.reason });
-    if (!ws.data.closed) void telnyxCallAction(cc, 'hangup').catch(() => undefined);
+    if (!ws.data.closed) void command(ws, 'hangup').catch(() => undefined);
   };
 }
 
-/** Telnyx L16 payload → PCM16 samples. */
-export function fromTelnyx(bytes: Buffer): Int16Array {
-  const out = new Int16Array(bytes.length >> 1);
-  for (let i = 0; i < out.length; i++) out[i] = TELNYX_L16_BIG_ENDIAN ? bytes.readInt16BE(i * 2) : bytes.readInt16LE(i * 2);
-  return out;
-}
-
-/** PCM16 samples → Telnyx L16 payload. */
-export function toTelnyx(samples: Int16Array): Uint8Array {
-  const out = Buffer.alloc(samples.length * 2);
-  for (let i = 0; i < samples.length; i++) {
-    if (TELNYX_L16_BIG_ENDIAN) out.writeInt16BE(samples[i]!, i * 2);
-    else out.writeInt16LE(samples[i]!, i * 2);
-  }
-  return out;
-}
-
-/** Linear-interpolation resampling of mono PCM16. Same rate: the samples as they are. */
-export function resample(input: Int16Array, from: number, to: number): Int16Array {
-  if (from === to || input.length === 0) return input;
-  const outLength = Math.max(1, Math.round((input.length * to) / from));
-  const out = new Int16Array(outLength);
-  const step = from / to;
-  for (let i = 0; i < outLength; i++) {
-    const pos = i * step;
-    const left = Math.floor(pos);
-    const right = Math.min(left + 1, input.length - 1);
-    const frac = pos - left;
-    out[i] = Math.round(input[Math.min(left, input.length - 1)]! * (1 - frac) + input[right]! * frac);
-  }
-  return out;
+/** A Call Control command on the call of this socket, through its number's Telnyx account. */
+async function command(ws: PhoneMediaSocket, action: string, body: Record<string, unknown> = {}): Promise<void> {
+  const cc = ws.data.callControlId;
+  if (!cc) return;
+  const telnyx = await telnyxAccountForConnection(ws.data.state.p, ws.data.state.c);
+  await telnyxCallAction(telnyx, cc, action, body);
 }

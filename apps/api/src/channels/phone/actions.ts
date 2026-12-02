@@ -2,7 +2,8 @@ export { PHONE_ACTION_ORIGIN, isPhoneActionUrl } from '../../connectors/phone-ho
 import { signChannelState, verifyChannelState } from '../core/signed-state';
 import { assertPhoneSpendAllowed } from './billing';
 import { PhoneCallRefusal, placePhoneCall } from './calls';
-import { listPhoneNumberAccounts, loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount } from './numbers';
+import { codesIn } from './format';
+import { listPhoneNumberAccounts, loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
 import {
   counterpartReachedNumber,
   getPhoneMessage,
@@ -174,7 +175,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
     // Only a recording of one of this number's calls.
     const calls = await listPhoneCalls({ projectId: account.projectId, number: account.phoneNumber, limit: 500 });
     if (!calls.some((c) => c.recordings.some((r: { id: string }) => r.id === id))) throw new ActionError(404, 'no such recording on this number');
-    return getTelnyxRecording(id);
+    return getTelnyxRecording(await telnyxAccountFor(account), id);
   }
 
   throw new ActionError(404, `no phone action ${method} /${parts.join('/')}`);
@@ -192,9 +193,10 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
       `${to} has not texted or called ${account.phoneNumber}, and this number only answers people who reached it first. A workspace admin can allow first contact on the number (outbound: any).`,
     );
   }
-  const refusal = await assertPhoneSpendAllowed(account.projectId);
+  // A number of the workspace's own Telnyx account is billed there, not to credits.
+  const refusal = account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
   if (refusal) throw new ActionError(402, refusal);
-  const sent = await sendTelnyxMessage({ from: account.phoneNumber, to, text, mediaUrls });
+  const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text, mediaUrls });
   const { row } = await storePhoneMessage({
     projectId: account.projectId,
     connectionId: account.connectionId,
@@ -228,30 +230,23 @@ async function waitForMessage(account: PhoneNumberAccount, args: Record<string, 
   }
 }
 
-/** The one-time codes in a text: 4 to 8 digits, or 6 to 8 letters and digits with a digit. */
-export function codesIn(text: string): string[] {
-  const out = new Set<string>();
-  for (const m of text.matchAll(/\b\d{4,8}\b/g)) out.add(m[0]);
-  for (const m of text.matchAll(/\b(?=[A-Z0-9]*\d)[A-Z0-9]{6,8}\b/g)) out.add(m[0]);
-  return [...out];
-}
-
 async function callCommand(call: PhoneCallRow, command: string, args: Record<string, unknown>, account: PhoneNumberAccount) {
   const cc = call.callControlId;
+  const telnyx = await telnyxAccountFor(account);
   switch (command) {
     case 'hangup':
-      await telnyxCallAction(cc, 'hangup');
+      await telnyxCallAction(telnyx, cc, 'hangup');
       return { ok: true };
     case 'dtmf': {
       const digits = str(args, 'digits') ?? '';
       if (!/^[0-9*#wW]{1,64}$/.test(digits)) throw new ActionError(400, '`digits` are 0-9, *, # and w (a half-second pause), up to 64');
-      await telnyxCallAction(cc, 'send_dtmf', { digits, duration_millis: 250 });
+      await telnyxCallAction(telnyx, cc, 'send_dtmf', { digits, duration_millis: 250 });
       return { ok: true };
     }
     case 'say': {
       const text = str(args, 'text');
       if (!text) throw new ActionError(400, 'send `text` to say');
-      await telnyxCallAction(cc, 'speak', {
+      await telnyxCallAction(telnyx, cc, 'speak', {
         payload: text.slice(0, 3000),
         voice: str(args, 'voice') ?? 'female',
         language: str(args, 'language') ?? 'en-US',
@@ -261,24 +256,24 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
     case 'play': {
       const audioUrl = str(args, 'audio_url');
       if (!audioUrl || !/^https:\/\//.test(audioUrl)) throw new ActionError(400, '`audio_url` is an https URL of an mp3 or wav file');
-      await telnyxCallAction(cc, 'playback_start', { audio_url: audioUrl, loop: int(args, 'loop', 1, 10) });
+      await telnyxCallAction(telnyx, cc, 'playback_start', { audio_url: audioUrl, loop: int(args, 'loop', 1, 10) });
       return { ok: true };
     }
     case 'transfer': {
       const to = e164(args, 'to');
-      await telnyxCallAction(cc, 'transfer', { to, from: account.phoneNumber });
+      await telnyxCallAction(telnyx, cc, 'transfer', { to, from: account.phoneNumber });
       return { ok: true };
     }
     case 'bridge': {
       const other = await loadPhoneCall(account.projectId, str(args, 'other_call_id') ?? '');
       if (!other || other.status === 'ended') throw new ActionError(404, '`other_call_id` is not a live call of this workspace');
-      await telnyxCallAction(cc, 'bridge', { call_control_id: other.callControlId });
+      await telnyxCallAction(telnyx, cc, 'bridge', { call_control_id: other.callControlId });
       return { ok: true };
     }
     case 'record': {
       const action = str(args, 'action') ?? 'start';
-      if (action === 'stop') await telnyxCallAction(cc, 'record_stop');
-      else await telnyxCallAction(cc, 'record_start', { format: 'mp3', channels: 'dual', transcription: true, transcription_engine: 'B' });
+      if (action === 'stop') await telnyxCallAction(telnyx, cc, 'record_stop');
+      else await telnyxCallAction(telnyx, cc, 'record_start', { format: 'mp3', channels: 'dual', transcription: true, transcription_engine: 'B' });
       return { ok: true, recording: action !== 'stop' };
     }
     default:
@@ -300,6 +295,7 @@ function numberView(a: PhoneNumberAccount) {
     country: a.country,
     type: a.numberType,
     owner: a.ownerType === 'member' ? 'only me' : 'workspace',
+    carrier_account: a.managed ? 'kortix' : 'own',
     agent: a.agentName,
     inbound_calls: a.inboundCalls,
     forward_to: a.forwardTo,

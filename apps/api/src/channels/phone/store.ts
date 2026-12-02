@@ -1,5 +1,5 @@
 import { phoneCalls, phoneMessages, phoneUsageCharges } from '@kortix/db';
-import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 
 /**
@@ -260,7 +260,7 @@ export async function chargedRecordIds(ids: string[]): Promise<Set<string>> {
   const rows = await db
     .select({ id: phoneUsageCharges.recordId })
     .from(phoneUsageCharges)
-    .where(sql`${phoneUsageCharges.recordId} = any(${ids})`);
+    .where(inArray(phoneUsageCharges.recordId, ids));
   return new Set(rows.map((r) => r.id));
 }
 

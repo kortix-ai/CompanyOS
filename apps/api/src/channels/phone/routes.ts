@@ -4,7 +4,7 @@ import { emitIntegrationEvent } from '../../integrations/event-inbox';
 import { logger } from '../../lib/logger';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
 import { handlePhoneCallEvent } from './calls';
-import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber } from './numbers';
+import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber, webhookKeyForNumber } from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
 import { countInboundPhoneMessages, storePhoneMessage, updatePhoneMessage } from './store';
 import { recordChannelFailure } from '../core/delivery-health';
@@ -46,15 +46,15 @@ export function registerPhoneWebhookRoutes(): void {
       const rawBody = await c.req.text();
       const signature = c.req.header('telnyx-signature-ed25519') ?? '';
       const timestamp = c.req.header('telnyx-timestamp') ?? '';
-      if (!telnyxSignatureValid(rawBody, signature, timestamp)) {
-        logger.warn('[phone-webhook] signature verification failed', { hasSignature: Boolean(signature) });
-        return c.json({ error: 'Invalid signature' }, 401);
-      }
       let body: any;
       try {
         body = JSON.parse(rawBody);
       } catch {
         return c.json({ error: 'Invalid JSON' }, 400);
+      }
+      if (!(await signedByOurAccount(rawBody, signature, timestamp, body?.data?.payload))) {
+        logger.warn('[phone-webhook] signature verification failed', { hasSignature: Boolean(signature) });
+        return c.json({ error: 'Invalid signature' }, 401);
       }
       const eventType = String(body?.data?.event_type ?? '');
       const payload = body?.data?.payload;
@@ -88,7 +88,30 @@ export function registerPhoneWebhookRoutes(): void {
   );
 }
 
-/** An inbound text: stored, charged, and handed to the conversation's session. */
+/**
+ * Kortix's account signs most events. A number of a workspace's own Telnyx
+ * account (BYOK) is signed with that account's key: read the event's numbers
+ * and try the key of each one this environment holds.
+ */
+async function signedByOurAccount(rawBody: string, signature: string, timestamp: string, payload: unknown): Promise<boolean> {
+  if (telnyxSignatureValid(rawBody, signature, timestamp)) return true;
+  const p = (payload ?? {}) as Record<string, any>;
+  const candidates = new Set<string>();
+  const add = (v: unknown) => {
+    const n = normalizeE164(typeof v === 'string' ? v : (v as { phone_number?: unknown })?.phone_number);
+    if (n) candidates.add(n);
+  };
+  add(p.from);
+  add(p.to);
+  if (Array.isArray(p.to)) p.to.forEach(add);
+  for (const number of candidates) {
+    const key = await webhookKeyForNumber(number);
+    if (key && telnyxSignatureValid(rawBody, signature, timestamp, key)) return true;
+  }
+  return false;
+}
+
+/** An inbound text: stored and handed to the conversation's session. */
 async function receiveMessage(payload: Record<string, unknown>): Promise<{ ok: true; ignored?: true; duplicate?: true }> {
   const m = telnyxMessage(payload);
   const number = normalizeE164(m.to[0]);

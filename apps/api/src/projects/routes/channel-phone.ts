@@ -2,8 +2,14 @@
  * Phone channel (Telnyx). Each phone number is an ACCOUNT of the project's
  * `kortix_phone` connector: search, buy, list, configure and release numbers
  * here. Default, sharing and listing also work through the standard
- * connection routes. Kortix buys every number on its own Telnyx account and
- * charges the workspace what Telnyx bills, 1:1 (`channels/phone/billing.ts`).
+ * connection routes.
+ *
+ * Two ways to get a number, like the two ways to get an inbox:
+ *   - managed: Kortix buys it on its own Telnyx account and charges the
+ *     workspace's credits what Telnyx bills, 1:1 (`channels/phone/billing.ts`).
+ *   - own key (`api_key`): Kortix sets up a messaging profile and a Call
+ *     Control app in the workspace's own Telnyx account, then attaches a number
+ *     that account owns or buys one there. Telnyx bills the workspace directly.
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -23,15 +29,24 @@ import {
   reservePhoneNumber,
   revokePhoneNumberAccount,
   setPhoneRentState,
+  telnyxAccountFor,
   updatePhoneNumberAccount,
 } from '../../channels/phone/numbers';
 import {
   assignTelnyxNumberToCampaign,
+  attachTelnyxNumber,
+  detachTelnyxNumber,
+  findTelnyxNumber,
+  managedTelnyxAccount,
   orderTelnyxNumber,
+  phoneWebhookUrl,
+  provisionTelnyxAccount,
   releaseTelnyxNumber,
   searchTelnyxNumbers,
+  type TelnyxAccount,
   TelnyxApiError,
   telnyxConfigured,
+  telnyxKeyWorks,
 } from '../../channels/phone/telnyx-api';
 import { config } from '../../config';
 import { reconcileChannelConnectors } from '../../connectors/sync';
@@ -73,11 +88,11 @@ export function registerChannelPhoneRoutes(): void {
       responses: { 200: json(z.any(), 'OK'), ...errors(403, 404, 502, 503) },
     }),
     async (c: Context<AppEnv>) => {
-      const gate = await phoneProject(c);
+      const gate = await phoneProject(c, { managed: true });
       if ('response' in gate) return gate.response as never;
       const q = c.req.query();
       try {
-        const numbers = await searchTelnyxNumbers({
+        const numbers = await searchTelnyxNumbers(managedTelnyxAccount()!, {
           country: (q.country || 'US').slice(0, 2),
           type: q.type === 'toll_free' ? 'toll_free' : 'local',
           areaCode: q.area_code?.replace(/\D/g, '') || undefined,
@@ -175,7 +190,7 @@ export function registerChannelPhoneRoutes(): void {
       method: 'delete',
       path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
       tags: ['channels'],
-      summary: 'Release a phone number: it goes back to the carrier and cannot be recovered',
+      summary: 'Remove a phone number. One Kortix bought goes back to the carrier and cannot be recovered; one from the workspace\'s own Telnyx account stays there, unrouted',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), connectionId: z.string() }) },
       responses: { 200: json(z.object({ ok: z.boolean() }), 'Released'), ...errors(403, 404, 502) },
@@ -184,7 +199,10 @@ export function registerChannelPhoneRoutes(): void {
       const target = await manageableNumber(c);
       if ('response' in target) return target.response as never;
       try {
-        await releaseTelnyxNumber(target.account.numberId);
+        const telnyx = await telnyxAccountFor(target.account);
+        // A number Kortix bought goes back to the carrier; one the workspace attached stays in its account, unrouted.
+        if (target.account.createdByKortix) await releaseTelnyxNumber(telnyx, target.account.numberId);
+        else await detachTelnyxNumber(telnyx, target.account.numberId);
       } catch (err) {
         return c.json({ ...carrierError(err), error: `The carrier could not release ${target.account.phoneNumber}. Try again; the number stays until it is released.` }, 502);
       }
@@ -195,29 +213,35 @@ export function registerChannelPhoneRoutes(): void {
   );
 }
 
-/** A member of a project with the phone channel on, on a server with a carrier. */
-async function phoneProject(c: Context<AppEnv>): Promise<{ response: Response } | { loaded: LoadedProject }> {
+/** A member of a project with the phone channel on; `managed`: on a server with its own carrier account. */
+async function phoneProject(c: Context<AppEnv>, opts: { managed: boolean }): Promise<{ response: Response } | { loaded: LoadedProject }> {
   const projectId = workspaceIdParam(c) ?? '';
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
   if (!phoneChannelOn(loaded.row.metadata)) return { response: c.json(featureDisabledBody('phone_channel'), 403) };
-  if (!telnyxConfigured()) {
-    return { response: c.json({ error: 'This Kortix server has no phone carrier configured.', code: 'phone_unavailable' }, 503) };
+  if (opts.managed && !telnyxConfigured()) {
+    return {
+      response: c.json(
+        { error: "This Kortix server has no phone carrier of its own: add a number with your own Telnyx API key (api_key).", code: 'phone_key_required' },
+        400,
+      ),
+    };
   }
   return { loaded };
 }
 
 async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response } | { account: PhoneNumberAccount }> {
-  const gate = await phoneProject(c);
-  if ('response' in gate) return gate;
-  const { loaded } = gate;
-  const projectId = loaded.row.projectId;
   let body: Record<string, unknown>;
   try {
     body = normalizeJsonObject(await c.req.json());
   } catch {
     return { response: c.json({ error: 'Invalid JSON body' }, 400) };
   }
+  const ownKey = typeof body.api_key === 'string' && body.api_key.trim() ? body.api_key.trim() : null;
+  const gate = await phoneProject(c, { managed: !ownKey });
+  if ('response' in gate) return gate;
+  const { loaded } = gate;
+  const projectId = loaded.row.projectId;
   const share = body.share === 'me' ? 'me' : body.share === undefined || body.share === 'project' ? 'project' : null;
   if (!share) return { response: c.json({ error: 'share must be "me" or "project"', code: 'invalid_share' }, 400) };
   if (share === 'project') {
@@ -225,50 +249,72 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   }
   const agent = await checkAgent(loaded, body.agent_name);
   if ('error' in agent) return { response: c.json(agent, 400) };
-  const refusal = await assertPhoneSpendAllowed(projectId);
-  if (refusal) return { response: c.json({ error: refusal, code: 'insufficient_credits' }, 402) };
-
-  const country = (typeof body.country === 'string' ? body.country : 'US').toUpperCase().slice(0, 2);
-  const numberType = body.type === 'toll_free' ? 'toll_free' : 'local';
-  // A chosen number (from /available), else the first number that matches.
-  let phoneNumber = body.phone_number === undefined ? null : normalizeE164(body.phone_number);
-  if (body.phone_number !== undefined && !phoneNumber) {
+  if (!ownKey) {
+    const refusal = await assertPhoneSpendAllowed(projectId);
+    if (refusal) return { response: c.json({ error: refusal, code: 'insufficient_credits' }, 402) };
+  }
+  let requested = body.phone_number === undefined ? null : normalizeE164(body.phone_number);
+  if (body.phone_number !== undefined && !requested) {
     return { response: c.json({ error: 'phone_number is not a phone number: use E.164', code: 'invalid_phone_number' }, 400) };
   }
+  const country = (typeof body.country === 'string' ? body.country : 'US').toUpperCase().slice(0, 2);
+  const numberType = body.type === 'toll_free' ? 'toll_free' : 'local';
+
+  // The Telnyx account the number lives on: Kortix's, or the workspace's own, set up for Kortix.
+  let telnyx: TelnyxAccount;
+  if (ownKey) {
+    try {
+      if (!(await telnyxKeyWorks(ownKey))) return { response: c.json({ error: 'Telnyx refused this API key.', code: 'phone_key_invalid', provider: 'telnyx' }, 400) };
+      const webhookUrl = phoneWebhookUrl() ?? `${new URL(c.req.url).origin}/v1/webhooks/phone/telnyx`;
+      telnyx = await provisionTelnyxAccount(ownKey, `kortix-${projectId.slice(0, 8)}`, webhookUrl);
+    } catch (err) {
+      return { response: c.json(carrierError(err), 502) };
+    }
+  } else {
+    telnyx = managedTelnyxAccount()!;
+  }
+
+  let phoneNumber: string;
+  let numberId: string;
+  let createdByKortix = true;
   let monthlyCost = 0;
   let upfrontCost = 0;
   try {
-    const found = await searchTelnyxNumbers({
-      country,
-      type: numberType,
-      areaCode: typeof body.area_code === 'string' ? body.area_code.replace(/\D/g, '') || undefined : undefined,
-      contains: phoneNumber ? phoneNumber.slice(-7) : undefined,
-      limit: phoneNumber ? 20 : 1,
-    });
-    const pick = phoneNumber ? found.find((n) => n.phone_number === phoneNumber) : found[0];
-    if (!pick) {
-      return {
-        response: c.json(
-          { error: phoneNumber ? `${phoneNumber} is no longer available` : 'No number matches: try another area code or country', code: 'phone_number_unavailable' },
-          409,
-        ),
-      };
+    // A number the workspace's own account already holds is attached, not bought.
+    const owned = ownKey && requested ? await findTelnyxNumber(telnyx, requested) : null;
+    if (owned) {
+      await attachTelnyxNumber(telnyx, owned.id);
+      phoneNumber = owned.phone_number;
+      numberId = owned.id;
+      createdByKortix = false;
+    } else {
+      const found = await searchTelnyxNumbers(telnyx, {
+        country,
+        type: numberType,
+        areaCode: typeof body.area_code === 'string' ? body.area_code.replace(/\D/g, '') || undefined : undefined,
+        contains: requested ? requested.slice(-7) : undefined,
+        limit: requested ? 20 : 1,
+      });
+      const pick = requested ? found.find((n) => n.phone_number === requested) : found[0];
+      if (!pick) {
+        return {
+          response: c.json(
+            { error: requested ? `${requested} is no longer available` : 'No number matches: try another area code or country', code: 'phone_number_unavailable' },
+            409,
+          ),
+        };
+      }
+      phoneNumber = pick.phone_number;
+      monthlyCost = pick.monthly_cost ?? 0;
+      upfrontCost = pick.upfront_cost ?? 0;
+      numberId = (await orderTelnyxNumber(telnyx, { phoneNumber, reference: `kortix:${projectId}` })).id;
     }
-    phoneNumber = pick.phone_number;
-    monthlyCost = pick.monthly_cost ?? 0;
-    upfrontCost = pick.upfront_cost ?? 0;
-  } catch (err) {
-    return { response: c.json(carrierError(err), 502) };
-  }
-
-  let numberId: string;
-  try {
-    numberId = (await orderTelnyxNumber({ phoneNumber, reference: `kortix:${projectId}` })).id;
   } catch (err) {
     return { response: c.json(carrierError(err), 502) };
   }
   const undo = async () => {
-    await releaseTelnyxNumber(numberId).catch(() => undefined);
+    if (createdByKortix) await releaseTelnyxNumber(telnyx, numberId).catch(() => undefined);
+    else await detachTelnyxNumber(telnyx, numberId).catch(() => undefined);
   };
 
   await reservePhoneNumber({ projectId, phoneNumber, agentName: agent.agentName });
@@ -295,23 +341,27 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
     country,
     numberType,
     agentName: agent.agentName,
+    ownAccount: ownKey ? telnyx : null,
+    createdByKortix,
     createdBy: loaded.userId,
   }).catch(async (err) => {
-    await releasePhoneNumberClaim(projectId, phoneNumber!);
+    await releasePhoneNumberClaim(projectId, phoneNumber);
     await undo();
     throw err;
   });
 
-  // Setup and the first month now, then a month at each 30-day anniversary (worker/jobs/phone-usage.ts).
-  await chargePhoneNumberRent({ projectId, connectionId: account.connectionId, phoneNumber, period: 0, amount: upfrontCost + monthlyCost }).catch((err) =>
-    logger.warn('[phone] first rent charge failed; the sweep retries it', { error: String(err) }),
-  );
-  await setPhoneRentState(account.connectionId, { monthlyCost, period: 1, nextAt: new Date(Date.now() + RENT_PERIOD_MS).toISOString() });
-  // US carriers deliver a local number's texts once it is on a 10DLC campaign.
-  if (numberType === 'local' && country === 'US' && config.TELNYX_MESSAGING_CAMPAIGN_ID) {
-    await assignTelnyxNumberToCampaign(phoneNumber, config.TELNYX_MESSAGING_CAMPAIGN_ID).catch((err) =>
-      logger.warn('[phone] 10DLC campaign assignment failed', { error: String(err) }),
+  if (!ownKey) {
+    // Setup and the first month now, then a month at each 30-day anniversary (worker/jobs/phone-usage.ts).
+    await chargePhoneNumberRent({ projectId, connectionId: account.connectionId, phoneNumber, period: 0, amount: upfrontCost + monthlyCost }).catch((err) =>
+      logger.warn('[phone] first rent charge failed; the sweep retries it', { error: String(err) }),
     );
+    await setPhoneRentState(account.connectionId, { monthlyCost, period: 1, nextAt: new Date(Date.now() + RENT_PERIOD_MS).toISOString() });
+    // US carriers deliver a local number's texts once it is on a 10DLC campaign.
+    if (numberType === 'local' && country === 'US' && config.TELNYX_MESSAGING_CAMPAIGN_ID) {
+      await assignTelnyxNumberToCampaign(telnyx, phoneNumber, config.TELNYX_MESSAGING_CAMPAIGN_ID).catch((err) =>
+        logger.warn('[phone] 10DLC campaign assignment failed', { error: String(err) }),
+      );
+    }
   }
   return { account };
 }
@@ -412,6 +462,7 @@ function numberView(a: PhoneNumberAccount, delivery?: ChannelDeliveryHealth) {
     forward_to: a.forwardTo,
     outbound: a.outbound,
     greeting: a.greeting,
+    carrier_account: a.managed ? 'kortix' : 'own',
     created_at: a.createdAt,
     ...(delivery ? { delivery } : {}),
   };

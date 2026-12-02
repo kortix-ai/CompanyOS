@@ -344,9 +344,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'phone_channel',
     name: 'Phone channel',
     description:
-      'Give the agent a phone number on Telnyx: texts and calls to it start and continue sessions, and the agent texts, calls, presses keys, transfers and talks live from the number. Usage is charged at the carrier\'s cost.',
+      'Give the agent a phone number on Telnyx: texts and calls to it start and continue sessions, and the agent texts, calls, presses keys, transfers and talks live from the number. Buy one through Kortix, or bring your own Telnyx API key.',
     stability: 'experimental',
-    available: () => Boolean(config.TELNYX_API_KEY),
+    available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:

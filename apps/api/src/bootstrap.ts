@@ -206,10 +206,11 @@ async function startReplicaServices(kind: ProcessKind) {
   // Warm the maintenance config, so a fresh pod serves the stored config from
   // request #1, not the cold-cache default.
   await maintenanceSetting.refresh().catch(() => {});
-  // The phone channel's Telnyx webhooks follow KORTIX_URL (a local tunnel moves on every start).
+  // The phone channel's Telnyx account: its webhooks follow KORTIX_URL (a local tunnel moves on
+  // every start), and a self-hosted server configured with a key only sets up its own profile and app.
   if (serving && config.TELNYX_API_KEY && config.KORTIX_URL) {
     void import('./channels/phone/telnyx-api')
-      .then((m) => m.ensureTelnyxWebhookTargets(config.KORTIX_URL!))
+      .then((m) => m.ensureManagedTelnyxAccount(config.KORTIX_URL!))
       .then((changed) => {
         if (changed.length) appLogger.info('[phone] Telnyx webhooks now point at this API', { changed });
       })

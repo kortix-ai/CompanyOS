@@ -1,14 +1,22 @@
-import { chatChannelBindings, chatInstalls, connectorConnections, connectors } from '@kortix/db';
+import { chatChannelBindings, chatInstalls, connectionCredentials, connectorConnections, connectors } from '@kortix/db';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { revokeConnections } from '../../connectors/connection-status';
+import { decryptChannelSecret, encryptChannelSecret } from '../core/install-secrets';
+import { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy } from './format';
+import { managedTelnyxAccount, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
+
+export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy };
 
 /**
  * Phone numbers are ACCOUNTS of the project's one `kortix_phone` connector,
  * the way inboxes are accounts of `kortix_email`: one `connector_connections`
  * row per number, owned by a member ("only me") or by the project. The row's
- * metadata holds the number and how it behaves. Kortix's Telnyx key reaches
- * every number, so an account holds no credential. `chat_installs` (platform
+ * metadata holds the number and how it behaves. A managed number lives on
+ * Kortix's Telnyx account and holds no credential; a number of a workspace's
+ * own Telnyx account (BYOK) holds that account, encrypted, as its credential:
+ * its key, the profile and app Kortix set up there, and its webhook key.
+ * `chat_installs` (platform
  * `phone`, workspace = the E.164 number) is the cross-project ownership gate
  * and the inbound lookup; `chat_channel_bindings` carries the number's agent.
  */
@@ -19,11 +27,6 @@ export type PhoneInboundCalls = 'agent' | 'forward' | 'voicemail' | 'reject';
 /** Who the agent may text and call first. `replies_only`: only people who texted or called the number. */
 export type PhoneOutbound = 'replies_only' | 'any';
 
-export interface PhoneSenderPolicy {
-  mode: 'allow_all' | 'restricted';
-  /** E.164 numbers whose texts and calls reach the agent. */
-  allowedNumbers: string[];
-}
 
 /** One number account of `kortix_phone`. */
 export interface PhoneNumberAccount {
@@ -48,32 +51,11 @@ export interface PhoneNumberAccount {
   outbound: PhoneOutbound;
   /** What a voicemail greeting says; null uses the default. */
   greeting: string | null;
+  /** On Kortix's Telnyx account (billed to the workspace's credits); false: the workspace's own account. */
+  managed: boolean;
+  /** Kortix bought the number: removing it releases it. Attached (BYOK): only unrouted. */
+  createdByKortix: boolean;
   createdAt: string;
-}
-
-/** `+` then 8 to 15 digits, no leading zero: the E.164 shape. */
-const E164 = /^\+[1-9]\d{7,14}$/;
-
-/** The number in E.164 form, or null. Accepts spaces, dashes, dots and parentheses. */
-export function normalizeE164(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const compact = value.trim().replace(/[\s().-]/g, '');
-  const withPlus = compact.startsWith('+') ? compact : compact.length === 10 ? `+1${compact}` : `+${compact}`;
-  return E164.test(withPlus) ? withPlus : null;
-}
-
-export function normalizePhoneSenderPolicy(input?: Partial<PhoneSenderPolicy> | null): PhoneSenderPolicy {
-  const allowedNumbers = Array.from(
-    new Set((Array.isArray(input?.allowedNumbers) ? input.allowedNumbers : []).map(normalizeE164).filter((n): n is string => n !== null)),
-  );
-  return { mode: input?.mode === 'restricted' || allowedNumbers.length > 0 ? 'restricted' : 'allow_all', allowedNumbers };
-}
-
-/** Whether the number's sender policy lets `from` reach the agent. */
-export function isPhoneSenderAllowed(from: string, policy: PhoneSenderPolicy): boolean {
-  if (policy.mode !== 'restricted') return true;
-  const number = normalizeE164(from);
-  return number !== null && policy.allowedNumbers.includes(number);
 }
 
 type ConnectionRow = typeof connectorConnections.$inferSelect;
@@ -105,6 +87,8 @@ function toAccount(row: ConnectionRow): PhoneNumberAccount | null {
     forwardTo: str(meta.forward_to),
     outbound: meta.outbound === 'any' ? 'any' : 'replies_only',
     greeting: str(meta.greeting),
+    managed: meta.managed !== false,
+    createdByKortix: meta.created_by_kortix !== false,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -220,6 +204,9 @@ export async function insertPhoneNumberAccount(input: {
   country: string;
   numberType: 'local' | 'toll_free';
   agentName: string | null;
+  /** The workspace's own Telnyx account (BYOK), or null for Kortix's. */
+  ownAccount: TelnyxAccount | null;
+  createdByKortix: boolean;
   createdBy: string | null;
 }): Promise<PhoneNumberAccount> {
   const row = await db.transaction(async (tx) => {
@@ -262,9 +249,21 @@ export async function insertPhoneNumberAccount(input: {
           forward_to: null,
           outbound: 'replies_only',
           greeting: null,
+          managed: input.ownAccount === null,
+          created_by_kortix: input.createdByKortix,
         },
       })
       .returning();
+    if (input.ownAccount) {
+      await tx.insert(connectionCredentials).values({
+        connectorId: input.connectorId,
+        connectionId: created!.connectionId,
+        userId: null,
+        kind: 'secret',
+        valueEnc: encryptChannelSecret(input.projectId, JSON.stringify(input.ownAccount)),
+        createdBy: input.createdBy,
+      });
+    }
     return created!;
   });
   return toAccount(row)!;
@@ -327,6 +326,7 @@ export async function revokePhoneNumberAccount(account: PhoneNumberAccount): Pro
       },
       tx,
     );
+    await tx.delete(connectionCredentials).where(eq(connectionCredentials.connectionId, account.connectionId));
     if (!account.isDefault) return;
     const [next] = await tx
       .select({ connectionId: connectorConnections.connectionId })
@@ -379,4 +379,39 @@ export async function listAllPhoneNumberRows(): Promise<Array<{ connectionId: st
     .from(connectorConnections)
     .where(and(eq(connectorConnections.status, 'active'), sql`${connectorConnections.metadata} ? 'phone_number'`, sql`${connectorConnections.metadata} ? 'number_id'`));
   return rows.map((r) => ({ ...r, metadata: (r.metadata ?? {}) as Record<string, unknown> }));
+}
+
+/**
+ * The Telnyx account a number acts through: Kortix's for a managed number,
+ * the workspace's own (decrypted from the number's credential) for BYOK.
+ */
+export async function telnyxAccountFor(account: Pick<PhoneNumberAccount, 'managed' | 'connectionId' | 'projectId'>): Promise<TelnyxAccount> {
+  if (account.managed) {
+    const managed = managedTelnyxAccount();
+    if (!managed) throw new TelnyxApiError({ message: 'this Kortix server has no phone carrier configured', status: 503, code: null, path: '' });
+    return managed;
+  }
+  const [row] = await db
+    .select({ valueEnc: connectionCredentials.valueEnc })
+    .from(connectionCredentials)
+    .where(eq(connectionCredentials.connectionId, account.connectionId))
+    .limit(1);
+  if (!row) throw new TelnyxApiError({ message: "the number's Telnyx key is missing: add the number again with the key", status: 409, code: null, path: '' });
+  return JSON.parse(decryptChannelSecret(account.projectId, row.valueEnc)) as TelnyxAccount;
+}
+
+/** The Telnyx account of a number's account, by its connection id. */
+export async function telnyxAccountForConnection(projectId: string, connectionId: string): Promise<TelnyxAccount> {
+  const account = await loadPhoneNumberAccount(projectId, connectionId);
+  if (!account) throw new TelnyxApiError({ message: 'the phone number was removed', status: 404, code: null, path: '' });
+  return telnyxAccountFor(account);
+}
+
+/** The webhook key of the Telnyx account that holds `phoneNumber` in this environment, or null. */
+export async function webhookKeyForNumber(phoneNumber: string): Promise<string | null> {
+  const projectId = await resolveProjectForPhoneNumber(phoneNumber);
+  if (!projectId) return null;
+  const account = await loadPhoneNumberAccountForNumber(projectId, phoneNumber);
+  if (!account || account.managed) return null;
+  return (await telnyxAccountFor(account).catch(() => null))?.publicKey ?? null;
 }

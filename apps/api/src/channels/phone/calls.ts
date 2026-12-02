@@ -4,7 +4,15 @@ import { logger } from '../../lib/logger';
 import { signChannelState } from '../core/signed-state';
 import { assertPhoneSpendAllowed } from './billing';
 import { closePhoneMedia } from './media';
-import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, type PhoneNumberAccount, resolveProjectForPhoneNumber } from './numbers';
+import {
+  isPhoneSenderAllowed,
+  loadPhoneNumberAccountForNumber,
+  normalizeE164,
+  type PhoneNumberAccount,
+  resolveProjectForPhoneNumber,
+  telnyxAccountFor,
+  telnyxAccountForConnection,
+} from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
 import {
   appendToPhoneCall,
@@ -105,7 +113,8 @@ export async function placePhoneCall(input: {
   if ((input.mode === 'agent' || input.mode === 'stream') && !input.sessionId) {
     throw new PhoneCallRefusal(`a ${input.mode} call talks from a session: place it from inside a session`);
   }
-  const refusal = await assertPhoneSpendAllowed(account.projectId);
+  // A number of the workspace's own Telnyx account is billed there, not to credits.
+  const refusal = account.managed ? await assertPhoneSpendAllowed(account.projectId) : null;
   if (refusal) throw new PhoneCallRefusal(refusal);
   const state: PhoneClientState = {
     p: account.projectId,
@@ -114,7 +123,7 @@ export async function placePhoneCall(input: {
     ...(input.sessionId ? { s: input.sessionId } : {}),
     ...(input.mode === 'stream' ? { sp: input.streamPort ?? 8090, sh: input.streamPath ?? '/' } : {}),
   };
-  const leg = await dialTelnyx({
+  const leg = await dialTelnyx(await telnyxAccountFor(account), {
     from: account.phoneNumber,
     to,
     clientState: encodeClientState(state),
@@ -157,7 +166,9 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
     case 'call.speak.ended':
       // The voicemail greeting finished: record the message, with a transcript.
       if (state?.m === 'voicemail' && !state.r) {
-        await telnyxCallAction(cc, 'record_start', {
+        const telnyx = row ? await telnyxAccountForConnection(row.projectId, row.connectionId) : null;
+        if (!telnyx) return;
+        await telnyxCallAction(telnyx, cc, 'record_start', {
           format: 'mp3',
           channels: 'single',
           play_beep: true,
@@ -244,8 +255,10 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
   // Another environment's number, or none: not ours to answer.
   if (!number || !projectId) return;
   const account = await loadPhoneNumberAccountForNumber(projectId, number);
-  if (!account || !(await phoneChannelOnForProject(projectId)) || !isPhoneSenderAllowed(from, account.senderPolicy) || account.inboundCalls === 'reject') {
-    await telnyxCallAction(cc, 'reject', { cause: 'CALL_REJECTED' }).catch(() => undefined);
+  if (!account) return;
+  const telnyx = await telnyxAccountFor(account);
+  if (!(await phoneChannelOnForProject(projectId)) || !isPhoneSenderAllowed(from, account.senderPolicy) || account.inboundCalls === 'reject') {
+    await telnyxCallAction(telnyx, cc, 'reject', { cause: 'CALL_REJECTED' }).catch(() => undefined);
     return;
   }
   const mode: PhoneCallMode = account.inboundCalls === 'agent' ? 'agent' : account.inboundCalls;
@@ -282,7 +295,7 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
       }),
     );
   }
-  await telnyxCallAction(cc, 'answer', answer).catch((err) => {
+  await telnyxCallAction(telnyx, cc, 'answer', answer).catch((err) => {
     logger.warn('[phone] answer failed', { cc, error: err instanceof TelnyxApiError ? err.message : String(err) });
   });
 }
@@ -290,14 +303,15 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
 async function afterInboundAnswer(call: PhoneCallRow, state: PhoneClientState): Promise<void> {
   const account = await loadPhoneNumberAccountForNumber(call.projectId, call.number);
   if (!account) return;
+  const telnyx = await telnyxAccountFor(account);
   if (state.m === 'forward' && account.forwardTo) {
-    await telnyxCallAction(call.callControlId, 'transfer', { to: account.forwardTo, from: account.phoneNumber }).catch((err) =>
+    await telnyxCallAction(telnyx, call.callControlId, 'transfer', { to: account.forwardTo, from: account.phoneNumber }).catch((err) =>
       logger.warn('[phone] forward failed', { error: String(err) }),
     );
     return;
   }
   if (state.m === 'voicemail' || (state.m === 'forward' && !account.forwardTo)) {
-    await telnyxCallAction(call.callControlId, 'speak', {
+    await telnyxCallAction(telnyx, call.callControlId, 'speak', {
       payload: account.greeting ?? DEFAULT_GREETING,
       voice: 'female',
       language: 'en-US',

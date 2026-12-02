@@ -1,18 +1,25 @@
 /**
  * Telnyx, the phone channel's carrier: numbers (search, order, release),
- * text messages (SMS/MMS), Call Control commands and the webhook signature.
+ * text messages (SMS/MMS), Call Control commands, detail records and the
+ * webhook signature.
  *
- * One Kortix account (`TELNYX_API_KEY`). Each environment has its own
- * messaging profile and Call Control app, so a number's events reach the
- * environment that bought it. Every request carries a timeout; a refusal is a
- * `TelnyxApiError` with Telnyx's own reason.
+ * Every call names the Telnyx account it acts on (`TelnyxAccount`):
+ *   - managed: Kortix's account (`TELNYX_API_KEY`), the one Kortix bills
+ *     workspaces for. Each environment has its own messaging profile and Call
+ *     Control app, so a number's events reach the environment that bought it.
+ *     On self-host the operator's own key is the managed account, and Kortix
+ *     bills nothing.
+ *   - a workspace's own (BYOK): its key and the profile and app Kortix set up
+ *     in its account (`provisionTelnyxAccount`), stored encrypted on the
+ *     number's account. Telnyx bills that workspace directly.
+ *
+ * Every request carries a timeout; a refusal is a `TelnyxApiError` with
+ * Telnyx's own reason.
  */
-import { createPublicKey, verify } from 'node:crypto';
 import { config } from '../../config';
+import { ed25519SignatureValid } from './signature';
 
 const TELNYX_REQUEST_TIMEOUT_MS = 15_000;
-/** A webhook signed further than this from now is refused: a replay. */
-const SIGNATURE_WINDOW_S = 5 * 60;
 
 export class TelnyxApiError extends Error {
   readonly status: number | null;
@@ -37,9 +44,37 @@ export function phoneWebhookUrl(): string | undefined {
   return config.KORTIX_URL ? `${config.KORTIX_URL.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx` : undefined;
 }
 
-/** Whether this server can add numbers: a key and this environment's profiles. */
+/** One Telnyx account and the profile and app Kortix uses in it. */
+export interface TelnyxAccount {
+  apiKey: string;
+  messagingProfileId: string;
+  callControlAppId: string;
+  /** The account's Ed25519 webhook key (base64). */
+  publicKey: string | null;
+}
+
+/** What `provisionTelnyxAccount` found or made at boot, for a server configured with a key only (self-host). */
+let provisionedManaged: Omit<TelnyxAccount, 'apiKey'> | null = null;
+
+/** Kortix's own account (or a self-host operator's), or null when the server has no carrier. */
+export function managedTelnyxAccount(): TelnyxAccount | null {
+  const apiKey = config.TELNYX_API_KEY;
+  if (!apiKey) return null;
+  const messagingProfileId = config.TELNYX_MESSAGING_PROFILE_ID || provisionedManaged?.messagingProfileId;
+  const callControlAppId = config.TELNYX_CALL_CONTROL_APP_ID || provisionedManaged?.callControlAppId;
+  if (!messagingProfileId || !callControlAppId) return null;
+  return { apiKey, messagingProfileId, callControlAppId, publicKey: config.TELNYX_PUBLIC_KEY || provisionedManaged?.publicKey || null };
+}
+
+/** Whether this server can add numbers on its own account. */
 export function telnyxConfigured(): boolean {
-  return Boolean(config.TELNYX_API_KEY && config.TELNYX_MESSAGING_PROFILE_ID && config.TELNYX_CALL_CONTROL_APP_ID);
+  return managedTelnyxAccount() !== null;
+}
+
+export function requireManaged(): TelnyxAccount {
+  const account = managedTelnyxAccount();
+  if (!account) throw new TelnyxApiError({ message: 'Telnyx is not configured on this server', status: null, code: null, path: '' });
+  return account;
 }
 
 /** Telnyx's readable reason for a refused request, or null. */
@@ -62,11 +97,10 @@ function queryString(query: Query | undefined): string {
 }
 
 async function telnyxRequest<T>(
+  apiKey: string,
   path: string,
   init: { method?: string; body?: unknown; query?: Query } = {},
 ): Promise<T> {
-  const apiKey = config.TELNYX_API_KEY;
-  if (!apiKey) throw new TelnyxApiError({ message: 'Telnyx is not configured on this server', status: null, code: null, path });
   const url = `${config.TELNYX_API_URL.replace(/\/+$/, '')}${path}${queryString(init.query)}`;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), TELNYX_REQUEST_TIMEOUT_MS);
@@ -127,14 +161,14 @@ export interface TelnyxAvailableNumber {
   monthly_cost: number | null;
 }
 
-export async function searchTelnyxNumbers(input: {
+export async function searchTelnyxNumbers(account: TelnyxAccount, input: {
   country: string;
   type: 'local' | 'toll_free';
   areaCode?: string;
   contains?: string;
   limit?: number;
 }): Promise<TelnyxAvailableNumber[]> {
-  const r = await telnyxRequest<{ data: any[] }>('/available_phone_numbers', {
+  const r = await telnyxRequest<{ data: any[] }>(account.apiKey, '/available_phone_numbers', {
     query: {
       'filter[country_code]': input.country.toUpperCase(),
       'filter[phone_number_type]': input.type,
@@ -161,43 +195,75 @@ export interface TelnyxNumber {
 }
 
 /**
- * Order one number onto this environment's profiles and wait until it is
+ * Order one number onto the account's profile and app and wait until it is
  * active (an order settles in seconds). `reference` tags it with its owner.
  */
-export async function orderTelnyxNumber(input: { phoneNumber: string; reference: string }): Promise<TelnyxNumber> {
-  const order = await telnyxRequest<{ data: { id: string; status: string } }>('/number_orders', {
+export async function orderTelnyxNumber(account: TelnyxAccount, input: { phoneNumber: string; reference: string }): Promise<TelnyxNumber> {
+  const order = await telnyxRequest<{ data: { id: string; status: string } }>(account.apiKey, '/number_orders', {
     method: 'POST',
     body: {
       phone_numbers: [{ phone_number: input.phoneNumber }],
-      messaging_profile_id: config.TELNYX_MESSAGING_PROFILE_ID,
-      connection_id: config.TELNYX_CALL_CONTROL_APP_ID,
+      messaging_profile_id: account.messagingProfileId,
+      connection_id: account.callControlAppId,
       customer_reference: input.reference,
     },
   });
   let status = order.data.status;
   for (let attempt = 0; status === 'pending' && attempt < 20; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    status = (await telnyxRequest<{ data: { status: string } }>(`/number_orders/${encodeURIComponent(order.data.id)}`)).data.status;
+    status = (await telnyxRequest<{ data: { status: string } }>(account.apiKey, `/number_orders/${encodeURIComponent(order.data.id)}`)).data.status;
   }
   if (status !== 'success') {
     throw new TelnyxApiError({ message: `the number order ended ${status}`, status: 409, code: null, path: '/number_orders' });
   }
-  const number = await findTelnyxNumber(input.phoneNumber);
+  const number = await findTelnyxNumber(account, input.phoneNumber);
   if (!number) throw new TelnyxApiError({ message: 'the ordered number is not on the account', status: 409, code: null, path: '/phone_numbers' });
   return number;
 }
 
-export async function findTelnyxNumber(phoneNumber: string): Promise<TelnyxNumber | null> {
-  const r = await telnyxRequest<{ data: TelnyxNumber[] }>('/phone_numbers', {
+export async function findTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>, phoneNumber: string): Promise<TelnyxNumber | null> {
+  const r = await telnyxRequest<{ data: TelnyxNumber[] }>(account.apiKey, '/phone_numbers', {
     query: { 'filter[phone_number]': phoneNumber },
   });
   return r.data?.[0] ?? null;
 }
 
+/** The account's own numbers that text and call, for a workspace that brings its key. */
+export async function listTelnyxAccountNumbers(account: Pick<TelnyxAccount, 'apiKey'>): Promise<Array<{ id: string; phone_number: string; connection_id: string | null; messaging_profile_id: string | null }>> {
+  const r = await telnyxRequest<{ data: Array<Record<string, any>> }>(account.apiKey, '/phone_numbers', { query: { 'page[size]': 250 } });
+  return (r.data ?? []).map((n) => ({
+    id: String(n.id),
+    phone_number: String(n.phone_number),
+    connection_id: typeof n.connection_id === 'string' && n.connection_id ? n.connection_id : null,
+    messaging_profile_id: typeof n.messaging_profile_id === 'string' && n.messaging_profile_id ? n.messaging_profile_id : null,
+  }));
+}
+
+/** Route an existing number of the account to Kortix: its texts to the profile, its calls to the app. */
+export async function attachTelnyxNumber(account: TelnyxAccount, numberId: string): Promise<void> {
+  await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}/messaging`, {
+    method: 'PATCH',
+    body: { messaging_profile_id: account.messagingProfileId },
+  });
+  await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}`, {
+    method: 'PATCH',
+    body: { connection_id: account.callControlAppId },
+  });
+}
+
+/** Unroute a number Kortix did not buy: it stays in its account, with no profile and no app. */
+export async function detachTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>, numberId: string): Promise<void> {
+  await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}/messaging`, {
+    method: 'PATCH',
+    body: { messaging_profile_id: null },
+  }).catch(() => undefined);
+  await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}`, { method: 'PATCH', body: { connection_id: null } }).catch(() => undefined);
+}
+
 /** Release the number back to Telnyx. A number already gone is not an error. */
-export async function releaseTelnyxNumber(id: string): Promise<void> {
+export async function releaseTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>, id: string): Promise<void> {
   try {
-    await telnyxRequest(`/phone_numbers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(id)}`, { method: 'DELETE' });
   } catch (err) {
     if (err instanceof TelnyxApiError && err.status === 404) return;
     throw err;
@@ -208,9 +274,9 @@ export async function releaseTelnyxNumber(id: string): Promise<void> {
  * Attach a number to a 10DLC campaign, so US carriers deliver its texts.
  * A number is attached once; attaching it again is not an error.
  */
-export async function assignTelnyxNumberToCampaign(phoneNumber: string, campaignId: string): Promise<void> {
+export async function assignTelnyxNumberToCampaign(account: Pick<TelnyxAccount, 'apiKey'>, phoneNumber: string, campaignId: string): Promise<void> {
   try {
-    await telnyxRequest('/10dlc/phone_number_campaigns', { method: 'POST', body: { phoneNumber, campaignId } });
+    await telnyxRequest(account.apiKey, '/10dlc/phone_number_campaigns', { method: 'POST', body: { phoneNumber, campaignId } });
   } catch (err) {
     if (err instanceof TelnyxApiError && err.status === 409) return;
     throw err;
@@ -265,13 +331,13 @@ export function telnyxMessage(m: any): TelnyxMessage {
   };
 }
 
-export async function sendTelnyxMessage(input: {
+export async function sendTelnyxMessage(account: Pick<TelnyxAccount, 'apiKey'>, input: {
   from: string;
   to: string;
   text?: string;
   mediaUrls?: string[];
 }): Promise<TelnyxMessage> {
-  const r = await telnyxRequest<{ data: unknown }>('/messages', {
+  const r = await telnyxRequest<{ data: unknown }>(account.apiKey, '/messages', {
     method: 'POST',
     body: {
       from: input.from,
@@ -284,8 +350,8 @@ export async function sendTelnyxMessage(input: {
   return telnyxMessage(r.data);
 }
 
-export async function getTelnyxMessage(id: string): Promise<TelnyxMessage> {
-  const r = await telnyxRequest<{ data: unknown }>(`/messages/${encodeURIComponent(id)}`);
+export async function getTelnyxMessage(account: Pick<TelnyxAccount, 'apiKey'>, id: string): Promise<TelnyxMessage> {
+  const r = await telnyxRequest<{ data: unknown }>(account.apiKey, `/messages/${encodeURIComponent(id)}`);
   return telnyxMessage(r.data);
 }
 
@@ -309,7 +375,10 @@ export function telnyxStreamParams(url: string) {
   };
 }
 
-export async function dialTelnyx(input: {
+/** The longest call Kortix places: a call that is never hung up cannot run up a bill forever. */
+const MAX_CALL_SECS = 2 * 60 * 60;
+
+export async function dialTelnyx(account: TelnyxAccount, input: {
   from: string;
   to: string;
   /** Opaque state Telnyx returns on every event of the call (base64). */
@@ -319,14 +388,15 @@ export async function dialTelnyx(input: {
   detectMachine?: boolean;
   timeoutSecs?: number;
 }): Promise<TelnyxCallLeg> {
-  const r = await telnyxRequest<{ data: TelnyxCallLeg }>('/calls', {
+  const r = await telnyxRequest<{ data: TelnyxCallLeg }>(account.apiKey, '/calls', {
     method: 'POST',
     body: {
-      connection_id: config.TELNYX_CALL_CONTROL_APP_ID,
+      connection_id: account.callControlAppId,
       from: input.from,
       to: input.to,
       client_state: input.clientState,
       timeout_secs: input.timeoutSecs ?? 30,
+      time_limit_secs: MAX_CALL_SECS,
       ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl(), webhook_url_method: 'POST' } : {}),
       ...(input.detectMachine ? { answering_machine_detection: 'detect' } : {}),
       ...(input.streamUrl ? telnyxStreamParams(input.streamUrl) : {}),
@@ -336,13 +406,21 @@ export async function dialTelnyx(input: {
 }
 
 /** One Call Control command on a live call leg (`answer`, `hangup`, `send_dtmf`, …). */
-export async function telnyxCallAction(callControlId: string, action: string, body: Record<string, unknown> = {}): Promise<void> {
-  await telnyxRequest(`/calls/${encodeURIComponent(callControlId)}/actions/${action}`, { method: 'POST', body });
+export async function telnyxCallAction(
+  account: Pick<TelnyxAccount, 'apiKey'>,
+  callControlId: string,
+  action: string,
+  body: Record<string, unknown> = {},
+): Promise<void> {
+  await telnyxRequest(account.apiKey, `/calls/${encodeURIComponent(callControlId)}/actions/${action}`, { method: 'POST', body });
 }
 
 /** A short-lived URL of a call recording's audio. */
-export async function getTelnyxRecording(id: string): Promise<{ id: string; url: string | null; duration_ms: number | null; status: string }> {
-  const r = await telnyxRequest<{ data: any }>(`/recordings/${encodeURIComponent(id)}`);
+export async function getTelnyxRecording(
+  account: Pick<TelnyxAccount, 'apiKey'>,
+  id: string,
+): Promise<{ id: string; url: string | null; duration_ms: number | null; status: string }> {
+  const r = await telnyxRequest<{ data: any }>(account.apiKey, `/recordings/${encodeURIComponent(id)}`);
   return {
     id: r.data.id,
     url: r.data.download_urls?.mp3 ?? r.data.download_urls?.wav ?? null,
@@ -384,12 +462,14 @@ function detailRecord(recordType: TelnyxBilledRecordType, r: Record<string, any>
   };
 }
 
-/** One record type's records of the last two UTC days, every page. */
+/** One record type's records of the last two UTC days on Kortix's account, every page. */
 export async function listTelnyxDetailRecords(recordType: TelnyxBilledRecordType): Promise<TelnyxDetailRecord[]> {
+  const account = managedTelnyxAccount();
+  if (!account) return [];
   const out: TelnyxDetailRecord[] = [];
   for (const range of ['yesterday', 'today']) {
     for (let page = 1; page <= 200; page++) {
-      const r = await telnyxRequest<{ data: Array<Record<string, any>>; meta?: { total_pages?: number } }>('/detail_records', {
+      const r = await telnyxRequest<{ data: Array<Record<string, any>>; meta?: { total_pages?: number } }>(account.apiKey, '/detail_records', {
         query: { 'filter[record_type]': recordType, 'filter[date_range]': range, 'page[number]': page, 'page[size]': 50 },
       });
       for (const row of r.data ?? []) out.push(detailRecord(recordType, row));
@@ -399,65 +479,137 @@ export async function listTelnyxDetailRecords(recordType: TelnyxBilledRecordType
   return out;
 }
 
-// ── Webhook targets ────────────────────────────────────────────────────────
+// ── Provisioning: the profile and app Kortix uses in an account ────────────
 
 /**
- * Point this environment's messaging profile and Call Control app at
- * `<origin>/v1/webhooks/phone/telnyx` when they point elsewhere. A local stack's
- * tunnel URL changes on every start; a deployed one never moves, so there the
- * check changes nothing. Returns the targets it changed.
+ * Find or make, in the account of `apiKey`, the messaging profile, outbound
+ * voice profile and Call Control app named `name`, pointed at `webhookUrl`,
+ * and read the account's webhook key. Idempotent: a second run finds what the
+ * first made and only corrects a webhook URL that moved. Serves a workspace
+ * that brings its own key and a self-hosted server configured with a key only.
  */
-export async function ensureTelnyxWebhookTargets(origin: string): Promise<string[]> {
-  if (!telnyxConfigured()) return [];
+export async function provisionTelnyxAccount(apiKey: string, name: string, webhookUrl: string): Promise<TelnyxAccount> {
+  const named = <T extends { name?: string; application_name?: string }>(rows: T[]) =>
+    rows.find((r) => (r.name ?? r.application_name) === name) ?? null;
+
+  const profiles = await telnyxRequest<{ data: Array<{ id: string; name: string; webhook_url: string | null }> }>(apiKey, '/messaging_profiles', {
+    query: { 'page[size]': 250 },
+  });
+  let profile = named(profiles.data ?? []);
+  if (!profile) {
+    profile = (
+      await telnyxRequest<{ data: { id: string; name: string; webhook_url: string | null } }>(apiKey, '/messaging_profiles', {
+        method: 'POST',
+        body: { name, enabled: true, webhook_url: webhookUrl, webhook_api_version: '2', whitelisted_destinations: ['US', 'CA'] },
+      })
+    ).data;
+  } else if (profile.webhook_url !== webhookUrl) {
+    await telnyxRequest(apiKey, `/messaging_profiles/${encodeURIComponent(profile.id)}`, { method: 'PATCH', body: { webhook_url: webhookUrl } });
+  }
+
+  const voiceProfiles = await telnyxRequest<{ data: Array<{ id: string; name: string }> }>(apiKey, '/outbound_voice_profiles', { query: { 'page[size]': 250 } });
+  let voice = named(voiceProfiles.data ?? []);
+  if (!voice) {
+    voice = (
+      await telnyxRequest<{ data: { id: string; name: string } }>(apiKey, '/outbound_voice_profiles', {
+        method: 'POST',
+        body: { name, traffic_type: 'conversational', service_plan: 'global', whitelisted_destinations: ['US', 'CA'] },
+      })
+    ).data;
+  }
+
+  const apps = await telnyxRequest<{
+    data: Array<{ id: string; application_name: string; webhook_event_url: string | null; call_cost_in_webhooks?: boolean }>;
+  }>(apiKey, '/call_control_applications', { query: { 'page[size]': 250 } });
+  let app = named(apps.data ?? []);
+  // `call_cost_in_webhooks`: each call reports its cost, shown on the call's row.
+  if (!app) {
+    app = (
+      await telnyxRequest<{ data: { id: string; application_name: string; webhook_event_url: string | null } }>(apiKey, '/call_control_applications', {
+        method: 'POST',
+        body: {
+          application_name: name,
+          webhook_event_url: webhookUrl,
+          webhook_api_version: '2',
+          webhook_timeout_secs: 10,
+          anchorsite_override: 'Latency',
+          call_cost_in_webhooks: true,
+          outbound: { outbound_voice_profile_id: voice.id },
+        },
+      })
+    ).data;
+  } else if (app.webhook_event_url !== webhookUrl || app.call_cost_in_webhooks !== true) {
+    await telnyxRequest(apiKey, `/call_control_applications/${encodeURIComponent(app.id)}`, {
+      method: 'PATCH',
+      body: { webhook_event_url: webhookUrl, call_cost_in_webhooks: true },
+    });
+  }
+
+  const key = await telnyxRequest<{ data: { public: string } }>(apiKey, '/public_key');
+  return { apiKey, messagingProfileId: profile.id, callControlAppId: app.id, publicKey: key.data.public ?? null };
+}
+
+/**
+ * At boot: point this server's account at `<origin>/v1/webhooks/phone/telnyx`.
+ * With profile ids in the environment (Kortix's deployments), only their
+ * webhook URLs are corrected: a local tunnel moves on every start, a deployed
+ * one never does. With a key only (self-host), the server finds or makes its
+ * own profile and app (`kortix-<host>`) and reads the webhook key.
+ */
+export async function ensureManagedTelnyxAccount(origin: string): Promise<string[]> {
+  const apiKey = config.TELNYX_API_KEY;
+  if (!apiKey) return [];
   const url = `${origin.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx`;
+  if (!config.TELNYX_MESSAGING_PROFILE_ID || !config.TELNYX_CALL_CONTROL_APP_ID) {
+    const host = new URL(origin).hostname.replace(/[^a-z0-9.-]/gi, '').slice(0, 60) || 'self-host';
+    const account = await provisionTelnyxAccount(apiKey, `kortix-${host}`, url);
+    provisionedManaged = { messagingProfileId: account.messagingProfileId, callControlAppId: account.callControlAppId, publicKey: account.publicKey };
+    return ['provisioned'];
+  }
   const changed: string[] = [];
-  const profile = await telnyxRequest<{ data: { webhook_url: string | null } }>(`/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID!)}`);
+  const profile = await telnyxRequest<{ data: { webhook_url: string | null } }>(apiKey, `/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID)}`);
   if (profile.data.webhook_url !== url) {
-    await telnyxRequest(`/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID!)}`, { method: 'PATCH', body: { webhook_url: url } });
+    await telnyxRequest(apiKey, `/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID)}`, { method: 'PATCH', body: { webhook_url: url } });
     changed.push('messaging_profile');
   }
-  // `call_cost_in_webhooks`: Telnyx reports each call's cost (`call.cost`), which billing charges 1:1.
   const app = await telnyxRequest<{ data: { webhook_event_url: string | null; call_cost_in_webhooks?: boolean } }>(
-    `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`,
+    apiKey,
+    `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID)}`,
   );
   if (app.data.webhook_event_url !== url || app.data.call_cost_in_webhooks !== true) {
-    await telnyxRequest(`/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID!)}`, {
+    await telnyxRequest(apiKey, `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID)}`, {
       method: 'PATCH',
       body: { webhook_event_url: url, call_cost_in_webhooks: true },
     });
     changed.push('call_control_application');
   }
+  if (!config.TELNYX_PUBLIC_KEY) {
+    const key = await telnyxRequest<{ data: { public: string } }>(apiKey, '/public_key');
+    provisionedManaged = { messagingProfileId: config.TELNYX_MESSAGING_PROFILE_ID, callControlAppId: config.TELNYX_CALL_CONTROL_APP_ID, publicKey: key.data.public };
+  }
   return changed;
+}
+
+/** Whether `apiKey` opens a Telnyx account: a workspace's key is checked before anything is set up with it. */
+export async function telnyxKeyWorks(apiKey: string): Promise<boolean> {
+  try {
+    await telnyxRequest(apiKey, '/balance');
+    return true;
+  } catch (err) {
+    if (err instanceof TelnyxApiError && (err.status === 401 || err.status === 403)) return false;
+    throw err;
+  }
 }
 
 // ── Webhook signature ──────────────────────────────────────────────────────
 
-let cachedKey: { b64: string; key: ReturnType<typeof createPublicKey> } | null = null;
-
-/**
- * Telnyx signs `<timestamp>|<raw body>` with the account's Ed25519 key
- * (headers `telnyx-signature-ed25519`, base64, and `telnyx-timestamp`, seconds).
- */
+/** Telnyx's signature with `keyB64`, by default Kortix's own account's key. */
 export function telnyxSignatureValid(
   rawBody: string,
   signature: string,
   timestamp: string,
-  keyB64: string | undefined = config.TELNYX_PUBLIC_KEY,
+  keyB64: string | null | undefined = managedTelnyxAccount()?.publicKey,
   nowMs: number = Date.now(),
 ): boolean {
-  if (!keyB64 || !signature || !/^\d{1,12}$/.test(timestamp)) return false;
-  if (Math.abs(nowMs / 1000 - Number(timestamp)) > SIGNATURE_WINDOW_S) return false;
-  try {
-    if (cachedKey?.b64 !== keyB64) {
-      const raw = Buffer.from(keyB64, 'base64');
-      if (raw.length !== 32) return false;
-      cachedKey = {
-        b64: keyB64,
-        key: createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]), format: 'der', type: 'spki' }),
-      };
-    }
-    return verify(null, Buffer.from(`${timestamp}|${rawBody}`), cachedKey.key, Buffer.from(signature, 'base64'));
-  } catch {
-    return false;
-  }
+  return ed25519SignatureValid(rawBody, signature, timestamp, keyB64, nowMs);
 }

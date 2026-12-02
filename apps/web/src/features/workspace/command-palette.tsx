@@ -21,6 +21,7 @@ import {
   CommandItem,
   CommandList,
   CommandShortcut,
+  commandScore,
   useCommandState,
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
@@ -266,13 +267,24 @@ function sanitizeCmdkValue(value: string): string {
  */
 function ThemeHighlightPreview({
   themeByValue,
+  pageValues,
   onPreview,
 }: {
   themeByValue: ReadonlyMap<string, InterfaceThemeId>;
+  /** Every row value the current page renders (lowercased, as the core stores it). */
+  pageValues: ReadonlySet<string>;
   onPreview: (id: InterfaceThemeId | null) => void;
 }) {
   const highlighted = useCommandState((state) => state.value);
-  const themeId = themeByValue.get(highlighted) ?? null;
+  // The row the core highlights on its own as the page opens is not a choice:
+  // previewing it would repaint the page before the user moves. Mounted with
+  // `key={page}`, so each sub-command palette starts fresh.
+  const [firstHighlighted, setFirstHighlighted] = useState<string | null>(null);
+  // Only a row of this page counts: on mount the core still holds the
+  // previous page's row for a render.
+  if (firstHighlighted === null && pageValues.has(highlighted)) setFirstHighlighted(highlighted);
+  const moved = firstHighlighted !== null && highlighted !== firstHighlighted;
+  const themeId = moved ? (themeByValue.get(highlighted) ?? null) : null;
 
   useEffect(() => {
     onPreview(themeId);
@@ -291,6 +303,18 @@ export function buildPaletteSearchText(item: { label: string; keywords?: string 
  * `rootSuggestionItems` and `buildRootSuggestions` are the only readers.
  */
 export const ROOT_SUGGESTION_LIMIT = 8;
+
+/**
+ * The palette's row score: the command core's own, with session rows (cmdk
+ * value `session …`) weighted down. The core re-sorts groups by their best
+ * row's score, so without the weight a session title that matches the query
+ * well lifts the Sessions group above the commands. Commands lead; sessions
+ * still rank among themselves.
+ */
+export function paletteScore(value: string, search: string): number {
+  const score = commandScore(value, search);
+  return value.startsWith('session ') ? score * 0.01 : score;
+}
 
 /**
  * The scale pulse when a sub-command palette opens or closes: the panel dips
@@ -979,7 +1003,11 @@ export function CommandPalette() {
   const { sessions: serverSessionMatches } = useProjectSessions(projectId ?? '', {
     q: debouncedQuery,
     limit: 20,
-    enabled: open && !!projectId && debouncedQuery.length > 0,
+    enabled:
+      open &&
+      !!projectId &&
+      (page === 'root' || page === 'sessions') &&
+      debouncedQuery.length > 0,
   });
   /**
    * The open change requests, for the count on the "Review changes" row.
@@ -1367,6 +1395,15 @@ export function CommandPalette() {
       wallpapers: visible.filter((item) => item.kind === 'wallpaper'),
     };
   }, [appearanceItems, query]);
+  const appearancePageValues = useMemo(
+    () =>
+      new Set(
+        [...filteredAppearance.themes, ...filteredAppearance.wallpapers].map((item) =>
+          buildPaletteSearchText(item).trim().toLowerCase(),
+        ),
+      ),
+    [filteredAppearance],
+  );
   const appearanceSettingsVisible = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const haystack = `appearance settings ${tPalette('appearanceSettings')}`.toLowerCase();
@@ -2458,6 +2495,7 @@ export function CommandPalette() {
         // The pulse: a sub-command palette opening or closing dips the panel
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
+        filter={paletteScore}
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
           'transition-transform duration-(--duration-fast) ease-(--ease-out) motion-reduce:transition-none',
@@ -2512,7 +2550,9 @@ export function CommandPalette() {
               the edge — under the fade. The margin stops it clear of it. */}
           <CommandList className="max-h-none overflow-visible [&_[cmdk-item]]:scroll-my-10">
             <ThemeHighlightPreview
+              key={page}
               themeByValue={themeByHighlightValue}
+              pageValues={appearancePageValues}
               onPreview={previewInterfaceTheme}
             />
             {page === 'root' && (

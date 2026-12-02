@@ -4,7 +4,7 @@
  * composer's voice glow. Light tints of the ring blue (the brand accent:
  * mobile has no wallpaper to take colours from), shaded into white on light
  * and black on dark, widen and brighten with the newest microphone level, and
- * never rise past 55% of the card's height.
+ * never rise past 70% of the card's height.
  *
  * It fills the card behind its content, clipped to the card's corners, and
  * takes no touches. Everything runs on the UI thread: `levels` is the shared
@@ -41,7 +41,7 @@ const PALETTE = {
 const FOLLOW_MS = 180;
 const FADE_MS = 320;
 /** The glow rises at most this share of the card's height from its bottom edge. */
-const MAX_REACH = 0.55;
+const MAX_REACH = 0.7;
 /** Reduced motion: a still glow at this level. */
 const STILL_LEVEL = 0.35;
 

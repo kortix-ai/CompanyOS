@@ -62,7 +62,7 @@ const BLOCK_BYTES = 1024 * 1024;
  * other plan keys a meaning (`on_behalf_of`, `message`: who a write is for and
  * why) that only the API may set, so the plan is rebuilt from an allowlist, not
  * filtered by a blocklist. These are the keys the daemon's sender posts
- * (apps/kortix-sandbox-agent-server drive-sync/drive-transfer.ts). Storage also
+ * (apps/kortix-sandbox-agent-server/src/services/drive-sync/drive-transfer.ts). Storage also
  * reads `mode` and `mtime`; the sender sends neither, so they are dropped.
  */
 const PLAN_FILE_KEYS = ['path', 'size', 'blocks'] as const;
@@ -338,8 +338,10 @@ export function registerSessionDriveSyncRoutes(): void {
 
   // Block upload, for large files: plan names every file it writes, each must be writable.
   projectsApp.post(`${base}/:driveId/files/upload`, async (c: Ctx) => {
-    const plan = (await c.req.json().catch(() => null)) as { files?: Array<{ path?: unknown }>; dirs?: unknown[] } | null;
-    if (!plan || !Array.isArray(plan.files) || !plan.files.length || plan.dirs?.length) return refuse(c, 400, 'Invalid upload plan');
+    const plan = (await c.req.json().catch(() => null)) as { files?: Array<{ path?: unknown; blocks?: unknown }>; dirs?: unknown } | null;
+    // `dirs` is empty or absent: this route creates no empty folders, and a `dirs` of any other shape is not forwarded.
+    const noDirs = plan?.dirs === undefined || (Array.isArray(plan.dirs) && !plan.dirs.length);
+    if (!plan || !Array.isArray(plan.files) || !plan.files.length || !noDirs) return refuse(c, 400, 'Invalid upload plan');
     let target: { drive: DriveRow; path: string } | null = null;
     for (const f of plan.files) {
       const got = await driveFor(c, 'write', typeof f?.path === 'string' ? f.path : undefined);
@@ -347,6 +349,10 @@ export function registerSessionDriveSyncRoutes(): void {
       if (got.path === '/') return refuse(c, 400, 'Invalid path');
       f.path = got.path;
       target = got;
+    }
+    // `blocks` is forwarded as received: only an array of strings may reach storage.
+    if (!plan.files.every((f) => Array.isArray(f?.blocks) && f.blocks.every((b) => typeof b === 'string'))) {
+      return refuse(c, 400, 'Invalid upload plan');
     }
     const drive = target!.drive;
     const scope = await scopeOf(c);

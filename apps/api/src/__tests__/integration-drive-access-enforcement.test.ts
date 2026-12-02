@@ -265,14 +265,31 @@ describe('a block upload plan reaches storage with only the keys the route knows
   });
 
   test('the refusals the route made before still answer the same', async () => {
+    const synced = (mounts: unknown[]) =>
+      db
+        .update(sessionSandboxes)
+        .set({ metadata: sql`${sessionSandboxes.metadata} || ${JSON.stringify({ driveMounts: mounts })}::jsonb` })
+        .where(eq(sessionSandboxes.sandboxId, SYNCED));
     plans.length = 0;
-    expect((await post({ files: [] })).status).toBe(400);
-    expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks: [block] }], dirs: [`${AGENT_DRIVE}/d`] })).status).toBe(400);
-    // The earlier test left /Research read-only for this box; /Elsewhere is in no mount.
-    expect((await post({ files: [{ path: '/Research/a.bin', size: 3, blocks: [block] }] })).status).toBe(403);
-    expect((await post({ files: [{ path: '/Elsewhere/a.bin', size: 3, blocks: [block] }] })).status).toBe(404);
-    expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, blocks: [] }] })).status).toBe(400);
-    expect(plans).toEqual([]);
+    // /Research is read-only for this box in this test, whatever ran before; /Elsewhere is in no mount.
+    await synced([mount('/Research', true), mount(AGENT_DRIVE)]);
+    try {
+      expect((await post({ files: [] })).status).toBe(400);
+      expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks: [block] }], dirs: [`${AGENT_DRIVE}/d`] })).status).toBe(400);
+      expect((await post({ files: [{ path: '/Research/a.bin', size: 3, blocks: [block] }] })).status).toBe(403);
+      expect((await post({ files: [{ path: '/Elsewhere/a.bin', size: 3, blocks: [block] }] })).status).toBe(404);
+      expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, blocks: [] }] })).status).toBe(400);
+      // A `blocks` that is not an array of strings, or a `dirs` that is not an empty array, never reaches storage.
+      for (const blocks of [[{ message: 'm' }], [block, 7], 'abc', { 0: block }, undefined]) {
+        expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks }] })).status).toBe(400);
+      }
+      for (const dirs of [{ 0: `${AGENT_DRIVE}/d` }, '', null, 'x']) {
+        expect((await post({ files: [{ path: `${AGENT_DRIVE}/a.bin`, size: 3, blocks: [block] }], dirs })).status).toBe(400);
+      }
+      expect(plans).toEqual([]);
+    } finally {
+      await synced([mount('/Research'), mount(AGENT_DRIVE)]);
+    }
   });
 });
 

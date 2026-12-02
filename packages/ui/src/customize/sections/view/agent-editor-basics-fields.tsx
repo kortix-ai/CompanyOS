@@ -40,10 +40,7 @@ import {
   modelProviderMode,
   useRuntimeProviders,
 } from '@kortix/sdk/react';
-import { AGENT_MODE_LABEL, AGENT_MODES, agentPromotes } from './agent-editor-catalog';
-
-/** The translated help line under the Availability select, per declared mode. */
-const MODE_HELP_KEY = { primary: 'modeHelpPrimary', all: 'modeHelpBackground', subagent: 'modeHelpSubagent' } as const;
+import { AGENT_MODE_HELP_KEY, AGENT_MODE_LABEL, AGENT_MODES, agentPromotes } from './agent-editor-catalog';
 import { EditorSection, InlineAction, SettingBlock, SettingRow } from './agent-editor-primitives';
 
 /** Matches the access section's inherit sentinel — `Select` reads `""` as no value. */
@@ -114,7 +111,7 @@ export function BasicsSection({
 
       <SettingRow
         label={tI18nComplete.raw('text12f67f8539c4')}
-        help={oc.mode ? tTier(MODE_HELP_KEY[oc.mode]) : tTier('modeDefaultHelp')}
+        help={oc.mode ? tTier(AGENT_MODE_HELP_KEY[oc.mode]) : tTier('modeDefaultHelp')}
       >
         <Select
           value={oc.mode ?? INHERIT}

@@ -59,7 +59,7 @@ import {
 import { StatusDot } from '../../primitives/status';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Switch } from '../../primitives/switch';
-import { agentPromotes, AGENT_MODE_LABEL, AGENT_MODES } from '../sections/view/agent-editor-catalog';
+import { agentPromotes, AGENT_MODE_HELP_KEY, AGENT_MODE_LABEL, AGENT_MODES } from '../sections/view/agent-editor-catalog';
 import { EditorSection, EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
 import {
   type AgentConfigSectionKey,
@@ -443,7 +443,7 @@ function OverviewSettings({
             )}
           </div>
         </SettingRow>
-        <SettingRow label={t('whoStarts')}>
+        <SettingRow label={t('whoStarts')} help={behavior.mode ? tTier(AGENT_MODE_HELP_KEY[behavior.mode]) : tTier('modeDefaultHelp')}>
           {editor ? (
             <Select
               value={behavior.mode ?? INHERIT}
@@ -459,7 +459,7 @@ function OverviewSettings({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={INHERIT}>{t('modeDefault')}</SelectItem>
+                <SelectItem value={INHERIT}>{tTier('modeDefault')}</SelectItem>
                 {AGENT_MODES.map((mode) => (
                   <SelectItem key={mode} value={mode}>
                     {AGENT_MODE_LABEL[mode]}

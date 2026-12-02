@@ -20,6 +20,9 @@ export const AGENT_MODE_HELP: Record<(typeof AGENT_MODES)[number], string> = {
   all: 'Triggers, channels and other agents start it. It stays out of the sidebar.',
 };
 
+/** The `agentTiers` catalog key of the translated help line, per declared mode. */
+export const AGENT_MODE_HELP_KEY = { primary: 'modeHelpPrimary', all: 'modeHelpBackground', subagent: 'modeHelpSubagent' } as const;
+
 /**
  * Whether a "Who can start it" change from `current` to `next` promotes the
  * agent out of subagent — and must also clear "Show in pickers" (KRTX-4810).

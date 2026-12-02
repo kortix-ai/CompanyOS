@@ -251,11 +251,10 @@ async function assertExpectedRevisions(
 }
 
 /**
- * Push the new commit. Returns `true` when the remote already carries the
- * commit (a rejected push that lost the race to the same sha) so the caller
- * skips the post-push invalidation, `false` when this push landed it.
- * Reclassifies a lost `--force-with-lease` race as
- * {@link GitFileRevisionConflictError}.
+ * Push the new commit. Resolves when the branch moved to the commit: the push
+ * succeeded, or it reported a failure but the remote carries the commit (it
+ * landed before a transient error). Reclassifies a lost `--force-with-lease`
+ * race as {@link GitFileRevisionConflictError}.
  */
 async function pushCommitWithRaceRecovery(
   project: GitBackedProject,
@@ -265,7 +264,7 @@ async function pushCommitWithRaceRecovery(
   commitSha: string,
   expectedFileRevision: NormalizedExpectedFileRevision | undefined,
   authHost: string,
-): Promise<boolean> {
+): Promise<void> {
   // `--no-thin`: a thin pack stores an edited file as a delta against its
   // previous version, so git reads that version first. On a partial store
   // (object-store.ts) it is not present, and the push would fetch it only
@@ -297,7 +296,7 @@ async function pushCommitWithRaceRecovery(
     if (expectedFileRevision) {
       const remoteTip = await readRemoteBranchTip(project, repoPath, branch, authHost);
       if (remoteTip === commitSha) {
-        return true;
+        return;
       }
       if (remoteTip !== undefined && remoteTip !== parentSha) {
         throw new GitFileRevisionConflictError(expectedFileRevision.path);
@@ -308,7 +307,6 @@ async function pushCommitWithRaceRecovery(
     }
     throw error;
   }
-  return false;
 }
 
 /**
@@ -460,7 +458,9 @@ export async function commitMultipleFilesToBranch(
     // checked against: push with a lease on that parent, so a concurrent push
     // is a revision conflict instead of a raw rejected push.
     const leased = validated || opts.expectedCommit !== undefined;
-    const landedOnRemote = await pushCommitWithRaceRecovery(
+    // A push that landed despite a reported failure moved the branch too, so
+    // the invalidate and the notify below run for it as well.
+    await pushCommitWithRaceRecovery(
       project,
       repoPath,
       branch,
@@ -469,10 +469,6 @@ export async function commitMultipleFilesToBranch(
       expectedFileRevision ?? (leased ? { path: branch, sha: null, candidatePaths: [] } : undefined),
       authHost,
     );
-    if (landedOnRemote) {
-      return { commitSha, branch, fileCount: files.length };
-    }
-
     invalidateProjectMirror(project.projectId);
     // The branch moved. Sessions whose base ref is this branch converge on the
     // new config (spec, "Convergence triggers"). Every API write to a branch

@@ -25,9 +25,9 @@
  * `legal.dpa.cancelled`.
  */
 import { randomUUID } from 'node:crypto';
-import { dpaAgreements } from '@kortix/db';
+import { chatEventDedup, dpaAgreements } from '@kortix/db';
 import { SUBPROCESSORS_OPTIONAL, subprocessorEffectiveDate } from '@kortix/shared/subprocessors';
-import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, lt } from 'drizzle-orm';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { recordAuditEvent } from '../shared/audit';
@@ -326,22 +326,43 @@ async function cancelPending(client: DocumensoClient, row: Row, reason: string):
  * member asks again with the same names; otherwise it is cancelled and a new
  * one is made.
  *
- * One start per account runs at a time. A second concurrent start is refused
- * before any Documenso call, so the daily cap counts every document made. The
- * lock is tried, never awaited: a refused start holds no connection.
+ * One start per account runs at a time: the start holds a lease row in
+ * `kortix.chat_event_dedup`. A second concurrent start is refused before any
+ * Documenso call, so the daily cap counts every document made. The lease
+ * holds no database connection, and a start whose process died blocks the
+ * next one for at most `DPA_START_LEASE_MS`.
  */
 export async function startDpaSigning(input: StartDpaInput): Promise<StartDpaResult> {
   const client = configuredClient();
   if (!client) {
     return { ok: false, code: 'dpa_unavailable', message: 'This deployment does not offer DPA signing.' };
   }
-  return db.transaction(async (tx) => {
-    const [lock] = await tx.execute<{ locked: boolean }>(
-      sql`select pg_try_advisory_xact_lock(hashtextextended(${`kortix-dpa-start:${input.accountId}`}, 0)) as locked`,
-    );
-    if (!lock?.locked) return IN_PROGRESS;
-    return startLocked(client, input);
-  });
+  const lease = await takeStartLease(input.accountId);
+  if (!lease) return IN_PROGRESS;
+  try {
+    return await startLocked(client, input);
+  } finally {
+    await db
+      .delete(chatEventDedup)
+      .where(and(eq(chatEventDedup.eventId, lease.key), eq(chatEventDedup.expiresAt, lease.expiresAt)))
+      .catch((err) => logger.warn('[dpa] lease release failed', { error: (err as Error).message }));
+  }
+}
+
+/** Longer than a start's three Documenso calls at their 10 s timeout. */
+export const DPA_START_LEASE_MS = 60_000;
+
+/** The account's start lease, new or taken over from an expired one; null while another start holds it. */
+async function takeStartLease(accountId: string): Promise<{ key: string; expiresAt: Date } | null> {
+  const key = `dpa:start:${accountId}`;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + DPA_START_LEASE_MS);
+  const taken = await db
+    .insert(chatEventDedup)
+    .values({ eventId: key, expiresAt })
+    .onConflictDoUpdate({ target: chatEventDedup.eventId, set: { expiresAt }, setWhere: lt(chatEventDedup.expiresAt, now) })
+    .returning({ eventId: chatEventDedup.eventId });
+  return taken.length > 0 ? { key, expiresAt } : null;
 }
 
 const IN_PROGRESS: StartDpaResult = {

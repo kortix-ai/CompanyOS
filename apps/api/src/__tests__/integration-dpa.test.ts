@@ -9,7 +9,7 @@
  * be started again.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { auditEvents, dpaAgreements } from '@kortix/db';
+import { auditEvents, chatEventDedup, dpaAgreements } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { config } from '../config';
 import {
@@ -298,6 +298,19 @@ describe('starting', () => {
     expect(results.filter((r) => !r.ok)).toEqual([expect.objectContaining({ ok: false, code: 'dpa_in_progress' })]);
     const pending = (await rows(accountId)).filter((r) => r.status === 'pending');
     expect(pending).toHaveLength(1);
+  });
+
+  test('a start whose process died blocks the next one for at most a minute', async () => {
+    const accountId = await freshAccount('dpa-stale-lease');
+    const key = `dpa:start:${accountId}`;
+    await db.insert(chatEventDedup).values({ eventId: key, expiresAt: new Date(Date.now() + 30_000) });
+    expect(await start(accountId)).toMatchObject({ ok: false, code: 'dpa_in_progress' });
+    expect(fake.uses).toHaveLength(0);
+
+    await db.update(chatEventDedup).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(chatEventDedup.eventId, key));
+    expect(await start(accountId)).toMatchObject({ ok: true });
+    // A finished start leaves no lease behind.
+    expect(await db.select().from(chatEventDedup).where(eq(chatEventDedup.eventId, key))).toHaveLength(0);
   });
 
   test(`stops after ${DPA_STARTS_PER_DAY} starts in 24 hours`, async () => {

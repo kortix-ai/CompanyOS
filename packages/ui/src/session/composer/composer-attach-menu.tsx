@@ -25,6 +25,9 @@ import { MentionCategoryIcon, useMentionCategoryLabel } from './menus/mention-me
  * trigger: the closing menu hands focus back to this button first, and the
  * editor has to take it after that.
  */
+/** A visible key cap: `Kbd` alone is bare muted text, which reads as a label in a menu row. */
+const KEY_CAP = 'bg-muted h-5 w-auto min-w-5 rounded-sm px-1';
+
 export function ComposerAttachMenu({
   categories,
   onAttachClick,
@@ -56,9 +59,9 @@ export function ComposerAttachMenu({
           <PaperclipIcon />
           {t('uploadFiles')}
           {/* The shortcut works anywhere in the composer: `use-upload-shortcut.ts`. */}
-          <KbdGroup className="ml-auto">
-            <Kbd>{IS_MAC ? '⌘' : 'Ctrl'}</Kbd>
-            <Kbd>U</Kbd>
+          <KbdGroup className="ml-auto gap-0.5">
+            <Kbd className={KEY_CAP}>{IS_MAC ? '⌘' : 'Ctrl'}</Kbd>
+            <Kbd className={KEY_CAP}>U</Kbd>
           </KbdGroup>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

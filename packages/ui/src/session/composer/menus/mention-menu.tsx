@@ -236,6 +236,18 @@ export interface DriveMentionSource {
 const EMPTY_SKILLS: readonly SkillSource[] = [];
 
 /**
+ * A readable name from an email when the directory has none:
+ * `jay.suthar@kortix.ai` -> `Jay Suthar`. The email itself stays the token
+ * the message sends and the hover text.
+ */
+export function nameFromEmail(email: string): string {
+  const local = email.split('@')[0] ?? email;
+  const words = local.split(/[._+-]+/).filter(Boolean);
+  if (!words.length) return email;
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}
+
+/**
  * A workspace session as the `@` menu reads a session: its id, display title
  * and last activity. The runtime's own list holds only the sessions inside the
  * current sandbox (one, the current one), so the workspace list is the source.
@@ -362,14 +374,19 @@ export function MentionMenuHost({
   const people = useMemo<PersonSource[]>(() => {
     const named = (peopleQuery.data?.people ?? []).map((person) => ({
       userId: person.user_id,
-      name: person.name || person.email || person.handle,
+      name: person.name || (person.email ? nameFromEmail(person.email) : person.handle),
       token: person.email || person.handle,
       email: person.email,
       avatarUrl: person.avatar_url,
     }));
     const fromMembers = (membersQuery.data ?? [])
       .filter((member) => !!member.email)
-      .map((member) => ({ userId: member.user_id, name: member.email!, token: member.email!, email: member.email }));
+      .map((member) => ({
+        userId: member.user_id,
+        name: nameFromEmail(member.email!),
+        token: member.email!,
+        email: member.email,
+      }));
     return (named.length ? named : fromMembers).filter((person) => person.userId !== viewerId);
   }, [peopleQuery.data, membersQuery.data, viewerId]);
   const sessionsShown = !spaceMentions && !!projectId && !listingCategories && (!scope || scope === 'sessions');

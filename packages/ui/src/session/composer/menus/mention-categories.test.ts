@@ -108,3 +108,11 @@ describe('chip colours', () => {
     expect(chipVisual('command', 'billing').iconPath).toStartWith('M215.79');
   });
 });
+
+describe('nameFromEmail', () => {
+  test('turns the local part into words', async () => {
+    const { nameFromEmail } = await import('./mention-menu');
+    expect(nameFromEmail('jay.suthar@example.test')).toBe('Jay Suthar');
+    expect(nameFromEmail('raju@example.test')).toBe('Raju');
+  });
+});

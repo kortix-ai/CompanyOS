@@ -9,7 +9,9 @@
  *   the row, and the trigger queues the volume for deletion, with its region,
  *   in `platinum_volume_deletions` (drained by worker/jobs/drive.ts).
  * - The project reference has its R2a twin into workspaces: NO ACTION,
- *   deferred to commit.
+ *   deferred to commit. A row for a missing workspace fails with 23503, the
+ *   code ensureConfigVolume reads before it deletes a volume.
+ * - One volume belongs to one workspace: a second row naming it fails with 23505.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
@@ -17,6 +19,7 @@ const { eq, sql } = await import('drizzle-orm');
 const { accounts, configVolumes, platinumVolumeDeletions, projects } = await import('@kortix/db');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
+const { errorSqlstate } = await import('../shared/error-cause');
 const { seedProject } = await import('./helpers/integration-fixtures');
 const { ensureConfigVolume, configVolumeName } = await import('../projects/config-volume');
 const { findConfigVolumeRow, insertConfigVolumeRow, moveConfigVolumeHead } = await import('../projects/config-volume/rows');
@@ -27,6 +30,8 @@ const realFetch = globalThis.fetch;
 /** Platinum's volumes by name: an open of a name that exists answers the same volume. */
 const opened = new Map<string, string>();
 let opens = 0;
+/** Holds each open until this many opens are in flight: the race is real, with no timer. */
+let openBarrier: { want: number; release: Array<() => void> } | null = null;
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only config-volume-rows');
@@ -40,8 +45,14 @@ beforeAll(() => {
       return Response.json({ error: 'unhandled', code: 'unhandled' }, { status: 400 });
     }
     opens++;
-    // Both racing opens are in flight before either answers.
-    await Bun.sleep(20);
+    const barrier = openBarrier;
+    if (barrier) {
+      // Both racing opens are in flight before either answers.
+      await new Promise<void>((resolve) => {
+        barrier.release.push(resolve);
+        if (barrier.release.length >= barrier.want) for (const go of barrier.release) go();
+      });
+    }
     const id = opened.get(name) ?? `vol_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
     opened.set(name, id);
     return Response.json({ id, type: 'block', head_commit_id: `vc_${id.slice(4, 12)}` });
@@ -61,7 +72,9 @@ const queued = async (volumeName: string) =>
 describe('config_volumes', () => {
   test('get-or-create makes one row and one volume when two requests race; the head moves only from the head read', async () => {
     const p = await seedProject('config-volume-race');
+    openBarrier = { want: 2, release: [] };
     const [a, b] = await Promise.all([ensureConfigVolume(p.project_id), ensureConfigVolume(p.project_id)]);
+    openBarrier = null;
     expect(opens).toBe(2);
     expect(a.volume).toEqual(b.volume);
     const rows = await db.select().from(configVolumes).where(eq(configVolumes.projectId, p.project_id));
@@ -98,10 +111,18 @@ describe('config_volumes', () => {
     expect(await queued('vol_cfg_erasure')).toEqual([expect.objectContaining({ region: null, reason: 'config_volume_deleted' })]);
   });
 
-  test('a row for a workspace that does not exist is refused', async () => {
-    await expect(
-      insertConfigVolumeRow({ projectId: crypto.randomUUID(), volumeId: 'vol_cfg_orphan', headVersionId: null, region: null }),
-    ).rejects.toThrow();
+  test('a row for a workspace that does not exist fails with 23503', async () => {
+    const err = await insertConfigVolumeRow({ projectId: crypto.randomUUID(), volumeId: 'vol_cfg_orphan', headVersionId: null, region: null }).catch((e: unknown) => e);
+    expect(errorSqlstate(err)).toBe('23503');
+  });
+
+  test('a second workspace row naming the same volume fails with 23505', async () => {
+    const one = await seedProject('config-volume-unique-one');
+    const two = await seedProject('config-volume-unique-two');
+    await insertConfigVolumeRow({ projectId: one.project_id, volumeId: 'vol_cfg_shared', headVersionId: null, region: null });
+    const err = await insertConfigVolumeRow({ projectId: two.project_id, volumeId: 'vol_cfg_shared', headVersionId: null, region: null }).catch((e: unknown) => e);
+    expect(errorSqlstate(err)).toBe('23505');
+    expect(await findConfigVolumeRow(two.project_id)).toBeNull();
   });
 
   test('the project reference has its NO ACTION twin into workspaces, deferred to commit', async () => {

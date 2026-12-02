@@ -1,8 +1,8 @@
 /**
  * The config volume module against a fake Platinum (an in-memory block volume
  * store answering the volumes API) and an in-memory `config_volumes` row
- * store. No network, no key, no database: the table itself is covered by
- * src/__tests__/integration-config-volume-rows.test.ts.
+ * store. No network, no key, no database, no real sleep: the table itself is
+ * covered by src/__tests__/integration-config-volume-rows.test.ts.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -19,19 +19,28 @@ interface Commit {
 }
 interface Volume { id: string; name: string; commits: Commit[] }
 interface Upload { volume: Volume; files: Array<{ path: string; blocks: string[] }>; said: Pick<Commit, 'on_behalf_of' | 'message'>; done: boolean }
+type Plan = { files: Array<{ path: string; blocks: string[] }>; on_behalf_of?: Commit['on_behalf_of']; message?: string; base?: string };
 
 let volumes = new Map<string, Volume>();
 let uploads = new Map<string, Upload>();
 let blocks = new Map<string, Uint8Array>();
 let seq = 0;
 let requests: string[] = [];
+let plans: Plan[] = [];
 /** Answer a request before the fake handles it; `land` handles it first and answers the fault after. */
 let faults: Array<{ match: RegExp; status: number; code: string; land?: boolean }> = [];
+/** The outcome the next commit reports instead of `fast` (Platinum merges or queues behind another writer). */
+let nextOutcome: 'queued' | 'merged' | null = null;
+/** Runs after a commit landed, before its answer: another writer acting in between. */
+let afterCommit: (() => void) | null = null;
+/** Restore answers 200 with a body that is not JSON. */
+let restorePlain = false;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const refuse = (status: number, code: string) => json({ error: code, code }, status);
 const headOf = (vol: Volume) => vol.commits.at(-1)!;
 const commitId = () => `vc_${String(++seq).padStart(8, '0')}`;
+const serialize = (c: Commit) => ({ id: c.id, kind: c.kind, author: { kind: 'api_key', id: 'key_test' }, on_behalf_of: c.on_behalf_of, message: c.message, created_at: c.created_at, on_head: true });
 
 function find(ref: string): Volume | undefined {
   return volumes.get(ref) ?? [...volumes.values()].find((v) => v.id === ref);
@@ -57,6 +66,7 @@ function handle(method: string, url: URL, body: string): Response {
     return json({ id: created.id, type: 'block', head_commit_id: headOf(created).id }, 201);
   }
   if (!vol) return refuse(404, 'volume_not_found');
+  // Platinum's refForRead: a ref this volume does not hold (also another volume's commit) is 404 commit_not_found.
   const version = (ref: string | null) => (ref ? vol.commits.find((c) => c.id === ref) : headOf(vol));
   if (method === 'GET' && parts.length === 1) return json({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id });
   if (method === 'DELETE' && parts.length === 1) {
@@ -64,7 +74,8 @@ function handle(method: string, url: URL, body: string): Response {
     return new Response(null, { status: 204 });
   }
   if (method === 'POST' && rest === 'files/upload') {
-    const plan = JSON.parse(body) as { files: Array<{ path: string; blocks: string[] }>; on_behalf_of?: Commit['on_behalf_of']; message?: string; base?: string };
+    const plan = JSON.parse(body) as Plan;
+    plans.push(plan);
     expect(plan.base).toBeUndefined();
     const id = `up_${++seq}`;
     uploads.set(id, { volume: vol, files: plan.files, said: { on_behalf_of: plan.on_behalf_of ?? null, message: plan.message ?? null }, done: false });
@@ -87,42 +98,45 @@ function handle(method: string, url: URL, body: string): Response {
     for (const f of upload.files) files.set(f.path, Buffer.concat(f.blocks.map((b) => blocks.get(b)!)));
     const unchanged = files.size === headOf(vol).files.size && [...files].every(([p, b]) => Buffer.compare(Buffer.from(b), Buffer.from(headOf(vol).files.get(p) ?? [])) === 0);
     if (unchanged) return json({ commit_id: headOf(vol).id, outcome: 'noop', head_commit_id: headOf(vol).id });
+    const outcome = nextOutcome;
+    nextOutcome = null;
+    if (outcome === 'queued') return json({ commit_id: commitId(), outcome: 'queued' });
     const c = commit(vol, 'write', files, upload.said);
-    return json({ commit_id: c.id, outcome: 'fast', head_commit_id: c.id });
-  }
-  if (method === 'DELETE' && rest === 'files') {
-    const path = url.searchParams.get('path')!;
-    if (!headOf(vol).files.has(path)) return refuse(404, 'path_not_found');
-    const files = new Map(headOf(vol).files);
-    files.delete(path);
-    const q = url.searchParams;
-    const said = { on_behalf_of: q.get('on_behalf_of_kind') ? { kind: q.get('on_behalf_of_kind')!, id: q.get('on_behalf_of_id')!, label: q.get('on_behalf_of_label')! } : null, message: q.get('message') };
-    const c = commit(vol, 'write', files, said);
+    if (outcome === 'merged') {
+      const merge = commit(vol, 'merge', new Map([...files, ['/other.md', new Uint8Array([1])]]), { on_behalf_of: null, message: null });
+      return json({ commit_id: c.id, outcome: 'merged', head_commit_id: merge.id });
+    }
+    afterCommit?.();
     return json({ commit_id: c.id, outcome: 'fast', head_commit_id: c.id });
   }
   if (method === 'GET' && rest === 'files/content') {
     const c = version(at);
-    const bytes = c?.files.get(url.searchParams.get('path')!);
+    if (!c) return refuse(404, 'commit_not_found');
+    const bytes = c.files.get(url.searchParams.get('path')!);
     return bytes ? new Response(Buffer.from(bytes)) : refuse(404, 'path_not_found');
   }
   if (method === 'GET' && rest === 'files') {
     const c = version(at);
-    if (!c) return refuse(404, 'not_found');
+    if (!c) return refuse(404, 'commit_not_found');
     const root = url.searchParams.get('path')!;
     const under = root === '/' ? '/' : `${root}/`;
     const entries = [...c.files].filter(([p]) => p.startsWith(under)).map(([path, b]) => ({ path, type: 'file', size: b.byteLength, mtime: 0 }));
     return entries.length || root === '/' ? json({ entries, next_cursor: null }) : refuse(404, 'path_not_found');
   }
   if (method === 'GET' && rest === 'commits') {
-    const serialize = (c: Commit) => ({ id: c.id, kind: c.kind, author: { kind: 'api_key', id: 'key_test' }, on_behalf_of: c.on_behalf_of, message: c.message, created_at: c.created_at, on_head: true });
     return json({ commits: [...vol.commits].reverse().slice(0, Number(url.searchParams.get('limit') ?? 100)).map(serialize) });
+  }
+  if (method === 'GET' && rest.startsWith('commits/')) {
+    const c = version(parts[2]!);
+    return c ? json(serialize(c)) : refuse(404, 'commit_not_found');
   }
   if (method === 'POST' && rest === 'restore') {
     const b = JSON.parse(body) as { to: string; on_behalf_of?: Commit['on_behalf_of']; message?: string };
     const to = version(b.to);
     if (!to) return refuse(404, 'commit_not_found');
     const c = commit(vol, 'restore', new Map(to.files), { on_behalf_of: b.on_behalf_of ?? null, message: b.message ?? null });
-    return json({ id: c.id, kind: 'restore', author: { kind: 'api_key', id: 'key_test' }, on_behalf_of: c.on_behalf_of, message: c.message, created_at: c.created_at });
+    if (restorePlain) return new Response('restored', { status: 200 });
+    return json(serialize(c));
   }
   return refuse(400, 'unhandled');
 }
@@ -152,10 +166,17 @@ mock.module('../../shared/platinum', () => ({
 type Row = { projectId: string; volumeId: string; headVersionId: string | null; region: string | null; createdAt: Date };
 let rows = new Map<string, Row>();
 let failHeadUpdates = 0;
+/** The next insert throws this (a Postgres error carries its SQLSTATE in `code`). */
+let insertError: Error | null = null;
 mock.module('./rows', () => ({
   findConfigVolumeRow: async (projectId: string) => (rows.has(projectId) ? { ...rows.get(projectId)! } : null),
   insertConfigVolumeRow: async (row: Omit<Row, 'createdAt'>) => {
     await Promise.resolve();
+    if (insertError) {
+      const err = insertError;
+      insertError = null;
+      throw err;
+    }
     if (rows.has(row.projectId)) return null;
     const created = { ...row, createdAt: new Date() };
     rows.set(row.projectId, created);
@@ -181,11 +202,16 @@ mock.module('../../shared/db', () => ({ ...realDb, db: projectRead }));
 const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
 const cv = await import('./index');
 const { RepoFileNotFoundError } = await import('../git/files');
+const { ConfigVersionInvalidError } = await import('../config-source');
 
 const PROJECT = '00000000-0000-4000-a000-0000000c0f01';
 const person = { kind: 'person' as const, id: 'user-1', label: 'Example User' };
 const agent = { kind: 'agent' as const, id: 'session-1', label: 'Example Agent' };
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
+const pgError = (code: string) => Object.assign(new Error(`postgres ${code}`), { code });
+const count = (pattern: RegExp) => requests.filter((r) => pattern.test(r)).length;
+const PLAN = /^POST .*\/files\/upload$/;
+const COMMIT = /^POST .*\/commit$/;
 
 beforeEach(() => {
   volumes = new Map();
@@ -193,20 +219,28 @@ beforeEach(() => {
   blocks = new Map();
   rows = new Map();
   requests = [];
+  plans = [];
   faults = [];
   failHeadUpdates = 0;
+  insertError = null;
+  nextOutcome = null;
+  afterCommit = null;
+  restorePlain = false;
   seq = 0;
 });
 afterEach(() => sleep.mockClear());
 afterAll(() => sleep.mockRestore());
 
-const fileAt = (name: string, at: string, path: string) => Buffer.from(find(name)!.commits.find((c) => c.id === at)!.files.get(path) ?? []).toString();
+const volOf = () => volumes.get(cv.configVolumeName(PROJECT))!;
+const fileAt = (at: string, path: string) => Buffer.from(volOf().commits.find((c) => c.id === at)!.files.get(path) ?? []).toString();
+const save = (volume: Awaited<ReturnType<typeof cv.ensureConfigVolume>>, content: string, extra: { base?: string; message?: string } = {}) =>
+  cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content }], removes: [], author: person, message: extra.message ?? content, ...(extra.base !== undefined ? { base: extra.base } : {}) });
 
-describe('config volume', () => {
+describe('config volume: first use', () => {
   test('get-or-create makes one block volume and one row, also when two requests race', async () => {
     const [a, b] = await Promise.all([cv.ensureConfigVolume(PROJECT), cv.ensureConfigVolume(PROJECT)]);
     expect(volumes.size).toBe(1);
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
+    const vol = volOf();
     expect(vol.name).toBe('kc-0000000000004000a0000000000c0f01');
     expect(a.volume.name).toBe(vol.id);
     expect(b.volume.name).toBe(vol.id);
@@ -214,45 +248,54 @@ describe('config volume', () => {
     const again = await cv.ensureConfigVolume(PROJECT);
     expect(again).toEqual({ projectId: PROJECT, volume: { name: vol.id, region: null, unfenced: true }, head: headOf(vol).id });
     // The third call read the row: no Platinum call.
-    expect(requests.filter((r) => r.startsWith('PUT')).length).toBe(2);
+    expect(count(/^PUT /)).toBe(2);
   });
 
-  test('a save is one version: the head moves in Postgres, and author and message ride on the commit', async () => {
-    const volume = await cv.ensureConfigVolume(PROJECT);
-    const result = await cv.saveConfigVersion(volume, {
-      files: [{ path: 'kortix.yaml', content: 'name: one\n' }, { path: 'agents/a.md', content: '# A\n' }],
-      removes: [],
-      author: person,
-      message: 'First version',
-    });
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    expect(result).toMatchObject({ status: 'applied', version: { id: headOf(vol).id, author: person, message: 'First version' } });
-    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
-    expect(volume.head).toBe(headOf(vol).id);
-    expect(vol.commits.length).toBe(2);
-    expect(headOf(vol)).toMatchObject({ on_behalf_of: { kind: 'person', id: 'user-1', label: 'Example User' }, message: 'First version' });
-    expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('name: one\n');
-    expect(await cv.readConfigTree(volume)).toEqual([
-      { path: 'agents/a.md', type: 'file', size: 4 },
-      { path: 'kortix.yaml', type: 'file', size: 10 },
-    ]);
-    expect(await cv.readConfigTree(volume, { prefix: 'agents/' })).toEqual([{ path: 'agents/a.md', type: 'file', size: 4 }]);
-    expect(await cv.readConfigTree(volume, { prefix: 'agent' })).toEqual([]);
+  test('an insert error that is not 23503 rethrows and leaves the volume', async () => {
+    insertError = new Error('connection terminated');
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toThrow('connection terminated');
+    expect(count(/^DELETE /)).toBe(0);
+    expect(volumes.size).toBe(1);
+    // The next first use opens the same volume by name.
+    expect((await cv.ensureConfigVolume(PROJECT)).volume.name).toBe(volOf().id);
+  });
+
+  test('a 23503 insert error (workspace gone) with an empty volume deletes it once', async () => {
+    insertError = pgError('23503');
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toThrow('postgres 23503');
+    expect(count(/^DELETE \/v1\/volumes\/[^/]+$/)).toBe(1);
+    expect(volumes.size).toBe(0);
+  });
+
+  test('a 23503 insert error with a volume that holds a version leaves the volume', async () => {
+    const volume = await cv.openConfigVolume(cv.configVolumeName(PROJECT));
+    await save(volume, 'held');
+    insertError = pgError('23503');
+    await expect(cv.ensureConfigVolume(PROJECT)).rejects.toThrow('postgres 23503');
+    expect(count(/^DELETE /)).toBe(0);
+    expect(volumes.size).toBe(1);
+  });
+});
+
+describe('config volume: reads', () => {
+  test('readConfigHead answers the Postgres head with zero Platinum calls, even when Platinum moved', async () => {
+    await cv.ensureConfigVolume(PROJECT);
+    const recorded = rows.get(PROJECT)!.headVersionId;
+    commit(volOf(), 'write', new Map([['/x', new Uint8Array([1])]]), { on_behalf_of: null, message: null });
+    requests = [];
+    expect(await cv.readConfigHead(PROJECT)).toBe(recorded);
+    expect(await cv.readConfigHead('00000000-0000-4000-a000-0000000c0f99')).toBeNull();
+    expect(requests).toEqual([]);
+    expect(rows.get(PROJECT)!.headVersionId).toBe(recorded);
   });
 
   test('reads at an older version, lists versions newest first, and restores', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    const one = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'v: 1\n' }], removes: [], author: person, message: 'One' });
-    const two = await cv.saveConfigVersion(volume, {
-      files: [{ path: 'kortix.yaml', content: 'v: 2\n' }],
-      removes: ['agents/missing.md'],
-      author: agent,
-      message: 'Two',
-    });
+    const one = await save(volume, 'v: 1\n', { message: 'One' });
+    const two = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'v: 2\n' }], removes: [], author: agent, message: 'Two' });
     if (one.status !== 'applied' || two.status !== 'applied') throw new Error('not applied');
     expect(await cv.readConfigFile(volume, 'kortix.yaml', { at: one.version.id })).toBe('v: 1\n');
     expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('v: 2\n');
-    await expect(cv.readConfigFile(volume, 'agents/missing.md')).rejects.toBeInstanceOf(RepoFileNotFoundError);
 
     const versions = await cv.listConfigVersions(volume);
     expect(versions.map((v) => [v.id, v.author?.label ?? null, v.message])).toEqual([
@@ -262,36 +305,41 @@ describe('config volume', () => {
     ]);
 
     const restored = await cv.restoreConfigVersion(volume, one.version.id, person, 'Back to one');
-    expect(restored).not.toBe(two.version.id);
+    expect(restored).toBe(headOf(volOf()).id);
     expect(rows.get(PROJECT)!.headVersionId).toBe(restored);
     expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('v: 1\n');
     expect((await cv.listConfigVersions(volume, { limit: 1 }))[0]).toMatchObject({ id: restored, message: 'Back to one', author: { kind: 'person', id: 'user-1' } });
   });
 
-  test('removals land after the files, each with the author, and Postgres moves once to the last', async () => {
+  test('an unknown version throws ConfigVersionInvalidError; a missing file stays RepoFileNotFoundError, a missing folder []', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    await cv.saveConfigVersion(volume, { files: [{ path: 'a.md', content: 'a' }, { path: 'b.md', content: 'b' }], removes: [], author: person, message: 'Add' });
-    const result = await cv.saveConfigVersion(volume, { files: [{ path: 'c.md', content: 'c' }], removes: ['a.md'], author: agent, message: 'Swap' });
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    expect(result.status === 'applied' && result.version.id).toBe(headOf(vol).id);
-    expect([...headOf(vol).files.keys()].sort()).toEqual(['/b.md', '/c.md']);
-    expect(headOf(vol)).toMatchObject({ on_behalf_of: { kind: 'agent', id: 'session-1', label: 'Example Agent' }, message: 'Swap' });
-    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
+    const saved = await save(volume, 'x');
+    if (saved.status !== 'applied') throw new Error('not applied');
+    const other = await cv.openConfigVolume('kc-other-volume');
+    const othersVersion = other.head!;
+    for (const at of ['vc_invented', othersVersion]) {
+      await expect(cv.readConfigFile(volume, 'kortix.yaml', { at })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+      await expect(cv.readConfigTree(volume, { at })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+    }
+    await expect(cv.readConfigFile(volume, 'agents/missing.md', { at: saved.version.id })).rejects.toBeInstanceOf(RepoFileNotFoundError);
+    expect(await cv.readConfigTree(volume, { at: saved.version.id, prefix: 'agents' })).toEqual([]);
+    await expect(cv.restoreConfigVersion(volume, 'vc_invented', person, 'R')).rejects.toBeInstanceOf(ConfigVersionInvalidError);
   });
 
-  test('a stale base answers head_moved and saves nothing; a bad path saves nothing', async () => {
+  test('tree reads take a folder prefix', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    const base = volume.head!;
-    await cv.saveConfigVersion(volume, { files: [{ path: 'a.md', content: 'a' }], removes: [], author: person, message: 'A' });
-    const before = volumes.get(cv.configVolumeName(PROJECT))!.commits.length;
-    expect(await cv.saveConfigVersion(volume, { files: [{ path: 'a.md', content: 'b' }], removes: [], base, author: person, message: 'B' })).toEqual({ status: 'head_moved' });
-    await expect(cv.saveConfigVersion(volume, { files: [{ path: 'ok.md', content: 'x' }], removes: ['../escape'], author: person, message: 'C' })).rejects.toThrow('Invalid config path');
-    expect(volumes.get(cv.configVolumeName(PROJECT))!.commits.length).toBe(before);
+    await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'name: one\n' }, { path: 'agents/a.md', content: '# A\n' }], removes: [], author: person, message: 'First' });
+    expect(await cv.readConfigTree(volume)).toEqual([
+      { path: 'agents/a.md', type: 'file', size: 4 },
+      { path: 'kortix.yaml', type: 'file', size: 10 },
+    ]);
+    expect(await cv.readConfigTree(volume, { prefix: 'agents/' })).toEqual([{ path: 'agents/a.md', type: 'file', size: 4 }]);
+    expect(await cv.readConfigTree(volume, { prefix: 'agent' })).toEqual([]);
   });
 
   test('a read Platinum answers 409 index_pending right after a commit is retried', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'x' }], removes: [], author: person, message: 'X' });
+    await save(volume, 'x');
     faults = [
       { match: /GET .*\/files\/content$/, status: 409, code: 'index_pending' },
       { match: /GET .*\/files\/content$/, status: 409, code: 'index_pending' },
@@ -301,70 +349,189 @@ describe('config volume', () => {
     expect(await cv.readConfigTree(volume)).toEqual([{ path: 'kortix.yaml', type: 'file', size: 1 }]);
     expect(sleep.mock.calls.map((c) => c[0])).toEqual([250, 500, 250]);
   });
+});
 
-  test('a commit that landed but answered 503, then 404 on its retry, is settled by reading the head', async () => {
+describe('config volume: a save is one commit', () => {
+  test('a save is one version: Postgres moves, author and message ride on the commit, applied names this commit', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    // Platinum's `unavailable` 503 makes the client resend the commit; the
-    // resend finds the upload gone (it landed) and answers 404.
-    faults = [{ match: /POST .*\/commit$/, status: 503, code: 'unavailable', land: true }];
-    const result = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'landed' }], removes: [], author: person, message: 'Landed' });
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    expect(requests.filter((r) => r.endsWith('/commit')).length).toBe(2);
+    const result = await save(volume, 'name: one\n', { message: 'First version' });
+    const vol = volOf();
+    expect(result).toMatchObject({ status: 'applied', version: { id: headOf(vol).id, author: person, message: 'First version' } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
+    expect(volume.head).toBe(headOf(vol).id);
+    expect(vol.commits.length).toBe(2);
+    expect(headOf(vol)).toMatchObject({ on_behalf_of: { kind: 'person', id: 'user-1', label: 'Example User' }, message: 'First version' });
+    expect([count(PLAN), count(COMMIT)]).toEqual([1, 1]);
+  });
+
+  test('a save with removes throws ConfigRemovesUnsupportedError with zero Platinum calls', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    requests = [];
+    const removing = cv.saveConfigVersion(volume, { files: [{ path: 'b.md', content: 'b' }], removes: ['a.md'], author: person, message: 'Swap' });
+    await expect(removing).rejects.toBeInstanceOf(cv.ConfigRemovesUnsupportedError);
+    expect(requests).toEqual([]);
+  });
+
+  test('a bad path saves nothing', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    requests = [];
+    await expect(cv.saveConfigVersion(volume, { files: [{ path: '../escape', content: 'x' }], removes: [], author: person, message: 'C' })).rejects.toThrow('Invalid config path');
+    expect(requests).toEqual([]);
+  });
+
+  test('Postgres one version behind Platinum: the stale base answers head_moved and heals Postgres, the new base applies', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const old = volume.head!;
+    // A save that landed while its head record failed.
+    const landed = commit(volOf(), 'write', new Map([['/kortix.yaml', new Uint8Array(Buffer.from('landed'))]]), { on_behalf_of: null, message: null });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(old);
+    expect(await save(volume, 'mine', { base: old })).toEqual({ status: 'head_moved' });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(landed.id);
+    expect(count(PLAN)).toBe(0);
+    const applied = await save(volume, 'mine', { base: landed.id });
+    expect(applied).toMatchObject({ status: 'applied', version: { id: headOf(volOf()).id } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(volOf()).id);
+  });
+
+  test('a save that changes nothing answers applied with the head version as Platinum lists it', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const first = await save(volume, 'same', { message: 'First' });
+    if (first.status !== 'applied') throw new Error('not applied');
+    const again = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'same' }], removes: [], author: agent, message: 'Again' });
+    const listed = headOf(volOf());
+    expect(listed.id).toBe(first.version.id);
+    expect(again).toEqual({ status: 'applied', version: { id: listed.id, author: person, message: 'First', created_at: listed.created_at } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(listed.id);
+  });
+
+  test('a queued commit throws 409 config_save_queued after one plan and one commit; Postgres keeps its head', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const before = rows.get(PROJECT)!.headVersionId;
+    nextOutcome = 'queued';
+    await expect(save(volume, 'queued')).rejects.toMatchObject({ status: 409, code: 'config_save_queued' });
+    expect([count(PLAN), count(COMMIT)]).toEqual([1, 1]);
+    expect(rows.get(PROJECT)!.headVersionId).toBe(before);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  test('a merged commit records the merge head; applied names this save\'s own commit', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    nextOutcome = 'merged';
+    const result = await save(volume, 'mine');
+    const vol = volOf();
+    const mine = vol.commits.at(-2)!;
+    expect(result).toMatchObject({ status: 'applied', version: { id: mine.id } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
+    expect(headOf(vol).id).not.toBe(mine.id);
+  });
+
+  test('another writer recorded first ("not moved"): reconcile, and applied names this save\'s commit', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    let mine = '';
+    afterCommit = () => {
+      mine = headOf(volOf()).id;
+      rows.get(PROJECT)!.headVersionId = 'vc_recorded_by_another_writer';
+    };
+    const result = await save(volume, 'mine');
+    expect(result).toMatchObject({ status: 'applied', version: { id: mine } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(mine);
+  });
+
+  test('a head update that throws once is tried again; one that throws twice makes the save throw', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    failHeadUpdates = 1;
+    const once = await save(volume, 'one');
+    expect(once).toMatchObject({ status: 'applied', version: { id: headOf(volOf()).id } });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(volOf()).id);
+
+    const recorded = rows.get(PROJECT)!.headVersionId;
+    failHeadUpdates = 2;
+    await expect(save(volume, 'two')).rejects.toMatchObject({ code: 'config_head_not_recorded' });
+    expect(rows.get(PROJECT)!.headVersionId).toBe(recorded);
+    expect(fileAt(headOf(volOf()).id, '/kortix.yaml')).toBe('two');
+  });
+
+  test('a commit that landed but answered 503 (then 404 on the client replay) is not uploaded again', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    faults = [{ match: COMMIT, status: 503, code: 'unavailable', land: true }];
+    const result = await save(volume, 'landed');
+    const vol = volOf();
+    expect(count(PLAN)).toBe(1);
     expect(vol.commits.length).toBe(2);
     expect(result).toMatchObject({ status: 'applied', version: { id: headOf(vol).id } });
     expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
-    // Settled by the head, not by a second upload.
-    expect(requests.filter((r) => r.endsWith('/files/upload')).length).toBe(1);
-    expect(fileAt(vol.name, headOf(vol).id, '/kortix.yaml')).toBe('landed');
+    expect(fileAt(headOf(vol).id, '/kortix.yaml')).toBe('landed');
   });
 
-  test('a commit that did not land and answered 503 is sent again once', async () => {
+  test('a commit that did not land and answered 503 is sent exactly once more', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    faults = [{ match: /POST .*\/commit$/, status: 503, code: 'storage_unavailable' }];
-    const result = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'second try' }], removes: [], author: person, message: 'Retry' });
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    expect(requests.filter((r) => r.endsWith('/files/upload')).length).toBe(2);
-    expect(vol.commits.length).toBe(2);
-    expect(result).toMatchObject({ status: 'applied', version: { id: headOf(vol).id } });
-    expect(fileAt(vol.name, headOf(vol).id, '/kortix.yaml')).toBe('second try');
+    faults = [{ match: COMMIT, status: 503, code: 'storage_unavailable' }];
+    const result = await save(volume, 'second try');
+    expect([count(PLAN), count(COMMIT)]).toEqual([2, 2]);
+    expect(volOf().commits.length).toBe(2);
+    expect(result).toMatchObject({ status: 'applied', version: { id: headOf(volOf()).id } });
+
+    requests = [];
+    faults = [
+      { match: COMMIT, status: 503, code: 'storage_unavailable' },
+      { match: COMMIT, status: 503, code: 'storage_unavailable' },
+    ];
+    await expect(save(volume, 'third')).rejects.toMatchObject({ status: 503 });
+    expect([count(PLAN), count(COMMIT)]).toEqual([2, 2]);
   });
 
   test('a failed block upload cancels the upload and stores nothing', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    faults = [
-      { match: /PUT .*\/blocks\//, status: 400, code: 'bad_request' },
-    ];
-    await expect(cv.saveConfigVersion(volume, { files: [{ path: 'a.md', content: 'a' }], removes: [], author: person, message: 'A' })).rejects.toThrow();
-    expect(requests).toContain(`DELETE /v1/volumes/${volume.volume.name}/files/upload/up_3`);
-    expect(volumes.get(cv.configVolumeName(PROJECT))!.commits.length).toBe(1);
+    faults = [{ match: /PUT .*\/blocks\//, status: 400, code: 'bad_request' }];
+    await expect(save(volume, 'a')).rejects.toThrow();
+    expect(requests.some((r) => /^DELETE .*\/files\/upload\/up_\d+$/.test(r))).toBe(true);
+    expect(volOf().commits.length).toBe(1);
     expect(blocks.has(sha('a'))).toBe(false);
   });
 
-  test('a save that landed while Postgres failed answers applied, and the next head read heals Postgres from Platinum', async () => {
+  test('a plan Platinum refuses with 400 is sent once more with label = id and no message', async () => {
     const volume = await cv.ensureConfigVolume(PROJECT);
-    const before = rows.get(PROJECT)!.headVersionId;
-    failHeadUpdates = 1;
-    const result = await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'landed' }], removes: [], author: person, message: 'Landed' });
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    expect(result).toMatchObject({ status: 'applied', version: { id: headOf(vol).id } });
-    expect(rows.get(PROJECT)!.headVersionId).toBe(before);
-    // The next read on this replica compares with Platinum and records its head.
-    expect(await cv.readConfigHead(PROJECT)).toBe(headOf(vol).id);
-    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
+    faults = [{ match: PLAN, status: 400, code: 'bad_request' }];
+    const result = await save(volume, 'x', { message: 'Edit' });
+    expect(result.status).toBe('applied');
+    expect(count(PLAN)).toBe(2);
+    expect(plans.map((p) => [p.on_behalf_of, p.message])).toEqual([[{ kind: 'person', id: 'user-1', label: 'user-1' }, undefined]]);
+    expect(headOf(volOf())).toMatchObject({ on_behalf_of: { kind: 'person', id: 'user-1', label: 'user-1' }, message: null });
+
+    requests = [];
+    faults = [
+      { match: PLAN, status: 400, code: 'bad_request' },
+      { match: PLAN, status: 400, code: 'bad_request' },
+    ];
+    await expect(save(volume, 'y')).rejects.toMatchObject({ status: 400 });
+    expect(count(PLAN)).toBe(2);
+  });
+});
+
+describe('config volume: bytes and restore', () => {
+  test('bytes that are not UTF-8 round-trip unchanged, also across blocks', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const small = new Uint8Array([0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0xed, 0xa0, 0x80]);
+    const large = new Uint8Array(1024 * 1024 + 4097).map((_, i) => (i * 131 + 7) & 0xff);
+    const result = await cv.saveConfigVersionBytes(volume, { files: [{ path: 'skills/s/icon.bin', bytes: small }, { path: 'skills/s/big.bin', bytes: large }], author: person, message: 'Binary' });
+    expect(result.status).toBe('applied');
+    expect(Buffer.compare(Buffer.from(await cv.readConfigFileBytes(volume, 'skills/s/icon.bin')), Buffer.from(small))).toBe(0);
+    expect(Buffer.compare(Buffer.from(await cv.readConfigFileBytes(volume, 'skills/s/big.bin')), Buffer.from(large))).toBe(0);
+    expect(plans[0]!.files.find((f) => f.path === '/skills/s/big.bin')!.blocks.length).toBe(2);
+    // Text reads decode the same bytes.
+    await cv.saveConfigVersion(volume, { files: [{ path: 'kortix.yaml', content: 'naïve ✓\n' }], removes: [], author: person, message: 'Text' });
+    expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('naïve ✓\n');
   });
 
-  test('a replica serves the Postgres head between checks and compares with Platinum after the interval', async () => {
-    await cv.ensureConfigVolume(PROJECT);
-    // Past every check an earlier test made on this replica.
-    const t0 = Date.now() + 10 * cv.HEAD_CHECK_INTERVAL_MS;
-    const first = await cv.readConfigHead(PROJECT, t0);
-    expect(first).toBe(rows.get(PROJECT)!.headVersionId);
-    // A write the row does not know (another replica's save whose Postgres update failed).
-    const vol = volumes.get(cv.configVolumeName(PROJECT))!;
-    commit(vol, 'write', new Map([['/x', new Uint8Array([1])]]), { on_behalf_of: null, message: null });
-    expect(await cv.readConfigHead(PROJECT, t0 + cv.HEAD_CHECK_INTERVAL_MS - 1)).toBe(first);
-    expect(await cv.readConfigHead(PROJECT, t0 + cv.HEAD_CHECK_INTERVAL_MS)).toBe(headOf(vol).id);
-    expect(rows.get(PROJECT)!.headVersionId).toBe(headOf(vol).id);
-    expect(await cv.readConfigHead('00000000-0000-4000-a000-0000000c0f99')).toBeNull();
+  test('a restore Platinum answers with a body that is not JSON records Platinum\'s head', async () => {
+    const volume = await cv.ensureConfigVolume(PROJECT);
+    const one = await save(volume, 'one');
+    await save(volume, 'two');
+    if (one.status !== 'applied') throw new Error('not applied');
+    restorePlain = true;
+    const restored = await cv.restoreConfigVersion(volume, one.version.id, person, 'Back');
+    expect(restored).toBe(headOf(volOf()).id);
+    expect(rows.get(PROJECT)!.headVersionId).toBe(restored);
+    expect(await cv.readConfigFile(volume, 'kortix.yaml')).toBe('one');
   });
 });

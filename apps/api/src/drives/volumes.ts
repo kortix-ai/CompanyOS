@@ -1068,16 +1068,9 @@ export async function moveVolumeFile(volume: DriveVolume, src: string, dst: stri
   });
 }
 
-/** Remove a file or folder; answers the commit it made, when storage names one. */
-export async function removeVolumeFile(
-  volume: DriveVolume,
-  path: string,
-  recursive: boolean,
-  said?: VolumeAttribution,
-): Promise<VolumeWriteCommit | undefined> {
-  const q = new URLSearchParams({ path, recursive: String(recursive), ...attributionQuery(said) });
-  const r = await callJson<unknown>(volume, `${v(volume)}/files?${q}`, { method: 'DELETE', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
-  return parseVolumeWriteCommit(r);
+export async function removeVolumeFile(volume: DriveVolume, path: string, recursive: boolean): Promise<void> {
+  const q = new URLSearchParams({ path, recursive: String(recursive) });
+  await call(volume, `${v(volume)}/files?${q}`, { method: 'DELETE', signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
 }
 
 /**
@@ -1085,22 +1078,11 @@ export async function removeVolumeFile(
  * (Platinum PR #3899: `on_behalf_of` and `message`). Platinum refuses a bad
  * value with 400, so a caller sends only cleaned values
  * (projects/config-volume/attribution.ts). A Platinum without the feature
- * ignores both.
+ * ignores both (production, measured 2026-12-02).
  */
 export interface VolumeAttribution {
   on_behalf_of: { kind: string; id: string; label: string };
   message?: string;
-}
-
-/** The attribution as the query of `DELETE files` takes it. */
-function attributionQuery(said: VolumeAttribution | undefined): Record<string, string> {
-  if (!said) return {};
-  return {
-    on_behalf_of_kind: said.on_behalf_of.kind,
-    on_behalf_of_id: said.on_behalf_of.id,
-    on_behalf_of_label: said.on_behalf_of.label,
-    ...(said.message ? { message: said.message } : {}),
-  };
 }
 
 export interface VolumeCommit {
@@ -1166,9 +1148,15 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
   }));
 }
 
-/** Restore the volume to a commit; answers the restore's own commit. */
-export async function restoreVolume(volume: DriveVolume, to: string, said?: VolumeAttribution): Promise<VolumeCommit> {
-  return callJson<VolumeCommit>(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to, ...said }) });
+/**
+ * Restore the volume to a commit. Answers the restore's own commit, or
+ * undefined when storage's answer names none (not JSON, or no id): the
+ * restore landed either way.
+ */
+export async function restoreVolume(volume: DriveVolume, to: string, said?: VolumeAttribution): Promise<VolumeCommit | undefined> {
+  const res = await call(volume, `${v(volume)}/restore`, { method: 'POST', body: JSON.stringify({ to, ...said }) });
+  const body = (await res.json().catch(() => null)) as Partial<VolumeCommit> | null;
+  return body && typeof body.id === 'string' && body.id ? (body as VolumeCommit) : undefined;
 }
 
 /** Platinum's `GET /v1/volumes/limits`, the fields Kortix reads. Every field is optional: an older Platinum sends fewer. */

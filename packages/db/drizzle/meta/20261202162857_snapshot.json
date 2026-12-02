@@ -11426,7 +11426,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "config_volumes_volume_id_key": {
+          "name": "config_volumes_volume_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "volume_id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true

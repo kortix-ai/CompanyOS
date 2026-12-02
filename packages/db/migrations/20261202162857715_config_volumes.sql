@@ -20,7 +20,8 @@ CREATE TABLE "kortix"."config_volumes" (
 	"volume_id" text NOT NULL,
 	"head_version_id" text,
 	"region" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "config_volumes_volume_id_key" UNIQUE("volume_id")
 );
 --> statement-breakpoint
 ALTER TABLE "kortix"."config_volumes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

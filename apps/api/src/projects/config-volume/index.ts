@@ -1,26 +1,39 @@
 /**
  * The config volume of a workspace (Config Volume Plan P3.1): one Platinum
  * block volume per project, named `kc-<project id>`, that holds the
- * workspace's config. Each save is one version, with who it was for and why.
+ * workspace's config. A save is ONE Platinum commit: one version, with who it
+ * was for and why.
  *
- * This module creates the volume and its `kortix.config_volumes` row, saves a
- * change, reads a file or a tree at a version, lists versions and restores.
- * Nothing calls it in production yet: the volume `ConfigSource` (P3.4), the
- * import (P3.2) and the cache (P3.3) build on it, behind the `config_volume`
- * flag. It checks no flag itself.
+ * The model:
+ * - Reads take the head from Postgres (`config_volumes.head_version_id`) and
+ *   call Platinum only for content. A read never asks Platinum for the head.
+ * - Writes (save, restore) first reconcile: read the row, then Platinum's
+ *   head, and move Postgres to Platinum's head when they differ. A save's
+ *   `base` is checked against that head. A save that landed while its head
+ *   record failed is healed by the next write, which answers `head_moved`.
+ * - A save that landed answers `applied` only after Postgres serves it.
  *
- * The head: `head_version_id` in Postgres is the version the API serves.
- * Platinum's head is the truth it follows. A save moves the Postgres head in
- * the step that learns the save landed. When that update fails, the save
- * still answers `applied` (it did land), and {@link readConfigHead} heals the
- * head from Platinum: at once on this replica, within
- * {@link HEAD_CHECK_INTERVAL_MS} on every other one.
+ * Limits until Platinum ships plan tasks P2.2 and P2.3:
+ * - One writer per volume. Platinum takes no base version yet (P2.3), so two
+ *   saves that start from one head can both land; the `base` check here is
+ *   a pre-check, not an atomic one.
+ * - No removals (P2.3): a removal would be a second commit, and Platinum's
+ *   head could show half a change. A save with `removes` throws
+ *   {@link ConfigRemovesUnsupportedError} before any call.
+ * - Retention (P2.2): a volume created before P2.2 is live keeps Platinum's
+ *   default history (the newest 50 commits and every commit of the last 7
+ *   days, thinned to one per 10 minutes once older than an hour). When P2.2
+ *   is live, {@link CONFIG_VOLUME_CREATE} sets never-expire on new volumes,
+ *   and every older volume needs a PATCH to it.
  *
- * Every Platinum call goes through drives/volumes.ts, addressed by the
- * volume's id in its own region. The volume is `unfenced`: no drive row holds
- * it, so the drive write fence does not apply.
+ * Nothing calls this module in production yet: the volume `ConfigSource`
+ * (P3.4), the import (P3.2) and the cache (P3.3) build on it, behind the
+ * `config_volume` flag. It checks no flag itself. Every Platinum call goes
+ * through drives/volumes.ts, addressed by the volume's id in its own region;
+ * the volume is `unfenced` (no drive row holds it, so the drive write fence
+ * does not apply).
  */
-import type { ConfigChangeFile } from '@kortix/api-contract';
+import type { ConfigVersion } from '@kortix/api-contract';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
@@ -29,6 +42,7 @@ import {
   commitVolumeUpload,
   deleteDriveVolume,
   getDriveVolume,
+  getVolumeCommit,
   listVolumeCommits,
   listVolumeFilesPage,
   openDriveVolume,
@@ -36,22 +50,23 @@ import {
   planVolumeUpload,
   putVolumeUploadBlock,
   readVolumeFile,
-  removeVolumeFile,
   restoreVolume,
   type DriveVolume,
   type VolumeAttribution,
+  type VolumeCommit,
   type VolumeType,
   type VolumeWriteCommit,
 } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { resolveSessionSandboxRegion } from '../../platform/services/sandbox-region';
-import { projectsView } from '../../workspaces/rows';
 import { db } from '../../shared/db';
-import { ConfigPathInvalidError, type ConfigWrite, type ConfigWriteResult } from '../config-source';
+import { errorSqlstate } from '../../shared/error-cause';
+import { projectsView } from '../../workspaces/rows';
+import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigWrite, type ConfigWriteResult } from '../config-source';
 import { RepoFileNotFoundError } from '../git/files';
-import type { ProjectFileEntry } from '../git/types';
 import { normalizeTreePath } from '../git/mirror';
-import { configAttribution, queryAttribution } from './attribution';
+import type { ProjectFileEntry } from '../git/types';
+import { configAttribution, plainAttribution } from './attribution';
 import { findConfigVolumeRow, insertConfigVolumeRow, moveConfigVolumeHead, type ConfigVolumeRow } from './rows';
 
 export { configAttribution } from './attribution';
@@ -59,14 +74,9 @@ export { configAttribution } from './attribution';
 /**
  * What a new config volume is created with. A block volume: every save is a
  * commit, so each one is a version. The never-expire retention setting goes
- * here when Platinum serves it (plan task P2.2); until then the volume keeps
- * Platinum's default history (the newest 50 commits and every commit of the
- * last 7 days, thinned after an hour).
+ * here when Platinum serves it (plan task P2.2).
  */
 const CONFIG_VOLUME_CREATE: { type: VolumeType } = { type: 'block' };
-
-/** How long a replica serves the Postgres head before it compares it with Platinum's. */
-export const HEAD_CHECK_INTERVAL_MS = 60_000;
 
 /** Block PUTs in flight per save, as `writeVolumeFiles`. */
 const BLOCK_CONCURRENCY = 8;
@@ -75,9 +85,16 @@ const BLOCK_BYTES = 1024 * 1024;
 /** Waits before each retry of a read Platinum answered `409 index_pending` (the commit's file index is still being built). */
 const INDEX_PENDING_WAITS_MS = [250, 500, 1_000, 2_000, 4_000];
 
-/** How long a save whose commit Platinum queued behind another write waits for its merge. */
-const QUEUED_MERGE_WAIT_MS = 20_000;
-const QUEUED_MERGE_POLL_MS = 500;
+/** Tries of the Postgres head update after a save landed. */
+const HEAD_RECORD_TRIES = 2;
+
+/** A save that names files to remove: Platinum cannot remove in the same commit until plan task P2.3. */
+export class ConfigRemovesUnsupportedError extends Error {
+  constructor(readonly removes: string[]) {
+    super('A config volume save cannot remove files until Platinum takes a base version and removals in one commit (plan task P2.3)');
+    this.name = 'ConfigRemovesUnsupportedError';
+  }
+}
 
 /** One workspace's config volume, as every call here takes it. */
 export interface ConfigVolume {
@@ -85,7 +102,7 @@ export interface ConfigVolume {
   projectId: string | null;
   /** Addressed by Platinum's volume id, in its region. */
   volume: DriveVolume;
-  /** The version the API serves; null before the volume has one. Moves with every save and restore made through this object. */
+  /** The version this object serves; null before the volume has one. Writes through this object move it. */
   head: string | null;
 }
 
@@ -99,12 +116,23 @@ export interface ConfigVolumeVersion {
   message: string | null;
 }
 
+/** One file of a save, as exact bytes. */
+export interface ConfigFileBytes {
+  path: string;
+  bytes: Uint8Array;
+}
+
 /** `kc-` plus the project id's 32 hex digits. */
 export function configVolumeName(projectId: string): string {
   return `kc-${projectId.replace(/-/g, '').toLowerCase()}`;
 }
 
 const volumeOf = (row: Pick<ConfigVolumeRow, 'volumeId' | 'region'>): DriveVolume => ({ name: row.volumeId, region: row.region, unfenced: true });
+
+/** Platinum's head of the volume; null when it has none. */
+async function platinumHead(volume: DriveVolume): Promise<string | null> {
+  return (await getDriveVolume(volume, AbortSignal.timeout(15_000))).head_commit_id ?? null;
+}
 
 /** Open (create when missing) a block volume by name in `region`. */
 async function openBlockVolume(name: string, region: string | null): Promise<{ volume: DriveVolume; head: string | null }> {
@@ -116,10 +144,7 @@ async function openBlockVolume(name: string, region: string | null): Promise<{ v
   return { volume: { name: info.id, region, unfenced: true }, head: info.head_commit_id ?? null };
 }
 
-/**
- * A config volume by name, with no workspace row. For an operator or a live
- * check: nothing is recorded in Postgres.
- */
+/** A config volume by name, with no workspace row. For an operator or a live check: nothing is recorded in Postgres. */
 export async function openConfigVolume(name: string, region: string | null = null): Promise<ConfigVolume> {
   const { volume, head } = await openBlockVolume(name, region);
   return { projectId: null, volume, head };
@@ -131,11 +156,24 @@ export async function findConfigVolume(projectId: string): Promise<ConfigVolume 
   return row ? { projectId, volume: volumeOf(row), head: row.headVersionId } : null;
 }
 
+/** True when the volume holds no version beyond its creation. False when that cannot be read: keep the volume. */
+async function holdsNoVersion(volume: DriveVolume): Promise<boolean> {
+  return listVolumeCommits(volume, 2).then(
+    (commits) => commits.length <= 1,
+    () => false,
+  );
+}
+
 /**
  * The workspace's config volume, created with its row on first use. Two
  * requests that race both open the same volume (Platinum opens by name, so
  * a retry never makes a second one); the row insert lets one win and the
  * other reads it. The volume lives in the region of the workspace's sessions.
+ *
+ * When the insert fails, the volume is deleted only when the workspace is
+ * gone (Postgres `23503`), no row names the volume, and it holds no version
+ * beyond its creation. Any other failure leaves it: the next first use opens
+ * it by name.
  */
 export async function ensureConfigVolume(projectId: string): Promise<ConfigVolume> {
   const existing = await findConfigVolume(projectId);
@@ -148,11 +186,11 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   try {
     created = await insertConfigVolumeRow({ projectId, volumeId: volume.name, headVersionId: head, region });
   } catch (err) {
-    // The project went away between the read and the insert: no row will
-    // ever name the volume, so it goes now. A raced insert never throws.
-    await deleteDriveVolume(volume).catch((cause: unknown) => {
-      logger.warn(`[config-volume] removing the volume of a vanished project failed: ${volume.name}`, { error: String(cause) });
-    });
+    if (errorSqlstate(err) === '23503' && !(await findConfigVolumeRow(projectId)) && (await holdsNoVersion(volume))) {
+      await deleteDriveVolume(volume).catch((cause: unknown) => {
+        logger.warn(`[config-volume] removing the volume of a vanished workspace failed: ${volume.name}`, { error: String(cause) });
+      });
+    }
     throw err;
   }
   if (created) return { projectId, volume, head };
@@ -161,43 +199,25 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   return raced;
 }
 
-// replica-local: when this replica last compared each project's Postgres head
-// with Platinum's. A missing or old entry costs one Platinum read; it never
-// serves a wrong head for longer than HEAD_CHECK_INTERVAL_MS.
-const headCheckedAt = new Map<string, number>();
-const HEAD_CHECKS_MAX = 10_000;
-
-/** Platinum's head of the volume; null when it has none. */
-async function platinumHead(volume: DriveVolume): Promise<string | null> {
-  return (await getDriveVolume(volume, AbortSignal.timeout(15_000))).head_commit_id ?? null;
+/** The version the API serves for the workspace: the Postgres head. Null when it has no config volume or no version. No Platinum call. */
+export async function readConfigHead(projectId: string): Promise<string | null> {
+  return (await findConfigVolumeRow(projectId))?.headVersionId ?? null;
 }
 
 /**
- * The version the API serves for the workspace: the Postgres head, compared
- * with Platinum's at most once per {@link HEAD_CHECK_INTERVAL_MS} per replica.
- * When Platinum's head differs (a save landed but its Postgres update
- * failed), Postgres is moved to it. A Platinum that cannot be read serves
- * the Postgres head. Null when the workspace has no config volume or no version.
+ * Bring Postgres to Platinum's head: read the row, then Platinum's head (in
+ * that order: a head read before the row could be older than the row and
+ * move it back), and move the row from its value to Platinum's when they
+ * differ. Sets and returns `cv.head`. The write path calls it first.
  */
-export async function readConfigHead(projectId: string, now = Date.now()): Promise<string | null> {
-  const row = await findConfigVolumeRow(projectId);
-  if (!row) return null;
-  if (now - (headCheckedAt.get(projectId) ?? -Infinity) < HEAD_CHECK_INTERVAL_MS) return row.headVersionId;
-  let live: string | null;
-  try {
-    live = await platinumHead(volumeOf(row));
-  } catch (err) {
-    logger.warn(`[config-volume] reading the Platinum head of project ${projectId} failed; serving the Postgres head`, { error: String(err) });
-    return row.headVersionId;
+export async function reconcileConfigHead(cv: ConfigVolume): Promise<string | null> {
+  const row = cv.projectId ? await findConfigVolumeRow(cv.projectId) : null;
+  const live = await platinumHead(cv.volume);
+  if (cv.projectId && row && live && row.headVersionId !== live) {
+    logger.info(`[config-volume] ${cv.volume.name}: Postgres head ${row.headVersionId} → Platinum head ${live}`);
+    await moveConfigVolumeHead(cv.projectId, row.headVersionId, live);
   }
-  if (headCheckedAt.size >= HEAD_CHECKS_MAX) headCheckedAt.clear();
-  headCheckedAt.set(projectId, now);
-  if (!live || live === row.headVersionId) return row.headVersionId;
-  logger.info(`[config-volume] project ${projectId}: Postgres head ${row.headVersionId} → Platinum head ${live}`);
-  await moveConfigVolumeHead(projectId, row.headVersionId, live).catch((err: unknown) => {
-    headCheckedAt.delete(projectId);
-    logger.warn(`[config-volume] recording the head of project ${projectId} failed`, { error: String(err) });
-  });
+  cv.head = live;
   return live;
 }
 
@@ -226,13 +246,19 @@ async function whileIndexPending<T>(read: () => Promise<T>): Promise<T> {
   return read();
 }
 
-/** One file's text at `at` (default: the head). Throws `RepoFileNotFoundError` when it does not exist there. */
-export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<string> {
+/** Platinum knows no such version of this volume: `404 commit_not_found` (also another volume's id), or a read point it no longer keeps. */
+function isUnknownVersion(err: unknown): boolean {
+  return err instanceof DriveStorageError && (err.code === 'commit_not_found' || err.code === 'read_point_gone');
+}
+
+/** One file's exact bytes at `at` (default: the head). Throws `RepoFileNotFoundError` for a missing file, `ConfigVersionInvalidError` for an unknown version. */
+export async function readConfigFileBytes(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<Uint8Array> {
   const at = opts.at ?? cv.head ?? undefined;
   const target = volumePath(path);
   try {
-    return await whileIndexPending(async () => (await readVolumeFile(cv.volume, target, undefined, at)).text());
+    return new Uint8Array(await whileIndexPending(async () => (await readVolumeFile(cv.volume, target, undefined, at)).arrayBuffer()));
   } catch (err) {
+    if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(at ?? 'head', 'the config volume has no such version');
     if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') {
       throw new RepoFileNotFoundError(path, at ?? 'head', err);
     }
@@ -240,10 +266,16 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
   }
 }
 
+/** One file's text at `at` (default: the head), decoded as UTF-8. Errors as {@link readConfigFileBytes}. */
+export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<string> {
+  return new TextDecoder().decode(await readConfigFileBytes(cv, path, opts));
+}
+
 /**
  * Every file at `at` (default: the head), as config-relative paths. `prefix`
  * names a folder: `agents` and `agents/` list everything under it; a partial
- * name matches nothing. Empty when nothing is there.
+ * name matches nothing. Empty when the folder is not there. Throws
+ * `ConfigVersionInvalidError` for an unknown version.
  */
 export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; prefix?: string } = {}): Promise<ProjectFileEntry[]> {
   const at = opts.at ?? cv.head ?? undefined;
@@ -260,6 +292,7 @@ export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; pref
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
   } catch (err) {
+    if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(at ?? 'head', 'the config volume has no such version');
     if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return [];
     throw err;
   }
@@ -269,52 +302,48 @@ export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; pref
 /** Versions, newest first: `limit` of them, older than `before` when given. */
 export async function listConfigVersions(cv: ConfigVolume, opts: { limit?: number; before?: string } = {}): Promise<ConfigVolumeVersion[]> {
   const commits = await listVolumeCommits(cv.volume, opts.limit ?? 50, opts.before ? { before: opts.before } : {});
-  return commits.map((c) => ({
+  return commits.map((c) => ({ id: c.id, created_at: c.created_at, author: c.on_behalf_of ?? null, message: c.message ?? null }));
+}
+
+const AUTHOR_KINDS = new Set(['person', 'agent', 'system']);
+
+/** A version as Platinum lists it: its own author, message and time. */
+function listedVersion(c: VolumeCommit): ConfigVersion {
+  const said = c.on_behalf_of;
+  return {
     id: c.id,
+    author: said
+      ? { kind: AUTHOR_KINDS.has(said.kind) ? (said.kind as 'person' | 'agent' | 'system') : 'system', id: said.id, label: said.label }
+      : { kind: 'system', id: null, label: 'Kortix' },
+    message: c.message ?? '',
     created_at: c.created_at,
-    author: c.on_behalf_of ?? null,
-    message: c.message ?? null,
-  }));
+  };
 }
 
 /**
- * Record a head this object learned from Platinum. Moves Postgres from the
- * head the write started from; when another write moved it first, Platinum's
- * head decides. A failed update leaves the save landed: it is logged, and the
- * next {@link readConfigHead} on this replica compares with Platinum.
+ * Move Postgres from `from` to the head a write landed. Another writer that
+ * recorded first is not an error: reconcile. An update that throws on every
+ * try throws: the write landed, but the API would still serve the old head.
  */
 async function recordHead(cv: ConfigVolume, from: string | null, to: string): Promise<void> {
   cv.head = to;
   if (!cv.projectId) return;
-  const projectId = cv.projectId;
-  try {
-    if (await moveConfigVolumeHead(projectId, from, to)) return;
-    const [row, live] = await Promise.all([findConfigVolumeRow(projectId), platinumHead(cv.volume)]);
-    if (row && live && row.headVersionId !== live) await moveConfigVolumeHead(projectId, row.headVersionId, live);
-    if (live) cv.head = live;
-  } catch (err) {
-    headCheckedAt.delete(projectId);
-    logger.warn(`[config-volume] a save landed on ${cv.volume.name} (head ${to}) but recording it for project ${projectId} failed`, {
-      error: err instanceof Error ? err.message : String(err),
-    });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      if (!(await moveConfigVolumeHead(cv.projectId, from, to))) await reconcileConfigHead(cv);
+      return;
+    } catch (err) {
+      if (attempt >= HEAD_RECORD_TRIES) {
+        cv.head = from;
+        throw new DriveStorageError(
+          503,
+          `The config save landed on ${cv.volume.name} as ${to}, but recording its head failed; the next save reconciles it`,
+          'config_head_not_recorded',
+        );
+      }
+      logger.warn(`[config-volume] recording head ${to} of ${cv.volume.name} failed; trying again`, { error: err instanceof Error ? err.message : String(err) });
+    }
   }
-}
-
-/** The commit the head moves to after a write: the merge commit for `merged`, the head left alone for `noop`. */
-async function headAfter(cv: ConfigVolume, commit: VolumeWriteCommit | undefined, before: string | null): Promise<string | null> {
-  if (!commit) return platinumHead(cv.volume);
-  if (commit.outcome === 'fast') return commit.commit_id;
-  if (commit.outcome === 'merged' || commit.outcome === 'noop') return commit.head_commit_id ?? commit.commit_id;
-  // `queued`: another write moved the head while this one was built; a merge
-  // commit brings it onto the head shortly.
-  const deadline = Date.now() + QUEUED_MERGE_WAIT_MS;
-  while (Date.now() < deadline) {
-    const recent = await listVolumeCommits(cv.volume, 20);
-    const landed = recent.find((c) => c.id === commit.commit_id || c.merged_from?.includes(commit.commit_id));
-    if (landed) return platinumHead(cv.volume);
-    await Bun.sleep(QUEUED_MERGE_POLL_MS);
-  }
-  throw new DriveStorageError(503, `The config save ${commit.commit_id} is queued behind another write and has not landed yet (head was ${before})`, 'config_save_queued');
 }
 
 interface PlannedFile {
@@ -324,9 +353,9 @@ interface PlannedFile {
   blocks: string[];
 }
 
-function planFiles(files: ConfigChangeFile[], blocks: Map<string, Uint8Array<ArrayBuffer>>): PlannedFile[] {
+function planFiles(files: ConfigFileBytes[], blocks: Map<string, Uint8Array<ArrayBuffer>>): PlannedFile[] {
   return files.map((f) => {
-    const bytes = new TextEncoder().encode(f.content) as Uint8Array<ArrayBuffer>;
+    const bytes = new Uint8Array(f.bytes);
     const shas: string[] = [];
     for (let off = 0; off < bytes.byteLength; off += BLOCK_BYTES) {
       const block = bytes.subarray(off, Math.min(bytes.byteLength, off + BLOCK_BYTES));
@@ -338,7 +367,7 @@ function planFiles(files: ConfigChangeFile[], blocks: Map<string, Uint8Array<Arr
   });
 }
 
-/** A commit call whose outcome the client cannot know: a 503, or the `404` its retry answers after a 503. */
+/** A commit call whose outcome the client cannot know: a `503`, or the `404 upload not found` its retry answers after a 503. */
 function isUnknownOutcome(err: unknown): boolean {
   return err instanceof DriveStorageError && (err.status === 503 || (err.status === 404 && err.code !== 'volume_not_found'));
 }
@@ -358,121 +387,160 @@ async function holdsFiles(cv: ConfigVolume, files: PlannedFile[], at: string): P
   return true;
 }
 
-/** One upload: plan, the blocks storage lacks, commit. Cancels the upload when a block fails. */
-async function uploadOnce(
+/**
+ * Plan the upload and send the blocks storage lacks; answers the upload id.
+ * `on_behalf_of` and `message` ride in the plan, as Platinum PR #3899
+ * defines (production ignores both until it ships). No `base`: Platinum's
+ * upload routes take none yet (P2.3). A plan Platinum answers 400 is sent
+ * once more with the plainest attribution (a rule attribution.ts does not
+ * know yet must not fail the save). A failed block cancels the upload: an
+ * open upload holds one of the org's few upload slots until it lapses.
+ */
+async function stageUpload(
   cv: ConfigVolume,
   files: PlannedFile[],
   blocks: Map<string, Uint8Array<ArrayBuffer>>,
   said: VolumeAttribution,
-): Promise<VolumeWriteCommit | undefined> {
-  // `on_behalf_of` and `message` ride in the plan, as Platinum PR #3899
-  // defines; a Platinum without the feature ignores both (measured on
-  // production 2026-12-02). No `base`: Platinum's upload routes take none yet
-  // (plan task P2.3), and a field it ignores would promise a check it does not make.
-  const plan = (await planVolumeUpload(cv.volume, {
-    files: files.map((f) => ({ path: f.path, size: f.size, blocks: f.blocks })),
-    overwrite: true,
-    ...said,
-  })) as { upload_id: string; missing?: string[] };
+): Promise<string> {
+  const body = (s: VolumeAttribution) => ({ files: files.map((f) => ({ path: f.path, size: f.size, blocks: f.blocks })), overwrite: true, ...s });
+  let plan: { upload_id: string; missing?: string[] };
+  try {
+    plan = (await planVolumeUpload(cv.volume, body(said))) as typeof plan;
+  } catch (err) {
+    const plain = plainAttribution(said);
+    if (!(err instanceof DriveStorageError && err.status === 400) || JSON.stringify(plain) === JSON.stringify(said)) throw err;
+    logger.warn(`[config-volume] Platinum refused the upload plan of ${cv.volume.name} (400 ${err.code ?? ''}); sending it with the plainest attribution`);
+    plan = (await planVolumeUpload(cv.volume, body(plain))) as typeof plan;
+  }
   try {
     const missing = [...new Set(plan.missing ?? [])];
     for (let i = 0; i < missing.length; i += BLOCK_CONCURRENCY) {
       await Promise.all(missing.slice(i, i + BLOCK_CONCURRENCY).map((sha) => putVolumeUploadBlock(cv.volume, plan.upload_id, sha, blocks.get(sha)!)));
     }
   } catch (err) {
-    // An open upload holds one of the org's few upload slots until it lapses.
     await cancelVolumeUpload(cv.volume, plan.upload_id).catch(() => undefined);
     throw err;
   }
-  return parseVolumeWriteCommit(await commitVolumeUpload(cv.volume, plan.upload_id));
+  return plan.upload_id;
 }
 
 /**
- * Write the files as one commit; answers the head after it. A commit whose
- * outcome is unknown (a `503`, or the `404 upload not found` its retry
- * answers) is settled by reading the head: when it moved and holds every
- * file, the save landed; otherwise the upload runs once more (a save that
- * did land makes it a `noop`).
+ * Upload the files as one commit; answers storage's commit answer. Only the
+ * commit call's own failure is recovered: when its outcome is unknown (a
+ * `503`, or the `404 upload not found` its retry answers), the head is read.
+ * When it moved and holds every file, the save landed as that head;
+ * otherwise the whole upload is sent exactly once more. A 2xx commit answer
+ * is final.
  */
-async function writeFiles(cv: ConfigVolume, files: ConfigChangeFile[], said: VolumeAttribution, before: string | null): Promise<string | null> {
-  const blocks = new Map<string, Uint8Array<ArrayBuffer>>();
-  const planned = planFiles(files, blocks);
+async function commitFiles(
+  cv: ConfigVolume,
+  files: PlannedFile[],
+  blocks: Map<string, Uint8Array<ArrayBuffer>>,
+  said: VolumeAttribution,
+  before: string | null,
+): Promise<VolumeWriteCommit> {
   for (let attempt = 0; ; attempt++) {
+    const uploadId = await stageUpload(cv, files, blocks, said);
+    let raw: unknown;
     try {
-      return await headAfter(cv, await uploadOnce(cv, planned, blocks, said), before);
+      raw = await commitVolumeUpload(cv.volume, uploadId);
     } catch (err) {
       if (!isUnknownOutcome(err) || attempt > 0) throw err;
       const head = await platinumHead(cv.volume);
-      if (head && head !== before && (await holdsFiles(cv, planned, head))) {
+      if (head && head !== before && (await holdsFiles(cv, files, head))) {
         logger.info(`[config-volume] a save on ${cv.volume.name} whose commit answered ${(err as DriveStorageError).status} landed as ${head}`);
-        return head;
+        return { commit_id: head, outcome: 'fast', head_commit_id: head };
       }
-      logger.warn(`[config-volume] a save on ${cv.volume.name} whose commit answered ${(err as DriveStorageError).status} did not land; sending it again`);
+      logger.warn(`[config-volume] a save on ${cv.volume.name} whose commit answered ${(err as DriveStorageError).status} did not land; sending it once more`);
+      continue;
     }
-  }
-}
-
-/** Remove one file. A file already gone is removed; a `503` is sent once more (a removal that landed answers 404 then). */
-async function removeFile(cv: ConfigVolume, path: string, said: VolumeAttribution): Promise<VolumeWriteCommit | undefined | 'gone'> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await removeVolumeFile(cv.volume, path, false, queryAttribution(said));
-    } catch (err) {
-      if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return 'gone';
-      if (!(err instanceof DriveStorageError && err.status === 503) || attempt > 0) throw err;
-    }
+    const commit = parseVolumeWriteCommit(raw);
+    if (!commit) throw new DriveStorageError(503, `Platinum's answer to the config save on ${cv.volume.name} names no commit`, 'config_save_unreadable');
+    return commit;
   }
 }
 
 /**
- * Save `files` and `removes` with `author` and `message`; answers `applied`
- * with the new head version.
+ * Save `files` (exact bytes) as ONE version with `author` and `message`.
  *
- * - The files land as ONE commit (Platinum's block upload). Each removal is a
- *   commit of its own after it: Platinum has no call that writes and removes
- *   in one commit yet. The Postgres head moves once, after the last one, so
- *   the head the API serves never shows half a change; Platinum's history
- *   does.
- * - `base`: Platinum's write routes take no base version until plan task
- *   P2.3 is on Platinum production; until then a save merges onto the head.
- *   Here a `base` that is not Platinum's head when the save starts answers
- *   `head_moved` and saves nothing. Two saves from one base that start
- *   together can still both land (measured on 2026-12-02). P2.3 closes that.
- * - Throws `ConfigPathInvalidError` before any write for a path that names no file.
+ * - Reconciles first (the write path's only head read), then checks `base`
+ *   against Platinum's head: a different head answers `head_moved` and saves
+ *   nothing.
+ * - `applied` names this save's own commit. A save that changes nothing
+ *   (`noop`) answers the head version as Platinum lists it.
+ * - A commit Platinum `queued` behind another write throws 409
+ *   `config_save_queued`; the next save reconciles.
+ * - A commit Platinum `merged` with another write is recorded at the merge
+ *   head, with a warning: only one writer may write a config volume until
+ *   P2.3.
+ * - Throws `ConfigPathInvalidError` before any call for a path that names
+ *   no file, and `config_head_not_recorded` when the save landed but Postgres
+ *   could not be moved to it.
  */
-export async function saveConfigVersion(cv: ConfigVolume, write: ConfigWrite): Promise<ConfigWriteResult> {
-  const removes = write.removes.map((path) => volumePath(path));
-  for (const f of write.files) volumePath(f.path);
-  if (!write.files.length && !removes.length) throw new Error('A config save names at least one file to write or remove');
-  const said = configAttribution(write.author, write.message);
-  const before = await platinumHead(cv.volume);
-  if (write.base !== undefined && write.base !== before) return { status: 'head_moved' };
-  let head = before;
-  if (write.files.length) head = await writeFiles(cv, write.files, said, before);
-  for (const path of removes) {
-    const removed = await removeFile(cv, path, said);
-    if (removed !== 'gone') head = await headAfter(cv, removed, head);
+export async function saveConfigVersionBytes(
+  cv: ConfigVolume,
+  write: { files: ConfigFileBytes[]; base?: string; author: ConfigWrite['author']; message: string },
+): Promise<ConfigWriteResult> {
+  if (!write.files.length) throw new Error('A config save names at least one file');
+  const blocks = new Map<string, Uint8Array<ArrayBuffer>>();
+  const files = planFiles(write.files, blocks);
+  const head = await reconcileConfigHead(cv);
+  if (write.base !== undefined && write.base !== head) return { status: 'head_moved' };
+  const commit = await commitFiles(cv, files, blocks, configAttribution(write.author, write.message), head);
+  switch (commit.outcome) {
+    case 'queued':
+      throw new DriveStorageError(409, `The config save ${commit.commit_id} on ${cv.volume.name} is queued behind another write`, 'config_save_queued');
+    case 'noop': {
+      const at = commit.head_commit_id ?? commit.commit_id;
+      if (head && at !== head) await recordHead(cv, head, at);
+      return { status: 'applied', version: listedVersion(await getVolumeCommit(cv.volume, at)) };
+    }
+    case 'merged':
+      logger.warn(`[config-volume] a second writer wrote ${cv.volume.name} during a save; only one writer may write a config volume until Platinum checks a base version`);
+      await recordHead(cv, head, commit.head_commit_id ?? (await platinumHead(cv.volume)) ?? commit.commit_id);
+      break;
+    case 'fast':
+      await recordHead(cv, head, commit.commit_id);
+      break;
   }
-  if (!head) throw new DriveStorageError(503, `The config save on ${cv.volume.name} left the volume with no head`, 'config_save_no_head');
-  // `cv.head` is what this object served; Postgres moves from that.
-  if (head !== cv.head) await recordHead(cv, cv.head, head);
   return {
     status: 'applied',
-    version: { id: cv.head ?? head, author: write.author, message: write.message, created_at: new Date().toISOString() },
+    version: { id: commit.commit_id, author: write.author, message: write.message, created_at: new Date().toISOString() },
   };
 }
 
 /**
- * Restore the whole config to version `to`: a new version whose files are
- * those of `to`, with `author` and `message`. Answers the new head.
+ * Save text files as ONE version: {@link saveConfigVersionBytes} with each
+ * file's UTF-8 bytes. A write with `removes` throws
+ * {@link ConfigRemovesUnsupportedError} before any call (no removals until P2.3).
  */
-export async function restoreConfigVersion(
-  cv: ConfigVolume,
-  to: string,
-  author: ConfigWrite['author'],
-  message: string,
-): Promise<string> {
-  const commit = await restoreVolume(cv.volume, to, configAttribution(author, message));
-  await recordHead(cv, cv.head, commit.id);
-  return cv.head ?? commit.id;
+export async function saveConfigVersion(cv: ConfigVolume, write: ConfigWrite): Promise<ConfigWriteResult> {
+  if (write.removes.length) throw new ConfigRemovesUnsupportedError(write.removes);
+  const encoder = new TextEncoder();
+  return saveConfigVersionBytes(cv, {
+    files: write.files.map((f) => ({ path: f.path, bytes: encoder.encode(f.content) })),
+    ...(write.base !== undefined ? { base: write.base } : {}),
+    author: write.author,
+    message: write.message,
+  });
+}
+
+/**
+ * Restore the whole config to version `to`: a new version whose files are
+ * those of `to`, with `author` and `message`. Reconciles first. Answers the
+ * new head. Throws `ConfigVersionInvalidError` for a version Platinum does not know.
+ */
+export async function restoreConfigVersion(cv: ConfigVolume, to: string, author: ConfigWrite['author'], message: string): Promise<string> {
+  const head = await reconcileConfigHead(cv);
+  let commit: VolumeCommit | undefined;
+  try {
+    commit = await restoreVolume(cv.volume, to, configAttribution(author, message));
+  } catch (err) {
+    if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(to, 'the config volume has no such version');
+    throw err;
+  }
+  const landed = commit?.id ?? (await platinumHead(cv.volume));
+  if (!landed) throw new DriveStorageError(503, `The restore of ${cv.volume.name} left it with no head`, 'config_restore_no_head');
+  await recordHead(cv, head, landed);
+  return landed;
 }

@@ -6,6 +6,7 @@
 import { configVolumes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { errorSqlstate } from '../../shared/error-cause';
 
 export type ConfigVolumeRow = typeof configVolumes.$inferSelect;
 
@@ -14,15 +15,29 @@ export async function findConfigVolumeRow(projectId: string): Promise<ConfigVolu
   return row ?? null;
 }
 
-/** Insert the row unless one exists; null when another request inserted it first. */
+/**
+ * Insert the row unless the workspace has one; null when another request
+ * inserted it first. A row naming a volume another workspace holds fails
+ * with 23505.
+ *
+ * Two concurrent first uses insert the same row. Postgres checks the
+ * `volume_id` index (not the ON CONFLICT target) against the winner's row
+ * and raises 23505 there, so a 23505 whose re-read row names this volume is
+ * the lost race, not an error.
+ */
 export async function insertConfigVolumeRow(row: {
   projectId: string;
   volumeId: string;
   headVersionId: string | null;
   region: string | null;
 }): Promise<ConfigVolumeRow | null> {
-  const [created] = await db.insert(configVolumes).values(row).onConflictDoNothing().returning();
-  return created ?? null;
+  try {
+    const [created] = await db.insert(configVolumes).values(row).onConflictDoNothing({ target: configVolumes.projectId }).returning();
+    return created ?? null;
+  } catch (err) {
+    if (errorSqlstate(err) === '23505' && (await findConfigVolumeRow(row.projectId))?.volumeId === row.volumeId) return null;
+    throw err;
+  }
 }
 
 /**

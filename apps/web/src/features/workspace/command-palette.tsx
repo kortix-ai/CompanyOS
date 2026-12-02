@@ -348,7 +348,7 @@ export const SUGGESTION_PRIORITY: readonly string[] = [
   'view-changes',
   'review-changes',
   'appearance',
-  'proj-invite',
+  'proj-members',
   'proj-connectors',
   'proj-agents',
   'proj-skills',
@@ -1272,9 +1272,9 @@ export function CommandPalette() {
         'proj-customize': customizeRow,
         'proj-files': repoRow,
         'proj-apps': appsRow,
-        'proj-invite': canInvite,
-        // The roster is read-only without the leaf that changes it.
-        'proj-members': canInvite,
+        // The one Members row: shown to a caller who can manage members or
+        // who can open the Members section (the two rows it replaced).
+        'proj-members': canInvite || accountSections.split(' ').includes('members'),
         // Open change requests are the Review tab's business: only a caller
         // who can act on reviews gets the list.
         'review-changes': customizeTabs.split(' ').includes('review'),
@@ -2163,17 +2163,7 @@ export function CommandPalette() {
     setDiffOpen(true);
   }, [currentSessionId, close]);
 
-  /**
-   * "Invite people" and "Workspace members": one section of the Settings
-   * panel, Members. `?invite=1` opens the invite dialog on arrival, so the
-   * palette, the workspace menu and the Members button share one target.
-   */
-  const handleInviteMembers = useCallback(() => {
-    if (!projectId) return;
-    router.push(`${workspaceSettingsPath(projectId, 'members')}?invite=1`);
-    close();
-  }, [close, projectId, router]);
-
+  /** The one Members row: the Members section, which holds the Invite button. */
   const handleOpenProjectMembers = useCallback(() => {
     if (!projectId) return;
     router.push(workspaceSettingsPath(projectId, 'members'));
@@ -2277,7 +2267,6 @@ export function CommandPalette() {
       newSession: handleNewSession,
       compactSession: handleCompactSession,
       viewChanges: handleViewChanges,
-      inviteMembers: handleInviteMembers,
       openProjectMembers: handleOpenProjectMembers,
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `review-changes` before
       // the action branch runs — same arrangement as `conversationDensity`.
@@ -2305,7 +2294,6 @@ export function CommandPalette() {
       handleNewSession,
       handleCompactSession,
       handleViewChanges,
-      handleInviteMembers,
       handleOpenProjectMembers,
       handleReviewChanges,
       handleToggleSidebar,

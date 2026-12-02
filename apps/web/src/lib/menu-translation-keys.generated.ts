@@ -19,6 +19,7 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Workspace · Usage': 'text74c8cd7e9f4a',
   Accounts: 'text8a7c8b67fe8b',
   Appearance: 'text3907fa7f8072',
+  Members: 'text1044a4c056d0',
   Wallpaper: 'texta7f173cdaae4',
   'Agent Browser': 'text75417b282302',
   Agents: 'text279b44d2ab4b',

@@ -243,20 +243,18 @@ describe('only user-visible text is searchable', () => {
 // ============================================================================
 
 describe('queries return the rows they name', () => {
-  test('"member" reaches BOTH rosters and NOT the account switcher', () => {
-    // The reported bug. `nav-accounts` carried `members` in its keyword bag.
-    // The answer used to be `proj-customize` — the project SETTINGS row, back
-    // when its keyword bag was the concatenated vocabulary of thirteen pages.
-    // There are two real rosters and each now owns the word: the workspace one
-    // (the account hub's Access pane, pre-scoped to this workspace) and the
-    // organization one.
+  test('"member" reaches the one Members row and NOT the account switcher', () => {
+    // `nav-accounts` once carried `members` in its keyword bag. Three rows
+    // (Workspace members, Invite members, Workspace · Members) opened the same
+    // Members section; one row stands for them now.
     const result = hits('member');
     expect(result).toContain('nav:proj-members');
-    expect(result).toContain('nav:account-members');
+    expect(result.filter((key) => key.startsWith('nav:') && key.includes('member'))).toEqual([
+      'nav:proj-members',
+    ]);
     expect(result).not.toContain('nav:nav-accounts');
     expect(hits('members')).not.toContain('nav:nav-accounts');
-    // ...and the other row that DOES answer it still does.
-    expect(result).toContain('nav:proj-invite');
+    expect(hits('invite')).toContain('nav:proj-members');
   });
 
   test('"customize" returns the one row that says it, not seventeen', () => {
@@ -305,11 +303,7 @@ describe('queries return the rows they name', () => {
     // the service account tokens row by their keywords or labels, and "your
     // account" on the profile row. The "Account · X" sections became
     // "Workspace · X" on 2026-11-05.
-    expect(result.sort()).toEqual([
-      'nav:account-members',
-      'nav:account-tokens',
-      'settings:profile',
-    ]);
+    expect(result.sort()).toEqual(['nav:account-tokens', 'settings:profile']);
   });
 
   test('the density submenu door answers the words a user would actually type', () => {
@@ -448,7 +442,7 @@ describe('genuine synonyms still answer', () => {
     ['connectors', 'nav:proj-connectors'],
     ['pipedream', 'nav:proj-connectors'],
     ['guardrails', 'nav:proj-connectors-policies'],
-    ['teammate', 'nav:proj-invite'],
+    ['teammate', 'nav:proj-members'],
     ['subagents', 'nav:proj-agents'],
     ['abilities', 'nav:proj-skills'],
     ['drive', 'nav:proj-files'],

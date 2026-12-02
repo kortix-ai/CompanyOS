@@ -696,8 +696,11 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'secrets secret env environment variables credentials vault egress store',
   },
   {
+    // The one Members row. "Workspace members", "Invite members" and
+    // "Workspace · Members" all opened /workspaces/<id>/admin/members, so the
+    // palette offers it once; the page has the Invite button.
     id: 'proj-members',
-    label: 'Workspace members',
+    label: 'Members',
     icon: UsersSolid,
     group: 'navigation',
     showIn: ['commandPalette'],
@@ -712,9 +715,8 @@ export const menuRegistry: MenuItemDef[] = [
     // navigation and paints the capabilities shell first.
     actionId: 'openProjectMembers',
     requiresProject: true,
-    // The roster half. 'invite' belongs to `proj-invite`, the verb row.
     keywords:
-      'members member workspace access collaborators people teammates roster who can see permissions grant share',
+      'members member workspace access collaborators people teammates teammate roster who can see permissions grant share invite add email organization owners admins',
   },
   {
     id: 'proj-files',
@@ -861,17 +863,6 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/review',
     requiresProject: true,
     keywords: 'review center inbox approvals awaiting waiting needs you outputs queue',
-  },
-  {
-    id: 'proj-invite',
-    label: 'Invite members',
-    icon: UserPlus,
-    group: 'navigation',
-    showIn: ['commandPalette'],
-    kind: 'action',
-    actionId: 'inviteMembers',
-    requiresProject: true,
-    keywords: 'invite members add teammate email collaborator people access send',
   },
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -1043,19 +1034,6 @@ export const menuRegistry: MenuItemDef[] = [
     accountTab: 'settings',
     keywords:
       'general workspace organization org company name sign in rules teams manage security mfa danger zone rename delete',
-  },
-  {
-    id: 'account-members',
-    label: 'Workspace · Members',
-    icon: UsersSolid,
-    group: 'account',
-    showIn: ['commandPalette'],
-    kind: 'account',
-    accountTab: 'members',
-    // 'members' alone stays off this row: it names the project settings
-    // Members tab, which is a different roster. These words name the ACCOUNT
-    // roster specifically.
-    keywords: 'workspace account members organization roster owners admins',
   },
   {
     id: 'account-billing',

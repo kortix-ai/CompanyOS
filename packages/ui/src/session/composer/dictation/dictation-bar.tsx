@@ -10,7 +10,6 @@ import { cn } from '../../../lib/utils';
 import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
-import { ICON_BUTTON } from './dictation-control';
 import type { ComposerDictation } from './use-composer-dictation';
 import { DICTATION_BARS } from './dictation-state';
 
@@ -253,10 +252,10 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="icon"
+            className="rounded-full"
             aria-label={t('discard')}
             onClick={dictation.cancel}
-            className={ICON_BUTTON}
           >
             <XIcon className="size-4" />
           </Button>
@@ -276,10 +275,10 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
       {transcribing ? (
         <Button
           type="button"
-          size="icon-base"
+          size="icon"
+            className="rounded-full"
           aria-label={t('transcribing')}
           disabled
-          className="shrink-0 rounded-full p-0 hit-area-3"
         >
           <Loading className="size-3.5 shrink-0" />
         </Button>
@@ -288,10 +287,10 @@ export function DictationBar({ dictation }: { dictation: ComposerDictation }) {
           <span className="inline-flex">
             <Button
               type="button"
-              size="icon-base"
+              size="icon"
+            className="rounded-full"
               aria-label={t('finish')}
               onClick={dictation.finish}
-              className="shrink-0 rounded-full p-0 hit-area-3"
             >
               <CheckIcon weight="bold" className="size-4" />
             </Button>

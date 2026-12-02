@@ -11,9 +11,13 @@ import { PaperclipIcon as Paperclip } from '@phosphor-icons/react';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { AgentSelector } from './agent-selector';
+import { ComposerAttachMenu } from './composer-attach-menu';
+import type { MentionCategoryId } from './menus/mention-categories';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
 import { TokenProgress } from './token-progress';
+import { useUploadShortcut } from './use-upload-shortcut';
+import { useRef } from 'react';
 
 /** `AgentSelector.onSelect` is required, but a picker with no host handler
  *  never calls it. Module-level so the memoized selector isn't handed a fresh
@@ -40,6 +44,10 @@ const EMPTY_AGENTS: Agent[] = [];
  */
 export interface ComposerUnderbarProps {
   onAttachClick: () => void;
+  /** Categories the `+` menu offers; empty keeps the plain attach button. */
+  mentionCategories?: readonly MentionCategoryId[];
+  /** Types `@files:` into the editor so the scoped `@` list opens. */
+  onMentionCategory?: (id: MentionCategoryId) => void;
   /** No agent control: see `SessionChatInputProps.hideAgentPicker`. */
   hideAgentPicker?: boolean;
 
@@ -92,6 +100,8 @@ export interface ComposerUnderbarProps {
 
 export function ComposerUnderbar({
   onAttachClick,
+  mentionCategories,
+  onMentionCategory,
   hideAgentPicker = false,
   agents,
   selectedAgent,
@@ -142,6 +152,9 @@ export function ComposerUnderbar({
     breakpoint but never zeroed by one.
   */
   const inline = variant === 'inline';
+  // ⌘U / Ctrl+U opens this composer's file picker (`use-upload-shortcut.ts`).
+  const rowRef = useRef<HTMLDivElement>(null);
+  useUploadShortcut(rowRef, onAttachClick, !hidden);
 
   return (
     // `kortix-composer-underbar` is not decoration — `styles/components.css` hangs the
@@ -149,32 +162,38 @@ export function ComposerUnderbar({
     // buttons stayed 32px on touch while the identical controls inside
     // `.kortix-composer-toolbar` were 40px.
     <div
+      ref={rowRef}
       // A dictation take hides the row but keeps its height, so the card does not move.
       inert={hidden}
       aria-hidden={hidden || undefined}
       className={cn(
         inline
           ? // `shrink-0`: the model name truncates first (`ModelSelector`), never the agent.
-            'kortix-composer-underbar flex shrink-0 items-center gap-1'
-          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2',
+            'kortix-composer-underbar flex shrink-0 items-center gap-1 [&_button]:rounded-full'
+          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full',
         hidden && 'invisible',
       )}
     >
       <div className="flex min-w-0 items-center gap-1">
+        {mentionCategories?.length && onMentionCategory ? (
+          <ComposerAttachMenu
+            categories={mentionCategories}
+            onAttachClick={onAttachClick}
+            onPickCategory={onMentionCategory}
+          />
+        ) : (
         <Hint side="top" label={t('attachFiles')}>
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="icon"
             onClick={onAttachClick}
             aria-label={t('attachFiles')}
-            // `hit-area-3` — the ≈29px ghost chip clears the 44px mobile tap
-            // floor only with the shared pseudo-element extension.
-            className="text-muted-foreground hit-area-3 rounded-lg"
           >
             <Paperclip className="size-4 shrink-0" />
           </Button>
         </Hint>
+        )}
 
         {hideAgentPicker ? null : chatInput ? (
           <ChatInputControl

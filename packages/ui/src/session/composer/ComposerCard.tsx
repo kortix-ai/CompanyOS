@@ -13,7 +13,7 @@ import type {
   RefObject,
   SetStateAction,
 } from 'react';
-import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { SpaceMentionContext } from './menus/space-mentions';
 import type { DriveMentionSource } from './menus/mention-menu';
@@ -44,6 +44,7 @@ import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
 import type { AttachedFile } from './types';
 import { resolveProgramAgent } from './agent-selector';
+import { availableMentionCategories, categoryTrigger, type MentionCategoryId } from './menus/mention-categories';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 /** What the attach picker offers when the host names no list. */
@@ -81,6 +82,8 @@ export interface ComposerCardDerived {
   removeAttachedFile: (index: number) => void;
   /** The project's Drive files in the `@` menu; null where Drive is off. */
   driveMentions: DriveMentionSource | null;
+  /** The project whose artifacts and Apps the `@` menu lists; null lists neither. */
+  mentionProjectId: string | null;
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
@@ -137,6 +140,7 @@ export function ComposerCard({
   promptAttachmentItems,
   removeAttachedFile,
   driveMentions,
+  mentionProjectId,
   retryAttachedFile,
   pastes,
   removePaste,
@@ -322,6 +326,15 @@ export function ComposerCard({
   const chatInputEnabled = useFeatureFlag(projectId ?? null, 'chat_input').enabled;
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  // The `+` menu's categories: the same list a bare `@` shows.
+  const mentionCategories = useMemo(
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
+    [spaceMentions, driveMentions, mentionProjectId],
+  );
+  const handleMentionCategory = useCallback(
+    (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
+    [editorRef],
+  );
   const chatInputOpen = agentMenuOpen || modelMenuOpen || reasoningMenuOpen;
   // A program agent (`run` in kortix.yaml) has no model: its listing names provider `program`.
   const programAgent = resolveProgramAgent(primaryAgents, selectedAgent);
@@ -564,6 +577,7 @@ export function ComposerCard({
                 currentSessionId={sessionId}
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
+                mentionProjectId={mentionProjectId}
                 commands={commands}
                 // The pickers are off screen during a take: no palette row may open one.
                 actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}
@@ -593,6 +607,8 @@ export function ComposerCard({
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
+                  mentionCategories={mentionCategories}
+                  onMentionCategory={handleMentionCategory}
                   agents={primaryAgents}
                   selectedAgent={selectedAgent}
                   onAgentChange={onAgentChange}
@@ -680,11 +696,16 @@ export function ComposerCard({
       shape the reply; this row carries what you bring to the message and
       what it costs. See `composer-underbar.tsx` for the layout rationale.
     */}
+    {/* A take hides the toolbar row INSIDE the card (`DictationBar` takes it,
+        which also takes the inline underbar on the project home). This row
+        under the card stays: attach, agent and the context ring keep working
+        while you dictate on a session page. */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
-        hidden={recording}
         hideAgentPicker={hideAgentPicker}
         onAttachClick={handleAttachClick}
+        mentionCategories={mentionCategories}
+        onMentionCategory={handleMentionCategory}
         agents={primaryAgents}
         selectedAgent={selectedAgent}
         onAgentChange={onAgentChange}

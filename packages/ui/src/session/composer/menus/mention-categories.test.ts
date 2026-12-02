@@ -7,7 +7,7 @@ const all = availableMentionCategories({ space: false, drive: true, project: tru
 
 describe('mention categories', () => {
   test('a composer with Drive and a project offers every category', () => {
-    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'sessions', 'agents', 'people']);
+    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'review', 'sessions', 'agents', 'people']);
   });
 
   test('no Drive and no project drops Drive, artifacts, Apps and People', () => {
@@ -114,5 +114,28 @@ describe('nameFromEmail', () => {
     const { nameFromEmail } = await import('./mention-menu');
     expect(nameFromEmail('jay.suthar@example.test')).toBe('Jay Suthar');
     expect(nameFromEmail('raju@example.test')).toBe('Raju');
+  });
+});
+
+describe('change requests', () => {
+  test('@review: lists open change requests by number and title', () => {
+    const sections = buildMentionSections({
+      agents: [],
+      sessions: [],
+      files: [],
+      currentSessionId: undefined,
+      categories: all,
+      query: '',
+      scope: 'review',
+      changeRequests: [{ number: 12, title: 'Fix the billing page' }],
+    });
+    expect(sections[0].items[0]).toMatchObject({ kind: 'review', label: 'Fix the billing page', value: '12' });
+  });
+
+  test('a change-request chip reads #12 Title and sends a plain-text reference', async () => {
+    const { chipText } = await import('../../thread/mention-chip');
+    const { reviewText } = await import('../editor/mention-node');
+    expect(chipText('review', 'Fix the billing page', '12')).toBe('#12 Fix the billing page');
+    expect(reviewText('12', 'Fix the billing page')).toBe('change request #12 (Fix the billing page)');
   });
 });

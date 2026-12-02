@@ -2255,7 +2255,8 @@
       "catArtifacts": "Artefakte",
       "catApps": "Apps",
       "uploadFiles": "Dateien hochladen",
-      "attachOrMention": "Anhängen oder erwähnen"
+      "attachOrMention": "Anhängen oder erwähnen",
+      "catReview": "Review"
     },
     "history": {
       "restoreTitle": "Einige frühere Inhalte konnten nicht wiederhergestellt werden",

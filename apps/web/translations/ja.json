@@ -2255,7 +2255,8 @@
       "catArtifacts": "アーティファクト",
       "catApps": "アプリ",
       "uploadFiles": "ファイルをアップロード",
-      "attachOrMention": "添付またはメンション"
+      "attachOrMention": "添付またはメンション",
+      "catReview": "レビュー"
     },
     "history": {
       "restoreTitle": "以前の内容の一部を復元できませんでした",

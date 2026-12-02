@@ -2255,7 +2255,8 @@
       "catArtifacts": "Artefatti",
       "catApps": "App",
       "uploadFiles": "Carica file",
-      "attachOrMention": "Allega o menziona"
+      "attachOrMention": "Allega o menziona",
+      "catReview": "Revisione"
     },
     "history": {
       "restoreTitle": "Non è stato possibile ripristinare parte del contenuto precedente",

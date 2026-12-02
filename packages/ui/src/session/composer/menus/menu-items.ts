@@ -77,6 +77,8 @@ export interface BuildMentionSectionsInput {
   apps?: readonly AppSource[];
   /** The workspace's people: picked as a person chip that sends `@<token>`. */
   people?: readonly PersonSource[];
+  /** Open change requests: picked as a `#12 Title` chip. */
+  changeRequests?: readonly ChangeRequestSource[];
   /**
    * The categories a bare `@` lists. Omitted (a space, a test), a bare `@`
    * lists rows the old way.
@@ -97,6 +99,11 @@ export interface ArtifactSource {
   title: string;
   path: string;
   description?: string | null;
+}
+
+export interface ChangeRequestSource {
+  number: number;
+  title: string;
 }
 
 export interface PersonSource {
@@ -160,6 +167,7 @@ export function buildMentionSections({
   artifacts = [],
   apps = [],
   people = [],
+  changeRequests = [],
   categories,
   scope = null,
   categoryLabel,
@@ -299,6 +307,14 @@ export function buildMentionSections({
     });
   }
   if (appRows.length) sections.push({ kind: 'app', heading: label('apps'), items: appRows });
+
+  const reviewRows: MenuRow[] = [];
+  for (const cr of listExtras && wants('review') ? changeRequests : []) {
+    if (reviewRows.length >= extraCap) break;
+    if (!matches(cr.title, `#${cr.number}`, String(cr.number))) continue;
+    reviewRows.push({ index: index++, kind: 'review', label: cr.title, value: String(cr.number), detail: cr.title });
+  }
+  if (reviewRows.length) sections.push({ kind: 'review', heading: label('review'), items: reviewRows });
 
   const personRows: MenuRow[] = [];
   for (const person of listExtras && wants('people') ? people : []) {

@@ -2255,7 +2255,8 @@
       "catArtifacts": "Артефакти",
       "catApps": "Апликације",
       "uploadFiles": "Отпреми датотеке",
-      "attachOrMention": "Приложи или помени"
+      "attachOrMention": "Приложи или помени",
+      "catReview": "Преглед"
     },
     "history": {
       "restoreTitle": "Део ранијег садржаја није могао да се врати",

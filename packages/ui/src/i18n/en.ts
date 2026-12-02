@@ -1668,7 +1668,8 @@ const catalog = {
       "catArtifacts": "Artifacts",
       "catApps": "Apps",
       "uploadFiles": "Upload files",
-      "attachOrMention": "Attach or mention"
+      "attachOrMention": "Attach or mention",
+      "catReview": "Review"
     },
     "history": {
       "restoreTitle": "Some earlier content could not be restored",

@@ -36,7 +36,9 @@ export function chipPrefix(kind: string): string {
  * The one place a chip's visible text is built. A file shows its name, never
  * its path: the path is in the hover card (`chipTip`) and the message.
  */
-export function chipText(kind: string, label: string): string {
+export function chipText(kind: string, label: string, value?: string): string {
+  // A change request reads `#12 Title`.
+  if (kind === 'review') return value ? `#${value} ${label}` : label;
   const name = kind === 'file' || kind === 'drive' ? baseName(label) : label;
   return `${chipPrefix(kind)}${name}`;
 }
@@ -55,6 +57,7 @@ const CHIP_KIND_LABEL: Record<string, string> = {
   session: 'Session',
   agent: 'Agent',
   person: 'Member',
+  review: 'Change request',
 };
 
 /**
@@ -82,6 +85,8 @@ export function chipTip(kind: string, label: string, value?: string): { kind: st
       return { kind: name, info: value && value !== label ? value : undefined };
     case 'person':
       return { kind: name, info: value || undefined };
+    case 'review':
+      return { kind: name, info: value ? `#${value} ${label}` : label };
     default:
       return { kind: name };
   }
@@ -121,8 +126,10 @@ export function chipAriaLabel(kind: string, label: string): string {
  * the same class: callers pass it, and a future kind-specific surface changes
  * this one function rather than every call site.
  */
-export function chipClass(_kind: string): string {
-  return 'kortix-chip-tip relative inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-middle text-[0.95em] bg-primary/[0.08] text-foreground';
+export function chipClass(kind: string): string {
+  // A change request's title can be long: the chip caps its width and the
+  // title truncates inside it (the hover card shows it whole).
+  return (kind === 'review' ? 'max-w-60 ' : '') + 'kortix-chip-tip relative inline-flex items-center gap-1 rounded-sm px-1.5 py-[0.08rem] [overflow-wrap:anywhere] font-medium whitespace-nowrap align-middle text-[0.95em] bg-primary/[0.08] text-foreground';
 }
 
 /** Phosphor (regular) glyphs, as path data: the editor's chip is plain DOM, not React. */

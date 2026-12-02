@@ -6,6 +6,11 @@ import { pixelMark } from '../../../internal/lib/pixel-mark';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** What a change-request chip sends: the agent can look the request up by number. */
+export function reviewText(number: unknown, title: unknown): string {
+  return `change request #${String(number ?? '')} (${String(title ?? '')})`;
+}
+
 /** An agent's pixel mark as DOM: the same figure `AgentMarkGlyph` draws, 14px. */
 function agentMarkSpec(slug: string) {
   const mark = pixelMark(slug);
@@ -105,6 +110,9 @@ export const MentionNode = Node.create({
       ...chipTipAttrs(kind, label, String(node.attrs.value ?? '')),
       ...(style ? { style } : {}),
     });
+    if (kind === 'review') {
+      return ['span', attrs, ['span', { class: 'truncate' }, chipText(kind, label, String(node.attrs.value ?? ''))]];
+    }
     if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug), chipText(kind, label)];
     if (!visual.iconPath) return ['span', attrs, chipText(kind, label)];
     return [
@@ -138,6 +146,7 @@ export const MentionNode = Node.create({
   renderText({ node }) {
     if (node.attrs.kind === 'command') return '';
     if (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app') return `@${node.attrs.value || node.attrs.label}`;
+    if (node.attrs.kind === 'review') return reviewText(node.attrs.value, node.attrs.label);
     return `@${node.attrs.label}`;
   },
 });

@@ -20,7 +20,8 @@ export type MentionCategoryId =
   | 'agents'
   | 'people'
   | 'artifacts'
-  | 'apps';
+  | 'apps'
+  | 'review';
 
 /** Render order for the category list and the `+` menu. */
 export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
@@ -29,6 +30,7 @@ export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
   'skills',
   'artifacts',
   'apps',
+  'review',
   'sessions',
   'agents',
   'people',
@@ -48,7 +50,7 @@ export function availableMentionCategories(ctx: MentionCategoryContext): Mention
   if (ctx.space) return ['agents', 'people'];
   return MENTION_CATEGORY_ORDER.filter((id) => {
     if (id === 'drive') return ctx.drive;
-    if (id === 'artifacts' || id === 'apps' || id === 'people') return ctx.project;
+    if (id === 'artifacts' || id === 'apps' || id === 'review' || id === 'people') return ctx.project;
     return true;
   });
 }

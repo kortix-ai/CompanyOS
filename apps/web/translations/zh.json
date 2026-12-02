@@ -2255,7 +2255,8 @@
       "catArtifacts": "产物",
       "catApps": "应用",
       "uploadFiles": "上传文件",
-      "attachOrMention": "附加或提及"
+      "attachOrMention": "附加或提及",
+      "catReview": "审查"
     },
     "history": {
       "restoreTitle": "部分较早的内容无法恢复",

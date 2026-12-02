@@ -2255,7 +2255,8 @@
       "catArtifacts": "Artefacts",
       "catApps": "Apps",
       "uploadFiles": "Importer des fichiers",
-      "attachOrMention": "Joindre ou mentionner"
+      "attachOrMention": "Joindre ou mentionner",
+      "catReview": "Revue"
     },
     "history": {
       "restoreTitle": "Une partie du contenu précédent n’a pas pu être restaurée",

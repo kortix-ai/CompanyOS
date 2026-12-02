@@ -8,6 +8,7 @@ import {
   type Agent,
   type Session,
   useArtifacts,
+  useChangeRequests,
   useProjectSearch,
   useWorkspaceApps,
   useWorkspaceCalendarPeople,
@@ -21,6 +22,7 @@ import {
   ChatTeardropDotsIcon,
   FolderIcon,
   GlobeSimpleIcon,
+  GitPullRequestIcon,
   HardDrivesIcon,
   LightningIcon,
   RobotIcon,
@@ -125,8 +127,15 @@ export function MentionMenu({
                   </>
                 ) : (
                   <>
-                    {/* A person outside a space: its face, on one line like every other row. */}
-                    {row.avatar ? <RowAvatar avatar={row.avatar} /> : <RowIcon row={row} />}
+                    {/* A person outside a space: its face, on one line like every other row.
+                        A change request has no glyph: its number leads the row. */}
+                    {row.kind === 'review' ? (
+                      <span className="text-muted-foreground shrink-0 text-sm tabular-nums">#{row.value}</span>
+                    ) : row.avatar ? (
+                      <RowAvatar avatar={row.avatar} />
+                    ) : (
+                      <RowIcon row={row} />
+                    )}
                     <span className="min-w-0 flex-1 truncate text-sm">{rowTitle(row)}</span>
                     {row.description && (
                       <span
@@ -201,6 +210,8 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
       return <CardsThreeIcon className={className} />;
     case 'apps':
       return <GlobeSimpleIcon className={className} />;
+    case 'review':
+      return <GitPullRequestIcon className={className} />;
     case 'sessions':
       return <ChatTeardropDotsIcon className={className} />;
     case 'agents':
@@ -280,6 +291,8 @@ export function useMentionCategoryLabel(): (id: MentionCategoryId) => string {
           return t('catArtifacts');
         case 'apps':
           return t('catApps');
+        case 'review':
+          return t('catReview');
         case 'sessions':
           return t('catSessions');
         case 'agents':
@@ -363,6 +376,11 @@ export function MentionMenuHost({
   // Names and faces come from the calendar's people list, which answers only
   // where the `calendar` flag is on; elsewhere the workspace members list
   // (an email each, no name) stands in. Either way the mention sends `@email`.
+  const crQuery = useChangeRequests(extrasShown('review') ? projectId : null, 'open');
+  const changeRequests = useMemo(
+    () => (crQuery.data?.change_requests ?? []).map((cr) => ({ number: cr.number, title: cr.title })),
+    [crQuery.data],
+  );
   const peopleShown = extrasShown('people');
   const peopleQuery = useWorkspaceCalendarPeople(peopleShown ? projectId : null);
   const membersQuery = useQuery({
@@ -441,13 +459,14 @@ export function MentionMenuHost({
         artifacts: artifactsQuery.data,
         apps: appsQuery.data,
         people,
+        changeRequests,
         categories,
         scope,
         categoryLabel,
       }),
     [
       agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
-      skills, artifactsQuery.data, appsQuery.data, people, categories, scope, categoryLabel,
+      skills, artifactsQuery.data, appsQuery.data, people, changeRequests, categories, scope, categoryLabel,
     ],
   );
   const sessionsLoading = sessionsShown && workspaceSessions.isLoading;

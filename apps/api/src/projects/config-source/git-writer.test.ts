@@ -7,12 +7,13 @@ import type { ConfigAuthor } from '@kortix/api-contract';
 import { describe, expect, test } from 'bun:test';
 import { isGitOperationError } from '../git/mirror';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/commit-writer';
-import { commitObject, upstreamFile, upstreamTip, useGitStoreFixtures } from './__tests__/git-store-fixture';
-import { configSourceFor, configWriterFor } from './index';
+import { SEED, commitObject, upstreamFile, upstreamTip, useGitStoreFixtures } from './__tests__/git-store-fixture';
+import { ConfigPathInvalidError, configSourceFor, configWriterFor } from './index';
 
 const AUTHOR: ConfigAuthor = { kind: 'person', id: 'user-synthetic-1', label: 'Synthetic Person' };
 const SET_DEFAULT = { files: [{ path: 'kortix.yaml', content: 'connectors: []\ndefault_agent: worker\n' }], removes: [] };
 const { fixture, loseNextPushRace } = useGitStoreFixtures();
+const SEED_WORKER = SEED['agents/worker.md'];
 
 describe('git ConfigWriter', () => {
   test('applyChange creates the commit commitMultipleFilesToBranch creates', async () => {
@@ -90,5 +91,35 @@ describe('git ConfigWriter', () => {
 
     expect(isGitOperationError(failure)).toBe(true);
     expect(await upstreamFile(f, 'kortix.yaml')).toBe('connectors: []\n');
+  });
+
+  test('a label with no letter and no digit commits as Kortix', async () => {
+    const f = await fixture();
+    for (const label of [' ', '.']) {
+      const result = await configWriterFor(f.project).applyChange({
+        files: [{ path: 'agents/worker.md', content: `Label ${JSON.stringify(label)}.\n` }],
+        removes: [],
+        author: { kind: 'agent', id: 'session-synthetic-1', label },
+        message: 'edit worker',
+      });
+      expect(result.status).toBe('applied');
+      if (result.status !== 'applied') return;
+      expect(result.version.author.label).toBe(label);
+      expect((await commitObject(f, result.version.id)).split('\n').find((line) => line.startsWith('author '))).toStartWith('author Kortix <');
+    }
+  });
+
+  test('a path that names no file refuses the whole change before the write', async () => {
+    const f = await fixture();
+    const tip = await upstreamTip(f);
+    const good = { path: 'agents/worker.md', content: 'Never saved.\n' };
+    for (const bad of ['', '/', './']) {
+      await expect(configWriterFor(f.project).applyChange({ files: [good, { path: bad, content: 'x' }], removes: [], author: AUTHOR, message: 'bad file path' }))
+        .rejects.toBeInstanceOf(ConfigPathInvalidError);
+      await expect(configWriterFor(f.project).applyChange({ files: [good], removes: [bad], author: AUTHOR, message: 'bad remove path' }))
+        .rejects.toBeInstanceOf(ConfigPathInvalidError);
+    }
+    expect(await upstreamTip(f)).toBe(tip);
+    expect(await upstreamFile(f, 'agents/worker.md')).toBe(SEED_WORKER);
   });
 });

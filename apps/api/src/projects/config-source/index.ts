@@ -9,6 +9,7 @@ import type { ConfigSource, ConfigWriter } from './types';
 
 export type { ConfigStoreProject } from './git';
 export {
+  ConfigPathInvalidError,
   ConfigVersionInvalidError,
   type ConfigGitRefresh,
   type ConfigManifestAtOptions,

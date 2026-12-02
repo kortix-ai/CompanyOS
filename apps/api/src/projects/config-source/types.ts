@@ -7,10 +7,10 @@
  * reads and writes config without knowing which store is behind it. Get one
  * with `configSourceFor` / `configWriterFor` (./index.ts).
  *
- * A version id names one saved state of the whole config. Git: the full
- * 40-hex commit sha on the project's default branch. Volume: the id of a
- * config volume version. Reads take an optional `at` version; without it they
- * read the head.
+ * A version id names one saved state of the whole config. Git: a commit
+ * sha; the store checks only its format (40 lowercase hex), not that the
+ * commit is on the default branch. Volume: the id of a config volume version.
+ * Reads take an optional `at` version; without it they read the head.
  */
 import type { ResolvedManifest } from '@kortix/manifest-schema';
 import type { ConfigAuthor, ConfigChangeApplied, ConfigChangeFile, ConfigVersionId } from '@kortix/api-contract';
@@ -22,6 +22,18 @@ export class ConfigVersionInvalidError extends Error {
   constructor(readonly version: string, reason: string) {
     super(`Invalid config version "${version}": ${reason}`);
     this.name = 'ConfigVersionInvalidError';
+  }
+}
+
+/**
+ * A path in a change that names no file (`''`, `'/'`, `'./'`), starts with
+ * `/` or contains `..`. Both stores throw it before the write, so no part of
+ * the change is saved.
+ */
+export class ConfigPathInvalidError extends Error {
+  constructor(readonly path: string) {
+    super(`Invalid config path "${path}": a change path names one file, relative to the config root`);
+    this.name = 'ConfigPathInvalidError';
   }
 }
 
@@ -69,7 +81,7 @@ export interface ConfigManifestLegacy {
  * the git read use today, so a call site moves without a rename.
  */
 export interface ConfigManifestFile {
-  /** The candidate path that exists (`kortix.yaml` before `kortix.yml`). */
+  /** The candidate path that exists (`kortix.yaml` before `kortix.yml`); a legacy manifest can answer `kortix.toml`. */
   path: string;
   /** The text: the merged document when the manifest declares `imports:`, else the file itself. */
   content: string;
@@ -92,10 +104,13 @@ export interface ConfigSource {
   /**
    * The id of the newest version. Read at this id for a consistent view
    * across several reads.
-   * Git: the default-branch tip in this replica's mirror; it can lag the
-   * remote by one mirror refresh interval, and a write through this API is
-   * visible at once. Volume: the head id in Postgres. Throws when the store
-   * has no version yet.
+   * Git: the default-branch tip in this replica's mirror. It can lag the
+   * remote by the mirror refresh interval (`KORTIX_GIT_REFRESH_INTERVAL_MS`,
+   * default 60 s). In a request that called `allowStaleMirrorReads`, the
+   * mirror can be up to `KORTIX_GIT_VIEW_MAX_STALE_MS` old (default 5 min)
+   * for a push that bypassed Kortix. A write through this API is visible at
+   * once on the replica that wrote it. Volume: the head id in Postgres.
+   * Throws when the store has no version yet.
    */
   head(): Promise<ConfigVersionId>;
 
@@ -126,35 +141,49 @@ export interface ConfigSource {
   readManifest(opts?: ConfigManifestReadOptions): Promise<ParsedManifest | null>;
 
   /**
-   * The manifest file at version `at`. Null when no manifest exists at that
-   * version, or (without `strictRef`) when the version does not exist. A
-   * broken import throws `ManifestImportError`. Throws
-   * `ConfigVersionInvalidError` for an `at` this store cannot name.
+   * The manifest file at version `at`. There is no head default: a missing
+   * `at` throws `ConfigVersionInvalidError`, like an `at` this store cannot
+   * name. Null when no manifest exists at that version, or (without
+   * `strictRef`) when the version does not exist. A broken import throws
+   * `ManifestImportError`.
    */
   readManifestAt(at: ConfigVersionId, opts?: ConfigManifestAtOptions): Promise<ConfigManifestFile | null>;
 }
 
 /** One version to save. */
 export interface ConfigWrite {
-  /** Files to write, whole. */
+  /** Files to write, whole. Each path names one file: see {@link ConfigPathInvalidError}. */
   files: ConfigChangeFile[];
-  /** Repo-relative paths to remove. */
+  /** Repo-relative paths to remove, with the same rule as `files`. */
   removes: string[];
   /**
    * The head the writer read. The write saves only while the head is still
    * this version, and answers `head_moved` otherwise, also when another write
    * wins the race to save first.
    * Omitted, git: the change saves on the default-branch tip the writer
-   * fetches; a concurrent push between that fetch and the push throws the
-   * git error, with no retry.
+   * fetches. A concurrent push between that fetch and the push:
+   * - throws the git error (`GitOperationError`, no retry) when the manifest
+   *   does not declare `config_validator`;
+   * - answers `head_moved` when it does: a validated write pushes with a lease
+   *   on the tip it validated.
    */
   base?: ConfigVersionId;
-  /** Git: only `label` reaches the commit, as author and committer name. */
+  /**
+   * Git: only `label` reaches the commit, as author and committer name. A
+   * label with no letter and no digit commits as `Kortix` (git refuses a name
+   * such as `' '` or `'.'`); `version.author` keeps the label as given.
+   */
   author: ConfigAuthor;
   message: string;
 }
 
-/** `applied` with the new version, or `head_moved`: the head is no longer `base` and nothing was saved. */
+/**
+ * `applied` with the new version, or `head_moved`: the head is no longer the
+ * version the write was checked against, and nothing was saved. Git answers
+ * `head_moved` for a write with a `base`, and for a write without one on a
+ * project whose manifest declares `config_validator` (see `ConfigWrite.base`).
+ * The known exceptions are on {@link ConfigWriter.applyChange}.
+ */
 export type ConfigWriteResult = ConfigChangeApplied | { status: 'head_moved' };
 
 /** Saves config. */
@@ -173,6 +202,18 @@ export interface ConfigWriter {
    *   returned: reading the commit's own date would cost another git call.
    * - Volume (later): validation and the notify run above this seam, in
    *   `applyConfigChange`; the writer only saves.
+   *
+   * Throws `ConfigVersionInvalidError` for a `base` this store cannot name and
+   * `ConfigPathInvalidError` for a bad path, both before any write.
+   *
+   * Known limits of a leased git push (`pushCommitWithRaceRecovery`):
+   * - A push lands, git reports a transient failure, and another party pushes
+   *   before the writer reads the remote tip: the answer is `head_moved`
+   *   although the commit is in the branch history, and this write does not
+   *   notify.
+   * - A remote that answers "failed to update ref" with its tip unchanged is
+   *   also reported as `head_moved`. A caller that retries on `head_moved`
+   *   must bound its retries.
    */
   applyChange(write: ConfigWrite): Promise<ConfigWriteResult>;
 }

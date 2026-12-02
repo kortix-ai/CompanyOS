@@ -1,18 +1,21 @@
 /**
- * The git store behind the config seams: a version id is the full commit sha
- * on the project's default branch. Every method delegates to the existing git
- * function, unchanged. Apart from resolving git auth lazily (the same
- * `withProjectGitAuth` a call site runs today), this file adds no git call and
- * no SQL.
+ * The git store behind the config seams. A version id is a commit sha: the
+ * store checks its format (40 lowercase hex) and nothing more, so it does not
+ * check that the commit is on the default branch. Every method delegates to
+ * the existing git function, unchanged. Apart from resolving git auth lazily
+ * (the same `withProjectGitAuth` a call site runs today), this file adds no
+ * git call and no SQL.
  */
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { listRepoFiles, readManifestFromRepo, readRepoFile, resolveCommitSha } from '../git';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/commit-writer';
+import { normalizeTreePath } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
 import { readManifest } from '../manifest-io';
 import {
+  ConfigPathInvalidError,
   ConfigVersionInvalidError,
   type ConfigSource,
   type ConfigWrite,
@@ -23,9 +26,16 @@ import {
 /**
  * What a call site passes to the factories:
  * - a `ProjectRow` without git auth: the store runs `withProjectGitAuth` on
- *   its first method call, once per instance;
+ *   its first method call and keeps the credential for its lifetime;
  * - a `ProjectRow` with git auth (the `withProjectGitAuth` result), or any
  *   `GitBackedProject`: used as is, no second auth round.
+ *
+ * A write needs a credential on the project. A bare `GitBackedProject` with no
+ * token reads (a read recovers through `ensureMirrorAccess`), but its push
+ * fails with the git auth error. Pass a row or an authed project to a writer.
+ *
+ * Make a store instance for one request: it keeps its resolved credential,
+ * and an installation token expires.
  */
 export type ConfigStoreProject = ProjectRow | GitBackedProject;
 
@@ -41,14 +51,23 @@ function hasResolvedGitAuth(project: ProjectRow): boolean {
   return 'gitAuthToken' in project || 'gitAuthHeaders' in project;
 }
 
-/** The authed git project, resolved on first use and then shared by every method. */
+/**
+ * The authed git project, resolved on first use and then shared by every
+ * method. A failed resolution is not kept: the next call resolves again.
+ */
 function lazyGitProject(project: ConfigStoreProject, resolveAuth: AuthResolver): () => Promise<GitBackedProject> {
   if (!isProjectRow(project) || hasResolvedGitAuth(project)) {
     const ready = Promise.resolve<GitBackedProject>(project);
     return () => ready;
   }
   let pending: Promise<GitBackedProject> | undefined;
-  return () => (pending ??= resolveAuth(project));
+  return () => {
+    pending ??= resolveAuth(project).catch((err: unknown) => {
+      pending = undefined;
+      throw err;
+    });
+    return pending;
+  };
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/;
@@ -58,6 +77,35 @@ function versionAt(at: string | undefined): string | undefined {
   if (at === undefined) return undefined;
   if (!FULL_SHA.test(at)) throw new ConfigVersionInvalidError(at, 'a git store version is a full 40-hex commit sha');
   return at;
+}
+
+/** `readManifestAt` has no head default: a missing `at` is refused, never read at the head. */
+function requiredVersion(at: string | undefined): string {
+  if (at === undefined) throw new ConfigVersionInvalidError('', 'readManifestAt needs a version');
+  return versionAt(at)!;
+}
+
+/**
+ * Every path of a change must name one file. The git writer drops a path that
+ * normalizes to nothing and would save the rest, so the seam refuses the
+ * whole change first.
+ */
+function assertChangePaths(write: ConfigWrite): void {
+  for (const path of [...write.files.map((file) => file.path), ...write.removes]) {
+    let normalized: string | null;
+    try {
+      normalized = normalizeTreePath(path);
+    } catch {
+      normalized = null;
+    }
+    if (normalized === null) throw new ConfigPathInvalidError(path);
+  }
+}
+
+/** Git refuses an author name with no usable character (`' '`, `'.'`): `commit-tree` exits 128. */
+const NAMED = /[\p{L}\p{N}]/u;
+function gitAuthorName(label: string): string {
+  return NAMED.test(label) ? label : 'Kortix';
 }
 
 export function gitConfigSource(project: ConfigStoreProject, resolveAuth: AuthResolver = withProjectGitAuth): ConfigSource {
@@ -74,7 +122,7 @@ export function gitConfigSource(project: ConfigStoreProject, resolveAuth: AuthRe
     },
     readManifest: async (opts) => readManifest(await git(), opts),
     readManifestAt: async (at, opts) => {
-      const version = versionAt(at)!;
+      const version = requiredVersion(at);
       const authed = await git();
       return readManifestFromRepo(authed, manifestCandidatePaths(authed.manifestPath), version, opts);
     },
@@ -86,13 +134,14 @@ export function gitConfigWriter(project: ConfigStoreProject, resolveAuth: AuthRe
   return {
     async applyChange(write: ConfigWrite): Promise<ConfigWriteResult> {
       const base = versionAt(write.base);
+      assertChangePaths(write);
       let commitSha: string;
       try {
         ({ commitSha } = await commitMultipleFilesToBranch(await git(), {
           files: write.files,
           deletes: write.removes,
           message: write.message,
-          authorName: write.author.label,
+          authorName: gitAuthorName(write.author.label),
           ...(base === undefined ? {} : { expectedCommit: base }),
         }));
       } catch (err) {

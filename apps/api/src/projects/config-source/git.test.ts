@@ -118,6 +118,12 @@ describe('git ConfigSource version ids', () => {
     }
     expect(await upstreamTip(f)).toBe(tip);
   });
+
+  test('readManifestAt with no version is refused, never read at the head', async () => {
+    const f = await fixture();
+    const missing = undefined as unknown as string;
+    await expect(configSourceFor(f.project).readManifestAt(missing)).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+  });
 });
 
 describe('git auth', () => {
@@ -133,6 +139,21 @@ describe('git auth', () => {
     await Promise.all([source.head(), source.readFile('kortix.yaml'), source.readTree()]);
     await source.readManifest();
     expect(calls).toBe(1);
+  });
+
+  test('a failed auth resolution is not kept: the next call resolves again', async () => {
+    const f = await fixture();
+    let calls = 0;
+    const resolveAuth = async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('installation token unavailable');
+      return f.project;
+    };
+    const source = gitConfigSource(rowFor(f.project, false), resolveAuth);
+    await expect(source.head()).rejects.toThrow('installation token unavailable');
+    expect(await source.head()).toBe(await upstreamTip(f));
+    await source.readFile('kortix.yaml');
+    expect(calls).toBe(2);
   });
 
   test('a row with git auth, and a bare GitBackedProject, are used as is', async () => {

@@ -261,6 +261,13 @@ describe('who reacts to an event', () => {
     expect(run).toMatchObject({ outcome: 'skipped', reason: `this handler's owner may not use App "ana-crm"` });
   });
 
+  test("a password App is a handler's to call only for its owner or an App admin: the handler would pass its password", async () => {
+    await db.insert(apps).values({ projectId: seeded.project_id, accountId: seeded.account_id, slug: 'ana-vault', name: 'ana-vault', routeKey: `ana-vault-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'password', createdBy: ANA } as never);
+    expect(await ownerAppRefusal(project, ANA, 'ana-vault')).toBeNull();
+    expect(await ownerAppRefusal(project, OWNER, 'ana-vault')).toBeNull();
+    expect(await ownerAppRefusal(project, BEN, 'ana-vault')).toBe(`this handler's owner may not use App "ana-vault"`);
+  });
+
   test('a run that fails for good is a handler.failed event, caused by its event, readable as its run history', async () => {
     await db.insert(projectTriggerRuntime).values({
       projectId: seeded.project_id, slug: 'doomed', triggerType: 'log', enabled: true, scheduleRevision: 'e'.repeat(64),

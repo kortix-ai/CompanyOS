@@ -16,7 +16,7 @@
 import { apps } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { appVisibleToUser } from '../../apps/access';
+import { appVisibleToUser, isAppAdmin } from '../../apps/access';
 import { authorize } from '../../iam';
 import { agentMayOpenApp } from '../../iam/agent-scope';
 import { getAgentGrant } from '../../middleware/agent-scope';
@@ -85,6 +85,16 @@ async function liveApp(projectId: string, slug: string) {
   return row ?? null;
 }
 
+/**
+ * May this person bind a handler that calls the App? Its access policy, except
+ * a password App: the handler would call it past its password, so only its
+ * owner or an App admin (a project manager) may.
+ */
+async function personMayCall(app: NonNullable<Awaited<ReturnType<typeof liveApp>>>, userId: string): Promise<boolean> {
+  if (app.accessMode === 'password') return app.createdBy === userId || (await isAppAdmin(app, userId));
+  return appVisibleToUser(app, userId);
+}
+
 const missingApp = (slug: string) => `No App "${slug}" in this project. Create or deploy it first: kortix apps deploy ${slug}`;
 
 /**
@@ -102,16 +112,18 @@ export async function handlerAppProblem(c: Context, loaded: { row: ProjectRow; u
   const person = getRequestOnBehalfOf(c);
   const personMay = async (userId: string) =>
     (await authorize(actorForUser(userId, loaded.row.accountId), PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: loaded.row.projectId })).allowed &&
-    (await appVisibleToUser(app, userId));
+    (await personMayCall(app, userId));
   if (!grant) {
     const allowed =
       (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ)) &&
-      (await appVisibleToUser(app, loaded.userId));
+      (await personMayCall(app, loaded.userId));
     return allowed ? null : missingApp(slug);
   }
   if (isMyKortixAgentName(grant.agent) && person) return (await personMay(person)) ? null : missingApp(slug);
   const allowed =
     (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_APP_READ)) &&
+    // A password App is never an agent's to call: its password stands for people.
+    app.accessMode !== 'password' &&
     (app.accessMode === 'project' || app.accessMode === 'public' || agentMayOpenApp(grant, slug));
   if (allowed) return null;
   if (person && (await personMay(person))) {
@@ -125,7 +137,7 @@ export async function ownerAppRefusal(project: ProjectRow, ownerUserId: string, 
   const app = await liveApp(project.projectId, slug);
   if (!app) return `App "${slug}" is gone`;
   const verdict = await authorize(actorForUser(ownerUserId, project.accountId), PROJECT_ACTIONS.PROJECT_APP_READ, { type: 'project', id: project.projectId });
-  return verdict.allowed && (await appVisibleToUser(app, ownerUserId)) ? null : `this handler's owner may not use App "${slug}"`;
+  return verdict.allowed && (await personMayCall(app, ownerUserId)) ? null : `this handler's owner may not use App "${slug}"`;
 }
 
 /**

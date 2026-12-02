@@ -190,8 +190,19 @@ import {
   SidebarGlyph as PanelLeftIcon,
 } from '@kortix/ui/icons';
 
+/**
+ * The palette's pages. Every page except `root` is a **sub-command palette**:
+ * a row on the root page (marked with a trailing caret) opens it in place, the
+ * panel pulses (`PAGE_PULSE_MS`), the input takes the sub-palette's
+ * placeholder, and Backspace on an empty query or the back button returns to
+ * root. "Switch workspace" opens the workspace sub-command palette;
+ * "Appearance" opens the appearance sub-command palette (themes and
+ * wallpapers). A long list of one kind belongs in a sub-command palette, never
+ * flat at the root.
+ */
 type PalettePage =
   | 'root'
+  | 'appearance'
   | 'agents'
   | 'models'
   | 'workspaces'
@@ -281,6 +292,13 @@ export function buildPaletteSearchText(item: { label: string; keywords?: string 
  */
 export const ROOT_SUGGESTION_LIMIT = 8;
 
+/**
+ * The scale pulse when a sub-command palette opens or closes: the panel dips
+ * to `scale(0.99)` and springs back, so the page change reads as one panel
+ * going a level deeper rather than a list swapping under the input.
+ */
+const PAGE_PULSE_MS = 130;
+
 /** The registry id of the workspace switcher row. */
 export const WORKSPACE_SWITCHER_ITEM_ID = 'nav-projects';
 
@@ -307,12 +325,14 @@ export const SEARCH_ONLY_ITEM_IDS: ReadonlySet<string> = new Set([
  */
 export const SUGGESTION_PRIORITY: readonly string[] = [
   WORKSPACE_SWITCHER_ITEM_ID,
+  'review-changes',
+  'appearance',
   'open-session-files',
   'open-session-browser',
   'open-session-terminal',
   'view-changes',
-  'review-changes',
   'nav-workspace-settings',
+  'proj-customize',
 ];
 
 /**
@@ -324,39 +344,37 @@ export const SUGGESTION_PRIORITY: readonly string[] = [
 const PALETTE_PREFETCH_LIMIT = 8;
 
 /**
- * The rows the palette offers before anything is typed.
+ * The rows the palette offers before anything is typed: the
+ * `SUGGESTION_PRIORITY` rows the caller can use, in that order, capped at
+ * {@link ROOT_SUGGESTION_LIMIT}.
  *
- * `SUGGESTION_PRIORITY` first — "Switch workspace" leads it — then the
- * registry's own order, then the cap. Unpinned it sits at index 11 of the actions+navigation list
- * and the cap is {@link ROOT_SUGGESTION_LIMIT} — so opening ⌘K and typing
- * nothing showed eight session and terminal actions and no way to change
- * workspace at all. Every other top-level move in this product has a control
- * you can see without knowing its name; this one did not, which is most of why
- * people reached for the trackpad instead.
+ * A curated list, never a fill from the registry's order. The fill put
+ * "Create workspace", "Settings · General", "Sandbox templates" and "Feature
+ * flags" on the empty root page: rows that are one search away, or already one
+ * level down inside the workspace sub-command palette. Everything else stays
+ * reachable by search.
  *
- * Pinned rather than raising the cap: indexes 9 and 10 are `restart-config`
- * and `sync-session-branch`, so a bigger slice buys this row's visibility with
- * two rows of noise.
- *
- * Deduped by id, so the row appears exactly once even if the registry order
- * changes underneath this — a pin that also duplicated would be a worse bug
- * than the one it fixes, and `key={item.id}` would collide.
+ * Deduped by id, so a row appears once even if the registry lists it twice;
+ * `key={item.id}` would collide otherwise.
  */
 export function buildRootSuggestions(
   items: MenuItemDef[],
   limit: number = ROOT_SUGGESTION_LIMIT,
 ): MenuItemDef[] {
-  const candidates = items.filter(
-    (item) =>
-      (item.group === 'actions' || item.group === 'navigation') &&
-      !SEARCH_ONLY_ITEM_IDS.has(item.id),
-  );
-  const rank = (item: MenuItemDef) => {
-    const index = SUGGESTION_PRIORITY.indexOf(item.id);
-    return index === -1 ? SUGGESTION_PRIORITY.length : index;
-  };
-  // A stable sort: unranked rows keep the registry's relative order.
-  return [...candidates].sort((a, b) => rank(a) - rank(b)).slice(0, limit);
+  const byId = new Map<string, MenuItemDef>();
+  for (const item of items) {
+    if (SEARCH_ONLY_ITEM_IDS.has(item.id) || byId.has(item.id)) continue;
+    byId.set(item.id, item);
+  }
+  return SUGGESTION_PRIORITY.flatMap((id) => {
+    const item = byId.get(id);
+    return item ? [item] : [];
+  }).slice(0, limit);
+}
+
+/** Registry rows that live only inside the appearance sub-command palette. */
+export function isAppearanceChoice(item: MenuItemDef): boolean {
+  return item.kind === 'theme' || item.kind === 'wallpaper';
 }
 
 export const SUBMENU_PAGE_BY_ID: Record<string, PalettePage> = {
@@ -364,6 +382,9 @@ export const SUBMENU_PAGE_BY_ID: Record<string, PalettePage> = {
   // routed fallback for the same reason every other entry here keeps one — if
   // this map loses the id, the row navigates instead of dead-ending.
   'nav-projects': 'workspaces',
+  // The appearance sub-command palette: every theme and wallpaper. The
+  // registry row's `openAppearance` action is its fallback.
+  appearance: 'appearance',
   'proj-sessions': 'sessions',
   'conversation-density': 'density',
   // "Review changes" lists this workspace's OPEN change requests in-palette;
@@ -838,6 +859,8 @@ export function CommandPalette() {
   // is discarded rather than re-rendered.
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const [pagePulse, setPagePulse] = useState(false);
+  const pagePulseTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reopenPaletteRef = useRef(false);
   const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1042,15 +1065,32 @@ export function CommandPalette() {
 
   const close = useCallback(() => setOpen(false), []);
 
-  const goToPage = useCallback((p: PalettePage, preserveQuery?: boolean) => {
-    setPage(p);
-    if (!preserveQuery) setQuery('');
+  const pulsePage = useCallback(() => {
+    setPagePulse(true);
+    if (pagePulseTimeout.current) clearTimeout(pagePulseTimeout.current);
+    pagePulseTimeout.current = setTimeout(() => setPagePulse(false), PAGE_PULSE_MS);
   }, []);
+  useEffect(
+    () => () => {
+      if (pagePulseTimeout.current) clearTimeout(pagePulseTimeout.current);
+    },
+    [],
+  );
+
+  const goToPage = useCallback(
+    (p: PalettePage, preserveQuery?: boolean) => {
+      setPage(p);
+      if (!preserveQuery) setQuery('');
+      pulsePage();
+    },
+    [pulsePage],
+  );
 
   const goBack = useCallback(() => {
     setPage('root');
     setQuery('');
-  }, []);
+    pulsePage();
+  }, [pulsePage]);
 
   const handleOpenTerminal = useCallback(async () => {
     try {
@@ -1251,12 +1291,46 @@ export function CommandPalette() {
     canInvite,
   ]);
 
+  // Themes and wallpapers: the appearance sub-command palette's rows only.
+  const appearanceItems = useMemo(
+    () => allPaletteItems.filter(isAppearanceChoice),
+    [allPaletteItems],
+  );
+  const rootPaletteItems = useMemo(
+    () => allPaletteItems.filter((item) => !isAppearanceChoice(item)),
+    [allPaletteItems],
+  );
+
+  /**
+   * True when a root query names a theme or a wallpaper ("dither", "tokyo
+   * night", "dark") rather than appearance in general. The Appearance row
+   * then shows even though its own words may not match, and opening it keeps
+   * the query so the sub-command palette lands filtered. Same text and rule
+   * as the sub-command palette's own filter.
+   */
+  const queryNamesAppearanceChoice = useCallback(
+    (raw: string) => {
+      const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (words.length === 0) return false;
+      return appearanceItems.some((item) => {
+        const haystack = buildPaletteSearchText(item).toLowerCase();
+        return words.every((w) => haystack.includes(w));
+      });
+    },
+    [appearanceItems],
+  );
+  const rootQueryNamesAppearanceChoice = useMemo(
+    () => hasQuery && queryNamesAppearanceChoice(debouncedQuery),
+    [hasQuery, debouncedQuery, queryNamesAppearanceChoice],
+  );
+
   const filteredNavItems = useMemo(() => {
-    if (!hasQuery) return allPaletteItems;
+    if (!hasQuery) return rootPaletteItems;
     const q = debouncedQuery.trim().toLowerCase();
     if (!q) return [];
     const words = q.split(/\s+/).filter(Boolean);
-    return allPaletteItems.filter((item) => {
+    return rootPaletteItems.filter((item) => {
+      if (item.id === 'appearance' && rootQueryNamesAppearanceChoice) return true;
       // Exactly the string that becomes the cmdk `value` below, so the two
       // filters in play read the same text.
       //
@@ -1278,7 +1352,30 @@ export function CommandPalette() {
       const haystack = buildPaletteSearchText(item).toLowerCase();
       return words.every((w) => haystack.includes(w));
     });
-  }, [allPaletteItems, hasQuery, debouncedQuery]);
+  }, [rootPaletteItems, hasQuery, debouncedQuery, rootQueryNamesAppearanceChoice]);
+
+  /** The appearance sub-command palette's rows, filtered by its own query. */
+  const filteredAppearance = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const keep = (item: MenuItemDef) => {
+      const haystack = buildPaletteSearchText(item).toLowerCase();
+      return words.every((w) => haystack.includes(w));
+    };
+    const visible = appearanceItems.filter(keep);
+    return {
+      themes: visible.filter((item) => item.kind === 'theme'),
+      wallpapers: visible.filter((item) => item.kind === 'wallpaper'),
+    };
+  }, [appearanceItems, query]);
+  const appearanceSettingsVisible = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const haystack = `appearance settings ${tPalette('appearanceSettings')}`.toLowerCase();
+    return words.every((w) => haystack.includes(w));
+  }, [query, tPalette]);
+  const appearanceResultCount =
+    filteredAppearance.themes.length +
+    filteredAppearance.wallpapers.length +
+    (appearanceSettingsVisible ? 1 : 0);
 
   // No `flags` argument any more: Marketplace, Review and Voice were the only
   // flag-gated rail rows and all three left the rail. Nothing left in the rail
@@ -1494,8 +1591,8 @@ export function CommandPalette() {
   );
 
   const rootSuggestionItems = useMemo(
-    () => buildRootSuggestions(allPaletteItems),
-    [allPaletteItems],
+    () => buildRootSuggestions(rootPaletteItems),
+    [rootPaletteItems],
   );
 
 
@@ -1505,7 +1602,9 @@ export function CommandPalette() {
   );
 
   const recentProjectSessions = useMemo(() => {
-    return sortSessionsByLastActivity(projectSessionsList ?? []).slice(0, 5);
+    // Three, not five: the sessions page is where sessions are browsed. The
+    // palette's empty page leads with commands; recents are a shortcut.
+    return sortSessionsByLastActivity(projectSessionsList ?? []).slice(0, 3);
   }, [projectSessionsList]);
 
   const recentWorkspaces = useMemo(() => recentWorkspaceRows(workspaceRows), [workspaceRows]);
@@ -1730,6 +1829,17 @@ export function CommandPalette() {
   const suggestedSessionLinkCopy = isDesktop()
     ? (copyItems.find((item) => item.id === 'session-link') ?? null)
     : null;
+  // One cap for the whole Suggestions group. The session rows (copy rows,
+  // Change agent, Change model, Search files) take their slots first; the
+  // registry rows fill what is left, in SUGGESTION_PRIORITY order.
+  const fixedSuggestionRows =
+    (suggestedSessionIdCopy ? 1 : 0) +
+    (suggestedSessionLinkCopy ? 1 : 0) +
+    (currentSessionId ? 3 : 0);
+  const visibleSuggestionItems = rootSuggestionItems.slice(
+    0,
+    ROOT_SUGGESTION_LIMIT - fixedSuggestionRows,
+  );
 
   // Copy rows ride along with ordinary root search: "email" offers the email,
   // "project" offers the project id under the projects it finds, "session" the
@@ -1949,13 +2059,14 @@ export function CommandPalette() {
   // the way cmdk stores it) -> the theme that row picks.
   const themeByHighlightValue = useMemo(() => {
     const map = new Map<string, InterfaceThemeId>();
-    for (const item of filteredNavItems) {
-      if (item.kind === 'theme' && item.themeValue) {
+    if (page !== 'appearance') return map;
+    for (const item of filteredAppearance.themes) {
+      if (item.themeValue) {
         map.set(buildPaletteSearchText(item).trim().toLowerCase(), item.themeValue);
       }
     }
     return map;
-  }, [filteredNavItems]);
+  }, [page, filteredAppearance]);
 
   const handleSetWallpaper = useCallback(
     (newWallpaperId: string) => {
@@ -2104,6 +2215,8 @@ export function CommandPalette() {
       // before the action branch runs. If that map entry is ever removed, the
       // row still opens the picker instead of dead-ending.
       conversationDensity: () => goToPage('density'),
+      // Fallback only: SUBMENU_PAGE_BY_ID intercepts `appearance` first.
+      openAppearance: () => goToPage('appearance'),
       openSessionTerminal: handleOpenSessionTerminal,
       openSessionAudit: handleOpenSessionAudit,
       openSessionBrowser: handleOpenSessionBrowser,
@@ -2254,6 +2367,7 @@ export function CommandPalette() {
   );
 
   const totalSearchResults = useMemo(() => {
+    if (page === 'appearance') return appearanceResultCount;
     if (page === 'agents') return filteredAgents.length;
     if (page === 'models') return visibleModels.length;
     if (page === 'workspaces') return workspacePageRows.length;
@@ -2293,9 +2407,11 @@ export function CommandPalette() {
     filteredProjectSessionsList,
     filteredDensityOptions,
     rootCopyResults,
+    appearanceResultCount,
   ]);
 
   const placeholder = useMemo(() => {
+    if (page === 'appearance') return tPalette('searchAppearance');
     if (page === 'agents') return tI18nComplete.raw('text32f4468b0b6f');
     if (page === 'models') return tI18nComplete.raw('text37b90680b842');
     if (page === 'files') return tI18nComplete.raw('text19608ade89b8');
@@ -2308,6 +2424,7 @@ export function CommandPalette() {
   }, [page, tI18nComplete, channelsOn, tPalette, tWorkspaces]);
 
   const pageTitle = useMemo(() => {
+    if (page === 'appearance') return tI18nComplete.raw('text3907fa7f8072');
     if (page === 'agents') return tI18nComplete.raw('text6fb2caa0ee1c');
     if (page === 'models') return tI18nComplete.raw('text9cb6d01d8b29');
     if (page === 'files') return tI18nComplete.raw('text5a5bc0c4ce6e');
@@ -2319,6 +2436,16 @@ export function CommandPalette() {
     return null;
   }, [page, tI18nComplete, tWorkspaces]);
 
+  /** Opens a sub-command palette from a root row. The appearance one keeps a
+   *  query that names a theme or wallpaper, so it lands filtered to it. */
+  const openSubPalette = useCallback(
+    (target: PalettePage) =>
+      // The live input, not the debounced one: Enter can land before the
+      // debounce catches up.
+      goToPage(target, target === 'appearance' && queryNamesAppearanceChoice(query)),
+    [goToPage, queryNamesAppearanceChoice, query],
+  );
+
   return (
     <>
       <CommandDialog
@@ -2327,7 +2454,15 @@ export function CommandPalette() {
         // Pinned at 17vh, not centred: the input stays put while the list
         // under it grows or shrinks between pages, so the eye never has to
         // re-find the field after a page change.
-        className="top-[17vh] translate-y-0 sm:max-w-[600px]"
+        //
+        // The pulse: a sub-command palette opening or closing dips the panel
+        // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
+        // movement under reduced motion.
+        className={cn(
+          'top-[17vh] translate-y-0 sm:max-w-[600px]',
+          'transition-transform duration-(--duration-fast) ease-(--ease-out) motion-reduce:transition-none',
+          pagePulse && 'scale-[0.99] motion-reduce:scale-100',
+        )}
         showCloseButton={false}
       >
         <CommandInput
@@ -2386,7 +2521,7 @@ export function CommandPalette() {
                   <>
                     <CommandGroup heading="Suggestions" forceMount>
                       <div className="space-y-0.5">
-                        {rootSuggestionItems.map((item, index) => {
+                        {visibleSuggestionItems.map((item, index) => {
                           const Icon = item.icon;
                           const isToggleSidebar = item.id === 'toggle-sidebar';
                           const DisplayIcon = isToggleSidebar
@@ -2408,7 +2543,7 @@ export function CommandPalette() {
                                   `suggestion ${buildPaletteSearchText(item)}`,
                                 )}
                                 onSelect={() =>
-                                  submenuPage ? goToPage(submenuPage) : handleRegistryItem(item)
+                                  submenuPage ? openSubPalette(submenuPage) : handleRegistryItem(item)
                                 }
                                 disabled={item.id === 'new-session' && isCreating}
                               >
@@ -2668,10 +2803,6 @@ export function CommandPalette() {
                                 ? tHardcodedUi.raw('i18nComplete.text5f7c8d97889a')
                                 : tHardcodedUi.raw('i18nComplete.text9b21dbb9a947')
                               : item.label;
-                          const isActiveTheme =
-                            item.kind === 'theme' && activeInterfaceTheme === item.themeValue;
-                          const isActiveWallpaper =
-                            item.kind === 'wallpaper' && activeWallpaperId === item.wallpaperValue;
                           const submenuPage = SUBMENU_PAGE_BY_ID[item.id];
 
                           return (
@@ -2679,15 +2810,12 @@ export function CommandPalette() {
                               key={item.id}
                               value={buildPaletteSearchText(item)}
                               onSelect={() =>
-                                submenuPage ? goToPage(submenuPage) : handleRegistryItem(item)
+                                submenuPage ? openSubPalette(submenuPage) : handleRegistryItem(item)
                               }
                               disabled={item.id === 'new-session' && isCreating}
                             >
                               {item.id === 'new-session' && isCreating ? (
                                 <Loading className="text-muted-foreground size-4 shrink-0" />
-                              ) : item.kind === 'theme' && item.themeValue ? (
-                                // The same live palette preview the Appearance tab shows.
-                                <ThemeSwatch value={item.themeValue} choice={themeChoice} />
                               ) : (
                                 <SidebarIcon className="size-4" />
                               )}
@@ -2698,11 +2826,6 @@ export function CommandPalette() {
                                 </span>
                               )}
                               {item.shortcut && <CommandShortcut>{item.shortcut}</CommandShortcut>}
-                              {(isActiveTheme || isActiveWallpaper) && (
-                                <span className="text-primary/60 text-xs font-medium">
-                                  {tHardcodedUi.raw('i18nComplete.text92340695899b')}
-                                </span>
-                              )}
                               {submenuPage && (
                                 <ChevronRight className="text-muted-foreground size-3" />
                               )}
@@ -2746,45 +2869,6 @@ export function CommandPalette() {
                         })}
                       </CommandGroup>
                     ))}
-
-                    {hasSessionResults && (
-                      <CommandGroup heading={sessionsHeading} forceMount>
-                        {rootSessionResults.map((session) => (
-                          <CommandItem
-                            key={session.session_id}
-                            value={sanitizeCmdkValue(
-                              `session ${getSessionDisplayTitle(session)} ${session.initiator?.label ?? ''} ${session.session_id}`,
-                            )}
-                            onSelect={() => handleSelectProjectSession(session)}
-                          >
-                            <MessageCircle className="size-4 shrink-0" />
-                            <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
-                            <SessionSharedIcon session={session} />
-                            {session.session_id === params?.sessionId && (
-                              <Check className="text-primary h-3.5 w-3.5 shrink-0" />
-                            )}
-                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
-                            </span>
-                          </CommandItem>
-                        ))}
-                        {firstChatResult && projectId && (
-                          <CommandItem
-                            value={sanitizeCmdkValue(`session ${firstChatTitle}`)}
-                            onSelect={() => {
-                              // nav-contract: prefetch-only — a cmdk row activated by keyboard.
-                              router.push(firstChatHref(projectId));
-                              close();
-                            }}
-                          >
-                            <MessageCircle className="size-4 shrink-0" />
-                            <span className="flex-1 truncate">{firstChatTitle}</span>
-                          </CommandItem>
-                        )}
-                      </CommandGroup>
-                    )}
 
                     {hasMemoryResults && (
                       <CommandGroup heading={tMemory('palette.heading')} forceMount>
@@ -2883,6 +2967,47 @@ export function CommandPalette() {
                       </CommandGroup>
                     )}
 
+                    {/* Sessions last: a query here is a command first. The
+                        sessions page is where sessions are searched. */}
+                    {hasSessionResults && (
+                      <CommandGroup heading={sessionsHeading} forceMount>
+                        {rootSessionResults.map((session) => (
+                          <CommandItem
+                            key={session.session_id}
+                            value={sanitizeCmdkValue(
+                              `session ${getSessionDisplayTitle(session)} ${session.initiator?.label ?? ''} ${session.session_id}`,
+                            )}
+                            onSelect={() => handleSelectProjectSession(session)}
+                          >
+                            <MessageCircle className="size-4 shrink-0" />
+                            <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
+                            <SessionSharedIcon session={session} />
+                            {session.session_id === params?.sessionId && (
+                              <Check className="text-primary h-3.5 w-3.5 shrink-0" />
+                            )}
+                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                              {formatRelativeTime(
+                                new Date(sessionLastActivityAt(session)).getTime(),
+                              )}
+                            </span>
+                          </CommandItem>
+                        ))}
+                        {firstChatResult && projectId && (
+                          <CommandItem
+                            value={sanitizeCmdkValue(`session ${firstChatTitle}`)}
+                            onSelect={() => {
+                              // nav-contract: prefetch-only — a cmdk row activated by keyboard.
+                              router.push(firstChatHref(projectId));
+                              close();
+                            }}
+                          >
+                            <MessageCircle className="size-4 shrink-0" />
+                            <span className="flex-1 truncate">{firstChatTitle}</span>
+                          </CommandItem>
+                        )}
+                      </CommandGroup>
+                    )}
+
                     {showNoResults && (
                       // The "Search files" half of the hint points at a row
                       // that only exists on a session — see the
@@ -2904,6 +3029,71 @@ export function CommandPalette() {
                       </PaletteEmpty>
                     )}
                   </>
+                )}
+              </>
+            )}
+
+            {/* The appearance sub-command palette: themes, then wallpapers.
+                Highlighting a theme previews it on the page (see
+                `ThemeHighlightPreview`); Enter keeps it. */}
+            {page === 'appearance' && (
+              <>
+                {filteredAppearance.themes.length > 0 && (
+                  <CommandGroup heading={tPalette('themesHeading')} forceMount>
+                    {filteredAppearance.themes.map((item) => (
+                      <CommandItem
+                        key={item.id}
+                        value={buildPaletteSearchText(item)}
+                        onSelect={() => handleRegistryItem(item)}
+                      >
+                        {item.themeValue && (
+                          <ThemeSwatch value={item.themeValue} choice={themeChoice} />
+                        )}
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {activeInterfaceTheme === item.themeValue && (
+                          <Check className="text-foreground size-3.5 shrink-0" />
+                        )}
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                )}
+                {filteredAppearance.wallpapers.length > 0 && (
+                  <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
+                    {filteredAppearance.wallpapers.map((item) => {
+                      const WallpaperIcon = item.icon;
+                      return (
+                        <CommandItem
+                          key={item.id}
+                          value={buildPaletteSearchText(item)}
+                          onSelect={() => handleRegistryItem(item)}
+                        >
+                          <WallpaperIcon className="size-4" />
+                          <span className="flex-1 truncate">{item.label}</span>
+                          {activeWallpaperId === item.wallpaperValue && (
+                            <Check className="text-foreground size-3.5 shrink-0" />
+                          )}
+                        </CommandItem>
+                      );
+                    })}
+                  </CommandGroup>
+                )}
+                {appearanceResultCount === 0 && (
+                  <PaletteEmpty>
+                    {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextNoResultsFor')}
+                    {query.trim()}
+                    {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextText')}
+                  </PaletteEmpty>
+                )}
+                {appearanceSettingsVisible && (
+                  <CommandGroup forceMount>
+                    <CommandItem
+                      value={sanitizeCmdkValue(`appearance settings ${tPalette('appearanceSettings')}`)}
+                      onSelect={() => openSettingsTab('appearance')}
+                    >
+                      <CogOne className="text-muted-foreground size-4 shrink-0" />
+                      <span className="flex-1 truncate">{tPalette('appearanceSettings')}</span>
+                    </CommandItem>
+                  </CommandGroup>
                 )}
               </>
             )}

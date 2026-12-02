@@ -1192,6 +1192,24 @@ export const menuRegistry: MenuItemDef[] = [
   },
 
   // ──────────────────────────────────────────────────────────────────────────
+  // APPEARANCE — the door to the Appearance sub-command palette
+  // ──────────────────────────────────────────────────────────────────────────
+  // The palette maps this id to its 'appearance' page (SUBMENU_PAGE_BY_ID in
+  // command-palette.tsx), which lists the theme and wallpaper rows below. The
+  // palette never lists those rows at its root: one "Appearance" row stands
+  // for all of them, and a theme or wallpaper name typed at the root opens it.
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    icon: PaintBrush,
+    group: 'view',
+    showIn: ['commandPalette'],
+    kind: 'action',
+    actionId: 'openAppearance',
+    keywords: 'appearance theme themes dark light mode wallpaper wallpapers background colors look',
+  },
+
+  // ──────────────────────────────────────────────────────────────────────────
   // THEME
   // ──────────────────────────────────────────────────────────────────────────
   // Same rows, same order as INTERFACE_THEME_OPTIONS (features/layout/interface-theme.tsx).
@@ -1274,7 +1292,9 @@ export const menuRegistry: MenuItemDef[] = [
     showIn: ['commandPalette'],
     kind: 'wallpaper',
     wallpaperValue: wp.id,
-    keywords: `wallpaper wallpapers background appearance ${wp.id}${
+    // No "appearance": that word opens the whole appearance sub-command
+    // palette, so it must not read as a query for wallpapers only.
+    keywords: `wallpaper wallpapers background ${wp.id}${
       wp.type === 'shader' ? ' shader shaders animated' : ''
     }`,
   })),

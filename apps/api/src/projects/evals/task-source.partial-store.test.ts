@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createPartialStoreFixture, type PartialStoreFixture } from '../git/__tests__/partial-store-fixture';
 import { discoverTasks, projectTree } from './task-source';
+import { ConfigVersionInvalidError, configSourceFor } from '../config-source';
 
 let fixture: PartialStoreFixture | null = null;
 afterEach(async () => { await fixture?.cleanup(); fixture = null; });
@@ -52,4 +53,17 @@ test('root and multi-step metadata stay pinned while nested tasks and payloads s
   expect(tasks[0]?.task?.dockerfile).toBe('FROM ubuntu:24.04\n');
   expect(await fixture.storeHas(await fixture.upstreamBlob('nested/instruction.md'))).toBe(false);
   expect(await fixture.storeHas(await fixture.upstreamBlob('steps/first/tests/test.sh'))).toBe(false);
+});
+
+test('config source prefetch keeps a pinned version and leaves payloads cold', async () => {
+  fixture = await createPartialStoreFixture({ 'instruction.md': 'Old instruction.', 'payload.bin': 'Cold payload.' });
+  const commit = await fixture.push({}, 'pin instruction');
+  const oldBlob = await fixture.upstreamBlob('instruction.md');
+  await fixture.push({ 'instruction.md': 'New instruction.' });
+  const source = configSourceFor(fixture.project);
+  await expect(source.prefetchFiles(['instruction.md'], { at: 'main' })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+  await source.prefetchFiles([], { at: commit });
+  await source.prefetchFiles(['instruction.md'], { at: commit });
+  expect(await fixture.storeHas(oldBlob)).toBe(true);
+  expect(await fixture.storeHas(await fixture.upstreamBlob('payload.bin'))).toBe(false);
 });

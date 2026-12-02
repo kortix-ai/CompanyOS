@@ -18,7 +18,9 @@ import { join } from 'node:path';
 import { EVAL_LIMITS, type EvalTaskSource } from '@kortix/api-contract';
 import { RELEASE_COMMIT } from '../../config';
 import { ttlMemo } from '../../shared/ttl-memo';
-import { listRepoDirectory, listRepoFiles, prefetchRepoFiles, readRepoFileBytes, type GitBackedProject } from '../git';
+import { listRepoDirectory, listRepoFiles, readRepoFileBytes, type GitBackedProject } from '../git';
+import { configSourceFor } from '../config-source';
+import { resolveCommitSha } from '../git/commits';
 import { runGit, runGitBuffer } from '../git/mirror';
 import { HarborTaskError, parseHarborTask, taskNameMatches, type HarborTask } from './harbor-task';
 import { hubTaskFiles, listHubDatasets, type HubTaskVersion } from './hub';
@@ -63,7 +65,10 @@ const under = (path: string, folder: string) => !folder || path === folder || pa
 
 export function projectTree(project: GitBackedProject, commit: string): TaskTree {
   return {
-    prefetch: (paths) => prefetchRepoFiles(project, paths, commit),
+    prefetch: async (paths) => {
+      const at = await resolveCommitSha(project, commit);
+      await configSourceFor(project).prefetchFiles(paths, { at });
+    },
     async list(path) {
       return (await listRepoFiles(project, commit, path || null)).map((entry) => entry.path);
     },

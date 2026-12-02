@@ -349,12 +349,12 @@ export const SEARCH_ONLY_ITEM_IDS: ReadonlySet<string> = new Set([
  */
 export const SUGGESTION_PRIORITY: readonly string[] = [
   WORKSPACE_SWITCHER_ITEM_ID,
-  'review-changes',
-  'appearance',
   'open-session-files',
   'open-session-browser',
   'open-session-terminal',
   'view-changes',
+  'review-changes',
+  'appearance',
   'nav-workspace-settings',
   'proj-customize',
 ];
@@ -1336,13 +1336,16 @@ export function CommandPalette() {
    * the query so the sub-command palette lands filtered. Same text and rule
    * as the sub-command palette's own filter.
    */
+  // Word prefixes, at least 3 characters: substring matching on 58 rows lit
+  // the row up for "re", "se", "cha" while the user typed other commands.
   const queryNamesAppearanceChoice = useCallback(
     (raw: string) => {
-      const words = raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      if (words.length === 0) return false;
+      const q = raw.trim().toLowerCase();
+      if (q.length < 3) return false;
+      const words = q.split(/\s+/).filter(Boolean);
       return appearanceItems.some((item) => {
-        const haystack = buildPaletteSearchText(item).toLowerCase();
-        return words.every((w) => haystack.includes(w));
+        const itemWords = buildPaletteSearchText(item).toLowerCase().split(/\s+/);
+        return words.every((w) => itemWords.some((iw) => iw.startsWith(w)));
       });
     },
     [appearanceItems],

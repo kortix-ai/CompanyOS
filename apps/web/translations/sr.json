@@ -14819,7 +14819,7 @@
       "text7b10a4e55d64": "- Аутоматски исправи механичке ствари, остало прокоментариши",
       "text7b1eb4d58456": "AES-256-GCM, кључ по радном простору",
       "text7b2aba63cf85": "Једини изузетак",
-      "text7b355872be1c": "Pretraži komande i stranice...",
+      "text7b355872be1c": "Претражи команде и странице...",
       "text7b390afe6940": "Радни простор · Помоћ за дозволе",
       "text7b3a98463022": "Поновљиво покретање",
       "text7b3c138b383d": "Документација Kortix API-ја",
@@ -21844,10 +21844,10 @@
     "threads": "Теме",
     "recentThreads": "Недавне теме",
     "searchChannels": "Претражи канале, теме, команде...",
-    "searchAppearance": "Pretraži teme i pozadine...",
-    "themesHeading": "Teme",
-    "wallpapersHeading": "Pozadine",
-    "appearanceSettings": "Podešavanja izgleda"
+    "searchAppearance": "Претражи теме и позадине...",
+    "themesHeading": "Теме",
+    "wallpapersHeading": "Позадине",
+    "appearanceSettings": "Подешавања изгледа"
   },
   "personalWelcome": {
     "dismiss": "Затвори",

@@ -14819,7 +14819,7 @@
       "text7b10a4e55d64": "- 機械的な部分は自動修正し、残りはコメントする",
       "text7b1eb4d58456": "AES-256-GCM、ワークスペースごとにキー",
       "text7b2aba63cf85": "正直な例外が1つ",
-      "text7b355872be1c": "コマンドとページを検索...",
+      "text7b355872be1c": "コマンドとページを検索…",
       "text7b390afe6940": "ワークスペース · 権限ヘルプ",
       "text7b3a98463022": "再実行可能",
       "text7b3c138b383d": "Kortix API ドキュメント",
@@ -21844,7 +21844,7 @@
     "threads": "スレッド",
     "recentThreads": "最近のスレッド",
     "searchChannels": "チャンネル、スレッド、コマンドを検索…",
-    "searchAppearance": "テーマと壁紙を検索...",
+    "searchAppearance": "テーマと壁紙を検索…",
     "themesHeading": "テーマ",
     "wallpapersHeading": "壁紙",
     "appearanceSettings": "外観の設定"

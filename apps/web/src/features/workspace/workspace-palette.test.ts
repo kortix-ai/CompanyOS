@@ -228,7 +228,10 @@ describe('buildRootSuggestions — the no-query root page', () => {
     const without = items.filter((i) => i.id !== WORKSPACE_SWITCHER_ITEM_ID);
     const result = buildRootSuggestions(without);
     expect(result.map((i) => i.id)).not.toContain(WORKSPACE_SWITCHER_ITEM_ID);
-    expect(result[0]?.id).toBe('review-changes');
+    const next = SUGGESTION_PRIORITY.find(
+      (id) => id !== WORKSPACE_SWITCHER_ITEM_ID && items.some((i) => i.id === id),
+    );
+    expect(result[0]?.id).toBe(next ?? '');
   });
 });
 

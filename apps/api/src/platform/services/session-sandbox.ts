@@ -935,6 +935,13 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
   const folders = Object.keys(state.driveMounts?.volumes ?? {});
   providerCreateInput.optionalVolumes = folders.length ? folders : undefined;
   if (state.workspaceVolume) applyWorkspaceVolume(providerCreateInput, state.workspaceVolume);
+  // EU data boundary: the Files plan and a /workspace volume recorded before
+  // the switch can move the box to another region after the gate in
+  // provisionSessionSandbox. Check the region the provider receives.
+  if (ctx.euDataBoundary) {
+    const refusal = euBoundarySandboxRefusal({ provider: state.providerName, location: providerCreateInput.location });
+    if (refusal) throw new DataBoundaryError(refusal);
+  }
 }
 
 /** What the box mounted (its drives), for its row. */

@@ -29,8 +29,8 @@
  * connected chat channels (their inbound messages arrive by webhook), and
  * Composio or Pipedream connections (their events arrive on their own).
  */
-import { connectorConnections, connectors, drives } from '@kortix/db';
-import { and, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { chatInstalls, connectorConnections, connectors, drives } from '@kortix/db';
+import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
 import { db } from '../shared/db';
@@ -85,6 +85,14 @@ async function accountProjects(accountId: string): Promise<Array<{ projectId: st
     .where(eq(projectsView.accountId, accountId));
 }
 
+const CHANNEL_NAMES: Record<string, string> = {
+  slack: 'Slack',
+  teams: 'Microsoft Teams',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  email: 'Email inbox',
+};
+
 /**
  * What must go before the switch can turn on: parts that stay outside the EU
  * without passing a refusal at use time.
@@ -135,6 +143,14 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
       import('../channels/discord/installs'),
       import('../channels/email/installs'),
     ]);
+  // Every platform writes its chat_installs row before anything else, and the
+  // database write guard refuses that row while the switch is on. Reading
+  // the rows too is what makes the turn-on exact: an install still writing
+  // its secrets already has its row (enableAccountDataBoundary).
+  const installRows = await db
+    .select({ projectId: chatInstalls.projectId, platform: chatInstalls.platform })
+    .from(chatInstalls)
+    .where(inArray(chatInstalls.projectId, projects.map((project) => project.projectId)));
   for (const project of projects) {
     const [slack, teams, telegram, discord, inboxes] = await Promise.all([
       loadSlackInstall(project.projectId),
@@ -150,6 +166,11 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
       discord ? 'Discord' : null,
       inboxes.length ? 'Email inbox' : null,
     ].filter((name): name is string => name !== null);
+    for (const row of installRows) {
+      if (row.projectId !== project.projectId) continue;
+      const name = CHANNEL_NAMES[row.platform] ?? row.platform;
+      if (!connected.includes(name)) connected.push(name);
+    }
     for (const channel of connected) {
       blockers.push({
         id: 'channel',
@@ -233,7 +254,32 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
   };
 }
 
-/** Sets the switch. Returns the boundary before the change. */
+/**
+ * Turns the switch on unless a blocker exists, as one decision. The account
+ * row stays locked FOR UPDATE from the blocker read to the write. Every write
+ * that creates a blocker takes FOR KEY SHARE on the same row first (the
+ * database write guard, migration 20261202205151102), so it commits before
+ * this read and blocks the switch, or it waits and is refused.
+ */
+export async function enableAccountDataBoundary(
+  accountId: string,
+): Promise<{ before: DataBoundary | null; blockers: DataBoundaryBlocker[] }> {
+  return db.transaction(async (tx) => {
+    const locked = await tx.execute<{ data_boundary: string | null }>(
+      sql`select data_boundary from kortix.accounts where account_id = ${accountId} for update`,
+    );
+    const before: DataBoundary | null = locked[0]?.data_boundary === 'eu' ? 'eu' : null;
+    if (before) return { before, blockers: [] };
+    // Read on other connections while this transaction holds the lock: they
+    // see every committed row, and a guarded write in flight waits for the lock.
+    const blockers = await dataBoundaryBlockers(accountId);
+    if (blockers.length) return { before, blockers };
+    await updateAccountRows(eq(accountsView.accountId, accountId), { dataBoundary: 'eu', updatedAt: new Date() }, tx);
+    return { before, blockers: [] };
+  });
+}
+
+/** Sets the switch. Returns the boundary before the change. Turning it on goes through {@link enableAccountDataBoundary}. */
 export async function setAccountDataBoundary(accountId: string, boundary: DataBoundary | null): Promise<DataBoundary | null> {
   const before = await accountDataBoundary(accountId);
   if (before !== boundary) {

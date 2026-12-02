@@ -27,11 +27,33 @@ While on, each refused feature answers `403 {code: "data_boundary", feature}`:
 Kortix models, Claude/ChatGPT logins, custom providers, own keys outside the
 EU (only Bedrock `eu-*` with `eu.` profiles stays), sandboxes outside the
 Platinum home region or on another provider, Composio/Pipedream, chat
-channels, web search and page fetch. Push notifications are not sent.
+channels, web search and page fetch, and dictation (Kortix-managed speech
+model). Push notifications are not sent. A session whose /workspace volume
+was recorded in another region before the switch fails before the box create.
 
 Turning it on answers `409 data_boundary_blocked` while the account has Files
 in a non-EU region, a connected chat channel, or a Composio/Pipedream
 connection.
+
+## The write guard (migration 20261202205151102)
+
+Route checks give the clean 403. The database is the guarantee:
+
+- A trigger on `connector_connections` (Composio/Pipedream, not revoked),
+  `chat_installs` (every channel writes this row first) and `drives`
+  (`platinum_volume_region` not NULL) raises SQLSTATE `KB001` while the
+  switch is on. `http-errors.ts` answers it as 403 `data_boundary`.
+- The trigger takes `FOR KEY SHARE` on the account row. The turn-on
+  (`enableAccountDataBoundary`) holds `FOR UPDATE` from its blocker read to
+  its write. A racing write lands before the read (409) or is refused.
+- The blocker read includes `chat_installs` rows, so an install that is still
+  writing its secrets blocks the switch.
+- Proof: `apps/api/src/accounts/data-boundary.integration.test.ts`
+  (`pnpm test -- --db-only <path>`). Its race tests fail without either lock.
+
+A new feature that sends data outside the EU on its own needs a blocker AND
+a trigger branch, not only a route check (Strix review of #13515: four routes
+had no check).
 
 ## Model rule (llm-gateway/data-boundary.ts)
 

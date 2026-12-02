@@ -14,7 +14,7 @@ import { isManifestSyntaxError } from '@kortix/manifest-schema';
 import { boundedIssues } from './openapi';
 import { ManifestWriteRefusedError } from './projects/surface';
 import { BillingError } from './errors';
-import { DataBoundaryError } from './accounts/data-boundary';
+import { DataBoundaryError, dataBoundaryFeatureOfDatabaseError, dataBoundaryRefusal } from './accounts/data-boundary';
 import { logger as appLogger } from './lib/logger';
 import { captureException, isSentryIgnoredError } from './lib/sentry';
 import {
@@ -753,6 +753,10 @@ function handleUnhandledError(err: Error, c: Context): Response {
   // The EU data boundary refused a feature (accounts/data-boundary.ts): a
   // policy answer the caller can act on, never a server fault.
   if (err instanceof DataBoundaryError) return c.json(err.body, err.status);
+  // The database write guard refused the row (a write that raced the switch,
+  // or a route without its own check): the same answer.
+  const refusedFeature = dataBoundaryFeatureOfDatabaseError(err);
+  if (refusedFeature) return c.json(dataBoundaryRefusal(refusedFeature), 403);
   if (isManifestSyntaxError(err)) {
     // kortix.yaml is not YAML: a repository state the caller can fix, never a
     // server fault. Routes that read the manifest answer it themselves; this

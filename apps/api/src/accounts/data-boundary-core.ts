@@ -9,6 +9,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '../shared/db';
+import { errorChain } from '../shared/error-cause';
 import { accountsView, projectsView } from '../workspaces/rows';
 
 export type DataBoundary = 'eu';
@@ -70,6 +71,24 @@ export class DataBoundaryError extends Error {
     this.name = 'DataBoundaryError';
     this.body = body;
   }
+}
+
+/**
+ * The SQLSTATE the database write guard raises (migration
+ * 20261202205151102_data_boundary_write_guard): a Composio or Pipedream
+ * connection, a chat channel install, or Files outside the home region,
+ * written while the switch is on. DETAIL names the refused feature.
+ */
+export const DATA_BOUNDARY_SQLSTATE = 'KB001';
+
+/** The feature a database write guard refused, or null for any other error. */
+export function dataBoundaryFeatureOfDatabaseError(error: unknown): DataBoundaryFeature | null {
+  for (const node of errorChain(error, 8)) {
+    if (node.code !== DATA_BOUNDARY_SQLSTATE) continue;
+    const detail = typeof node.detail === 'string' ? node.detail : '';
+    return detail in FEATURE_NAMES ? (detail as DataBoundaryFeature) : 'connectors';
+  }
+  return null;
 }
 
 function asBoundary(value: string | null | undefined): DataBoundary | null {

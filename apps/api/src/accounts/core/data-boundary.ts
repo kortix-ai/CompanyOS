@@ -7,7 +7,7 @@ import { assertAuthorized, authorize } from '../../iam/authorize';
 import { readJsonObject } from '../../shared/http-body';
 import { accountIdParam } from '../../shared/route-params';
 import { auditIam } from '../iam/http-helpers';
-import { dataBoundaryBlockers, dataBoundaryStatus, setAccountDataBoundary, type DataBoundaryStatus } from '../data-boundary';
+import { dataBoundaryStatus, enableAccountDataBoundary, setAccountDataBoundary, type DataBoundaryStatus } from '../data-boundary';
 import { AccountIdParam, accountsRouter } from './app';
 
 const Part = z.object({
@@ -99,8 +99,11 @@ export function registerDataBoundaryRoutes(): void {
         return c.json({ error: "boundary ('eu' or null) is required" }, 400);
       }
       const boundary = raw.boundary === 'eu' ? 'eu' : null;
-      if (boundary) {
-        const blockers = await dataBoundaryBlockers(accountId);
+      // On: the blocker read and the write are one locked decision, so a
+      // connect racing the switch lands before the read or is refused.
+      const turnedOn = boundary ? await enableAccountDataBoundary(accountId) : null;
+      if (turnedOn) {
+        const { blockers } = turnedOn;
         if (blockers.length) {
           return c.json(
             {
@@ -115,7 +118,7 @@ export function registerDataBoundaryRoutes(): void {
           );
         }
       }
-      const before = await setAccountDataBoundary(accountId, boundary);
+      const before = turnedOn ? turnedOn.before : await setAccountDataBoundary(accountId, null);
       if (before !== boundary) {
         await auditIam(c, {
           accountId,

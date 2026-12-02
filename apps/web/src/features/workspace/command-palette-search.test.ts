@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { buildPaletteSearchText, isAppearanceChoice, queryIsGeneric, rankByLabel } from '@/features/workspace/command-palette';
+import { buildPaletteSearchText, isAppearanceChoice, queryIsGeneric, rankByLabel, rankNamedChoices } from '@/features/workspace/command-palette';
 import {
   type SettingsPaletteParams,
   settingsPaletteGroups,
@@ -578,5 +578,27 @@ describe('a feature row that names the query ranks first', () => {
     ['workspace', 'nav-projects'],
   ])('"%s" ranks %s first', (query, id) => {
     expect(firstHit(query)).toBe(id);
+  });
+});
+
+describe('rankNamedChoices', () => {
+  const rows = [
+    { label: 'Pure Light Theme' },
+    { label: 'Jellybeans Light' },
+    { label: 'Light Theme' },
+    { label: 'Jellybeans' },
+  ];
+  const labels = (q: string) => rankNamedChoices(rows, q).map((r) => r.label);
+
+  test('the label that carries the most query words leads', () => {
+    expect(labels('jelly light')[0]).toBe('Jellybeans Light');
+  });
+
+  test('a label that starts with the query beats one that only contains it', () => {
+    expect(labels('light')[0]).toBe('Light Theme');
+  });
+
+  test('ties fall to the shorter label', () => {
+    expect(labels('jelly').slice(0, 2)).toEqual(['Jellybeans', 'Jellybeans Light']);
   });
 });

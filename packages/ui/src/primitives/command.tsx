@@ -11,6 +11,7 @@ import {
   CommandListCore,
   CommandRoot,
   CommandSeparatorCore,
+  useCommandSelect,
   useCommandState,
 } from './command-core';
 
@@ -380,5 +381,6 @@ export {
   CommandPopoverTrigger,
   CommandSeparator,
   CommandShortcut,
+  useCommandSelect,
   useCommandState,
 };

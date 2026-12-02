@@ -21,6 +21,7 @@ import {
   CommandInput,
   CommandItem,
   CommandList,
+  useCommandSelect,
   useCommandState,
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
@@ -241,7 +242,7 @@ function PaletteEmpty({ children, hint }: { children: React.ReactNode; hint?: Re
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
-const noopSubscribe = () => () => {};
+const noopSubscribe = () => () => { };
 
 /**
  * A registry shortcut ("Ctrl+O") as one key cap per key: ⌘ on a Mac, Ctrl
@@ -334,6 +335,38 @@ function ThemeHighlightPreview({
   return null;
 }
 
+/**
+ * Remembers the highlighted row, and puts the highlight back on a given row.
+ * Going back from a sub-command palette lands on the row that opened it, so
+ * ↑/↓ resumes from there instead of from the top of the list.
+ */
+function HighlightKeeper({
+  trackRef,
+  restore,
+  onRestored,
+}: {
+  trackRef: { current: string };
+  restore: string | null;
+  onRestored: () => void;
+}) {
+  const highlighted = useCommandState((state) => state.value);
+  const select = useCommandSelect();
+  useEffect(() => {
+    trackRef.current = highlighted;
+  }, [highlighted, trackRef]);
+  useEffect(() => {
+    if (!restore) return;
+    // A frame later: the parent page's rows mount and the core highlights
+    // its first row before this runs, so this choice is the one that stays.
+    const frame = requestAnimationFrame(() => {
+      select(restore);
+      onRestored();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [restore, select, onRestored]);
+  return null;
+}
+
 export function buildPaletteSearchText(item: { label: string; keywords?: string }): string {
   return sanitizeCmdkValue(`${item.label} ${item.keywords ?? ''}`);
 }
@@ -343,6 +376,8 @@ export function buildPaletteSearchText(item: { label: string; keywords?: string 
  * `rootSuggestionItems` and `buildRootSuggestions` are the only readers.
  */
 export const ROOT_SUGGESTION_LIMIT = 12;
+/** Theme or wallpaper rows a root query may show directly, per kind. */
+const ROOT_NAMED_CHOICE_LIMIT = 5;
 
 /**
  * The scale pulse when a sub-command palette opens or closes: the panel dips
@@ -470,6 +505,31 @@ export function rankByLabel<T extends { label: string; keywords?: string }>(
     .map(({ item }) => item);
 }
 
+/**
+ * Theme or wallpaper rows a query names, best first: the most query words
+ * that start a word of the visible label ("kortix light" → Light Theme
+ * before a row that matched "kortix" only in its keywords), then the label
+ * that starts with the query, then the shorter label.
+ */
+export function rankNamedChoices<T extends { label: string }>(items: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  const score = (label: string) => {
+    const labelWords = label.toLowerCase().split(/\s+/);
+    return words.filter((w) => labelWords.some((lw) => lw.startsWith(w))).length;
+  };
+  return items
+    .map((item, index) => ({ item, index, hits: score(item.label) }))
+    .sort(
+      (a, b) =>
+        b.hits - a.hits ||
+        Number(b.item.label.toLowerCase().startsWith(q)) - Number(a.item.label.toLowerCase().startsWith(q)) ||
+        a.item.label.length - b.item.label.length ||
+        a.index - b.index,
+    )
+    .map(({ item }) => item);
+}
+
 /** Words that name a whole sub-command palette, not one row in it. */
 const GENERIC_APPEARANCE_WORDS = ['appearance', 'theme', 'themes', 'wallpaper', 'wallpapers', 'background'];
 
@@ -528,17 +588,17 @@ const DENSITY_PAGE_OPTIONS: {
   label: string;
   description: string;
 }[] = [
-  {
-    id: 'normal',
-    label: 'Normal',
-    description: 'Steps and thinking stream live while Kortix works',
-  },
-  {
-    id: 'minimal',
-    label: 'Minimal',
-    description: 'One status line until you expand it',
-  },
-];
+    {
+      id: 'normal',
+      label: 'Normal',
+      description: 'Steps and thinking stream live while Kortix works',
+    },
+    {
+      id: 'minimal',
+      label: 'Minimal',
+      description: 'One status line until you expand it',
+    },
+  ];
 
 /**
  * One workspace row, wherever the palette shows one — root recents, root
@@ -1143,15 +1203,15 @@ export function CommandPalette() {
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
-            const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-            const place =
-              hit.scope === 'company'
-                ? tMemory('used.company')
-                : hit.scope === 'dm'
-                  ? capitalizeWords(hit.layer_name)
-                  : hit.layer_name;
-            return href ? [{ hit, href, place }] : [];
-          })
+          const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
+          const place =
+            hit.scope === 'company'
+              ? tMemory('used.company')
+              : hit.scope === 'dm'
+                ? capitalizeWords(hit.layer_name)
+                : hit.layer_name;
+          return href ? [{ hit, href, place }] : [];
+        })
         : [],
     [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, tMemory],
   );
@@ -1194,22 +1254,37 @@ export function CommandPalette() {
     [],
   );
 
+  // The highlighted row (kept by `HighlightKeeper`), the row that opened each
+  // sub-command palette (by the page it returns to), and the row to
+  // highlight once a back navigation lands.
+  const highlightRef = useRef('');
+  // The opener's query comes back with it, so the list the user left is the
+  // list they return to.
+  const openerByParent = useRef(new Map<PalettePage, { value: string; query: string }>());
+  const [restoreHighlight, setRestoreHighlight] = useState<string | null>(null);
+  const clearRestoreHighlight = useCallback(() => setRestoreHighlight(null), []);
+
   const goToPage = useCallback(
     (p: PalettePage, preserveQuery?: boolean) => {
       // Wallpaper opened from Appearance goes back to Appearance; every other
       // sub-command palette goes back to root.
-      setParentPage(page === 'appearance' && p === 'wallpapers' ? 'appearance' : 'root');
+      const parent = page === 'appearance' && p === 'wallpapers' ? 'appearance' : 'root';
+      openerByParent.current.set(parent, { value: highlightRef.current, query });
+      setParentPage(parent);
       setPage(p);
       if (!preserveQuery) setQuery('');
       pulsePage();
     },
-    [page, pulsePage],
+    [page, query, pulsePage],
   );
 
   const goBack = useCallback(() => {
+    const opener = openerByParent.current.get(parentPage);
+    openerByParent.current.delete(parentPage);
+    setRestoreHighlight(opener?.value ?? null);
     setPage(parentPage);
     setParentPage('root');
-    setQuery('');
+    setQuery(opener?.query ?? '');
     pulsePage();
   }, [parentPage, pulsePage]);
 
@@ -1433,12 +1508,12 @@ export function CommandPalette() {
    */
   // Word prefixes, at least 3 characters: substring matching on 58 rows lit
   // the row up for "re", "se", "cha" while the user typed other commands.
-  const queryNamesChoice = useCallback(
+  const choicesNamedBy = useCallback(
     (raw: string, kind: 'theme' | 'wallpaper') => {
       const q = raw.trim().toLowerCase();
-      if (q.length < 3) return false;
+      if (q.length < 3) return [];
       const words = q.split(/\s+/).filter(Boolean);
-      return appearanceItems.some((item) => {
+      return appearanceItems.filter((item) => {
         if (item.kind !== kind) return false;
         const itemWords = buildPaletteSearchText(item).toLowerCase().split(/\s+/);
         return words.every((w) => itemWords.some((iw) => iw.startsWith(w)));
@@ -1446,6 +1521,26 @@ export function CommandPalette() {
     },
     [appearanceItems],
   );
+  const queryNamesChoice = useCallback(
+    (raw: string, kind: 'theme' | 'wallpaper') => choicesNamedBy(raw, kind).length > 0,
+    [choicesNamedBy],
+  );
+  /**
+   * The nested rows a root query names ("jelly" → Jellybeans, Jellybeans
+   * Light), shown on the root page itself so a named theme or wallpaper is
+   * one Enter away instead of two. Capped: "dark" names many themes, and the
+   * Appearance row above them opens the full list.
+   */
+  const rootNamedChoices = useMemo(() => {
+    if (!hasQuery) return { themes: [], wallpapers: [] };
+    return {
+      themes: rankNamedChoices(choicesNamedBy(query, 'theme'), query).slice(0, ROOT_NAMED_CHOICE_LIMIT),
+      wallpapers: rankNamedChoices(choicesNamedBy(query, 'wallpaper'), query).slice(
+        0,
+        ROOT_NAMED_CHOICE_LIMIT,
+      ),
+    };
+  }, [hasQuery, query, choicesNamedBy]);
   const rootQueryNamesTheme = useMemo(
     () => hasQuery && queryNamesChoice(query, 'theme'),
     [hasQuery, query, queryNamesChoice],
@@ -1548,9 +1643,9 @@ export function CommandPalette() {
     () =>
       hasQuery
         ? filterSettingsPaletteGroups(allSettingsGroups, query).map((group) => ({
-            ...group,
-            items: rankByLabel(group.items, query),
-          }))
+          ...group,
+          items: rankByLabel(group.items, query),
+        }))
         : [],
     [allSettingsGroups, hasQuery, query],
   );
@@ -1661,6 +1756,18 @@ export function CommandPalette() {
     return settingsBest < navBest;
   }, [filteredSettingsGroups, filteredNavItems, query]);
   const hasSessionActionResults = sessionActionItems.length > 0;
+  // A query that names a theme or a wallpaper ("kortix light", "jelly",
+  // "dither") is asking for that row, so its rows lead. Only a command whose
+  // own name starts with the query ("light" → a "Light …" command) keeps the
+  // top spot. The Appearance row stays in Navigation, under them.
+  const namedChoicesFirst = useMemo(() => {
+    if (rootNamedChoices.themes.length + rootNamedChoices.wallpapers.length === 0) return false;
+    const rows: { label: string; keywords?: string }[] = [
+      ...filteredNavItems.filter((item) => item.id !== 'appearance' && item.id !== 'wallpaper'),
+      ...filteredSettingsGroups.flatMap((g) => g.items),
+    ];
+    return !rows.some((row) => paletteLabelTier(row.label, query, row.keywords) === 0);
+  }, [rootNamedChoices, filteredNavItems, filteredSettingsGroups, query]);
 
   const newSession = useNewProjectSession(projectId ?? undefined);
   const handleNewSession = useCallback(() => {
@@ -2442,7 +2549,7 @@ export function CommandPalette() {
             // project tab and is filtered out of a project-less rail).
             openSettingsTab(
               overlayMatch.tab ??
-                (projectId ? DEFAULT_SETTINGS_TAB : PALETTE_NO_PROJECT_DEFAULT_TAB),
+              (projectId ? DEFAULT_SETTINGS_TAB : PALETTE_NO_PROJECT_DEFAULT_TAB),
             );
             break;
           }
@@ -2545,6 +2652,8 @@ export function CommandPalette() {
     if (!hasQuery) return 0;
     return (
       filteredNavItems.length +
+      rootNamedChoices.themes.length +
+      rootNamedChoices.wallpapers.length +
       rootSessionResults.length +
       (firstChatResult ? 1 : 0) +
       rootSpaceResults.channels.length +
@@ -2559,6 +2668,7 @@ export function CommandPalette() {
     page,
     hasQuery,
     filteredNavItems,
+    rootNamedChoices,
     rootSessionResults,
     firstChatResult,
     rootSpaceResults,
@@ -2613,10 +2723,57 @@ export function CommandPalette() {
       goToPage(
         target,
         !queryIsGeneric(query) &&
-          ((target === 'appearance' && queryNamesChoice(query, 'theme')) ||
-            (target === 'wallpapers' && queryNamesChoice(query, 'wallpaper'))),
+        ((target === 'appearance' && queryNamesChoice(query, 'theme')) ||
+          (target === 'wallpapers' && queryNamesChoice(query, 'wallpaper'))),
       ),
     [goToPage, queryNamesChoice, query],
+  );
+
+  // The theme and wallpaper rows a root query names, rendered first when
+  // `namedChoicesFirst`, after Navigation and Settings otherwise.
+  const namedChoicesBlock = (
+    <>
+      {rootNamedChoices.themes.length > 0 && (
+        <CommandGroup heading={tPalette('themesHeading')} forceMount>
+          {rootNamedChoices.themes.map((item) => (
+            <CommandItem
+              key={item.id}
+              value={buildPaletteSearchText(item)}
+              onSelect={() => handleRegistryItem(item)}
+            >
+              {item.themeValue && (
+                <ThemeSwatch value={item.themeValue} choice={themeChoice} />
+              )}
+              <span className="flex-1 truncate">{item.label}</span>
+              {activeInterfaceTheme === item.themeValue && (
+                <Check className="text-foreground size-3.5 shrink-0" />
+              )}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      )}
+
+      {rootNamedChoices.wallpapers.length > 0 && (
+        <CommandGroup heading={tPalette('wallpapersHeading')} forceMount>
+          {rootNamedChoices.wallpapers.map((item) => {
+            const WallpaperIcon = item.icon;
+            return (
+              <CommandItem
+                key={item.id}
+                value={buildPaletteSearchText(item)}
+                onSelect={() => handleRegistryItem(item)}
+              >
+                <WallpaperIcon className="size-4" />
+                <span className="flex-1 truncate">{item.label}</span>
+                {activeWallpaperId === item.wallpaperValue && (
+                  <Check className="text-foreground size-3.5 shrink-0" />
+                )}
+              </CommandItem>
+            );
+          })}
+        </CommandGroup>
+      )}
+    </>
   );
 
   // The Navigation and Settings groups of a root search, rendered in
@@ -2740,7 +2897,7 @@ export function CommandPalette() {
           'bg-popover/65 overflow-hidden backdrop-blur-2xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
           // `px-3` on rows and headings: the row icons and the heading start on
           // the same vertical line as the search icon in the input.
-          '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3!',
+          '[&_[cmdk-group-heading]]:px-3! [&_[cmdk-item]]:px-3! [&_[cmdk-item]]:py-1!',
           'transition-transform duration-(--duration-fast) ease-(--ease-out) motion-reduce:transition-none',
           pagePulse && 'scale-[0.99] motion-reduce:scale-100',
         )}
@@ -2791,11 +2948,16 @@ export function CommandPalette() {
           onValueChange={setQuery}
         />
 
-        <FadedScrollArea fadeColor="from-popover/65" className="max-h-[min(60vh,420px)]">
+        <FadedScrollArea fadeMode="mask" className="max-h-[min(60vh,420px)]">
           {/* `scroll-my-10` = the fade's `h-10`: cmdk scrolls the highlighted
               row with `scrollIntoView({ block: 'nearest' })`, which stops at
               the edge — under the fade. The margin stops it clear of it. */}
           <CommandList className="max-h-none overflow-visible [&_[cmdk-item]]:scroll-my-10">
+            <HighlightKeeper
+              trackRef={highlightRef}
+              restore={restoreHighlight}
+              onRestored={clearRestoreHighlight}
+            />
             <ThemeHighlightPreview
               key={`${page}:${query}`}
               themeByValue={themeByHighlightValue}
@@ -2998,6 +3160,7 @@ export function CommandPalette() {
 
                 {hasQuery && (
                   <>
+                    {namedChoicesFirst && namedChoicesBlock}
                     {/* Channels and DMs lead: with Channels on they are where work lives. */}
                     {rootSpaceResults.channels.length > 0 && projectId && (
                       <CommandGroup heading={tSidebar('spaces.channels')} forceMount>
@@ -3049,6 +3212,8 @@ export function CommandPalette() {
                         {settingsBlock}
                       </>
                     )}
+
+                    {!namedChoicesFirst && namedChoicesBlock}
 
                     {hasMemoryResults && (
                       <CommandGroup heading={tMemory('palette.heading')} forceMount>
@@ -3198,8 +3363,8 @@ export function CommandPalette() {
                         hint={
                           currentSessionId
                             ? tHardcodedUi.raw(
-                                'componentsCommandPalette.line1465JsxTextTrySearchFilesOrADifferentTerm',
-                              )
+                              'componentsCommandPalette.line1465JsxTextTrySearchFilesOrADifferentTerm',
+                            )
                             : tHardcodedUi.raw('i18nComplete.textce18e358bf01')
                         }
                       >
@@ -3265,13 +3430,13 @@ export function CommandPalette() {
                 {appearanceSettingsVisible && (
                   <CommandGroup forceMount>
                     {appearanceSettingsVisible && (
-                    <CommandItem
-                      value={sanitizeCmdkValue(`appearance settings ${tPalette('appearanceSettings')}`)}
-                      onSelect={() => openSettingsTab('appearance')}
-                    >
-                      <CogOne className="text-muted-foreground size-4 shrink-0" />
-                      <span className="flex-1 truncate">{tPalette('appearanceSettings')}</span>
-                    </CommandItem>
+                      <CommandItem
+                        value={sanitizeCmdkValue(`appearance settings ${tPalette('appearanceSettings')}`)}
+                        onSelect={() => openSettingsTab('appearance')}
+                      >
+                        <CogOne className="text-muted-foreground size-4 shrink-0" />
+                        <span className="flex-1 truncate">{tPalette('appearanceSettings')}</span>
+                      </CommandItem>
                     )}
                   </CommandGroup>
                 )}

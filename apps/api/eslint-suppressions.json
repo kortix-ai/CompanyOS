@@ -1948,7 +1948,7 @@
   },
   "src/projects/routes/project-files.ts": {
     "kortix-api/git-config-read": {
-      "count": 4
+      "count": 8
     },
     "no-console": {
       "count": 3

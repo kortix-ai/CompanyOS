@@ -254,15 +254,17 @@ const guardedStatus = {
 };
 
 /**
- * The git readers of workspace config. Every one of them reads a path in the
- * workspace repository (kortix.yaml and what it imports, agents/, skills/,
+ * The git readers of workspace config, by exported name. A config path goes
+ * through each of them (kortix.yaml and what it imports, agents/, skills/,
  * prompts, workflows/, tools/, eval tasks, Dockerfiles, connector specs).
- * `readManifest` (manifest-io.ts) and `readManifestFromRepo` (git/files.ts) read
- * the manifest. The other four are the git file readers that the config
- * readers call. `prefetchRepoFiles` only warms the object store for them.
- * Not listed: `archiveRepoSubtree`, `grepRepoFiles`, `searchRepoFileNames`
- * (the file routes serve any path, not config) and `getFileHistory` (reads the
- * commit log, no content).
+ * - `readManifestFromRepo`, `readManifest`: the manifest.
+ * - `readRepoFile`, `readRepoFileBytes`, `listRepoFiles`, `listRepoDirectory`: git file reads.
+ * - `prefetchRepoFiles`: warms the object store for the reads above.
+ * - `archiveRepoSubtree`, `grepRepoFiles`, `searchRepoFileNames`, `getFileHistory`:
+ *   the file routes (`routes/project-files.ts`). They serve any path, so they
+ *   serve config paths too. Plan task P3.8 moves them.
+ * Not listed: `findLastGoodManifestCommit` (its only caller is `manifest-io.ts`,
+ * a home) and `materializeRepoContext` (its callers are tests).
  */
 const GIT_CONFIG_READERS = new Set([
   'readManifestFromRepo',
@@ -272,20 +274,54 @@ const GIT_CONFIG_READERS = new Set([
   'listRepoFiles',
   'listRepoDirectory',
   'prefetchRepoFiles',
+  'archiveRepoSubtree',
+  'grepRepoFiles',
+  'searchRepoFileNames',
+  'getFileHistory',
 ]);
 
-/** The modules that may call a git config reader (paths relative to src/): the config store seam and the two files that define the readers. */
-const GIT_CONFIG_READER_HOMES = ['projects/config-source/', 'projects/git/files.ts', 'projects/manifest-io.ts'];
+/**
+ * The modules that may use a git config reader (paths relative to src/): the
+ * config store seam, the two files that define the readers, and the two
+ * barrels that only re-export them (`projects/git.ts`, and `projects/triggers.ts`
+ * with its `export * from './manifest-io'`).
+ */
+const GIT_CONFIG_READER_HOMES = [
+  'projects/config-source/',
+  'projects/git/files.ts',
+  'projects/manifest-io.ts',
+  'projects/git.ts',
+  'projects/triggers.ts',
+];
+
+/** The modules that export the readers (path without extension, relative to src/), for `export *` outside a home. */
+const GIT_CONFIG_READER_MODULES = new Set(['projects/git/files', 'projects/manifest-io', 'projects/git', 'projects/triggers']);
 
 /**
  * `kortix-api/git-config-read` (Config Volume Plan P0.5): only the config
  * store seam (`projects/config-source/`) reads workspace config from git. A
  * workspace keeps its config in a store that is not always git, so a caller
- * reads through `configSourceFor(project)`. The rule sees the callee and not
- * the path argument: it flags every call of a git config reader, and the
- * violations that existed when it was added are recorded in
- * eslint-suppressions.json. Plan tasks P3.5, P3.7 and P3.8 move those callers
- * to the seam and prune the file until no violation is left.
+ * reads through `configSourceFor(project)`.
+ *
+ * The rule flags a USE of a binding that came from a git reader, not a call by
+ * name: the seam's `ConfigSource` has a method `readManifest`, and
+ * `source.readManifest()` is allowed. Outside the homes it flags, one count per use:
+ * - a use of an imported reader (a call, or a value: `{ read: readRepoFile }`, `[p].map(readManifest)`),
+ *   under its own name or an alias (`import { readRepoFile as x }`);
+ * - a member use of a reader on a namespace import or a dynamic-import binding
+ *   (`files.readRepoFile(...)`, `(await import('../git/files')).readRepoFile`);
+ * - a use of a reader destructured from a dynamic import, renamed or not;
+ * - a named re-export of a reader under any name, and `export *` of a reader module.
+ * A type-only use passes (`import type`, `typeof readManifestFromRepo` in a type).
+ *
+ * The violations that existed when the rule was added are recorded in
+ * eslint-suppressions.json, one count per file. Plan tasks P3.5, P3.7 and P3.8
+ * move those callers to the seam and prune the file until no violation is left.
+ * Two limits remain:
+ * - a reader reached through an untyped dependency object (`deps.git['readRepoFile']`) is not seen;
+ * - the count is per file: in a recorded file, one use removed and a different
+ *   git read added leaves the count unchanged and passes.
+ * The rule sees names and not the path argument, so it flags every use of a reader.
  * @type {import('eslint').Rule.RuleModule}
  */
 const gitConfigRead = {
@@ -293,19 +329,80 @@ const gitConfigRead = {
     type: 'problem',
     messages: {
       direct:
-        "'{{name}}' reads workspace config from git. Read it through the config store seam: `configSourceFor(project)` from 'projects/config-source'. Add the read to `ConfigSource` when it is missing. Only projects/config-source/ calls the git readers.",
+        "'{{name}}' reads workspace config from git. Read it through the config store seam: `configSourceFor(project)`, imported from 'projects/surface' outside projects/ and from the relative 'config-source' path inside projects/. Add the read to `ConfigSource` when it is missing. Only projects/config-source/ uses the git readers.",
     },
     schema: [],
   },
   create(context) {
     const rel = relative(SRC, context.filename).split(sep).join('/');
     if (GIT_CONFIG_READER_HOMES.some((home) => rel === home || (home.endsWith('/') && rel.startsWith(home)))) return {};
+    const sc = context.sourceCode;
+    /** @param {any} node @param {string} name */
+    const report = (node, name) => context.report({ node, messageId: 'direct', data: { name } });
+    /** @param {any} n */
+    const isDynamicImport = (n) => n?.type === 'ImportExpression' || (n?.type === 'AwaitExpression' && n.argument?.type === 'ImportExpression');
+    /** The property name of a non-computed (or string-literal) member access. @param {any} m */
+    const memberName = (m) => (m.computed ? (m.property.type === 'Literal' ? m.property.value : undefined) : m.property.name);
+    /** Count every value use of the variable `local` declared by `declNode`. @param {any} declNode @param {string} local @param {string} name */
+    const reportUses = (declNode, local, name) => {
+      for (const variable of sc.getDeclaredVariables(declNode)) {
+        if (variable.name !== local) continue;
+        for (const ref of variable.references) {
+          // `typeof reader` in a type position and the declaration's own initializer are not uses.
+          if (ref.init || ref.identifier.parent.type === 'TSTypeQuery') continue;
+          report(ref.identifier, name);
+        }
+      }
+    };
+    /** Count `ns.reader` on every reference of the namespace-like variable declared by `declNode`. @param {any} declNode */
+    const reportMemberUses = (declNode) => {
+      for (const variable of sc.getDeclaredVariables(declNode)) {
+        for (const ref of variable.references) {
+          const m = ref.identifier.parent;
+          if (m.type !== 'MemberExpression' || m.object !== ref.identifier) continue;
+          const name = memberName(m);
+          if (GIT_CONFIG_READERS.has(name)) report(m, name);
+        }
+      }
+    };
     return {
-      CallExpression: (/** @type {any} */ node) => {
-        const callee = node.callee;
-        // `readRepoFile(...)` or `files.readRepoFile(...)`
-        const name = callee.type === 'Identifier' ? callee.name : callee.type === 'MemberExpression' && !callee.computed ? callee.property?.name : undefined;
-        if (name && GIT_CONFIG_READERS.has(name)) context.report({ node: callee, messageId: 'direct', data: { name } });
+      ImportSpecifier(/** @type {any} */ node) {
+        if (node.importKind === 'type' || node.parent.importKind === 'type') return;
+        const name = node.imported.name ?? node.imported.value;
+        if (GIT_CONFIG_READERS.has(name)) reportUses(node, node.local.name, name);
+      },
+      ImportNamespaceSpecifier: (/** @type {any} */ node) => reportMemberUses(node),
+      VariableDeclarator(/** @type {any} */ node) {
+        if (!isDynamicImport(node.init)) return;
+        // `const m = await import('...')` then `m.readRepoFile`
+        if (node.id.type === 'Identifier') return reportMemberUses(node);
+        // `const { readRepoFile: r } = await import('...')`
+        if (node.id.type !== 'ObjectPattern') return;
+        for (const prop of node.id.properties) {
+          if (prop.type !== 'Property' || prop.computed) continue;
+          const name = prop.key.name ?? prop.key.value;
+          if (!GIT_CONFIG_READERS.has(name)) continue;
+          const target = prop.value.type === 'AssignmentPattern' ? prop.value.left : prop.value;
+          if (target.type === 'Identifier') reportUses(node, target.name, name);
+        }
+      },
+      // `(await import('...')).readRepoFile`
+      MemberExpression(/** @type {any} */ node) {
+        if (!isDynamicImport(node.object)) return;
+        const name = memberName(node);
+        if (GIT_CONFIG_READERS.has(name)) report(node, name);
+      },
+      ExportNamedDeclaration(/** @type {any} */ node) {
+        if (!node.source || node.exportKind === 'type') return;
+        for (const spec of node.specifiers) {
+          const name = spec.local.name ?? spec.local.value;
+          if (spec.exportKind !== 'type' && GIT_CONFIG_READERS.has(name)) report(spec, name);
+        }
+      },
+      ExportAllDeclaration(/** @type {any} */ node) {
+        if (node.exportKind === 'type' || typeof node.source?.value !== 'string' || !node.source.value.startsWith('.')) return;
+        const target = relative(SRC, resolve(dirname(context.filename), node.source.value)).split(sep).join('/').replace(/\.ts$/, '');
+        if (GIT_CONFIG_READER_MODULES.has(target)) report(node, '*');
       },
     };
   },

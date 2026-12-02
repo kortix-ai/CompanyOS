@@ -26,10 +26,12 @@
  *
  * Turning the switch on is refused while the account still uses a non-EU
  * part that a refusal at use time would not stop: Files in a non-EU region,
- * connected chat channels (their inbound messages arrive by webhook), and
- * Composio or Pipedream connections (their events arrive on their own).
+ * session sandboxes outside the EU (their disks hold workspace data, and a
+ * restart, resume or wake starts the same box), connected chat channels
+ * (their inbound messages arrive by webhook), and Composio or Pipedream
+ * connections (their events arrive on their own).
  */
-import { chatInstalls, connectorConnections, connectors, drives } from '@kortix/db';
+import { chatInstalls, connectorConnections, connectors, drives, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
@@ -55,7 +57,7 @@ export interface DataBoundaryPart {
 }
 
 export interface DataBoundaryBlocker {
-  id: 'files_region' | 'channel' | 'connector';
+  id: 'files_region' | 'channel' | 'connector' | 'sandbox';
   message: string;
 }
 
@@ -108,6 +110,37 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
     blockers.push({
       id: 'files_region',
       message: `The Files "${drive.name}" are stored in region ${drive.region}, outside the EU. Move or delete them first.`,
+    });
+  }
+
+  // A session's sandbox keeps the workspace on its disk until the session is
+  // deleted, and every restart, resume or wake starts that same box. The
+  // predicate is the database guard's (migration 20261202205151102).
+  const foreignSandboxes = await db
+    .select({ sessionId: sessionSandboxes.sessionId, provider: sessionSandboxes.provider, region: sql<string | null>`${sessionSandboxes.metadata}->>'platinumRegion'` })
+    .from(sessionSandboxes)
+    .where(
+      and(
+        eq(sessionSandboxes.accountId, accountId),
+        ne(sessionSandboxes.status, 'archived'),
+        sql`(${sessionSandboxes.provider} <> 'platinum' or coalesce(${sessionSandboxes.metadata}->>'platinumRegion', 'eu') not like 'eu%')`,
+      ),
+    )
+    .orderBy(sessionSandboxes.sessionId);
+  if (foreignSandboxes.length) {
+    const places = new Map<string, number>();
+    for (const box of foreignSandboxes) {
+      const place = box.provider === 'platinum' ? `Platinum ${box.region}` : box.provider === 'daytona' ? 'Daytona' : box.provider;
+      places.set(place, (places.get(place) ?? 0) + 1);
+    }
+    const where = [...places].map(([place, count]) => `${place}: ${count}`).join(', ');
+    const ids = foreignSandboxes.slice(0, 5).map((box) => box.sessionId);
+    const more = foreignSandboxes.length > ids.length ? ` and ${foreignSandboxes.length - ids.length} more` : '';
+    blockers.push({
+      id: 'sandbox',
+      message:
+        `${foreignSandboxes.length === 1 ? '1 session keeps its sandbox' : `${foreignSandboxes.length} sessions keep their sandbox`} outside the EU (${where}). ` +
+        `Delete ${foreignSandboxes.length === 1 ? 'it' : 'them'} first: ${ids.join(', ')}${more}.`,
     });
   }
 

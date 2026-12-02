@@ -30,7 +30,7 @@ export interface DataBoundaryPart {
 }
 
 export interface DataBoundaryBlocker {
-  id: 'files_region' | 'channel' | 'connector';
+  id: 'files_region' | 'channel' | 'connector' | 'sandbox';
   message: string;
 }
 

@@ -33,7 +33,14 @@ flow(
   'EUDB-1',
   {
     domain: 'accounts',
-    routes: ['GET /v1/accounts/:accountId/data-boundary', 'PATCH /v1/accounts/:accountId/data-boundary', 'GET /v1/accounts/:accountId/audit'],
+    routes: [
+      'GET /v1/accounts/:accountId/data-boundary',
+      'PATCH /v1/accounts/:accountId/data-boundary',
+      'GET /v1/accounts/:accountId/audit',
+      'POST /v1/accounts/:accountId/iam/service-accounts',
+      'POST /v1/accounts/:accountId/iam/roles',
+      'POST /v1/accounts/:accountId/iam/assignments',
+    ],
   },
   async (ctx) => {
     // Enterprise: the audit log is read back in step 5 (audit access is an Enterprise entitlement).
@@ -53,6 +60,25 @@ flow(
       (await ctx.client.as(member).get(ROUTE, { params })).status(200).body().has('$.can_change', false);
       (await ctx.client.as(member).patch(ROUTE, { boundary: 'eu' }, { params })).status(403);
       (await ctx.client.as(ctx.P.NONMEMBER).get(ROUTE, { params })).status(403);
+      (await owner.get(ROUTE, { params })).status(200).body().has('$.boundary', null);
+    });
+
+    await ctx.step('a service account holding account.write (custom account role) reads can_change false and no blockers; its PATCH → 403 person_only', async () => {
+      const bot = (await owner.post('/v1/accounts/:accountId/iam/service-accounts', { name: `eudb-bot-${randomUUID().slice(0, 8)}` }, { params }))
+        .status(201)
+        .json<{ service_account_id: string; secret: string }>();
+      const key = `eudb_writer_${randomUUID().slice(0, 8)}`;
+      const roleId = (await owner.post('/v1/accounts/:accountId/iam/roles', { key, name: key, resourceType: 'account', actions: ['account.read', 'account.write'] }, { params }))
+        .status(201)
+        .json<{ role_id: string }>().role_id;
+      (await owner.post(
+        '/v1/accounts/:accountId/iam/assignments',
+        { principal_type: 'service_account', principal_id: bot.service_account_id, role_id: roleId, scope_type: 'account' },
+        { params },
+      )).status(201);
+      const asBot = ctx.client.withBearer(bot.secret, 'EUDB_BOT');
+      (await asBot.get(ROUTE, { params })).status(200).body().has('$.can_change', false).has('$.blockers', []);
+      (await asBot.patch(ROUTE, { boundary: 'eu' }, { params })).status(403).body().has('$.code', 'person_only');
       (await owner.get(ROUTE, { params })).status(200).body().has('$.boundary', null);
     });
 
@@ -151,9 +177,11 @@ flow(
   async (ctx) => {
     const team = await ctx.fixtures.team();
     const project = await team.project();
+    const member = await team.addMember('member');
     const owner = ctx.client.as(ctx.P.OWNER);
     const params = { accountId: team.id };
     const volumeName = `kd-eudb-${randomUUID()}`;
+    const sandboxId = randomUUID();
 
     await ctx.step('the project gets Files stored in a non-EU region (a drive row in region us-east)', async () => {
       await withDb(ctx, (db) =>
@@ -175,13 +203,40 @@ flow(
           .matches('$.blockers[0].message', /us-east/);
         (await owner.get(ROUTE, { params })).status(200).body().has('$.boundary', null).has('$.blockers[0].id', 'files_region');
       });
+
+      await ctx.step('a member reads the status without the blockers (they name every drive and connector)', async () => {
+        (await ctx.client.as(member).get(ROUTE, { params })).status(200).body().has('$.can_change', false).has('$.blockers', []);
+      });
     } finally {
       await withDb(ctx, (db) => db.query('delete from kortix.drives where platinum_volume_name = $1', [volumeName]));
     }
 
-    await ctx.step('with the Files gone, turning on → 200', async () => {
-      (await owner.patch(ROUTE, { boundary: 'eu' }, { params })).status(200).body().has('$.boundary', 'eu');
-      (await owner.patch(ROUTE, { boundary: null }, { params })).status(200);
+    await ctx.step('a session sandbox outside the EU (a stopped Daytona box) blocks the turn-on: 409 naming the session', async () => {
+      await withDb(ctx, (db) =>
+        db.query(
+          `insert into kortix.session_sandboxes (sandbox_id, session_id, account_id, project_id, provider, status)
+           values ($1::uuid, $1::text, $2, $3, 'daytona', 'stopped')`,
+          [sandboxId, team.id, project.id],
+        ),
+      );
+      try {
+        (await owner.patch(ROUTE, { boundary: 'eu' }, { params }))
+          .status(409)
+          .body()
+          .has('$.blockers[0].id', 'sandbox')
+          .matches('$.blockers[0].message', new RegExp(`Daytona: 1.*${sandboxId}`));
+      } finally {
+        await withDb(ctx, (db) => db.query(`update kortix.session_sandboxes set status = 'archived' where sandbox_id = $1`, [sandboxId]));
+      }
+    });
+
+    await ctx.step('with the Files gone and the session deleted (its sandbox archived), turning on → 200', async () => {
+      try {
+        (await owner.patch(ROUTE, { boundary: 'eu' }, { params })).status(200).body().has('$.boundary', 'eu');
+        (await owner.patch(ROUTE, { boundary: null }, { params })).status(200);
+      } finally {
+        await withDb(ctx, (db) => db.query('delete from kortix.session_sandboxes where sandbox_id = $1', [sandboxId]));
+      }
     });
   },
 );

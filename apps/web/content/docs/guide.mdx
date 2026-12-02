@@ -1517,7 +1517,8 @@ While it is on, Kortix refuses every feature that would send the workspace's dat
 
 What to know:
 
-- The switch turns on only when nothing still sends data outside the EU on its own: Files stored in the US region, connected chat channels, and Composio or Pipedream connections. The settings page lists what to move or disconnect first.
+- The switch turns on only when nothing still keeps or sends data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), connected chat channels, and Composio or Pipedream connections. The settings page lists what to move, delete or disconnect first. A session's sandbox keeps its files until you delete the session.
+- Only a person changes the switch: an owner or admin, signed in or with their own CLI key. Agents, bot keys, service accounts and connected apps cannot. Other members see the switch and its parts, but not the list of what blocks it.
 - The settings page shows each part of the workspace and whether it is in the EU. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
 - Add your Amazon Bedrock key with an EU region before you start a session: `kortix providers set bedrock <key> --region eu-central-1`, or **Models** → **Providers** in the web. A new session uses the newest `eu.` Bedrock model. Without an EU Bedrock key, a new session does not start, and the message says why.
 - Turning the switch on takes effect at once. After you turn it off, Kortix models can take up to 5 minutes to come back.

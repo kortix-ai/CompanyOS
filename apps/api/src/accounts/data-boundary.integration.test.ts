@@ -3,8 +3,9 @@
  * a write.
  *
  * - The write guard (migration 20261202205151102) refuses a Composio or
- *   Pipedream connection, a chat channel install, and Files outside the home
- *   region while the switch is on, whatever route writes the row.
+ *   Pipedream connection, a connector that turns into one, a chat channel
+ *   install, Files outside the home region, and a session sandbox outside the
+ *   EU while the switch is on, whatever route writes the row.
  * - The turn-on (`enableAccountDataBoundary`) and a guarded write racing it
  *   are ordered by the account row lock: the write lands before the blocker
  *   read and the switch stays off, or it waits and is refused.
@@ -14,7 +15,7 @@
  * lock on either side no waiter appears, and the test fails.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { chatInstalls, connectorConnections, connectors, drives } from '@kortix/db';
+import { chatInstalls, connectorConnections, connectors, drives, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { removeSeeded, seedProject, type SeededProject } from '../__tests__/helpers/integration-fixtures';
@@ -87,12 +88,22 @@ afterEach(async () => {
   await db.delete(chatInstalls).where(eq(chatInstalls.projectId, team.project_id));
   await db.delete(connectorConnections).where(eq(connectorConnections.accountId, team.account_id));
   await db.delete(drives).where(eq(drives.accountId, team.account_id));
+  await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, team.account_id));
+  await db.update(connectors).set({ providerType: 'mcp' }).where(eq(connectors.connectorId, mcpConnector));
 });
 
 afterAll(async () => {
   await db.delete(connectors).where(eq(connectors.accountId, team.account_id));
   await removeSeeded([team]);
 });
+
+const sandbox = (provider: 'platinum' | 'daytona', status: 'active' | 'stopped' | 'archived', metadata: Record<string, unknown> = {}) => {
+  const sandboxId = crypto.randomUUID();
+  return db
+    .insert(sessionSandboxes)
+    .values({ sandboxId, sessionId: sandboxId, accountId: team.account_id, projectId: team.project_id, provider, status, metadata })
+    .returning({ sandboxId: sessionSandboxes.sandboxId });
+};
 
 const connection = (connectorId: string, label: string, status: 'active' | 'revoked') => ({
   accountId: team.account_id,
@@ -148,7 +159,64 @@ describe('the write guard', () => {
   });
 });
 
+describe('the write guard: connectors and sandboxes', () => {
+  test('with the switch on, a connector with a live connection cannot turn into a Composio one; with none it can', async () => {
+    await db.insert(connectorConnections).values(connection(mcpConnector, 'live', 'active'));
+    await setAccountDataBoundary(team.account_id, 'eu');
+    const flip = () => db.update(connectors).set({ providerType: 'composio' }).where(eq(connectors.connectorId, mcpConnector));
+    expect(await refusalOf(flip())).toBe('connectors');
+    await db.update(connectorConnections).set({ status: 'revoked' }).where(eq(connectorConnections.connectorId, mcpConnector));
+    expect(await refusalOf(flip())).toBeNull();
+  });
+
+  test('a connection written while a connector turns into a Composio one waits, then is refused', async () => {
+    await setAccountDataBoundary(team.account_id, 'eu');
+    const release = deferred();
+    const flipped = deferred();
+    const flipping = db.transaction(async (tx) => {
+      await tx.update(connectors).set({ providerType: 'composio' }).where(eq(connectors.connectorId, mcpConnector));
+      flipped.resolve();
+      await release.promise;
+    });
+    await flipped.promise;
+    const racing = refusalOf(db.insert(connectorConnections).values(connection(mcpConnector, 'racing', 'active')));
+    try {
+      await lockWaiterAppears();
+    } finally {
+      release.resolve();
+    }
+    await flipping;
+    expect(await racing).toBe('connectors');
+  });
+
+  test('with the switch on, a sandbox outside the EU is refused; an EU sandbox and its ordinary writes pass', async () => {
+    await setAccountDataBoundary(team.account_id, 'eu');
+    expect(await refusalOf(sandbox('daytona', 'active'))).toBe('sandbox_provider');
+    expect(await refusalOf(sandbox('platinum', 'active', { platinumRegion: 'us-east' }))).toBe('sandbox_region');
+    const [eu] = await sandbox('platinum', 'active', { platinumRegion: 'eu-west' });
+    const byId = eq(sessionSandboxes.sandboxId, eu!.sandboxId);
+    expect(await refusalOf(db.update(sessionSandboxes).set({ status: 'stopped', metadata: { platinumRegion: 'eu-west', lease: 1 } }).where(byId))).toBeNull();
+    expect(await refusalOf(db.update(sessionSandboxes).set({ metadata: { platinumRegion: 'us-east' } }).where(byId))).toBe('sandbox_region');
+    expect(await refusalOf(db.update(sessionSandboxes).set({ provider: 'daytona' }).where(byId))).toBe('sandbox_provider');
+  });
+});
+
 describe('the turn-on', () => {
+  test('a session sandbox outside the EU blocks it until the session is deleted', async () => {
+    const [box] = await sandbox('daytona', 'stopped');
+    await sandbox('platinum', 'archived', { platinumRegion: 'us-east' });
+    await sandbox('platinum', 'active', { platinumRegion: 'eu-west' });
+    const blocked = await enableAccountDataBoundary(team.account_id);
+    expect(blocked.blockers).toHaveLength(1);
+    expect(blocked.blockers[0]).toMatchObject({ id: 'sandbox' });
+    expect(blocked.blockers[0]!.message).toContain('Daytona: 1');
+    expect(await accountDataBoundary(team.account_id)).toBeNull();
+    // Deleting the session archives its sandbox row.
+    await db.update(sessionSandboxes).set({ status: 'archived' }).where(eq(sessionSandboxes.sandboxId, box!.sandboxId));
+    expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+    expect(await accountDataBoundary(team.account_id)).toBe('eu');
+  });
+
   test('an existing channel install blocks it, and the switch stays off', async () => {
     await install('T-existing');
     const result = await enableAccountDataBoundary(team.account_id);

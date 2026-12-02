@@ -1,8 +1,9 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { json, errors, auth } from '../../openapi';
+import type { Context } from 'hono';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { ACCOUNT_ACTIONS } from '../../iam/actions';
-import { actorOf } from '../../iam/actor';
+import { actingTokenBinding, actorOf, isAgentSessionToken, type Actor } from '../../iam/actor';
 import { assertAuthorized, authorize } from '../../iam/authorize';
 import { readJsonObject } from '../../shared/http-body';
 import { accountIdParam } from '../../shared/route-params';
@@ -18,7 +19,7 @@ const Part = z.object({
   detail: z.string(),
 });
 
-const Blocker = z.object({ id: z.enum(['files_region', 'channel', 'connector']), message: z.string() });
+const Blocker = z.object({ id: z.enum(['files_region', 'channel', 'connector', 'sandbox']), message: z.string() });
 
 const DataBoundaryResponse = z.object({
   /** 'eu' while the account keeps its data in the EU; null = no boundary. */
@@ -26,21 +27,37 @@ const DataBoundaryResponse = z.object({
   /** True when the boundary is on and no part is still outside the EU. */
   complete: z.boolean(),
   parts: z.array(Part),
-  /** What must go before the boundary can turn on. Empty while it is on. */
+  /** What must go before the boundary can turn on. Empty while it is on, and for a caller who may not change it. */
   blockers: z.array(Blocker),
   /** True when the caller may turn the boundary on or off (account.write). */
   can_change: z.boolean(),
 });
 
+// The blockers name every drive and connector of the account: only a caller
+// who may change the switch reads them.
 function body(status: DataBoundaryStatus, canChange: boolean) {
-  return { ...status, can_change: canChange };
+  return { ...status, blockers: canChange ? status.blockers : [], can_change: canChange };
+}
+
+/**
+ * Only a person changes the switch: a browser session or the person's own CLI
+ * key. Never an agent session, a bot or agent workspace key, a service
+ * account's bearer, a sandbox token, or a connected app.
+ */
+async function isPersonCredential(c: Context, actor: Actor): Promise<boolean> {
+  if (c.get('authType') === 'oauth' || isProjectSessionPrincipal(c)) return false;
+  const credential = actor.credential;
+  if (credential.kind === 'jwt') return true;
+  if (credential.kind !== 'pat') return false;
+  const { binding } = await actingTokenBinding(actor);
+  return !isAgentSessionToken(actor, binding) && !binding?.serviceAccountId;
 }
 
 /**
  * EU data boundary (accounts/data-boundary.ts): one switch per account keeps
  * its data in the EU. Any member may read it; changing it takes
- * `account.write` (owners and admins by default). An agent's session
- * credential may read it but never change it.
+ * `account.write` (owners and admins by default) and a person's credential.
+ * The blockers go only to a caller who may change it.
  */
 export function registerDataBoundaryRoutes(): void {
   accountsRouter.openapi(
@@ -60,7 +77,7 @@ export function registerDataBoundaryRoutes(): void {
       const accountId = accountIdParam(c);
       const actor = await actorOf(c, accountId);
       await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_READ);
-      const canChange = !isProjectSessionPrincipal(c) && (await authorize(actor, ACCOUNT_ACTIONS.ACCOUNT_WRITE)).allowed;
+      const canChange = (await isPersonCredential(c, actor)) && (await authorize(actor, ACCOUNT_ACTIONS.ACCOUNT_WRITE)).allowed;
       return c.json(body(await dataBoundaryStatus(accountId), canChange), 200);
     },
   );
@@ -74,7 +91,8 @@ export function registerDataBoundaryRoutes(): void {
       description:
         "boundary: 'eu' keeps the account's data in the EU: every feature that would send it outside the EU answers 403 " +
         "`data_boundary`. Turning it on answers 409 `data_boundary_blocked` with `blockers` while the account still has " +
-        'Files outside the EU, a connected chat channel, or a Composio or Pipedream connection. boundary: null turns it off. An agent session credential gets 403.',
+        'Files outside the EU, a session sandbox outside the EU, a connected chat channel, or a Composio or Pipedream connection. ' +
+        'boundary: null turns it off. Only a person changes it: an agent session, a bot or agent key, a service account and a connected app get 403 `person_only`.',
       ...auth,
       request: {
         params: AccountIdParam,
@@ -88,9 +106,11 @@ export function registerDataBoundaryRoutes(): void {
     }),
     async (c) => {
       const accountId = accountIdParam(c);
-      await assertAuthorized(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE);
-      // A prompt-injected agent must not lift the boundary, nor set it: only a person changes it.
-      if (isProjectSessionPrincipal(c)) {
+      const actor = await actorOf(c, accountId);
+      await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_WRITE);
+      // A prompt-injected agent, a bot key or a connected app must not lift
+      // the boundary, nor set it: only a person changes it.
+      if (!(await isPersonCredential(c, actor))) {
         return c.json({ error: 'Only a person can change the EU data boundary.', code: 'person_only' }, 403);
       }
       // `boundary` is required: `{}` must never change the switch.

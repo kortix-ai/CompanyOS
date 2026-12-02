@@ -40,9 +40,22 @@ connection.
 Route checks give the clean 403. The database is the guarantee:
 
 - A trigger on `connector_connections` (Composio/Pipedream, not revoked),
-  `chat_installs` (every channel writes this row first) and `drives`
-  (`platinum_volume_region` not NULL) raises SQLSTATE `KB001` while the
-  switch is on. `http-errors.ts` answers it as 403 `data_boundary`.
+  `connectors` (`provider_type` changes to Composio/Pipedream while a live
+  connection uses it: a kortix.yaml sync rewrites it in place),
+  `chat_installs` (every channel writes this row first), `drives`
+  (`platinum_volume_region` not NULL) and `session_sandboxes` (a non-archived
+  row on another provider, or a `metadata.platinumRegion` that does not start
+  with `eu`) raises SQLSTATE `KB001` while the switch is on. `http-errors.ts`
+  answers it as 403 `data_boundary`.
+- Session sandboxes outside the EU block the turn-on until their session is
+  deleted (the row goes `archived`). That is why restart, resume, wake and
+  in-place recovery need no boundary check: no such box exists once the
+  switch is on. The `session_sandboxes` triggers run only when a row is or
+  becomes non-EU (`WHEN` clause), never on an EU box's lease writes.
+- The connection branch locks the connector row `FOR SHARE` by id, then reads
+  its type. A filter on the type in the locking read skips the lock (the
+  uncommitted new type is invisible), and a connector flip and a connection
+  write pass each other. The DB suite race test fails without it.
 - The trigger takes `FOR KEY SHARE` on the account row. The turn-on
   (`enableAccountDataBoundary`) holds `FOR UPDATE` from its blocker read to
   its write. A racing write lands before the read (409) or is refused.
@@ -54,6 +67,18 @@ Route checks give the clean 403. The database is the guarantee:
 A new feature that sends data outside the EU on its own needs a blocker AND
 a trigger branch, not only a route check (Strix review of #13515: four routes
 had no check).
+
+## The switch itself
+
+- Only a person changes it: a browser session (`jwt`) or the person's own
+  PAT. Refused with 403 `person_only`: agent sessions, agent and bot
+  workspace keys, `kortix_sa_` bearers (a custom account role can give one
+  `account.write`), sandbox tokens, connected apps (`authType: oauth`).
+- `blockers` go only to a caller who may change the switch: they name every
+  drive, connector and session of the account.
+- A stored Claude or ChatGPT login is never read for usage or capacity while
+  the switch is on (`subscription_login`): the read sends its token to the
+  provider.
 
 ## Model rule (llm-gateway/data-boundary.ts)
 

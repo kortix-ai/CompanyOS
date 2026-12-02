@@ -8,11 +8,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added (feature flags `config_volume` and `change_request_automerge`; additive)
 - `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `config_volume`: the workspace config on one
   versioned Platinum volume. Operator-only and off by default; the API lists it only while it is
-  on, and no code reads it yet. `KortixProject.experimental.config_volume` carries it.
+  on, and no feature code reads it yet. `KortixProject.experimental.config_volume` carries it.
 - `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_automerge`: an agent's change
-  request merges by itself when the flag is on and the agent holds `project.config.automerge`.
-  Operator-only and off by default; the API lists it only while it is on, and no code reads it
-  yet. `KortixProject.experimental.change_request_automerge` carries it.
+  request will merge by itself when the flag is on and the agent holds `project.config.automerge`.
+  Operator-only and off by default; the API lists it only while it is on, and no feature code
+  reads it yet. The reader lands in a later change. `KortixProject.experimental.change_request_automerge`
+  carries it.
 
 ### Added (channel delivery health; additive)
 - `getChannelDeliveryHealth(projectId)` and `kortix.project(id).channels.health()`: `GET

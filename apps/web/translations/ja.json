@@ -1383,11 +1383,11 @@
         },
         "config_volume": {
           "name": "設定ボリューム",
-          "description": "このワークスペースの設定（kortix.yaml、agents/、skills/）は、git ではなくバージョン管理された 1 つの Platinum ボリュームに置かれます。設定画面のスイッチではありません。Kortix がワークスペースごとにオンにします。"
+          "description": "このワークスペースの設定（kortix.yaml、agents/、skills/）は、git ではなくバージョン管理された 1 つの Platinum ボリュームに置かれます。ワークスペース設定のスイッチではありません。Kortix がワークスペースごとにオンにします。"
         },
         "change_request_automerge": {
           "name": "変更リクエストの自動マージ",
-          "description": "権限 project.config.automerge を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。設定画面のスイッチではありません。Kortix がワークスペースごとにオンにします。"
+          "description": "権限 project.config.automerge を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。ワークスペース設定のスイッチではありません。Kortix がワークスペースごとにオンにします。"
         }
       },
       "channelsSwitch": {

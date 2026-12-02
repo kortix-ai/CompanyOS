@@ -254,7 +254,7 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (none since `workspace_volume` graduated on 2026-11-23). The
+   * True for an internal-only flag (`config_volume` and `change_request_automerge` today). The
    * catalog lists one only while it is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.

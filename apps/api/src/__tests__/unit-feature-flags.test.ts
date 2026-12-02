@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { FEATURE_FLAG_KEYS } from '@kortix/api-contract';
 
 import { config } from '../config';
@@ -469,6 +469,14 @@ describe('catalogHidden', () => {
 
 describe('config_volume and KORTIX_CONFIG_VOLUMES', () => {
   const original = config.KORTIX_CONFIG_VOLUMES;
+  const originalPlatinumKey = config.PLATINUM_API_KEY;
+  // A config volume is a Platinum volume: the flag is available only with a Platinum key.
+  beforeAll(() => {
+    config.PLATINUM_API_KEY = 'pt_synthetic_feature_flags';
+  });
+  afterAll(() => {
+    config.PLATINUM_API_KEY = originalPlatinumKey;
+  });
   const withSwitch = (value: string | undefined, run: () => void) => {
     config.KORTIX_CONFIG_VOLUMES = value ?? '';
     try {
@@ -519,6 +527,22 @@ describe('config_volume and KORTIX_CONFIG_VOLUMES', () => {
         expect(resolveFeatureFlags(stored(true)).config_volume).toBe(false);
         expect(buildFeatureFlagCatalog(stored(true)).map((f) => f.key)).not.toContain('config_volume');
       });
+    }
+  });
+
+  test('without a Platinum key: off for a stored true and for the switch on, and not in the catalog', () => {
+    config.PLATINUM_API_KEY = '';
+    try {
+      for (const value of [undefined, 'on']) {
+        withSwitch(value, () => {
+          expect(REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'config_volume')!.available()).toBe(false);
+          expect(resolveFeatureFlag(stored(true), 'config_volume')).toBe(false);
+          expect(resolveFeatureFlag({}, 'config_volume')).toBe(false);
+          expect(buildFeatureFlagCatalog(stored(true)).map((f) => f.key)).not.toContain('config_volume');
+        });
+      }
+    } finally {
+      config.PLATINUM_API_KEY = 'pt_synthetic_feature_flags';
     }
   });
 

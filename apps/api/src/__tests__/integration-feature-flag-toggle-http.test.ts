@@ -274,6 +274,18 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 // (catalogHidden): `PATCH` refuses them to a project manager and the operator
 // route writes them. No code reads either flag yet.
 describe('operator-only flags: config_volume and change_request_automerge', () => {
+  // `config_volume` is available only with a Platinum key and without the kill
+  // switch: pin both so a developer's apps/api/.env.local does not change the result.
+  const saved = { platinumKey: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES };
+  beforeAll(() => {
+    config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
+    config.KORTIX_CONFIG_VOLUMES = '';
+  });
+  afterAll(() => {
+    config.PLATINUM_API_KEY = saved.platinumKey;
+    config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  });
+
   function put(body: unknown) {
     return app.request(`/v1/admin/api/projects/${PROJECT}/features`, {
       method: 'PUT',

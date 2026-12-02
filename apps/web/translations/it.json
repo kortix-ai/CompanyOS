@@ -1383,11 +1383,11 @@
         },
         "config_volume": {
           "name": "Volume di configurazione",
-          "description": "La configurazione di questo spazio di lavoro (kortix.yaml, agents/, skills/) risiede su un volume Platinum versionato invece che in git. Non è un'opzione delle Impostazioni: Kortix la attiva, uno spazio di lavoro alla volta."
+          "description": "La configurazione di questo spazio di lavoro (kortix.yaml, agents/, skills/) risiede su un volume Platinum versionato invece che in git. Non è un'opzione nelle Impostazioni del workspace: Kortix la attiva, uno spazio di lavoro alla volta."
         },
         "change_request_automerge": {
           "name": "Unione automatica delle richieste di modifica",
-          "description": "Una richiesta di modifica di un agente con il permesso project.config.automerge viene unita da sola invece di aspettare una revisione. Non è un'opzione delle Impostazioni: Kortix la attiva, uno spazio di lavoro alla volta."
+          "description": "Una richiesta di modifica di un agente con il permesso project.config.automerge viene unita da sola invece di aspettare una revisione. Non è un'opzione nelle Impostazioni del workspace: Kortix la attiva, uno spazio di lavoro alla volta."
         }
       },
       "channelsSwitch": {

@@ -53,8 +53,8 @@ export const CONFIG_IMPORT_SCRIPT = 'src/scripts/config-volume-import.ts';
  * The most config files the synchronous route imports; the API answers
  * within 25 s. Measured 2026-12-02 against Platinum production from a laptop
  * in Europe, every file new to Platinum's block store: a first import of 300
- * files took 11.8 s, of 600 files 23.1 s (about 38 ms per file: half the
- * block uploads, half the read-back); a re-run 5.1 s and 10.0 s. Workspaces
+ * files took 11.8 s, of 600 files 23.1 s (git 2.2 s, save 12.8 s, read-back
+ * 7.8 s); a re-run 5.1 s and 10.0 s. Workspaces
  * measured in plan task P0.1: p50 155, p99 312, max 1,717 config files. A
  * larger tree goes through the batch script.
  */
@@ -125,8 +125,9 @@ export function configTreeHash(entries: readonly ConfigTreeEntry[]): string {
 }
 
 /**
- * The volume's tree at `at` as entries. `known` holds entries already read;
- * a file whose size differs from `want` is not read (it differs anyway).
+ * The volume's tree at `at` as entries. `want` is git's tree: a file whose
+ * size differs from git's is not read (it differs anyway) and keeps an empty
+ * `sha256`.
  */
 async function volumeTree(cv: ConfigVolume, at: string | undefined, want: Map<string, ConfigTreeEntry>): Promise<ConfigTreeEntry[]> {
   const listed = await readConfigTree(cv, at ? { at } : {});

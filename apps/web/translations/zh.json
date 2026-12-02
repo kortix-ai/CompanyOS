@@ -27091,7 +27091,7 @@
     "stepCopyDescription": "选择 Authorize 后，claude.com 会显示代码。",
     "stepPasteTitle": "在此粘贴代码",
     "stepPasteDescription": "只有粘贴代码后 Claude 才会连接。代码 10 分钟内有效。",
-    "codePlaceholder": "粘贴 claude.com 的代码",
+    "codePlaceholder": "粘贴代码",
     "codeLabel": "来自 claude.com 的代码",
     "connect": "连接 Claude",
     "connecting": "正在连接…",

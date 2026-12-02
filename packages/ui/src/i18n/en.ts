@@ -10399,7 +10399,7 @@ const catalog = {
     "stepCopyDescription": "claude.com shows the code after you select Authorize.",
     "stepPasteTitle": "Paste the code here",
     "stepPasteDescription": "Claude connects only after you paste the code. The code works for 10 minutes.",
-    "codePlaceholder": "Paste the code from claude.com",
+    "codePlaceholder": "Paste the code",
     "codeLabel": "Code from claude.com",
     "connect": "Connect Claude",
     "connecting": "Connecting…",

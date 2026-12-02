@@ -27091,7 +27091,7 @@
     "stepCopyDescription": "claude.com prikazuje kod kada izabereš Authorize.",
     "stepPasteTitle": "Nalepi kod ovde",
     "stepPasteDescription": "Claude se povezuje tek kada nalepiš kod. Kod važi 10 minuta.",
-    "codePlaceholder": "Nalepi kod sa claude.com",
+    "codePlaceholder": "Nalepi kod",
     "codeLabel": "Kod sa claude.com",
     "connect": "Poveži Claude",
     "connecting": "Povezivanje…",

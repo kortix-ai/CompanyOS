@@ -27091,7 +27091,7 @@
     "stepCopyDescription": "claude.com affiche le code une fois que tu as sélectionné Authorize.",
     "stepPasteTitle": "Coller le code ici",
     "stepPasteDescription": "Claude se connecte seulement quand tu colles le code. Le code est valable 10 minutes.",
-    "codePlaceholder": "Colle le code de claude.com",
+    "codePlaceholder": "Colle le code",
     "codeLabel": "Code de claude.com",
     "connect": "Connecter Claude",
     "connecting": "Connexion…",

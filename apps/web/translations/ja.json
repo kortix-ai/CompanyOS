@@ -27091,7 +27091,7 @@
     "stepCopyDescription": "Authorize を選択すると、claude.com にコードが表示されます。",
     "stepPasteTitle": "ここにコードを貼り付ける",
     "stepPasteDescription": "コードを貼り付けるまで Claude は接続されません。コードの有効期限は 10 分です。",
-    "codePlaceholder": "claude.com のコードを貼り付け",
+    "codePlaceholder": "コードを貼り付け",
     "codeLabel": "claude.com のコード",
     "connect": "Claude を接続",
     "connecting": "接続しています…",

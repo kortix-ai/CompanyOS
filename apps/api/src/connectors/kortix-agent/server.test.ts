@@ -123,16 +123,31 @@ test('the same secret again is unchanged; a new secret for the same login replac
 });
 
 test('get_code waits for the next code when the current one is about to expire', async () => {
-  await call(account(), 'add_key', { uri: EXAMPLE_URI });
-  now = START + 25_000; // 5 s left in the window
+  await call(account(), 'add_key', { uri: EXAMPLE_URI }); // hands out the code of window 0
+  now = START + 25_000; // 5 s left in window 0
+  waits.length = 0;
   const code = await call(current(), 'get_code', { issuer: 'Example' });
   expect(waits).toEqual([5_250]);
   expect(code.structuredContent).toMatchObject({ caller_only: { code: totp(EXAMPLE_KEY, START + 30_000).code }, expires_in_seconds: 30 });
 
-  now = START + 40_000; // 20 s left: no wait
+  now = START + 70_000; // window 2, 20 s left, never handed out: no wait
   waits.length = 0;
-  await call(current(), 'get_code', { issuer: 'Example' });
+  const later = await call(current(), 'get_code', { issuer: 'Example' });
   expect(waits).toEqual([]);
+  expect(later.structuredContent).toMatchObject({ caller_only: { code: totp(EXAMPLE_KEY, START + 70_000).code }, expires_in_seconds: 20 });
+});
+
+test('a code is never handed out twice: a sign-in right after the setup gets the next one', async () => {
+  const setup = await call(account(), 'add_key', { uri: EXAMPLE_URI });
+  now = START + 3_000; // the same window as the setup's code
+  waits.length = 0;
+  const signIn = await call(current(), 'get_code', { issuer: 'Example' });
+  expect(waits).toEqual([27_250]);
+  expect(signIn.structuredContent.caller_only.code).toBe(totp(EXAMPLE_KEY, START + 30_000).code);
+  expect(signIn.structuredContent.caller_only.code).not.toBe(setup.structuredContent.caller_only.code);
+  // Two calls in a row: two windows, two codes.
+  const again = await call(current(), 'get_code', { issuer: 'Example' });
+  expect(again.structuredContent.caller_only.code).toBe(totp(EXAMPLE_KEY, START + 60_000).code);
 });
 
 test('recovery codes are saved, handed out once each, and replaced by a new set', async () => {

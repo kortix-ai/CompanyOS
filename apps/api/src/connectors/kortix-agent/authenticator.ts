@@ -168,43 +168,49 @@ const KEY_NAME = {
   login: s('The login on that site, e.g. the email address.', { maxLength: NAME_MAX_CHARS }),
 };
 
-/** The current code, or the next one when the current has under {@link CODE_MIN_VALIDITY_SECONDS} left. */
-async function freshCode(key: TotpKey, ctx: { now(): number; sleep(ms: number): Promise<void> }) {
-  const now = totp(key, ctx.now());
-  if (now.expiresInSeconds >= CODE_MIN_VALIDITY_SECONDS) return now;
-  // Past the boundary by a little: the clock read is in whole seconds.
-  await ctx.sleep(now.expiresInSeconds * 1000 + 250);
-  return totp(key, ctx.now());
-}
-
 type IssuedCode = ReturnType<typeof callerOnlyCode> & ({ expires_in_seconds: number } | { counter: number });
 
 /**
- * The code to type now. TOTP: the current one, at least
- * {@link CODE_MIN_VALIDITY_SECONDS} valid. HOTP: the next counter's code; the
- * counter moves on atomically, so no code is handed out twice.
+ * The code to type now, and never one handed out before: a site refuses an
+ * OTP it already accepted (RFC 6238 §5.2), so a sign-in right after a setup
+ * must not get the setup's code again.
+ *
+ * TOTP: the current time step, or the next one when the current has under
+ * {@link CODE_MIN_VALIDITY_SECONDS} left or was already handed out; the step
+ * is reserved atomically (`lastStep`), then this waits until it begins (at
+ * most one period plus the margin). HOTP: the next counter's code; the counter
+ * moves on atomically. Either way two calls at once get two different codes.
  */
 async function issueCode(
   entryId: string,
-  key: TotpKey,
   ctx: { now(): number; sleep(ms: number): Promise<void>; update(mutate: (data: AuthenticatorData) => AuthenticatorData): Promise<AuthenticatorData> },
 ): Promise<IssuedCode> {
-  if (key.type !== 'hotp') {
-    const now = await freshCode(key, ctx);
-    return { ...callerOnlyCode(now.code), expires_in_seconds: now.expiresInSeconds };
-  }
+  let reserved: { key: TotpKey; step: number } | undefined;
   let issued: IssuedCode | undefined;
   await ctx.update((data) => ({
     ...data,
     entries: (data.entries ?? []).map((e) => {
-      if (e.id !== entryId || e.key?.type !== 'hotp') return e;
-      const counter = e.key.counter ?? 0;
-      issued = { ...callerOnlyCode(hotp(base32Decode(e.key.secret), counter, e.key.digits, e.key.algorithm)), counter };
-      return { ...e, key: { ...e.key, counter: counter + 1 } };
+      if (e.id !== entryId || !e.key) return e;
+      if (e.key.type === 'hotp') {
+        const counter = e.key.counter ?? 0;
+        issued = { ...callerOnlyCode(hotp(base32Decode(e.key.secret), counter, e.key.digits, e.key.algorithm)), counter };
+        return { ...e, key: { ...e.key, counter: counter + 1 } };
+      }
+      const seconds = Math.floor(ctx.now() / 1000);
+      let step = Math.floor(seconds / e.key.period);
+      if (e.key.period - (seconds % e.key.period) < CODE_MIN_VALIDITY_SECONDS) step += 1;
+      step = Math.max(step, (e.key.lastStep ?? -1) + 1);
+      reserved = { key: e.key, step };
+      return { ...e, key: { ...e.key, lastStep: step } };
     }),
   }));
-  if (!issued) throw new ToolInputError('this key was removed while its code was read');
-  return issued;
+  if (issued) return issued;
+  if (!reserved) throw new ToolInputError('this key was removed while its code was read');
+  // Past the step's start by a little: the clock read is in whole seconds.
+  const startsAt = reserved.step * reserved.key.period * 1000 + 250;
+  if (ctx.now() < startsAt) await ctx.sleep(startsAt - ctx.now());
+  const now = totp(reserved.key, ctx.now());
+  return { ...callerOnlyCode(now.code), expires_in_seconds: now.expiresInSeconds };
 }
 
 const isFull = (entries: readonly AuthenticatorEntry[]) => entries.length >= AUTHENTICATOR_MAX_KEYS;
@@ -266,14 +272,14 @@ export const AUTHENTICATOR_TOOLS: readonly AgentTool<AuthenticatorData>[] = [
         return { ...data, entries: [...entries, fresh] };
       });
       // The stored key: a retried call keeps the stored HOTP counter.
-      const issued = await issueCode(entry.id, entry.key!, ctx);
+      const issued = await issueCode(entry.id, ctx);
       return { ...view(entry), result: outcome, ...issued };
     },
   },
   {
     name: 'get_code',
     title: 'Get a 2FA code',
-    description: `The one-time code to type for one site now, in caller_only.code. Name the key by id, or by label, issuer or login. A time-based code says how many seconds it stays valid, always at least ${CODE_MIN_VALIDITY_SECONDS}: when the current one is about to expire, this waits for the next one. A counter-based (hotp) code is new on every call. Type it at once; never reuse an old code.`,
+    description: `The one-time code to type for one site now, in caller_only.code. Name the key by id, or by label, issuer or login. A time-based code is never one handed out before (a site refuses a code it already accepted) and has at least ${CODE_MIN_VALIDITY_SECONDS} seconds left: when needed, this waits for the next code, at most one period (30 seconds by default). A counter-based (hotp) code is new on every call. Type it at once.`,
     inputSchema: schema(KEY_NAME),
     annotations: READ,
     async run(args, ctx) {
@@ -281,7 +287,7 @@ export const AUTHENTICATOR_TOOLS: readonly AgentTool<AuthenticatorData>[] = [
       if (!entry.key) {
         throw new ToolInputError(`${entry.label} has recovery codes only, no authenticator key; use use_recovery_code, or add the key with add_key`);
       }
-      return { id: entry.id, label: entry.label, ...(await issueCode(entry.id, entry.key, ctx)) };
+      return { id: entry.id, label: entry.label, ...(await issueCode(entry.id, ctx)) };
     },
   },
   {

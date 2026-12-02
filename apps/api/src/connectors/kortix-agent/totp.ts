@@ -12,6 +12,8 @@ export interface TotpKey {
   type?: 'hotp';
   /** HOTP only: the counter of the NEXT code. */
   counter?: number;
+  /** TOTP only: the last time step a code was handed out for; the next code is a later step. */
+  lastStep?: number;
   /** The shared secret, base32 (RFC 4648), as the site shows it. */
   secret: string;
   issuer: string | null;

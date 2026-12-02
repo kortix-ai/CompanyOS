@@ -54,9 +54,10 @@ Turn on two-factor on a site:
 <sign-in>
 When a site asks for the code:
 `kortix connectors call $A get_code '{"issuer":"GitHub"}'`. Type
-`caller_only.code` at once. It has at least 8 seconds left; the tool waits for
-a new code when the current one is about to expire. A failed code means: call
-`get_code` again.
+`caller_only.code` at once. It has at least 8 seconds left, and it is never a
+code handed out before: sites refuse a code twice. So a sign-in right after a
+setup can wait up to one period (30 seconds) for the next code. A failed code
+means: call `get_code` again.
 
 When no code works, or the site asks for a recovery code:
 `kortix connectors call $A use_recovery_code '{"issuer":"GitHub"}'`. It hands

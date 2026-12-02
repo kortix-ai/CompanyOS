@@ -889,9 +889,9 @@ const catalog = {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
         },
-        "agent_authenticator": {
-          "name": "Agent Authenticator",
-          "description": "Agents get their own authenticator app: the Kortix Agent Authenticator connector stores two-factor keys and recovery codes, encrypted in Kortix, and gives the agent one code at a time to sign in to any site that offers an authenticator app."
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them."
         }
       },
       "channelsSwitch": {
@@ -7231,7 +7231,7 @@ const catalog = {
     "statusNoTools": "No tools",
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
-    "perAgentKeyRings": "Each agent keeps its own key ring",
+    "perAgentVaults": "Each agent keeps its own vault",
     "credentialRejected": "Credential rejected: replace it",
     "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
     "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",

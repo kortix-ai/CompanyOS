@@ -530,7 +530,6 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-cli',
   'kortix-apps',
   'kortix-artifacts',
-  'kortix-authenticator',
   'kortix-calendar',
   'kortix-channel-memory',
   'kortix-chrome',
@@ -550,6 +549,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-teams',
   'kortix-ui',
   'kortix-user-memory',
+  'kortix-vault',
 ] as const;
 /** The prefix only Kortix skills use. */
 export const KORTIX_SKILL_PREFIX = 'kortix-';

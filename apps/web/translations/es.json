@@ -1389,9 +1389,9 @@
           "name": "Fusión automática de solicitudes de cambio",
           "description": "Una solicitud de cambio de un agente con el permiso `project.config.automerge` se fusiona sola en lugar de esperar una revisión. Kortix lo activa, un espacio de trabajo a la vez."
         },
-        "agent_authenticator": {
-          "name": "Autenticador de agentes",
-          "description": "Los agentes tienen su propia app de autenticación: el conector Kortix Agent Authenticator guarda claves de doble factor y códigos de recuperación, cifrados en Kortix, y da al agente un código cada vez para iniciar sesión en cualquier sitio que admita una app de autenticación."
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Un gestor de contraseñas para agentes, como 1Password: cada agente tiene su propia bóveda de accesos, contraseñas, claves de doble factor, códigos de recuperación y notas seguras, cifrada en Kortix, y la usa para iniciar sesión en sitios."
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "Sin herramientas",
     "connectAccount": "Conectar",
     "notSignedIn": "Sin iniciar sesión",
-    "perAgentKeyRings": "Cada agente tiene su propio llavero de claves",
+    "perAgentVaults": "Cada agente tiene su propia bóveda",
     "credentialRejected": "Credencial rechazada: reemplázala",
     "deliveryEmailFailed": "{count, plural, one {Un correo falló {time}} other {# correos fallaron, el último {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un mensaje falló {time}} other {# mensajes fallaron, el último {time}}}",

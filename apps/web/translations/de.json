@@ -1389,9 +1389,9 @@
           "name": "Automatisches Zusammenführen von Änderungsanfragen",
           "description": "Eine Änderungsanfrage eines Agents mit der Berechtigung `project.config.automerge` wird von selbst zusammengeführt, statt auf eine Prüfung zu warten. Kortix schaltet es ein, Workspace für Workspace."
         },
-        "agent_authenticator": {
-          "name": "Agent-Authenticator",
-          "description": "Agenten bekommen eine eigene Authenticator-App: Der Connector Kortix Agent Authenticator speichert Zwei-Faktor-Schlüssel und Wiederherstellungscodes verschlüsselt in Kortix und gibt dem Agenten jeweils einen Code, um sich bei jeder Website anzumelden, die eine Authenticator-App unterstützt."
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Ein Passwortmanager für Agenten wie 1Password: Jeder Agent hat einen eigenen Tresor mit Logins, Passwörtern, Zwei-Faktor-Schlüsseln, Wiederherstellungscodes und sicheren Notizen, verschlüsselt in Kortix, und meldet sich damit bei Websites an."
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "Keine Tools",
     "connectAccount": "Verbinden",
     "notSignedIn": "Nicht angemeldet",
-    "perAgentKeyRings": "Jeder Agent hat einen eigenen Schlüsselbund",
+    "perAgentVaults": "Jeder Agent hat einen eigenen Tresor",
     "credentialRejected": "Zugangsdaten abgelehnt: ersetzen",
     "deliveryEmailFailed": "{count, plural, one {Eine E-Mail ist {time} fehlgeschlagen} other {# E-Mails fehlgeschlagen, die letzte {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Eine Nachricht ist {time} fehlgeschlagen} other {# Nachrichten fehlgeschlagen, die letzte {time}}}",

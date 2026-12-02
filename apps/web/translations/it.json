@@ -1389,9 +1389,9 @@
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
         },
-        "agent_authenticator": {
-          "name": "Autenticatore per agenti",
-          "description": "Gli agenti hanno la propria app di autenticazione: il connettore Kortix Agent Authenticator conserva chiavi a due fattori e codici di recupero, cifrati in Kortix, e fornisce all'agente un codice alla volta per accedere a qualsiasi sito che supporti un'app di autenticazione."
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Un gestore di password per gli agenti, come 1Password: ogni agente ha la propria cassaforte di accessi, password, chiavi a due fattori, codici di recupero e note sicure, cifrata in Kortix, e la usa per accedere ai siti."
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "Nessuno strumento",
     "connectAccount": "Connetti",
     "notSignedIn": "Accesso non effettuato",
-    "perAgentKeyRings": "Ogni agente ha il proprio portachiavi",
+    "perAgentVaults": "Ogni agente ha la propria cassaforte",
     "credentialRejected": "Credenziale rifiutata: sostituiscila",
     "deliveryEmailFailed": "{count, plural, one {Un’email non è riuscita {time}} other {# email non riuscite, l’ultima {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un messaggio non è riuscito {time}} other {# messaggi non riusciti, l’ultimo {time}}}",

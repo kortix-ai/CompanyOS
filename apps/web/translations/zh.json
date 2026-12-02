@@ -1389,9 +1389,9 @@
           "name": "变更请求自动合并",
           "description": "拥有 `project.config.automerge` 权限的智能体提交的变更请求会自动合并，无需等待审核。由 Kortix 按工作区逐个开启。"
         },
-        "agent_authenticator": {
-          "name": "智能体身份验证器",
-          "description": "智能体拥有自己的身份验证器应用：Kortix Agent Authenticator 连接器将双重验证密钥和恢复码加密保存在 Kortix 中，每次只向智能体提供一个验证码，用于登录任何支持身份验证器应用的网站。"
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "面向智能体的密码管理器，类似 1Password：每个智能体都有自己的保险库，存放登录信息、密码、双重验证密钥、恢复码和安全笔记，在 Kortix 中加密保存，并用它们登录网站。"
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "无工具",
     "connectAccount": "连接",
     "notSignedIn": "未登录",
-    "perAgentKeyRings": "每个智能体都有自己的密钥环",
+    "perAgentVaults": "每个智能体都有自己的保险库",
     "credentialRejected": "凭据被拒绝：请替换",
     "deliveryEmailFailed": "{count, plural, other {# 封邮件失败，最近一次在{time}}}",
     "deliveryMessageFailed": "{count, plural, other {# 条消息失败，最近一次在{time}}}",

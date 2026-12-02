@@ -1389,9 +1389,9 @@
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
         },
-        "agent_authenticator": {
-          "name": "Autentifikator za agente",
-          "description": "Agenti dobijaju sopstvenu aplikaciju za autentifikaciju: konektor Kortix Agent Authenticator čuva ključeve za dvofaktorsku prijavu i kodove za oporavak, šifrovane u Kortixu, i daje agentu po jedan kod za prijavu na svaki sajt koji podržava aplikaciju za autentifikaciju."
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Menadžer lozinki za agente, poput 1Password-a: svaki agent ima sopstveni sef sa prijavama, lozinkama, ključevima za dvofaktorsku prijavu, kodovima za oporavak i sigurnim beleškama, šifrovan u Kortixu, i njime se prijavljuje na sajtove."
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "Nema alata",
     "connectAccount": "Poveži",
     "notSignedIn": "Nije prijavljeno",
-    "perAgentKeyRings": "Svaki agent ima sopstveni privezak ključeva",
+    "perAgentVaults": "Svaki agent ima sopstveni sef",
     "credentialRejected": "Akreditiv je odbijen: zamenite ga",
     "deliveryEmailFailed": "{count, plural, one {# имејл није успео, последњи {time}} few {# имејла нису успела, последњи {time}} other {# имејлова није успело, последњи {time}}}",
     "deliveryMessageFailed": "{count, plural, one {# порука није успела, последња {time}} few {# поруке нису успеле, последња {time}} other {# порука није успело, последња {time}}}",

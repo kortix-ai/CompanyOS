@@ -1,7 +1,7 @@
 /**
- * Whose key ring a call reads and writes. The authenticator is per agent: every
- * agent has its own ring, and no other agent, person or session sees into it,
- * however the connector account is shared.
+ * Whose vault a call reads and writes. Kortix Vault is per agent: every agent
+ * has its own vault (stored as a "ring" of the account state), and no other
+ * agent or session sees into it, however the connector account is shared.
  *
  * The caller comes from the gateway (./host.ts caller headers), never from the
  * call's arguments:
@@ -14,6 +14,9 @@
  * A key is the JSON of that tuple, so no agent name can stand in for another
  * field (an agent named `mykortix:<id>` never reaches that person's ring), and
  * an agent name that is not a plain slug is refused outright.
+ *
+ * A person (a call with no session) can also hand an item to a named agent's
+ * vault ({@link agentRingFor}); an agent session never reaches another vault.
  */
 import { and, eq } from 'drizzle-orm';
 import { projectSessions } from '@kortix/db';
@@ -26,6 +29,8 @@ export interface CallerRing {
   key: string;
   /** Who owns it, in words an agent reads back. */
   owner: string;
+  /** The person calling outside any session; null for an agent session. */
+  personId: string | null;
 }
 
 /** The call names no session or person this server can place. */
@@ -33,6 +38,12 @@ export class UnknownCaller extends Error {}
 
 
 const ringKey = (...parts: string[]) => JSON.stringify(parts);
+
+/** The agent name a session or a person gives, as a ring keys it; null when kortix.yaml could not declare it. */
+function agentSlug(name: string | null | undefined): string | null {
+  const agent = canonicalAgentName(name ?? '') || 'default';
+  return SLUG_RE.test(agent) ? agent : null;
+}
 
 type SessionLookup = (projectId: string, sessionId: string) => Promise<{ agentName: string; createdBy: string | null } | null>;
 
@@ -55,15 +66,28 @@ export async function callerRing(input: { projectId: string; sessionId: string |
   if (input.sessionId) {
     const session = await sessionOf(input.projectId, input.sessionId);
     if (!session) throw new UnknownCaller('the calling session is not a session of this workspace');
-    const agent = canonicalAgentName(session.agentName) || 'default';
     // A name kortix.yaml could not declare (its agent slug rule) never keys a ring.
-    if (!SLUG_RE.test(agent)) throw new UnknownCaller('the calling session names an agent this authenticator does not accept');
+    const agent = agentSlug(session.agentName);
+    if (!agent) throw new UnknownCaller('the calling session names an agent Kortix Vault does not accept');
     if (isMyKortixAgentName(agent)) {
-      if (!session.createdBy) throw new UnknownCaller('this My Kortix session names no person, so it has no key ring');
-      return { key: ringKey('agent', agent, session.createdBy), owner: 'My Kortix of the person who started this session' };
+      if (!session.createdBy) throw new UnknownCaller('this My Kortix session names no person, so it has no vault');
+      return { key: ringKey('agent', agent, session.createdBy), owner: 'My Kortix of the person who started this session', personId: null };
     }
-    return { key: ringKey('agent', agent), owner: `agent ${agent}` };
+    return { key: ringKey('agent', agent), owner: `agent ${agent}`, personId: null };
   }
-  if (input.userId) return { key: ringKey('person', input.userId), owner: 'you (a call outside an agent session)' };
-  throw new UnknownCaller('a call needs a session or a person to have a key ring');
+  if (input.userId) return { key: ringKey('person', input.userId), owner: 'you (a call outside an agent session)', personId: input.userId };
+  throw new UnknownCaller('a call needs a session or a person to have a vault');
+}
+
+/**
+ * The vault of the agent a person names, so the person can hand it a login.
+ * My Kortix is the person's own My Kortix. Throws {@link UnknownCaller} for an
+ * agent session (it keeps to its own vault) and for a name that is not an agent slug.
+ */
+export function agentRingFor(caller: CallerRing, agentName: string): CallerRing {
+  if (!caller.personId) throw new UnknownCaller('only a person can reach another vault; an agent keeps to its own (leave out agent)');
+  const agent = agentSlug(agentName);
+  if (!agent) throw new UnknownCaller(`"${agentName.slice(0, 60)}" is not an agent name`);
+  if (isMyKortixAgentName(agent)) return { key: ringKey('agent', agent, caller.personId), owner: 'your My Kortix', personId: caller.personId };
+  return { key: ringKey('agent', agent), owner: `agent ${agent}`, personId: caller.personId };
 }

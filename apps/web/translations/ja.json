@@ -1389,9 +1389,9 @@
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
         },
-        "agent_authenticator": {
-          "name": "エージェント認証アプリ",
-          "description": "エージェント専用の認証アプリ。Kortix Agent Authenticator コネクタが二要素認証の鍵とリカバリーコードを Kortix 内で暗号化して保存し、認証アプリに対応したサイトにサインインするためのコードを 1 回に 1 つずつエージェントに渡します。"
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "1Password のようなエージェント向けパスワードマネージャー。各エージェントがログイン、パスワード、二要素認証の鍵、リカバリーコード、セキュアノートを Kortix 内で暗号化した専用の保管庫に持ち、それを使ってサイトにサインインします。"
         }
       },
       "channelsSwitch": {
@@ -22446,7 +22446,7 @@
     "statusNoTools": "ツールなし",
     "connectAccount": "接続",
     "notSignedIn": "未サインイン",
-    "perAgentKeyRings": "エージェントごとに専用のキーリング",
+    "perAgentVaults": "エージェントごとに専用の保管庫",
     "credentialRejected": "認証情報が拒否されました: 置き換えてください",
     "deliveryEmailFailed": "{count, plural, other {# 件のメールが失敗しました（最後は{time}）}}",
     "deliveryMessageFailed": "{count, plural, other {# 件のメッセージが失敗しました（最後は{time}）}}",

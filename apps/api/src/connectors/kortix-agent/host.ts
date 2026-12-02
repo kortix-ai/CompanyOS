@@ -1,6 +1,6 @@
 /**
- * Kortix's own agent-identity MCP servers: today the authenticator an agent
- * uses as its own. Served by this API in-process, like the
+ * Kortix's own agent-identity MCP servers: today Kortix Vault, the password
+ * manager and authenticator an agent uses as its own. Served by this API in-process, like the
  * Google servers (../google/host.ts): `../egress.ts` hands every request for
  * {@link KORTIX_AGENT_MCP_ORIGIN} to `dispatchKortixAgentMcp`, and the name
  * does not resolve in DNS, so a request that bypassed the egress fails closed.
@@ -22,14 +22,17 @@ export const KORTIX_AGENT_MCP_ORIGIN = 'https://agent.mcp.kortix.com';
 export const KORTIX_CALLER_SESSION_HEADER = 'x-kortix-caller-session';
 export const KORTIX_CALLER_USER_HEADER = 'x-kortix-caller-user';
 
-export const KORTIX_AGENT_SERVICES = ['authenticator'] as const;
+export const KORTIX_AGENT_SERVICES = ['vault'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
 
 const SERVICE_SET: ReadonlySet<string> = new Set(KORTIX_AGENT_SERVICES);
 
+/** Earlier names of a service: the Vault was Kortix Vault until 2026-12-02. */
+const SERVICE_ALIASES: Readonly<Record<string, KortixAgentService>> = { authenticator: 'vault' };
+
 /** The connector slug each service installs as. */
 export const KORTIX_AGENT_SLUGS: Record<KortixAgentService, string> = {
-  authenticator: 'kortix_agent_authenticator',
+  vault: 'kortix_vault',
 };
 
 export function kortixAgentMcpUrl(service: KortixAgentService): string {
@@ -46,5 +49,6 @@ export function kortixAgentServiceForUrl(url: string | URL): KortixAgentService 
   }
   if (parsed.origin !== KORTIX_AGENT_MCP_ORIGIN || parsed.search || parsed.hash) return null;
   const service = parsed.pathname.replace(/^\/+|\/+$/g, '');
-  return SERVICE_SET.has(service) ? (service as KortixAgentService) : null;
+  if (SERVICE_SET.has(service)) return service as KortixAgentService;
+  return SERVICE_ALIASES[service] ?? null;
 }

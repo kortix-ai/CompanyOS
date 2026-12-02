@@ -485,7 +485,7 @@ export interface AdminConnector {
     | 'http'
     | 'channel'
     | 'computer';
-  platform?: 'slack' | 'email' | null;
+  platform?: 'slack' | 'email' | 'phone' | null;
   /** Provider icon materialized during connector synchronization. */
   iconUrl?: string | null;
   status: 'active' | 'disabled' | 'needs_auth' | 'error';
@@ -1594,7 +1594,7 @@ export interface ConnectorConfig {
   slug: string;
   name: string;
   provider: AdminConnector['provider'];
-  platform: 'slack' | 'email' | null;
+  platform: 'slack' | 'email' | 'phone' | null;
   credentialMode: 'shared';
   authorizationStrategy: ConnectorAuthorizationStrategy;
   app: string | null;
@@ -1737,7 +1737,7 @@ export interface ConnectorDraftInput {
   provider: AdminConnector['provider'];
   /** Refuse to update an existing slug. The API returns HTTP 409 on conflict. */
   create_only?: boolean;
-  platform?: 'slack' | 'email';
+  platform?: 'slack' | 'email' | 'phone';
   app?: string;
   account?: string;
   url?: string;

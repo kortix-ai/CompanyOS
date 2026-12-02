@@ -171,3 +171,11 @@ test('an event over the size cap is kept truncated with its test mark', async ()
   const listed = await listAppEventLog({ projectId: project.project_id, appId: appIds.watcher!, limit: 10, eventId: 'test-big' });
   expect(listed.events.map((e) => [e.id, e.test, e.truncated, e.data])).toEqual([['test-big', true, true, null]]);
 });
+
+test("an App's log is the App's own: an App that takes a deleted App's slug reads none of its events or test runs", async () => {
+  await ingest('watcher', [{ name: 'reply.received', id: 'old-1', data: { subject: 'kept' } }]);
+  await ingest('watcher', [{ name: 'reply.received', id: 'test-old', data: {} }], { test: true });
+  await db.update(apps).set({ deletedAt: new Date(), slug: `watcher-gone-${crypto.randomUUID().slice(0, 6)}` } as never).where(eq(apps.appId, appIds.watcher!));
+  const [reborn] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug: 'watcher', name: 'watcher', routeKey: `watcher-${crypto.randomUUID().slice(0, 8)}` } as never).returning({ appId: apps.appId });
+  expect((await listAppEventLog({ projectId: project.project_id, appId: reborn!.appId, limit: 50 })).events).toEqual([]);
+});

@@ -139,7 +139,7 @@ function appEventData(appSlug: string, event: AppEventInput, test: boolean, plat
  * App's triggers (only `only` when given) and never enters the log, so a real
  * event with the same id still fires later.
  */
-async function queueTestRuns(projectId: string, triggers: readonly GitTriggerSpec[], data: AppEventData[], now: Date): Promise<number> {
+async function queueTestRuns(projectId: string, appId: string, triggers: readonly GitTriggerSpec[], data: AppEventData[], now: Date): Promise<number> {
   // A test is held to what a real event is: the App trigger's event rate, and the
   // workspace's daily quota of custom events (EventQuotaError past it: 429).
   const handlers = new Map<string, Handler>(triggers.map((spec) => [spec.slug, { spec, suppressedUntil: null, suppressionCount: null }]));
@@ -148,8 +148,10 @@ async function queueTestRuns(projectId: string, triggers: readonly GitTriggerSpe
   for (const event of data) {
     for (const spec of triggers) {
       if (!appTriggerMatches(spec, event)) continue;
-      const payload = appEventPayload(spec, event, now);
-      if (!triggerFilterMatches(spec, payload)) continue;
+      const built = appEventPayload(spec, event, now);
+      if (!triggerFilterMatches(spec, built)) continue;
+      // The App's id, not its slug, names whose test run it is: a re-created slug never reads it.
+      const payload = { ...built, app: { ...(built.app as Record<string, unknown>), id: appId } };
       // One slot per trigger and test event id a day: a resend returns the stored run.
       const key = createHash('sha256').update(`${spec.slug}\0${event.id ?? randomUUID()}`).digest('hex').slice(0, 40);
       const skip = await appRateSkip(projectId, handlers.get(spec.slug)!, now);
@@ -195,7 +197,7 @@ export async function ingestAppEvents(input: {
   const result: AppEventIngestResult = { accepted: 0, deduped: 0, suppressed: 0, triggers: slugs.length, unmatched: 0, ...(heartbeats > 0 ? { heartbeats } : {}) };
 
   if (input.test === true) {
-    result.accepted = await queueTestRuns(input.projectId, live.map((row) => row.spec), events.map((event) => appEventData(input.appSlug, event, true)), now);
+    result.accepted = await queueTestRuns(input.projectId, input.appId, live.map((row) => row.spec), events.map((event) => appEventData(input.appSlug, event, true)), now);
     result.unmatched = result.accepted === 0 ? events.length : 0;
   } else if (events.length > 0) {
     // An App's events are its own content: they count against the workspace's daily quota, as
@@ -296,7 +298,7 @@ export async function emitAppPlatformEvent(input: {
     );
     const result: AppPlatformEventResult = { accepted: 0, deduped: 0, suppressed: 0, triggers: triggers.length, unmatched: 0 };
     if (input.test === true) {
-      result.accepted = await queueTestRuns(input.projectId, triggers.map((row) => row.spec), [data], now);
+      result.accepted = await queueTestRuns(input.projectId, app.appId, triggers.map((row) => row.spec), [data], now);
     } else {
       const [item] = await emit(
         input.projectId,
@@ -423,6 +425,8 @@ export async function listAppEventLog(input: {
   trigger?: string;
   /** The App's own id for the event (a test event's starts with `test-`). */
   eventId?: string;
+  /** The sessions of these ids the reader may open: a run of any other session is left out, as run history leaves it out. */
+  visibleSessions?: (sessionIds: string[]) => Promise<{ has(sessionId: string): boolean }>;
 }): Promise<{ events: AppEventLogEntry[]; next_cursor: string | null }> {
   const [app] = await db.select({ slug: apps.slug }).from(apps).where(and(eq(apps.projectId, input.projectId), eq(apps.appId, input.appId))).limit(1);
   if (!app) return { events: [], next_cursor: null };
@@ -451,19 +455,20 @@ export async function listAppEventLog(input: {
         left join kortix.project_trigger_executions x on x.project_id = e.project_id and x.event_id = e.event_id
        where e.project_id = ${input.projectId}
          and e.type like ${`app.${typeSegment(app.slug)}.%`}
-         and e.data->>'app' = ${app.slug}
+         and e.audience @> ARRAY[${`app:${input.appId}`}]::text[]
       union all
       select x.execution_id, x.slug, x.payload->'event' || jsonb_build_object('payload', x.payload->'event'->'data'), ${status},
              x.last_error, x.session_id, x.attempts, x.created_at, x.created_at,
              case when x.status in ('succeeded', 'requeued') then x.completed_at end
         from kortix.project_trigger_executions x
        where x.project_id = ${input.projectId} and x.source = 'app' and x.event_id is null
-         and x.payload->'app'->>'slug' = ${app.slug}
+         and x.payload->'app'->>'id' = ${input.appId}
     )
     select * from l where ${sql.join(filters, sql` and `)}
     order by l.received_at desc, l.log_id desc
     limit ${input.limit + 1}`)) as unknown as LogRow[];
-  const page = rows.slice(0, input.limit);
+  const visible = input.visibleSessions ? await input.visibleSessions(rows.flatMap((row) => (row.session_id ? [row.session_id] : []))) : null;
+  const page = rows.slice(0, input.limit).filter((row) => !visible || !row.session_id || visible.has(row.session_id));
   const last = page.at(-1);
   // Why an event ran nothing, from the App's triggers as they are now.
   const unmatched = page.some((row) => row.status === 'unmatched')

@@ -20,9 +20,11 @@ import {
   ingestAppEvents,
   isAppPlatformEvent,
   listAppEventLog,
+  loadVisibleSessionsForList,
   parseAppEventsBody,
   projectsApp,
 } from '../projects/surface';
+import { callerKortixSessionId } from '../middleware/caller-session';
 import { EventQuotaError } from '../events/log';
 import { readJsonObject } from '../shared/http-body';
 import { authorizedProject, visibleApp } from './route-access';
@@ -115,7 +117,11 @@ export function registerAppEventLogRoutes(): void {
       }
       const cursor = query.cursor ? decodeAppEventCursor(query.cursor) : null;
       if (query.cursor && !cursor) return c.json({ error: 'cursor is not a next_cursor of this list' }, 400);
-      const page = await listAppEventLog({ projectId, appId, limit, cursor, status: query.status, trigger: query.trigger, eventId: query.id });
+      const binding = callerKortixSessionId(c);
+      const page = await listAppEventLog({
+        projectId, appId, limit, cursor, status: query.status, trigger: query.trigger, eventId: query.id,
+        visibleSessions: (ids) => loadVisibleSessionsForList(loaded, ids, binding, binding, { triggerReaderRead: true, personRead: true }),
+      });
       return c.json(page, 200);
     },
   );

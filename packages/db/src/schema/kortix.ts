@@ -2905,17 +2905,22 @@ export const projectMonitorEvents = kortixSchema.table(
  * partition (migration 20261202131727000_workspace_events). drizzle-kit has no
  * syntax for that: this declares the parent's columns and indexes. A unique
  * index on a partitioned table must contain the partition key, so the primary
- * key carries `recorded_at`. `(project_id, position)` is unique by
- * construction: the append bumps `workspace_event_heads` under its row lock.
+ * key carries `recorded_at`. `position` comes from one sequence: unique,
+ * rising, with gaps, for display. Readers that must not miss a row page on
+ * `(tx_id, position)` below the snapshot's xmin (apps/api/src/events/log.ts).
  */
+const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => 'xid8' });
+
 export const workspaceEvents = kortixSchema.table(
   'workspace_events',
   {
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.projectId, { onDelete: 'cascade' }),
-    /** Gapless, 1..n per workspace, rising in commit order. */
-    position: bigint('position', { mode: 'number' }).notNull(),
+    /** From `workspace_events_position_seq`: unique and rising, with gaps. For display; page on `txId`. */
+    position: bigint('position', { mode: 'number' }).default(sql`nextval('kortix.workspace_events_position_seq')`).notNull(),
+    /** The appending transaction (`pg_current_xact_id()`): the tail's order and its safe horizon. */
+    txId: xid8('tx_id').default(sql`pg_current_xact_id()`).notNull(),
     eventId: uuid('event_id').default(sql`kortix.uuid_v7()`).notNull(),
     /** `<domain>.<object>.<verb>`, past tense. */
     type: text('type').notNull(),
@@ -2941,6 +2946,7 @@ export const workspaceEvents = kortixSchema.table(
   },
   (table) => [
     primaryKey({ name: 'workspace_events_pkey', columns: [table.projectId, table.position, table.recordedAt] }),
+    index('idx_workspace_events_cursor').on(table.projectId, table.txId, table.position),
     index('idx_workspace_events_type').on(table.projectId, sql`${table.type} text_pattern_ops`, table.position),
     index('idx_workspace_events_subject').on(table.projectId, table.subject, table.position).where(sql`${table.subject} IS NOT NULL`),
     index('idx_workspace_events_session').on(table.projectId, table.sessionId, table.position).where(sql`${table.sessionId} IS NOT NULL`),
@@ -2954,18 +2960,23 @@ export const workspaceEvents = kortixSchema.table(
   ],
 );
 
-/** The last position of each workspace's event log. The append locks this row until commit. */
-export const workspaceEventHeads = kortixSchema.table('workspace_event_heads', {
-  projectId: uuid('project_id')
-    .primaryKey()
-    .references(() => projects.projectId, { onDelete: 'cascade' }),
-  position: bigint('position', { mode: 'number' }).default(0).notNull(),
-  /** The UTC day `emit_count` and `emit_bytes` count custom emits for (the per-workspace quota). */
-  emitDay: date('emit_day'),
-  emitCount: integer('emit_count').default(0).notNull(),
-  emitBytes: bigint('emit_bytes', { mode: 'number' }).default(0).notNull(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-});
+/**
+ * A workspace's emits per UTC day: custom and App events counted, data bytes
+ * of every append. The API bumps it after the append commits, never inside it.
+ */
+export const workspaceEventUsage = kortixSchema.table(
+  'workspace_event_usage',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    customCount: integer('custom_count').default(0).notNull(),
+    bytes: bigint('bytes', { mode: 'number' }).default(0).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ name: 'workspace_event_usage_pkey', columns: [table.projectId, table.day] })],
+);
 
 /**
  * A source's own id → the event it produced, so a replay returns the stored
@@ -2979,7 +2990,6 @@ export const workspaceEventKeys = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     dedupKey: text('dedup_key').notNull(),
     eventId: uuid('event_id').notNull(),
-    position: bigint('position', { mode: 'number' }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

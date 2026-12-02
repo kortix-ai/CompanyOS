@@ -15,7 +15,7 @@
  * retention. Session creation is stubbed; every query is real.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, apps, changeRequests, chatThreads, projectSessionGrants, projectSessions, projectTriggerExecutions, projectTriggerRuntime, projects, workspaceEventHeads } from '@kortix/db';
+import { accountMembers, apps, changeRequests, chatThreads, projectSessionGrants, projectSessions, projectTriggerExecutions, projectTriggerRuntime, projects, workspaceEventUsage } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
@@ -232,10 +232,12 @@ describe('who reacts to an event', () => {
 });
 
 describe('bounds', () => {
+  const setUsage = (day: string, customCount: number, bytes: number) =>
+    db.insert(workspaceEventUsage).values({ projectId: seeded.project_id, day, customCount, bytes })
+      .onConflictDoUpdate({ target: [workspaceEventUsage.projectId, workspaceEventUsage.day], set: { customCount, bytes } });
   test("custom emits stop at the workspace's daily quota and start again the next UTC day", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    await db.insert(workspaceEventHeads).values({ projectId: seeded.project_id, position: 0 }).onConflictDoNothing();
-    await db.update(workspaceEventHeads).set({ emitDay: today, emitCount: EVENT_EMIT_DAILY_MAX, emitBytes: 0 }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    await setUsage(today, EVENT_EMIT_DAILY_MAX, 0);
     let refused: unknown = null;
     try {
       await appendEvents(seeded.project_id, [{ type: 'sales.lead.created', source: 'test' }], { quota: true });
@@ -247,13 +249,14 @@ describe('bounds', () => {
     expect((await appendEvents(seeded.project_id, [{ type: 'sales.lead.created', source: 'test' }]))[0]!.deduped).toBe(false);
     const tomorrow = new Date(Date.now() + 86_400_000);
     expect((await appendEvents(seeded.project_id, [{ type: 'sales.lead.created', source: 'test' }], { quota: true, now: tomorrow }))[0]!.deduped).toBe(false);
-    const [head] = await db.select().from(workspaceEventHeads).where(eq(workspaceEventHeads.projectId, seeded.project_id));
-    expect(head).toMatchObject({ emitDay: tomorrow.toISOString().slice(0, 10), emitCount: 1 });
+    // Counted after commit, per UTC day.
+    const [next] = await db.select().from(workspaceEventUsage).where(and(eq(workspaceEventUsage.projectId, seeded.project_id), eq(workspaceEventUsage.day, tomorrow.toISOString().slice(0, 10))));
+    expect(next).toMatchObject({ customCount: 1 });
   });
 
   test("an App's events count against the quota; Kortix's own producers past the byte budget keep the envelope, not the data", async () => {
     const today = new Date().toISOString().slice(0, 10);
-    await db.update(workspaceEventHeads).set({ emitDay: today, emitCount: EVENT_EMIT_DAILY_MAX, emitBytes: 0 }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    await setUsage(today, EVENT_EMIT_DAILY_MAX, 0);
     const [app] = await db.select({ appId: apps.appId }).from(apps).where(and(eq(apps.projectId, seeded.project_id), eq(apps.slug, 'team-board')));
     let refused: unknown = null;
     try {
@@ -262,10 +265,10 @@ describe('bounds', () => {
       refused = error;
     }
     expect(refused).toBeInstanceOf(EventQuotaError);
-    await db.update(workspaceEventHeads).set({ emitCount: 0, emitBytes: EVENT_EMIT_DAILY_BYTES }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    await setUsage(today, 0, EVENT_EMIT_DAILY_BYTES);
     const [webhook] = await appendEvents(seeded.project_id, [{ type: 'webhook.received', source: 'trigger:hook', data: { body: 'x'.repeat(1_000) } }]);
     expect((await getEvent(seeded.project_id, webhook!.id, 'all'))!.data).toEqual(EVENT_DATA_WITHHELD);
-    await db.update(workspaceEventHeads).set({ emitBytes: 0 }).where(eq(workspaceEventHeads.projectId, seeded.project_id));
+    await setUsage(today, 0, 0);
   });
 
   test('retention drops the weekly partitions past the window and keeps the rest', async () => {

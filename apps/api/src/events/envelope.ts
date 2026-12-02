@@ -64,7 +64,10 @@ export interface EventInput {
 /** One stored event, as every reader returns it. */
 export interface WorkspaceEvent {
   id: string;
+  /** For display: unique and rising, with gaps. */
   position: number;
+  /** Where a reader resumes after this event (`after`): opaque. */
+  cursor: string;
   type: string;
   source: string;
   subject: string | null;

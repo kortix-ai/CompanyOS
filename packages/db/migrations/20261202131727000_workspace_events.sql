@@ -10,7 +10,7 @@ set statement_timeout = '30s';
 -- The workspace event log (flag `event_log`): every occurrence in a workspace
 -- is written here first, and every handler reacts to a row of it
 -- (.agents/skills/learnings/work/event-core/). Additive only: three new, empty
--- tables and one new function. Code from before this migration never reads
+-- tables, one sequence and three functions. Code from before this migration never reads
 -- them. The FKs into projects and workspaces take a brief SHARE ROW EXCLUSIVE
 -- lock on each (bounded by lock_timeout). RLS is on with no policy: only the
 -- API (owner role) reads them.
@@ -20,34 +20,40 @@ set statement_timeout = '30s';
 -- (20261001225732505): the hot set stays the newest partition and an old week
 -- leaves by detach, not DELETE. recorded_at is the commit-side now(), so a row
 -- reaches the DEFAULT partition only when the partition job has fallen behind.
--- The primary key carries the partition key; (project_id, position) is unique
--- by construction: the append takes the workspace's head row lock and adds 1.
+-- The primary key carries the partition key. `position` comes from one
+-- sequence: unique, rising, with gaps, for display only. Readers that must not
+-- miss a row (the tail, catch-up) page on (tx_id, position) and read only
+-- rows whose transaction ended before every running one began
+-- (tx_id < pg_snapshot_xmin(pg_current_snapshot())): a late commit is never
+-- skipped. No per-workspace lock: appends of one workspace run in parallel.
 --
 -- Audience: NULL is the whole workspace; otherwise a list of grants (user:,
 -- session:, thread:, runs) the API resolves per reader (projects/events/visibility.ts).
 -- Retention: kortix.workspace_events_drop_partitions(keep_weeks), run by the
--- maintenance job. The heads row counts a workspace's custom emits per UTC day.
+-- maintenance job. workspace_event_usage counts a workspace's emits per UTC
+-- day; the API bumps it after commit, outside the append's transaction.
 --
 -- ROLL BACK: a forward migration that drops the three tables and the functions.
 
-CREATE TABLE "kortix"."workspace_event_heads" (
-	"project_id" uuid PRIMARY KEY NOT NULL,
-	"position" bigint DEFAULT 0 NOT NULL,
-	"emit_day" date,
-	"emit_count" integer DEFAULT 0 NOT NULL,
-	"emit_bytes" bigint DEFAULT 0 NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+CREATE TABLE "kortix"."workspace_event_usage" (
+	"project_id" uuid NOT NULL,
+	"day" date NOT NULL,
+	"custom_count" integer DEFAULT 0 NOT NULL,
+	"bytes" bigint DEFAULT 0 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "workspace_event_usage_pkey" PRIMARY KEY ("project_id", "day")
 );
 --> statement-breakpoint
-ALTER TABLE "kortix"."workspace_event_heads" ADD CONSTRAINT "workspace_event_heads_project_id_projects_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."projects"("project_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "kortix"."workspace_event_heads" ADD CONSTRAINT "workspace_event_heads_project_id_workspaces_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."workspaces"("workspace_id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;--> statement-breakpoint
-ALTER TABLE "kortix"."workspace_event_heads" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "kortix"."workspace_event_usage" ADD CONSTRAINT "workspace_event_usage_project_id_projects_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."projects"("project_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "kortix"."workspace_event_usage" ADD CONSTRAINT "workspace_event_usage_project_id_workspaces_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."workspaces"("workspace_id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;--> statement-breakpoint
+ALTER TABLE "kortix"."workspace_event_usage" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+
+CREATE SEQUENCE "kortix"."workspace_events_position_seq" AS bigint;--> statement-breakpoint
 
 CREATE TABLE "kortix"."workspace_event_keys" (
 	"project_id" uuid NOT NULL,
 	"dedup_key" text NOT NULL,
 	"event_id" uuid NOT NULL,
-	"position" bigint NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "workspace_event_keys_pkey" PRIMARY KEY ("project_id", "dedup_key"),
 	CONSTRAINT "workspace_event_keys_dedup_key_check" CHECK (char_length("dedup_key") between 1 and 512)
@@ -60,7 +66,8 @@ ALTER TABLE "kortix"."workspace_event_keys" ENABLE ROW LEVEL SECURITY;--> statem
 
 CREATE TABLE "kortix"."workspace_events" (
 	"project_id" uuid NOT NULL,
-	"position" bigint NOT NULL,
+	"position" bigint DEFAULT nextval('kortix.workspace_events_position_seq') NOT NULL,
+	"tx_id" xid8 DEFAULT pg_current_xact_id() NOT NULL,
 	"event_id" uuid DEFAULT kortix.uuid_v7() NOT NULL,
 	"type" text NOT NULL,
 	"source" text NOT NULL,
@@ -84,9 +91,12 @@ CREATE TABLE "kortix"."workspace_events" (
 ) PARTITION BY RANGE ("recorded_at");
 --> statement-breakpoint
 CREATE TABLE "kortix"."workspace_events_default" PARTITION OF "kortix"."workspace_events" DEFAULT;--> statement-breakpoint
+ALTER SEQUENCE "kortix"."workspace_events_position_seq" OWNED BY "kortix"."workspace_events"."position";--> statement-breakpoint
 ALTER TABLE "kortix"."workspace_events" ADD CONSTRAINT "workspace_events_project_id_projects_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."projects"("project_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "kortix"."workspace_events" ADD CONSTRAINT "workspace_events_project_id_workspaces_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."workspaces"("workspace_id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;--> statement-breakpoint
 -- The feed and the type filter. text_pattern_ops serves the `type LIKE 'x.%'` of a glob prefix.
+-- The tail and catch-up: (tx_id, position) after a cursor, below the snapshot's xmin.
+CREATE INDEX "idx_workspace_events_cursor" ON "kortix"."workspace_events" USING btree ("project_id", "tx_id", "position");--> statement-breakpoint
 CREATE INDEX "idx_workspace_events_type" ON "kortix"."workspace_events" USING btree ("project_id", "type" text_pattern_ops, "position");--> statement-breakpoint
 CREATE INDEX "idx_workspace_events_subject" ON "kortix"."workspace_events" USING btree ("project_id", "subject", "position") WHERE "subject" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "idx_workspace_events_session" ON "kortix"."workspace_events" USING btree ("project_id", "session_id", "position") WHERE "session_id" IS NOT NULL;--> statement-breakpoint

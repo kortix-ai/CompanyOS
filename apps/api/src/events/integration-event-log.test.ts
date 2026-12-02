@@ -30,7 +30,9 @@ mock.module('../projects/lib/sessions', () => ({
   },
 }));
 
-const { appendEvent, appendEvents, eventTypeCounts, getEventAt, headPosition, listEvents } = await import('./log');
+const { appendEvent, appendEvents, eventTypeCounts, getEventAt, headCursor, listEvents } = await import('./log');
+const eventCount = async (projectId: string) =>
+  Number((await db.select({ n: sql<number>`count(*)::int` }).from(workspaceEvents).where(eq(workspaceEvents.projectId, projectId)))[0]!.n);
 const { emitOne } = await import('../projects/events/emit');
 const { emitEvents, eventDetail } = await import('../projects/events/service');
 const { runHandlersNow } = await import('../projects/lib/trigger-execution-run');
@@ -71,33 +73,64 @@ afterAll(async () => {
 });
 
 describe('append', () => {
-  test('positions are 1..n and the head follows', async () => {
+  test('one call keeps its order: positions and cursors rise', async () => {
     const appended = await appendEvents(on.project_id, [
       { type: 'sales.lead.created', source: 'test', subject: 'lead-1', data: { n: 1 } },
       { type: 'sales.lead.qualified', source: 'test', subject: 'lead-1', data: { n: 2 } },
       { type: 'build.run.finished', source: 'test', data: { n: 3 } },
     ]);
-    expect(appended.map((event) => event.position)).toEqual([1, 2, 3]);
-    expect(await headPosition(on.project_id)).toBe(3);
+    const positions = appended.map((event) => event.position);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(new Set(positions).size).toBe(3);
   });
 
-  test('50 concurrent appends take 50 distinct, gapless positions', async () => {
-    const before = await headPosition(on.project_id);
+  test('50 concurrent appends to one workspace all land, with no lock between them', async () => {
+    const before = await eventCount(on.project_id);
     const results = await Promise.all(
       Array.from({ length: 50 }, (_, i) => appendEvent(on.project_id, { type: 'load.ping.sent', source: 'test', data: { i } })),
     );
-    const positions = results.map((event) => event.position).sort((a, b) => a - b);
-    expect(positions).toEqual(Array.from({ length: 50 }, (_, i) => before + i + 1));
-    const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(workspaceEvents).where(eq(workspaceEvents.projectId, on.project_id));
-    expect(Number(count!.n)).toBe(before + 50);
+    expect(new Set(results.map((event) => event.position)).size).toBe(50);
+    expect(await eventCount(on.project_id)).toBe(before + 50);
   });
 
   test('a source key returns the stored event and writes nothing', async () => {
     const first = await appendEvent(on.project_id, { type: 'email.message.received', source: 'email:inbox', dedupKey: 'email:inbox:m-1', data: { text: 'hi' } });
-    const head = await headPosition(on.project_id);
+    const count = await eventCount(on.project_id);
     const again = await appendEvent(on.project_id, { type: 'email.message.received', source: 'email:inbox', dedupKey: 'email:inbox:m-1', data: { text: 'hi' } });
     expect(again).toMatchObject({ id: first.id, position: first.position, deduped: true });
-    expect(await headPosition(on.project_id)).toBe(head);
+    expect(await eventCount(on.project_id)).toBe(count);
+  });
+
+  test('10 concurrent appends with one source key write one event and all name it', async () => {
+    const count = await eventCount(on.project_id);
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => appendEvent(on.project_id, { type: 'stripe.charge.succeeded', source: 'stripe', dedupKey: 'stripe:evt_race' })),
+    );
+    expect(new Set(results.map((event) => event.id)).size).toBe(1);
+    expect(results.filter((event) => !event.deduped)).toHaveLength(1);
+    expect(await eventCount(on.project_id)).toBe(count + 1);
+  });
+
+  test('a tail never skips an event whose transaction commits late', async () => {
+    const from = await headCursor();
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    let started!: () => void;
+    const begun = new Promise<void>((resolve) => (started = resolve));
+    // The slow append begins first and commits last.
+    const slow = withDbTransaction(async () => {
+      await appendEvent(on.project_id, { type: 'race.slow.done', source: 'test' });
+      started();
+      await held;
+    });
+    await begun;
+    const fast = await appendEvent(on.project_id, { type: 'race.fast.done', source: 'test' });
+    const whileOpen = await listEvents(on.project_id, { after: from, types: ['race.*'], audiences: 'all' });
+    expect(whileOpen.map((event) => event.id)).not.toContain(fast.id);
+    commit();
+    await slow;
+    const after = await listEvents(on.project_id, { after: from, types: ['race.*'], audiences: 'all' });
+    expect(after.map((event) => event.type)).toEqual(['race.slow.done', 'race.fast.done']);
   });
 
   test('a cause gives depth and root; an unknown cause links nothing', async () => {
@@ -123,13 +156,14 @@ describe('append', () => {
 });
 
 describe('read', () => {
-  test('type globs, a tail after a position, and paging back', async () => {
+  test('type globs, a tail after a cursor, and paging back', async () => {
     const sales = await listEvents(on.project_id, { types: ['sales.*'] });
     expect(sales.map((event) => event.type)).toEqual(['sales.lead.qualified', 'sales.lead.created']);
-    const tail = await listEvents(on.project_id, { after: 1, limit: 2 });
-    expect(tail.map((event) => event.position)).toEqual([2, 3]);
-    const back = await listEvents(on.project_id, { before: 3, limit: 5 });
-    expect(back.map((event) => event.position)).toEqual([2, 1]);
+    const [first] = await listEvents(on.project_id, { types: ['sales.lead.created'] });
+    const tail = await listEvents(on.project_id, { after: first!.cursor, limit: 2 });
+    expect(tail.map((event) => event.type)).toEqual(['sales.lead.qualified', 'build.run.finished']);
+    const back = await listEvents(on.project_id, { before: tail[1]!.cursor, limit: 5, types: ['sales.*', 'build.*'] });
+    expect(back.map((event) => event.type)).toEqual(['sales.lead.qualified', 'sales.lead.created']);
     expect((await listEvents(on.project_id, { subject: 'lead-1' })).length).toBe(2);
   });
 
@@ -170,12 +204,12 @@ describe('route and run', () => {
   });
 
   test('a rolled-back transaction leaves neither the event nor its runs', async () => {
-    const head = await headPosition(on.project_id);
+    const events = await eventCount(on.project_id);
     await withDbTransaction(async () => {
       await emitOne(on.project_id, { type: 'sales.lead.created', source: 'test', data: { rolled: true } });
       throw new Error('roll back');
     }).catch(() => {});
-    expect(await headPosition(on.project_id)).toBe(head);
+    expect(await eventCount(on.project_id)).toBe(events);
     const [count] = await db.select({ n: sql<number>`count(*)::int` }).from(projectTriggerExecutions)
       .where(and(eq(projectTriggerExecutions.projectId, on.project_id), sql`${projectTriggerExecutions.payload} -> 'event' -> 'data' ->> 'rolled' = 'true'`));
     expect(Number(count!.n)).toBe(0);
@@ -325,10 +359,10 @@ describe('producers', () => {
     const crashRuns = await runsOf(crashed!.id);
     expect(crashRuns.map((run) => run.slug)).toEqual(['feed-crash']);
     // A test event never enters the log.
-    const before = await headPosition(on.project_id);
+    const before = await eventCount(on.project_id);
     const test = await ingestAppEvents({ projectId: on.project_id, appId: app!.appId, appSlug: 'feed', events: [{ name: 'price.changed', id: 'test-1', data: { price: 1 } }], test: true, only: 'feed-any' });
     expect(test.accepted).toBe(1);
-    expect(await headPosition(on.project_id)).toBe(before);
+    expect(await eventCount(on.project_id)).toBe(before);
   });
 
   test('a change request merge is an event; a change_request trigger on its base hears it', async () => {

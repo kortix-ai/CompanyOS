@@ -7,14 +7,16 @@
  * together, or not at all. A producer that emits inside its own transaction
  * (`withDbTransaction`) commits them with the state change that produced it.
  *
- * One order per workspace. The append locks the workspace's
- * `workspace_event_heads` row until commit and takes the next positions under
- * it, so positions are gapless and rise in commit order: a reader that resumes
- * at `position > n` never misses a row. Append last in a transaction: the lock
- * holds every other append of the workspace until commit.
+ * No per-workspace lock: appends run in parallel. `position` comes from one
+ * sequence (unique, rising, with gaps) and is for display. A reader that must
+ * not miss a row pages on the cursor `(tx_id, position)` and reads only rows
+ * whose transaction ended before every running one began (`tx_id <
+ * pg_snapshot_xmin`): a transaction that commits late is never skipped.
+ * Source keys deduplicate on a unique index, not a lock. Daily usage is
+ * bumped after commit, outside the append's transaction.
  */
-import { workspaceEventHeads, workspaceEventKeys, workspaceEvents } from '@kortix/db';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { workspaceEventKeys, workspaceEventUsage, workspaceEvents } from '@kortix/db';
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, withDbTransaction, afterDbCommit } from '../shared/db';
 import { publishWorkspaceEvent } from '../shared/pg-broadcast';
 import {
@@ -33,7 +35,8 @@ export const EVENT_EMIT_DAILY_MAX = 100_000;
 /**
  * Bytes of event data one workspace may record per UTC day, every producer
  * counted. Past it a custom emit is refused, and Kortix's own producers record
- * the envelope without its data (`EVENT_DATA_WITHHELD`).
+ * the envelope without its data (`EVENT_DATA_WITHHELD`). Counted after
+ * commit: parallel appends can pass it by what they write at once.
  */
 export const EVENT_EMIT_DAILY_BYTES = 256 * 1024 * 1024;
 /** The data of an event recorded past the daily byte budget. */
@@ -49,6 +52,7 @@ export class EventQuotaError extends Error {
 
 export interface AppendedEvent {
   id: string;
+  /** For display; page with the event's `cursor`. */
   position: number;
   type: string;
   depth: number;
@@ -60,26 +64,27 @@ export interface AppendedEvent {
 
 /**
  * Append events to a workspace's log, in the caller's transaction when there
- * is one. Append last in a transaction: the head lock holds every other
- * append of the workspace until commit.
+ * is one.
  */
 export async function appendEvents(
   projectId: string,
   inputs: EventInput[],
-  /** `quota`: custom emits, counted against the workspace's daily quota (EventQuotaError past it). */
+  /** `quota`: custom and App emits, counted against the workspace's daily quota (EventQuotaError past it). */
   opts: { now?: Date; quota?: boolean } = {},
 ): Promise<AppendedEvent[]> {
   if (inputs.length === 0) return [];
   const now = opts.now ?? new Date();
-  const appended = await withDbTransaction(() => appendInTransaction(projectId, inputs, now, opts.quota === true));
-  if (appended.some((event) => !event.deduped)) {
-    // In a caller's transaction the NOTIFY waits for its commit; otherwise ours already committed.
-    let deferred = false;
-    afterDbCommit(() => {
-      deferred = true;
+  const { appended, usage } = await withDbTransaction(() => appendInTransaction(projectId, inputs, now, opts.quota === true));
+  if (usage.bytes > 0 || usage.customCount > 0) {
+    // After commit, in its own statement: the usage row is never held by an append's transaction.
+    const queued = afterDbCommit(() => {
       publishWorkspaceEvent(projectId);
+      void bumpEventUsage(projectId, usage);
     });
-    if (!deferred) publishWorkspaceEvent(projectId);
+    if (!queued) {
+      publishWorkspaceEvent(projectId);
+      await bumpEventUsage(projectId, usage);
+    }
   }
   return appended;
 }
@@ -89,29 +94,79 @@ export async function appendEvent(projectId: string, input: EventInput, opts: { 
   return (await appendEvents(projectId, [input], opts))[0]!;
 }
 
-async function appendInTransaction(projectId: string, inputs: EventInput[], now: Date, quota: boolean): Promise<AppendedEvent[]> {
-  // 1. Take the workspace's head row lock. Every later step runs serialized
-  //    against the other appends of this workspace.
-  const [head] = await db
-    .insert(workspaceEventHeads)
-    .values({ projectId, position: 0 })
-    .onConflictDoUpdate({ target: workspaceEventHeads.projectId, set: { updatedAt: sql`now()` } })
-    .returning({ position: workspaceEventHeads.position, emitDay: workspaceEventHeads.emitDay, emitCount: workspaceEventHeads.emitCount, emitBytes: workspaceEventHeads.emitBytes });
-  let position = head!.position;
-  const today = now.toISOString().slice(0, 10);
+interface UsageDelta {
+  day: string;
+  customCount: number;
+  bytes: number;
+}
 
-  // 2. Source keys already stored resolve to their event (a provider replay).
-  const keys = [...new Set(inputs.map((input) => input.dedupKey).filter((key): key is string => Boolean(key)))];
+/** A workspace's usage of one UTC day: `{ customCount, bytes }`, zero when nothing was recorded. */
+export async function eventUsage(projectId: string, day: string): Promise<{ customCount: number; bytes: number }> {
+  const [row] = await db
+    .select({ customCount: workspaceEventUsage.customCount, bytes: workspaceEventUsage.bytes })
+    .from(workspaceEventUsage)
+    .where(and(eq(workspaceEventUsage.projectId, projectId), eq(workspaceEventUsage.day, day)))
+    .limit(1);
+  return { customCount: row?.customCount ?? 0, bytes: Number(row?.bytes ?? 0) };
+}
+
+async function bumpEventUsage(projectId: string, delta: UsageDelta): Promise<void> {
+  try {
+    await db
+      .insert(workspaceEventUsage)
+      .values({ projectId, day: delta.day, customCount: delta.customCount, bytes: delta.bytes })
+      .onConflictDoUpdate({
+        target: [workspaceEventUsage.projectId, workspaceEventUsage.day],
+        set: {
+          customCount: sql`${workspaceEventUsage.customCount} + ${delta.customCount}`,
+          bytes: sql`${workspaceEventUsage.bytes} + ${delta.bytes}`,
+          updatedAt: sql`now()`,
+        },
+      });
+  } catch {
+    // Usage is a bound, not a ledger: a lost bump lets the day run a little over.
+  }
+}
+
+const dataBytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data ?? {}));
+
+async function appendInTransaction(
+  projectId: string,
+  inputs: EventInput[],
+  now: Date,
+  quota: boolean,
+): Promise<{ appended: AppendedEvent[]; usage: UsageDelta }> {
+  const day = now.toISOString().slice(0, 10);
+  const ids = inputs.map(() => Bun.randomUUIDv7());
+
+  // 1. Source keys: the first claim of a key wins on its unique index; a key
+  //    already stored (or claimed by a running append, which this waits for)
+  //    resolves to the stored event. Within one call, a repeated key is the
+  //    first input's event.
+  const firstOfKey = new Map<string, number>();
+  inputs.forEach((input, index) => {
+    if (input.dedupKey && !firstOfKey.has(input.dedupKey)) firstOfKey.set(input.dedupKey, index);
+  });
   const known = new Map<string, { eventId: string; position: number }>();
-  if (keys.length > 0) {
-    const rows = await db
-      .select({ dedupKey: workspaceEventKeys.dedupKey, eventId: workspaceEventKeys.eventId, position: workspaceEventKeys.position })
-      .from(workspaceEventKeys)
-      .where(and(eq(workspaceEventKeys.projectId, projectId), inArray(workspaceEventKeys.dedupKey, keys)));
-    for (const row of rows) known.set(row.dedupKey, { eventId: row.eventId, position: row.position });
+  if (firstOfKey.size > 0) {
+    const claimed = await db
+      .insert(workspaceEventKeys)
+      .values([...firstOfKey].map(([dedupKey, index]) => ({ projectId, dedupKey, eventId: ids[index]! })))
+      .onConflictDoNothing()
+      .returning({ dedupKey: workspaceEventKeys.dedupKey });
+    const won = new Set(claimed.map((row) => row.dedupKey));
+    const lost = [...firstOfKey.keys()].filter((key) => !won.has(key));
+    if (lost.length > 0) {
+      const rows = await db
+        .select({ dedupKey: workspaceEventKeys.dedupKey, eventId: workspaceEventKeys.eventId, position: workspaceEvents.position })
+        .from(workspaceEventKeys)
+        .leftJoin(workspaceEvents, and(eq(workspaceEvents.projectId, workspaceEventKeys.projectId), eq(workspaceEvents.eventId, workspaceEventKeys.eventId)))
+        .where(and(eq(workspaceEventKeys.projectId, projectId), inArray(workspaceEventKeys.dedupKey, lost)));
+      for (const row of rows) known.set(row.dedupKey, { eventId: row.eventId, position: Number(row.position ?? 0) });
+    }
   }
 
-  // 3. Parents give depth and root. A parent outside this workspace links nothing.
+  // 2. Parents give depth and root. A parent outside this workspace links nothing.
   const parentIds = [...new Set(inputs.map((input) => input.causedBy).filter((id): id is string => Boolean(id)))];
   const parents = new Map<string, { rootId: string; depth: number }>();
   if (parentIds.length > 0) {
@@ -122,27 +177,23 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
     for (const row of rows) parents.set(row.eventId, { rootId: row.rootId, depth: row.depth });
   }
 
-  const out: AppendedEvent[] = [];
+  // 3. The rows to write; a key's later duplicate in this call, or a stored key, writes nothing.
   const rows: Array<typeof workspaceEvents.$inferInsert> = [];
-  const keyRows: Array<typeof workspaceEventKeys.$inferInsert> = [];
-  for (const input of inputs) {
-    const existing = input.dedupKey ? known.get(input.dedupKey) : undefined;
-    if (existing) {
-      out.push({ id: existing.eventId, position: existing.position, type: input.type, depth: 0, deduped: true, event: null });
-      continue;
-    }
-    position += 1;
-    const id = Bun.randomUUIDv7();
+  const slot: Array<number | { eventId: string; position: number } | string> = [];
+  inputs.forEach((input, index) => {
+    const first = input.dedupKey ? firstOfKey.get(input.dedupKey) : undefined;
+    const stored = input.dedupKey ? known.get(input.dedupKey) : undefined;
+    if (stored) return void slot.push(stored);
+    if (first !== undefined && first !== index) return void slot.push(ids[first]!);
+    const id = ids[index]!;
     const parent = input.causedBy ? parents.get(input.causedBy) : undefined;
-    const depth = parent ? parent.depth + 1 : 0;
-    const subject = input.subject ? input.subject.slice(0, 512) : null;
+    slot.push(rows.length);
     rows.push({
       projectId,
-      position,
       eventId: id,
       type: input.type,
       source: input.source.slice(0, 300),
-      subject,
+      subject: input.subject ? input.subject.slice(0, 512) : null,
       occurredAt: eventTime(input.time, now),
       data: boundEventData(input.data),
       actorType: input.actor?.type ?? null,
@@ -150,62 +201,75 @@ async function appendInTransaction(projectId: string, inputs: EventInput[], now:
       sessionId: input.sessionId ?? null,
       causedBy: parent ? input.causedBy! : null,
       rootId: parent ? parent.rootId : id,
-      depth,
+      depth: parent ? parent.depth + 1 : 0,
       audience: input.audience ?? null,
       dedupKey: input.dedupKey ?? null,
     });
-    if (input.dedupKey) {
-      keyRows.push({ projectId, dedupKey: input.dedupKey, eventId: id, position });
-      known.set(input.dedupKey, { eventId: id, position });
-    }
-    const row = rows[rows.length - 1]!;
-    out.push({
-      id,
-      position,
-      type: input.type,
-      depth,
-      deduped: false,
-      event: serializeEvent({ ...row, occurredAt: row.occurredAt as Date, recordedAt: now } as EventRow),
-    });
-  }
-  if (rows.length === 0) return out;
+  });
 
-  // Every append counts its data against the workspace's daily byte budget, under the head lock;
-  // custom emits also count against the daily event quota.
-  const sameDay = head!.emitDay === today;
-  const dataBytes = (data: unknown) => Buffer.byteLength(JSON.stringify(data ?? {}));
-  const emit = {
-    emitDay: today,
-    emitCount: sameDay ? head!.emitCount : 0,
-    emitBytes: (sameDay ? head!.emitBytes : 0) + rows.reduce((sum, row) => sum + dataBytes(row.data), 0),
-  };
-  if (quota) {
-    emit.emitCount += rows.length;
-    if (emit.emitCount > EVENT_EMIT_DAILY_MAX) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
-    if (emit.emitBytes > EVENT_EMIT_DAILY_BYTES) throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_BYTES / 1024 / 1024} MiB of event data today (UTC): the quota resets at 00:00 UTC`);
-  } else if (emit.emitBytes > EVENT_EMIT_DAILY_BYTES) {
-    // Kortix's own producers are never refused (a webhook still fires): the event keeps its envelope, not its data.
-    for (const row of rows) row.data = EVENT_DATA_WITHHELD;
-    for (const appended of out) if (appended.event) appended.event = { ...appended.event, data: EVENT_DATA_WITHHELD };
-    emit.emitBytes = (sameDay ? head!.emitBytes : 0) + rows.length * dataBytes(EVENT_DATA_WITHHELD);
+  // 4. The day's usage: a custom emit past the quota is refused (the keys it
+  //    claimed roll back with it); Kortix's own producers past the byte budget
+  //    record the envelope, not its data (a webhook still fires).
+  const usage: UsageDelta = { day, customCount: quota ? rows.length : 0, bytes: rows.reduce((sum, row) => sum + dataBytes(row.data), 0) };
+  if (rows.length > 0) {
+    const today = await eventUsage(projectId, day);
+    if (quota) {
+      if (today.customCount + usage.customCount > EVENT_EMIT_DAILY_MAX) {
+        throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
+      }
+      if (today.bytes + usage.bytes > EVENT_EMIT_DAILY_BYTES) {
+        throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_BYTES / 1024 / 1024} MiB of event data today (UTC): the quota resets at 00:00 UTC`);
+      }
+    } else if (today.bytes + usage.bytes > EVENT_EMIT_DAILY_BYTES) {
+      for (const row of rows) row.data = EVENT_DATA_WITHHELD;
+      usage.bytes = rows.length * dataBytes(EVENT_DATA_WITHHELD);
+    }
   }
-  await db.insert(workspaceEvents).values(rows);
-  if (keyRows.length > 0) await db.insert(workspaceEventKeys).values(keyRows).onConflictDoNothing();
-  await db
-    .update(workspaceEventHeads)
-    .set({ position, ...emit, updatedAt: sql`now()` })
-    .where(eq(workspaceEventHeads.projectId, projectId));
-  return out;
+
+  const stored = rows.length > 0 ? await db.insert(workspaceEvents).values(rows).returning() : [];
+  const byId = new Map(stored.map((row) => [row.eventId, row]));
+  const appended = inputs.map((input, index): AppendedEvent => {
+    const at = slot[index]!;
+    if (typeof at === 'number') {
+      const row = stored[at]!;
+      return { id: row.eventId, position: row.position, type: input.type, depth: row.depth, deduped: false, event: serializeEvent(row) };
+    }
+    if (typeof at === 'string') {
+      const row = byId.get(at);
+      return { id: at, position: row?.position ?? 0, type: input.type, depth: row?.depth ?? 0, deduped: true, event: null };
+    }
+    return { id: at.eventId, position: at.position, type: input.type, depth: 0, deduped: true, event: null };
+  });
+  return { appended, usage };
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 type EventRow = typeof workspaceEvents.$inferSelect;
 
+/**
+ * A reader's place in the log: `<tx_id>.<position>`. Opaque to clients;
+ * events after it are read in (tx_id, position) order.
+ */
+export function eventCursor(row: { txId: string; position: number }): string {
+  return `${row.txId}.${row.position}`;
+}
+
+function parseCursor(cursor: string): { txId: string; position: string } | null {
+  const match = /^(\d{1,20})\.(\d{1,19})$/.exec(cursor);
+  return match ? { txId: match[1]!, position: match[2]! } : null;
+}
+
+/** Is this a cursor `eventCursor` wrote? */
+export function isEventCursor(value: string): boolean {
+  return parseCursor(value) !== null;
+}
+
 export function serializeEvent(row: EventRow): WorkspaceEvent {
   return {
     id: row.eventId,
     position: row.position,
+    cursor: eventCursor(row),
     type: row.type,
     source: row.source,
     subject: row.subject,
@@ -222,10 +286,10 @@ export function serializeEvent(row: EventRow): WorkspaceEvent {
 }
 
 export interface EventQuery {
-  /** Events after this position, oldest first (a tail). */
-  after?: number | null;
-  /** Events before this position, newest first (paging back). */
-  before?: number | null;
+  /** Events after this cursor, oldest first (a tail): never a row that commits later below it. */
+  after?: string | null;
+  /** Events before this cursor, newest first (paging back). */
+  before?: string | null;
   limit?: number;
   /** Type globs; any one matches. */
   types?: string[];
@@ -252,20 +316,28 @@ function globCondition(column: typeof workspaceEvents.type | typeof workspaceEve
 export async function listEvents(projectId: string, query: EventQuery = {}): Promise<WorkspaceEvent[]> {
   const limit = Math.min(Math.max(query.limit ?? 50, 1), 500);
   const conditions: Array<SQL | undefined> = [eq(workspaceEvents.projectId, projectId)];
-  if (query.after != null) conditions.push(gt(workspaceEvents.position, query.after));
-  if (query.before != null) conditions.push(lt(workspaceEvents.position, query.before));
+  const after = query.after != null ? parseCursor(query.after) : null;
+  const before = query.before != null ? parseCursor(query.before) : null;
+  if (query.after != null && !after) throw new Error('after: not an event cursor');
+  if (query.before != null && !before) throw new Error('before: not an event cursor');
+  if (after) {
+    conditions.push(sql`(${workspaceEvents.txId}, ${workspaceEvents.position}) > (${after.txId}::xid8, ${after.position}::bigint)`);
+    // Only transactions that ended before every running one began: a late commit is read next time, not skipped.
+    conditions.push(sql`${workspaceEvents.txId} < pg_snapshot_xmin(pg_current_snapshot())`);
+  }
+  if (before) conditions.push(sql`(${workspaceEvents.txId}, ${workspaceEvents.position}) < (${before.txId}::xid8, ${before.position}::bigint)`);
   if (query.types?.length) conditions.push(globCondition(workspaceEvents.type, query.types));
   if (query.sources?.length) conditions.push(globCondition(workspaceEvents.source, query.sources));
   if (query.subject) conditions.push(eq(workspaceEvents.subject, query.subject));
   if (query.sessionId) conditions.push(eq(workspaceEvents.sessionId, query.sessionId));
   if (query.rootId) conditions.push(eq(workspaceEvents.rootId, query.rootId));
   conditions.push(audienceCondition(query.audiences));
-  const ascending = query.after != null;
+  const ascending = after !== null;
   const rows = await db
     .select()
     .from(workspaceEvents)
     .where(and(...conditions))
-    .orderBy(ascending ? asc(workspaceEvents.position) : desc(workspaceEvents.position))
+    .orderBy(...(ascending ? [asc(workspaceEvents.txId), asc(workspaceEvents.position)] : [desc(workspaceEvents.txId), desc(workspaceEvents.position)]))
     .limit(limit);
   return rows.map(serializeEvent);
 }
@@ -341,14 +413,14 @@ export async function eventCauses(projectId: string, event: WorkspaceEvent, audi
   return causes;
 }
 
-/** The workspace's last position (0 for an empty log). */
-export async function headPosition(projectId: string): Promise<number> {
-  const [row] = await db
-    .select({ position: workspaceEventHeads.position })
-    .from(workspaceEventHeads)
-    .where(eq(workspaceEventHeads.projectId, projectId))
-    .limit(1);
-  return row?.position ?? 0;
+/**
+ * Where a tail that starts now begins: every transaction below the current
+ * snapshot's xmin has ended. A tail from here may re-read an event committed
+ * just before (at least once, never a miss).
+ */
+export async function headCursor(): Promise<string> {
+  const [row] = Array.from(await db.execute<{ xmin: string }>(sql`SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xmin`));
+  return `${row!.xmin}.0`;
 }
 
 /**

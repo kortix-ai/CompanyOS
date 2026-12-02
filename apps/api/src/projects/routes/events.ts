@@ -22,7 +22,7 @@ import { readJsonObject } from '../../shared/http-body';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
 import { onWorkspaceEvent } from '../../shared/pg-broadcast';
-import { eventTypeCounts, headPosition, listEvents, type EventQuery } from '../../events/log';
+import { eventTypeCounts, headCursor, isEventCursor, listEvents, type EventQuery } from '../../events/log';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, type EventEmitter } from '../events/service';
@@ -35,7 +35,8 @@ import type { WorkspaceEvent } from '../../events/envelope';
 
 const EventSchema = z.object({
   id: z.string(),
-  position: z.number(),
+  position: z.number().openapi({ description: 'For display: unique and rising, with gaps.' }),
+  cursor: z.string().openapi({ description: 'Resume after this event with `after=<cursor>`. Opaque.' }),
   type: z.string(),
   source: z.string(),
   subject: z.string().nullable(),
@@ -50,8 +51,8 @@ const EventSchema = z.object({
 });
 
 const listQuery = z.object({
-  after: z.string().optional().openapi({ description: 'Events after this position, oldest first (a tail).' }),
-  before: z.string().optional().openapi({ description: 'Events before this position, newest first.' }),
+  after: z.string().optional().openapi({ description: "Events after this cursor (an event's `cursor`, or `head_cursor`), oldest first: a tail that never misses a late commit." }),
+  before: z.string().optional().openapi({ description: "Events before this cursor (an event's `cursor`), newest first." }),
   limit: z.string().optional().openapi({ description: 'At most this many events (1–500, default 50).' }),
   type: z.string().optional().openapi({ description: 'Type globs, comma-separated: `slack.*,*.message.received`.' }),
   source: z.string().optional().openapi({ description: 'Source globs, comma-separated: `app:shop,session:*`.' }),
@@ -110,18 +111,13 @@ function csv(value: string | undefined): string[] | undefined {
   return list && list.length > 0 ? list.slice(0, 20) : undefined;
 }
 
-function position(value: string | undefined): number | null {
-  if (value === undefined || value === '') return null;
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 0 ? n : null;
-}
 
 function parseListQuery(c: Context<AppEnv>, loaded: Loaded): EventQuery | { error: string } {
   const q = c.req.query();
-  const after = position(q.after);
-  const before = position(q.before);
-  if (q.after !== undefined && after === null) return { error: 'after must be a position (a whole number)' };
-  if (q.before !== undefined && before === null) return { error: 'before must be a position (a whole number)' };
+  const after = q.after || null;
+  const before = q.before || null;
+  if (after && !isEventCursor(after)) return { error: "after must be an event's cursor" };
+  if (before && !isEventCursor(before)) return { error: "before must be an event's cursor" };
   if (q.root !== undefined && !isUuid(q.root)) return { error: 'root must be an event id' };
   return {
     after,
@@ -152,7 +148,7 @@ const STREAM_STALL_MS = 30_000;
 function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery): Response {
   const projectId = reader.loaded.row.projectId;
   const encoder = new TextEncoder();
-  let cursor = query.after ?? 0;
+  let cursor = query.after!;
   let closed = false;
   let wake: (() => void) | null = null;
   const unsubscribe = onWorkspaceEvent((changed) => {
@@ -177,7 +173,7 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           signal.addEventListener('abort', close, { once: true });
           const room = () => waitForRoom({ desiredSize: () => controller.desiredSize, closed: () => closed, stallMs: STREAM_STALL_MS });
           let lastWrite = Date.now();
-          controller.enqueue(encoder.encode(`: tail from position ${cursor}\n\n`));
+          controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
             const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
             const events = await visibleEvents(reader, page).catch(() => []);
@@ -186,12 +182,12 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
                 close();
                 break;
               }
-              controller.enqueue(encoder.encode(`id: ${event.position}\ndata: ${JSON.stringify(publicEvent(event))}\n\n`));
+              controller.enqueue(encoder.encode(`id: ${event.cursor}\ndata: ${JSON.stringify(publicEvent(event))}\n\n`));
               lastWrite = Date.now();
             }
             if (closed) break;
             // Hidden events move the cursor too: the next page starts after them.
-            for (const event of page) cursor = Math.max(cursor, event.position);
+            if (page.length > 0) cursor = page[page.length - 1]!.cursor;
             if (page.length === 200) continue;
             if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS && (controller.desiredSize ?? 1) > 0) {
               controller.enqueue(encoder.encode(': heartbeat\n\n'));
@@ -228,11 +224,11 @@ export function registerEventsRoutes(): void {
       summary: 'Read the workspace event log',
       description:
         'Every occurrence in the workspace, in order: messages, webhooks, schedules, connector and App events, sessions, and custom events. ' +
-        'Newest first by default; with `after`, oldest first from that position (a tail). `position` is gapless per workspace.',
+        "Newest first by default; with `after` (an event's `cursor`, or `head_cursor`), oldest first from there: a tail that never misses a late commit. `position` is for display.",
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }), query: listQuery },
       responses: {
-        200: json(z.object({ events: z.array(EventSchema), head: z.number() }), 'A page of the log and the last position'),
+        200: json(z.object({ events: z.array(EventSchema), head_cursor: z.string() }), 'A page of the log, and where a tail that starts now begins'),
         ...errors(400, 403, 404),
       },
     }),
@@ -242,10 +238,10 @@ export function registerEventsRoutes(): void {
       const query = parseListQuery(c, auth.loaded);
       if ('error' in query) return c.json({ error: query.error }, 400);
       const projectId = auth.loaded.row.projectId;
-      const [page, head] = await Promise.all([listEvents(projectId, query), headPosition(projectId)]);
+      const [page, head_cursor] = await Promise.all([listEvents(projectId, query), headCursor()]);
       // A page can hold fewer than `limit` events: the ones this reader may not read are left out.
       const events = (await visibleEvents(readerOf(c, auth.loaded), page)).map(publicEvent);
-      return c.json({ events, head }, 200);
+      return c.json({ events, head_cursor }, 200);
     },
   );
 
@@ -283,7 +279,7 @@ export function registerEventsRoutes(): void {
       summary: 'Tail the workspace event log',
       description:
         'A text/event-stream of events after `after` (default: the current head), with the same filters as the list. ' +
-        'Each frame is `id: <position>` and `data: <event json>`; a comment line every 15 s keeps the connection open.',
+        "Each frame is `id: <the event's cursor>` and `data: <event json>`; reconnect with `after=<last id>`. A comment line every 15 s keeps the connection open.",
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }), query: listQuery },
       responses: {
@@ -297,7 +293,9 @@ export function registerEventsRoutes(): void {
       const query = parseListQuery(c, auth.loaded);
       if ('error' in query) return c.json({ error: query.error }, 400);
       const projectId = auth.loaded.row.projectId;
-      const after = query.after ?? (await headPosition(projectId));
+      // A browser's EventSource reconnects with Last-Event-ID: the cursor of the last frame it read.
+      const lastEventId = c.req.header('last-event-id');
+      const after = query.after ?? (lastEventId && isEventCursor(lastEventId) ? lastEventId : await headCursor());
       return tailResponse(c, readerOf(c, auth.loaded), { ...query, after }) as never;
     },
   );

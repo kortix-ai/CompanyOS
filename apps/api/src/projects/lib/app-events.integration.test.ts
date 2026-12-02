@@ -8,8 +8,8 @@
  * stubbed; every query is real.
  */
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
-import { accountMembers, apps, projectTriggerRuntime } from '@kortix/db';
-import { and, eq } from 'drizzle-orm';
+import { accountMembers, apps, projectTriggerRuntime, workspaceEvents } from '@kortix/db';
+import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { insertIntoView } from '../../__tests__/helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from '../../__tests__/helpers/integration-fixtures';
@@ -31,7 +31,8 @@ mock.module('./sessions', () => ({
 
 const { ingestAppEvents, listAppEventLog, decodeAppEventCursor, asTestEvents } = await import('./app-events');
 const { drainTriggerExecutionQueue } = await import('./trigger-scheduler');
-const { headPosition } = await import('../../events/log');
+const eventCount = async (projectId: string) =>
+  Number((await db.select({ n: sql<number>`count(*)::int` }).from(workspaceEvents).where(eq(workspaceEvents.projectId, projectId)))[0]!.n);
 const drain = () => drainTriggerExecutionQueue(new Date());
 
 let project: SeededProject;
@@ -132,10 +133,10 @@ test('a test event takes the real path with a test- id, carries event.test, gets
   expect(events[1]!.id).toMatch(/^test-[0-9a-f-]{36}$/);
   expect(asTestEvents([{ name: 'x', id: 'test-already' }])[0]!.id).toBe('test-already');
 
-  const head = await headPosition(project.project_id);
+  const head = await eventCount(project.project_id);
   const sent = await ingest('watcher', events.slice(0, 1), { test: true });
   expect(sent).toMatchObject({ triggers: 1, accepted: 1, unmatched: 0 });
-  expect(await headPosition(project.project_id)).toBe(head);
+  expect(await eventCount(project.project_id)).toBe(head);
   const listed = await listAppEventLog({ projectId: project.project_id, appId: appIds.watcher!, limit: 10, eventId: 'test-msg-7' });
   expect(listed.events.map((e) => [e.id, e.test, e.trigger, e.status])).toEqual([['test-msg-7', true, 'bank-reply', 'pending']]);
 

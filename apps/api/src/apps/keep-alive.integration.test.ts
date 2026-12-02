@@ -8,7 +8,7 @@
  * queue is real.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accounts, appArtifacts, appDeploymentEvents, appDeployments, appRuntimes, apps, projectTriggerRuntime, projects, workspaceEventHeads, workspaceEventKeys, workspaceEvents } from '@kortix/db';
+import { accounts, appArtifacts, appDeploymentEvents, appDeployments, appRuntimes, apps, projectTriggerRuntime, projects, workspaceEventUsage, workspaceEventKeys, workspaceEvents } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
@@ -96,7 +96,7 @@ async function cleanup(): Promise<void> {
   for (const projectId of [PROJECT_ID, OTHER_PROJECT_ID]) {
     await db.delete(workspaceEventKeys).where(eq(workspaceEventKeys.projectId, projectId));
     await db.delete(workspaceEvents).where(eq(workspaceEvents.projectId, projectId));
-    await db.delete(workspaceEventHeads).where(eq(workspaceEventHeads.projectId, projectId));
+    await db.delete(workspaceEventUsage).where(eq(workspaceEventUsage.projectId, projectId));
     await db.delete(projectTriggerRuntime).where(eq(projectTriggerRuntime.projectId, projectId));
     await db.update(apps).set({ activeDeploymentId: null }).where(eq(apps.projectId, projectId));
     await db.delete(apps).where(eq(apps.projectId, projectId));

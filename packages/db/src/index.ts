@@ -86,7 +86,7 @@ export {
   projectTriggerAdmissions,
   projectMonitorEvents,
   workspaceEvents,
-  workspaceEventHeads,
+  workspaceEventUsage,
   workspaceEventKeys,
   projectMonitorBoxes,
   sessionLifecycleCommands,

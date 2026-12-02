@@ -315,13 +315,16 @@ export async function discoverTasks(
     .map((file) => file.slice(0, Math.max(0, file.length - '/task.toml'.length)))
     .sort();
   const top = folders.filter((folder) => !folders.some((other) => other !== folder && under(folder, other) && other.length < folder.length));
-  // Batch cold-store metadata instead of paying one host round trip per file.
-  await tree.prefetch?.(
-    paths.filter((path) => top.some((folder) => {
-      const relative = folder ? path.slice(folder.length + 1) : path;
-      return under(path, folder) && /^(task\.toml|instruction\.md|environment\/Dockerfile|tests\/Dockerfile|steps\/[^/]+\/instruction\.md)$/.test(relative);
-    })),
-  );
+  // Match metadata against its own ancestors, not every task in the repo.
+  const taskFolders = new Set(top);
+  const metadata = /^(task\.toml|instruction\.md|environment\/Dockerfile|tests\/Dockerfile|steps\/[^/]+\/instruction\.md)$/;
+  await tree.prefetch?.(paths.filter((file) => {
+    if (taskFolders.has('') && metadata.test(file)) return true;
+    for (let cut = file.lastIndexOf('/'); cut > 0; cut = file.lastIndexOf('/', cut - 1)) {
+      if (taskFolders.has(file.slice(0, cut)) && metadata.test(file.slice(cut + 1))) return true;
+    }
+    return false;
+  }));
   const out: DiscoveredTask[] = [];
   for (const folder of top) {
     try {

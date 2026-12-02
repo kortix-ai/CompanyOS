@@ -503,9 +503,16 @@ export async function listFiles(row: ArtifactRow, at?: string): Promise<Array<{ 
     // ponytail: one stat per file, 16 at a time; use listing ETags if storage adds them.
     for (let i = 0; i < entries.length; i += 16) {
       files.push(...await Promise.all(entries.slice(i, i + 16).map(async (e) => {
-        const stat = await statVolumeFile(volume, e.path, at);
-        return { path: e.path.slice(prefix.length), size: stat.size, content_type: contentTypeFor(e.path), revision: await fileRevision(volume, e.path, stat.version, at) };
-      })));
+        try {
+          const stat = await statVolumeFile(volume, e.path, at);
+          return { path: e.path.slice(prefix.length), size: stat.size, content_type: contentTypeFor(e.path), revision: await fileRevision(volume, e.path, stat.version, at) };
+        } catch (err) {
+          // Files can disappear after listing, including during a versionless content read.
+          if (err instanceof DriveStorageError && err.status === 404
+            && err.code !== 'volume_not_found' && err.code !== 'read_point_gone') return null;
+          throw err;
+        }
+      })).then(files => files.filter(file => file !== null)));
     }
     return files.sort((a, b) => a.path.localeCompare(b.path));
   }, () => []);

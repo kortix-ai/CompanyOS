@@ -12,6 +12,7 @@ let stat: VolumeFileStat;
 let cssVersion: string;
 let activeStats = 0;
 let peakStats = 0;
+let storageFailure: { endpoint: string; status: number; code?: string } | undefined;
 mock.module('../shared/db', () => ({ db: {} }));
 mock.module('../drives/limits', () => ({ assertDriveFilesFit() {}, assertDriveWriteFits() {}, forgetDriveUsage() {} }));
 mock.module('../drives/service', () => ({
@@ -27,6 +28,9 @@ mock.module('../shared/platinum', () => ({
   platinumFetch: async (path: string) => {
     const url = new URL(path, 'https://storage.example.test');
     requests.push(url);
+    if (storageFailure && url.pathname.endsWith(storageFailure.endpoint)
+      && url.searchParams.get('path') === '/site/style.css')
+      return Response.json({ error: 'Synthetic storage failure', code: storageFailure.code }, { status: storageFailure.status });
     if (url.pathname.endsWith('/files/stat')) {
       activeStats++;
       peakStats = Math.max(peakStats, activeStats);
@@ -53,6 +57,7 @@ const file = (path: string, size = 20, mtime = 1000): VolumeEntry => ({ path, ty
 
 beforeEach(() => {
   requests.length = 0;
+  storageFailure = undefined;
   activeStats = peakStats = 0;
   entries = [file('/site/index.html'), file('/site/style.css')];
   stat = { ...file('/site/index.html'), version: 'entry-v1' };
@@ -107,6 +112,31 @@ test('single-file listing hashes bytes when storage has no version, even with pr
   expect((await listFiles(artifact('/site', false)))[0]?.revision).toBe(require('node:crypto').createHash('sha256').update('synthetic bytes').digest('hex'));
   expect(requests[1]?.pathname).toEndWith('/files/content');
   expect(requests[0]?.searchParams.has('at')).toBe(false);
+});
+
+test('a file removed between listing and stat does not hide the remaining artifact files', async () => {
+  storageFailure = { endpoint: '/files/stat', status: 404 };
+  expect((await listFiles(artifact())).map(file => file.path)).toEqual(['index.html']);
+});
+
+test('a versionless file removed between stat and read does not hide the remaining artifact files', async () => {
+  cssVersion = '';
+  storageFailure = { endpoint: '/files/content', status: 404 };
+  expect((await listFiles(artifact())).map(file => file.path)).toEqual(['index.html']);
+});
+
+test('a missing volume or expired snapshot remains an authoritative listing failure', async () => {
+  for (const code of ['volume_not_found', 'read_point_gone']) {
+    storageFailure = { endpoint: '/files/stat', status: code === 'read_point_gone' ? 409 : 404, code };
+    await expect(listFiles(artifact(), 'snapshot')).rejects.toMatchObject({ status: 404, code });
+  }
+});
+
+test('file permission and transport failures still reject the listing', async () => {
+  for (const status of [403, 500]) {
+    storageFailure = { endpoint: '/files/stat', status };
+    await expect(listFiles(artifact())).rejects.toMatchObject({ status: 503 });
+  }
 });
 
 test('folder stats are bounded and never fetch asset bodies', async () => {

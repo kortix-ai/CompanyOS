@@ -265,6 +265,32 @@ test('unsupported fake DOM keeps legacy Apps behavior without requiring layout A
   }
 });
 
+test('fullscreen targets the live pooled document, not its route slot', async () => {
+  const pool = await import('./app-preview-pool');
+  pool.ensureFrame('artifact:fullscreen:current', 'https://fullscreen.example.test/', attributes);
+  const frame = frames().find(frame => frame.dataset.frameKey === 'artifact:fullscreen:current');
+  if (!frame) throw new Error('Missing pooled frame');
+  let fullscreen: FakeElement | undefined;
+  Object.assign(frame, { requestFullscreen: async () => { fullscreen = frame; } });
+  const slot = document.createElement('div'); document.body.appendChild(slot);
+  const release = pool.claimFrame('artifact:fullscreen:current', slot, modal);
+  await pool.requestFrameFullscreen(slot);
+  expect(fullscreen).toBe(frame);
+  expect(frame.loads).toBe(1);
+  const viewer = document.createElement('div'); document.body.appendChild(viewer);
+  const releaseViewer = pool.claimFrame('artifact:fullscreen:current', viewer, modal);
+  fullscreen = undefined;
+  await pool.requestFrameFullscreen(slot);
+  expect(fullscreen).toBeUndefined();
+  await pool.requestFrameFullscreen(viewer);
+  expect(fullscreen).toBe(frame);
+  releaseViewer();
+  release();
+  fullscreen = undefined;
+  await pool.requestFrameFullscreen(slot);
+  expect(fullscreen).toBeUndefined();
+});
+
 test('claimed thumbnail dimensions belong to its canvas classes, not pool defaults', async () => {
   const pool = await import('./app-preview-pool');
   pool.ensureFrame('thumbnail:1', 'https://thumbnail.example.test/', attributes);

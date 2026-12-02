@@ -209,6 +209,13 @@ export function claimFrame(key: string, slot: HTMLElement, placement: FramePlace
   };
 }
 
+/** Fullscreen the document a slot currently shows, including a buffered old revision or body portal. */
+export function requestFrameFullscreen(slot: HTMLElement): Promise<void> | undefined {
+  for (const entry of entries.values()) {
+    if (entry.claims.at(-1)?.slot === slot) return entry.frame.requestFullscreen?.();
+  }
+}
+
 /** Restyle the current claim of `slot` (a card's scale changes as it is measured). */
 export function restyleFrame(key: string, slot: HTMLElement, placement: FramePlacement): void {
   const entry = entries.get(key);

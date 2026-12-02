@@ -3,7 +3,7 @@
 import type { ArtifactVersion } from '@kortix/sdk';
 import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
-import { pruneFrames, reloadFrame } from '@kortix/ui/apps';
+import { pruneFrames, reloadFrame, requestFrameFullscreen } from '@kortix/ui/apps';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -572,7 +572,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                       <FilePdfIcon /> {t('exportPdf')}
                     </DropdownMenuItem>
                   ) : (
-                    <DropdownMenuItem onSelect={() => frame.current?.requestFullscreen?.()}>
+                    <DropdownMenuItem onSelect={() => { if (frame.current) void requestFrameFullscreen(frame.current); }}>
                       <CornersOutIcon /> {t('fullScreen')}
                     </DropdownMenuItem>
                   )}

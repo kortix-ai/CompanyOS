@@ -27,7 +27,10 @@ Their `/workspace` files are not visible in Drive or other sessions.
 | `/drives/<name>` | any other folder a workspace admin granted to this agent | as granted |
 
 - Look in `/drives/me` for the user's context before you ask them for it.
-- Readable deliverables follow `<deliverables>
+- Never copy personal files into another mount or shared folder unless the user asks.
+</layout>
+
+<deliverables>
 Load `kortix-artifacts`: readable deliverables default to published doc/HTML
 artifacts shown with `show`. Their files already live in Drive; no duplicate
 Markdown under `From sessions`.

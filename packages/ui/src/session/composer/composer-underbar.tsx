@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from '../../i18n';
+import { cn } from '../../lib/utils';
 import { useUiHostConfig } from '../../providers/ui-provider';
 
 import type { SessionLogMessage } from '@kortix/sdk';
@@ -91,6 +92,8 @@ export interface ComposerUnderbarProps {
    * no model or effort picker and no overrides gear. Unset: the agent picker.
    */
   chatInput?: Omit<ChatInputControlProps, 'agents' | 'selectedAgent' | 'onAgentChange' | 'unavailableHint' | 'agentLocked'>;
+  /** A dictation take is running: keep the row's height, show nothing, take no input. */
+  hidden?: boolean;
 }
 
 export function ComposerUnderbar({
@@ -114,6 +117,7 @@ export function ComposerUnderbar({
   toolbarSlot,
   agentsSlot,
   chatInput,
+  hidden = false,
 }: ComposerUnderbarProps) {
   const t = useTranslations('threads');
   const { contextMeterEnabled } = useUiHostConfig();
@@ -153,12 +157,16 @@ export function ComposerUnderbar({
     // buttons stayed 32px on touch while the identical controls inside
     // `.kortix-composer-toolbar` were 40px.
     <div
-      className={
+      // A dictation take hides the row but keeps its height, so the card does not move.
+      inert={hidden}
+      aria-hidden={hidden || undefined}
+      className={cn(
         inline
           ? // `shrink-0`: the model name truncates first (`ModelSelector`), never the agent.
             'kortix-composer-underbar flex shrink-0 items-center gap-1 [&_button]:rounded-full'
-          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full'
-      }
+          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full',
+        hidden && 'invisible',
+      )}
     >
       <div className="flex min-w-0 items-center gap-1">
         {mentionCategories?.length && onMentionCategory ? (

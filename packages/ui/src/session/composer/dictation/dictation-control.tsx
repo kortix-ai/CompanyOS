@@ -8,9 +8,6 @@ import Hint from '../../../primitives/hint';
 import type { ComposerDictation } from './use-composer-dictation';
 
 /** The composer's other icon buttons: round, a press scale, color on hover. */
-export const ICON_BUTTON =
-  'shrink-0 rounded-full p-0 hit-area-3 text-muted-foreground hover:text-foreground transition-[color,background-color,scale] active:scale-[0.96] active:duration-(--duration-normal) duration-(--duration-fast) ease-out motion-reduce:active:scale-100';
-
 /**
  * The composer's microphone: one ghost button before Send. Once a take runs,
  * `DictationBar` replaces the whole toolbar row and this draws nothing.

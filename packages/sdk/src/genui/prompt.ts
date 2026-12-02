@@ -25,7 +25,7 @@ Answer in this reply; never ask first. When a missing detail (dates, budget) cha
 say so in one sentence, and give the whole answer. Never assume what the request already says (a weekend is both days).
 Never reply with only questions, and never put questions in a Checklist.
 
-Plan sections first. Run ONE web_search batch for routes, times, prices and rules, ONE image_search for photos, and bash for coordinates (see Rules).
+Plan sections. First run ONE web_search batch for routes, times, prices and rules, ONE image_search for photos, and bash for coordinates (see Rules).
 
 ## Pick the block from the content
 

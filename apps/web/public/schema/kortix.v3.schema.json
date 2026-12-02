@@ -623,7 +623,8 @@
                   "type": "string"
                 },
                 "minItems": 1,
-                "maxItems": 2
+                "maxItems": 2,
+                "description": "One or two explicit provider/model alternatives when the selected model has no shared capacity. No implicit fallback is added."
               },
               "session_key": {
                 "type": "string",
@@ -1598,7 +1599,8 @@
                       "type": "string"
                     },
                     "minItems": 1,
-                    "maxItems": 2
+                    "maxItems": 2,
+                    "description": "One or two explicit provider/model alternatives when the selected model has no shared capacity. No implicit fallback is added."
                   },
                   "session_key": {
                     "type": "string",

@@ -75,12 +75,12 @@ test('initialize and tools/list name the authenticator tools', async () => {
 test('add a key, get its code, list without secrets, remove it', async () => {
   const added = await call(account(), 'add_account', { uri: EXAMPLE_URI });
   expect(added.isError).toBeUndefined();
-  expect(added.structuredContent).toMatchObject({ label: 'Example (otto@example.test)', issuer: 'Example', result: 'added', code: totp(EXAMPLE_KEY, now).code });
+  expect(added.structuredContent).toMatchObject({ label: 'Example (otto@example.test)', issuer: 'Example', result: 'added', caller_only: { code: totp(EXAMPLE_KEY, now).code } });
   expect(JSON.stringify(added)).not.toContain('JBSWY3DPEHPK3PXP');
   expect(decodeAccountState(current(), 'authenticator').data).toMatchObject({ entries: [{ label: 'Example (otto@example.test)' }] });
 
   const code = await call(current(), 'get_code', { issuer: 'example' });
-  expect(code.structuredContent).toEqual({ id: added.structuredContent.id, label: 'Example (otto@example.test)', code: totp(EXAMPLE_KEY, now).code, expires_in_seconds: 30 });
+  expect(code.structuredContent).toEqual({ id: added.structuredContent.id, label: 'Example (otto@example.test)', caller_only: { code: totp(EXAMPLE_KEY, now).code }, expires_in_seconds: 30 });
 
   const listed = await call(current(), 'list_accounts');
   expect(listed.structuredContent.accounts).toEqual([
@@ -97,7 +97,7 @@ test('a screenshot of the QR code adds the key it holds', async () => {
   const png = readFileSync(join(import.meta.dir, '../../__tests__/fixtures/otpauth-qr-screenshot.png'));
   const added = await call(account(), 'add_account', { qr_image: `data:image/png;base64,${png.toString('base64')}` });
   expect(added.isError).toBeUndefined();
-  expect(added.structuredContent).toMatchObject({ issuer: 'Example', account: 'otto@example.test', code: totp(EXAMPLE_KEY, now).code });
+  expect(added.structuredContent).toMatchObject({ issuer: 'Example', account: 'otto@example.test', caller_only: { code: totp(EXAMPLE_KEY, now).code } });
 
   const notAnImage = await call(account(), 'add_account', { qr_image: Buffer.from('hello').toString('base64') });
   expect(notAnImage.isError).toBe(true);
@@ -112,7 +112,7 @@ test('the same secret again is unchanged; a new secret for the same login replac
   expect(rekeyed.structuredContent).toMatchObject({ id: first.structuredContent.id, result: 'replaced' });
   expect((stored!.data as { entries: unknown[] }).entries).toHaveLength(1);
   const code = await call(current(), 'get_code', { id: first.structuredContent.id });
-  expect(code.structuredContent.code).toBe(totp({ ...EXAMPLE_KEY, secret: 'GEZDGNBVGY3TQOJQ' }, now).code);
+  expect(code.structuredContent.caller_only.code).toBe(totp({ ...EXAMPLE_KEY, secret: 'GEZDGNBVGY3TQOJQ' }, now).code);
 });
 
 test('get_code waits for the next code when the current one is about to expire', async () => {
@@ -120,7 +120,7 @@ test('get_code waits for the next code when the current one is about to expire',
   now = START + 25_000; // 5 s left in the window
   const code = await call(current(), 'get_code', { issuer: 'Example' });
   expect(waits).toEqual([5_250]);
-  expect(code.structuredContent).toMatchObject({ code: totp(EXAMPLE_KEY, START + 30_000).code, expires_in_seconds: 30 });
+  expect(code.structuredContent).toMatchObject({ caller_only: { code: totp(EXAMPLE_KEY, START + 30_000).code }, expires_in_seconds: 30 });
 
   now = START + 40_000; // 20 s left: no wait
   waits.length = 0;
@@ -130,21 +130,21 @@ test('get_code waits for the next code when the current one is about to expire',
 
 test('recovery codes are saved, handed out once each, and replaced by a new set', async () => {
   await call(account(), 'add_account', { uri: EXAMPLE_URI });
-  const saved = await call(current(), 'save_recovery_codes', { issuer: 'Example', recovery_codes: 'aaaa-1111\n bbbb 2222 \n\ncccc-3333\naaaa-1111' });
+  const saved = await call(current(), 'save_recovery_codes', { issuer: 'Example', recovery_codes: ['aaaa-1111', ' bbbb  2222 ', '', 'cccc-3333', 'aaaa-1111'] });
   expect(saved.structuredContent).toMatchObject({ saved: 3, recovery_codes_left: 3, key: { type: 'totp', digits: 6, period: 30 } });
   expect(JSON.stringify(saved)).not.toContain('aaaa-1111');
 
   const one = await call(current(), 'use_recovery_code', { issuer: 'Example' });
-  expect(one.structuredContent).toMatchObject({ code: 'aaaa-1111', recovery_codes_left: 2, warning: expect.stringContaining('2 recovery codes left') });
+  expect(one.structuredContent).toMatchObject({ caller_only: { code: 'aaaa-1111' }, recovery_codes_left: 2, warning: expect.stringContaining('2 recovery codes left') });
   const two = await call(current(), 'use_recovery_code', { issuer: 'Example' });
-  expect(two.structuredContent.code).toBe('bbbb 2222');
+  expect(two.structuredContent.caller_only.code).toBe('bbbb 2222');
   await call(current(), 'use_recovery_code', { issuer: 'Example' });
   const none = await call(current(), 'use_recovery_code', { issuer: 'Example' });
   expect(none.isError).toBe(true);
   expect(none.content[0]!.text).toContain('no unused recovery codes');
 
   await call(current(), 'save_recovery_codes', { issuer: 'Example', recovery_codes: ['dddd-4444'] });
-  expect((await call(current(), 'use_recovery_code', { issuer: 'Example' })).structuredContent.code).toBe('dddd-4444');
+  expect((await call(current(), 'use_recovery_code', { issuer: 'Example' })).structuredContent.caller_only.code).toBe('dddd-4444');
 });
 
 test('recovery codes for a site without an authenticator key get their own entry', async () => {
@@ -153,7 +153,7 @@ test('recovery codes for a site without an authenticator key get their own entry
   const code = await call(current(), 'get_code', { issuer: 'Bank' });
   expect(code.isError).toBe(true);
   expect(code.content[0]!.text).toContain('recovery codes only');
-  expect((await call(account(), 'save_recovery_codes', { codes: ['x'] })).content[0]!.text).toContain('give issuer');
+  expect((await call(account(), 'save_recovery_codes', { recovery_codes: ['x'] })).content[0]!.text).toContain('give issuer');
 });
 
 test('a counter-based (hotp) key gives the next code on every call, never one twice', async () => {
@@ -161,15 +161,15 @@ test('a counter-based (hotp) key gives the next code on every call, never one tw
   // JBSWY3DPEHPK3PXP is base32 for "Hello!" followed by 0xDEADBEEF.
   const seed = Buffer.from([0x48, 0x65, 0x6c, 0x6c, 0x6f, 0x21, 0xde, 0xad, 0xbe, 0xef]);
   const expected = (counter: number) => hotp(seed, counter, 6, 'SHA1');
-  expect(added.structuredContent).toMatchObject({ key: { type: 'hotp', digits: 6 }, code: expected(5), counter: 5 });
+  expect(added.structuredContent).toMatchObject({ key: { type: 'hotp', digits: 6 }, caller_only: { code: expected(5) }, counter: 5 });
   expect(added.structuredContent.expires_in_seconds).toBeUndefined();
-  expect((await call(current(), 'get_code', { issuer: 'Vault' })).structuredContent).toMatchObject({ code: expected(6), counter: 6 });
-  expect((await call(current(), 'get_code', { issuer: 'Vault' })).structuredContent).toMatchObject({ code: expected(7), counter: 7 });
+  expect((await call(current(), 'get_code', { issuer: 'Vault' })).structuredContent).toMatchObject({ caller_only: { code: expected(6) }, counter: 6 });
+  expect((await call(current(), 'get_code', { issuer: 'Vault' })).structuredContent).toMatchObject({ caller_only: { code: expected(7) }, counter: 7 });
   const bare = await call(current(), 'add_account', { secret: 'GEZDGNBVGY3TQOJQ', issuer: 'Door', type: 'hotp' });
   expect(bare.structuredContent).toMatchObject({ key: { type: 'hotp', digits: 6 }, counter: 0 });
   // A retried add keeps the counter where it is.
   const retried = await call(current(), 'add_account', { uri: 'otpauth://hotp/Vault:otto?secret=JBSWY3DPEHPK3PXP&issuer=Vault&counter=5' });
-  expect(retried.structuredContent).toMatchObject({ result: 'unchanged', code: expected(8), counter: 8 });
+  expect(retried.structuredContent).toMatchObject({ result: 'unchanged', caller_only: { code: expected(8) }, counter: 8 });
   // The same secret as a time-based key is another entry, not a retry.
   const asTotp = await call(current(), 'add_account', { secret: 'JBSWY3DPEHPK3PXP', issuer: 'Elsewhere' });
   expect(asTotp.structuredContent).toMatchObject({ result: 'added', key: { type: 'totp' } });
@@ -196,7 +196,42 @@ test('add_account also waits rather than return a code about to expire', async (
   now = START + 27_000;
   const added = await call(account(), 'add_account', { uri: EXAMPLE_URI });
   expect(waits).toEqual([3_250]);
-  expect(added.structuredContent).toMatchObject({ code: totp(EXAMPLE_KEY, START + 30_000).code, expires_in_seconds: 30 });
+  expect(added.structuredContent).toMatchObject({ caller_only: { code: totp(EXAMPLE_KEY, START + 30_000).code }, expires_in_seconds: 30 });
+});
+
+test('every code is caller-only, so a held call never stores it', async () => {
+  const added = await call(account(), 'add_account', { uri: EXAMPLE_URI });
+  const code = await call(current(), 'get_code', { issuer: 'Example' });
+  await call(current(), 'save_recovery_codes', { issuer: 'Example', recovery_codes: ['rrrr-1111'] });
+  const recovery = await call(current(), 'use_recovery_code', { issuer: 'Example' });
+  for (const result of [added, code, recovery]) {
+    const { caller_only, ...shown } = result.structuredContent;
+    expect(caller_only.code).toMatch(/^(\d{6}|rrrr-1111)$/);
+    expect(JSON.stringify(shown)).not.toContain(caller_only.code);
+  }
+});
+
+test('names longer than 200 characters, an oversized URI or secret, and undeclared seed names are refused', async () => {
+  const long = 'x'.repeat(201);
+  for (const args of [
+    { uri: EXAMPLE_URI, label: long },
+    { secret: 'JBSWY3DPEHPK3PXP', issuer: long },
+    { secret: 'JBSWY3DPEHPK3PXP', account: long },
+    { uri: `${EXAMPLE_URI}&x=${'y'.repeat(2048)}` },
+    { secret: 'A'.repeat(129) },
+    { uri: `otpauth://totp/${long}:otto?secret=JBSWY3DPEHPK3PXP` },
+  ]) {
+    const refused = await call(account(), 'add_account', args);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toMatch(/longer than/);
+  }
+  expect((await call(account(), 'save_recovery_codes', { issuer: long, recovery_codes: ['a'] })).content[0]!.text).toContain('longer than 200');
+  // The tool reads only its declared arguments: a seed under another name is no key at all.
+  for (const name of ['key', 'setup_key', 'otpauth_uri']) {
+    const ignored = await call(account(), 'add_account', { [name]: name === 'otpauth_uri' ? EXAMPLE_URI : 'JBSWY3DPEHPK3PXP' });
+    expect(ignored.content[0]!.text).toContain('give either uri');
+  }
+  expect(stored).toBeNull();
 });
 
 test('a bad secret and an unknown key are tool errors', async () => {

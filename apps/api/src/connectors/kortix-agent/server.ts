@@ -22,7 +22,6 @@ const SERVICE_TITLES: Record<KortixAgentService, string> = {
   authenticator: 'Kortix Agent Authenticator',
 };
 
-
 type Answer = { status: number; body: unknown; headers?: Record<string, string> };
 interface Rpc { id: string | number; method: string; params: Record<string, unknown> }
 
@@ -43,7 +42,6 @@ function toolResult(output: unknown): Record<string, unknown> {
 }
 
 const toolError = (message: string) => ({ content: [{ type: 'text', text: message }], isError: true });
-
 
 let clock = () => Date.now();
 let sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

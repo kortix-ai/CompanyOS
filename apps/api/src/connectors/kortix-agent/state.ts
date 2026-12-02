@@ -30,6 +30,9 @@ export interface AccountState<D = Record<string, unknown>> {
 
 export class InvalidAccountToken extends Error {}
 
+/** An account's state never grows past this many bytes of JSON. */
+export const ACCOUNT_STATE_MAX_BYTES = 1024 * 1024;
+
 export function encodeAccountState(state: AccountState): string {
   const { projectId, ...rest } = state;
   return `${PREFIX}.${projectId}.${encryptProjectSecret(projectId, JSON.stringify(rest))}`;
@@ -76,6 +79,8 @@ const updateStored: StateStore = (state, mutate) =>
     // The stored row is the truth; the Bearer this call carried may be a few writes old.
     const current = row ? (decodeAccountState(decryptProjectSecret(state.projectId, row.valueEnc), state.service) as typeof state) : state;
     const next = { ...current, data: mutate(current.data) };
+    const bytes = Buffer.byteLength(JSON.stringify(next.data));
+    if (bytes > ACCOUNT_STATE_MAX_BYTES) throw new Error(`the account state would be ${bytes} bytes; the limit is ${ACCOUNT_STATE_MAX_BYTES}`);
     // The credential column holds the token encrypted once more, as every connection credential is.
     const valueEnc = encryptProjectSecret(state.projectId, encodeAccountState(next as AccountState));
     if (row) {

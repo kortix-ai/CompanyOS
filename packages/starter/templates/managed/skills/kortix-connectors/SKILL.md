@@ -170,13 +170,14 @@ Turn on two-factor on a site:
    # The "can't scan? enter this key" text:
    kortix connectors call $A add_account '{"secret":"<setup key>","issuer":"GitHub","account":"<login>"}'
    ```
-3. Type the returned `code` into the site to finish the setup.
+3. Type the returned `caller_only.code` into the site to finish the setup.
+   Every code comes back under `caller_only`: an approver never sees it.
 4. When the site shows recovery (backup) codes, store them all:
    `kortix connectors call $A save_recovery_codes '{"issuer":"GitHub","recovery_codes":["…","…"]}'`.
 
 Sign in when a site asks for the code:
-`kortix connectors call $A get_code '{"issuer":"GitHub"}'`. Type `code` at
-once. It has at least 8 seconds left; the tool waits for a new code when the
+`kortix connectors call $A get_code '{"issuer":"GitHub"}'`. Type
+`caller_only.code` at once. It has at least 8 seconds left; the tool waits for a new code when the
 current one is about to expire. A failed code means: call `get_code` again.
 When no code works, or the site asks for a recovery code:
 `use_recovery_code '{"issuer":"GitHub"}'`. It hands out each code once.
@@ -185,6 +186,8 @@ Rules:
 - Never write a setup key, an `otpauth://` link, a QR image or a recovery code
   into a message, a file you keep, a commit or memory. Give it only to
   `add_account` or `save_recovery_codes`, then delete the screenshot.
+- Pass only the arguments `kortix connectors show $A.<tool>` lists; any other
+  name is refused.
 - Setting up two-factor again on the same login replaces the old key
   (`result: replaced`): the site cancels the old one.
 - `list_accounts` names the stored sites. Remove a site with

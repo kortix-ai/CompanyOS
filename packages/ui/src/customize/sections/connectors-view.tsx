@@ -802,7 +802,9 @@ export function ConnectionsList({
               <Plus className="size-4" />
               {tSharing('addAccount')}
             </Button>
-          ) : (
+          ) : connector.credentialSource === 'platform' ? null : (
+            // A Kortix-minted connector keeps one account: every agent has its
+            // own key ring inside it (the Agent Authenticator).
             <Button size="sm" variant={addVariant} onClick={openAdd} disabled={disabled}>
               <Plus className="size-4" />
               {tSharing('addAccount')}

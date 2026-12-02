@@ -7231,6 +7231,7 @@ const catalog = {
     "statusNoTools": "No tools",
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
+    "perAgentKeyRings": "Each agent keeps its own key ring",
     "credentialRejected": "Credential rejected: replace it",
     "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
     "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",

@@ -22446,6 +22446,7 @@
     "statusNoTools": "无工具",
     "connectAccount": "连接",
     "notSignedIn": "未登录",
+    "perAgentKeyRings": "每个智能体都有自己的密钥环",
     "credentialRejected": "凭据被拒绝：请替换",
     "deliveryEmailFailed": "{count, plural, other {# 封邮件失败，最近一次在{time}}}",
     "deliveryMessageFailed": "{count, plural, other {# 条消息失败，最近一次在{time}}}",

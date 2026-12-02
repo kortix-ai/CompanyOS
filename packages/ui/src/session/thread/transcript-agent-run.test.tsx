@@ -297,11 +297,11 @@ describe('one "Worked for" line per run (KRTX-4975)', () => {
     mounted!.root
       .findAll((node) => node.type === 'div' && typeof node.props.className === 'string' && /(^| )hidden( |$)/.test(node.props.className))
       .some((node) => textOf(node).includes(text));
-  const mount = async (agentRun = askRun) => {
+  const mount = async (agentRun = askRun, working = false) => {
     await act(async () => {
       mounted = create(
         <QueryClientProvider client={new QueryClient()}>
-          <TranscriptTurnRow {...base(ask)} agentRun={agentRun} runTurns={askMembers} />
+          <TranscriptTurnRow {...base(ask)} agentRun={agentRun} runTurns={askMembers} isWorkingTurn={working} sessionWorking={working} />
         </QueryClientProvider>,
       );
     });
@@ -331,6 +331,13 @@ describe('one "Worked for" line per run (KRTX-4975)', () => {
   test('fold on, while the run works: no line, nothing folds', async () => {
     setFold(true);
     await mount({ ...askRun, live: true, durationMs: null });
+    expect(folds()).toHaveLength(0);
+    expect(hidden('echo n1-a')).toBe(false);
+  });
+
+  test('fold on, while the prompt\'s own turn works: no line, nothing folds', async () => {
+    setFold(true);
+    await mount(askRun, true);
     expect(folds()).toHaveLength(0);
     expect(hidden('echo n1-a')).toBe(false);
   });

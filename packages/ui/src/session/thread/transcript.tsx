@@ -2821,11 +2821,12 @@ function SessionTurnImpl(props: SessionTurnProps) {
   const { runTurns, agentRun } = props;
   // "Fold finished work" over an agent run (KRTX-4975): the run reads as one piece of work, so the
   // turn that started it draws one "Worked for" line, the run's whole time, and its own work and
-  // every report's fold under it. A report turn draws no line of its own. While the run works,
-  // nothing folds.
+  // every report's fold under it. A report turn draws no line of its own. While the turn or the
+  // run works, nothing folds and no line draws.
   const foldFinishedWork = useUserPreferencesStore((s) => s.preferences.foldFinishedWork === true);
   const [runOpen, setRunOpen] = useState(false);
-  const runFold = foldFinishedWork && agentRun && runTurns?.length && !model.working ? agentRun.live || runOpen : null;
+  const runWorking = model.working || !!agentRun?.live;
+  const runFold = foldFinishedWork && agentRun && runTurns?.length ? runWorking || runOpen : null;
   const inRunFold = useContext(RunWorkFoldContext);
   // The run's report turns, after this turn's own, each whole and in call order: its notice, its
   // steps and its words (KRTX-4732, KRTX-5238). Memoized members only need a shallow prop
@@ -3093,7 +3094,7 @@ function SessionTurnImpl(props: SessionTurnProps) {
       {/* Model switches happened while the turn worked, so they sit above
           its work and its answer, not under the answer. */}
       <TurnFallbackRows working={model.working} events={props.servedModel?.fallbacks} />
-      {runFold !== null && agentRun && !agentRun.live && (
+      {runFold !== null && agentRun && !runWorking && (
         <TurnWorkFold durationMs={agentRun.durationMs} open={runOpen} onToggle={() => setRunOpen((open) => !open)} />
       )}
       <RunWorkFoldContext.Provider value={runFold}>

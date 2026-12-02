@@ -152,6 +152,8 @@ export type FeatureFlagKey =
   | 'platinum_cache'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default; no code reads it yet. */
+  | 'config_volume'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -220,6 +222,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'review_swipe',
   'platinum_cache',
   'sidebar_rail',
+  'config_volume',
 ] as const;
 
 /**

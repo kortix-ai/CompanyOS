@@ -89,6 +89,15 @@ home region; existing sandboxes retain their placement, including on restart.
 `KORTIX_PLATINUM_US_REGION_DEFAULT=true` turns the flag on for every project
 that has made no choice. Only dev sets it (`deploy-dev.yml`).
 
+### Config volume
+
+The per-project flag `config_volume` (workspace config on one versioned Platinum
+volume instead of git) is operator-only and off by default. No code reads it
+yet. `KORTIX_CONFIG_VOLUMES=on` turns it on for every project that has made no
+choice. `KORTIX_CONFIG_VOLUMES=off` is the kill switch: the flag resolves off
+for every project, whatever is stored. Unset leaves it to each project. No
+deployment sets the variable.
+
 ### Stateless sandboxes
 
 Stateless sandboxes are the default since 2026-11-23 (the `workspace_volume`

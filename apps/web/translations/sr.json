@@ -1380,6 +1380,10 @@
         "sidebar_rail": {
           "name": "Трака са иконама",
           "description": "На рачунару, фиксна трака са иконама стоји поред бочне траке: Почетна, Претрага и Још на врху; Помоћ, Прилагоди и прекидач панела на дну. Још приказује све остале странице, а чиода на реду ставља ту страницу на траку. Када је панел скупљен, прелазак мишем преко Почетне, Простора или Прилагоди приказује панел са тим списком."
+        },
+        "config_volume": {
+          "name": "Volumen konfiguracije",
+          "description": "Konfiguracija ovog radnog prostora (kortix.yaml, agents/, skills/) nalazi se na jednom Platinum volumenu sa verzijama umesto u gitu. Nije prekidač u Podešavanjima: Kortix ga uključuje, jedan radni prostor po jedan."
         }
       },
       "channelsSwitch": {

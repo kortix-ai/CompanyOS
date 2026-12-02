@@ -1380,6 +1380,10 @@
         "sidebar_rail": {
           "name": "Barra de ícones lateral",
           "description": "No desktop, uma barra fixa de ícones fica ao lado da barra lateral: Início, Buscar e Mais no topo; Ajuda, Personalizar e o botão do painel embaixo. Mais lista todas as outras páginas, e o alfinete de uma linha coloca essa página na barra. Com o painel recolhido, passar o cursor sobre Início, Espaços ou Personalizar mostra o painel nessa lista."
+        },
+        "config_volume": {
+          "name": "Volume de configuração",
+          "description": "A configuração deste espaço de trabalho (kortix.yaml, agents/, skills/) fica em um volume Platinum versionado em vez de no git. Não é uma opção das Configurações: a Kortix ativa, um espaço de trabalho por vez."
         }
       },
       "channelsSwitch": {

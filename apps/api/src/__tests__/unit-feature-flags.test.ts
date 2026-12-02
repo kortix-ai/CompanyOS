@@ -6,6 +6,7 @@ import { FEATURE_DISABLED_CODE, featureDisabledBody } from '../feature-flags/gat
 import {
   REGISTERED_FEATURE_FLAGS,
   buildFeatureFlagCatalog,
+  configVolumesSwitch,
   isFeatureFlagKey,
   isOperatorOnlyFeatureFlag,
   resolveFeatureFlag,
@@ -407,10 +408,11 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('no flag is hidden today: hiding one is a dated, reviewed decision', () => {
+  test('one flag is hidden today: hiding one is a dated, reviewed decision', () => {
     // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
     // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
-    expect([...HIDDEN_KEYS].sort()).toEqual([]);
+    // The Config Volume Plan adds `config_volume`: operator-only until the plan graduates it.
+    expect([...HIDDEN_KEYS].sort()).toEqual(['config_volume']);
   });
 
   for (const key of HIDDEN_KEYS) {
@@ -461,6 +463,74 @@ describe('catalogHidden', () => {
       expect(f.operator_only).toBe(hidden);
       expect(isOperatorOnlyFeatureFlag(f.key)).toBe(hidden);
     }
+  });
+});
+
+describe('config_volume and KORTIX_CONFIG_VOLUMES', () => {
+  const original = config.KORTIX_CONFIG_VOLUMES;
+  const withSwitch = (value: string | undefined, run: () => void) => {
+    config.KORTIX_CONFIG_VOLUMES = value ?? '';
+    try {
+      run();
+    } finally {
+      config.KORTIX_CONFIG_VOLUMES = original;
+    }
+  };
+  const stored = (value: boolean) => ({ experimental: { config_volume: value } });
+
+  test('is an operator-only, hidden, experimental flag that no code reads yet', () => {
+    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'config_volume')!;
+    expect(def.catalogHidden).toBe(true);
+    expect(def.stability).toBe('experimental');
+    expect(def.enforcement).toBe('behavioral');
+    expect(isOperatorOnlyFeatureFlag('config_volume')).toBe(true);
+  });
+
+  test('unset: the project decides, default off', () => {
+    for (const value of [undefined, '', '  ', 'maybe']) {
+      withSwitch(value, () => {
+        expect(configVolumesSwitch()).toBeNull();
+        expect(resolveFeatureFlag({}, 'config_volume')).toBe(false);
+        expect(resolveFeatureFlag(stored(true), 'config_volume')).toBe(true);
+        expect(resolveFeatureFlag(stored(false), 'config_volume')).toBe(false);
+      });
+    }
+  });
+
+  test('on (or 1/true/yes): the default is on for a project with no choice, and an explicit false keeps one project off', () => {
+    for (const value of ['on', 'ON', ' on ', '1', 'true', 'yes']) {
+      withSwitch(value, () => {
+        expect(configVolumesSwitch()).toBe('on');
+        expect(resolveFeatureFlag({}, 'config_volume')).toBe(true);
+        expect(resolveFeatureFlag(stored(true), 'config_volume')).toBe(true);
+        expect(resolveFeatureFlag(stored(false), 'config_volume')).toBe(false);
+        expect(resolveFeatureFlag(null, 'config_volume')).toBe(true);
+      });
+    }
+  });
+
+  test('off (or 0/false/no): the kill switch, off for every project whatever is stored', () => {
+    for (const value of ['off', 'OFF', '0', 'false', 'no']) {
+      withSwitch(value, () => {
+        expect(configVolumesSwitch()).toBe('off');
+        expect(resolveFeatureFlag({}, 'config_volume')).toBe(false);
+        expect(resolveFeatureFlag(stored(true), 'config_volume')).toBe(false);
+        expect(resolveFeatureFlags(stored(true)).config_volume).toBe(false);
+        expect(buildFeatureFlagCatalog(stored(true)).map((f) => f.key)).not.toContain('config_volume');
+      });
+    }
+  });
+
+  test('absent from the catalog Settings reads while off; listed read-only (operator_only) while on', () => {
+    withSwitch(undefined, () => {
+      expect(buildFeatureFlagCatalog({}).map((f) => f.key)).not.toContain('config_volume');
+      expect(buildFeatureFlagCatalog(stored(false)).map((f) => f.key)).not.toContain('config_volume');
+      expect(buildFeatureFlagCatalog(stored(true)).find((f) => f.key === 'config_volume')).toMatchObject({
+        enabled: true,
+        overridden: true,
+        operator_only: true,
+      });
+    });
   });
 });
 

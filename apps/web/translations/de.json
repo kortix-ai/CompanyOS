@@ -1380,6 +1380,10 @@
         "sidebar_rail": {
           "name": "Icon-Leiste der Seitenleiste",
           "description": "Auf dem Desktop steht eine feste Icon-Leiste neben der Seitenleiste: oben Startseite, Suchen und Mehr, unten Hilfe, Anpassen und der Schalter für das Panel. Mehr listet alle anderen Seiten auf, und die Nadel an einer Zeile legt diese Seite auf die Leiste. Bei eingeklapptem Panel zeigt ein Hover über Startseite, Spaces oder Anpassen das Panel mit dieser Liste."
+        },
+        "config_volume": {
+          "name": "Konfigurations-Volume",
+          "description": "Die Konfiguration dieses Workspaces (kortix.yaml, agents/, skills/) liegt auf einem versionierten Platinum-Volume statt in Git. Kein Schalter in den Einstellungen: Kortix schaltet es ein, Workspace für Workspace."
         }
       },
       "channelsSwitch": {

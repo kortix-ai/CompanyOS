@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (feature flag `config_volume`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `config_volume`: the workspace config on one
+  versioned Platinum volume. Operator-only and off by default; the API lists it only while it is
+  on, and no code reads it yet. `KortixProject.experimental.config_volume` carries it.
+
 ### Added (channel delivery health; additive)
 - `getChannelDeliveryHealth(projectId)` and `kortix.project(id).channels.health()`: `GET
   /workspaces/{id}/channels/health`, one `ChannelDeliveryHealth` per channel install that has

@@ -4,9 +4,7 @@ import {
   claimOf,
   eventProducer,
   eventsFilter,
-  matchesStateFilter,
   readEventsSearch,
-  runCount,
   writeEventsSearch,
 } from './events-logic';
 import { workspaceEventHref } from './events-href';
@@ -50,17 +48,9 @@ describe('the list filter', () => {
     expect(eventsFilter({ type: 'lead created, ', subject: '' })).toEqual({});
   });
 
-  test('the state tab passes every row under All, and only a known equal state otherwise', () => {
-    expect(matchesStateFilter(undefined, 'all')).toBe(true);
-    expect(matchesStateFilter(undefined, 'failed')).toBe(false);
-    expect(matchesStateFilter('failed', 'failed')).toBe(true);
-    expect(matchesStateFilter('handled', 'failed')).toBe(false);
-  });
-
-  test('the run count is the number of handler runs, unknown while the detail loads', () => {
-    expect(runCount(undefined)).toBeNull();
-    expect(runCount({ handlers: [] })).toBe(0);
-    expect(runCount({ handlers: [{} as never, {} as never] })).toBe(2);
+  test('a state tab other than All is the server filter `handled`; All sends none', () => {
+    expect(eventsFilter({ type: '', subject: '', state: 'failed' })).toEqual({ handled: 'failed' });
+    expect(eventsFilter({ type: 'lead.*', subject: '', state: 'all' })).toEqual({ types: ['lead.*'] });
   });
 });
 

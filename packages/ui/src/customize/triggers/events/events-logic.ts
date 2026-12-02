@@ -5,11 +5,11 @@
  * testable without rendering.
  */
 
-import type { WorkspaceEvent, WorkspaceEventDetail, WorkspaceEventHandledState } from '@kortix/sdk';
+import type { WorkspaceEvent } from '@kortix/sdk';
 import type { WorkspaceEventsFilter } from '@kortix/sdk/react';
 import { LOG_TRIGGER_GLOB_RE } from '@kortix/manifest-schema';
 
-/** The state tabs, in order. `all` shows every row, also one whose state is still loading. */
+/** The state tabs, in order. Every tab but `all` is the server's `handled` filter. */
 export const EVENT_STATE_FILTERS = ['all', 'failed', 'pending', 'ignored'] as const;
 export type EventStateFilter = (typeof EVENT_STATE_FILTERS)[number];
 
@@ -52,25 +52,18 @@ export function writeEventsSearch(current: string, next: Partial<EventsSearch>):
 }
 
 /**
- * The list filter the API reads. A glob the API would refuse is left out
- * rather than sent, so a half-typed `lead.` never turns the list into an
- * error.
+ * The list filter the API reads: the type globs, the subject and the state.
+ * A glob the API would refuse is left out rather than sent, so a half-typed
+ * `lead.` never turns the list into an error.
  */
-export function eventsFilter(search: Pick<EventsSearch, 'type' | 'subject'>): WorkspaceEventsFilter {
+export function eventsFilter(search: Pick<EventsSearch, 'type' | 'subject'> & { state?: EventStateFilter }): WorkspaceEventsFilter {
   const types = search.type
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part && LOG_TRIGGER_GLOB_RE.test(part));
   const subject = search.subject.trim();
-  return { ...(types.length > 0 ? { types } : {}), ...(subject ? { subject } : {}) };
-}
-
-/** A row passes the state tab: every row under `all`; otherwise only a row whose state is known and equal. */
-export function matchesStateFilter(
-  handled: WorkspaceEventHandledState | undefined,
-  filter: EventStateFilter,
-): boolean {
-  return filter === 'all' || handled === filter;
+  const handled = search.state && search.state !== 'all' ? search.state : null;
+  return { ...(types.length > 0 ? { types } : {}), ...(subject ? { subject } : {}), ...(handled ? { handled } : {}) };
 }
 
 /** The kind of thing that produced an event, read from its `source` (`person:<id>`, `app:<slug>`, `kortix`, …). */
@@ -105,11 +98,6 @@ export function claimOf(
   const last = events.find((event) => event.type === 'work.claimed' || event.type === 'work.released');
   if (!last || last.type === 'work.released') return { claimed: false };
   return { claimed: true, source: last.source, actor: last.actor, at: last.time };
-}
-
-/** The number of handler runs an event started, for the row; null while its detail loads. */
-export function runCount(detail: Pick<WorkspaceEventDetail, 'handlers'> | undefined): number | null {
-  return detail ? detail.handlers.length : null;
 }
 
 /** `data` as readable JSON for the detail: two-space indent, `{}` when empty. */

@@ -397,7 +397,9 @@ export function RunRow({
     : null;
   // A workspace event run (any log trigger): the event it reacted to, and that event in the Events view.
   const logEvent = appEvent ? null : logEventOf(run.payload);
-  const logEventHref = logEvent ? workspaceEventHref(projectId, logEvent.id) : null;
+  // Every run that reacted to a workspace event names it (`event_id`); an older server only in a log run's payload.
+  const runEventId = run.event_id ?? logEvent?.id ?? null;
+  const logEventHref = runEventId ? workspaceEventHref(projectId, runEventId) : null;
   const replayButton = (className?: string) =>
     replay ? (
       <Button

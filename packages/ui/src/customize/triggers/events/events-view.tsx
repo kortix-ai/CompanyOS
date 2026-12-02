@@ -10,12 +10,12 @@
  * view is a link.
  *
  * Every read goes through `@kortix/sdk/react`: `useWorkspaceEvents` for the
- * list and its live tail, `useWorkspaceEventDetails` for each row's state
- * (the same cache the open event reads, so opening a row reads nothing new).
+ * list, its live tail and each row's state and run count (the list carries
+ * them; a state tab is the server's `handled` filter).
  */
 
-import type { WorkspaceEvent, WorkspaceEventDetail, WorkspaceEventHandledState } from '@kortix/sdk';
-import { useWorkspaceEventDetails, useWorkspaceEvents } from '@kortix/sdk/react';
+import type { WorkspaceEvent, WorkspaceEventHandledState } from '@kortix/sdk';
+import { useWorkspaceEvents } from '@kortix/sdk/react';
 import {
   AppWindowIcon,
   BroadcastIcon,
@@ -46,12 +46,10 @@ import {
   type EventsSearch,
   eventProducer,
   eventsFilter,
-  matchesStateFilter,
-  runCount,
 } from './events-logic';
 
-/** Events per page: each row reads its own detail for its state. */
-const PAGE_SIZE = 30;
+/** Events per page. */
+const PAGE_SIZE = 50;
 
 /** The glyph before a producer's name (law 4: automations carry a glyph, a person none). */
 const PRODUCER_GLYPH: Record<EventProducerKind, Icon | null> = {
@@ -160,14 +158,9 @@ export function EventsList({
 }) {
   const t = useTranslations('workspaceEvents');
   const filter = useMemo(() => eventsFilter(search), [search]);
-  const filtered = Boolean(filter.types || filter.subject) || search.state !== 'all';
+  const filtered = Boolean(filter.types || filter.subject || filter.handled);
   const query = useWorkspaceEvents(projectId, filter, { limit: PAGE_SIZE, live: true });
-  const events = useMemo(() => query.data?.pages.flatMap((page) => page.events) ?? [], [query.data]);
-  const details = useWorkspaceEventDetails(
-    projectId,
-    useMemo(() => events.map((event) => event.id), [events]),
-  );
-  const shown = events.filter((event) => matchesStateFilter(details.get(event.id)?.handled, search.state));
+  const shown = useMemo(() => query.data?.pages.flatMap((page) => page.events) ?? [], [query.data]);
 
   if (query.isLoading) {
     return (
@@ -193,7 +186,7 @@ export function EventsList({
       />
     );
   }
-  if (events.length === 0 && !filtered) {
+  if (shown.length === 0 && !filtered) {
     return <EmptyState icon={BroadcastIcon} title={t('emptyTitle')} description={t('emptyBody')} className="py-12" />;
   }
 
@@ -207,7 +200,6 @@ export function EventsList({
             <EventRow
               key={event.id}
               event={event}
-              detail={details.get(event.id)}
               open={event.id === openEventId}
               onOpen={() => onOpen(event.id)}
             />
@@ -236,12 +228,10 @@ export function EventsList({
 
 function EventRow({
   event,
-  detail,
   open,
   onOpen,
 }: {
   event: WorkspaceEvent;
-  detail: WorkspaceEventDetail | undefined;
   open: boolean;
   onOpen: () => void;
 }) {
@@ -252,8 +242,9 @@ function EventRow({
   const producer = eventProducer(event, viewerId);
   const Glyph = PRODUCER_GLYPH[producer.kind];
   const producerLabel = producer.kind === 'you' ? t('you') : producer.kind === 'person' ? t('member') : producer.label;
-  const handled = detail?.handled;
-  const runs = runCount(detail);
+  // An older server sends no state: the cell keeps its width and shows a dash.
+  const handled = event.handled;
+  const runs = event.handlers ?? 0;
   // Law 2: a row that needs attention writes its name in name ink; a routine event in meta ink.
   const attention = handled === 'failed' || handled === 'pending' || open;
   return (
@@ -303,7 +294,7 @@ function EventRow({
               ) : null}
             </>
           ) : (
-            <Skeleton className="h-3 w-14" />
+            <span className="text-muted-foreground">–</span>
           )}
         </span>
         <time dateTime={event.time} className={cn(LANE.time, 'text-muted-foreground')}>

@@ -64,6 +64,9 @@ export async function kortixAgentAccountRefusal(input: {
     .where(
       and(
         eq(connectorConnections.connectorId, input.connectorId),
+        // Only the shared account counts: a member-owned row is reachable by
+        // its owner alone, so it must never refuse anyone else's add.
+        eq(connectorConnections.ownerType, 'project'),
         ne(connectorConnections.status, 'revoked'),
         ne(connectorConnections.label, input.label),
       ),

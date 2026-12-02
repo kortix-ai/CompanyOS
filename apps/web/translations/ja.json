@@ -2928,7 +2928,7 @@
           "f3": "高度な RBAC + 監査ログ",
           "f4": "クラウド、VPC、またはオンプレミス",
           "f5": "BYOK、ChatGPT サブスクリプション、マネージドモデルの制御",
-          "f6": "SLA、DPA、専任サポート"
+          "f6": "SLA、専任サポート"
         }
       },
       "faq": {
@@ -2970,7 +2970,11 @@
         },
         "enterprise": {
           "question": "エンタープライズについては？",
-          "answer": "クレジットのすべてに加えて、SAML SSO、SCIM ディレクトリ同期（Okta、Microsoft Entra、JumpCloud）、高度な RBAC、監査ログ、SLA と DPA、クラウド / VPC / オンプレミスのデプロイが含まれます。ボリューム料金はお問い合わせください。"
+          "answer": "クレジットのすべてに加えて、SAML SSO、SCIM ディレクトリ同期（Okta、Microsoft Entra、JumpCloud）、高度な RBAC、監査ログ、SLA、クラウド / VPC / オンプレミスのデプロイが含まれます。ボリューム料金はお問い合わせください。"
+        },
+        "dpa": {
+          "question": "データ処理契約（DPA）に署名できますか？",
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → 法務」で署名し、署名済みの PDF もそこでダウンロードできます。署名がまだ利用できない場合は legal@kortix.com までご連絡ください。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -21623,7 +21627,10 @@
       "text1bf7b3dade91": "{value0} を管理者にしますか？",
       "textb448661eefae": "このコンソールを開き、このサーバーを管理できるようになります。",
       "text87e058c3675b": "このメールアドレスは確認されていません。アカウント {value0}（ID {value1}）の SSO プロバイダーが申告したものなので、このログインは別の人のものかもしれません。そのプロバイダーで誰がサインインするか分かっている場合にだけ管理者にしてください。",
-      "text7085530253b0": "このメールアドレスは確認されていません。このサーバーはメールなしで登録を確認するため、最初に登録した人がこのアドレスを持っています。誰が登録したか分かっている場合にだけ管理者にしてください。"
+      "text7085530253b0": "このメールアドレスは確認されていません。このサーバーはメールなしで登録を確認するため、最初に登録した人がこのアドレスを持っています。誰が登録したか分かっている場合にだけ管理者にしてください。",
+      "text56b85b1967c1": "ワークスペース · 法務",
+      "text0d26fd7a76f6": "dpa データ処理契約 データ処理補遺 data processing addendum gdpr 法務 契約 署名 サイン プライバシー",
+      "textb63ea0e1cfef": "DPA は、Kortix がこのワークスペースのために個人データを処理する条件を定めます。署名は任意です。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -27159,6 +27166,41 @@
     "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
     "openSettings": "ChatGPT の設定を開く"
   },
+  "accountDpa": {
+    "signedLabel": "データ処理契約",
+    "signedOldLabel": "データ処理契約（旧バージョン）",
+    "signedDescription": "{date} に {name} が {company} の代表として署名しました。",
+    "awaitingLabel": "Kortix の署名待ち",
+    "awaitingDescription": "{name} が {date} に署名しました。次に Kortix が署名し、PDF がここに表示されます。",
+    "openLabel": "署名の手続き中",
+    "openMineDescription": "{date} に署名を始めました。",
+    "openOtherDescription": "{name} が {date} に署名を始めました。",
+    "continue": "署名を続ける",
+    "download": "PDF をダウンロード",
+    "companyLabel": "会社の正式名称",
+    "companyDescription": "登記簿の表記どおりに入力します。",
+    "companyRequired": "会社の正式名称を入力してください。",
+    "nameLabel": "あなたの氏名",
+    "nameDescription": "ご自身のメールアドレスで署名します。",
+    "nameRequired": "氏名を入力してください。",
+    "redirectNote": "署名のため Documenso を開きます。完了後、この画面に戻ります。",
+    "replaceNote": "進行中の署名依頼を置き換えます。",
+    "sign": "DPA に署名",
+    "unavailableTitle": "ここでは DPA の署名を利用できません",
+    "unavailableDescription": "署名済みの DPA は legal@kortix.com にご依頼ください。",
+    "loadError": "DPA を読み込めませんでした。",
+    "retry": "再試行",
+    "errors": {
+      "dpa_unavailable": "ここでは DPA の署名を利用できません。",
+      "dpa_already_signed": "このワークスペースは最新の DPA に署名済みです。",
+      "dpa_awaiting_countersignature": "署名済みです。次に Kortix が署名します。",
+      "dpa_in_progress": "別の管理者が署名を始めたところです。",
+      "dpa_start_limit": "本日の署名依頼が多すぎます。明日もう一度お試しください。",
+      "documenso_error": "Documenso が応答しません。1 分後にもう一度お試しください。",
+      "generic": "署名を開始できませんでした。もう一度お試しください。",
+      "download": "PDF をダウンロードできませんでした。もう一度お試しください。"
+    }
+  },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
     "pillRunning": "コンテキストを空けています…",
@@ -27337,6 +27379,7 @@
         "help": "ヘルプ",
         "plan": "プラン",
         "usage": "使用量",
+        "legal": "法務",
         "agents": "エージェント",
         "connectors": "コネクター",
         "skills": "スキル",

@@ -2928,7 +2928,7 @@
           "f3": "Advanced RBAC + audit logs",
           "f4": "Cloud, VPC, or on-prem",
           "f5": "BYOK, ChatGPT subscription, and managed model controls",
-          "f6": "SLA, DPA & dedicated support"
+          "f6": "SLA & dedicated support"
         }
       },
       "faq": {
@@ -2970,7 +2970,11 @@
         },
         "enterprise": {
           "question": "What about Enterprise?",
-          "answer": "Everything in Credits plus SAML SSO, SCIM directory sync (Okta, Microsoft Entra, JumpCloud), advanced RBAC, audit logs, an SLA and DPA, and Cloud / VPC / on-prem deployment. Talk to us for volume pricing."
+          "answer": "Everything in Credits plus SAML SSO, SCIM directory sync (Okta, Microsoft Entra, JumpCloud), advanced RBAC, audit logs, an SLA, and Cloud / VPC / on-prem deployment. Talk to us for volume pricing."
+        },
+        "dpa": {
+          "question": "Can I sign a data processing addendum (DPA)?",
+          "answer": "Yes, on every plan, and it is optional. An owner or admin signs it in Settings → Legal and downloads the signed PDF there. Where signing is not set up yet, email legal@kortix.com."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",
@@ -21668,7 +21672,10 @@
       "text1bf7b3dade91": "Make {value0} an admin?",
       "textb448661eefae": "They open this console and manage this server.",
       "text87e058c3675b": "This email is not verified. The SSO provider of the account {value0} (id {value1}) asserted it, so this login may belong to someone else. Make it an admin only if you know who signs in through that provider.",
-      "text7085530253b0": "This email is not verified: this server confirms sign-ups without mail, so whoever signed up first holds the address. Make it an admin only if you know who signed up."
+      "text7085530253b0": "This email is not verified: this server confirms sign-ups without mail, so whoever signed up first holds the address. Make it an admin only if you know who signed up.",
+      "text56b85b1967c1": "Workspace · Legal",
+      "text0d26fd7a76f6": "dpa data processing addendum agreement gdpr legal contract sign signature privacy",
+      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -27159,6 +27166,41 @@
     "description": "ChatGPT refuses this code until device code sign-in is on. In ChatGPT, open Settings → Security and login and turn on “Enable device code sign-in for Codex”. You do this once.",
     "openSettings": "Open ChatGPT settings"
   },
+  "accountDpa": {
+    "signedLabel": "Data processing addendum",
+    "signedOldLabel": "Data processing addendum, earlier version",
+    "signedDescription": "Signed on {date} by {name} for {company}.",
+    "awaitingLabel": "Waiting for Kortix",
+    "awaitingDescription": "{name} signed on {date}. Kortix signs next, then the PDF is here.",
+    "openLabel": "Signing in progress",
+    "openMineDescription": "You started signing on {date}.",
+    "openOtherDescription": "{name} started signing on {date}.",
+    "continue": "Continue signing",
+    "download": "Download PDF",
+    "companyLabel": "Company legal name",
+    "companyDescription": "As it appears in your company register.",
+    "companyRequired": "Enter the company’s legal name.",
+    "nameLabel": "Your full name",
+    "nameDescription": "You sign with your own email address.",
+    "nameRequired": "Enter your full name.",
+    "redirectNote": "Opens Documenso to sign. You come back here when you are done.",
+    "replaceNote": "This replaces the open signing request.",
+    "sign": "Sign the DPA",
+    "unavailableTitle": "DPA signing is not set up here",
+    "unavailableDescription": "Email legal@kortix.com for a signed DPA.",
+    "loadError": "Could not load the DPA.",
+    "retry": "Try again",
+    "errors": {
+      "dpa_unavailable": "DPA signing is not set up here.",
+      "dpa_already_signed": "This workspace already signed the current DPA.",
+      "dpa_awaiting_countersignature": "You already signed. Kortix signs next.",
+      "dpa_in_progress": "Another admin started signing just now.",
+      "dpa_start_limit": "Too many signing requests today. Try again tomorrow.",
+      "documenso_error": "Documenso did not answer. Try again in a minute.",
+      "generic": "Could not start signing. Try again.",
+      "download": "Could not download the PDF. Try again."
+    }
+  },
   "contextReset": {
     "pill": "Fresh context · full history kept",
     "pillRunning": "Freeing up context…",
@@ -27337,6 +27379,7 @@
         "help": "Help",
         "plan": "Plan",
         "usage": "Usage",
+        "legal": "Legal",
         "agents": "Agents",
         "connectors": "Connectors",
         "skills": "Skills",

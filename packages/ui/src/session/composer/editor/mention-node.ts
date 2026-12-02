@@ -1,6 +1,29 @@
 import { Editor, Node, mergeAttributes } from '@tiptap/core';
 
 import { CHIP_ICON_CLASS, chipAriaLabel, chipClass, chipText, chipVisual } from '../../thread/mention-chip';
+import { agentMarkVars } from '../../../internal/components/agent-mark';
+import { pixelMark } from '../../../internal/lib/pixel-mark';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** An agent's pixel mark as DOM: the same figure `AgentMarkGlyph` draws, 14px. */
+function agentMarkSpec(slug: string) {
+  const mark = pixelMark(slug);
+  const cell = mark.width === 7 ? 2 : 1;
+  const vars = Object.entries(agentMarkVars(slug)).map(([key, value]) => `${key}: ${value}`).join('; ');
+  return [
+    `${SVG_NS} svg`,
+    {
+      'aria-hidden': 'true',
+      viewBox: `0 0 ${mark.width} ${mark.height}`,
+      'shape-rendering': 'crispEdges',
+      class: 'shrink-0',
+      style: `${vars}; width: ${mark.width * cell}px; height: ${mark.height * cell}px`,
+    },
+    [`${SVG_NS} path`, { d: mark.path, class: 'fill-(--mark-ink)' }],
+    ...(mark.ditherPath ? [[`${SVG_NS} path`, { d: mark.ditherPath, class: 'fill-(--mark-ink)', opacity: '0.5' }]] : []),
+  ];
+}
 import type { ChipKind } from '../types';
 
 export interface MentionAttrs {
@@ -81,6 +104,7 @@ export const MentionNode = Node.create({
       class: chipClass(kind),
       ...(style ? { style } : {}),
     });
+    if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug), chipText(kind, label)];
     if (!visual.iconPath) return ['span', attrs, chipText(kind, label)];
     return [
       'span',

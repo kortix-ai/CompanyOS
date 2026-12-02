@@ -20,15 +20,16 @@
 import { chalkColors } from '@kortix/shared';
 
 import { cn } from '../../lib/utils';
+import { AgentMarkGlyph, agentMarkVars } from '../../internal/components/agent-mark';
 
 /**
  * The text before a chip's name. A chip with a glyph (skill, artifact, App,
- * file, Drive file, session) shows no `@` or `/`: the glyph already says what
- * it is. A person or an agent keeps `@`, its only cue. The text the agent
+ * file, Drive file, session, an agent's pixel mark) shows no `@` or `/`:
+ * the glyph already says what it is. A person keeps `@`, its only cue. The text the agent
  * receives is built elsewhere (`serialize.ts`) and keeps its prefix.
  */
 export function chipPrefix(kind: string): string {
-  return kind === 'person' || kind === 'agent' ? '@' : '';
+  return kind === 'person' ? '@' : '';
 }
 
 /** The one place a chip's visible text is built. */
@@ -87,6 +88,8 @@ export interface ChipVisual {
   iconColor?: string;
   /** Extra classes on the glyph: the App globe is blue. */
   iconClass?: string;
+  /** An agent: its pixel mark (`pixel-mark.ts`) stands in for the glyph. */
+  agentSlug?: string;
 }
 
 /**
@@ -101,6 +104,8 @@ export function chipVisual(kind: string, label: string, value?: string): ChipVis
   switch (kind) {
     case 'app':
       return { iconPath: CHIP_ICON_PATHS.globe, iconClass: 'text-kortix-blue' };
+    case 'agent':
+      return { iconPath: null, agentSlug: value || label };
     case 'artifact':
       return { iconPath: CHIP_ICON_PATHS.cards, iconColor: ink() };
     case 'command':
@@ -165,6 +170,13 @@ export interface MentionChipProps {
  * would open a file AND toggle the bubble in one press.
  */
 function ChipIcon({ visual }: { visual: ChipVisual }) {
+  if (visual.agentSlug) {
+    return (
+      <span aria-hidden className="inline-flex shrink-0" style={agentMarkVars(visual.agentSlug)}>
+        <AgentMarkGlyph slug={visual.agentSlug} size={14} trim />
+      </span>
+    );
+  }
   if (!visual.iconPath) return null;
   return (
     <svg

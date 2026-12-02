@@ -1,0 +1,418 @@
+/**
+ * Phone channel (Telnyx). Each phone number is an ACCOUNT of the project's
+ * `kortix_phone` connector: search, buy, list, configure and release numbers
+ * here. Default, sharing and listing also work through the standard
+ * connection routes. Kortix buys every number on its own Telnyx account and
+ * charges the workspace what Telnyx bills, 1:1 (`channels/phone/billing.ts`).
+ */
+import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { type ChannelDeliveryHealth, readChannelDeliveryHealth } from '../../channels/core/delivery-health';
+import { assertPhoneSpendAllowed, chargePhoneNumberRent } from '../../channels/phone/billing';
+import {
+  insertPhoneNumberAccount,
+  listPhoneNumberAccounts,
+  loadPhoneNumberAccount,
+  normalizeE164,
+  normalizePhoneSenderPolicy,
+  type PhoneInboundCalls,
+  type PhoneNumberAccount,
+  type PhoneNumberPatch,
+  phoneConnectorState,
+  releasePhoneNumberClaim,
+  reservePhoneNumber,
+  revokePhoneNumberAccount,
+  setPhoneRentState,
+  updatePhoneNumberAccount,
+} from '../../channels/phone/numbers';
+import {
+  assignTelnyxNumberToCampaign,
+  orderTelnyxNumber,
+  releaseTelnyxNumber,
+  searchTelnyxNumbers,
+  TelnyxApiError,
+  telnyxConfigured,
+} from '../../channels/phone/telnyx-api';
+import { config } from '../../config';
+import { reconcileChannelConnectors } from '../../connectors/sync';
+import { featureDisabledBody } from '../../feature-flags/gate';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { PROJECT_ACTIONS } from '../../iam';
+import { logger } from '../../lib/logger';
+import { auth, errors, json } from '../../openapi';
+import { normalizeJsonObject } from '../../shared/json';
+import { workspaceIdParam } from '../../shared/route-params';
+import type { AppEnv } from '../../types';
+import { loadProjectAgents } from '../agents';
+import { assertProjectCapability, loadProjectForUser } from '../lib/access';
+import { AnyObject, projectsApp } from '../lib/app';
+
+type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
+
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'forward', 'voicemail', 'reject'];
+const RENT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function registerChannelPhoneRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/channels/phone/available',
+      tags: ['channels'],
+      summary: 'Search phone numbers that can be bought',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        query: z.object({
+          country: z.string().optional().openapi({ description: 'ISO country code. Default US.' }),
+          type: z.enum(['local', 'toll_free']).optional(),
+          area_code: z.string().optional(),
+          contains: z.string().optional().openapi({ description: 'Digits the number contains.' }),
+          limit: z.string().optional(),
+        }),
+      },
+      responses: { 200: json(z.any(), 'OK'), ...errors(403, 404, 502, 503) },
+    }),
+    async (c: Context<AppEnv>) => {
+      const gate = await phoneProject(c);
+      if ('response' in gate) return gate.response as never;
+      const q = c.req.query();
+      try {
+        const numbers = await searchTelnyxNumbers({
+          country: (q.country || 'US').slice(0, 2),
+          type: q.type === 'toll_free' ? 'toll_free' : 'local',
+          areaCode: q.area_code?.replace(/\D/g, '') || undefined,
+          contains: q.contains?.replace(/\D/g, '') || undefined,
+          limit: Math.min(Number(q.limit) || 10, 50),
+        });
+        return c.json({
+          numbers: numbers.map((n) => ({ phone_number: n.phone_number, region: n.region, features: n.features })),
+        });
+      } catch (err) {
+        return c.json(carrierError(err), 502);
+      }
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/channels/phone/numbers',
+      tags: ['channels'],
+      summary: 'List the phone numbers (accounts of the phone connector)',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }) },
+      responses: { 200: json(z.any(), 'OK'), ...errors(403, 404) },
+    }),
+    async (c: Context<AppEnv>) => {
+      const projectId = workspaceIdParam(c) ?? '';
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      if (!phoneChannelOn(loaded.row.metadata)) return c.json({ numbers: [], enabled: false, available: telnyxConfigured() });
+      const [accounts, health] = await Promise.all([
+        listPhoneNumberAccounts(projectId).then((all) => all.filter((a) => visibleTo(a, loaded.userId))),
+        readChannelDeliveryHealth(projectId),
+      ]);
+      return c.json({
+        numbers: accounts.map((a) => numberView(a, health.get(`phone:${a.phoneNumber}`))),
+        enabled: true,
+        available: telnyxConfigured(),
+      });
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/channels/phone/numbers',
+      tags: ['channels'],
+      summary: 'Buy a phone number (a new account of the phone connector)',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        body: { content: { 'application/json': { schema: AnyObject } } },
+      },
+      responses: { 201: json(z.any(), 'Created'), ...errors(400, 402, 403, 404, 409, 502, 503) },
+    }),
+    async (c: Context<AppEnv>) => {
+      const added = await addPhoneNumber(c);
+      if ('response' in added) return added.response as never;
+      return c.json(numberView(added.account), 201);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
+      tags: ['channels'],
+      summary: 'Update a phone number: its agent, who reaches it, what a call does, who it may contact first',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string(), connectionId: z.string() }),
+        body: { content: { 'application/json': { schema: AnyObject } } },
+      },
+      responses: { 200: json(z.any(), 'OK'), ...errors(400, 403, 404) },
+    }),
+    async (c: Context<AppEnv>) => {
+      const target = await manageableNumber(c);
+      if ('response' in target) return target.response as never;
+      let body: Record<string, unknown>;
+      try {
+        body = normalizeJsonObject(await c.req.json());
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+      const patch = await parsePatch(target.loaded, body);
+      if ('error' in patch) return c.json({ error: patch.error, code: patch.code }, 400);
+      const updated = await updatePhoneNumberAccount(target.account, patch);
+      if (!updated) return c.json({ error: 'Number not found', code: 'phone_number_not_found' }, 404);
+      return c.json(numberView(updated));
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
+      tags: ['channels'],
+      summary: 'Release a phone number: it goes back to the carrier and cannot be recovered',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string(), connectionId: z.string() }) },
+      responses: { 200: json(z.object({ ok: z.boolean() }), 'Released'), ...errors(403, 404, 502) },
+    }),
+    async (c: Context<AppEnv>) => {
+      const target = await manageableNumber(c);
+      if ('response' in target) return target.response as never;
+      try {
+        await releaseTelnyxNumber(target.account.numberId);
+      } catch (err) {
+        return c.json({ ...carrierError(err), error: `The carrier could not release ${target.account.phoneNumber}. Try again; the number stays until it is released.` }, 502);
+      }
+      await revokePhoneNumberAccount(target.account);
+      await reconcileChannelConnectors(target.account.projectId);
+      return c.json({ ok: true });
+    },
+  );
+}
+
+/** A member of a project with the phone channel on, on a server with a carrier. */
+async function phoneProject(c: Context<AppEnv>): Promise<{ response: Response } | { loaded: LoadedProject }> {
+  const projectId = workspaceIdParam(c) ?? '';
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
+  if (!phoneChannelOn(loaded.row.metadata)) return { response: c.json(featureDisabledBody('phone_channel'), 403) };
+  if (!telnyxConfigured()) {
+    return { response: c.json({ error: 'This Kortix server has no phone carrier configured.', code: 'phone_unavailable' }, 503) };
+  }
+  return { loaded };
+}
+
+async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response } | { account: PhoneNumberAccount }> {
+  const gate = await phoneProject(c);
+  if ('response' in gate) return gate;
+  const { loaded } = gate;
+  const projectId = loaded.row.projectId;
+  let body: Record<string, unknown>;
+  try {
+    body = normalizeJsonObject(await c.req.json());
+  } catch {
+    return { response: c.json({ error: 'Invalid JSON body' }, 400) };
+  }
+  const share = body.share === 'me' ? 'me' : body.share === undefined || body.share === 'project' ? 'project' : null;
+  if (!share) return { response: c.json({ error: 'share must be "me" or "project"', code: 'invalid_share' }, 400) };
+  if (share === 'project') {
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
+  }
+  const agent = await checkAgent(loaded, body.agent_name);
+  if ('error' in agent) return { response: c.json(agent, 400) };
+  const refusal = await assertPhoneSpendAllowed(projectId);
+  if (refusal) return { response: c.json({ error: refusal, code: 'insufficient_credits' }, 402) };
+
+  const country = (typeof body.country === 'string' ? body.country : 'US').toUpperCase().slice(0, 2);
+  const numberType = body.type === 'toll_free' ? 'toll_free' : 'local';
+  // A chosen number (from /available), else the first number that matches.
+  let phoneNumber = body.phone_number === undefined ? null : normalizeE164(body.phone_number);
+  if (body.phone_number !== undefined && !phoneNumber) {
+    return { response: c.json({ error: 'phone_number is not a phone number: use E.164', code: 'invalid_phone_number' }, 400) };
+  }
+  let monthlyCost = 0;
+  let upfrontCost = 0;
+  try {
+    const found = await searchTelnyxNumbers({
+      country,
+      type: numberType,
+      areaCode: typeof body.area_code === 'string' ? body.area_code.replace(/\D/g, '') || undefined : undefined,
+      contains: phoneNumber ? phoneNumber.slice(-7) : undefined,
+      limit: phoneNumber ? 20 : 1,
+    });
+    const pick = phoneNumber ? found.find((n) => n.phone_number === phoneNumber) : found[0];
+    if (!pick) {
+      return {
+        response: c.json(
+          { error: phoneNumber ? `${phoneNumber} is no longer available` : 'No number matches: try another area code or country', code: 'phone_number_unavailable' },
+          409,
+        ),
+      };
+    }
+    phoneNumber = pick.phone_number;
+    monthlyCost = pick.monthly_cost ?? 0;
+    upfrontCost = pick.upfront_cost ?? 0;
+  } catch (err) {
+    return { response: c.json(carrierError(err), 502) };
+  }
+
+  let numberId: string;
+  try {
+    numberId = (await orderTelnyxNumber({ phoneNumber, reference: `kortix:${projectId}` })).id;
+  } catch (err) {
+    return { response: c.json(carrierError(err), 502) };
+  }
+  const undo = async () => {
+    await releaseTelnyxNumber(numberId).catch(() => undefined);
+  };
+
+  await reservePhoneNumber({ projectId, phoneNumber, agentName: agent.agentName });
+  let connector = await phoneConnectorState(projectId);
+  if (!connector?.live) {
+    // The first number materializes `kortix_phone` (its claim is what the materializer reads).
+    await reconcileChannelConnectors(projectId);
+    connector = await phoneConnectorState(projectId);
+  }
+  if (!connector?.live) {
+    await releasePhoneNumberClaim(projectId, phoneNumber);
+    await undo();
+    return { response: c.json({ error: 'The phone connector could not be set up. Try again.', code: 'phone_connector_unavailable' }, 503) };
+  }
+  const account = await insertPhoneNumberAccount({
+    accountId: loaded.row.accountId,
+    projectId,
+    connectorId: connector.connectorId,
+    ownerType: share === 'me' ? 'member' : 'project',
+    ownerId: share === 'me' ? loaded.userId : null,
+    label: typeof body.label === 'string' ? body.label.trim() : null,
+    phoneNumber,
+    numberId,
+    country,
+    numberType,
+    agentName: agent.agentName,
+    createdBy: loaded.userId,
+  }).catch(async (err) => {
+    await releasePhoneNumberClaim(projectId, phoneNumber!);
+    await undo();
+    throw err;
+  });
+
+  // Setup and the first month now, then a month at each 30-day anniversary (worker/jobs/phone-usage.ts).
+  await chargePhoneNumberRent({ projectId, connectionId: account.connectionId, phoneNumber, period: 0, amount: upfrontCost + monthlyCost }).catch((err) =>
+    logger.warn('[phone] first rent charge failed; the sweep retries it', { error: String(err) }),
+  );
+  await setPhoneRentState(account.connectionId, { monthlyCost, period: 1, nextAt: new Date(Date.now() + RENT_PERIOD_MS).toISOString() });
+  // US carriers deliver a local number's texts once it is on a 10DLC campaign.
+  if (numberType === 'local' && country === 'US' && config.TELNYX_MESSAGING_CAMPAIGN_ID) {
+    await assignTelnyxNumberToCampaign(phoneNumber, config.TELNYX_MESSAGING_CAMPAIGN_ID).catch((err) =>
+      logger.warn('[phone] 10DLC campaign assignment failed', { error: String(err) }),
+    );
+  }
+  return { account };
+}
+
+async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>): Promise<PhoneNumberPatch | { error: string; code: string }> {
+  const patch: PhoneNumberPatch = {};
+  if (body.agent_name !== undefined) {
+    const agent = await checkAgent(loaded, body.agent_name);
+    if ('error' in agent) return agent;
+    patch.agentName = agent.agentName;
+  }
+  if (body.sender_policy !== undefined) {
+    const raw = body.sender_policy as Record<string, unknown> | null;
+    patch.senderPolicy = normalizePhoneSenderPolicy({
+      mode: raw?.mode === 'restricted' ? 'restricted' : 'allow_all',
+      allowedNumbers: Array.isArray(raw?.allowed_numbers) ? (raw!.allowed_numbers as string[]) : [],
+    });
+  }
+  if (body.inbound_calls !== undefined) {
+    if (!INBOUND_CALLS.includes(body.inbound_calls as PhoneInboundCalls)) {
+      return { error: 'inbound_calls is agent, forward, voicemail or reject', code: 'invalid_inbound_calls' };
+    }
+    patch.inboundCalls = body.inbound_calls as PhoneInboundCalls;
+  }
+  if (body.forward_to !== undefined) {
+    if (body.forward_to === null || body.forward_to === '') patch.forwardTo = null;
+    else {
+      const to = normalizeE164(body.forward_to);
+      if (!to) return { error: 'forward_to is not a phone number: use E.164', code: 'invalid_forward_to' };
+      patch.forwardTo = to;
+    }
+  }
+  if (body.outbound !== undefined) {
+    if (body.outbound !== 'replies_only' && body.outbound !== 'any') return { error: 'outbound is replies_only or any', code: 'invalid_outbound' };
+    patch.outbound = body.outbound;
+  }
+  if (body.greeting !== undefined) patch.greeting = typeof body.greeting === 'string' && body.greeting.trim() ? body.greeting.trim().slice(0, 1000) : null;
+  if (typeof body.label === 'string' && body.label.trim()) patch.label = body.label;
+  return patch;
+}
+
+/** The number a PATCH/DELETE names, if the caller may manage it: a shared number needs `connector.write`. */
+async function manageableNumber(c: Context<AppEnv>): Promise<{ response: Response } | { loaded: LoadedProject; account: PhoneNumberAccount }> {
+  const projectId = workspaceIdParam(c) ?? '';
+  const loaded = await loadProjectForUser(c, projectId, 'read');
+  if (!loaded) return { response: c.json({ error: 'Not found' }, 404) };
+  if (!phoneChannelOn(loaded.row.metadata)) return { response: c.json(featureDisabledBody('phone_channel'), 403) };
+  const account = await loadPhoneNumberAccount(projectId, c.req.param('connectionId') ?? '');
+  if (!account || !visibleTo(account, loaded.userId)) {
+    return { response: c.json({ error: 'Number not found', code: 'phone_number_not_found' }, 404) };
+  }
+  if (account.ownerType === 'project') {
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
+  }
+  return { loaded, account };
+}
+
+async function checkAgent(loaded: LoadedProject, requested: unknown): Promise<{ agentName: string | null } | { error: string; code: string }> {
+  if (requested === null || requested === undefined) return { agentName: null };
+  const agentName = typeof requested === 'string' && requested.trim() ? requested.trim() : null;
+  if (!agentName) return { error: 'agent_name cannot be blank', code: 'invalid_agent' };
+  const agents = await loadProjectAgents(loaded.row, { forceRefresh: true, rethrowReadErrors: true });
+  if (!agents.specs.some((agent) => agent.enabled && agent.name === agentName)) {
+    return { error: `Agent "${agentName}" is not declared or is disabled`, code: 'invalid_agent' };
+  }
+  return { agentName };
+}
+
+function visibleTo(account: PhoneNumberAccount, userId: string): boolean {
+  return account.ownerType === 'project' || account.ownerId === userId;
+}
+
+function phoneChannelOn(metadata: unknown): boolean {
+  return resolveFeatureFlag(metadata, 'phone_channel');
+}
+
+function carrierError(err: unknown) {
+  return {
+    error: err instanceof TelnyxApiError ? `The carrier refused: ${err.message}` : 'The carrier could not be reached. Try again.',
+    code: 'phone_carrier_error',
+    provider: 'telnyx',
+    upstream_status: err instanceof TelnyxApiError ? err.status : null,
+  };
+}
+
+function numberView(a: PhoneNumberAccount, delivery?: ChannelDeliveryHealth) {
+  return {
+    connection_id: a.connectionId,
+    phone_number: a.phoneNumber,
+    label: a.label,
+    country: a.country,
+    type: a.numberType,
+    share: a.ownerType === 'member' ? 'me' : 'project',
+    is_default: a.isDefault,
+    agent_name: a.agentName,
+    sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
+    inbound_calls: a.inboundCalls,
+    forward_to: a.forwardTo,
+    outbound: a.outbound,
+    greeting: a.greeting,
+    created_at: a.createdAt,
+    ...(delivery ? { delivery } : {}),
+  };
+}

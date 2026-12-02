@@ -37,7 +37,7 @@ export function registerPhoneWebhookRoutes(): void {
         ...errors(400, 401, 500),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const rawBody = await c.req.text();
       const signature = c.req.header('telnyx-signature-ed25519') ?? '';
       const timestamp = c.req.header('telnyx-timestamp') ?? '';

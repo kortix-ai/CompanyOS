@@ -45,6 +45,7 @@ import { registerChannelTelegramRoutes } from './routes/channel-telegram';
 import { registerChannelDiscordRoutes } from './routes/channel-discord';
 import { registerChannelTeamsRoutes } from './routes/channel-teams';
 import { registerChannelEmailRoutes } from './routes/channel-email';
+import { registerChannelPhoneRoutes } from './routes/channel-phone';
 import { registerChannelHealthRoutes } from './routes/channel-health';
 import { registerTurnStreamRoutes } from './routes/turn-stream';
 import { registerModelsRoutes } from './routes/models';
@@ -160,6 +161,7 @@ export function registerAllProjectRoutes(): void {
   registerChannelDiscordRoutes();
   registerChannelTeamsRoutes();
   registerChannelEmailRoutes();
+  registerChannelPhoneRoutes();
   registerChannelHealthRoutes();
   registerTurnStreamRoutes();
   registerModelsRoutes();

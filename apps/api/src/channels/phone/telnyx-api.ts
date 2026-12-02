@@ -195,6 +195,19 @@ export async function releaseTelnyxNumber(id: string): Promise<void> {
   }
 }
 
+/**
+ * Attach a number to a 10DLC campaign, so US carriers deliver its texts.
+ * A number is attached once; attaching it again is not an error.
+ */
+export async function assignTelnyxNumberToCampaign(phoneNumber: string, campaignId: string): Promise<void> {
+  try {
+    await telnyxRequest('/10dlc/phone_number_campaigns', { method: 'POST', body: { phoneNumber, campaignId } });
+  } catch (err) {
+    if (err instanceof TelnyxApiError && err.status === 409) return;
+    throw err;
+  }
+}
+
 // ── Messages ───────────────────────────────────────────────────────────────
 
 export interface TelnyxCost {

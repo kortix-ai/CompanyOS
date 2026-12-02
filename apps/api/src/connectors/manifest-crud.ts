@@ -47,7 +47,7 @@ export interface ConnectorDraft {
     | 'channel';
   /** Refuse to update an existing slug. */
   create_only?: boolean;
-  platform?: 'slack' | 'email';
+  platform?: 'slack' | 'email' | 'phone';
   app?: string;
   account?: string;
   url?: string;
@@ -201,6 +201,10 @@ export async function upsertConnectorInManifest(
     !resolveFeatureFlag(row.metadata, 'email_channel')
   ) {
     const disabled = featureDisabledBody('email_channel');
+    return { ok: false, error: disabled.error, status: 403, body: disabled };
+  }
+  if (draft.provider === 'channel' && draft.platform === 'phone' && !resolveFeatureFlag(row.metadata, 'phone_channel')) {
+    const disabled = featureDisabledBody('phone_channel');
     return { ok: false, error: disabled.error, status: 403, body: disabled };
   }
 

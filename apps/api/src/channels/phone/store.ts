@@ -234,3 +234,12 @@ export async function unchargedPhoneMessages(limit: number): Promise<PhoneMessag
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
+
+/** Messages older than `before` whose cost Telnyx has not reported: the sweep asks for it. */
+export async function unpricedPhoneMessages(before: Date, limit: number): Promise<PhoneMessageRow[]> {
+  return db
+    .select()
+    .from(phoneMessages)
+    .where(and(isNull(phoneMessages.costUsd), lt(phoneMessages.createdAt, before), sql`${phoneMessages.createdAt} > now() - interval '3 days'`))
+    .limit(limit);
+}

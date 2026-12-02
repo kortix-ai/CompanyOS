@@ -6,7 +6,7 @@ import { config } from '../../config';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { type IntegrationEvent, registerEventConsumer } from '../../integrations/event-inbox';
 import { logger } from '../../lib/logger';
-import { ensureChannelAccountSessionBinding } from '../../projects/lib/session-connector-bindings';
+import { ensureChannelAccountSessionBinding } from '../../projects/surface';
 import { db } from '../../shared/db';
 import { jsonbSafeValue } from '../../shared/jsonb-safe';
 import { projectsView } from '../../workspaces/rows';
@@ -184,7 +184,7 @@ async function planPhoneSession(projectId: string, account: PhoneNumberAccount, 
 
 /** A value the sender wrote, as a one-line JSON string that opens no tag. */
 const quoted = (value: string) =>
-  JSON.stringify(value).replace(/[<>\u0085  ]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  JSON.stringify(value).replace(/[<>\u0085\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 export function phoneEnvelope(data: PhoneEventData): ChannelEnvelope {
   const voicemail = data.voicemail;

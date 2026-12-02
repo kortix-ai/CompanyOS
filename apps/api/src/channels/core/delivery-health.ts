@@ -24,6 +24,7 @@ import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
 import { accountKeyOfWorkspace } from '../../workspaces/rows';
 import { listEmailInboxAccounts, loadEmailInboxAccountForInbox } from '../email/installs';
+import { listPhoneNumberAccounts, loadPhoneNumberAccountForNumber } from '../phone/numbers';
 
 /** One channel install of a project: the platform and the platform's id for it. */
 export interface ChannelDeliveryKey {
@@ -176,15 +177,23 @@ export interface ChannelDeliveryHealthEntry extends ChannelDeliveryHealth {
  * another member's private ("only me") inbox, hidden as on the inbox list.
  */
 export async function listChannelDeliveryHealthFor(projectId: string, userId: string): Promise<ChannelDeliveryHealthEntry[]> {
-  const [health, inboxes] = await Promise.all([readChannelDeliveryHealth(projectId), listEmailInboxAccounts(projectId)]);
+  const [health, inboxes, numbers] = await Promise.all([
+    readChannelDeliveryHealth(projectId),
+    listEmailInboxAccounts(projectId),
+    listPhoneNumberAccounts(projectId).catch(() => []),
+  ]);
   // An email entry is listed only for an inbox the reader may see now: a
   // shared one, or their own private one. A removed inbox is not listed, so
   // its last failure stays hidden too.
   const visibleInboxes = new Set(
     inboxes.filter((a) => a.ownerType === 'project' || a.ownerId === userId).map((a) => `email:${a.inboxId}`),
   );
+  const visibleNumbers = new Set(
+    numbers.filter((a) => a.ownerType === 'project' || a.ownerId === userId).map((a) => `phone:${a.phoneNumber}`),
+  );
   return [...health]
     .filter(([key]) => !key.startsWith('email:') || visibleInboxes.has(key))
+    .filter(([key]) => !key.startsWith('phone:') || visibleNumbers.has(key))
     .map(([key, value]) => {
       const at = key.indexOf(':');
       return { platform: key.slice(0, at), workspace_id: key.slice(at + 1), ...value };
@@ -220,6 +229,7 @@ export function channelOfCreatePayload(projectId: string, payload: unknown): Cha
 /** "Email (ops@example.com)", "Slack": the alert's subject. */
 async function channelTitle(key: ChannelDeliveryKey): Promise<string> {
   const label = isChannelPlatform(key.platform) ? CHANNELS[key.platform].label : key.platform;
+  if (key.platform === 'phone') return `${label} (${key.workspaceId})`;
   if (key.platform !== 'email') return label;
   const inbox = await loadEmailInboxAccountForInbox(key.projectId, key.workspaceId).catch(() => null);
   return inbox ? `${label} (${inbox.email})` : label;
@@ -231,6 +241,12 @@ async function channelTitle(key: ChannelDeliveryKey): Promise<string> {
  * only while they may still read the project.
  */
 async function channelOwners(accountId: string, key: ChannelDeliveryKey): Promise<string[]> {
+  if (key.platform === 'phone') {
+    const number = await loadPhoneNumberAccountForNumber(key.projectId, key.workspaceId).catch(() => null);
+    if (!number || number.ownerType === 'project') return projectManagerUserIds(accountId, key.projectId);
+    if (!number.ownerId) return [];
+    return (await mayReadProjects(number.ownerId, accountId, [key.projectId])).has(key.projectId) ? [number.ownerId] : [];
+  }
   if (key.platform !== 'email') return projectManagerUserIds(accountId, key.projectId);
   const inbox = await loadEmailInboxAccountForInbox(key.projectId, key.workspaceId).catch(() => null);
   // An inbox with no account (its failure is that it has none) is the workspace's to fix; its title names no address.

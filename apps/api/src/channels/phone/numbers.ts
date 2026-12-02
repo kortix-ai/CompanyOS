@@ -348,3 +348,35 @@ export async function revokePhoneNumberAccount(account: PhoneNumberAccount): Pro
   });
   await releasePhoneNumberClaim(account.projectId, account.phoneNumber);
 }
+
+/** Where a number's monthly rent stands: what Telnyx bills a month, the next period to charge and when. */
+export interface PhoneRentState {
+  monthlyCost: number;
+  period: number;
+  nextAt: string;
+}
+
+export function phoneRentState(metadata: Record<string, unknown>): PhoneRentState | null {
+  const rent = metadata.rent as Record<string, unknown> | undefined;
+  if (!rent || typeof rent.monthly_cost !== 'number' || typeof rent.period !== 'number' || typeof rent.next_at !== 'string') return null;
+  return { monthlyCost: rent.monthly_cost, period: rent.period, nextAt: rent.next_at };
+}
+
+export async function setPhoneRentState(connectionId: string, rent: PhoneRentState): Promise<void> {
+  await db
+    .update(connectorConnections)
+    .set({
+      metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ rent: { monthly_cost: rent.monthlyCost, period: rent.period, next_at: rent.nextAt } })}::jsonb`,
+      updatedAt: new Date(),
+    })
+    .where(eq(connectorConnections.connectionId, connectionId));
+}
+
+/** Every active number account of every project: the rent sweep reads them. */
+export async function listAllPhoneNumberRows(): Promise<Array<{ connectionId: string; projectId: string; metadata: Record<string, unknown> }>> {
+  const rows = await db
+    .select({ connectionId: connectorConnections.connectionId, projectId: connectorConnections.projectId, metadata: connectorConnections.metadata })
+    .from(connectorConnections)
+    .where(and(eq(connectorConnections.status, 'active'), sql`${connectorConnections.metadata} ? 'phone_number'`, sql`${connectorConnections.metadata} ? 'number_id'`));
+  return rows.map((r) => ({ ...r, metadata: (r.metadata ?? {}) as Record<string, unknown> }));
+}

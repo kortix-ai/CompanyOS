@@ -227,6 +227,12 @@ export interface SessionChatInputProps {
    */
   commandsResolved?: boolean;
   /**
+   * The commands a chip may RUN, when narrower than `commands` (the list the
+   * `@` menu offers). A session offers the workspace's skills while its
+   * runtime lists none; only the runtime's own list may run as a command.
+   */
+  runnableCommands?: Command[];
+  /**
    * The session's own files, as `/` palette rows — the Outputs card's
    * deliverables and the Context card's reads, built by
    * `menus/slash-files.ts`'s `sessionSlashFiles`.
@@ -603,6 +609,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   commands: runtimeCommands = EMPTY_COMMANDS,
   /** Whether the live command list has EVER resolved — see `planUnresolvedCommandChip`. */
   commandsResolved = false,
+  runnableCommands: runnableCommandsProp,
   slashFiles = EMPTY_SLASH_FILES,
   onCommand,
   onHoldCommand,
@@ -774,6 +781,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const hostSlashRows = (useSlashActions ?? useNoSlashActions)();
   // A host that hides the harness lists none of its commands, and a typed "/init" stays text.
   const commands = runtimeSlashEnabled ? runtimeCommands : EMPTY_COMMANDS;
+  const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
   // A host that owns the controller leaves this composer's own one idle: hooks
@@ -1487,7 +1495,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   // named inline, the files carried), so it never refuses: see `handleSubmit`.
   const commandAttachmentPlan = planCommandAttachments(
     {
-      isCommand: attachedFiles.length === 0 && draftWillRunCommand(draftCommandChipLabel, commands),
+      isCommand: attachedFiles.length === 0 && draftWillRunCommand(draftCommandChipLabel, runnableCommands),
       attachmentCount: attachedFiles.length,
     },
     tI18nComplete,
@@ -1861,7 +1869,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       const plan = planDraftSubmission({
         commandName: draft?.commandName,
         text: draft?.text ?? '',
-        commands: filesNow.length ? [] : (commands ?? []),
+        commands: filesNow.length ? [] : runnableCommands,
         commandSplit: draft?.commandSplit,
         quotes: quotesNow.map((quote) => quote.text),
         pastes: pastesNow,

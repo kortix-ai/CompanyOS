@@ -75,6 +75,10 @@ kortix events tail --type "sales.*"                # live; --json for one JSON l
   loop guard, a rate limit).
 - Context before you act: read the last 50–100 events of the subject or type.
   The log is the company's memory of what happened.
+- You read what you may read: a private or restricted session's events, a
+  direct message, a webhook body whose run you cannot open are left out. A
+  handler reads as the person who built it; a kortix.yaml handler only what
+  every member may read.
 </read>
 
 <emit>
@@ -84,6 +88,9 @@ kortix events emit report.weekly.published --data '{"path":"/Reports/w48.md"}' -
 ```
 - The answer says how many handler runs the event queued.
 - `--id` is your own id: a retry with the same id records nothing new.
+- A handler whose agent you may not run does not start from your event (a
+  skipped run says so). A workspace records at most 100,000 custom events a
+  day (429 `event_quota`). The log keeps a year.
 - From inside a session, the event's cause is the event that started the
   session, so the chain stays whole. Name another with `--caused-by <id>`.
 - Over HTTP: `POST /v1/workspaces/<id>/events` with `{type, subject?, data?, id?}`

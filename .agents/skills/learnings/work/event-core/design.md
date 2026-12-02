@@ -107,6 +107,9 @@ failed. A chain 8 hops deep is recorded and its matched runs are `skipped`
 - D8 the log is always on: the `event_log` flag is removed (registry, contract, SDK, CLI, skill).
 - D9 the integration event inbox (`integrations/event-inbox.ts`) stays: it is the transport buffer (store-then-ack, ordered per chat). The log holds the normalized `<platform>.message.received` that handlers react to, not raw provider updates.
 - D10 claims are events (`work.claimed` / `work.released`), not a table: one query on the subject index per event that could start an agent.
+- D11 (2026-12-02, Strix review 1) who reads fails closed. `audience` is a list; empty is public. Grants: `user:<id>`, `session:<id>` (private and restricted sessions), `thread:<platform>:<workspace>:<thread>` (a channel message reads as the session its thread landed in; none: nobody), `runs` (a webhook body, a connector event or a manual fire reads as its handler runs, the run-history rule). Reads decide per reader with `loadVisibleSessionsForList` (projects/events/visibility.ts); type counts name only public and directly granted types.
+- D12 handlers obey audiences: a runtime handler reads as its owner, a kortix.yaml handler as any member, a session-target handler its own session's events; a refused run is skipped with the reason. An emitter may not start, through a handler, an agent it may not run (`project.trigger.fire` on the agent).
+- D13 bounds: the live tail writes only while the client reads (1 MiB queue; a client stalled 30 s is closed and resumes with `after`); custom emits are capped at 100,000 events and 256 MiB per workspace per UTC day (429 `event_quota`, counted on the head row under the append lock); retention drops weekly partitions older than `KORTIX_EVENT_LOG_RETENTION_DAYS` (default 365). "Forever" is the archive's job (Left 4).
 
 ## Phase 4: events first (decided and built 2026-12-01)
 
@@ -194,6 +197,6 @@ One release later: drop `project_monitor_events`, `project_goal_events`,
 1. Web Events page: feed, filters, the chain graph, handled state per event (Jay design bar).
 2. Goals and spaces: emit `goal.*` / `space.*` events from their stores, then fold `project_goal_events` and `project_space_events` into the log and drop them (expand/contract). Not done in phase 4.
 3. Drop `project_monitor_events` one release after phase 4 deploys (no code reads or writes it since `b6fd564c52`).
-4. Archive old partitions to object storage (the audit archive pattern).
+4. Archive partitions to object storage before retention drops them (the audit archive pattern): until then the log keeps 365 days.
 5. Audience for channel messages in private spaces; review producers.
 6. Change requests → file access control (a separate objective, `change-request-auto-merge/`).

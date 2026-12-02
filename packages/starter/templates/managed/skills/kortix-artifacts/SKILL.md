@@ -31,71 +31,30 @@ Never publish a second copy (see `<update>`).
 </when>
 
 <method>
-1. **Read the request.** Name the subject, the reader and the page's single
-   job. Choose the type:
-   - **doc** for words people read and edit (plans, specs, reports, memos);
-   - **html** for anything that needs layout, charts, interaction or slides.
-
-   Choose the treatment (utilitarian, UI or editorial) from
-   `references/design.md`.
-2. **Gather real content first.** Get real numbers with units and dates, real
-   names of things, the user's own terms. Never use lorem ipsum. If data is
-   missing, the page says so.
-3. **Plan.** For html, write the token plan (colors, type roles, a layout
-   line) as the `:root` block before anything else. For a doc, write the
-   heading outline first.
-4. **Write it once, well.** Lead with the answer. Follow the fundamentals in
-   `references/design.md`.
-5. **Name it.** Give it a `--title` and a one-sentence `--description` (rules
-   below).
-6. **Publish, look once, fix once.** See "Check once" in
-   `references/design.md`. No loops.
-7. **Hand it over.** Call `show` with the app link (`url`) and the name
-   (`title`): the chat shows the artifact itself, and the user opens it beside
-   the chat. End your reply with one line on what the
-   artifact shows. Never paste its content into the chat. Mention the design
-   in at most one plain sentence.
+1. Choose doc for editable prose; HTML for layout, charts, interaction or slides.
+2. Gather verified content with units, dates and the user's terms; label unknowns.
+3. Read `references/design.md`. Outline a doc; for HTML write the token plan
+   in `:root`, then build. Lead with the answer. For diagrams load `references/diagrams.md`.
+4. Name, publish and verify using the sections below and design's “Check once”.
+5. Present the real app link with `show(url, title)`, followed by one short
+   sentence. Do not paste the full deliverable into chat.
 </method>
 
 <naming>
-The title is the artifact's name in the gallery, beside dozens of others.
-- Write a name, not a caption: a short noun phrase, usually 2–4 words,
-  specific to the subject ("Q3 churn report", "Pricing page v2", "Card deck").
-  A page that answers one question may take that question as its name.
-- Use the user's own name for the thing when they have one.
-- Never use a bare category ("Report", "Dashboard", "Plan"). Never add an
-  explanation after a dash, a colon or an arrow:
-
-  | Wrong | Right |
-  |---|---|
-  | `Docs search migration: hosted vendor → Postgres FTS` | `Docs search migration` |
-  | `Q3 Report – churn, revenue and retention` | `Q3 churn report` |
-  | `Dashboard` | `Support queue health` |
-
-  Pass the name with `--title`. The doc's own `# heading` may say more.
-- Put the explanation in `--description`, one sentence: the gallery shows it
-  under the title.
-- Keep the title stable across saves.
+Use the user's name for the thing, or a specific 2–4-word noun phrase
+(`Q3 churn report`). Never a bare category or an explanation after a colon,
+dash or arrow. A question may be the name when the page answers it.
+Pass it with `--title`; put the explanation in the one-sentence `--description`.
+The document's heading may say more. Keep the gallery title stable on revisions.
 </naming>
 
 <planning>
-Plans, proposals and decision records are the most common artifact. Make each
-one a **doc**, in this order. Skip a section that has nothing true to say.
-
-1. `# <Name>`, then **the recommendation or the decision asked for** in the
-   first paragraph: what to do, by when, and what it costs in time or risk.
-2. **The problem**, stated as the problem ("signups drop 40% at the email
-   step"), not as a pre-chosen solution.
-3. **Options:** a table, one row per option, with columns for what matters
-   (effort, risk, reversibility, what it unblocks). If the options differ in
-   structure, add one mermaid diagram that shows the difference.
-4. **The plan:** numbered steps, each with an owner or a done-when.
-5. **Risks and unknowns:** one line each (what, why it matters, what resolves
-   it).
-6. **Next steps:** a task list (`- [ ]`) the reader can tick in the doc.
-
-Write it for a reader who decides without asking you a question. Revise the
-same artifact as the plan changes: its history keeps every earlier version.
+Plans, proposals and decision records are docs. Include only sections with real
+content: title and recommendation first (what, when, cost/risk); problem;
+options table (effort, risk, reversibility, what it unblocks); numbered plan
+with owners or done-when checks; risks/unknowns and what resolves them;
+next steps as `- [ ]` tasks. Add one Mermaid diagram when options differ in
+structure. Write for a reader who must decide without another question.
 </planning>
 
 <types>
@@ -182,13 +141,9 @@ an explicit "everyone in the workspace".
 </update>
 
 <quality>
-- Say the answer first: the doc's opening paragraph, the deck's title slide,
-  the dashboard's header.
-- Real content only. Every number has a unit and a date. Every chart is drawn
-  to scale.
-- Decks: one idea per slide, large type, arrow keys to move.
-- Never publish secrets, tokens or customer data. Use synthetic examples
-  marked as examples.
+Verified content only; label synthetic examples. Every number has a unit and
+date; charts use an honest scale. Decks: one idea per slide, large type,
+arrow-key navigation. Credential and sharing boundaries are in `<publish>`.
 </quality>
 
 <commands>

@@ -6,30 +6,15 @@ description: "Read or save durable files, route personal and shared memory, find
 <skill name="kortix-drives">
 
 <overview>
-**Drive** is the workspace's folder tree. It lives outside this sandbox,
-syncs both ways within seconds with the Kortix web app and with every other
-session that mounts it, keeps a version history, and outlives this session.
-Each folder under `/drives` is one folder of Drive that this session may use.
+Drive is the durable versioned folder tree, synced with the app and other
+mounted sessions within seconds. `/workspace` lasts for this session;
+home, `/tmp` and installed packages may disappear. Durable tools belong in
+the environment image.
 
-What is kept:
-
-- `/workspace` holds this session's files, kept for the life of the session.
-- `/drives` (Drive) holds the user's own files, kept across sessions until
-  deleted.
-- Anything else (home directory, `/tmp`, installed packages) can be gone when
-  the session reopens. Put tools in a sandbox template.
-
-`/drives/README.md` is the live map for THIS session: which folders are
-mounted, where, read-only or read-write, and any open conflicts. Kortix
-rewrites it whenever access changes. Read it first; never edit it.
-
-**No `/drives/README.md` means no Drive is mounted here.** A My Kortix
-session outside a Space thread mounts none, and nor does an inline colleague
-or a workflow agent it starts. Then the file tools cannot see Drive: reach it
-only with `kortix drive` (below). For non-artifact files use
-`kortix drive put <local> "~/From sessions/<session title>/<file>"` (`~` is
-the user's own folder, `/Users/<name>`). `/workspace` is this session's
-alone: no other session and not the web app's Files read it.
+Read `/drives/README.md` first: it lists mounts, access and conflicts; never
+edit it. Missing README means no mount, not no Drive. My Kortix outside a
+Space and its inline/workflow colleagues use `kortix drive`, not file tools.
+Their `/workspace` files are not visible in Drive or other sessions.
 </overview>
 
 <layout>
@@ -42,29 +27,17 @@ alone: no other session and not the web app's Files read it.
 | `/drives/<name>` | any other folder a workspace admin granted to this agent | as granted |
 
 - Look in `/drives/me` for the user's context before you ask them for it.
-- Readable deliverables follow `<deliverables>` below; other personal files go in `/drives/me`.
-- Nothing in Drive is shared with the whole workspace. Another folder the README
-  lists is seen by others: put work there only when it is meant for them, and
-  never copy the user's own files there unless the user asks.
-- Access can change while you run. Re-read `/drives/README.md` when a path you
-  expected is missing or refuses writes.
-</layout>
+- Readable deliverables follow `<deliverables>
+Load `kortix-artifacts`: readable deliverables default to published doc/HTML
+artifacts shown with `show`. Their files already live in Drive; no duplicate
+Markdown under `From sessions`.
 
-<deliverables>
-Load `kortix-artifacts` before producing a brief, report, research summary,
-plan, comparison, call-prep document, deck or dashboard. Publish a doc or HTML
-artifact and present it with `show`, without waiting for an artifact request.
-Artifacts already store their files in Drive: do not also save a duplicate
-Markdown deliverable under `From sessions`.
-
-An explicit file format (PDF, DOCX, CSV), an image, a dataset or downloadable
-code remains that file. Save it to the user's mounted folder, or through
-`kortix drive put <local> "~/From sessions/<session title>/<file>"` when using
-the private-session API. Revisions use the same path. Show the saved file and
-name its Drive location. Scratch notes and logs stay in `/workspace`.
-
-If publication or Drive access is refused, do not widen access or copy private
-content elsewhere. State the limit and offer a permitted file or chat fallback.
+Explicit formats (PDF/DOCX/CSV), images, datasets and downloadable code remain
+files. Save in the personal mount, or `kortix drive put <local>
+"~/From sessions/<session title>/<file>"`; revise the same path, show the result
+and name its Drive location. Scratch stays in `/workspace`.
+Refusal never authorizes wider access or copying private content elsewhere;
+state the limit and offer only a permitted fallback.
 </deliverables>
 
 <memory>

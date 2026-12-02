@@ -307,7 +307,7 @@ export function buildPaletteSearchText(item: { label: string; keywords?: string 
  * How many rows the no-query root page offers under "Suggestions".
  * `rootSuggestionItems` and `buildRootSuggestions` are the only readers.
  */
-export const ROOT_SUGGESTION_LIMIT = 8;
+export const ROOT_SUGGESTION_LIMIT = 12;
 
 /**
  * The scale pulse when a sub-command palette opens or closes: the panel dips
@@ -348,6 +348,12 @@ export const SUGGESTION_PRIORITY: readonly string[] = [
   'view-changes',
   'review-changes',
   'appearance',
+  'proj-invite',
+  'proj-connectors',
+  'proj-agents',
+  'proj-skills',
+  'proj-triggers',
+  'proj-secrets',
   'nav-workspace-settings',
   'proj-customize',
 ];
@@ -1673,11 +1679,6 @@ export function CommandPalette() {
     [workspaceRows, query],
   );
 
-  const recentProjectSessions = useMemo(() => {
-    // Three, not five: the sessions page is where sessions are browsed. The
-    // palette's empty page leads with commands; recents are a shortcut.
-    return sortSessionsByLastActivity(projectSessionsList ?? []).slice(0, 3);
-  }, [projectSessionsList]);
 
   const recentWorkspaces = useMemo(() => recentWorkspaceRows(workspaceRows), [workspaceRows]);
 
@@ -2540,8 +2541,13 @@ export function CommandPalette() {
         // The pulse: a sub-command palette opening or closing dips the panel
         // to 0.99 and back (PAGE_PULSE_MS). Transform only, ease-out, and no
         // movement under reduced motion.
+        //
+        // Translucent: the popover colour at 80% over a 20px backdrop blur, so
+        // the page reads through the panel. The inner command root drops its
+        // own opaque fill, and the scroll fades use the same 80%.
         className={cn(
           'top-[17vh] translate-y-0 sm:max-w-[600px]',
+          'bg-popover/80 overflow-hidden backdrop-blur-xl backdrop-saturate-150 [&_[cmdk-root]]:bg-transparent',
           'transition-transform duration-(--duration-fast) ease-(--ease-out) motion-reduce:transition-none',
           pagePulse && 'scale-[0.99] motion-reduce:scale-100',
         )}
@@ -2588,7 +2594,7 @@ export function CommandPalette() {
           onValueChange={setQuery}
         />
 
-        <FadedScrollArea fadeColor="from-popover" className="max-h-[min(60vh,380px)]">
+        <FadedScrollArea fadeColor="from-popover/80" className="max-h-[min(60vh,420px)]">
           {/* `scroll-my-10` = the fade's `h-10`: cmdk scrolls the highlighted
               row with `scrollIntoView({ block: 'nearest' })`, which stops at
               the edge — under the fade. The margin stops it clear of it. */}
@@ -2760,41 +2766,9 @@ export function CommandPalette() {
                       )}
                     </CommandGroup>
 
-                    {projectId && recentProjectSessions.length > 0 && (
-                      <CommandGroup
-                        heading={
-                          channelsOn
-                            ? tPalette('recentThreads')
-                            : tHardcodedUi.raw('componentsCommandPalette.line1260JsxAttrHeadingRecentSessions')
-                        }
-                        forceMount
-                      >
-                        {recentProjectSessions.map((session) => (
-                          <CommandItem
-                            key={session.session_id}
-                            value={sanitizeCmdkValue(
-                              `recent ${getSessionDisplayTitle(session)} ${session.session_id}`,
-                            )}
-                            onSelect={() => handleSelectProjectSession(session)}
-                          >
-                            <MessageCircle className="size-4 shrink-0" />
-                            <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
-                            <SessionSharedIcon session={session} />
-                            <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
-                            </span>
-                          </CommandItem>
-                        ))}
-                      </CommandGroup>
-                    )}
-
-                    {/* Only OUTSIDE a workspace. Inside one, recent SESSIONS
-                        take this space — a user who is already somewhere wants
-                        a thread in it far more often than a different
-                        workspace, and search now reaches the other case from
-                        in here too. */}
+                    {/* Only OUTSIDE a workspace. Inside one the empty page is
+                        commands only: sessions are found by search or on the
+                        sessions page. */}
                     {!projectId && recentWorkspaces.length > 0 && (
                       <CommandGroup
                         heading={tHardcodedUi.raw(

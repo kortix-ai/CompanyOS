@@ -26661,7 +26661,8 @@
   },
   "appsModal": {
     "title": "Apps et extensions",
-    "subtitle": "Utilisez Kortix dans votre navigateur, sur votre ordinateur et depuis vos outils.",
+    "subtitle": "Utilisez Kortix dans votre navigateur, sur votre ordinateur, sur votre téléphone et depuis vos outils.",
+    "allDownloads": "Tous les téléchargements",
     "mock": {
       "group": "Kortix · Retourner ma commande",
       "button": "Lancer le retour",
@@ -26681,7 +26682,7 @@
       "summary": "{count, plural, one {# navigateur} other {# navigateurs}} · {online} en ligne"
     },
     "computer": {
-      "title": "Votre ordinateur",
+      "title": "Vos appareils",
       "thisComputer": "Cet ordinateur",
       "thisComputerDescription": "Les sessions utilisent vos fichiers et votre terminal.",
       "connected": "Connecté",
@@ -26691,6 +26692,9 @@
       "desktopDescription": "Kortix comme application sur votre ordinateur.",
       "desktopRunning": "Vous l’utilisez.",
       "download": "Télécharger",
+      "phone": "App mobile",
+      "phoneDescription": "Kortix sur iPhone, iPad et Android.",
+      "getPhoneApp": "Obtenir l’app",
       "manageLabel": "Gérer cet ordinateur",
       "connectLabel": "Connecter cet ordinateur"
     },
@@ -28081,7 +28085,6 @@
     "trigger": "Aide",
     "shortcuts": "Raccourcis clavier",
     "status": "Statut",
-    "downloadApps": "Télécharger les apps",
     "community": "Communauté Discord",
     "whatsNew": "Nouveautés",
     "fullChangelog": "Journal des modifications complet"

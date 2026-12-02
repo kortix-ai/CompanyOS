@@ -1418,20 +1418,24 @@ export function CommandPalette() {
       wallpapers: visible.filter((item) => item.kind === 'wallpaper'),
     };
   }, [appearanceItems, query]);
+  // Every row value of the Appearance page, as the core stores it.
   const appearancePageValues = useMemo(
     () =>
-      new Set(
-        filteredAppearance.themes.map((item) => buildPaletteSearchText(item).trim().toLowerCase()),
-      ),
-    [filteredAppearance],
+      new Set([
+        sanitizeCmdkValue(`wallpaper ${tPalette('wallpapersHeading')}`).toLowerCase(),
+        sanitizeCmdkValue(`appearance settings ${tPalette('appearanceSettings')}`).toLowerCase(),
+        ...filteredAppearance.themes.map((item) => buildPaletteSearchText(item).trim().toLowerCase()),
+      ]),
+    [filteredAppearance, tPalette],
   );
   /** The Appearance page's "Wallpaper ›" row: on an empty query, on its own
    *  words, or when the query names a wallpaper. */
   const wallpaperRowVisible = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const haystack = `wallpaper wallpapers background ${tPalette('wallpapersHeading')}`.toLowerCase();
+    const haystack =
+      `wallpaper wallpapers background ${tI18nComplete.raw('texta7f173cdaae4')} ${tPalette('wallpapersHeading')}`.toLowerCase();
     return words.every((w) => haystack.includes(w)) || queryNamesChoice(query, 'wallpaper');
-  }, [query, tPalette, queryNamesChoice]);
+  }, [query, tPalette, tI18nComplete, queryNamesChoice]);
   const appearanceSettingsVisible = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const haystack = `appearance settings ${tPalette('appearanceSettings')}`.toLowerCase();
@@ -3113,12 +3117,29 @@ export function CommandPalette() {
               </>
             )}
 
-            {/* The appearance sub-command palette: themes, then the Wallpaper
-                row that opens the wallpaper sub-command palette.
+            {/* The appearance sub-command palette: the Wallpaper row that opens
+                the wallpaper sub-command palette, then themes.
                 Highlighting a theme previews it on the page (see
                 `ThemeHighlightPreview`); Enter keeps it. */}
             {page === 'appearance' && (
               <>
+                {/* First, so the wallpaper sub-command palette is visible on
+                    open instead of below 47 theme rows. */}
+                {wallpaperRowVisible && (
+                  <CommandGroup forceMount>
+                    <CommandItem
+                      value={sanitizeCmdkValue(`wallpaper ${tPalette('wallpapersHeading')}`)}
+                      onSelect={() => openSubPalette('wallpapers')}
+                    >
+                      <ImagesSquare className="size-4" />
+                      <span className="flex-1 truncate">{tI18nComplete.raw('texta7f173cdaae4')}</span>
+                      {activeWallpaperLabel && (
+                        <span className="text-muted-foreground text-xs">{activeWallpaperLabel}</span>
+                      )}
+                      <ChevronRight className="text-muted-foreground size-3" />
+                    </CommandItem>
+                  </CommandGroup>
+                )}
                 {filteredAppearance.themes.length > 0 && (
                   <CommandGroup heading={tPalette('themesHeading')} forceMount>
                     {filteredAppearance.themes.map((item) => (
@@ -3145,25 +3166,8 @@ export function CommandPalette() {
                     {tHardcodedUi.raw('componentsCommandPalette.line1462JsxTextText')}
                   </PaletteEmpty>
                 )}
-                {(wallpaperRowVisible || appearanceSettingsVisible) && (
+                {appearanceSettingsVisible && (
                   <CommandGroup forceMount>
-                    {wallpaperRowVisible && (
-                      <CommandItem
-                        value={sanitizeCmdkValue(`wallpaper ${tPalette('wallpapersHeading')}`)}
-                        onSelect={() => openSubPalette('wallpapers')}
-                      >
-                        <ImagesSquare className="size-4" />
-                        <span className="flex-1 truncate">
-                          {tI18nComplete.raw('texta7f173cdaae4')}
-                        </span>
-                        {activeWallpaperLabel && (
-                          <span className="text-muted-foreground text-xs">
-                            {activeWallpaperLabel}
-                          </span>
-                        )}
-                        <ChevronRight className="text-muted-foreground size-3" />
-                      </CommandItem>
-                    )}
                     {appearanceSettingsVisible && (
                     <CommandItem
                       value={sanitizeCmdkValue(`appearance settings ${tPalette('appearanceSettings')}`)}

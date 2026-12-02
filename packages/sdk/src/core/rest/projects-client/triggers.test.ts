@@ -732,3 +732,16 @@ test('an App trigger reads when its App was heard, and since when it is silent o
   expect(crashed).toBe('2026-11-06T09:30:00.000Z');
   expect(trigger.silent_since).toBeNull();
 });
+
+test('an event-log trigger (type log) sends its type globs, source and subject on create, and changes or clears them on update', async () => {
+  nextResponse = { status: 200, body: { triggers: [], errors: [] } };
+  await createWorkspaceTrigger('P1', {
+    name: 'On lead', type: 'log', prompt_template: 'Qualify {{ event.subject }}',
+    events: ['lead.*', 'order.placed'], event_source: 'person:*', event_subject: 'lead-*',
+  });
+  expect(last().body).toMatchObject({ type: 'log', events: ['lead.*', 'order.placed'], event_source: 'person:*', event_subject: 'lead-*' });
+
+  nextResponse = { status: 200, body: { triggers: [], errors: [] } };
+  await updateWorkspaceTrigger('P1', 'on-lead', { events: ['lead.created'], event_subject: null });
+  expect(last().body).toEqual({ events: ['lead.created'], event_subject: null });
+});

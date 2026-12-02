@@ -356,8 +356,16 @@ export interface CreateProjectTriggerInput {
   connector?: string;
   /** For type='event'. Label of one shared account of the connector; omit or null for the connector default. */
   event_account?: string | null;
-  /** For type='event'. Event source adapter id such as `composio`; omit for the connector's provider. */
+  /**
+   * For type='event': the event source adapter id such as `composio`; omit for
+   * the connector's provider. For type='log': a source glob the event must
+   * match (`app:shop`, `person:*`); omit for any source.
+   */
   event_source?: string | null;
+  /** Required for type='log'. The event types (globs, `*` matches any characters) of the workspace event log that fire it. */
+  events?: string[];
+  /** For type='log'. A subject glob the event must match; omit for any subject. */
+  event_subject?: string | null;
   /** Required for type='event'. The adapter's event type id from {@link listWorkspaceTriggerEventTypes}. */
   event?: string;
   /** For type='event'. Provider event config, shaped by the event type's `config_schema`. */
@@ -432,8 +440,16 @@ export interface UpdateProjectTriggerInput {
   connector?: string;
   /** For type='event'. Label of one shared account of the connector; null clears it to the connector default. */
   event_account?: string | null;
-  /** For type='event'. Event source adapter id; null clears it to the connector's provider. Changing `connector` clears it unless sent. */
+  /**
+   * For type='event': the event source adapter id; null clears it to the
+   * connector's provider. Changing `connector` clears it unless sent. For
+   * type='log': the source glob; null clears it to any source.
+   */
   event_source?: string | null;
+  /** For type='log'. Replaces the event type globs. */
+  events?: string[];
+  /** For type='log'. The subject glob; null clears it to any subject. */
+  event_subject?: string | null;
   /** For type='event'. The adapter's event type id. */
   event?: string;
   /** For type='event'. Replaces the provider event config. */

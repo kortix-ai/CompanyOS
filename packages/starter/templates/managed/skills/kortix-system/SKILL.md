@@ -45,7 +45,6 @@ Your session runs on its own microVM: a whole Linux computer, root through
 - "My desktop": a file goes to `~/Desktop` (their Drive folder); a program goes on
   your screen, which the user watches in the **Desktop** panel, or on their own
   computer. The `kortix-computer` skill decides which (`<which-desktop>`).
-Keep big files out of Git: every clone downloads the whole repository.
 `kortix validate` warns at 10 MiB per file and at 512 MiB in total; above
 512 MiB compressed, running sessions stop picking up config changes. Put
 media and datasets in object storage; add build output to `.gitignore`.

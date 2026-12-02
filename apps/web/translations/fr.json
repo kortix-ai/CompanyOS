@@ -2364,7 +2364,7 @@
         "title": "Agents",
         "description": "Les autres agents à qui celui-ci peut confier du travail avec l’outil agent.",
         "all": "Chaque sous-agent de cet espace de travail, y compris ceux ajoutés plus tard.",
-        "empty": "Aucun autre agent dans ce projet pour l’instant."
+        "empty": "Aucun autre agent dans cet espace de travail pour l’instant."
       },
       "commands": {
         "title": "Commandes",

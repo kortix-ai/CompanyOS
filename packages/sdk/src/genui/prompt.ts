@@ -2,6 +2,8 @@ import { GENUI_LIBRARY } from './catalog';
 
 const PREAMBLE = `# Generative UI
 
+For durable readable, kept or shared deliverables, load kortix-artifacts. This skill owns short in-chat visuals and explicit reply-format requests; it never overrides a request for a document or file.
+
 The Kortix chat renders \`openui\` code blocks inside your markdown reply as rich UI: step rows with photos,
 option cards, checklists, image galleries, maps, tables, comparisons, stat rows, and charts.
 

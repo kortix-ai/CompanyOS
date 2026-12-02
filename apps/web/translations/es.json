@@ -2364,7 +2364,7 @@
         "title": "Agentes",
         "description": "Otros agentes a los que este puede pasar trabajo con la herramienta agent.",
         "all": "Todos los subagentes de este espacio de trabajo, incluidos los que se añadan después.",
-        "empty": "Aún no hay otro agente en este proyecto."
+        "empty": "Todavía no hay otro agente en este espacio de trabajo."
       },
       "commands": {
         "title": "Comandos",

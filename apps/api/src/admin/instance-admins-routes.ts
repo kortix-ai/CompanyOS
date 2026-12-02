@@ -72,6 +72,13 @@ const MANAGE_DENIED = {
   code: 'instance_admin_manage_denied',
 };
 
+// A connected app's revocable token never writes a role row that outlives it.
+// `oauth/access-token.ts` also denies these writes to every OAuth token.
+const DELEGATED_DENIED = {
+  error: 'Connected apps cannot add or remove admins. Sign in to the console.',
+  code: 'instance_admin_delegated_denied',
+};
+
 const REVOKE_ERRORS = {
   instance_admin_self: { status: 409, error: 'You cannot remove your own admin role' },
   instance_admin_from_config: {
@@ -178,6 +185,7 @@ export function registerInstanceAdminsRoutes(): void {
       },
     }),
     async (c) => {
+      if (c.get('authType') === 'oauth') return c.json(DELEGATED_DENIED, 403);
       if (!canManageInstanceAdmins(callerRole(c))) return c.json(MANAGE_DENIED, 403);
       const userId = c.req.param('userId');
       const body = (await c.req.json().catch(() => null)) as { allow_unverified_email?: unknown } | null;
@@ -224,6 +232,7 @@ export function registerInstanceAdminsRoutes(): void {
       },
     }),
     async (c) => {
+      if (c.get('authType') === 'oauth') return c.json(DELEGATED_DENIED, 403);
       const role = callerRole(c);
       if (!canManageInstanceAdmins(role)) return c.json(MANAGE_DENIED, 403);
       const userId = c.req.param('userId');

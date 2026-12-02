@@ -44,6 +44,10 @@ export interface WorkspaceEvent {
   root_id: string;
   /** Hops from the root. */
   depth: number;
+  /** What happened to it, from its handler runs (see {@link WorkspaceEventDetail.handled}). On list and tail rows; absent from an older server. */
+  handled?: WorkspaceEventHandledState;
+  /** How many handler runs it queued. On list and tail rows; absent from an older server. */
+  handlers?: number;
 }
 
 /** A read of the log. Globs: `*` matches any characters. */
@@ -60,6 +64,8 @@ export interface WorkspaceEventQuery {
   sessionId?: string | null;
   /** Every event of the chain that starts at this event id. */
   root?: string | null;
+  /** Only events in this handled state (`failed`, `pending`, …), decided from their runs on the server. */
+  handled?: WorkspaceEventHandledState | null;
 }
 
 export interface WorkspaceEventPage {
@@ -146,6 +152,7 @@ function eventQuery(query: WorkspaceEventQuery): string {
   if (query.subject) params.set('subject', query.subject);
   if (query.sessionId) params.set('session_id', query.sessionId);
   if (query.root) params.set('root', query.root);
+  if (query.handled) params.set('handled', query.handled);
   return querySuffix(params);
 }
 

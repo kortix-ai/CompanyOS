@@ -97,6 +97,15 @@ describe('workspace events', () => {
     expect(emitted!.handlers).toBe(2);
   });
 
+  test('a list row carries its handled state and run count, and the list filters by one handled state', async () => {
+    const calls: Call[] = [];
+    const row: WorkspaceEvent = { ...event(1), handled: 'failed', handlers: 2 };
+    serve({ 'GET /workspaces/p1/events?limit=30&handled=failed': { status: 200, body: { events: [row], head_cursor: '77.1' } } }, calls);
+    const page = await listWorkspaceEvents('p1', { limit: 30, handled: 'failed' });
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/p1/events?limit=30&handled=failed']);
+    expect([page.events[0]!.handled, page.events[0]!.handlers]).toEqual(['failed', 2]);
+  });
+
   test('a refused emit throws with the server message', async () => {
     routes['POST /workspaces/p1/events'] = { status: 400, body: { error: 'type: the `email.` domain is reserved', code: 'invalid_event' } };
     await expect(emitWorkspaceEvents('p1', { type: 'email.message.received' })).rejects.toThrow('reserved');

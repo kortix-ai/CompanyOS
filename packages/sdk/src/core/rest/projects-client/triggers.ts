@@ -664,6 +664,8 @@ export interface ProjectTriggerRun {
   run_error: string | null;
   session_id: string | null;
   command_id: string | null;
+  /** The workspace event this run reacted to, or null (a test fire). Absent from an older server. */
+  event_id?: string | null;
   /** The run this one replayed, or null. */
   replay_of: string | null;
   /** False for a webhook delivery refused before its signature verified. Replay then needs `confirmUnverified`. */

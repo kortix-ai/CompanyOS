@@ -25,6 +25,7 @@ import {
   tailWorkspaceEvents,
   type WorkspaceEvent,
   type WorkspaceEventDetail,
+  type WorkspaceEventHandledState,
   type WorkspaceEventInput,
   type WorkspaceEventPage,
   type WorkspaceEventTypeCount,
@@ -41,6 +42,8 @@ export interface WorkspaceEventsFilter {
   sessionId?: string | null;
   /** Every event of the chain that starts at this event id. */
   root?: string | null;
+  /** Only events in this handled state; the server decides it from the runs. */
+  handled?: WorkspaceEventHandledState | null;
 }
 
 export interface WorkspaceEventsOptions {
@@ -66,6 +69,7 @@ function filterKey(filter: WorkspaceEventsFilter): string {
     filter.subject || null,
     filter.sessionId || null,
     filter.root || null,
+    filter.handled || null,
   ]);
 }
 
@@ -134,6 +138,7 @@ async function followWorkspaceEvents(
         subject: filter.subject,
         sessionId: filter.sessionId,
         root: filter.root,
+        handled: filter.handled,
         after: cursor,
         intervalMs,
         signal,
@@ -171,6 +176,7 @@ export function useWorkspaceEvents(
         subject: filter.subject,
         sessionId: filter.sessionId,
         root: filter.root,
+        handled: filter.handled,
         before: pageParam ?? null,
         limit: limit ?? 50,
       }),
@@ -179,6 +185,11 @@ export function useWorkspaceEvents(
     enabled,
     // Another member, an agent or an App can append at any time; the live tail covers the gap.
     ...contract('inventory'),
+    // A row's state is a snapshot: a live list reads again while one of its events still waits or runs.
+    refetchInterval: (q: { state: { data?: InfiniteData<WorkspaceEventPage, unknown> } }) =>
+      options.live === true && q.state.data?.pages.some((page) => page.events.some((event) => event.handled === 'pending'))
+        ? PENDING_POLL_MS
+        : false,
   });
 
   const head = query.data?.pages[0]?.head_cursor ?? null;

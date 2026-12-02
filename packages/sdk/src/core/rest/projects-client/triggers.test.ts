@@ -745,3 +745,10 @@ test('an event-log trigger (type log) sends its type globs, source and subject o
   await updateWorkspaceTrigger('P1', 'on-lead', { events: ['lead.created'], event_subject: null });
   expect(last().body).toEqual({ events: ['lead.created'], event_subject: null });
 });
+
+test('a trigger run names the workspace event it reacted to (event_id), null for a run with none', async () => {
+  nextResponse = { status: 200, body: { runs: [{ run_id: 'r1', slug: 'on-lead', source: 'log', status: 'fired', event_id: 'e1' }, { run_id: 'r2', slug: 'nightly', source: 'cron', status: 'fired', event_id: null }], next_cursor: null } };
+  const page = await listTriggerRuns('P1', 'on-lead');
+  const ids: Array<string | null | undefined> = page.runs.map((run) => run.event_id);
+  expect(ids).toEqual(['e1', null]);
+});

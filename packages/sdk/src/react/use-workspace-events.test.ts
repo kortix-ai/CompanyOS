@@ -145,6 +145,22 @@ describe('useWorkspaceEvents (a page of the log, newest first, older pages by cu
     ]);
   });
 
+  test('a handled state is a server filter: it keys its own entry and is sent as `handled`', async () => {
+    const sent = mockFetch(() => ({ events: [], head_cursor: 'h' }));
+    expect(workspaceEventListKey('ws-1', { handled: 'failed' })).not.toEqual(workspaceEventListKey('ws-1', {}));
+    const q = useWorkspaceEvents('ws-1', { handled: 'failed' }, { limit: 30 }) as any;
+    await q.queryFn({ pageParam: undefined });
+    expect(sent[0]!.url).toBe('http://test.local/workspaces/ws-1/events?limit=30&handled=failed');
+  });
+
+  test('a live list reads again every 3 s while a loaded event is still pending, and stops once none is', () => {
+    const q = useWorkspaceEvents('ws-1', {}, { live: true }) as any;
+    const pages = (handled: string) => ({ state: { data: { pages: [{ events: [event('a', 'c1', { handled })], head_cursor: 'h' }] } } });
+    expect(q.refetchInterval(pages('pending'))).toBe(3_000);
+    expect(q.refetchInterval(pages('handled'))).toBe(false);
+    expect((useWorkspaceEvents('ws-1') as any).refetchInterval(pages('pending'))).toBe(false);
+  });
+
   test('without `live` it starts no tail', () => {
     infiniteData = { pages: [{ events: [], head_cursor: 'h1' }], pageParams: [undefined] };
     useWorkspaceEvents('ws-1');

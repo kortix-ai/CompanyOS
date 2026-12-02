@@ -3,7 +3,6 @@ import { errors, json, makeOpenApiApp } from '../../openapi';
 import { emitIntegrationEvent } from '../../integrations/event-inbox';
 import { logger } from '../../lib/logger';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
-import { chargePhoneMessage } from './billing';
 import { handlePhoneCallEvent } from './calls';
 import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, resolveProjectForPhoneNumber } from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
@@ -70,13 +69,13 @@ export function registerPhoneWebhookRoutes(): void {
         if (eventType === 'message.received') return c.json(await receiveMessage(payload));
         if (eventType === 'message.sent' || eventType === 'message.finalized') {
           const m = telnyxMessage(payload);
+          // The cost shown on the row; billing charges Telnyx's detail record (billing.ts).
           const row = await updatePhoneMessage(m.id, {
             status: m.status ?? undefined,
             error: m.errors.length ? m.errors.join('; ').slice(0, 500) : null,
             parts: m.parts,
             costUsd: m.cost?.amount ?? null,
           });
-          if (row) await chargePhoneMessage(row);
           return c.json({ ok: true, ...(row ? {} : { ignored: true }) });
         }
         return c.json({ ok: true, ignored: true });
@@ -101,8 +100,8 @@ async function receiveMessage(payload: Record<string, unknown>): Promise<{ ok: t
   if (!account) return { ok: true, ignored: true };
   bindIntegrationPrincipal('telnyx', { projectId });
 
-  // Stored and charged whoever sent it: Telnyx bills a received text either way.
-  const { row, inserted } = await storePhoneMessage({
+  // Stored whoever sent it: Telnyx bills a received text either way, and billing.ts charges its record.
+  const { inserted } = await storePhoneMessage({
     projectId,
     connectionId: account.connectionId,
     number,
@@ -116,7 +115,6 @@ async function receiveMessage(payload: Record<string, unknown>): Promise<{ ok: t
     sessionId: null,
     costUsd: m.cost?.amount ?? null,
   });
-  await chargePhoneMessage(row);
   if (!inserted) return { ok: true, duplicate: true };
   // STOP, HELP and START are the carrier's: Telnyx answers and blocks them itself.
   if (/^\s*(stop|stopall|unsubscribe|cancel|end|quit|help|info|start)\s*$/i.test(m.text)) return { ok: true, ignored: true };

@@ -351,6 +351,54 @@ export async function getTelnyxRecording(id: string): Promise<{ id: string; url:
   };
 }
 
+// ── Detail records: what Telnyx billed ─────────────────────────────────────
+
+/** The record types phone usage is billed under. */
+export const TELNYX_BILLED_RECORD_TYPES = ['messaging', 'call-control', 'media-streaming', 'speech-to-text', 'recording'] as const;
+export type TelnyxBilledRecordType = (typeof TELNYX_BILLED_RECORD_TYPES)[number];
+
+export interface TelnyxDetailRecord {
+  id: string;
+  recordType: TelnyxBilledRecordType;
+  /** USD, the most precise figure Telnyx gives (`cost5d` before `cost`). */
+  cost: number;
+  occurredAt: string;
+  /** What ties the record to one of our rows. */
+  messageId: string | null;
+  callLegId: string | null;
+  callSessionId: string | null;
+  callControlId: string | null;
+}
+
+function detailRecord(recordType: TelnyxBilledRecordType, r: Record<string, any>): TelnyxDetailRecord {
+  const cost = Number(r.cost5d ?? r.cost ?? 0);
+  return {
+    id: String(r.id),
+    recordType,
+    cost: Number.isFinite(cost) ? cost : 0,
+    occurredAt: String(r.finished_at ?? r.end_time ?? r.completed_at ?? r.updated_at ?? r.created_at ?? new Date().toISOString()),
+    messageId: recordType === 'messaging' ? String(r.id) : null,
+    callLegId: typeof r.call_leg_id === 'string' ? r.call_leg_id : typeof r.telnyx_leg_id === 'string' ? r.telnyx_leg_id : recordType === 'call-control' || recordType === 'recording' ? String(r.id) : null,
+    callSessionId: typeof r.call_session_id === 'string' ? r.call_session_id : typeof r.telnyx_session_id === 'string' ? r.telnyx_session_id : null,
+    callControlId: typeof r.call_control_id === 'string' ? r.call_control_id : null,
+  };
+}
+
+/** One record type's records of the last two UTC days, every page. */
+export async function listTelnyxDetailRecords(recordType: TelnyxBilledRecordType): Promise<TelnyxDetailRecord[]> {
+  const out: TelnyxDetailRecord[] = [];
+  for (const range of ['yesterday', 'today']) {
+    for (let page = 1; page <= 200; page++) {
+      const r = await telnyxRequest<{ data: Array<Record<string, any>>; meta?: { total_pages?: number } }>('/detail_records', {
+        query: { 'filter[record_type]': recordType, 'filter[date_range]': range, 'page[number]': page, 'page[size]': 50 },
+      });
+      for (const row of r.data ?? []) out.push(detailRecord(recordType, row));
+      if (!r.meta?.total_pages || page >= r.meta.total_pages) break;
+    }
+  }
+  return out;
+}
+
 // ── Webhook targets ────────────────────────────────────────────────────────
 
 /**

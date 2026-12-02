@@ -2,7 +2,7 @@ import { config } from '../../config';
 import { emitIntegrationEvent } from '../../integrations/event-inbox';
 import { logger } from '../../lib/logger';
 import { signChannelState } from '../core/signed-state';
-import { assertPhoneSpendAllowed, chargePhoneCall } from './billing';
+import { assertPhoneSpendAllowed } from './billing';
 import { closePhoneMedia } from './media';
 import { isPhoneSenderAllowed, loadPhoneNumberAccountForNumber, normalizeE164, type PhoneNumberAccount, resolveProjectForPhoneNumber } from './numbers';
 import { phoneChannelOnForProject, phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
@@ -132,6 +132,7 @@ export async function placePhoneCall(input: {
     status: 'ringing',
     callControlId: leg.call_control_id,
     callSessionId: leg.call_session_id,
+    callLegId: leg.call_leg_id,
     sessionId: input.sessionId,
   });
 }
@@ -225,8 +226,8 @@ export async function handlePhoneCallEvent(eventType: string, payload: Record<st
     case 'call.cost': {
       const amount = Number(payload.total_cost ?? payload.cost?.amount ?? payload.amount);
       if (!Number.isFinite(amount)) return;
-      const priced = await updatePhoneCall(cc, { costUsd: amount });
-      if (priced) await chargePhoneCall(priced);
+      // The cost shown on the row; billing charges Telnyx's detail records (billing.ts).
+      await updatePhoneCall(cc, { costUsd: amount });
       return;
     }
     default:
@@ -258,6 +259,7 @@ async function handleIncomingCall(payload: Record<string, any>): Promise<void> {
     status: 'ringing',
     callControlId: cc,
     callSessionId: typeof payload.call_session_id === 'string' ? payload.call_session_id : null,
+    callLegId: typeof payload.call_leg_id === 'string' ? payload.call_leg_id : null,
     sessionId: null,
   });
   const state: PhoneClientState = { p: projectId, c: account.connectionId, m: mode };

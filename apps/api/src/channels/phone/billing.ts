@@ -5,33 +5,37 @@ import { logger } from '../../lib/logger';
 import { creditGateExemptEnv } from '../../router/services/credit-gate-env';
 import { accountKeyOfWorkspace } from '../../workspaces/rows';
 import { listAllPhoneNumberRows, phoneRentState, setPhoneRentState } from './numbers';
-import {
-  markPhoneCallCharged,
-  markPhoneMessageCharged,
-  type PhoneCallRow,
-  type PhoneMessageRow,
-  unchargedPhoneCalls,
-  unchargedPhoneMessages,
-  unpricedPhoneMessages,
-  updatePhoneMessage,
-} from './store';
-import { getTelnyxMessage } from './telnyx-api';
+import { chargedRecordIds, projectOfDetailRecord, recordPhoneUsageCharge } from './store';
+import { listTelnyxDetailRecords, TELNYX_BILLED_RECORD_TYPES, type TelnyxDetailRecord } from './telnyx-api';
 
 /**
  * Phone usage is charged 1:1: the wallet takes exactly what Telnyx billed
- * Kortix for a number, a message or a call, never more. Every charge carries
- * an idempotency key of the Telnyx record, so a retried webhook or a second
- * sweep never charges twice. Usage has already happened when its cost is
- * known, so a charge settles (it may take the wallet below zero) instead of
- * refusing; the balance gate is before the send (`assertPhoneSpendAllowed`).
+ * Kortix, never more. The source is Telnyx's own ledger, its detail records:
+ * one record per billed item (a text and its parts and carrier fees, a call
+ * leg, its media stream, its speech-to-text, its recording), each with its
+ * exact cost. A webhook's cost is shown on the row but never charged: it
+ * leaves out streaming and speech-to-text, and a text's parts.
+ *
+ * Each record is charged once, to the workspace whose message or call it is
+ * (`phone_usage_charges`, keyed by the record id, which is also the wallet's
+ * idempotency key). A record of another environment's number matches no row
+ * here and is left to that environment. Usage has already happened when its
+ * record lands, so a charge settles (it may take the wallet below zero); the
+ * balance gate is before a send, a call or a purchase (`assertPhoneSpendAllowed`).
+ *
+ * A number's rent is not in the detail records: it is charged at purchase
+ * (setup and the first month, as Telnyx quotes the number) and at each 30-day
+ * anniversary.
  */
 
+/** Billing is on for Kortix-managed deployments; self-host runs on its own Telnyx key and charges nothing. */
 function billingOn(): boolean {
   return config.KORTIX_BILLING_INTERNAL_ENABLED && !creditGateExemptEnv();
 }
 
 async function charge(input: { projectId: string; amount: number; description: string; key: string }): Promise<boolean> {
-  if (!billingOn() || !(input.amount > 0)) return true;
+  if (!billingOn()) return true;
+  if (!(input.amount > 0)) return true;
   const accountId = await accountKeyOfWorkspace(input.projectId);
   if (!accountId) return false;
   await settleAndCheckAutoTopup({
@@ -44,7 +48,7 @@ async function charge(input: { projectId: string; amount: number; description: s
   return true;
 }
 
-/** Refuse a send or a call when the workspace's wallet is empty. */
+/** Refuse a send, a call or a purchase when the workspace's wallet is empty. */
 export async function assertPhoneSpendAllowed(projectId: string): Promise<string | null> {
   if (!billingOn()) return null;
   const accountId = await accountKeyOfWorkspace(projectId);
@@ -54,39 +58,38 @@ export async function assertPhoneSpendAllowed(projectId: string): Promise<string
   return null;
 }
 
-export async function chargePhoneMessage(row: PhoneMessageRow): Promise<void> {
-  if (row.chargedAt || row.costUsd === null) return;
-  try {
-    const done = await charge({
-      projectId: row.projectId,
-      amount: Number(row.costUsd),
-      description: `Phone: ${row.direction} text message${row.parts && row.parts > 1 ? ` (${row.parts} parts)` : ''}`,
-      key: `phone:message:${row.providerMessageId}`,
-    });
-    if (done) await markPhoneMessageCharged(row.messageId);
-  } catch (err) {
-    // The sweep (worker/jobs/phone-usage.ts) charges it later.
-    logger.warn('[phone] message charge failed', { messageId: row.messageId, error: err instanceof Error ? err.message : String(err) });
-  }
-}
+const RECORD_LABEL: Record<TelnyxDetailRecord['recordType'], string> = {
+  messaging: 'text message',
+  'call-control': 'call',
+  'media-streaming': 'live call audio',
+  'speech-to-text': 'call transcription',
+  recording: 'call recording',
+};
 
-export async function chargePhoneCall(row: PhoneCallRow): Promise<void> {
-  if (row.chargedAt || row.costUsd === null) return;
-  try {
-    const done = await charge({
-      projectId: row.projectId,
-      amount: Number(row.costUsd),
-      description: `Phone: ${row.direction} call`,
-      key: `phone:call:${row.callControlId}`,
-    });
-    if (done) await markPhoneCallCharged(row.callId);
-  } catch (err) {
-    logger.warn('[phone] call charge failed', { callId: row.callId, error: err instanceof Error ? err.message : String(err) });
-  }
+/** Charge one detail record to its workspace, once. */
+export async function chargeDetailRecord(record: TelnyxDetailRecord): Promise<'charged' | 'unmatched' | 'free'> {
+  if (!(record.cost > 0)) return 'free';
+  const projectId = await projectOfDetailRecord(record);
+  if (!projectId) return 'unmatched';
+  const charged = await charge({
+    projectId,
+    amount: record.cost,
+    description: `Phone: ${RECORD_LABEL[record.recordType]}`,
+    key: `phone:${record.recordType}:${record.id}`,
+  });
+  if (!charged) return 'unmatched';
+  await recordPhoneUsageCharge({
+    recordId: record.id,
+    recordType: record.recordType,
+    projectId,
+    amountUsd: record.cost,
+    occurredAt: new Date(record.occurredAt),
+  });
+  return 'charged';
 }
 
 /**
- * A number's rent for one period: the upfront and first month at purchase
+ * A number's rent for one period: the setup and first month at purchase
  * (period 0), then one month at each 30-day anniversary.
  */
 export async function chargePhoneNumberRent(input: {
@@ -105,37 +108,43 @@ export async function chargePhoneNumberRent(input: {
 }
 
 /**
- * The phone sweep (worker/jobs/phone-usage.ts): charges what a webhook could
- * not, asks Telnyx for the cost of a message whose webhook carried none, and
- * charges each number's rent when its 30-day period comes.
+ * The phone sweep (worker/jobs/phone-usage.ts): charges every detail record
+ * of the last two UTC days not charged yet, then each number's rent whose
+ * period came.
  */
-export async function runPhoneUsageSweep(now = new Date()): Promise<{ messages: number; calls: number; rents: number }> {
-  let messages = 0;
-  let calls = 0;
+export async function runPhoneUsageSweep(
+  now = new Date(),
+  listRecords: typeof listTelnyxDetailRecords = listTelnyxDetailRecords,
+): Promise<{ charged: number; unmatched: number; rents: number }> {
+  let charged = 0;
+  let unmatched = 0;
+  for (const type of TELNYX_BILLED_RECORD_TYPES) {
+    const records = await listRecords(type);
+    const done = await chargedRecordIds(records.map((r) => r.id));
+    for (const record of records) {
+      if (done.has(record.id)) continue;
+      try {
+        const outcome = await chargeDetailRecord(record);
+        if (outcome === 'charged') charged++;
+        if (outcome === 'unmatched') unmatched++;
+      } catch (err) {
+        // The next sweep charges it: the wallet key makes the retry safe.
+        logger.warn('[phone] usage charge failed', { recordId: record.id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  }
   let rents = 0;
-  for (const row of await unpricedPhoneMessages(new Date(now.getTime() - 10 * 60_000), 200)) {
-    const m = await getTelnyxMessage(row.providerMessageId).catch(() => null);
-    if (m?.cost) await updatePhoneMessage(row.providerMessageId, { costUsd: m.cost.amount, status: m.status ?? undefined });
-  }
-  for (const row of await unchargedPhoneMessages(500)) {
-    await chargePhoneMessage(row);
-    messages++;
-  }
-  for (const row of await unchargedPhoneCalls(500)) {
-    await chargePhoneCall(row);
-    calls++;
-  }
   for (const number of await listAllPhoneNumberRows()) {
     const rent = phoneRentState(number.metadata);
     if (!rent || new Date(rent.nextAt) > now) continue;
-    const charged = await chargePhoneNumberRent({
+    const ok = await chargePhoneNumberRent({
       projectId: number.projectId,
       connectionId: number.connectionId,
       phoneNumber: String(number.metadata.phone_number),
       period: rent.period,
       amount: rent.monthlyCost,
     }).catch(() => false);
-    if (!charged) continue;
+    if (!ok) continue;
     await setPhoneRentState(number.connectionId, {
       monthlyCost: rent.monthlyCost,
       period: rent.period + 1,
@@ -143,5 +152,5 @@ export async function runPhoneUsageSweep(now = new Date()): Promise<{ messages: 
     });
     rents++;
   }
-  return { messages, calls, rents };
+  return { charged, unmatched, rents };
 }

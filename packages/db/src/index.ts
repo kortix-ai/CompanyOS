@@ -94,6 +94,7 @@ export {
   chatThreads,
   phoneCalls,
   phoneMessages,
+  phoneUsageCharges,
   chatThreadParticipants,
   chatTurnStreams,
   voiceCallTurns,

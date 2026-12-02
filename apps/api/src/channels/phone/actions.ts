@@ -1,6 +1,6 @@
 export { PHONE_ACTION_ORIGIN, isPhoneActionUrl } from '../../connectors/phone-host';
 import { signChannelState, verifyChannelState } from '../core/signed-state';
-import { assertPhoneSpendAllowed, chargePhoneMessage } from './billing';
+import { assertPhoneSpendAllowed } from './billing';
 import { PhoneCallRefusal, placePhoneCall } from './calls';
 import { listPhoneNumberAccounts, loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount } from './numbers';
 import {
@@ -209,7 +209,6 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
     sessionId,
     costUsd: sent.cost?.amount ?? null,
   });
-  await chargePhoneMessage(row);
   return messageView(row);
 }
 

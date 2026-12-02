@@ -1,4 +1,4 @@
-import { phoneCalls, phoneMessages } from '@kortix/db';
+import { phoneCalls, phoneMessages, phoneUsageCharges } from '@kortix/db';
 import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 
@@ -53,9 +53,6 @@ export async function updatePhoneMessage(
   return row ?? null;
 }
 
-export async function markPhoneMessageCharged(messageId: string): Promise<void> {
-  await db.update(phoneMessages).set({ chargedAt: new Date() }).where(eq(phoneMessages.messageId, messageId));
-}
 
 export async function getPhoneMessage(projectId: string, number: string, messageId: string): Promise<PhoneMessageRow | null> {
   const [row] = await db
@@ -155,6 +152,7 @@ export async function insertPhoneCall(input: {
   status: string;
   callControlId: string;
   callSessionId: string | null;
+  callLegId: string | null;
   sessionId: string | null;
 }): Promise<PhoneCallRow> {
   const [row] = await db
@@ -179,7 +177,7 @@ export async function loadPhoneCall(projectId: string, callId: string): Promise<
 
 export async function updatePhoneCall(
   callControlId: string,
-  patch: Partial<Pick<PhoneCallRow, 'status' | 'sessionId' | 'hangupCause' | 'answeredBy' | 'answeredAt' | 'endedAt' | 'mode'>> & { costUsd?: number },
+  patch: Partial<Pick<PhoneCallRow, 'status' | 'sessionId' | 'hangupCause' | 'answeredBy' | 'answeredAt' | 'endedAt' | 'mode' | 'callLegId'>> & { costUsd?: number },
 ): Promise<PhoneCallRow | null> {
   const { costUsd, ...rest } = patch;
   const set: Record<string, unknown> = { ...rest };
@@ -202,9 +200,6 @@ export async function appendToPhoneCall(
     .where(eq(phoneCalls.callControlId, callControlId));
 }
 
-export async function markPhoneCallCharged(callId: string): Promise<void> {
-  await db.update(phoneCalls).set({ chargedAt: new Date() }).where(eq(phoneCalls.callId, callId));
-}
 
 /** Calls of a number, newest first. */
 export async function listPhoneCalls(input: { projectId: string; number: string; counterpart?: string; voicemailOnly?: boolean; limit: number }): Promise<PhoneCallRow[]> {
@@ -214,35 +209,12 @@ export async function listPhoneCalls(input: { projectId: string; number: string;
   return db.select().from(phoneCalls).where(and(...where)).orderBy(desc(phoneCalls.createdAt)).limit(input.limit);
 }
 
-/** Ended calls with a known cost that were not charged yet. */
-export async function unchargedPhoneCalls(limit: number): Promise<PhoneCallRow[]> {
-  return db
-    .select()
-    .from(phoneCalls)
-    .where(and(isNull(phoneCalls.chargedAt), sql`${phoneCalls.costUsd} is not null`))
-    .limit(limit);
-}
 
-export async function unchargedPhoneMessages(limit: number): Promise<PhoneMessageRow[]> {
-  return db
-    .select()
-    .from(phoneMessages)
-    .where(and(isNull(phoneMessages.chargedAt), sql`${phoneMessages.costUsd} is not null`))
-    .limit(limit);
-}
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-/** Messages older than `before` whose cost Telnyx has not reported: the sweep asks for it. */
-export async function unpricedPhoneMessages(before: Date, limit: number): Promise<PhoneMessageRow[]> {
-  return db
-    .select()
-    .from(phoneMessages)
-    .where(and(isNull(phoneMessages.costUsd), lt(phoneMessages.createdAt, before), sql`${phoneMessages.createdAt} > now() - interval '3 days'`))
-    .limit(limit);
-}
 
 /** Inbound texts of one conversation since `since`: the loop guard reads it. */
 export async function countInboundPhoneMessages(projectId: string, number: string, counterpart: string, since: Date): Promise<number> {
@@ -259,4 +231,42 @@ export async function countInboundPhoneMessages(projectId: string, number: strin
       ),
     );
   return row?.n ?? 0;
+}
+
+/** The workspace a Telnyx detail record belongs to: its message's or its call leg's, or null (another environment's). */
+export async function projectOfDetailRecord(record: {
+  messageId: string | null;
+  callLegId: string | null;
+  callSessionId: string | null;
+  callControlId: string | null;
+}): Promise<string | null> {
+  if (record.messageId) {
+    const [m] = await db.select({ projectId: phoneMessages.projectId }).from(phoneMessages).where(eq(phoneMessages.providerMessageId, record.messageId)).limit(1);
+    if (m) return m.projectId;
+  }
+  const keys = [
+    record.callLegId ? eq(phoneCalls.callLegId, record.callLegId) : null,
+    record.callControlId ? eq(phoneCalls.callControlId, record.callControlId) : null,
+    record.callSessionId ? eq(phoneCalls.callSessionId, record.callSessionId) : null,
+  ].filter((k): k is NonNullable<typeof k> => k !== null);
+  if (keys.length === 0) return null;
+  const [c] = await db.select({ projectId: phoneCalls.projectId }).from(phoneCalls).where(or(...keys)).limit(1);
+  return c?.projectId ?? null;
+}
+
+/** Detail record ids already charged, of those given. */
+export async function chargedRecordIds(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db
+    .select({ id: phoneUsageCharges.recordId })
+    .from(phoneUsageCharges)
+    .where(sql`${phoneUsageCharges.recordId} = any(${ids})`);
+  return new Set(rows.map((r) => r.id));
+}
+
+export async function recordPhoneUsageCharge(input: { recordId: string; recordType: string; projectId: string; amountUsd: number; occurredAt: Date }): Promise<void> {
+  await db
+    .insert(phoneUsageCharges)
+    .values({ ...input, amountUsd: String(input.amountUsd) })
+    .onConflictDoNothing({ target: phoneUsageCharges.recordId });
 }

@@ -3301,6 +3301,7 @@ export const phoneCalls = kortixSchema.table(
     status: varchar('status', { length: 16 }).notNull(),
     callControlId: text('call_control_id').notNull(),
     callSessionId: text('call_session_id'),
+    callLegId: text('call_leg_id'),
     sessionId: text('session_id'),
     hangupCause: varchar('hangup_cause', { length: 64 }),
     /** human, machine or not_sure, when answering-machine detection ran. */
@@ -3317,6 +3318,24 @@ export const phoneCalls = kortixSchema.table(
     uniqueIndex('idx_phone_calls_call_control').on(table.callControlId),
     index('idx_phone_calls_project').on(table.projectId, table.number, table.createdAt),
   ],
+);
+
+// One row per Telnyx detail record charged to a workspace: the 1:1 audit
+// trail of phone usage (`channels/phone/billing.ts`). The record id is the
+// wallet's idempotency key, so a record is charged once.
+export const phoneUsageCharges = kortixSchema.table(
+  'phone_usage_charges',
+  {
+    recordId: text('record_id').primaryKey(),
+    recordType: varchar('record_type', { length: 32 }).notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    amountUsd: numeric('amount_usd', { precision: 14, scale: 6 }).notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    chargedAt: timestamp('charged_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_phone_usage_charges_project').on(table.projectId, table.occurredAt)],
 );
 
 // Short-lived chat messages parked server-side until the sender acts: Slack

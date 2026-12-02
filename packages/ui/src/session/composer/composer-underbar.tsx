@@ -156,8 +156,8 @@ export function ComposerUnderbar({
       className={
         inline
           ? // `shrink-0`: the model name truncates first (`ModelSelector`), never the agent.
-            'kortix-composer-underbar flex shrink-0 items-center gap-1'
-          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2'
+            'kortix-composer-underbar flex shrink-0 items-center gap-1 [&_button]:rounded-full'
+          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full'
       }
     >
       <div className="flex min-w-0 items-center gap-1">

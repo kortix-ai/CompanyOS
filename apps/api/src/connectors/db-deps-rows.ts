@@ -1,4 +1,5 @@
 /** Connector row reads shared by the DB-backed deps: auth/headers/base URL of a row, its connected state, the active connection, and the policy loaders. */
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import { hasPhoneNumbers, loadPhoneNumberAccountForNumber } from '../channels/phone/numbers';
 import {
   connectorActions,
@@ -190,6 +191,11 @@ export async function connectorConnected(
  * in the catalog and then lose it when the gateway resolves the call.
  */
 export async function resolveActiveConnectorConnection(principal: ConnectorPrincipal, row: ConnectorRow) {
+  // Kortix Vault: the caller's own vault account exists before it is resolved.
+  if (row.providerType === 'mcp' && kortixAgentServiceForUrl(String((row.config as { url?: unknown } | null)?.url ?? '')) === 'vault') {
+    const { ensureCallerVault } = await import('./kortix-agent/provision');
+    await ensureCallerVault(principal, row);
+  }
   const connection = await resolveSessionConnectorConnection({
     accountId: principal.accountId,
     projectId: row.projectId,

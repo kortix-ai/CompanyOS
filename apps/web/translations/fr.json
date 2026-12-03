@@ -22392,6 +22392,7 @@
     "deletedToast": "{count, plural, one {# session supprimée} other {# sessions supprimées}}",
     "notDeletedToast": "{count, plural, one {# session n'a pas été supprimée} other {# sessions n'ont pas été supprimées}}. Seul le propriétaire d'une session ou un gestionnaire du workspace peut la supprimer.",
     "deleteFailed": "Impossible de supprimer les sessions",
+    "contactAction": "Nous contacter",
     "states": {
       "in_eu": "Dans l'UE",
       "blocked": "Désactivé",

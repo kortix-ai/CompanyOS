@@ -22392,6 +22392,7 @@
     "deletedToast": "{count, plural, one {# Sitzung} other {# Sitzungen}} gelöscht",
     "notDeletedToast": "{count, plural, one {# Sitzung wurde} other {# Sitzungen wurden}} nicht gelöscht. Nur der Eigentümer einer Sitzung oder ein Workspace-Manager kann sie löschen.",
     "deleteFailed": "Die Sitzungen konnten nicht gelöscht werden",
+    "contactAction": "Kontakt aufnehmen",
     "states": {
       "in_eu": "In der EU",
       "blocked": "Ausgeschaltet",

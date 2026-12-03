@@ -22392,6 +22392,7 @@
     "deletedToast": "{count, plural, other {#件のセッション}}を削除しました",
     "notDeletedToast": "{count, plural, other {#件のセッション}}は削除されませんでした。セッションを削除できるのは、その所有者またはワークスペースのマネージャーだけです。",
     "deleteFailed": "セッションを削除できませんでした",
+    "contactAction": "お問い合わせ",
     "states": {
       "in_eu": "EU内",
       "blocked": "オフ",

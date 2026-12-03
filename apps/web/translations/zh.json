@@ -22392,6 +22392,7 @@
     "deletedToast": "已删除{count, plural, other {# 个会话}}",
     "notDeletedToast": "{count, plural, other {# 个会话}}未被删除。只有会话的所有者或工作区管理员可以删除会话。",
     "deleteFailed": "无法删除会话",
+    "contactAction": "联系我们",
     "states": {
       "in_eu": "在欧盟内",
       "blocked": "已关闭",

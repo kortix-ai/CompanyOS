@@ -7242,6 +7242,7 @@ const catalog = {
     "deletedToast": "{count, plural, one {Deleted # session} other {Deleted # sessions}}",
     "notDeletedToast": "{count, plural, one {# session was} other {# sessions were}} not deleted. Only a session's owner or a workspace manager can delete it.",
     "deleteFailed": "Could not delete the sessions",
+    "contactAction": "Contact us",
     "states": {
       "in_eu": "In the EU",
       "blocked": "Turned off",

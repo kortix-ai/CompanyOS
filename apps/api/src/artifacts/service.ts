@@ -65,6 +65,8 @@ import { ARTIFACT_TYPE_KEYS, docTitle, htmlTitle, kindFitsType, typeOfEntry, typ
 import { entrySaves } from './versions';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
+/** How far each visibility reaches: a higher rank is a wider share. */
+const VISIBILITY_RANK: Record<ArtifactVisibility, number> = { private: 0, project: 1, public: 2 };
 export type ArtifactRow = typeof artifacts.$inferSelect;
 export type { ArtifactKind, ArtifactType };
 
@@ -648,8 +650,13 @@ export async function updateArtifactMeta(
 ): Promise<ArtifactRow> {
   refuseKindMismatch(patch.kind, row.type);
   if (patch.visibility && patch.visibility !== 'private') refuseWiderThanChannel(await artifactPrivateFolder(row), patch.visibility);
-  // In the project folder its sharing only narrows: `project`, `public` or a new recipient is a share, refused as `share` refuses it.
-  const widens = (!!patch.visibility && patch.visibility !== 'private') || !!patch.shared_with_user_ids?.some((id) => !row.sharedWithUserIds.includes(id));
+  // In the project folder its sharing only narrows: a wider visibility than the
+  // row has, or a new recipient, is a share, refused as `share` refuses it.
+  // Postgres answers uuids in lower case; a caller may send upper case.
+  const known = new Set(row.sharedWithUserIds.map((id) => id.toLowerCase()));
+  const widens =
+    (!!patch.visibility && VISIBILITY_RANK[patch.visibility] > VISIBILITY_RANK[row.visibility as ArtifactVisibility]) ||
+    !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase()));
   if (widens) await refuseProjectFolderShare(row.projectId, sharedPath(row));
   const meta = {
     ...(patch.title?.trim() ? { title: patch.title.trim() } : {}),

@@ -35,6 +35,7 @@ import {
   artifactPublicContentUrl,
   artifactViewUrl,
   canManage,
+  contentServed,
   contentTypeFor,
   entryVersion,
   isTextType,
@@ -133,7 +134,7 @@ const ArtifactSchema = z.object({
   created_by: PersonSchema,
   created_by_session_id: z.string().nullable(),
   can_manage: z.boolean().openapi({ description: 'May share, rename or unshare it.' }),
-  view_url: z.string().openapi({ description: 'Signed URL of the current state, valid 12 h. Embed it in an iframe.' }),
+  view_url: z.string().nullable().openapi({ description: 'Signed URL of the current state, valid 12 h. Embed it in an iframe. Null when the content server serves none of it: an artifact in the project folder (/Project) while Kortix owns it.' }),
   web_url: z.string(),
   public_url: z.string().nullable().openapi({ description: 'Anyone-with-the-link page, when public.' }),
   public_content_url: z.string().nullable().openapi({ description: 'The raw page without Kortix chrome, when public.' }),
@@ -164,7 +165,7 @@ const ArtifactDetailSchema = ArtifactSchema.extend({
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
     files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string(), revision: z.string().optional() })),
-    view_url: z.string(),
+    view_url: z.string().nullable().openapi({ description: 'Signed URL of the version shown; null as for `view_url`.' }),
   }),
   participants: ParticipantsSchema.optional(),
 }).openapi('ArtifactDetail');
@@ -174,12 +175,13 @@ function frontendBase(): string {
 }
 
 async function serialize(rows: ArtifactRow[], viewer: Viewer) {
-  const people = await resolveUserIdentities(rows.map((r) => r.createdByUserId));
+  // A row the content server refuses gets no view URL: a link that answers 404 shows nothing.
+  const [people, served] = await Promise.all([resolveUserIdentities(rows.map((r) => r.createdByUserId)), Promise.all(rows.map(contentServed))]);
   const person = (userId: string) => {
     const who = people.get(userId);
     return { user_id: userId, name: who?.displayName ?? null, email: who?.email ?? null, avatar_url: who?.avatarUrl ?? null };
   };
-  return rows.map((row) => {
+  return rows.map((row, i) => {
     const isPublic = row.visibility === 'public';
     return {
       artifact_id: row.artifactId,
@@ -196,7 +198,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
       created_by: person(row.createdByUserId),
       created_by_session_id: row.createdBySessionId,
       can_manage: canManage(row, viewer),
-      view_url: artifactViewUrl(row.artifactId, null),
+      view_url: served[i] ? artifactViewUrl(row.artifactId, null) : null,
       web_url: `${frontendBase()}/workspaces/${row.projectId}/artifacts/${row.artifactId}`,
       public_url: isPublic ? `${frontendBase()}/share/artifact/${row.artifactId}` : null,
       public_content_url: isPublic ? artifactPublicContentUrl(row.artifactId) : null,
@@ -254,7 +256,7 @@ async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
     ...base!,
     can_edit: canEdit,
     entry_version: version,
-    version: { id: at ?? null, files, view_url: artifactViewUrl(row.artifactId, at ?? null) },
+    version: { id: at ?? null, files, view_url: base!.view_url === null ? null : artifactViewUrl(row.artifactId, at ?? null) },
   };
 }
 
@@ -406,7 +408,7 @@ export function registerArtifactRoutes(): void {
     summary: 'Rename or share an artifact',
     description:
       'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
-      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: project, public or a new recipient answers 400 project_folder_not_shareable.',
+      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },

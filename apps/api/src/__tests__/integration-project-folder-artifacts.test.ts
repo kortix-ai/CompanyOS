@@ -12,12 +12,15 @@
  * 404. The account owner, who may read it in Files, lists and reads it. A
  * session-bound credential saves at its session's level; with the flag off
  * nobody reaches it. Nothing in it is shared as an artifact: `POST
- * …/artifacts/share` and a PATCH to `project`, to `public` or to a new
- * recipient answer 400 `project_folder_not_shareable`; a rename and `private`
- * pass. The content server serves none of it: its view URL, public page and
- * metadata answer 404, while an artifact outside it is served. With the flag
- * off and no folder made, `/Project` is an ordinary folder and its public
- * artifact is served as before.
+ * …/artifacts/share`, and a PATCH to a visibility wider than the row's
+ * (private < project < public) or to a new recipient, answer 400
+ * `project_folder_not_shareable`; a rename, the same or a narrower
+ * visibility, and a known recipient in any letter case pass. The content
+ * server serves none of it: the API gives it no view URL (`view_url` and
+ * `version.view_url` are null, in the list too), and a signed view URL, its
+ * public page and metadata answer 404, while an artifact outside it is
+ * served. With the flag off and no folder made, `/Project` is an ordinary
+ * folder and its public artifact is served as before.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
@@ -41,6 +44,7 @@ import {
 const { artifacts } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
+const { artifactViewUrl } = await import('../artifacts/service');
 const { headOf, platinum, putFakeFile } = await import('./helpers/config-import');
 
 installProjectFolderAccessSuite('project-folder-artifacts');
@@ -67,6 +71,12 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
   /** The status the unauthenticated content server answers: a view URL (`/s/…`), a public page (`/p/…`), its metadata (`/meta/…`). */
   const served = async (url: string) => [url, (await app.request(url)).status];
   const viewUrl = async (artifactId: string) => ((await (await as(OWNER, route(artifactId))).json()) as { view_url: string }).view_url;
+  /** The view URLs the owner is given for an artifact: by its read (current state, version shown) and by the list. */
+  const givenViewUrls = async (artifactId: string) => {
+    const read = (await (await as(OWNER, route(artifactId))).json()) as { view_url: string | null; version: { view_url: string | null } };
+    const listed = (await (await as(OWNER, `/v1/projects/${PROJECT}/artifacts`)).json()) as { artifacts: Array<{ artifact_id: string; view_url: string | null }> };
+    return [read.view_url, read.version.view_url, listed.artifacts.find((a) => a.artifact_id === artifactId)?.view_url];
+  };
 
   beforeAll(async () => {
     putFakeFile(volumeName, `${HANDBOOK}/index.md`, Buffer.from('# Handbook\n'));
@@ -123,18 +133,49 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
     expect(await codeOf(refused)).toBe('project_folder_not_shareable');
   });
 
-  test('its sharing only narrows: project, public or a new recipient answers 400 project_folder_not_shareable; a rename and private pass', async () => {
+  test('its sharing only narrows: public or a new recipient answers 400 project_folder_not_shareable; a rename, the same visibility and private pass', async () => {
     try {
-      for (const patch of [{ visibility: 'public' }, { visibility: 'project' }, { shared_with_user_ids: [READER] }]) {
+      for (const patch of [{ visibility: 'public' }, { shared_with_user_ids: [READER] }]) {
         const refused = await patchArtifact(OWNER, patch);
         expect([patch, refused.status, await codeOf(refused)]).toEqual([patch, 400, 'project_folder_not_shareable']);
       }
       expect(await sharing()).toEqual({ visibility: 'project', sharedWith: [] });
       expect((await patchArtifact(OWNER, { title: 'Handbook (old)' })).status).toBe(200);
+      expect((await patchArtifact(OWNER, { visibility: 'project' })).status).toBe(200);
       expect((await patchArtifact(OWNER, { visibility: 'private' })).status).toBe(200);
       expect(await sharing()).toEqual({ visibility: 'private', sharedWith: [] });
     } finally {
       await setVisibility(handbookId, 'project');
+    }
+  });
+
+  test('visibility compares by rank against the row (private < project < public): public to project passes, private to project answers 400', async () => {
+    try {
+      // Made public before Kortix owned the folder: narrowing it passes.
+      await setVisibility(handbookId, 'public');
+      expect((await patchArtifact(OWNER, { visibility: 'project' })).status).toBe(200);
+      expect(await sharing()).toEqual({ visibility: 'project', sharedWith: [] });
+      // Private and shared with the owner: project is wider.
+      await db.update(artifacts).set({ visibility: 'private', sharedWithUserIds: [OWNER] }).where(eq(artifacts.artifactId, handbookId));
+      const widened = await patchArtifact(OWNER, { visibility: 'project' });
+      expect([widened.status, await codeOf(widened)]).toEqual([400, 'project_folder_not_shareable']);
+      expect(await sharing()).toEqual({ visibility: 'private', sharedWith: [OWNER] });
+    } finally {
+      await db.update(artifacts).set({ visibility: 'project', sharedWithUserIds: [] }).where(eq(artifacts.artifactId, handbookId));
+    }
+  });
+
+  test('recipients compare without letter case: a known recipient in upper case passes, a new one in upper case answers 400', async () => {
+    await db.update(artifacts).set({ sharedWithUserIds: [READER] }).where(eq(artifacts.artifactId, handbookId));
+    try {
+      expect((await patchArtifact(OWNER, { shared_with_user_ids: [READER.toUpperCase()] })).status).toBe(200);
+      // Postgres keeps a uuid in lower case: the row is as before.
+      expect(await sharing()).toEqual({ visibility: 'project', sharedWith: [READER] });
+      const refused = await patchArtifact(OWNER, { shared_with_user_ids: [READER, WRITER.toUpperCase()] });
+      expect([refused.status, await codeOf(refused)]).toEqual([400, 'project_folder_not_shareable']);
+      expect(await sharing()).toEqual({ visibility: 'project', sharedWith: [READER] });
+    } finally {
+      await db.update(artifacts).set({ sharedWithUserIds: [] }).where(eq(artifacts.artifactId, handbookId));
     }
   });
 
@@ -148,11 +189,14 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
     expect(handbook()).toBe('# From the owner\n');
   });
 
-  test('the content server serves nothing in /Project: its view URL, public page and metadata answer 404; outside it they serve', async () => {
+  test('the content server serves nothing in /Project: the API gives no view URL, and a signed view URL, its public page and metadata answer 404; outside it they serve', async () => {
     // Made public before Kortix owned the folder.
     await setVisibility(handbookId, 'public');
     try {
-      for (const url of [await viewUrl(handbookId), `/v1/artifacts/p/${handbookId}/`, `/v1/artifacts/meta/${handbookId}`]) {
+      // A link that answers 404 shows nothing: read and list give none.
+      expect(await givenViewUrls(handbookId)).toEqual([null, null, null]);
+      expect((await givenViewUrls(outsideId)).every((url) => typeof url === 'string' && url.includes('/v1/artifacts/s/'))).toBe(true);
+      for (const url of [artifactViewUrl(handbookId, null), `/v1/artifacts/p/${handbookId}/`, `/v1/artifacts/meta/${handbookId}`]) {
         expect(await served(url)).toEqual([url, 404]);
       }
       for (const url of [await viewUrl(outsideId), `/v1/artifacts/p/${outsideId}/`, `/v1/artifacts/meta/${outsideId}`]) {

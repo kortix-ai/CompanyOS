@@ -124,6 +124,10 @@ export { extractAgents, grantsByAgent, loadProjectAgents } from './agents';
 export { mentionTokens } from './lib/mentions';
 export { resolveAndAuthorizeAgentAs } from './lib/agent-access';
 export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessionTokenMayMessage } from './lib/session-visibility';
+// The workspace gate of the session routes, for a service that acts on many
+// sessions at once (accounts/data-boundary-sessions.ts).
+export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
+export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 // Does a sandbox's runtime keep a prompt's message id (consumed by the sandbox proxy's wire-id placement).
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';

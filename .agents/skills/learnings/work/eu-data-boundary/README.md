@@ -89,8 +89,11 @@ had no check).
 - `POST /accounts/:id/data-boundary/delete-sessions`
   (`data-boundary-sessions.ts`) clears the `sandbox` blocker. It runs each
   session through `deleteSession` (restorable 30 days from Recently deleted),
-  at most 200 per call, 4 at a time. Same gate as the switch; per session the
-  rule of `DELETE /sessions/:id`: owner or `project.members.manage`. Web:
+  at most 200 per call, 4 at a time. Same gate as the switch; per session:
+  workspace access for sessions (`authorizeProjectAccess`), then manager
+  standing (`project.members.manage`) or a session the caller sees and owns.
+  Ownership alone never deletes (Strix, #13576). A manager deletes a private
+  session unseen: the owner can restore it for 30 days. Web:
   **Delete sessions** on the blocker row. CLI: `kortix accounts data-boundary
   delete-sessions --yes`.
 

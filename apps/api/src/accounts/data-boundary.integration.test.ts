@@ -349,6 +349,19 @@ describe('Delete sessions: the sessions that keep a sandbox outside the EU', () 
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
+  test('a session creator with no access to the workspace may not delete it: ownership alone is not enough', async () => {
+    await setAccountDataBoundary(team.account_id, null);
+    const outsider = crypto.randomUUID();
+    const session = await foreignSession(outsider);
+
+    const byCreator = await deleteDataBoundarySessions(actorForUser(outsider, team.account_id), team.account_id);
+    expect(byCreator).toEqual({ deleted: [], notAllowed: 1, failed: 0 });
+    expect(await tombstoned(session)).toBe(false);
+
+    const byAdmin = await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id);
+    expect(byAdmin).toEqual({ deleted: [session], notAllowed: 0, failed: 0 });
+  });
+
   test('nothing to delete: an EU sandbox and an archived one stay as they are', async () => {
     await sandbox('platinum', 'active', { platinumRegion: 'eu-west' });
     await sandbox('daytona', 'archived');

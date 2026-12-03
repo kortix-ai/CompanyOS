@@ -9,16 +9,20 @@
  * days. A restore boots a fresh sandbox, in the EU once the switch is on.
  *
  * The caller passed the switch's gate (account.write and a person's
- * credential). A session is deleted only when the caller may delete it on its
- * own: its owner, or a manager of its workspace (`project.members.manage`),
- * the rule of `DELETE /sessions/:id`.
+ * credential). Each session then needs:
+ * - access to its workspace for sessions (`authorizeProjectAccess`, action
+ *   `session`: the first gate of `DELETE /workspaces/:id/sessions/:sid`), and
+ * - manager standing on the workspace (`project.members.manage`), or a
+ *   session the caller sees and owns (`loadVisibleSession`, the second gate
+ *   of that route). A creator who lost the workspace or a private channel
+ *   deletes nothing.
+ * A manager deletes a member's private session without seeing it: the
+ * switch is the account's decision, the blocker never shows titles, and the
+ * owner can restore the session for 30 days. A refusal counts as `notAllowed`.
  */
-import { projectSessions } from '@kortix/db';
-import { inArray } from 'drizzle-orm';
+import { HTTPException } from 'hono/http-exception';
 
 import type { Actor } from '../iam/actor';
-import { authorize } from '../iam/authorize';
-import { db } from '../shared/db';
 import { foreignSessionSandboxes } from './data-boundary';
 
 /** One request deletes at most this many sessions; the blocker offers the rest again. */
@@ -40,45 +44,53 @@ export async function deleteDataBoundarySessions(actor: Actor, accountId: string
   const outcome: DataBoundaryDeleteOutcome = { deleted: [], notAllowed: 0, failed: 0 };
   if (!boxes.length) return outcome;
 
-  const owners = new Map(
-    (
-      await db
-        .select({ sessionId: projectSessions.sessionId, createdBy: projectSessions.createdBy })
-        .from(projectSessions)
-        .where(inArray(projectSessions.sessionId, boxes.map((box) => box.sessionId)))
-    ).map((row) => [row.sessionId, row.createdBy]),
-  );
-  const managed = new Map<string, Promise<boolean>>();
-  const managesProject = (projectId: string) => {
-    let decision = managed.get(projectId);
-    if (!decision) {
-      decision = authorize(actor, 'project.members.manage', { type: 'project', id: projectId }).then((d) => d.allowed);
-      managed.set(projectId, decision);
-    }
-    return decision;
-  };
-
   // Loaded here: the session lifecycle pulls a large import graph that this
   // file's importers (the boundary checks on every guarded route) never need.
-  const { deleteSession } = await import('../projects/surface');
+  const { authorizeProjectAccess, callerHasManagerStanding, deleteSession, loadProjectRow, loadVisibleSession } = await import(
+    '../projects/surface'
+  );
+
+  type Loaded = Awaited<ReturnType<typeof authorizeProjectAccess>>;
+  type Access = { loaded: Loaded; manages: boolean } | { refused: 'notAllowed' | 'failed' };
+  const openProject = async (projectId: string): Promise<Access> => {
+    const row = await loadProjectRow(projectId);
+    if (!row || row.accountId !== accountId) return { refused: 'failed' };
+    try {
+      const loaded = await authorizeProjectAccess({ userId: actor.userId, projectId, row, action: 'session', actor, isServiceAccount: false });
+      return { loaded, manages: await callerHasManagerStanding(loaded, null) };
+    } catch (error) {
+      if (error instanceof HTTPException && (error.status === 403 || error.status === 404)) return { refused: 'notAllowed' };
+      throw error;
+    }
+  };
+  const projects = new Map<string, Promise<Access>>();
+  const accessTo = (projectId: string) => {
+    let access = projects.get(projectId);
+    if (!access) {
+      access = openProject(projectId);
+      projects.set(projectId, access);
+    }
+    return access;
+  };
 
   const deleteOne = async (box: (typeof boxes)[number]) => {
-    if (!owners.has(box.sessionId)) {
+    try {
+      const access = await accessTo(box.projectId);
+      if ('refused' in access) {
+        outcome[access.refused] += 1;
+        return;
+      }
+      const mayDelete = access.manages || (await loadVisibleSession(access.loaded, box.sessionId, null, null))?.canManageLifecycle === true;
+      if (!mayDelete) {
+        outcome.notAllowed += 1;
+        return;
+      }
+      const result = await deleteSession({ projectId: box.projectId, sessionId: box.sessionId, accountId, userId: actor.userId });
+      if ('error' in result) outcome.failed += 1;
+      else outcome.deleted.push(box.sessionId);
+    } catch {
       outcome.failed += 1;
-      return;
     }
-    if (owners.get(box.sessionId) !== actor.userId && !(await managesProject(box.projectId))) {
-      outcome.notAllowed += 1;
-      return;
-    }
-    const result = await deleteSession({
-      projectId: box.projectId,
-      sessionId: box.sessionId,
-      accountId,
-      userId: actor.userId,
-    }).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error), status: 500 }));
-    if ('error' in result) outcome.failed += 1;
-    else outcome.deleted.push(box.sessionId);
   };
 
   for (let start = 0; start < boxes.length; start += CONCURRENCY) {

@@ -10,12 +10,14 @@ import { useTranslations } from '../../i18n';
 import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
 import { installedConnectorLogoSource } from '../../internal/connector-logo/connector-logo-source';
 import { uiRoutes } from '../../lib/routes';
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../primitives/input-group';
 import Loading from '../../primitives/loading';
 import { Switch } from '../../primitives/switch';
 import { errorToast } from '../../primitives/toast';
 import { UiLink as Link } from '../../providers/ui-provider';
+import { BOT_SETTINGS_CARD, BOT_SETTINGS_ROW } from './bot-settings-section';
 
 /** More apps than this: a search field above the list. */
 const SEARCH_THRESHOLD = 8;
@@ -52,7 +54,7 @@ export function useBotAgentScope(projectId: string, bot: Bot) {
 }
 
 /**
- * The Apps tab: one switch per workspace connector. Off adds the connector to
+ * The Apps pane of the Bot settings: one card, one switch row per workspace connector. Off adds the connector to
  * the Bot's `blocked_connectors`; the switch saves at once and shows the new
  * state before the server answers, and a failure puts the old state back. A
  * connector the Bot's agent may not use stays off and locked: the agent's own
@@ -133,7 +135,7 @@ export function BotApps({ projectId, bot }: { projectId: string; bot: Bot }) {
     );
   } else {
     body = (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {someLocked ? (
           <p id={noteId} className="text-muted-foreground text-xs text-pretty">
             {t('lockedNote', { agent: scope.agentName ?? '' })}{' '}
@@ -155,13 +157,13 @@ export function BotApps({ projectId, bot }: { projectId: string; bot: Bot }) {
         {shown.length === 0 ? (
           <p className="text-muted-foreground py-2 text-sm">{t('noMatch', { query: query.trim() })}</p>
         ) : (
-          <ul>
+          <ul className={BOT_SETTINGS_CARD}>
             {shown.map((connector) => {
               const label = connectorName(connector);
               const allowed = agentAllows(connector.slug);
               return (
                 <li key={connector.slug}>
-                  <label className="flex min-h-10 cursor-pointer items-center gap-3 has-disabled:cursor-default">
+                  <label className={cn(BOT_SETTINGS_ROW, 'cursor-pointer gap-3 has-disabled:cursor-default')}>
                     <ConnectorLogo source={installedConnectorLogoSource(connector)} size="sm" />
                     <span className={allowed ? 'min-w-0 flex-1 truncate text-sm' : 'text-muted-foreground min-w-0 flex-1 truncate text-sm'}>
                       {label}
@@ -184,5 +186,5 @@ export function BotApps({ projectId, bot }: { projectId: string; bot: Bot }) {
     );
   }
 
-  return <div className="px-5 py-5">{body}</div>;
+  return body;
 }

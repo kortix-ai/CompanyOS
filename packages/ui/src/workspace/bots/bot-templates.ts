@@ -30,6 +30,7 @@ export type BotTemplateGroup = 'engineering' | 'product' | 'market' | 'operation
 
 export interface BotTemplate {
   id: string;
+  /** Its category: the picker groups and the template library's filter chips. */
   group: BotTemplateGroup;
   /** The Bot's name. Sentence case. */
   name: string;
@@ -270,15 +271,27 @@ export const BOT_TEMPLATE_SHORTCUTS: readonly string[] = [
   'release-notes',
 ];
 
+/** The three large cards on top of the template library. */
+export const BOT_TEMPLATE_FEATURED: readonly string[] = ['software-factory', 'data-analyst', 'chief-of-staff'];
+
+/**
+ * A template's face: the pixel mark seeded by its id. A Bot made from it gets
+ * its own mark (seeded by its `bot_id`), so the template's face is a preview
+ * of the role, not of the Bot.
+ */
+export function botTemplateMarkSlug(template: Pick<BotTemplate, 'id'>): string {
+  return `bot-template:${template.id}`;
+}
+
 export function findBotTemplate(id: string | null | undefined): BotTemplate | undefined {
   return id ? BOT_TEMPLATES.find((template) => template.id === id) : undefined;
 }
 
-/** Case-insensitive match on the name and the tagline. An empty query matches every template. */
+/** Case-insensitive match on the name, the tagline and the description. An empty query matches every template. */
 export function matchesBotTemplate(template: BotTemplate, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  return template.name.toLowerCase().includes(q) || template.tagline.toLowerCase().includes(q);
+  return [template.name, template.tagline, template.description].some((text) => text.toLowerCase().includes(q));
 }
 
 /**

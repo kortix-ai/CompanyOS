@@ -97,7 +97,12 @@ export function ProjectRail({
   // Kortix Bot (`kortix_bot`): bots work in the background and bring back a result. One page, under Home.
   const botOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
-  const onBot = !!botHref && !!pathname && (pathname === botHref || pathname.startsWith(`${botHref}/`));
+  // The template library is part of Bots: the rail keeps Bots current there.
+  const botTemplatesHref = botOn ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
+  const onBot =
+    !!pathname &&
+    ((!!botHref && (pathname === botHref || pathname.startsWith(`${botHref}/`))) ||
+      (!!botTemplatesHref && pathname === botTemplatesHref));
   // The Bots page's cache entry (archived included): the rail adds no request of its own.
   const bots = useBots(botHref ? projectId : null, { archived: true });
   const needsYou = botsNeedingYou(bots.data ?? []);

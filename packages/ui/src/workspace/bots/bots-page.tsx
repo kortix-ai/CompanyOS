@@ -9,6 +9,7 @@ import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { useIsMobile } from '../../internal/hooks';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { ProjectPageHeader } from '../../internal/layout/project-page-header';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { uiRoutes } from '../../lib/routes';
@@ -17,15 +18,19 @@ import { Button } from '../../primitives/button';
 import { EmptyArt } from '../../primitives/empty-art';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
-import Hint from '../../primitives/hint';
 import { InlineMetaTime } from '../../primitives/inline-meta';
 import Loading from '../../primitives/loading';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
+import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
-import { BotSidebarList, sortBots } from './bot-sidebar-list';
+import { BotRailActions, BotSidebarList, sortBots } from './bot-sidebar-list';
 import { botMarkSlug, BotRowState } from './bot-status';
 import { BotView } from './bot-view';
 import { BOT_TEMPLATE_SHORTCUTS, findBotTemplate, type BotTemplate } from './bot-templates';
 import { CreateBotDialog } from './create-bot-dialog';
+
+/** The template library, from the same entry point (`@kortix/ui/workspace/bots/bots-page`). */
+export { BotTemplatesPage } from './bot-templates-page';
 
 /** The one leading slot of every row and group header: all names start on one x. */
 const LEAD = 'flex w-5 shrink-0 justify-center';
@@ -54,9 +59,9 @@ function groupOf(bot: Bot): HomeGroup {
  *
  * `/bot`: the Bots home, every Bot in groups by what it needs, or the first-Bot
  * empty state with template shortcuts. `/bot/<botId>`: the Bot's chat. With
- * the icon rail the sidebar panel lists the Bots; without it (flag off, or
- * below `md`) the chat page keeps its own Bots column, the same
- * `BotSidebarList`.
+ * the icon rail the sidebar panel lists the Bots; without it the chat page
+ * keeps its own resizable Bots column, the same `BotSidebarList`. Below `md`
+ * the chat stands alone.
  */
 export function BotsPage({ projectId, botId = null }: { projectId: string; botId?: string | null }) {
   const t = useTranslations('botPage');
@@ -108,28 +113,60 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
 
-  // With the rail on a desktop, the sidebar panel is the Bots list: no second column here.
-  const ownColumn = !(railFlag && !isMobile);
+  // With the rail on a desktop, the sidebar panel is the Bots list (resized by
+  // the sidebar's own edge): no second column here. Without the rail the Bots
+  // column and the chat share one resizable group; the width is saved per
+  // browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
+  if (railFlag || isMobile) {
+    return (
+      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <BotView key={botId} projectId={projectId} botId={botId} />
+        </div>
+        {dialog}
+      </div>
+    );
+  }
   return (
     <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
-      {ownColumn ? (
-        <div className="border-border hidden w-64 shrink-0 flex-col border-r md:flex">
-          <ProjectPageHeader title={t('title')}>
-            <Hint label={t('newBot')} side="bottom">
-              <Button variant="ghost" size="icon-base" aria-label={t('newBot')} onClick={() => startCreating()}>
-                <PlusIcon className="size-4" />
-              </Button>
-            </Hint>
-          </ProjectPageHeader>
-          <nav aria-label={t('title')} className="min-h-0 flex-1 p-2">
+      <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bots-column-split" className="min-h-0 flex-1">
+        <ResizablePanel id="bots-column" order={1} minSize={15} maxSize={35} defaultSize={22} className="flex min-w-0 flex-col">
+          <BotsColumnHeader projectId={projectId} onCreate={() => startCreating()} />
+          {/* `px-1` plus the row's `pl-2`: each mark starts on the header's 11px edge. */}
+          <nav aria-label={t('title')} className="min-h-0 flex-1 px-1 py-2">
             <BotSidebarList projectId={projectId} />
           </nav>
-        </div>
-      ) : null}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <BotView key={botId} projectId={projectId} botId={botId} />
-      </div>
+        </ResizablePanel>
+        <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
+        <ResizablePanel id="bots-chat" order={2} minSize={40} className="flex min-w-0 flex-col">
+          <BotView key={botId} projectId={projectId} botId={botId} />
+        </ResizablePanel>
+      </ResizablePanelGroup>
       {dialog}
+    </div>
+  );
+}
+
+/**
+ * The Bots column's title row, beside the Bot's own header: the same classes
+ * as `BotHeader` in bot-view.tsx (`kx-titlebar-row`, `px-2`, an inner `h-10`
+ * row with `px-1`), so the two rows are one height on the web and in the
+ * desktop title band, and their bottom borders form one line. The sidebar
+ * opener, the title, then All bots, New bot and the ⋯ menu.
+ */
+function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate: () => void }) {
+  const t = useTranslations('botPage');
+  const sidebar = useOptionalSidebar();
+  return (
+    <div
+      className="kx-titlebar-row kx-capability-titlebar border-border relative flex shrink-0 items-center gap-2 border-b px-2"
+      data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
+    >
+      <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-1.5 px-1">
+        <SidebarToggle />
+        <h2 className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{t('title')}</h2>
+        <BotRailActions projectId={projectId} onCreate={onCreate} />
+      </div>
     </div>
   );
 }
@@ -157,6 +194,7 @@ function BotsHome({
 }) {
   const t = useTranslations('botPage');
   const hasBots = !loading && !error && bots.length > 0;
+  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
 
   let body: ReactNode;
   if (loading) {
@@ -228,6 +266,13 @@ function BotsHome({
   return (
     <>
       <ProjectPageHeader title={t('title')}>
+        {templatesHref ? (
+          <Button asChild variant="outline" size="sm">
+            <Link href={templatesHref} prefetch>
+              {t('viewTemplates')}
+            </Link>
+          </Button>
+        ) : null}
         {/* The empty state carries its own New bot: one call to action per screen. */}
         {hasBots ? (
           <Button size="sm" className="gap-1.5" onClick={() => onCreate()}>

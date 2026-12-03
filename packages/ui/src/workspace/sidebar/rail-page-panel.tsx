@@ -42,6 +42,8 @@ export function railPanelHref(projectId: string, page: RailPanelPage): string | 
 /** The rail page the route is on: the panel shows its items there. */
 export function railPanelPageOf(projectId: string, pathname: string | null | undefined): RailPanelPage | null {
   if (!pathname) return null;
+  // The Bot template library lists the Bots beside it, as the Bots page does.
+  if (pathname === uiRoutes().botTemplates?.(projectId)) return 'bots';
   for (const page of RAIL_PANEL_PAGES) {
     const href = railPanelHref(projectId, page);
     if (href && (pathname === href || pathname.startsWith(`${href}/`))) return page;
@@ -101,9 +103,10 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
 
 /**
  * The panel title row's actions for a page: the page itself (↗), then create
- * one (+, a ghost button like the page link). Bots opens New bot, Apps opens New app, Artifacts creates a doc and
+ * one (+, a ghost button like the page link). Apps opens New app, Artifacts creates a doc and
  * opens it, Goals opens New goal on the Goals page. Each create shows only to
- * a caller who may create there.
+ * a caller who may create there. Bots bring their own (`BotRailActions`):
+ * New bot (+), then the list's ⋯ menu.
  */
 export function RailPageActions({ projectId, page, label }: { projectId: string; page: RailPanelPage; label: string }) {
   if (page === 'bots') return <BotRailActions projectId={projectId} />;

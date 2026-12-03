@@ -102,6 +102,7 @@ export function AgentSelector({
   onOpenChange,
   compact = false,
   appearance = 'chip',
+  popoverAlign = 'start',
 }: {
   /** The trigger shows the agent's tile alone, no caret; the name is its tooltip. */
   compact?: boolean;
@@ -126,6 +127,8 @@ export function AgentSelector({
    * picker reads as one more field instead of a chip inside a frame.
    */
   appearance?: 'chip' | 'field';
+  /** Which edge of the trigger the list lines up with. A field at the right of a settings row opens at its end. */
+  popoverAlign?: 'start' | 'end';
 }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const t = useTranslations('threads');
@@ -342,7 +345,7 @@ export function AgentSelector({
           Same shape `mention-menu.tsx` uses. */}
       <CommandPopoverContent
         side="top"
-        align="start"
+        align={popoverAlign}
         sideOffset={8}
         className="w-[min(16rem,calc(100vw-1.5rem))]"
       >

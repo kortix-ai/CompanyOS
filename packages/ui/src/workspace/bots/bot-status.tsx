@@ -3,7 +3,12 @@
 import type { Bot } from '@kortix/sdk';
 
 import { useTranslations } from '../../i18n';
-import { AgentMarkGlyph, agentMarkTileClass, agentMarkVars } from '../../internal/components/agent-mark';
+import {
+  AgentMarkGlyph,
+  agentMarkTileClass,
+  agentMarkVars,
+  type AgentMarkSize,
+} from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
 import { CountBadge } from '../../primitives/count-badge';
 import { STATUS_BG, StatusDot } from '../../primitives/status';
@@ -16,22 +21,73 @@ export function botMarkSlug(bot: Pick<Bot, 'bot_id'>): string {
   return bot.bot_id;
 }
 
+/** Mark size to tile edge in px, as `AgentMark` pairs them (whole-pixel cells). */
+const BOT_TILE = { 14: 20, 21: 28 } as const;
+
 /**
- * The 14px mark on its 20px tile, without the hover hint: for a control that
- * already names the Bot in its own hint (a rail button).
+ * A pixel mark on its tinted tile, for any slug: a Bot (`botMarkSlug`) or a
+ * template (`botTemplateMarkSlug`). `tile` sets the tile edge in px when it
+ * must differ from the mark's default pair (the 32px sidebar row, the large
+ * template cards). Tiles of 40px and up take the panel radius.
  */
-export function BotMarkTile({ bot, className }: { bot: Pick<Bot, 'bot_id'>; className?: string }) {
-  const slug = botMarkSlug(bot);
+export function PixelMarkTile({
+  slug,
+  size,
+  tile,
+  className,
+}: {
+  slug: string;
+  size: AgentMarkSize;
+  tile: number;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden
       data-slot="agent-mark"
-      style={{ ...agentMarkVars(slug), width: 20, height: 20 }}
-      className={cn('inline-flex shrink-0 items-center justify-center rounded-sm bg-(--mark-tile)', agentMarkTileClass(slug), className)}
+      style={{ ...agentMarkVars(slug), width: tile, height: tile }}
+      className={cn(
+        'inline-flex shrink-0 items-center justify-center bg-(--mark-tile)',
+        tile >= 40 ? 'rounded-lg' : tile >= 28 ? 'rounded-md' : 'rounded-sm',
+        agentMarkTileClass(slug),
+        className,
+      )}
     >
-      <AgentMarkGlyph slug={slug} size={14} />
+      <AgentMarkGlyph slug={slug} size={size} />
     </span>
   );
+}
+
+/**
+ * The Bot's mark on its tile, without the hover hint: for a control that
+ * already names the Bot (a rail button, a sidebar row). 14px on a 20px tile
+ * by default; 21px on a 28px tile, or on `tile` px when it is set.
+ */
+export function BotMarkTile({
+  bot,
+  size = 14,
+  tile,
+  className,
+}: {
+  bot: Pick<Bot, 'bot_id'>;
+  size?: keyof typeof BOT_TILE;
+  tile?: number;
+  className?: string;
+}) {
+  return <PixelMarkTile slug={botMarkSlug(bot)} size={size} tile={tile ?? BOT_TILE[size]} className={className} />;
+}
+
+/**
+ * The second line of a Bot's sidebar row: the live state while a run works or
+ * waits on the viewer, else the Bot's description, else null (the row then
+ * shows the name alone, centred in the same row height).
+ */
+export function useBotRowPreview(bot: Pick<Bot, 'status' | 'description' | 'archived_at'>): string | null {
+  const t = useTranslations('botPage');
+  if (!bot.archived_at && bot.status === 'working') return t('status.working');
+  if (!bot.archived_at && bot.status === 'waiting') return t('status.waiting');
+  const description = bot.description?.trim();
+  return description ? description : null;
 }
 
 /**

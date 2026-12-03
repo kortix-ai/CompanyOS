@@ -93,10 +93,27 @@ export interface ForeignSessionSandbox {
 }
 
 /**
+ * `RETIRED_EXTERNAL_ID_KEY` (platform/services/retired-sandbox-row.ts): stored
+ * data, never renamed. Named here so the boundary checks on every guarded
+ * route do not load that module's compute-metering import graph.
+ */
+const RETIRED_EXTERNAL_ID_KEY = 'ephemeralRetiredExternalId';
+
+/** True for a sandbox row outside the EU: the database guard's predicate (migration 20261202205151102). */
+export function sandboxOutsideEu(row: { provider: string; metadata: unknown }): boolean {
+  if (row.provider !== 'platinum') return true;
+  const region = ((row.metadata ?? {}) as Record<string, unknown>).platinumRegion;
+  return !(typeof region === 'string' ? region : 'eu').startsWith('eu');
+}
+
+/**
  * Every session of the account whose sandbox sits outside the EU. A session's
  * sandbox keeps the workspace on its disk until the session is deleted, and
  * every restart, resume or wake starts that same box. The predicate is the
- * database guard's (migration 20261202205151102).
+ * database guard's (migration 20261202205151102). A retired row (a restored
+ * session, `isRetiredSandboxRow`) holds no box: the next open deletes it and
+ * boots a fresh box where the workspace's policy says, in the EU once the
+ * switch is on. It blocks nothing.
  */
 export async function foreignSessionSandboxes(accountId: string): Promise<ForeignSessionSandbox[]> {
   return db
@@ -112,6 +129,7 @@ export async function foreignSessionSandboxes(accountId: string): Promise<Foreig
         eq(sessionSandboxes.accountId, accountId),
         ne(sessionSandboxes.status, 'archived'),
         sql`(${sessionSandboxes.provider} <> 'platinum' or coalesce(${sessionSandboxes.metadata}->>'platinumRegion', 'eu') not like 'eu%')`,
+        sql`not (${sessionSandboxes.status} = 'stopped' and ${sessionSandboxes.externalId} is null and ${sessionSandboxes.metadata} ? ${RETIRED_EXTERNAL_ID_KEY})`,
       ),
     )
     .orderBy(sessionSandboxes.sessionId);

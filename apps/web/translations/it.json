@@ -22997,7 +22997,6 @@
     "paymentsAddCard": "Aggiungi carta",
     "paymentsWipTitle": "In sviluppo",
     "paymentsWipNotice": "Kortix salva la carta così come la inserisci, CVC incluso, cifrata con la chiave di questo workspace. Salvare un CVC non è conforme a PCI DSS. L'agente legge la carta intera quando paga, e può comparire nella sua sessione. Kortix non impone alcun limite: scrivi nella nota quanto può spendere l'agente. Usa una carta che puoi bloccare, con un limite basso, o una carta virtuale della tua banca.",
-    "paymentsAccept": "Ho capito e lo accetto per questa carta",
     "paymentsNeedsAdmin": "Solo chi amministra i connettori può gestire i portafogli degli agenti.",
     "paymentsLoadFailed": "Impossibile caricare i portafogli",
     "paymentsEmpty": "{agent} non ha ancora carte",

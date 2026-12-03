@@ -7757,7 +7757,6 @@ const catalog = {
     "paymentsAddCard": "Add card",
     "paymentsWipTitle": "Work in progress",
     "paymentsWipNotice": "Kortix stores the card as you enter it, CVC included, encrypted with this workspace's key. Storing a CVC does not meet PCI DSS. The agent reads the whole card when it pays, and it can appear in its session. Kortix enforces no limit: write what the agent may spend in the note. Use a card you can freeze, with a low limit, or a virtual card from your bank.",
-    "paymentsAccept": "I understand, and accept this for this card",
     "paymentsNeedsAdmin": "Only people who administer connectors can manage agent wallets.",
     "paymentsLoadFailed": "Couldn't load the wallets",
     "paymentsEmpty": "{agent} has no cards yet",

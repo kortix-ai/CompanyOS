@@ -22997,7 +22997,6 @@
     "paymentsAddCard": "添加卡片",
     "paymentsWipTitle": "开发中",
     "paymentsWipNotice": "Kortix 按你输入的样子保存卡片，包括 CVC，并用此工作区的密钥加密。保存 CVC 不符合 PCI DSS。智能体付款时会读取完整的卡片，卡片可能出现在它的会话中。Kortix 不强制执行任何限额：请在笔记中写明智能体可以花费什么。请使用一张你可以冻结且额度较低的卡，或使用你银行的虚拟卡。",
-    "paymentsAccept": "我已了解，并就这张卡接受上述情况",
     "paymentsNeedsAdmin": "只有管理连接器的人可以管理智能体钱包。",
     "paymentsLoadFailed": "无法加载钱包",
     "paymentsEmpty": "{agent} 还没有卡片",

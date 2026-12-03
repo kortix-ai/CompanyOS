@@ -9,7 +9,6 @@ import { useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { Alert, AlertDescription, AlertTitle } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
-import { Checkbox } from '../../primitives/checkbox';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
@@ -221,7 +220,6 @@ interface CardDraft {
   postal: string;
   country: string;
   note: string;
-  accepted: boolean;
 }
 
 const draftOf = (card: PaymentCardView | null): CardDraft => ({
@@ -237,7 +235,6 @@ const draftOf = (card: PaymentCardView | null): CardDraft => ({
   postal: '',
   country: '',
   note: card?.note ?? '',
-  accepted: false,
 });
 
 /** "12/29", "12 / 2029", "1229" → month and year; null when it is not an expiry. */
@@ -247,10 +244,11 @@ export function parseExpiryText(text: string): { exp_month: string; exp_year: st
 }
 
 /**
- * Give an agent a card, or change one. The number, expiry and CVC are
- * write-only: editing leaves them empty, and an empty field keeps the stored
- * value. Adding asks the person to accept the work-in-progress notice first;
- * the server refuses a card without it (`acknowledge_risk`).
+ * Give an agent a card, or change one: one form for both. The number, expiry
+ * and CVC are write-only: editing leaves them empty, and an empty field keeps
+ * the stored value. The work-in-progress notice sits above the wallet on the
+ * panel, so adding sends `acknowledge_risk` (an API or CLI caller that never
+ * saw the panel is refused with the notice text).
  */
 function PaymentCardDialog({
   projectId,
@@ -282,7 +280,7 @@ function PaymentCardDialog({
     !pending &&
     (editing
       ? !replacing || (expiry !== null && draft.cvc.trim() !== '')
-      : draft.accepted && replacing && expiry !== null && draft.cvc.trim() !== '' && draft.name.trim() !== '');
+      : replacing && expiry !== null && draft.cvc.trim() !== '' && draft.name.trim() !== '');
 
   const save = async () => {
     setPending(true);
@@ -384,20 +382,6 @@ function PaymentCardDialog({
                 <Textarea id="pay-note" rows={3} value={draft.note} placeholder={t('paymentsNotePlaceholder')} onChange={(e) => set({ note: e.target.value })} />
                 <FieldDescription>{t('paymentsNoteHint')}</FieldDescription>
               </Field>
-              {editing ? null : (
-                <Alert variant="warning">
-                  <AlertDescription className="space-y-2 text-sm">
-                    <p>{t('paymentsWipNotice')}</p>
-                    <Checkbox
-                      className="-mx-3"
-                      label={t('paymentsAccept')}
-                      checked={draft.accepted}
-                      onCheckedChange={(checked) => set({ accepted: checked === true })}
-                      data-testid="payments-accept"
-                    />
-                  </AlertDescription>
-                </Alert>
-              )}
             </FieldGroup>
           </ModalBody>
           <ModalFooter>

@@ -22997,7 +22997,6 @@
     "paymentsAddCard": "Dodaj karticu",
     "paymentsWipTitle": "U izradi",
     "paymentsWipNotice": "Kortix čuva karticu onako kako je uneseš, uključujući CVC, šifrovanu ključem ovog radnog prostora. Čuvanje CVC-a nije u skladu sa PCI DSS. Agent čita celu karticu kad plaća, i ona može da se pojavi u njegovoj sesiji. Kortix ne sprovodi nikakav limit: u belešku napiši šta agent sme da potroši. Koristi karticu koju možeš da zamrzneš, sa niskim limitom, ili virtuelnu karticu svoje banke.",
-    "paymentsAccept": "Razumem i prihvatam ovo za ovu karticu",
     "paymentsNeedsAdmin": "Samo osobe koje upravljaju konektorima mogu da upravljaju novčanicima agenata.",
     "paymentsLoadFailed": "Novčanici nisu mogli da se učitaju",
     "paymentsEmpty": "{agent} još nema kartice",

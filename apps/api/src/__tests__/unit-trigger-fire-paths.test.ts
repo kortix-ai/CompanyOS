@@ -1115,7 +1115,7 @@ describe('git-backed triggers — runtime fire paths', () => {
       queued: 1,
       failed: 0,
     });
-    await new Promise((r) => setTimeout(r, 0));
+    await drainBackgroundWork();
     expect(sandboxProvisionCalls).toBe(0);
     expect(runtimeRows).toHaveLength(1);
     expect(runtimeRows[0]!.lastFiredAt).toBeTruthy();
@@ -1208,6 +1208,7 @@ describe('git-backed triggers — runtime fire paths', () => {
     expect(runtimeRows).toHaveLength(1);
     expect(runtimeRows[0]!.lastStatus).toBe('fired');
     expect(runtimeRows[0]!.lastFiredAt).toBeTruthy();
+    await drainBackgroundWork();
     expect(sandboxProvisionCalls).toBe(0);
     // Shown as fired, but the prompt has not run: its delivery ends a streak (KRTX-1742).
     expect(alertCalls.filter((call) => call.kind === 'clear')).toEqual([]);

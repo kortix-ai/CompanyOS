@@ -18,7 +18,11 @@
  * 1. A config volume version id (`vc_…`): the config volume at that version,
  *    through the config seam (`configSourceFor`). The manifest read is strict:
  *    an unknown or unreadable version throws and never compiles as a project
- *    with no manifest.
+ *    with no manifest. A version with no `kortix.yaml` throws
+ *    `ConfigVolumeNoManifestError`: on git, no manifest compiles no
+ *    governance (every tool, no permission rule), which a volume version must
+ *    never read as. (P0.1 found 2 of 539 active projects with no manifest,
+ *    both on their own repository; P8.5 handles them.) Git keeps its rule.
  * 2. A commit sha, full or short (7 to 40 lowercase hex characters): git at
  *    that sha, whatever the flag, with no flag lookup, exactly as before.
  * 3. A branch name (and a tag, or any other name): the config volume head when the workspace is served from
@@ -81,7 +85,7 @@ import {
 import { manifestIssueSummary } from '../manifest-io';
 import { prefetchRepoFiles } from '../git/files';
 import { configSourceFor, configVolumeFlag, type ConfigSource } from '../config-source';
-import { VOLUME_VERSION_ID } from '../config-source/volume';
+import { ConfigVolumeNoManifestError, VOLUME_VERSION_ID } from '../config-source/volume';
 import { readConfigHead } from '../config-volume';
 import { reportedManifestIssues } from './manifest-health';
 
@@ -759,7 +763,11 @@ async function readPromptFiles(
         try {
           text = await reads.file(path);
         } catch (err) {
-          if (!isRepoFileNotFoundError(err)) throw err;
+          if (!isRepoFileNotFoundError(err)) {
+            // Nobody waits for the rest: the other lanes stop at their next file.
+            queue.length = 0;
+            throw err;
+          }
           continue;
         }
       }
@@ -790,9 +798,14 @@ interface CompileReads {
 }
 
 /** The config seam's reads at a config volume version id. `strictRef`: an unknown version throws, never "no manifest". */
-function volumeReads(source: ConfigSource, at: string): CompileReads {
+function volumeReads(project: GitBackedProject, source: ConfigSource, at: string): CompileReads {
   return {
-    manifest: () => source.readManifestAt(at, { strictRef: true }),
+    // No manifest on the volume fails closed (`ConfigVolumeNoManifestError`): never a compile with no governance.
+    manifest: async () => {
+      const found = await source.readManifestAt(at, { strictRef: true });
+      if (!found) throw new ConfigVolumeNoManifestError(project.projectId, at);
+      return found;
+    },
     file: (path) => source.readFile(path, { at }),
     prefetch: async () => {},
     // Each read costs a query and a provider call: bounded whatever the char bound.
@@ -819,10 +832,10 @@ type CompileProject = GitBackedProject & { metadata?: unknown };
 
 /** Where a compile at `ref` reads: see the header. */
 async function compileReads(project: CompileProject, ref: string): Promise<CompileReads> {
-  if (VOLUME_VERSION_ID.test(ref)) return volumeReads(configSourceFor(project), ref);
+  if (VOLUME_VERSION_ID.test(ref)) return volumeReads(project, configSourceFor(project), ref);
   if (COMMIT_SHA.test(ref) || !(await configVolumeFlag(project))) return gitReads(project, ref);
   const head = await readConfigHead(project.projectId);
-  return head ? volumeReads(configSourceFor(project), head) : gitReads(project, ref);
+  return head ? volumeReads(project, configSourceFor(project), head) : gitReads(project, ref);
 }
 
 /** kortix.yaml at `ref`, not parsed yet. Null when the project has no manifest file; a read failure throws. */

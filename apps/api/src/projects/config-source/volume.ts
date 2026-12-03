@@ -54,11 +54,27 @@ export const CONFIG_READ_DEADLINE_MS = 30_000;
 /** Compiles one manifest read may start: the head, then the last valid version, and one spare. */
 const MAX_COMPILES = 3;
 
-/** A manifest read waited {@link CONFIG_READ_DEADLINE_MS} for its compiles. The compile itself runs on. */
+/**
+ * A read waited {@link CONFIG_READ_DEADLINE_MS}: a manifest read for its
+ * compiles (`compiled`), or a file or tree read (`read`). The work itself runs on.
+ */
 export class ConfigReadDeadlineError extends Error {
-  constructor(readonly projectId: string, readonly versionId: string | null, ms: number) {
-    super(`The config of project ${projectId} was not compiled within ${ms} ms${versionId ? ` (version ${versionId})` : ''}`);
+  constructor(readonly projectId: string, readonly versionId: string | null, ms: number, what: 'compiled' | 'read' = 'compiled') {
+    super(`The config of project ${projectId} was not ${what} within ${ms} ms${versionId ? ` (version ${versionId})` : ''}`);
     this.name = 'ConfigReadDeadlineError';
+  }
+}
+
+/**
+ * A config volume version holds no `kortix.yaml`. A reader that decides
+ * access or governance fails closed on it: on git, no manifest is the blank
+ * manifest (every tool, every secret, no permission rule), and a volume
+ * version must never read as that.
+ */
+export class ConfigVolumeNoManifestError extends Error {
+  constructor(readonly projectId: string, readonly versionId: string) {
+    super(`The config volume of project ${projectId} has no kortix.yaml at version ${versionId}`);
+    this.name = 'ConfigVolumeNoManifestError';
   }
 }
 
@@ -81,7 +97,7 @@ export function setConfigReadDeadlineTimer(timer?: DeadlineTimer): void {
 }
 
 /** One deadline over several waits. After it expires, every wait rejects at once. */
-function startDeadline(projectId: string) {
+function startDeadline(projectId: string, what: 'compiled' | 'read' = 'compiled') {
   const { expired, cancel } = deadlineTimer(CONFIG_READ_DEADLINE_MS);
   return {
     cancel,
@@ -90,7 +106,7 @@ function startDeadline(projectId: string) {
       work.catch(() => undefined);
       return new Promise<T>((resolve, reject) => {
         work.then(resolve, reject);
-        void expired.then(() => reject(new ConfigReadDeadlineError(projectId, versionId, CONFIG_READ_DEADLINE_MS)));
+        void expired.then(() => reject(new ConfigReadDeadlineError(projectId, versionId, CONFIG_READ_DEADLINE_MS, what)));
       });
     },
   };
@@ -102,7 +118,7 @@ function startDeadline(projectId: string) {
  * `drives/volumes.ts`). Past it: `ConfigReadDeadlineError`.
  */
 async function withinReadDeadline<T>(projectId: string, versionId: string | null, work: Promise<T>): Promise<T> {
-  const deadline = startDeadline(projectId);
+  const deadline = startDeadline(projectId, 'read');
   try {
     return await deadline.within(work, versionId);
   } finally {

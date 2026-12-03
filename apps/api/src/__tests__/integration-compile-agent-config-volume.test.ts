@@ -16,6 +16,8 @@
  * - On the volume, at most 8 prompt reads run at once; a read that never
  *   settles stops at the read deadline and the compile fails closed.
  * - The flag costs no query for a row with `metadata`, one for a bare project.
+ * - A volume version with no kortix.yaml fails closed; git keeps its rule.
+ * - A prompt read that fails stops the other lanes.
  *
  * Every workspace has both stores, with different agents and prompts, so each
  * compile names the store it read.
@@ -37,7 +39,7 @@ const mirror = await import('../projects/git/mirror');
 const { DriveStorageError } = await import('../drives/volumes');
 const configVolume = await import('../projects/config-volume');
 const forProject = await import('../feature-flags/for-project');
-const { ConfigReadDeadlineError, setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
+const { ConfigReadDeadlineError, ConfigVolumeNoManifestError, setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
 const {
   __resetCompiledAtCommitForTests,
   resolveCompiledAgentConfigForSession,
@@ -317,6 +319,74 @@ describe('a commit pin, one version per compile, and the read bounds', () => {
       expect(flagLookups.mock.calls.length).toBe(1);
     } finally {
       flagLookups.mockRestore();
+    }
+  });
+});
+
+describe('a volume version with no kortix.yaml fails closed', () => {
+  const NO_MANIFEST = { 'agents/from-volume.md': 'A prompt with no manifest.\n' };
+
+  test('the head of a branch, flag on, git holds a manifest: ConfigVolumeNoManifestError, no compiled config, no git call', async () => {
+    const w = await workspaceWithVolume(fake, 'cacv-nomanifest-head', { [V(1)]: VOLUME, [V(2)]: NO_MANIFEST });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl, metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    const run = await counted(async () => {
+      const full = await resolveCompiledAgentConfigForSession(project, 'main').then(() => null, (e: unknown) => e);
+      const one = await resolveSelectedAgentConfigForSession(project, 'from-volume', 'main').then(() => null, (e: unknown) => e);
+      return [full, one];
+    });
+    for (const err of run.value) {
+      expect(err).toBeInstanceOf(ConfigVolumeNoManifestError);
+      expect((err as Error).message).toContain(V(2));
+    }
+    expect(run.git).toBe(0);
+  });
+
+  test('a vc_ pin of a version with no manifest throws the same', async () => {
+    const w = await workspaceWithVolume(fake, 'cacv-nomanifest-pin', { [V(1)]: NO_MANIFEST, [V(2)]: VOLUME });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    const err = await resolveCompiledAgentConfigForSession(project, V(1)).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ConfigVolumeNoManifestError);
+  });
+
+  test('flag off, the same workspace: git compiles its manifest as before', async () => {
+    const w = await workspaceWithVolume(fake, 'cacv-nomanifest-off', { [V(1)]: NO_MANIFEST });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl, metadata: { experimental: { config_volume: false } } }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    const run = await counted(() => resolveCompiledAgentConfigForSession(project, 'main'));
+    expect(agentsOf(run.value).agent['from-git']?.prompt).toBe('You read git.\n');
+    expect(run.platinum).toBe(0);
+  });
+});
+
+describe('a prompt read that fails', () => {
+  test('stops the other lanes: of 20 prompt files, the provider sees at most 8 reads', async () => {
+    const names = Array.from({ length: 20 }, (_, i) => `agent${i}`);
+    const many = {
+      'kortix.yaml': `default_agent: agent0\nagents:\n${names.map((n) => `  ${n}:\n    primary: ${n === 'agent0'}\n    description: ${n}\n    prompt_file: agents/${n}.md\n`).join('')}`,
+      ...Object.fromEntries(names.map((n) => [`agents/${n}.md`, `You are ${n}.\n`])),
+    };
+    const w = await workspaceWithVolume(fake, 'cacv-lane-stop', { [V(1)]: many });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    // The manifest compiles first, so the counted reads are prompt reads only.
+    await resolveCompiledAgentConfigForSession(project, V(1));
+    __resetCompiledAtCommitForTests();
+    fake.slow = true;
+    // A 403 is not sent again (a 503 is): one read fails at once.
+    fake.inject(/^content \/agents\//, 403, 'forbidden', 1);
+    const from = fake.reads.length;
+    try {
+      const err = await resolveCompiledAgentConfigForSession(project, V(1)).then(() => null, (e: unknown) => e);
+      expect(err).toBeInstanceOf(DriveStorageError);
+      // The lanes still in flight finish; give them time, then count.
+      for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+      const prompts = fake.reads.slice(from).filter((read) => read.route === 'content' && read.path.startsWith('/agents/'));
+      expect(prompts.length).toBeGreaterThan(0);
+      expect(prompts.length).toBeLessThanOrEqual(8);
+    } finally {
+      fake.slow = false;
     }
   });
 });

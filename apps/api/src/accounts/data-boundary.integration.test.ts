@@ -75,6 +75,22 @@ async function lockWaiterAppears(): Promise<void> {
 const install = (workspaceId: string) =>
   db.insert(chatInstalls).values({ platform: 'slack', platformTeamId: workspaceId, projectId: team.project_id });
 
+/** A session row on a /workspace volume in `location` (null = the home region), as POST /sessions writes it. */
+const volumeSessionRow = (location: string | null, metadata: Record<string, unknown> = {}) => {
+  const sessionId = crypto.randomUUID();
+  return db
+    .insert(projectSessions)
+    .values({
+      sessionId,
+      accountId: team.account_id,
+      projectId: team.project_id,
+      branchName: `session/${sessionId}`,
+      createdBy: crypto.randomUUID(),
+      metadata: { ...metadata, workspace_volume: { name: `kws-${sessionId}`, location } },
+    })
+    .returning({ sessionId: projectSessions.sessionId });
+};
+
 beforeAll(async () => {
   team = await seedProject('eudb-guard');
   const rows = await db
@@ -204,6 +220,18 @@ describe('the write guard: connectors and sandboxes', () => {
     expect(await refusalOf(db.update(sessionSandboxes).set({ metadata: { platinumRegion: 'us-east' } }).where(byId))).toBe('sandbox_region');
     expect(await refusalOf(db.update(sessionSandboxes).set({ provider: 'daytona' }).where(byId))).toBe('sandbox_provider');
   });
+
+  test('with the switch on, a session on a /workspace volume outside the EU is refused, and a deleted one is not brought back', async () => {
+    const [deleted] = await volumeSessionRow('us-east', { deletedAt: '2026-12-01T00:00:00.000Z' });
+    await setAccountDataBoundary(team.account_id, 'eu');
+    expect(await refusalOf(volumeSessionRow('us-east'))).toBe('sandbox_region');
+    expect(await refusalOf(volumeSessionRow(null))).toBeNull();
+    expect(await refusalOf(volumeSessionRow('eu-central'))).toBeNull();
+    const byId = eq(projectSessions.sessionId, deleted!.sessionId);
+    // Writes that keep it deleted pass (the purge's marks); lifting the tombstone (a restore) is refused.
+    expect(await refusalOf(db.update(projectSessions).set({ metadata: sql`${projectSessions.metadata} || '{"purgeChecked": true}'::jsonb` }).where(byId))).toBeNull();
+    expect(await refusalOf(db.update(projectSessions).set({ metadata: sql`${projectSessions.metadata} - 'deletedAt'` }).where(byId))).toBe('sandbox_region');
+  });
 });
 
 describe('the turn-on', () => {
@@ -248,6 +276,25 @@ describe('the turn-on', () => {
     release.resolve();
     await turnOn;
     expect(await racing).toBe('channels');
+    expect(await accountDataBoundary(team.account_id)).toBe('eu');
+  });
+
+  test('a session row on a volume outside the EU written while the turn-on holds the lock waits, then is refused', async () => {
+    const release = deferred();
+    const locked = deferred();
+    // POST /sessions opened the volume before the turn-on and writes its row now.
+    const turnOn = db.transaction(async (tx) => {
+      await tx.execute(sql`select data_boundary from kortix.accounts where account_id = ${team.account_id} for update`);
+      locked.resolve();
+      await release.promise;
+      await tx.execute(sql`update kortix.accounts set data_boundary = 'eu' where account_id = ${team.account_id}`);
+    });
+    await locked.promise;
+    const racing = refusalOf(volumeSessionRow('us-east'));
+    await lockWaiterAppears();
+    release.resolve();
+    await turnOn;
+    expect(await racing).toBe('sandbox_region');
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 

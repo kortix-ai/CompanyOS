@@ -124,7 +124,9 @@ export function workspaceVolumeOutsideEu(location: string | null): boolean {
  * - Or its /workspace volume (`metadata.workspace_volume`,
  *   platform/services/workspace-volume.ts) sits outside the EU, and the
  *   session is not deleted. Every box of the session starts in the volume's
- *   region, also after an idle box was retired.
+ *   region, also after an idle box was retired. While the switch is on, the
+ *   database refuses such a session row, new or brought back from deleted
+ *   (migration 20261203190232184).
  */
 export async function foreignSessionSandboxes(accountId: string): Promise<ForeignSessionSandbox[]> {
   const volumeRegion = sql<string | null>`${projectSessions.metadata}->${WORKSPACE_VOLUME_KEY}->>'location'`;

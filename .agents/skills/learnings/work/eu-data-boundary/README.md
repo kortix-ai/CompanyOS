@@ -110,7 +110,11 @@ had no check).
   the switch on, its restore answers 403 `data_boundary` (`sandbox_region`)
   instead of leaving a session that cannot start. It restores while the
   switch is off. Found on dev 2026-12-03: the restore passed and the start
-  failed with the boundary refusal.
+  failed with the boundary refusal. The database refuses such a
+  `project_sessions` row while the switch is on, new or brought back from
+  deleted (migration 20261203190232184): POST /sessions opens the volume
+  before it writes the row, so a create in flight at the turn-on is refused
+  at the row (Strix, #13601).
 
 ## Models (llm-gateway/data-boundary.ts, dispatch.ts)
 

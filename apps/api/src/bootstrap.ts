@@ -216,6 +216,16 @@ async function startReplicaServices(kind: ProcessKind) {
       })
       .catch((err) => appLogger.warn('[phone] Telnyx webhook targets not checked', { error: err instanceof Error ? err.message : String(err) }));
   }
+  // Workspaces' own Telnyx accounts follow the same URL (channels/phone/numbers.ts).
+  if (serving && config.KORTIX_URL) {
+    const url = `${config.KORTIX_URL.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx`;
+    void import('./channels/phone/numbers')
+      .then((m) => m.pointOwnTelnyxAccounts(url))
+      .then((changed) => {
+        if (changed) appLogger.info('[phone] own Telnyx accounts now point at this API', { accounts: changed });
+      })
+      .catch((err) => appLogger.warn('[phone] own Telnyx accounts not checked', { error: err instanceof Error ? err.message : String(err) }));
+  }
   // The durable job queue (Capture ingest, held connector calls): every web process runs jobs.
   if (serving && (config.KORTIX_WORKERS_ENABLED || config.KORTIX_JOB_WORKER_ENABLED)) startJobWorker();
   if (config.KORTIX_WORKERS_ENABLED) {

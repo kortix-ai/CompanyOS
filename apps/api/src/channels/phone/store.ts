@@ -238,6 +238,16 @@ function isUuid(value: string): boolean {
 
 
 /** Inbound texts of one conversation since `since`: the loop guard reads it. */
+/** Texts `number` sent, or calls it placed, since `since`: the hourly send limit counts these. */
+export async function countOutbound(kind: 'text' | 'call', number: string, since: Date): Promise<number> {
+  const table = kind === 'text' ? phoneMessages : phoneCalls;
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(table)
+    .where(and(eq(table.number, number), eq(table.direction, 'outbound'), sql`${table.createdAt} >= ${since.toISOString()}`));
+  return row?.n ?? 0;
+}
+
 export async function countInboundPhoneMessages(projectId: string, number: string, counterpart: string, since: Date): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })

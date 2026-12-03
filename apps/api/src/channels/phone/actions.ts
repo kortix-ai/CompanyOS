@@ -190,7 +190,7 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
   const mediaUrls = Array.isArray(args.media_urls) ? args.media_urls.filter((u): u is string => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 10) : [];
   if (!text && mediaUrls.length === 0) throw new ActionError(400, 'send `text`, `media_urls`, or both');
   if (text.length > 1600) throw new ActionError(400, `a text holds up to 1,600 characters; this one has ${text.length}`);
-  const refusal = await outboundRefusal(account, to);
+  const refusal = await outboundRefusal(account, to, 'text');
   if (refusal) throw new ActionError(refusal.status, refusal.message);
   const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text, mediaUrls });
   const { row } = await storePhoneMessage({
@@ -260,7 +260,7 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
     }
     case 'transfer': {
       const to = e164(args, 'to');
-      const refusal = await outboundRefusal(account, to);
+      const refusal = await outboundRefusal(account, to, 'call');
       if (refusal) throw new ActionError(refusal.status, refusal.message);
       await telnyxCallAction(telnyx, cc, 'transfer', { to, from: account.phoneNumber });
       return { ok: true };
@@ -286,7 +286,9 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
 }
 
 function callNote(mode: string): string {
-  if (mode === 'agent') return 'Your call voice talks on this call once they answer; its lines appear in this session.';
+  if (mode === 'agent') {
+    return 'Your call voice talks on this call once they answer; its lines appear in this session. Text you write is not spoken: to say exact words, use voice_say. Your turn goes on after the call ends.';
+  }
   if (mode === 'stream') return 'Kortix connects the call audio to your WebSocket server in this sandbox once they answer (PCM16LE, 16 kHz).';
   return 'Drive the call with say, play, send_dtmf, transfer and hangup. get_call shows its status.';
 }

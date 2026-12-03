@@ -1,10 +1,11 @@
 import { chatChannelBindings, chatInstalls, connectionCredentials, connectorConnections, connectors } from '@kortix/db';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { logger } from '../../lib/logger';
 import { revokeConnections } from '../../connectors/connection-status';
 import { decryptChannelSecret, encryptChannelSecret } from '../core/install-secrets';
 import { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy } from './format';
-import { managedTelnyxAccount, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
+import { managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
 
 export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy };
 
@@ -410,6 +411,30 @@ export async function telnyxAccountFor(account: Pick<PhoneNumberAccount, 'manage
     .limit(1);
   if (!row) throw new TelnyxApiError({ message: "the number's Telnyx key is missing: add the number again with the key", status: 409, code: null, path: '' });
   return JSON.parse(decryptChannelSecret(account.projectId, row.valueEnc)) as TelnyxAccount;
+}
+
+/**
+ * Point every workspace's own Telnyx account (BYOK) at this API, as start-up
+ * does for Kortix's: its profile and app get their URL once, when a number is
+ * added, and a moved API or an edited app would otherwise lose that number's
+ * texts and calls without an error. One pass per account; a failure skips it.
+ * Returns how many accounts changed.
+ */
+export async function pointOwnTelnyxAccounts(webhookUrl: string): Promise<number> {
+  const seen = new Set<string>();
+  let changed = 0;
+  for (const row of await listAllPhoneNumberRows()) {
+    if (row.metadata.managed !== false) continue;
+    try {
+      const own = await telnyxAccountFor({ managed: false, connectionId: row.connectionId, projectId: row.projectId });
+      if (seen.has(own.callControlAppId)) continue;
+      seen.add(own.callControlAppId);
+      if ((await pointTelnyxWebhooks(own, webhookUrl)).length) changed++;
+    } catch (err) {
+      logger.warn('[phone] own Telnyx account not re-pointed', { connectionId: row.connectionId, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return changed;
 }
 
 /** The Telnyx account of a number's account, by its connection id. */

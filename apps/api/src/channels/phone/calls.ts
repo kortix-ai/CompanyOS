@@ -7,7 +7,9 @@ import { closePhoneMedia } from './media';
 import { isPhoneSenderAllowed, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
 import type { PhoneEventOwner } from './owner';
 import { phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
-import { appendToPhoneCall, counterpartReachedNumber, insertPhoneCall, type PhoneCallRow, updatePhoneCall } from './store';
+import { recordChannelFailure } from '../core/delivery-health';
+import { destinationRefusal } from './format';
+import { appendToPhoneCall, counterpartReachedNumber, countOutbound, insertPhoneCall, type PhoneCallRow, updatePhoneCall } from './store';
 import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxStreamParams } from './telnyx-api';
 
 /**
@@ -75,19 +77,40 @@ const DEFAULT_GREETING = 'Hi, you have reached the voicemail of this number. Ple
 export class PhoneCallRefusal extends Error {
   constructor(
     message: string,
-    readonly status: 402 | 422 = 422,
+    readonly status: 402 | 422 | 429 = 422,
   ) {
     super(message);
   }
 }
 
+/** Texts and calls one number sends per hour. A looping or misused agent stops here, before spam complaints reach the carrier account. */
+export const OUTBOUND_PER_HOUR = { text: 60, call: 20 } as const;
+
 /**
- * Why the number may not reach `to` now, or null: a "replies only" number
- * reaches only people who texted or called it first, and a number Kortix
- * bought needs credits (a workspace's own Telnyx account bills there).
- * Texts, calls and transfers all ask this.
+ * Why the number may not reach `to` now, or null, in this order: a number no
+ * Kortix number ever reaches (outside the US and Canada, pay-per-call), the
+ * hourly send limit, "replies only" (only people who texted or called it
+ * first), and credits for a number Kortix bought (a workspace's own Telnyx
+ * account bills there). Texts, calls and transfers all ask this.
  */
-export async function outboundRefusal(account: PhoneNumberAccount, to: string): Promise<{ status: 402 | 422; message: string } | null> {
+export async function outboundRefusal(
+  account: PhoneNumberAccount,
+  to: string,
+  kind: 'text' | 'call',
+): Promise<{ status: 402 | 422 | 429; message: string } | null> {
+  const never = destinationRefusal(to);
+  if (never) return { status: 422, message: never };
+  const limit = OUTBOUND_PER_HOUR[kind];
+  if ((await countOutbound(kind, account.phoneNumber, new Date(Date.now() - 60 * 60_000))) >= limit) {
+    await recordChannelFailure({
+      projectId: account.projectId,
+      platform: 'phone',
+      workspaceId: account.phoneNumber,
+      code: 'phone_outbound_rate_limited',
+      message: `${account.phoneNumber} reached its limit of ${limit} ${kind === 'text' ? 'texts' : 'calls'} an hour. It sends again as the hour rolls on.`,
+    });
+    return { status: 429, message: `${account.phoneNumber} sent ${limit} ${kind === 'text' ? 'texts' : 'calls'} in the last hour, its limit. Try again later.` };
+  }
   if (account.outbound === 'replies_only' && !(await counterpartReachedNumber(account.projectId, account.phoneNumber, to))) {
     return {
       status: 422,
@@ -119,7 +142,7 @@ export async function placePhoneCall(input: {
   if ((input.mode === 'agent' || input.mode === 'stream') && !input.sessionId) {
     throw new PhoneCallRefusal(`a ${input.mode} call talks from a session: place it from inside a session`);
   }
-  const refusal = await outboundRefusal(account, to);
+  const refusal = await outboundRefusal(account, to, 'call');
   if (refusal) throw new PhoneCallRefusal(refusal.message, refusal.status);
   const state: PhoneClientState = {
     p: account.projectId,

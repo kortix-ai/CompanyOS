@@ -5,8 +5,8 @@ import { leaderTimer } from '../../shared/leader-timer';
 
 const INTERVAL_MS = 15 * 60_000;
 
-// Leader only, serial: every 15 minutes, charge phone usage the webhooks could
-// not and each number's monthly rent (channels/phone/billing.ts).
+// Leader only, serial: every 15 minutes, charge Telnyx's detail records of
+// phone usage and each number's rent every 30 days (channels/phone/billing.ts).
 const worker = leaderTimer(async () => {
   await runWorkerTick('phone-usage', () => runPhoneUsageSweep());
   return INTERVAL_MS;

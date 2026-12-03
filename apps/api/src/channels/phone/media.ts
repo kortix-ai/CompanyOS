@@ -215,7 +215,8 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       upstreamPort: port,
       userId: session.createdBy ?? '',
       remainingPath: path,
-      queryString: agent ? `?session=${encodeURIComponent(sessionId)}` : '',
+      // `placed`: the session's agent placed this call from its own turn, which the hang-up must not stop.
+      queryString: agent ? `?session=${encodeURIComponent(sessionId)}${ws.data.state.s ? '&placed=1' : ''}` : '',
       callerSessionId: sessionId,
       boundCredentialSessionId: sessionId,
       wakeRequested: true,

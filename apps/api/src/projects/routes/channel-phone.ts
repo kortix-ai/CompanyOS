@@ -15,6 +15,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { type ChannelDeliveryHealth, readChannelDeliveryHealth } from '../../channels/core/delivery-health';
 import { assertPhoneSpendAllowed, chargePhoneNumberRent } from '../../channels/phone/billing';
+import { destinationRefusal } from '../../channels/phone/format';
 import {
   insertPhoneNumberAccount,
   listPhoneNumberAccounts,
@@ -406,6 +407,8 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
     else {
       const to = normalizeE164(body.forward_to);
       if (!to) return { error: 'forward_to is not a phone number: use E.164', code: 'invalid_forward_to' };
+      const never = destinationRefusal(to);
+      if (never) return { error: never, code: 'invalid_forward_to' };
       patch.forwardTo = to;
     }
   }

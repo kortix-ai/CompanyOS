@@ -257,9 +257,11 @@ export async function attachTelnyxNumber(account: TelnyxAccount, numberId: strin
 
 /** Unroute a number Kortix did not buy: it stays in its account, with no profile and no app. */
 export async function detachTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>, numberId: string): Promise<void> {
+  // An empty string clears the profile: Telnyx answers 200 to `null` and keeps it (measured 2026-12-03), so the
+  // number's texts went on reaching Kortix after it was removed.
   await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}/messaging`, {
     method: 'PATCH',
-    body: { messaging_profile_id: null },
+    body: { messaging_profile_id: '' },
   }).catch(() => undefined);
   await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(numberId)}`, { method: 'PATCH', body: { connection_id: null } }).catch(() => undefined);
 }
@@ -570,26 +572,40 @@ export async function ensureManagedTelnyxAccount(origin: string): Promise<string
     provisionedManaged = { messagingProfileId: account.messagingProfileId, callControlAppId: account.callControlAppId, publicKey: account.publicKey };
     return ['provisioned'];
   }
-  const changed: string[] = [];
-  const profile = await telnyxRequest<{ data: { webhook_url: string | null } }>(apiKey, `/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID)}`);
-  if (profile.data.webhook_url !== url) {
-    await telnyxRequest(apiKey, `/messaging_profiles/${encodeURIComponent(config.TELNYX_MESSAGING_PROFILE_ID)}`, { method: 'PATCH', body: { webhook_url: url } });
-    changed.push('messaging_profile');
-  }
-  const app = await telnyxRequest<{ data: { webhook_event_url: string | null; call_cost_in_webhooks?: boolean } }>(
-    apiKey,
-    `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID)}`,
+  const changed = await pointTelnyxWebhooks(
+    { apiKey, messagingProfileId: config.TELNYX_MESSAGING_PROFILE_ID, callControlAppId: config.TELNYX_CALL_CONTROL_APP_ID },
+    url,
   );
-  if (app.data.webhook_event_url !== url || app.data.call_cost_in_webhooks !== true) {
-    await telnyxRequest(apiKey, `/call_control_applications/${encodeURIComponent(config.TELNYX_CALL_CONTROL_APP_ID)}`, {
-      method: 'PATCH',
-      body: { webhook_event_url: url, call_cost_in_webhooks: true },
-    });
-    changed.push('call_control_application');
-  }
   if (!config.TELNYX_PUBLIC_KEY) {
     const key = await telnyxRequest<{ data: { public: string } }>(apiKey, '/public_key');
     provisionedManaged = { messagingProfileId: config.TELNYX_MESSAGING_PROFILE_ID, callControlAppId: config.TELNYX_CALL_CONTROL_APP_ID, publicKey: key.data.public };
+  }
+  return changed;
+}
+
+/**
+ * Point an account's messaging profile and Call Control app at `url`, with
+ * call costs in the call events. Telnyx sends an inbound text or call only
+ * to the URL set there, so a stale one loses them with no error anywhere.
+ * Returns what changed.
+ */
+export async function pointTelnyxWebhooks(
+  account: Pick<TelnyxAccount, 'apiKey' | 'messagingProfileId' | 'callControlAppId'>,
+  url: string,
+): Promise<string[]> {
+  const { apiKey } = account;
+  const changed: string[] = [];
+  const profilePath = `/messaging_profiles/${encodeURIComponent(account.messagingProfileId)}`;
+  const profile = await telnyxRequest<{ data: { webhook_url: string | null } }>(apiKey, profilePath);
+  if (profile.data.webhook_url !== url) {
+    await telnyxRequest(apiKey, profilePath, { method: 'PATCH', body: { webhook_url: url } });
+    changed.push('messaging_profile');
+  }
+  const appPath = `/call_control_applications/${encodeURIComponent(account.callControlAppId)}`;
+  const app = await telnyxRequest<{ data: { webhook_event_url: string | null; call_cost_in_webhooks?: boolean } }>(apiKey, appPath);
+  if (app.data.webhook_event_url !== url || app.data.call_cost_in_webhooks !== true) {
+    await telnyxRequest(apiKey, appPath, { method: 'PATCH', body: { webhook_event_url: url, call_cost_in_webhooks: true } });
+    changed.push('call_control_application');
   }
   return changed;
 }

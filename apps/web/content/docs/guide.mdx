@@ -1281,7 +1281,9 @@ Open the number's **⋯** → **Number settings**. **First contact** is **Replie
 - **US texting.** US carriers deliver texts from a local number only once the number is on a registered 10DLC campaign. Until then, the number receives texts and makes calls, and an outbound text is refused with the carrier's reason.
 - **STOP and HELP.** The carrier answers STOP, HELP and START itself and blocks texts to a person who sent STOP. Those words never reach the agent.
 - **Loops.** When one person sends more than 30 texts in an hour (10 when the other side is a Kortix number), the agent reads the rest after the hour. The texts are kept, and the number's card says so.
-- **Calls.** A call lasts at most 2 hours. International calls and texts are off: numbers reach US and Canadian numbers.
+- **Calls.** A call lasts at most 2 hours. International calls and texts are off: numbers reach US and Canadian numbers. A number never texts, calls, transfers or forwards to a pay-per-call number (+1 900, +1 976).
+- **Send limits.** A number sends at most 60 texts and places at most 20 calls an hour. Past that, the agent is told to try again later, and the number's card says so.
+- **When a call ends.** An agent that placed a call goes on with its task after the hang-up: "call them, then report back" finishes.
 - **Recording consent.** Some places require every person on a call to agree to a recording. The `record` action tells the agent to say so first; it is an instruction, not a guarantee, so add a rule (`kortix connectors policy kortix_phone set record ask`) when a recording needs a person's approval.
 - **Removing a number.** A number Kortix bought goes back to the carrier and cannot be recovered. A number of your own Telnyx account stays in your account; Kortix stops routing it.
 

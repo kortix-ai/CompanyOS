@@ -31,6 +31,12 @@ describe('botAccess', () => {
     expect(botVisible(bot, admin, [])).toBe(true);
   });
 
+  test('a session-bound credential keeps use but never configures or shares, even as the owner or an admin', () => {
+    const bot = { ownerUserId: 'o', visibility: 'private', archivedAt: null };
+    expect(botAccess(bot, { ...person('o'), sessionBound: true }, [])).toEqual({ use: true, configure: false, share: false });
+    expect(botAccess(bot, { ...person('a', [], true), sessionBound: true }, [])).toEqual({ use: false, configure: false, share: false });
+  });
+
   test('a member uses but never configures or shares', () => {
     const bot = { ownerUserId: 'o', visibility: 'private', archivedAt: null };
     expect(botAccess(bot, person('m'), [{ principalType: 'member', principalId: 'm' }])).toEqual({ use: true, configure: false, share: false });

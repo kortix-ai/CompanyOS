@@ -68,7 +68,7 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
     projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_WRITE),
     botActorGroupIds(loaded.userId, loaded.row.accountId),
   ]);
-  return { project: loaded.row, actor: { userId: loaded.userId, isAdmin, groupIds, sessionId } };
+  return { project: loaded.row, actor: { userId: loaded.userId, isAdmin, groupIds, sessionId, sessionBound: bound !== null } };
 }
 
 async function parseBody<T>(c: BotContextC, schema: z.ZodType<T>): Promise<T | Response> {

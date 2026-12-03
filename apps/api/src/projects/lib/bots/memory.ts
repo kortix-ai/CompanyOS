@@ -127,7 +127,8 @@ const MAX_DEPTH = 20;
 
 /**
  * The Bot a session belongs to, or null. The nearest session up the
- * `parent_session_id` chain (the session first; a child the Bot starts
+ * server-written spawn chain (`parent_session_id` where `spawned_by_session`
+ * matches it) (the session first; a child the Bot starts
  * carries no Bot id itself) whose runtime context names a Bot
  * (`kortix.bot.id`) counts only when the platform made it that Bot's session:
  * a `bot_runs` row of that Bot for it (its chat, a child, an inbox answer) or
@@ -138,12 +139,15 @@ const MAX_DEPTH = 20;
 export async function sessionBot(projectId: string, sessionId: string): Promise<typeof bots.$inferSelect | null> {
   const rows = (await db.execute(sql`
     WITH RECURSIVE chain AS (
-      SELECT session_id, parent_session_id, project_id, 0 AS depth
+      SELECT session_id, parent_session_id, project_id, metadata, 0 AS depth
         FROM kortix.project_sessions WHERE session_id = ${sessionId} AND project_id = ${projectId}
       UNION ALL
-      SELECT p.session_id, p.parent_session_id, p.project_id, c.depth + 1
+      SELECT p.session_id, p.parent_session_id, p.project_id, p.metadata, c.depth + 1
         FROM kortix.project_sessions p JOIN chain c ON p.session_id = c.parent_session_id
        WHERE c.depth < ${MAX_DEPTH} AND p.project_id = c.project_id
+         -- The parent column is client-settable (POST /sessions body); follow
+         -- only the server-written spawn edge, as db-deps-principal.ts does.
+         AND c.metadata ->> 'spawned_by_session' = c.parent_session_id
     )
     SELECT rc.context ->> ${BOT_CONTEXT_KEYS.id} AS bot_id
       FROM chain c JOIN kortix.project_session_runtime_contexts rc ON rc.session_id = c.session_id

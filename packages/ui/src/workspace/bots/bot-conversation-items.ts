@@ -269,12 +269,16 @@ export type ConversationRow =
 
 /**
  * The side of one item for `viewerId`: a person message stamped with someone
- * else's id is `peer`; the viewer's own, an unstamped one, or any person
- * message while the viewer is unknown is `person`. Pure.
+ * else's id is `peer`; the viewer's own, or any person message while the
+ * viewer is unknown, is `person`. An unstamped message (a `/` command is
+ * stored with no sender line) has no known author: in a `shared` chat it is
+ * `peer`, never the viewer's own, so it is not drawn or retried as theirs.
+ * Pure.
  */
-export function sideOf(item: ConversationItem, viewerId?: string | null): ConversationSide {
+export function sideOf(item: ConversationItem, viewerId?: string | null, shared = false): ConversationSide {
   if (item.kind !== 'person') return 'bot';
-  return viewerId && item.sender && item.sender.id !== viewerId ? 'peer' : 'person';
+  if (!item.sender) return viewerId && shared ? 'peer' : 'person';
+  return viewerId && item.sender.id !== viewerId ? 'peer' : 'person';
 }
 
 const senderId = (item: ConversationItem | undefined) => (item?.kind === 'person' ? (item.sender?.id ?? null) : null);
@@ -288,7 +292,7 @@ const dayOf = (iso: string) => new Date(messageTime(iso)).toDateString();
  * speaks, another person speaks (a shared Bot chat), or a time line splits
  * it. Pure.
  */
-export function conversationRows(items: readonly ConversationItem[], viewerId?: string | null): ConversationRow[] {
+export function conversationRows(items: readonly ConversationItem[], viewerId?: string | null, shared = false): ConversationRow[] {
   const rows: ConversationRow[] = [];
   let prev: ConversationItem | undefined;
   for (const item of items) {
@@ -296,7 +300,7 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     if (!prev || gap >= GROUP_GAP_MS || dayOf(item.at) !== dayOf(prev.at)) {
       rows.push({ type: 'time', key: `time:${item.key}`, at: item.at });
     }
-    const side = sideOf(item, viewerId);
+    const side = sideOf(item, viewerId, shared);
     const last = rows[rows.length - 1];
     if (last?.type === 'group' && last.side === side && senderId(last.items[last.items.length - 1]) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
@@ -330,10 +334,10 @@ function resultsLast(items: ConversationItem[]): ConversationItem[] {
  * `viewerId`, a shared Bot chat), there is nothing for the viewer to retry,
  * and an earlier message of the viewer's is not resent either. Pure.
  */
-export function lastPersonText(items: readonly ConversationItem[], viewerId?: string | null): string | null {
+export function lastPersonText(items: readonly ConversationItem[], viewerId?: string | null, shared = false): string | null {
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
-    if (item.kind === 'person') return sideOf(item, viewerId) === 'person' ? item.text : null;
+    if (item.kind === 'person') return sideOf(item, viewerId, shared) === 'person' ? item.text : null;
   }
   return null;
 }

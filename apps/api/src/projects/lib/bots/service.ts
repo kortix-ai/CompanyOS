@@ -49,6 +49,7 @@ import { canSeeSpace, spaceAccessFor } from '../../../shared/space-access';
 import { logger } from '../../../lib/logger';
 import { trackDetached } from '../../../shared/drain';
 import { loadProjectAgents } from '../../agents';
+import { resolveAndAuthorizeAgentAs } from '../agent-access';
 import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand, stopSession } from '../../session-lifecycle';
 import type { ProjectRow } from '../serializers';
 import { loadSessionRuntimeContext } from '../session-runtime-context';
@@ -78,6 +79,8 @@ export interface BotActor {
   /** The caller's IAM groups, matched against the Bot's group grants. */
   groupIds: readonly string[];
   sessionId: string | null;
+  /** Any session-bound credential: such a caller never configures or shares a Bot (`botAccess`). */
+  sessionBound?: boolean;
 }
 
 export type BotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid';
@@ -283,8 +286,25 @@ async function assertKnownAgent(project: ProjectRow, agentName: string | null | 
   if (!known) throw invalid(`No agent "${agentName}" in this workspace.`);
 }
 
+/**
+ * The caller may run `agentName` (null: the project default), else the agent
+ * gate's `403`. A Bot's chat runs its agent for everyone who may use the Bot,
+ * so naming an agent on a Bot takes the same grant as starting a session with
+ * it. The chat checks the owner's grant again on every prompt (`agent-access.ts`).
+ */
+async function assertMayRunAgent(project: ProjectRow, actor: BotActor, agentName: string | null | undefined): Promise<void> {
+  await resolveAndAuthorizeAgentAs(
+    actorForUser(actor.userId, project.accountId),
+    undefined,
+    { row: project, userId: actor.userId },
+    project.projectId,
+    agentName ?? undefined,
+  );
+}
+
 export async function createBot(project: ProjectRow, actor: BotActor, input: BotCreateInput): Promise<Bot> {
   await assertKnownAgent(project, input.agent_name);
+  await assertMayRunAgent(project, actor, input.agent_name);
   const [row] = await db
     .insert(bots)
     .values({
@@ -306,7 +326,10 @@ export async function updateBot(project: ProjectRow, actor: BotActor, botId: str
   if (input.visibility !== undefined && input.visibility !== row.visibility && !botAccess(row, actor, row.members).share) {
     throw forbidden('Only the owner of this Bot and workspace admins can change who uses it.');
   }
-  if (input.agent_name !== undefined) await assertKnownAgent(project, input.agent_name);
+  if (input.agent_name !== undefined) {
+    await assertKnownAgent(project, input.agent_name);
+    await assertMayRunAgent(project, actor, input.agent_name);
+  }
   const patch: Partial<typeof bots.$inferInsert> = { updatedAt: new Date() };
   if (input.name !== undefined) patch.name = input.name.trim();
   if (input.description !== undefined) patch.description = input.description;

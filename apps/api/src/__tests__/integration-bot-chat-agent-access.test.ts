@@ -15,6 +15,9 @@
  * - OUTSIDER (no `use`) is refused by the gate itself (403) and cannot see the
  *   chat at all (404).
  * - After MEMBER is removed from the Bot: 404 on the chat, 403 from the gate.
+ * - A Bot runs its agent only while its OWNER may run it: a workspace Bot
+ *   MEMBER owns (no agent grant) opens no agent for anyone, and MEMBER cannot
+ *   create a Bot on an agent they may not run.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accountMembers, accounts, botMembers, botRuns, bots, projectMembers, projectSessions, projects } from '@kortix/db';
@@ -38,8 +41,10 @@ const BOT = crypto.randomUUID();
 const FLAG_OFF_BOT = crypto.randomUUID();
 /** Bot B: private, no grant for MEMBER. Its chat is shared project-wide here so MEMBER sees it and the gate alone decides. */
 const OTHER_BOT = crypto.randomUUID();
+/** A `workspace` Bot owned by MEMBER, who holds no agent grant. */
+const MEMBER_OWNED_BOT = crypto.randomUUID();
 const sid = () => crypto.randomUUID();
-const S = { chat: sid(), oldChat: sid(), child: sid(), plain: sid(), flagOffChat: sid(), otherBotChat: sid() };
+const S = { chat: sid(), oldChat: sid(), child: sid(), plain: sid(), flagOffChat: sid(), otherBotChat: sid(), memberOwnedChat: sid() };
 const minted: string[] = [];
 const keys: Record<string, string> = {};
 
@@ -125,11 +130,13 @@ beforeAll(async () => {
     session(S.plain, PROJECT, { visibility: 'project' as const }),
     session(S.flagOffChat, FLAG_OFF_PROJECT),
     session(S.otherBotChat, PROJECT, { visibility: 'project' as const }),
+    session(S.memberOwnedChat, PROJECT, { createdBy: MEMBER, visibility: 'project' as const }),
   ]);
   await db.insert(bots).values([
     { botId: BOT, projectId: PROJECT, name: 'Ops', ownerUserId: OWNER, visibility: 'private', currentSessionId: S.chat, generation: 2 },
     { botId: FLAG_OFF_BOT, projectId: FLAG_OFF_PROJECT, name: 'Off', ownerUserId: OWNER, visibility: 'private', currentSessionId: S.flagOffChat, generation: 1 },
     { botId: OTHER_BOT, projectId: PROJECT, name: 'Legal', ownerUserId: OWNER, visibility: 'private', currentSessionId: S.otherBotChat, generation: 1 },
+    { botId: MEMBER_OWNED_BOT, projectId: PROJECT, name: 'Side', ownerUserId: MEMBER, visibility: 'workspace', currentSessionId: S.memberOwnedChat, generation: 1 },
   ]);
   await db.insert(botMembers).values([
     { botId: BOT, principalType: 'member', principalId: MEMBER, addedByUserId: OWNER },
@@ -140,6 +147,7 @@ beforeAll(async () => {
     { botId: BOT, sessionId: S.oldChat, trigger: 'chat', requestedByUserId: OWNER, status: 'done' },
     { botId: BOT, sessionId: S.child, parentSessionId: S.chat, trigger: 'child', requestedByUserId: MEMBER },
     { botId: OTHER_BOT, sessionId: S.otherBotChat, trigger: 'chat', requestedByUserId: OWNER },
+    { botId: MEMBER_OWNED_BOT, sessionId: S.memberOwnedChat, trigger: 'chat', requestedByUserId: MEMBER },
   ]);
   // The Bot's sharing, as `ensureBotChat` and the member routes leave it.
   for (const botId of [BOT, FLAG_OFF_BOT]) {
@@ -235,5 +243,22 @@ describe('a person who may not use the Bot', () => {
     expect(await gateStatus(MEMBER, S.chat)).toBe(403);
     const res = await prompt(S.chat, keys[MEMBER]!);
     expect(res.status).toBe(404);
+  });
+});
+
+describe('a Bot runs its agent only while its owner may run it', () => {
+  test('a workspace Bot owned by a member with no agent grant opens the agent to nobody: its owner and its users get 403', async () => {
+    expect(await gateStatus(MEMBER, S.memberOwnedChat)).toBe(403);
+    expect(await gateStatus(OUTSIDER, S.memberOwnedChat)).toBe(403);
+    const res = await prompt(S.memberOwnedChat, keys[OUTSIDER]!);
+    expect(res.status).toBe(403);
+    expect(res.body).toMatchObject({ code: 'no_agent_access' });
+  });
+
+  test('a member with no agent grant cannot create a Bot on the default agent (403); the owner can (201)', async () => {
+    const denied = await req('POST', '/bots', keys[OUTSIDER]!, { name: 'Escalate' });
+    expect(denied.status).toBe(403);
+    const created = await req('POST', '/bots', keys[OWNER]!, { name: 'Allowed' });
+    expect(created.status).toBe(201);
   });
 });

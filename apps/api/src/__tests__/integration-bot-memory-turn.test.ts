@@ -31,6 +31,8 @@ const OFF_BOT = crypto.randomUUID();
 const CHAT = crypto.randomUUID();
 const CHILD = crypto.randomUUID();
 const PLAIN = crypto.randomUUID();
+/** A session that names the Bot chat as its parent in the create body: no server-written spawn link. */
+const FORGED_CHILD = crypto.randomUUID();
 /** A child a non-Bot session started that names the Bot itself (a row written before session create dropped caller `kortix.bot.*` keys). */
 const SPOOF_CHILD = crypto.randomUUID();
 /** A session in no chain of the Bot that names the Bot: no run and not its current chat. */
@@ -65,7 +67,8 @@ beforeAll(async () => {
   ]);
   await db.insert(projectSessions).values([
     { sessionId: CHAT, accountId: ACCOUNT, projectId: PROJECT, branchName: 'c', createdBy: OWNER, agentName: 'kortix', visibility: 'private' },
-    { sessionId: CHILD, accountId: ACCOUNT, projectId: PROJECT, branchName: 'd', createdBy: OWNER, agentName: 'kortix', visibility: 'private', parentSessionId: CHAT },
+    { sessionId: CHILD, accountId: ACCOUNT, projectId: PROJECT, branchName: 'd', createdBy: OWNER, agentName: 'kortix', visibility: 'private', parentSessionId: CHAT, metadata: { spawned_by_session: CHAT } },
+    { sessionId: FORGED_CHILD, accountId: ACCOUNT, projectId: PROJECT, branchName: 'j', createdBy: SAM, agentName: 'kortix', visibility: 'private', parentSessionId: CHAT },
     { sessionId: PLAIN, accountId: ACCOUNT, projectId: PROJECT, branchName: 'e', createdBy: OWNER, agentName: 'kortix', visibility: 'private' },
     { sessionId: SPOOF_CHILD, accountId: ACCOUNT, projectId: PROJECT, branchName: 'g', createdBy: SAM, agentName: 'kortix', visibility: 'private', parentSessionId: PLAIN },
     { sessionId: SPOOF_ROOT, accountId: ACCOUNT, projectId: PROJECT, branchName: 'h', createdBy: SAM, agentName: 'kortix', visibility: 'private' },
@@ -107,6 +110,10 @@ describe('a Bot session mounts the Bot’s folder', () => {
   test('the Bot chat and a child it started mount /Bots/<id> read-write at /drives/bot', async () => {
     expect(await planned(PROJECT, ACCOUNT, CHAT)).toContain(`/Bots/${BOT}@/drives/bot`);
     expect(await planned(PROJECT, ACCOUNT, CHILD)).toContain(`/Bots/${BOT}@/drives/bot`);
+  });
+
+  test('a session that only names the Bot chat as its parent (no server-written spawn link) mounts no Bot folder', async () => {
+    expect((await planned(PROJECT, ACCOUNT, FORGED_CHILD)).some((m) => m.startsWith('/Bots/'))).toBe(false);
   });
 
   test('a session that is no Bot session, and a Bot session with `kortix_bot` off, mount no Bot folder', async () => {

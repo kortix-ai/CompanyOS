@@ -141,7 +141,7 @@ All routes sit under `/v1/workspaces/:workspaceId/bots`. The contract is `packag
 | `PUT` or `DELETE /bots/:id/members/:principalType/:principalId` | share (owner, admins) | Invite or remove a person or group. |
 
 **Access rule** (`access.ts` `botAccess`):
-- `configure` and `share`: the owner or a workspace admin (`project.write`).
+- `configure` and `share`: the owner or a workspace admin (`project.write`), and only a person. A session-bound credential (a sandbox `KORTIX_TOKEN`, `sessionBound`) never configures or shares, even when it names the owner: a Bot's chat box names its owner while any member may prompt it.
 - `use`: the Bot is not archived, AND the caller is the owner, OR `visibility = workspace`, OR a `bot_members` grant names the caller or one of the caller's groups.
 
 An admin configures a private Bot but can use it only with a grant. A Bot the caller can neither use nor configure answers `404 bot_not_found`, so the API never confirms it exists.
@@ -268,11 +268,13 @@ This chat with the team continues from an earlier session. <reason>. Read this, 
    - **Text prompt:** `<kortix_sender id="<user>" name="<display name | email local part | Someone>"/>` goes in front.
    - **Files only:** the sender part is added **after** the files. The attachment check compares each file against the stored `parts[partIndex]`, so a part inserted before a file made every image-only message fail.
    - **Forging:** any `<kortix_sender …>` tags a client typed at the start are removed first.
-   - **Slash commands** (`/compact`) are never stamped.
+   - **Slash commands** (`/compact`) are never stamped. In a chat of several people the client draws an unstamped message as someone else's (`sideOf`, `shared`), and "Try again" never resends it.
    - **`author`** is left off the delivery once a prompt is stamped.
 4. **Agent gate** (`agent-access.ts` + `chat-agent.ts`):
    - Agents are deny-by-default for a workspace `member`.
    - Exception: a person with `use` on the Bot may prompt the Bot's agent in the Bot's **current** chat session.
+   - The exception holds only while the Bot's **owner** may run that agent. It is checked on every prompt, so a revoked grant or a changed project default takes effect at once.
+   - Create and an `agent_name` change need the caller's own run grant on the agent (null: the project default), the same check as starting a session.
    - Older chat sessions are read-only for members.
 5. **Model.** pi runs the Bot's agent with the Bot prompt (section 8) and calls models through the LLM gateway.
 
@@ -393,7 +395,7 @@ This rule is what lets a non-admin open the files their own Bot made.
 
 ## 11. Background work: child sessions and runs (`runs.ts`)
 
-- **Start:** the Bot's model calls the `agent` tool with `run_in_background: true`. Session create sees the parent is a Bot session and writes a `child` run (`recordBotChildRun`). The child also mounts `/drives/bot` and gets the Bot's app limit.
+- **Start:** the Bot's model calls the `agent` tool with `run_in_background: true`. Session create sees the parent is a Bot session and writes a `child` run (`recordBotChildRun`). Only the server-written spawn link counts: the parent the caller's own box credential names (`metadata.spawned_by_session`). A `parent_session_id` from the request body never makes a session a Bot child, and `sessionBot` follows only edges where the two match. The child also mounts `/drives/bot` and gets the Bot's app limit.
 - **Finish:** at the end of its turn the child's report comes back to the chat as a notice, and `finishBotRun` marks it `done` or `failed` (`subagent-notice.ts`).
 - **Lost notices:** the `bot-runs` worker job runs `sweepStaleBotRuns` every **10 min**, at most **500** rows. Any running non-chat run settles as:
   - `done` if its session completed;

@@ -22,6 +22,8 @@ export interface BotChatAgent {
   botId: string;
   /** The agent the chat runs: the Bot's `agent_name`, null for the project default. */
   agentName: string | null;
+  /** The Bot's owner: the chat runs an agent only while this person may run it. */
+  ownerUserId: string;
 }
 
 /**
@@ -39,5 +41,5 @@ export async function botChatAgentFor(input: { projectId: string; accountId: str
   const [members, groupIds] = await Promise.all([loadBotMembers(row.botId), botActorGroupIds(input.userId, input.accountId)]);
   // `use` does not depend on `isAdmin`: an admin uses a private Bot only with a grant.
   const access = botAccess(row, { userId: input.userId, isAdmin: false, groupIds }, members);
-  return access.use ? { botId: row.botId, agentName: row.agentName } : null;
+  return access.use ? { botId: row.botId, agentName: row.agentName, ownerUserId: row.ownerUserId } : null;
 }

@@ -55,6 +55,7 @@ export function BotEarlierSessions({
   senderName,
   onReply,
   runs,
+  shared = false,
 }: {
   projectId: string;
   sessionIds: readonly string[];
@@ -68,6 +69,8 @@ export function BotEarlierSessions({
   onReply?: (item: ConversationItem) => void;
   /** The Bot's runs: each older session shows the tasks it started (`withTasks`). */
   runs?: readonly BotRun[];
+  /** A chat of several people: an unstamped message is nobody's own (`sideOf`). */
+  shared?: boolean;
 }) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
@@ -92,9 +95,9 @@ export function BotEarlierSessions({
     () =>
       [...loaded].reverse().map((page) => ({
         sessionId: page.sessionId,
-        rows: conversationRows(withTasks(conversationItems(page.messages), runs ?? [], page.sessionId, taskReports(page.messages)), viewerId),
+        rows: conversationRows(withTasks(conversationItems(page.messages), runs ?? [], page.sessionId, taskReports(page.messages)), viewerId, shared),
       })),
-    [loaded, viewerId, runs],
+    [loaded, viewerId, runs, shared],
   );
 
   // Keep the messages on screen in place while a session lands above them: hold their distance to the

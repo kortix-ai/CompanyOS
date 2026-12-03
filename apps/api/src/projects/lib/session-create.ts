@@ -2381,7 +2381,9 @@ export async function createProjectSession(rawInput: {
 
   setContextField('sessionId', sessionId);
   // A child the Bot started (the `agent` tool) is one of its runs (`kortix_bot`, lib/bots/runs.ts).
-  if (sessionRow.parentSessionId) {
+  // Only the server-written spawn edge counts: the parent the caller's own box
+  // credential names, never a `parent_session_id` from the request body.
+  if (sessionRow.parentSessionId && input.callerSessionId && sessionRow.parentSessionId === input.callerSessionId) {
     await recordBotChildRun({ sessionId, parentSessionId: sessionRow.parentSessionId, title: titleSourceForCreate(body) ?? null });
   }
   // A Bot's chat session (`ensureBotChat` only): its run is recorded before the box boots, so the box mounts `/drives/bot`.

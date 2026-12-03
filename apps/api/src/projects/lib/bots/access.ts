@@ -15,6 +15,12 @@ export interface BotAccessActor {
   userId: string;
   isAdmin: boolean;
   groupIds: readonly string[];
+  /**
+   * A sandbox credential (`KORTIX_TOKEN`): it acts for the person it names, and
+   * a Bot's chat box names the Bot's owner while any member may prompt it. It
+   * keeps `use`, never `configure` or `share`.
+   */
+  sessionBound?: boolean;
 }
 
 /** One `bot_members` grant: a person (`member`, a user id) or an IAM group (`group`, a group id). */
@@ -38,7 +44,7 @@ function granted(actor: BotAccessActor, members: readonly BotMemberGrant[]): boo
  */
 export function botAccess(bot: BotAccessRow, actor: BotAccessActor, members: readonly BotMemberGrant[]): BotAccess {
   const owner = bot.ownerUserId === actor.userId;
-  const configure = owner || actor.isAdmin;
+  const configure = !actor.sessionBound && (owner || actor.isAdmin);
   const use = bot.archivedAt === null && (owner || bot.visibility === 'workspace' || granted(actor, members));
   return { use, configure, share: configure };
 }

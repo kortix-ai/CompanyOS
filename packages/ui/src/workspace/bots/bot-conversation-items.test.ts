@@ -344,6 +344,14 @@ describe('conversationRows', () => {
     expect(sideOf(bot('b1', '2026-12-02T10:00:00Z'), 'user-a')).toBe('bot');
   });
 
+  test('in a shared chat an unstamped message has no known author: never the viewer\'s own, never their retry', () => {
+    const slash = person('p1', '2026-12-02T10:00:00Z', null);
+    expect(sideOf(slash, 'user-a', true)).toBe('peer');
+    expect(sideOf(slash, null, true)).toBe('person');
+    expect(lastPersonText([slash], 'user-a', true)).toBeNull();
+    expect(lastPersonText([slash], 'user-a')).toBe('p1');
+  });
+
   test('an empty chat has no rows', () => {
     expect(conversationRows([])).toEqual([]);
   });

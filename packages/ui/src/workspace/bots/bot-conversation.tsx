@@ -178,9 +178,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           sender: self,
           ...(item.files.length > 0 ? { blocks: item.files } : {}),
         });
-    if (unsent && lastPersonText(out, viewerId) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent, sender: self });
+    if (unsent && lastPersonText(out, viewerId, memberCount > 1) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent, sender: self });
     return out;
-  }, [items, waiting, outgoing, personCount, unsent, self, viewerId]);
+  }, [items, waiting, outgoing, personCount, unsent, self, viewerId, memberCount]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat and in the tasks bar above the composer (`BotTasksBar`).
   const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
@@ -275,7 +275,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     );
   }
 
-  const rows = conversationRows(shown, viewerId);
+  const rows = conversationRows(shown, viewerId, memberCount > 1);
   const lastItem = shown[shown.length - 1];
   // Three dots in the Bot's lane while it works and no reply streams in.
   const typing = working && !(lastItem?.kind === 'bot' && lastItem.streaming);
@@ -283,7 +283,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const retry = (() => {
     // Only the viewer's own last message: never resend someone else's under the viewer's name.
-    const text = lastPersonText(shown, viewerId);
+    const text = lastPersonText(shown, viewerId, memberCount > 1);
     return canChat && !working && text ? () => submit(text) : undefined;
   })();
   const groupProps = {
@@ -309,7 +309,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
               {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
-              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} runs={runList} /> : null}
+              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} runs={runList} shared={memberCount > 1} /> : null}
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>

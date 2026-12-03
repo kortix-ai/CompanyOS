@@ -39,6 +39,7 @@ import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
+import { ConfigServedFromVolumeError } from '../manifest-io';
 
 /** Checks and merges one request runs when only its base branch moves meanwhile. */
 const CR_MERGE_ATTEMPTS = 3;
@@ -264,6 +265,9 @@ export function registerChangeRequestActionsRoutes(): void {
               continue;
             }
             return c.json({ error: error.message, code: error.code }, 409);
+          }
+          if (error instanceof ConfigServedFromVolumeError) {
+            return c.json({ error: error.message, code: error.code, paths: error.paths }, 409);
           }
           if (error instanceof MergeConflictError) {
             return c.json(

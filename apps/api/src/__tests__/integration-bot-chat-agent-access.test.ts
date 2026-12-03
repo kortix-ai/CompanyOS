@@ -26,6 +26,7 @@ import { app } from '../index';
 import { actorForUser } from '../iam/actor';
 import { resolveAndAuthorizeAgentAs } from '../projects/lib/agent-access';
 import { syncBotChatSharing } from '../projects/lib/bots/members';
+import { createBot } from '../projects/lib/bots/service';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -260,5 +261,11 @@ describe('a Bot runs its agent only while its owner may run it', () => {
     expect(denied.status).toBe(403);
     const created = await req('POST', '/bots', keys[OWNER]!, { name: 'Allowed' });
     expect(created.status).toBe(201);
+  });
+
+  test('a Bot session cannot create a Bot, even in the name of an owner who may (403)', async () => {
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
+    const actor = { userId: OWNER, isAdmin: true, groupIds: [], sessionId: null, sessionBound: true };
+    await expect(createBot(row!, actor, { name: 'From a session' } as never)).rejects.toMatchObject({ status: 403 });
   });
 });

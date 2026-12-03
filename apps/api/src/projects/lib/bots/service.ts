@@ -303,6 +303,7 @@ async function assertMayRunAgent(project: ProjectRow, actor: BotActor, agentName
 }
 
 export async function createBot(project: ProjectRow, actor: BotActor, input: BotCreateInput): Promise<Bot> {
+  if (actor.sessionBound) throw forbidden('A Bot is created by a person, not by a Bot session.');
   await assertKnownAgent(project, input.agent_name);
   await assertMayRunAgent(project, actor, input.agent_name);
   const [row] = await db
@@ -809,6 +810,9 @@ export async function resolveBotInboxItem(project: ProjectRow, actor: BotActor, 
       accountId: project.accountId,
       sessionId: item.sessionId,
       actorUserId: actor.userId,
+      // The answer is this person's prompt: the turn runs as them, not as the
+      // chat's previous prompter.
+      bindTurnIdentity: !actor.sessionBound,
       text: inboxAnswerText(item, text),
       idempotencyKey: key,
     });

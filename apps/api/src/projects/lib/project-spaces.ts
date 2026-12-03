@@ -333,14 +333,12 @@ export async function listHiddenPrivateChannels(
 
 /**
  * The agents anyone who may post in a channel runs there without an agent
- * grant: the project default, plus a legacy agent list stored before channels
- * dropped agents (2026-11-28). The legacy list is honored only so replies in
- * its existing threads keep working; nothing writes it any more.
+ * grant: the project default only. A channel's legacy agent list (stored before
+ * channels dropped agents, 2026-11-28) is ignored: the API no longer shows or
+ * edits it, so it must not authorize a run.
  */
-export function channelAgentNames(space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
-  const names = projectDefault ? [projectDefault] : [];
-  for (const name of space.agents ?? []) if (!names.includes(name)) names.push(name);
-  return names;
+export function channelAgentNames(_space: Pick<SpaceRow, 'agents'>, projectDefault: string | null): string[] {
+  return projectDefault ? [projectDefault] : [];
 }
 
 /**

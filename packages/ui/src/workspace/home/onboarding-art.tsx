@@ -1198,9 +1198,9 @@ function FoldedMail({ face, name, time, text }: { face: ReactNode; name: string;
 }
 
 /**
- * Email: a mail app with the thread open. Mail has no live message, so the
- * first step opens Maya's email to the agent's address with the answer folded
- * under it; the later steps open the answer.
+ * Email: a mail app with the thread open. The first step opens Maya's email
+ * to the agent's address with the agent's reply folded under it; the later
+ * steps open the reply.
  */
 function EmailApp({ labels, children }: ChatAppProps) {
   const gap = useCardGap();
@@ -1263,7 +1263,7 @@ function EmailApp({ labels, children }: ChatAppProps) {
                 face={<Agent className="rounded-full" />}
                 name={NAMES.bot}
                 time={ANSWERED_AT}
-                text={labels.toolsDone}
+                text={labels.working}
               />
             )}
           </div>

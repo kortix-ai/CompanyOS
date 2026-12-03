@@ -4037,6 +4037,7 @@
     "signIn": "Se connecter",
     "continue": "Continuer",
     "back": "Retour",
+    "progress": "Étape {current} sur {total}",
     "skipIntro": "Passer à l'inscription",
     "team": {
       "title": "Où travaille votre équipe ?",

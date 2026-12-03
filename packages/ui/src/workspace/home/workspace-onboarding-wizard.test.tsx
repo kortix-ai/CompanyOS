@@ -233,6 +233,12 @@ const progress = () =>
   host.querySelector('[role="progressbar"]')?.getAttribute("aria-label");
 const link = (name: string) =>
   Array.from(host.querySelectorAll("a")).find((a) => a.textContent === name);
+const row = (name: string) =>
+  Array.from(host.querySelectorAll("li")).find((item) => item.textContent?.includes(name));
+/** The catalog read starts with the apps step; wait for its row. */
+async function waitForRow(name: string) {
+  for (let attempt = 0; attempt < 20 && !row(name); attempt++) await settle();
+}
 
 test("a new workspace starts on the profile; one pick saves it and moves on", async () => {
   await render();
@@ -264,24 +270,18 @@ test("a model read that lands while the profile saves still skips the model step
   await act(async () => releaseSave());
   await settle();
 
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
 });
 
-test("switching workspace resets the step and the selected apps", async () => {
+test("switching workspace resets the step", async () => {
   await render({ use_case: "engineering" });
   await click("Skip for now");
-  await click("GitHub");
-  await click("Continue");
-  expect(heading()).toBe("Set up your selected apps");
+  expect(heading()).toBe("Connect your tools");
 
   await render({}, "synthetic-second-workspace");
   expect(heading()).toBe("What will you use Kortix for?");
   expect(progress()).toBe("Step 1 of 3");
-  await click("Skip for now");
-  await click("Skip for now");
-  expect(heading()).toBe("Bring your tools");
-  expect(host.querySelector('[aria-label="Select GitHub"]')?.getAttribute("data-state")).toBe("unchecked");
-  expect(button("Open workspace")).toBeDefined();
+  expect(button("Back")).toBeUndefined();
   expect(connectApp).not.toHaveBeenCalled();
 });
 
@@ -304,7 +304,7 @@ test("a saved use case resumes on the model step; nothing connected reads as ski
   expect(text()).not.toContain("models ready");
   await click("Skip for now");
 
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
   expect(text()).not.toContain("Connected");
   expect(button("Open workspace")).toBeDefined();
   expect(stamp).not.toHaveBeenCalled();
@@ -326,16 +326,11 @@ test("a runnable model skips the model step; a connected app reads as connected"
   ];
   managedInstalled = { github: ["github-a1"] };
   await render({ use_case: "founder" });
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
   expect(progress()).toBe("Step 2 of 2");
-  // The skip lands after the model read; the catalog read starts then.
-  for (let attempt = 0; attempt < 20 && !button("GitHub"); attempt++) await settle();
-  await click("GitHub");
-  expect(progress()).toBe("Step 2 of 3");
-  await click("Continue");
-  expect(heading()).toBe("Set up your selected apps");
-  expect(text()).toContain("Connected");
-  await click("Back");
+  await waitForRow("GitHub");
+  expect(row("GitHub")?.querySelector('[role="status"]')?.textContent).toBe("Connected");
+  expect(button("Connect Gmail")).toBeDefined();
   await click("Back");
   expect(heading()).toBe("What will you use Kortix for?");
 });
@@ -353,7 +348,7 @@ test("Slack picked on /signup adds one chat step with the one-click install; ski
   expect(install?.getAttribute("target")).toBe("_blank");
   expect(text()).not.toContain("Connected");
   await click("Skip for now");
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
 });
 
 test("a runnable model resumes on the chat step, and an installed Slack reads as connected", async () => {
@@ -364,7 +359,7 @@ test("a runnable model resumes on the chat step, and an installed Slack reads as
   expect(heading()).toBe("Add Kortix to Slack");
   expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
   await click("Continue");
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
 });
 
 test("Teams picked on /signup links to the Channels page until its install is live", async () => {
@@ -388,7 +383,7 @@ test("email or solo on /signup adds no chat step", async () => {
   await render({ use_case: "founder" });
   expect(progress()).toBe("Step 2 of 3");
   await click("Skip for now");
-  expect(heading()).toBe("Bring your tools");
+  expect(heading()).toBe("Connect your tools");
 });
 
 test("finishing waits for the stamp: a refused stamp keeps the wizard open with the reason", async () => {
@@ -438,21 +433,15 @@ test("a profile saved with only a team size resumes past the profile", async () 
   expect(heading()).toBe("What will you use Kortix for?");
 });
 
-test("selecting an app does not authorize it; setup contains only selected apps and Back preserves choices", async () => {
+test("the apps step connects only the app whose Connect is clicked", async () => {
   await render({ use_case: "engineering" });
   await click("Skip for now");
-  await click("GitHub");
+  await waitForRow("GitHub");
   expect(connectApp).not.toHaveBeenCalled();
-  await click("Continue");
-  expect(heading()).toBe("Set up your selected apps");
-  expect(button("Connect GitHub")).toBeDefined();
-  expect(button("Connect Gmail")).toBeUndefined();
+  expect(button("Connect Gmail")).toBeDefined();
   await click("Connect GitHub");
   expect(connectApp).toHaveBeenCalledTimes(1);
-  await click("Back");
-  expect(host.querySelector('[aria-label="Select GitHub"]')?.getAttribute("data-state")).toBe("checked");
-  await click("GitHub");
-  expect(button("Continue")).toBeUndefined();
+  expect((connectApp.mock.calls[0]?.[0] as { app: { slug: string } }).app.slug).toBe("github");
   expect(button("Open workspace")).toBeDefined();
 });
 
@@ -473,13 +462,13 @@ for (const match of ["other-kind", "other-profile", "needs-auth", "connected"] a
     }];
     await render({ use_case: "engineering" });
     await click("Skip for now");
-    await click("GitHub MCP");
-    await click("Continue");
-    expect(heading()).toBe("Set up your selected apps");
-    const row = Array.from(host.querySelectorAll("li")).find((item) => item.textContent?.includes("GitHub MCP"));
-    expect(row).toBeDefined();
-    expect(row?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "connected" ? "Connected" : null);
-    expect(row?.querySelector('a[target="_blank"]') !== null).toBe(match !== "connected");
+    await waitForRow("GitHub MCP");
+    const mcp = row("GitHub MCP");
+    expect(mcp).toBeDefined();
+    // Let the installed-profile read land before reading the row's state.
+    for (let attempt = 0; attempt < 20 && match === "connected" && !mcp?.querySelector('[role="status"]'); attempt++) await settle();
+    expect(row("GitHub MCP")?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "connected" ? "Connected" : null);
+    expect(row("GitHub MCP")?.querySelector('a[target="_blank"]') !== null).toBe(match !== "connected");
     expect(connectApp).not.toHaveBeenCalled();
   });
 }
@@ -488,14 +477,13 @@ test("MCP setup refreshes installation identity after a new profile arrives", as
   extraCatalog = [{ id: "fresh-mcp", slug: "fresh-mcp", name: "Fresh MCP", kind: "mcp", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: [] }];
   await render({ use_case: "engineering" });
   await click("Skip for now");
-  await click("Fresh MCP");
-  await click("Continue");
+  await waitForRow("Fresh MCP");
   expect(text()).not.toContain("Connected");
   installedProfiles = ["fresh-profile"];
   connectors = [{ slug: "fresh-profile", name: "Renamed profile", provider: "mcp", status: "active", state: "connected", credentialMode: "shared", authorizationStrategy: "project", sensitive: false, actions: [], authSecret: null, secretSet: true }];
   await act(async () => { await renderedClient.invalidateQueries(); });
   for (let attempt = 0; attempt < 20 && !host.querySelector('li [role="status"]'); attempt++) await settle();
-  expect(heading()).toBe("Set up your selected apps");
+  expect(heading()).toBe("Connect your tools");
   expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
 });
 
@@ -514,11 +502,9 @@ for (const match of ["same-name-other-app", "renamed-installed", "installed-need
     if (installed) managedInstalled = { github: ["work-github"] };
     await render({ use_case: "engineering" });
     await click("Skip for now");
-    await click("GitHub");
-    await click("Continue");
-    expect(heading()).toBe("Set up your selected apps");
-    const row = Array.from(host.querySelectorAll("li")).find((item) => item.textContent?.includes("GitHub"));
-    expect(row?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "renamed-installed" ? "Connected" : null);
+    await waitForRow("GitHub");
+    for (let attempt = 0; attempt < 20 && match === "renamed-installed" && !row("GitHub")?.querySelector('[role="status"]'); attempt++) await settle();
+    expect(row("GitHub")?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "renamed-installed" ? "Connected" : null);
     if (match === "renamed-installed") return;
     await click("Connect GitHub");
     const input = connectApp.mock.calls[0]?.[0] as { connectorSlug: string; created: boolean };

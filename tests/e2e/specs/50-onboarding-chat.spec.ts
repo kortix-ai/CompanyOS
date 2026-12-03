@@ -178,7 +178,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await page.getByRole('button', { name: 'Engineering', exact: true }).click();
       expect((await saved).status()).toBe(200);
       const modelStep = heading(page, 'Connect a model');
-      const appsStep = heading(page, 'Bring your tools');
+      const appsStep = heading(page, 'Connect your tools');
       await expect(modelStep.or(appsStep)).toBeVisible({ timeout: 30_000 });
 
       // The saved answer is the server's: a reload resumes past the profile.
@@ -246,7 +246,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
       // A runnable model skips the model step and lands on the apps step.
-      const appsStep = heading(page, 'Bring your tools');
+      const appsStep = heading(page, 'Connect your tools');
       const connect = page.getByRole('button', { name: /Connect ChatGPT/ });
       await expect(appsStep.or(connect)).toBeVisible({ timeout: 60_000 });
       test.skip(!(await appsStep.isVisible()), 'This target exposes no runnable model after funding; real first-send coverage requires one.');
@@ -294,7 +294,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await expect(chatStep).toBeVisible();
       await expect(page.getByRole('link', { name: /^(Add to|Set up) Slack$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-      await expect(heading(page, 'Bring your tools')).toBeVisible();
+      await expect(heading(page, 'Connect your tools')).toBeVisible();
 
       // An email answer is no team chat: the setup goes straight to the apps.
       await page.evaluate(() => localStorage.setItem('kortix:signup-channel', 'email'));
@@ -302,7 +302,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('progressbar', { name: /^Step 1 of [23]$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-      await expect(modelStep.or(heading(page, 'Bring your tools'))).toBeVisible({ timeout: 60_000 });
+      await expect(modelStep.or(heading(page, 'Connect your tools'))).toBeVisible({ timeout: 60_000 });
       await expect(chatStep).toHaveCount(0);
     } finally {
       await cleanup(user);

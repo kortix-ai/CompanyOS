@@ -4082,6 +4082,7 @@
     "signIn": "Sign in",
     "continue": "Continue",
     "back": "Back",
+    "progress": "Step {current} of {total}",
     "skipIntro": "Skip to sign up",
     "team": {
       "title": "Where does your team work?",

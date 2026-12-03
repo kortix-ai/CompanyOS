@@ -15,7 +15,7 @@ import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { AuthLegalFooter } from '@kortix/ui/internal/auth/auth-card-shell';
-import { AuthFrameContext } from '@kortix/ui/internal/auth/auth-primitives';
+import { AuthFrameContext, StepNav } from '@kortix/ui/internal/auth/auth-primitives';
 import { MicrosoftTeams } from '@kortix/ui/internal/icons/microsoft-teams';
 import { Slack } from '@kortix/ui/internal/icons/slack';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
@@ -61,8 +61,8 @@ const ART_LABELS = [
  * so the account is made here, with the return URL `/auth` would use.
  *
  * One action per screen: the first screen advances on a pick, every other on
- * Continue, with Back and Skip under it. "Sign in" in the corner is the way
- * out from any screen.
+ * Continue, with Skip under it. Back sits with the progress bar above the
+ * heading; "Sign in" in the corner is the way out from any screen.
  */
 export function SignupWizard({ params }: { params: URLSearchParams }) {
   const t = useTranslations('signup');
@@ -97,6 +97,18 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
     rememberSignupChannel(value);
     go(index + 1);
   };
+
+  // Back and progress, right above the heading: where the eye already is.
+  const nav = (
+    <StepNav
+      current={index}
+      total={STEPS.length}
+      label={t('progress', { current: index + 1, total: STEPS.length })}
+      backLabel={t('back')}
+      onBack={index > 0 ? () => go(index - 1) : undefined}
+      className="mb-6"
+    />
+  );
 
   const channelName = channel === 'slack' ? 'Slack' : channel === 'teams' ? t('team.teams') : null;
   const description =
@@ -134,11 +146,15 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           ) : null}
 
           {step === 'finish' ? (
-            <div className="mt-6 flex w-full justify-center">
-              <AccountStep params={params} />
+            <div className="mt-8 flex w-full justify-center">
+              <div className="w-full max-w-sm">
+                {nav}
+                <AccountStep params={params} />
+              </div>
             </div>
           ) : (
-            <div className={cn('w-full max-w-md', art && 'mt-10')}>
+            <div className={cn('w-full max-w-md', art && 'mt-8')}>
+              {nav}
               <h1
                 ref={headingRef}
                 tabIndex={-1}
@@ -178,28 +194,16 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                     {t('continue')}
                     <ArrowRightIcon className="size-4 shrink-0" />
                   </Button>
-                  {/* Back to the screen before, or skip the optional
-                      explanation: one click to the account. */}
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground"
-                      onClick={() => go(index - 1)}
-                    >
-                      {t('back')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="text-muted-foreground"
-                      onClick={() => go(STEPS.length - 1)}
-                    >
-                      {t('skipIntro')}
-                    </Button>
-                  </div>
+                  {/* The explanation is optional: one click to the account. */}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground mt-2 w-full"
+                    onClick={() => go(STEPS.length - 1)}
+                  >
+                    {t('skipIntro')}
+                  </Button>
                 </>
               )}
             </div>

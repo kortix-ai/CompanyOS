@@ -5,12 +5,12 @@ import type {
 } from '@kortix/sdk';
 
 /**
- * Every step, in order. Three are conditional: `model` is left out once a
- * model can run, `chat` exists only when `/signup` was told the team works in
- * Slack or Teams, and `setup` only for the apps someone picked. The last
- * step's Continue opens the workspace.
+ * Every step, in order. Two are conditional: `model` is left out once a
+ * model can run, and `chat` exists only when `/signup` was told the team works
+ * in Slack or Teams. The last step connects apps in place and opens the
+ * workspace.
  */
-export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps', 'setup'] as const;
+export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** Where `/signup` heard the team works: its first question. */
@@ -61,13 +61,11 @@ export function visibleOnboardingSteps(input: {
   current: OnboardingStep;
   modelReady: boolean;
   chat: OnboardingChat | null;
-  appsSelected: boolean;
 }): OnboardingStep[] {
   return ONBOARDING_STEPS.filter((name) => {
     if (name === input.current) return true;
     if (name === 'model') return !input.modelReady;
     if (name === 'chat') return input.chat !== null;
-    if (name === 'setup') return input.appsSelected;
     return true;
   });
 }
@@ -87,7 +85,7 @@ export const useCases: readonly OnboardingUseCase[] = [
 
 export const companySizes: readonly OnboardingCompanySize[] = ['1-10', '11-50', '51-200', '201-1000', '1000+'];
 
-/** A selected app the setup step connects through Composio. */
+/** An app the apps step connects through Composio. */
 export interface OnboardingApp {
   /** The Composio app id. */
   slug: string;

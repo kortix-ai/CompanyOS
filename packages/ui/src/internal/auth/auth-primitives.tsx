@@ -7,6 +7,7 @@
  */
 
 import {
+  CaretLeftIcon,
   WarningIcon as DangerTriangleSolid,
   InfoIcon as InfoCircleSolid,
 } from '@phosphor-icons/react';
@@ -156,6 +157,75 @@ export function StepHeader({
       {description ? (
         <p className="text-muted-foreground mt-2 text-sm text-pretty">{description}</p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A step-by-step flow's one navigation row: Back on the left, the progress
+ * bar filling the rest. It sits right above the step's heading, so Back stays
+ * where the eye already is and never competes with the main action. The bar
+ * never moves between steps: Back hangs outside the column, and on a phone
+ * the first step keeps its slot empty.
+ */
+export function StepNav({
+  current,
+  total,
+  label,
+  backLabel,
+  onBack,
+  disabled = false,
+  className,
+}: {
+  /** 0-based index of the step on screen. */
+  current: number;
+  total: number;
+  /** The progress bar's accessible name, such as "Step 2 of 4". */
+  label: string;
+  backLabel: string;
+  /** Leave out on the first step. */
+  onBack?: () => void;
+  /** A write is in flight: leaving the step now would race its answer. */
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={cn('relative flex items-center gap-3', className)}>
+      {/* From sm up, Back hangs in the margin left of the column, so the bar
+          lines up with the heading on every step. On a phone it sits inline. */}
+      {onBack ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={backLabel}
+          className="hit-area-2 text-muted-foreground hover:text-foreground shrink-0 rounded-full sm:absolute sm:right-full sm:mr-3"
+          disabled={disabled}
+          onClick={onBack}
+        >
+          <CaretLeftIcon className="size-4" />
+        </Button>
+      ) : (
+        <span aria-hidden className="size-7 shrink-0 sm:hidden" />
+      )}
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={1}
+        aria-valuemax={total}
+        aria-valuenow={current + 1}
+        className="flex flex-1 gap-1.5"
+      >
+        {Array.from({ length: total }, (_, position) => (
+          <span
+            key={position}
+            className={cn(
+              'h-1 flex-1 rounded-full',
+              position <= current ? 'bg-foreground' : 'bg-muted',
+            )}
+          />
+        ))}
+      </div>
     </div>
   );
 }

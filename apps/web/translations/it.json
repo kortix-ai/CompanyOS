@@ -4037,6 +4037,7 @@
     "signIn": "Accedi",
     "continue": "Continua",
     "back": "Indietro",
+    "progress": "Passaggio {current} di {total}",
     "skipIntro": "Vai alla registrazione",
     "team": {
       "title": "Dove lavora il tuo team?",

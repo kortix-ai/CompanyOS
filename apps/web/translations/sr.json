@@ -4037,6 +4037,7 @@
     "signIn": "Пријави се",
     "continue": "Настави",
     "back": "Назад",
+    "progress": "Корак {current} од {total}",
     "skipIntro": "Пређи на регистрацију",
     "team": {
       "title": "Где ради твој тим?",

@@ -7,6 +7,12 @@
  * lists files without `mode` (an older host); `pendingAfterCommit` reads
  * answer `409 index_pending` right after each commit; `extraOnCommit` adds a
  * file to each commit (a store that holds more than the upload sent).
+ * `limits` is what `GET /v1/volumes/limits` answers; `reset()` keeps it,
+ * because the API caches the first answer for 10 minutes.
+ *
+ * A listing lists under its `path`: with `recursive`, every file; without,
+ * the folder's own files and a `dir` entry per subfolder. A single-file
+ * write (`PUT files/content`) is one commit, as on a block volume.
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -58,6 +64,8 @@ export const platinum = {
   extraOnCommit: null as string | null,
   /** Every listing: the version it asked for (`at`) and its status. */
   listings: [] as Array<{ at: string | null; status: number }>,
+  /** What `GET /v1/volumes/limits` answers; null answers 404 (a host without the route). */
+  limits: null as Record<string, number> | null,
   reset() {
     this.requests = [];
     this.plans = [];
@@ -82,6 +90,7 @@ export const headOf = (vol: FakeVolume) => vol.commits.at(-1)!;
 
 function serve(method: string, url: URL, body: Uint8Array | string | undefined): Response {
   const parts = url.pathname.split('/').slice(3).map(decodeURIComponent); // after /v1/volumes
+  if (method === 'GET' && parts.length === 1 && parts[0] === 'limits' && platinum.limits) return answer(platinum.limits);
   const vol = platinum.volumes.get(parts[0]!) ?? [...platinum.volumes.values()].find((v) => v.id === parts[0]);
   const rest = parts.slice(1).join('/');
   if (method === 'PUT' && parts.length === 1) {
@@ -128,13 +137,43 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     if (!file) return refuse(404, 'path_not_found');
     return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes));
   }
+  if (method === 'PUT' && rest === 'files/content') {
+    const path = url.searchParams.get('path')!;
+    const files = new Map(headOf(vol).files);
+    if (url.searchParams.get('overwrite') === 'false' && files.has(path)) return refuse(409, 'path_exists');
+    const mode = url.searchParams.get('mode');
+    files.set(path, { bytes: new Uint8Array(body as Uint8Array), mode: mode ? Number.parseInt(mode, 8) : (files.get(path)?.mode ?? 0o644) });
+    const c: FakeCommit = { id: `vc_${++seq}`, files, on_behalf_of: null, message: null };
+    vol.commits.push(c);
+    return answer({ path, size: files.get(path)!.bytes.byteLength, version: c.id });
+  }
   if (method === 'GET' && rest === 'files') {
     platinum.listings.push({ at, status: pending ? 409 : 200 });
     if (pending) return refuse(409, 'index_pending');
-    const entries = [...version.files].map(([path, f]) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}) }));
+    const root = (url.searchParams.get('path') ?? '/').replace(/^\/+|\/+$/g, '');
+    const under = [...version.files].filter(([path]) => !root || path.replace(/^\/+/, '').startsWith(`${root}/`));
+    if (root && !under.length) return refuse(404, 'path_not_found');
+    const fileEntry = (path: string, f: FakeFile) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}) });
+    if (url.searchParams.get('recursive') !== 'false') return answer({ entries: under.map(([path, f]) => fileEntry(path, f)), next_cursor: null });
+    const entries: Array<Record<string, unknown>> = [];
+    const dirs = new Set<string>();
+    for (const [path, f] of under) {
+      const rel = path.replace(/^\/+/, '').slice(root ? root.length + 1 : 0);
+      if (!rel.includes('/')) entries.push(fileEntry(path, f));
+      else dirs.add(`/${root ? `${root}/` : ''}${rel.split('/')[0]}`);
+    }
+    for (const dir of dirs) entries.push({ path: dir, type: 'dir', size: 0, mtime: 0, uid: 0, gid: 0 });
     return answer({ entries, next_cursor: null });
   }
   return refuse(400, 'unhandled');
+}
+
+/** A write to a volume that the code under test did not make (a person's edit): one commit, like a block volume. */
+export function putFakeFile(volumeName: string, path: string, bytes: Uint8Array, mode = 0o644): void {
+  const vol = platinum.volumes.get(volumeName)!;
+  const files = new Map(headOf(vol).files);
+  files.set(path, { bytes: new Uint8Array(bytes), mode });
+  vol.commits.push({ id: `vc_${++seq}`, files, on_behalf_of: null, message: null });
 }
 
 const realFetch = globalThis.fetch;

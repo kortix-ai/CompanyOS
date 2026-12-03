@@ -112,6 +112,16 @@ async function persistRepositoryAccess(sessionId: string, access: boolean): Prom
     .update(projectSessions)
     .set({ metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb` })
     .where(eq(projectSessions.sessionId, sessionId));
+  // The project folder mount follows repository access (drives/project-folder.ts).
+  // Loaded here: the drive service must not load with the session lifecycle modules.
+  void import('../../drives/service')
+    .then(({ followRepositoryAccess }) => followRepositoryAccess(sessionId))
+    .catch((error: unknown) => {
+      logger.warn('[session-repository-access] the project folder mount did not follow the change; the session\'s next mount pass brings it in line', {
+        session_id: sessionId,
+        error: errorMessage(error),
+      });
+    });
 }
 
 const defaultDeps: RefreshRepositoryAccessDeps = {

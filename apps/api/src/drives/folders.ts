@@ -51,6 +51,8 @@ export function maxFolderAccess(a: FolderAccess, b: FolderAccess): FolderAccess 
 export const USERS_DIR = '/Users';
 /** The memory folder inside a person's folder. */
 export const MEMORY_DIR_NAME = 'Memory';
+/** The empty file that holds an otherwise empty folder in place; a listing hides it. */
+export const FOLDER_MARKER = '.keep';
 
 /** Where a person's own folder mounts in their sessions (with `~/Desktop` linked to it). */
 export const DESKTOP_MOUNT_PATH = '/drives/me';
@@ -233,7 +235,7 @@ export function grantsCovering(path: string, grants: readonly FolderGrant[], cha
 export interface FolderMountCandidate {
   path: string;
   level: FolderLevel;
-  /** Lower mounts first when not all fit: the person's own folder, folders granted to the agent (0), the person's own grants (2). */
+  /** Lower mounts first when not all fit: the person's own folder, the project folder (-1), folders granted to the agent (0), the person's own grants (2). */
   priority: number;
   /** The session owner's own folder. */
   desktop?: boolean;
@@ -381,6 +383,13 @@ export function sessionMountCandidates(
      * (`sessionGroupDriveFolder`), mounted at /drives/space.
      */
     spaceFolder?: string | null;
+    /**
+     * With `config_volume` on, the workspace's project folder (`/Project`)
+     * at the level its repository access gives the session
+     * (drives/project-folder.ts); null otherwise. Mounted by path, never
+     * through a grant, right after the person's own folder.
+     */
+    projectFolder?: { path: string; level: FolderLevel; priority: number } | null;
   },
 ): FolderMountCandidate[] {
   const candidates: FolderMountCandidate[] = [];
@@ -403,6 +412,8 @@ export function sessionMountCandidates(
   }
   if (who.channelFolder) candidates.push({ path: who.channelFolder, level: 'write', priority: 0 });
   else if (who.spaceFolder) candidates.push({ path: who.spaceFolder, level: 'write', priority: 0 });
+  // Read-only in a private channel's thread, like every folder but the channel's.
+  if (who.projectFolder) candidates.push({ path: who.projectFolder.path, level: level(who.projectFolder.level), priority: who.projectFolder.priority });
   return candidates;
 }
 

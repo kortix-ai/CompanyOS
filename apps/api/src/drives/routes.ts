@@ -20,7 +20,8 @@ import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
-import { loadProjectForUser, resolveUserIdentities } from '../projects/surface';
+import { loadProjectForUser, projectCapabilityAllowed, resolveUserIdentities } from '../projects/surface';
+import { PROJECT_FOLDER_DIR, type ProjectFolderRight, projectDriveState, projectFolderGrantRefused } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -41,6 +42,7 @@ import {
   type FolderGrant,
   type FolderLevel,
   type FolderSubject,
+  FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
   folderAccess,
@@ -118,9 +120,6 @@ import { versionAuthor, versionKind } from './version-labels';
 export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
 /** A block of the block upload, as storage takes it. */
 const UPLOAD_BLOCK_BYTES = 1024 * 1024;
-/** The empty file that holds an otherwise empty folder in place. */
-const FOLDER_MARKER = '.keep';
-
 type DriveContext = Context<AppEnv>;
 
 const AccessSchema = z.enum(['none', 'read', 'write', 'manage']);
@@ -281,10 +280,18 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
+  // The project folder follows the rights the repository routes ask of this credential.
+  const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
   return {
     drive,
-    ...(await driveSubjectFor(drive, userId, (action) => mayUseProject(c, projectId, action), bound, human, () =>
-      usableDriveAgents(actor ?? null, projectId),
+    ...(await driveSubjectFor(
+      drive,
+      userId,
+      (action) => mayUseProject(c, projectId, action),
+      bound,
+      human,
+      () => usableDriveAgents(actor ?? null, projectId),
+      projectRights,
     )),
   };
 }
@@ -1283,7 +1290,8 @@ drivesApp.openapi(
     summary: 'Share a folder',
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. 403 `feature_disabled` while `shared_drives` is off. ' +
-      'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project.',
+      'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project. ' +
+      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on: its access follows repository access.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: {
@@ -1296,6 +1304,13 @@ drivesApp.openapi(
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
     const path = drivePath(body.path, { allowRoot: false });
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
+    if (projectFolderGrantRefused(path, await projectDriveState(caller.drive.projectId!))) {
+      fail(
+        400,
+        `Kortix manages who reaches ${PROJECT_FOLDER_DIR}: it follows repository access, so no folder in it is shared. Share a folder outside it.`,
+        'project_folder_not_shareable',
+      );
+    }
     need(caller, path, 'manage');
     const { drive } = caller;
     if (!(await sharedDrivesOn(drive.projectId!))) return c.json(featureDisabledBody('shared_drives'), 403);

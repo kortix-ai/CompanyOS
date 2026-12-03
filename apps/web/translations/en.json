@@ -4113,9 +4113,7 @@
     },
     "finish": {
       "title": "Create your free account",
-      "description": "500 credits per month on your first workspace.",
-      "openSource": "Open source",
-      "soc2": "SOC 2 Type I verified"
+      "description": "500 credits per month on your first workspace."
     },
     "art": {
       "workspace": "Your workspace",

@@ -242,11 +242,6 @@ function AccountStep({ params }: { params: URLSearchParams }) {
           focusEmail={false}
         />
       </AuthFrameContext.Provider>
-      <p className="text-muted-foreground mt-6 flex items-center justify-center gap-2 text-xs">
-        <span>{t('finish.openSource')}</span>
-        <span aria-hidden>·</span>
-        <span>{t('finish.soc2')}</span>
-      </p>
     </div>
   );
 }

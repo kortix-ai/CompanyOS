@@ -4068,9 +4068,7 @@
     },
     "finish": {
       "title": "無料アカウントを作成",
-      "description": "最初のワークスペースで毎月 500 クレジット。",
-      "openSource": "オープンソース",
-      "soc2": "SOC 2 Type I 検証済み"
+      "description": "最初のワークスペースで毎月 500 クレジット。"
     },
     "art": {
       "workspace": "あなたのワークスペース",

@@ -4068,9 +4068,7 @@
     },
     "finish": {
       "title": "Erstellen Sie Ihr kostenloses Konto",
-      "description": "500 Credits pro Monat in Ihrem ersten Workspace.",
-      "openSource": "Open Source",
-      "soc2": "SOC 2 Typ I verifiziert"
+      "description": "500 Credits pro Monat in Ihrem ersten Workspace."
     },
     "art": {
       "workspace": "Ihr Workspace",

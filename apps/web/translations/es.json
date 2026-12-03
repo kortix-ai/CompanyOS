@@ -4068,9 +4068,7 @@
     },
     "finish": {
       "title": "Crea tu cuenta gratis",
-      "description": "500 créditos al mes en tu primer workspace.",
-      "openSource": "Código abierto",
-      "soc2": "SOC 2 Tipo I verificado"
+      "description": "500 créditos al mes en tu primer workspace."
     },
     "art": {
       "workspace": "Tu workspace",

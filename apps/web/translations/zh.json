@@ -4068,9 +4068,7 @@
     },
     "finish": {
       "title": "创建免费账户",
-      "description": "你的第一个工作区每月 500 积分。",
-      "openSource": "开源",
-      "soc2": "SOC 2 Type I 已验证"
+      "description": "你的第一个工作区每月 500 积分。"
     },
     "art": {
       "workspace": "你的工作区",

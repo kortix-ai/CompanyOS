@@ -109,6 +109,7 @@ const AGENT = "sales";
 /** File, channel and command names the scenes draw. Names, not copy: never translated. */
 const NAMES = {
   pdf: "pipeline.pdf",
+  numbers: "last-week.csv",
   plan: "launch-plan.md",
   channel: "#launch",
   followUps: "follow-ups.md",
@@ -443,44 +444,53 @@ function SidebarFiller() {
 
 // ─── Scenes ─────────────────────────────────────────────────────────────────
 
-/** Three private chats, three people, the same file pasted into each. */
+/** Three people, three private chats, the same file pasted into each: only the middle one is in focus. */
+const ALONE = { w: 320, gap: 20 } as const;
+const ALONE_X = (DESIGN.width - ALONE.w) / 2;
+
 function AloneScene({ labels }: { labels: OnboardingArtLabels }) {
+  const [maya, jonas, sara] = TEAM;
   const chats = [
-    { x: -64, initial: "A", tone: "blue" as const, quiet: true },
-    { x: 240, initial: "M", tone: "green" as const, quiet: false },
-    { x: 544, initial: "J", tone: "orange" as const, quiet: true },
+    // The stage cuts the left window's left half: its files sit on the side that shows.
+    { person: jonas, x: ALONE_X - ALONE.w - ALONE.gap, quiet: true, chip: "self-end" },
+    { person: maya, x: ALONE_X, quiet: false, chip: undefined },
+    { person: sara, x: ALONE_X + ALONE.w + ALONE.gap, quiet: true, chip: undefined },
   ];
   return (
     <>
-      {chats.map((chat) => (
+      {chats.map(({ person, x, quiet, chip }) => (
         <Window
-          key={chat.initial}
-          box={{ x: chat.x, y: GUTTER, w: 240, h: 380 }}
+          key={person.name}
+          box={{ x, y: GUTTER, w: ALONE.w, h: 380 }}
           title={labels.chat}
-          quiet={chat.quiet}
-          trailing={<Person initial={chat.initial} tone={chat.tone} />}
+          quiet={quiet}
+          trailing={<Person initial={person.initial} tone={person.tone} />}
         >
-          <div className="flex flex-1 flex-col gap-4 p-3">
-            <div className="bg-muted ml-6 flex flex-col gap-2 rounded-lg p-2.5">
-              <FileChip name={NAMES.pdf} />
-              {chat.quiet ? (
-                <Bar width="70%" strong />
+          <div className="flex flex-1 flex-col gap-4 p-4">
+            <div className="bg-muted ml-10 flex flex-col gap-2 rounded-lg p-2.5">
+              <FileChip name={NAMES.pdf} className={chip} />
+              {quiet ? (
+                <Bar width="72%" strong />
               ) : (
-                <span className="text-foreground text-xs">{labels.pasted}</span>
+                <span className="text-foreground text-xs leading-5">{labels.pasted}</span>
               )}
             </div>
-            {chat.quiet ? (
-              <div className="flex flex-col gap-2.5">
+            {quiet ? (
+              <div className="flex flex-col gap-2.5 py-1">
                 <Bar width="92%" />
-                <Bar width="78%" />
-                <Bar width="40%" />
+                <Bar width="64%" />
               </div>
             ) : (
-              <span className="text-foreground text-xs leading-relaxed">{labels.aloneReply}</span>
+              <span className="text-foreground text-xs leading-5">{labels.aloneReply}</span>
             )}
-            <div className="flex flex-col gap-2.5">
-              <Bar width="88%" />
-              <Bar width="64%" />
+            <div className="bg-muted ml-10 flex flex-col gap-2.5 rounded-lg p-2.5">
+              <FileChip name={NAMES.numbers} className={chip} />
+              <Bar width="56%" strong />
+            </div>
+            <div className="flex flex-col gap-2.5 py-1">
+              <Bar width="86%" />
+              <Bar width="70%" />
+              <Bar width="42%" />
             </div>
           </div>
         </Window>

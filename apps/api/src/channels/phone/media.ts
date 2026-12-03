@@ -8,7 +8,8 @@ import { replicaPrivateHost } from '../../shared/replica-host';
 import { verifyChannelState } from '../core/signed-state';
 import { findChatThread } from '../core/threads';
 import { appendToPhoneCall, loadPhoneCall, loadPhoneCallByControlId, type PhoneCallRow, updatePhoneCall } from './store';
-import { telnyxAccountForConnection } from './numbers';
+import { loadPhoneNumberAccount, telnyxAccountForConnection } from './numbers';
+import { phoneVoiceRelayQuery, readPhoneCallVoice } from './voice';
 import { telnyxCallAction } from './telnyx-api';
 import { fromTelnyx, resample, toTelnyx } from './audio';
 import type { PhoneClientState } from './calls';
@@ -91,6 +92,8 @@ export function upgradePhoneMediaWs(req: Request, url: URL, server: { upgrade: (
     return new Response('unauthorized', { status: 401 });
   }
   const data: PhoneMediaWsData = { type: 'phone-media', state: { p: state.p, c: state.c, m: state.m, s: state.s, sp: state.sp, sh: state.sh } };
+  const voice = readPhoneCallVoice(state.v);
+  if (voice) data.state.v = voice;
   return server.upgrade(req, { data }) ? undefined : new Response('websocket only', { status: 426 });
 }
 
@@ -243,6 +246,8 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
   // Read before the socket opens: from open to the handlers below nothing may wait, or the relay's first
   // message (`ready`, sent on open) arrives with no handler and the caller's audio is never forwarded.
   const call = await loadPhoneCallByControlId(cc);
+  // An agent call's voice: the call's own settings (place_call), then its number's, then the relay's defaults.
+  const voiceQuery = agent ? phoneVoiceRelayQuery((await loadPhoneNumberAccount(ws.data.state.p, ws.data.state.c).catch(() => null))?.voice ?? null, ws.data.state.v ?? null) : '';
   const deadline = Date.now() + SESSION_WAIT_MS;
   let socket: WebSocket | null = null;
   let early: MessageEvent[] = [];
@@ -254,7 +259,7 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       userId: session.createdBy ?? '',
       remainingPath: path,
       // `placed`: the session's agent placed this call from its own turn, which the hang-up must not stop.
-      queryString: agent ? `?session=${encodeURIComponent(sessionId)}${ws.data.state.s ? '&placed=1' : ''}` : '',
+      queryString: agent ? `?session=${encodeURIComponent(sessionId)}${ws.data.state.s ? '&placed=1' : ''}${voiceQuery}` : '',
       callerSessionId: sessionId,
       boundCredentialSessionId: sessionId,
       wakeRequested: true,

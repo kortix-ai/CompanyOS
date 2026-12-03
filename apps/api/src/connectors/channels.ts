@@ -963,6 +963,19 @@ const PHONE_ACTIONS: ChannelActionDef[] = [
       stream_path: { type: 'string', description: 'stream mode: the path of your WebSocket server. Default /.' },
       detect_machine: { type: 'boolean', description: 'Tell a person from voicemail; get_call shows answered_by.' },
       timeout_secs: { type: 'number', description: 'How long it rings, up to 120. Default 30.' },
+      voice: {
+        type: 'object',
+        description:
+          'agent mode: how your call voice sounds on this call, over the number\'s settings (get_number shows them). Only the fields you pass change.',
+        properties: {
+          language: { type: 'string', description: 'The language the call starts in: en, de, fr, es, pt-BR.' },
+          voice: { type: 'string', description: 'A voice id, like Ashley or Dennis.' },
+          name: { type: 'string', description: 'What the assistant calls itself, up to 32 characters.' },
+          style: { type: 'string', description: 'How it talks: persona and instructions for this call, up to 600 characters.' },
+          greeting: { type: 'string', description: 'Its first line, said right after it says it is an AI voice assistant. Up to 300 characters.' },
+          model: { type: 'string', description: 'The agent model of the call, like kortix/anthropic/claude-haiku-5.5.' },
+        },
+      },
     },
     required: ['to'],
   },

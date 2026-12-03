@@ -28,6 +28,8 @@ export interface PhoneNumberView {
   stream_path?: string;
   outbound: PhoneOutbound;
   greeting: string | null;
+  /** How the agent sounds on the number's agent calls; null or absent: the defaults. */
+  voice?: Partial<Record<(typeof VOICE_FLAGS)[number][1], string>> | null;
   /** kortix: on Kortix's Telnyx account, paid from credits; own: the workspace's own Telnyx account. */
   carrier_account?: 'kortix' | 'own';
   created_at: string;
@@ -52,6 +54,16 @@ interface AvailableNumber {
   region: string | null;
   features: string[];
 }
+
+/** The `--voice-*` flags and the `voice` field each sets. */
+const VOICE_FLAGS = [
+  ['voiceLanguage', 'language'],
+  ['voiceId', 'voice'],
+  ['voiceName', 'name'],
+  ['voiceStyle', 'style'],
+  ['voiceGreeting', 'greeting'],
+  ['voiceModel', 'model'],
+] as const;
 
 const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'];
 const OUTBOUND: readonly PhoneOutbound[] = ['replies_only', 'any'];
@@ -141,6 +153,16 @@ export function buildPhonePatch(extra: ExtraFlags): { body: Record<string, unkno
   if (extra.greeting !== undefined) body.greeting = extra.greeting.trim() ? extra.greeting : null;
   if (extra.noGreeting) body.greeting = null;
 
+  // The call voice: only the fields named; an empty value clears one, --no-voice all.
+  const voice: Record<string, string | null> = {};
+  for (const [flag, field] of VOICE_FLAGS) {
+    const value = extra[flag];
+    if (value !== undefined) voice[field] = value.trim() || null;
+  }
+  if (extra.noVoice && Object.keys(voice).length > 0) return { error: 'Pass --voice-* options or --no-voice, not both.' };
+  if (Object.keys(voice).length > 0) body.voice = voice;
+  if (extra.noVoice) body.voice = null;
+
   if (extra.allowAll && extra.allow.length > 0) return { error: 'Pass --allow <+number,…> or --allow-all, not both.' };
   if (extra.allow.length > 0) {
     const parsed = parseAllowedNumbers(extra.allow);
@@ -155,6 +177,13 @@ export function buildPhonePatch(extra: ExtraFlags): { body: Record<string, unkno
     body.label = extra.label;
   }
   return { body };
+}
+
+/** The call voice in one line: `Ava · Ashley · de · "Thanks for calling."`, or the defaults. */
+function voiceLabel(n: PhoneNumberView): string {
+  const v = n.voice;
+  if (!v) return 'default';
+  return [v.name, v.voice, v.language, v.model, v.greeting && `"${v.greeting}"`, v.style && `style: ${v.style}`].filter(Boolean).join(' · ') || 'default';
 }
 
 function shareLabel(share: PhoneNumberView['share']): string {
@@ -205,6 +234,7 @@ function printNumber(n: PhoneNumberView): void {
       row('calls', callsLabel(n)) +
       row('outbound', n.outbound === 'any' ? 'any number' : 'replies only') +
       row('greeting', n.greeting ?? '—') +
+      row('voice', voiceLabel(n)) +
       row('id', n.connection_id),
   );
 }
@@ -299,7 +329,7 @@ export async function phoneCommand(
   if (patch && 'error' in patch) return fail(patch.error);
   if (patch && Object.keys(patch.body).length === 0) {
     return fail(
-      'Pass at least one of --agent, --no-agent, --inbound-calls, --stream-port, --stream-path, --forward-to, --no-forward-to, --outbound, --greeting, --no-greeting, --allow, --allow-all, --label.',
+      'Pass at least one of --agent, --no-agent, --inbound-calls, --stream-port, --stream-path, --forward-to, --no-forward-to, --outbound, --greeting, --no-greeting, --voice-language, --voice, --voice-name, --voice-style, --voice-greeting, --voice-model, --no-voice, --allow, --allow-all, --label.',
     );
   }
 

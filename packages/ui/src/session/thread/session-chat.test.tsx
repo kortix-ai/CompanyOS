@@ -1059,9 +1059,10 @@ test('a late model save preserves a newer composer send failure', async () => {
 // above the composer, as a composer send is; an idle session paints the send
 // in the transcript (KRTX-5388).
 test.each([
-  { state: 'busy', working: true, expected: { placement: 'composer', delivery: 'steer' } },
-  { state: 'idle', working: false, expected: { placement: 'transcript' } },
-])('a registered-sender send into a $state session enqueues its composer delivery', async ({ working, expected }) => {
+  // Callers address the sender by the runtime id or the durable id.
+  { state: 'busy', id: 'ses_runtime_fixture', working: true, expected: { placement: 'composer', delivery: 'steer' } },
+  { state: 'idle', id: 'project-session-fixture', working: false, expected: { placement: 'transcript' } },
+])('a registered-sender send into a $state session enqueues its composer delivery', async ({ id, working, expected }) => {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1081,7 +1082,7 @@ test.each([
   try {
     await act(async () => { mounted = create(tree); });
     await act(async () => {
-      expect(await useChatSendStore.getState().sendToSession('project-session-fixture', 'synthetic panel ask')).toBe('sent');
+      expect(await useChatSendStore.getState().sendToSession(id, 'synthetic panel ask')).toBe('sent');
     });
     expect(sent).toHaveLength(1);
     expect({ placement: sent[0]?.placement, delivery: sent[0]?.delivery }).toEqual({ delivery: undefined, ...expected });

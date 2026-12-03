@@ -74,7 +74,8 @@ describe('first-chat connect rows', () => {
 
 const FIRST_CHAT = defaultUiMessages.firstChat;
 const tasksOf = (useCase: OnboardingUseCase) => Object.values(FIRST_CHAT.starters[useCase]);
-const rows = (html: string) => html.split('group/starter ').length - 1;
+/** A row is a list item that holds a button; a loading placeholder holds none. */
+const rows = (html: string) => html.split('<li><button type="button"').length - 1;
 
 describe('first-chat first messages', () => {
   test('the kickoff row, then the three tasks of the use case the person chose', () => {
@@ -82,6 +83,10 @@ describe('first-chat first messages', () => {
     expect(rows(html)).toBe(4);
     expect(html).toContain(`aria-label="${FIRST_CHAT.startersLabel}"`);
     expect(html).toContain(FIRST_CHAT.setupHint);
+    // The hint describes the kickoff row; the row's name is the message alone.
+    expect(html).toContain(`aria-label="${FIRST_CHAT.kickoff}" aria-describedby=`);
+    expect(html.split('aria-describedby=').length - 1).toBe(1);
+    expect(html).not.toContain('aria-busy="true"');
     for (const task of tasksOf('engineering')) expect(html).toContain(task);
     for (const task of tasksOf('other')) expect(html).not.toContain(task);
     // The kickoff comes first: the message a new workspace's composer holds.
@@ -101,6 +106,7 @@ describe('first-chat first messages', () => {
     expect(rows(html)).toBe(1);
     expect(html).toContain(FIRST_CHAT.setupHint);
     expect(html.split('animate-pulse').length - 1).toBe(3);
+    expect(html).toContain('aria-busy="true"');
     for (const task of tasksOf('other')) expect(html).not.toContain(task);
   });
 

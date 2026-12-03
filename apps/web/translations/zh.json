@@ -4171,7 +4171,7 @@
     "title": "与 Kortix 的第一次聊天",
     "greeting": "欢迎，{name}。我是 Kortix。",
     "greetingNoName": "欢迎。我是 Kortix。",
-    "intro": "从引导式设置开始，选一个首个任务，或告诉我你在做什么。",
+    "intro": "选一条首个消息，或告诉我你在做什么。",
     "startersLabel": "首条消息",
     "setupHint": "引导式设置你的个人资料、公司、团队和工具",
     "starters": {

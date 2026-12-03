@@ -4171,7 +4171,7 @@
     "title": "La tua prima chat con Kortix",
     "greeting": "Ti diamo il benvenuto, {name}. Sono Kortix.",
     "greetingNoName": "Ti diamo il benvenuto. Sono Kortix.",
-    "intro": "Inizia dalla configurazione guidata, scegli una prima attività o dimmi a cosa stai lavorando.",
+    "intro": "Scegli un primo messaggio o dimmi a cosa stai lavorando.",
     "startersLabel": "Primi messaggi",
     "setupHint": "Configurazione guidata di profilo, azienda, team e strumenti",
     "starters": {

@@ -81,7 +81,11 @@ export function FirstChat({
 
   return (
     <ModelConnectionLayoutContext.Provider value="above">
-      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+      {/* Capped at the screen height: the app shell above sizes to its content
+          (`min-h-svh`), so without the cap a short window grew the page and
+          cut the composer off. With it the welcome scrolls and the composer
+          stays whole. */}
+      <div className="relative z-10 flex max-h-svh min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* `min-h-full` + `justify-end`: the welcome rests on the composer. A
               viewport shorter than the welcome scrolls it from the top. */}
@@ -108,7 +112,11 @@ export function FirstChat({
 
               {/* `-mx-3` puts the rows' glyphs on the heading's x and lets the
                   hover fill run past the text on both sides. */}
-              <ul aria-label={t('startersLabel')} className="-mx-3 flex flex-col">
+              <ul
+                aria-label={t('startersLabel')}
+                aria-busy={profileLoading}
+                className="-mx-3 flex flex-col"
+              >
                 <Starter text={t('kickoff')} hint={t('setupHint')} onPick={onPickStarter} />
                 {TASKS.map((task) =>
                   profileLoading ? (
@@ -136,9 +144,10 @@ export function FirstChat({
 }
 
 /**
- * One message a person can start with. The row's name is the message itself;
- * the hint says what sending it starts. The name is in name ink only on the
- * row with a hint (the guided setup), so the eye goes there first.
+ * One message a person can start with. The row's name is the message itself,
+ * in name ink, so the four rows read as things to press and the line above
+ * them as a sentence. The hint says what sending the message starts; it is the
+ * button's description, not part of its name.
  */
 function Starter({
   text,
@@ -149,12 +158,15 @@ function Starter({
   hint?: string;
   onPick: (text: string) => void;
 }) {
+  const hintId = useId();
   return (
     <li>
       <button
         type="button"
         onClick={() => onPick(text)}
-        className="group/starter hover:bg-hover active:bg-active focus-visible:ring-ring duration-fast flex min-h-11 w-full items-center rounded-md px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2"
+        aria-label={hint ? text : undefined}
+        aria-describedby={hint ? hintId : undefined}
+        className="hover:bg-hover active:bg-active focus-visible:ring-ring duration-fast flex min-h-11 w-full items-center rounded-md px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2"
       >
         {/* The button centres this line in the row; the line keeps the glyph
             on the first words when the message wraps. */}
@@ -164,22 +176,16 @@ function Starter({
           </span>
           {/* `text-sm` here sets one line height for the name and the smaller
               hint, so a wrapped hint keeps the row's rhythm. */}
-          <span className="min-w-0 text-sm text-pretty">
-            <span
-              className={cn(
-                hint
-                  ? 'text-foreground'
-                  : 'text-muted-foreground group-hover/starter:text-foreground group-focus-visible/starter:text-foreground duration-fast transition-colors',
-              )}
-            >
-              {text}
-            </span>
+          <span className="text-foreground min-w-0 text-sm text-pretty">
+            {text}
             {hint ? (
               <>
                 <span aria-hidden className="text-muted-foreground px-1.5">
                   ·
                 </span>
-                <span className="text-muted-foreground text-xs">{hint}</span>
+                <span id={hintId} className="text-muted-foreground text-xs">
+                  {hint}
+                </span>
               </>
             ) : null}
           </span>

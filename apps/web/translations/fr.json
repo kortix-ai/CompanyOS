@@ -4171,7 +4171,7 @@
     "title": "Votre première discussion avec Kortix",
     "greeting": "Bienvenue, {name}. Je suis Kortix.",
     "greetingNoName": "Bienvenue. Je suis Kortix.",
-    "intro": "Commencez par la configuration guidée, choisissez une première tâche ou dites-moi sur quoi vous travaillez.",
+    "intro": "Choisissez un premier message ou dites-moi sur quoi vous travaillez.",
     "startersLabel": "Premiers messages",
     "setupHint": "Configuration guidée de votre profil, entreprise, équipe et outils",
     "starters": {

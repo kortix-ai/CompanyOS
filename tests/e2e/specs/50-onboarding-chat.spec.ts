@@ -205,7 +205,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
 
       // The first chat opens with the kickoff in the composer, unsent.
       await expect(composerEditor(page)).toHaveText('Onboard me', { timeout: 60_000 });
-      await expect(page.getByRole('heading', { level: 1, name: /I'm Kortix\./ })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: /I['’]m Kortix\./ })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Your first chat with Kortix' })).toBeVisible();
       await expect.poll(() => new URL(page.url()).searchParams.get('chat')).toBe('first');
       if (!modelReady) await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();

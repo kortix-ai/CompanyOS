@@ -2554,9 +2554,9 @@ const catalog = {
   },
   "firstChat": {
     "title": "Your first chat with Kortix",
-    "greeting": "Welcome, {name}. I'm Kortix.",
-    "greetingNoName": "Welcome. I'm Kortix.",
-    "intro": "Start with the guided setup, pick a first task, or tell me what you’re working on.",
+    "greeting": "Welcome, {name}. I’m Kortix.",
+    "greetingNoName": "Welcome. I’m Kortix.",
+    "intro": "Pick a first message, or tell me what you’re working on.",
     "startersLabel": "First messages",
     "setupHint": "Guided setup of your profile, company, team and tools",
     "starters": {
@@ -2606,7 +2606,7 @@ const catalog = {
         "third": "Automate a task I do every week"
       }
     },
-    "placeholder": "Tell Kortix what you're working on",
+    "placeholder": "Tell Kortix what you’re working on",
     "kickoff": "Onboard me"
   },
   "noAgentHome": {

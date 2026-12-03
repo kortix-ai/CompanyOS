@@ -18,6 +18,7 @@ import { loadProjectConfig, listRepoFiles } from '../git';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
 import { sessionReadRef } from './session-read-ref';
+import { VOLUME_VERSION_ID } from '../config-source/volume';
 import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
@@ -323,37 +324,47 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext & {
 }
 
 /**
- * {@link resourceDenierForRequest} for a read of the repository at `ref`: a
- * path is denied when the head config or the config at `ref` makes it the file
- * of an agent or a skill outside the caller's scope. A prompt file moved or a
- * skill folder renamed since `ref` is then denied at its old path in that
- * version too. The default branch reads the head config alone. A config at
- * `ref` that fails to load leaves the head's denier, as a head config that
- * fails to load leaves none.
+ * {@link resourceDenierForRequest} for a read of the repository at `refs`: a
+ * path is denied when the head config or the config at any of `refs` makes it
+ * the file of an agent or a skill outside the caller's scope. A prompt file
+ * moved or a skill folder renamed since that version is then denied at its old
+ * path there too. `refs` is one ref, or a function that lists them (a commit
+ * and its parents), called only when the project scopes something. The default
+ * branch and a config volume version read the head config alone. A config at a
+ * ref that fails to load leaves the other deniers, as a head config that fails
+ * to load leaves none.
  */
 export async function resourceDenierAtRef(
   ctx: ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } },
-  ref: string,
+  refs: string | (() => Promise<Array<string | null | undefined>>),
 ): Promise<ResourceDenier | null> {
+  if (!(await hasAnyResourceGrants(ctx.projectId))) return null;
   const head = await resourceDenierForRequest(ctx);
-  if (ref === ctx.row.defaultBranch || !(await hasAnyResourceGrants(ctx.projectId))) return head;
-  let config: ProjectConfigSummary;
+  const deniers: ResourceDenier[] = head ? [head] : [];
   try {
-    const gitProject = await withProjectGitAuth(ctx.row);
-    config = await loadProjectConfig(gitProject, undefined, await sessionReadRef(gitProject, ref));
+    const listed = typeof refs === 'string' ? [refs] : await refs();
+    const versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch && !VOLUME_VERSION_ID.test(ref)))];
+    if (versions.length > 0) {
+      const gitProject = await withProjectGitAuth(ctx.row);
+      const atRefs = await Promise.all(versions.map(async (ref) => {
+        try {
+          const config = await loadProjectConfig(gitProject, undefined, await sessionReadRef(gitProject, ref));
+          return await denierFromConfig(config, ctx);
+        } catch (err) {
+          logger.warn('[resource-denier] config load at ref failed; scoping without it', { projectId: ctx.projectId, error: errorMessage(err) });
+          return null;
+        }
+      }));
+      for (const denier of atRefs) if (denier) deniers.push(denier);
+    }
   } catch (err) {
-    logger.warn('[resource-denier] config load at ref failed; scoping by the head config', {
-      projectId: ctx.projectId,
-      error: errorMessage(err),
-    });
-    return head;
+    logger.warn('[resource-denier] version list failed; scoping by the head config', { projectId: ctx.projectId, error: errorMessage(err) });
   }
-  const atRef = await denierFromConfig(config, ctx);
-  if (!head || !atRef) return head ?? atRef;
+  if (deniers.length <= 1) return deniers[0] ?? null;
   return {
-    isDenied: (path) => head.isDenied(path) || atRef.isDenied(path),
-    containsDenied: (subtree) => head.containsDenied(subtree) || atRef.containsDenied(subtree),
-    denied: [...head.denied, ...atRef.denied],
+    isDenied: (path) => deniers.some((d) => d.isDenied(path)),
+    containsDenied: (subtree) => deniers.some((d) => d.containsDenied(subtree)),
+    denied: deniers.flatMap((d) => d.denied),
   };
 }
 

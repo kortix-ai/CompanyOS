@@ -4,7 +4,8 @@
 // The first commit holds the `writer` agent's prompt at `prompts/writer.md`
 // and the `notes` skill at `lib/skills/notes/`; the second moves them to
 // `agents/writer.md` and `skills/notes/`, changes `agents/editor.md` and adds
-// the `pdf` skill. Branch `old` stays on the first commit.
+// the `pdf` skill. Branch `old` stays on the first commit. Branch `swap`
+// replaces a file named `skills` with the folder `skills/notes/`.
 //
 // `writer` and `notes` are granted to one member (IN). Another member (OUT)
 // is scoped out of both; `editor` and `pdf` have no grant and stay open to
@@ -51,8 +52,11 @@ export type Who = 'OWNER' | 'IN' | 'OUT';
 export interface ScopedWorkspace {
   oldSha: string;
   headSha: string;
+  /** On branch `swap`: the commit that deletes the file `skills` and adds `skills/notes/SKILL.md`. */
+  swapSha: string;
   as: (who: Who, path: string) => Promise<Response> | Response;
   jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
+  send: (who: Who, method: string, path: string, body: unknown) => Promise<{ status: number; body: any }>;
   remove: () => Promise<void>;
 }
 
@@ -80,7 +84,19 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   git('add', '-A');
   git('commit', '-q', '-m', 'move writer and notes');
   const headSha = git('rev-parse', 'HEAD');
-  git('push', '-q', 'origin', 'main', 'old');
+  // Branch `swap`, off the first commit: a file named `skills`, then a commit
+  // that replaces it with `skills/notes/SKILL.md`.
+  git('checkout', '-q', '-b', 'swap', oldSha);
+  writeFileSync(join(work, 'skills'), 'a plain file\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'a file named skills');
+  git('rm', '-q', 'skills');
+  mkdirSync(join(work, 'skills/notes'), { recursive: true });
+  writeFileSync(join(work, 'skills/notes/SKILL.md'), skillFile('notes', NOTES_DESCRIPTION));
+  git('add', '-A');
+  git('commit', '-q', '-m', 'skills becomes a folder');
+  const swapSha = git('rev-parse', 'HEAD');
+  git('push', '-q', 'origin', 'main', 'old', 'swap');
 
   const accountId = crypto.randomUUID();
   const projectId = crypto.randomUUID();
@@ -105,7 +121,16 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   return {
     oldSha,
     headSha,
+    swapSha,
     as,
+    send: async (who, method, path, body) => {
+      const res = await app.request(`/v1/projects/${projectId}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${secrets[who]}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json() };
+    },
     jsonAs: async (who, path) => {
       const res = await as(who, path);
       return { status: res.status, body: await res.json() };

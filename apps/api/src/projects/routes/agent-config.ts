@@ -483,6 +483,16 @@ export function registerAgentConfigRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
+      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one, as on GET.
+      const hidden = await hiddenResourcesForRequest({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        projectId,
+        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+        row: loaded.row,
+      });
+      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+
       if (typeof governanceBlock.environment === 'string') {
         const declared = manifest.raw.environments as Record<string, unknown> | undefined;
         // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.

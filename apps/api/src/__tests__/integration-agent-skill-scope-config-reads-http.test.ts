@@ -8,10 +8,12 @@
  *   list leaves it out.
  * - `GET capabilities`: a skill outside the caller's scope is not in the
  *   catalog, and its SKILL.md description is not served.
+ * - `PUT agents/:name/config` and `PUT agents/:name/scope`: an agent outside
+ *   the caller's scope answers as an undeclared one, and nothing is written.
  * - An in-scope member and the owner see every agent and skill.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { NOTES_DESCRIPTION, PDF_DESCRIPTION, WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace } from './helpers/agent-skill-scope-workspace';
+import { NOTES_DESCRIPTION, PDF_DESCRIPTION, WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 
 let w: ScopedWorkspace;
 
@@ -82,5 +84,32 @@ describe('GET capabilities', () => {
       expect(agent.status).toBe(200);
       expect(projectSkills(agent.body).map((s) => s.id)).toEqual(['notes', 'pdf']);
     }
+  });
+});
+
+describe('agent writes', () => {
+  const put = (who: Who, path: string, body: unknown) => w.send(who, 'PUT', path, body);
+
+  test('PUT agents/:name/config: an agent outside the caller\'s scope answers 404 agent_not_found, as on GET, and is not read or written', async () => {
+    const hidden = await put('OUT', '/agents/writer/config', { behavior: { prompt: 'Overwritten.' } });
+    expect(hidden.status).toBe(404);
+    expect(hidden.body).toEqual((await w.jsonAs('OUT', '/agents/writer/config')).body);
+    expect(JSON.stringify(hidden.body)).not.toContain('private');
+    // In scope, the same request passes the gate and meets the next check (an unknown environment).
+    const inScope = await put('IN', '/agents/writer/config', { environment: 'no-such-environment' });
+    expect([inScope.status, inScope.body.code]).toEqual([400, 'invalid_config']);
+    expect((await w.jsonAs('IN', '/agents/writer/config')).body.block.behavior.prompt).toBe(WRITER_PROMPT);
+  });
+
+  test('PUT agents/:name/scope: an agent outside the caller\'s scope answers as an undeclared one', async () => {
+    const hidden = await put('OUT', '/agents/writer/scope', { connectors: 'all' });
+    const unknown = await put('OUT', '/agents/ghost/scope', { connectors: 'all' });
+    expect([unknown.status, unknown.body.code]).toEqual([404, 'agent_not_found']);
+    expect(hidden.status).toBe(404);
+    expect(neutral(hidden.body, 'writer')).toEqual(neutral(unknown.body, 'ghost'));
+    // In scope, the request passes the gate and meets the next check (a policy set on a connector the agent is not granted).
+    const inScope = await put('IN', '/agents/writer/scope', { connectors: [], policy_sets: { gmail: 'strict' } });
+    expect([inScope.status, inScope.body.code]).toEqual([400, expect.any(String)]);
+    expect(inScope.body.code).not.toBe('agent_not_found');
   });
 });

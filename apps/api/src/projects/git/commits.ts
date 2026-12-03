@@ -513,9 +513,12 @@ export async function getCommitDiff(
     throw new CommitDiffTooLargeError(sha);
   }
 
-  // A file `visible` rejects is left out: the patch is limited to the changed
-  // files it keeps, both names of a rename included.
-  let limit = pathspec;
+  // A changed file `visible` rejects, under its new or its old name, is left
+  // out: each of its names becomes an exclude pathspec. Never an include list
+  // of the kept files: a pathspec also selects every path below the one it
+  // names, so a kept `skills` would select a rejected `skills/notes/SKILL.md`.
+  // An exclude also drops what is below it, so it can only hide more.
+  let args = ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...pathspec];
   if (options.visible) {
     const visible = options.visible;
     const nameStatus = await runGit(
@@ -524,20 +527,26 @@ export async function getCommitDiff(
       false,
     );
     const { files } = parseGitFileChanges(nameStatus.stdout, '');
-    const kept = files.filter((f) => visible(f.path) && !(f.old_path && !visible(f.old_path)));
-    if (kept.length < files.length) {
-      if (kept.length === 0) return { hash: sha, parent: ids[1] ?? null, patch: '' };
-      limit = ['--', ...kept.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path]))];
+    const hidden = files.filter((f) => !visible(f.path) || (f.old_path !== null && !visible(f.old_path)));
+    if (hidden.length > 0) {
+      if (hidden.length === files.length) return { hash: sha, parent: ids[1] ?? null, patch: '' };
+      // Without `--literal-pathspecs` the magic is read: each name is marked literal, so it is never a glob.
+      const excludes = hidden.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path])).map((path) => `:(exclude,literal)${path}`);
+      args = ['diff-tree', '-p', '--root', '-M', '--no-color', sha, '--', ...(treePath ? [`:(literal)${treePath}`] : []), ...excludes];
     }
   }
 
-  const result = await runGit(
-    ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...limit],
-    repoPath,
-    false,
-  );
+  const result = await runGit(args, repoPath, false);
 
   return { hash: sha, parent: ids[1] ?? null, patch: result.stdout };
+}
+
+/** The parents of commit `sha`, the first parent first: none for a root commit. */
+export async function commitParents(project: GitBackedProject, sha: string): Promise<string[]> {
+  const repoPath = await refreshMirror(project);
+  validateSha(sha);
+  const result = await runGit(['rev-list', '--parents', '-n', '1', sha], repoPath, false);
+  return result.stdout.trim().split(/\s+/).filter(Boolean).slice(1);
 }
 
 /** Git's blob id of `bytes`: sha1 over `blob <length>\0` and the bytes. */

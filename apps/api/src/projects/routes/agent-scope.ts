@@ -32,6 +32,7 @@ import {
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { PROJECT_ACTIONS } from '../../iam';
 import { assertNoGrantEscalation, changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
@@ -172,6 +173,15 @@ export function registerAgentScopeRoutes(): void {
       }
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
+      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
+      const hidden = await hiddenResourcesForRequest({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        projectId,
+        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+        row: loaded.row,
+      });
+      if (hidden?.agent(agentName)) return c.json({ error: `No agent "${agentName}" declared in ${manifest.path || 'kortix.yaml'}`, code: 'agent_not_found' }, 404);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 

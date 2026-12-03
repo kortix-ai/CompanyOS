@@ -3,12 +3,11 @@
  * upstream): the git reads that show a version's or a commit's files apply
  * the agent and skill scope the file routes apply. The workspace:
  * `helpers/agent-skill-scope-workspace.ts`.
- * - `GET files/archive` at the first commit: the old folder of a skill and
- *   the old folder of an agent's prompt, both outside the caller's scope and
- *   moved since, are refused (the config of the version zipped decides).
  * - `GET commits?path=`, `GET commits/:sha`, `GET commits/:sha/diff` and
  *   `GET version-diff` leave out an agent's or a skill's files outside the
  *   caller's scope.
+ * - A commit that replaces a kept file (`skills`) with a hidden skill folder
+ *   below it keeps the hidden file out of the diff.
  * - An in-scope member and the owner see every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -23,30 +22,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await w?.remove();
-});
-
-describe('GET files/archive at an older version', () => {
-  test("a hidden skill's and a hidden agent's old folders are refused to the scoped-out member", async () => {
-    for (const path of ['lib/skills/notes', 'lib', 'prompts']) {
-      const res = await w.as('OUT', `/files/archive?ref=${w.oldSha}&path=${path}`);
-      expect([path, res.status]).toEqual([path, 403]);
-    }
-    // A folder that holds no hidden file, in that version or at the head, still archives.
-    const open = await w.as('OUT', `/files/archive?ref=${w.oldSha}&path=docs`);
-    expect(open.status).toBe(200);
-    await open.arrayBuffer();
-  });
-
-  test('an in-scope member and the owner archive the old folders', async () => {
-    for (const who of ['IN', 'OWNER'] as const) {
-      for (const path of ['lib/skills/notes', 'prompts']) {
-        const res = await w.as(who, `/files/archive?ref=${w.oldSha}&path=${path}`);
-        expect([who, path, res.status]).toEqual([who, path, 200]);
-        expect(res.headers.get('content-type')).toBe('application/zip');
-        await res.arrayBuffer();
-      }
-    }
-  });
 });
 
 describe('git commit routes', () => {
@@ -105,5 +80,18 @@ describe('git commit routes', () => {
     expect(await counts('OUT')).toEqual([3, 9, 2]);
     expect(await counts('IN')).toEqual([5, 10, 2]);
     expect(await counts('OWNER')).toEqual([5, 10, 2]);
+  });
+  test("a commit's diff keeps a hidden file out when a kept path it replaced names its parent folder", async () => {
+    const out = await w.jsonAs('OUT', `/commits/${w.swapSha}/diff`);
+    expect(out.status).toBe(200);
+    expect(out.body.patch).toContain('diff --git a/skills b/skills');
+    expect(out.body.patch).not.toContain('skills/notes/SKILL.md');
+    expect(out.body.patch).not.toContain('Keep private notes.');
+    const detail = await w.jsonAs('OUT', `/commits/${w.swapSha}`);
+    expect(detail.body.files.map((f: { path: string }) => f.path)).toEqual(['skills']);
+    for (const who of ['IN', 'OWNER'] as const) {
+      const res = await w.jsonAs(who, `/commits/${w.swapSha}/diff`);
+      expect(res.body.patch).toContain('Keep private notes.');
+    }
   });
 });

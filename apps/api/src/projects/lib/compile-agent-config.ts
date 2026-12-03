@@ -18,17 +18,26 @@
  * 1. A config volume version id (`vc_…`): the config volume at that version,
  *    through the config seam (`configSourceFor`). The manifest read is strict:
  *    an unknown or unreadable version throws and never compiles as a project
- *    with no manifest.
- * 2. A full commit sha: git at that sha, whatever the flag, exactly as before.
- * 3. A branch name: the config volume head when the workspace is served from
+ *    with no manifest. A version with no `kortix.yaml` throws
+ *    `ConfigVolumeNoManifestError`: on git, no manifest compiles no
+ *    governance (every tool, no permission rule), which a volume version must
+ *    never read as. (P0.1 found 2 of 539 active projects with no manifest,
+ *    both on their own repository; P8.5 handles them.) Git keeps its rule.
+ * 2. A commit sha, full or short (7 to 40 lowercase hex characters): git at
+ *    that sha, whatever the flag, with no flag lookup, exactly as before.
+ * 3. A branch name (and a tag, or any other name): the config volume head when the workspace is served from
  *    its volume (the flag `config_volume` resolves on AND the workspace has a
  *    volume head). The head id is read once and every file is read at it, so
  *    one compile sees one version. Otherwise git at the branch, exactly as
  *    before.
- * The flag costs no query for a project that carries `metadata` (a
- * `ProjectRow`); for a bare `GitBackedProject` it costs one query while the
- * flag is available (a Platinum key, and the switch not `off`). A volume head
- * costs one more query, only with the flag on.
+ * The flag (`configVolumeFlag`, the selector's one rule) costs no query for
+ * a project that carries `metadata` (a `ProjectRow`); for a bare
+ * `GitBackedProject` it costs one query while the flag is available (a
+ * Platinum key, and the switch not `off`). A volume head costs one more
+ * query, only with the flag on. On the volume, each prompt file costs one
+ * query (the volume row) and one Platinum read, at most
+ * `BOUNDED_PROMPT_READS` at a time whatever `maxPromptChars` is: the database
+ * pool holds 6 connections.
  */
 import { createHash } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
@@ -75,11 +84,9 @@ import {
 } from '../git';
 import { manifestIssueSummary } from '../manifest-io';
 import { prefetchRepoFiles } from '../git/files';
-import { configSourceFor, type ConfigSource } from '../config-source';
-import { VOLUME_VERSION_ID } from '../config-source/volume';
+import { configSourceFor, configVolumeFlag, type ConfigSource } from '../config-source';
+import { ConfigVolumeNoManifestError, VOLUME_VERSION_ID } from '../config-source/volume';
 import { readConfigHead } from '../config-volume';
-import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
-import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { reportedManifestIssues } from './manifest-health';
 
 /**
@@ -756,7 +763,11 @@ async function readPromptFiles(
         try {
           text = await reads.file(path);
         } catch (err) {
-          if (!isRepoFileNotFoundError(err)) throw err;
+          if (!isRepoFileNotFoundError(err)) {
+            // Nobody waits for the rest: the other lanes stop at their next file.
+            queue.length = 0;
+            throw err;
+          }
           continue;
         }
       }
@@ -768,9 +779,7 @@ async function readPromptFiles(
       files[path] = text;
     }
   };
-  // Unbounded, every file is read at once, as before the bound existed.
-  const lanes = Number.isFinite(maxPromptChars) ? BOUNDED_PROMPT_READS : queue.length;
-  await Promise.all(Array.from({ length: Math.min(lanes, queue.length) }, readNext));
+  await Promise.all(Array.from({ length: reads.lanes(queue.length, maxPromptChars) }, readNext));
   return files;
 }
 
@@ -784,14 +793,23 @@ interface CompileReads {
   file(path: string): Promise<string>;
   /** Warm the reads of `paths` (git: one batched fetch; the volume has no batch read). */
   prefetch(paths: string[]): Promise<void>;
+  /** Prompt files read at once, of `count`, under `maxPromptChars`. */
+  lanes(count: number, maxPromptChars: number): number;
 }
 
 /** The config seam's reads at a config volume version id. `strictRef`: an unknown version throws, never "no manifest". */
-function volumeReads(source: ConfigSource, at: string): CompileReads {
+function volumeReads(project: GitBackedProject, source: ConfigSource, at: string): CompileReads {
   return {
-    manifest: () => source.readManifestAt(at, { strictRef: true }),
+    // No manifest on the volume fails closed (`ConfigVolumeNoManifestError`): never a compile with no governance.
+    manifest: async () => {
+      const found = await source.readManifestAt(at, { strictRef: true });
+      if (!found) throw new ConfigVolumeNoManifestError(project.projectId, at);
+      return found;
+    },
     file: (path) => source.readFile(path, { at }),
     prefetch: async () => {},
+    // Each read costs a query and a provider call: bounded whatever the char bound.
+    lanes: (count) => Math.min(BOUNDED_PROMPT_READS, count),
   };
 }
 
@@ -801,27 +819,23 @@ function gitReads(project: GitBackedProject, ref: string): CompileReads {
     manifest: (options) => readManifestFromRepo(project, manifestCandidatePaths(project.manifestPath), ref, { forceRefresh: options.forceRefresh }),
     file: (path) => readRepoFile(project, path, ref),
     prefetch: (paths) => prefetchRepoFiles(project, paths, ref),
+    // Unbounded, every file is read at once, as before the bound existed.
+    lanes: (count, maxPromptChars) => Math.min(Number.isFinite(maxPromptChars) ? BOUNDED_PROMPT_READS : count, count),
   };
 }
 
-const FULL_SHA = /^[0-9a-f]{40}$/;
+/** A commit pin: a full or short sha, 7 to 40 lowercase hex characters. */
+const COMMIT_SHA = /^[0-9a-f]{7,40}$/;
 
 /** A project as the compile takes it: a `ProjectRow` also carries `metadata`, so the flag costs no query. */
 type CompileProject = GitBackedProject & { metadata?: unknown };
 
-/** Whether `config_volume` resolves on for `project` (the selector's rule, `config-source/index.ts`). */
-async function configVolumeFlag(project: CompileProject): Promise<boolean> {
-  if ('metadata' in project) return resolveFeatureFlag(project.metadata as Parameters<typeof resolveFeatureFlag>[0], 'config_volume');
-  if (!featureFlagDef('config_volume').available()) return false;
-  return projectFeatureFlagEnabled(project.projectId, 'config_volume');
-}
-
 /** Where a compile at `ref` reads: see the header. */
 async function compileReads(project: CompileProject, ref: string): Promise<CompileReads> {
-  if (VOLUME_VERSION_ID.test(ref)) return volumeReads(configSourceFor(project), ref);
-  if (FULL_SHA.test(ref) || !(await configVolumeFlag(project))) return gitReads(project, ref);
+  if (VOLUME_VERSION_ID.test(ref)) return volumeReads(project, configSourceFor(project), ref);
+  if (COMMIT_SHA.test(ref) || !(await configVolumeFlag(project))) return gitReads(project, ref);
   const head = await readConfigHead(project.projectId);
-  return head ? volumeReads(configSourceFor(project), head) : gitReads(project, ref);
+  return head ? volumeReads(project, configSourceFor(project), head) : gitReads(project, ref);
 }
 
 /** kortix.yaml at `ref`, not parsed yet. Null when the project has no manifest file; a read failure throws. */

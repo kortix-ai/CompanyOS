@@ -72,6 +72,7 @@ const { configArchiveKey } = await import('../config-releases/store');
 const { MemoryConfigArchiveStore, MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
 const { agentConfigEtag } = await import('../projects/lib/compile-agent-config');
 const { __resetCompiledAtCommitForTests } = await import('../projects/lib/compile-agent-config');
+const compileAgent = await import('../projects/lib/compile-agent-config');
 const { convergeConfigIfBehind } = await import('../projects/lib/turn-start-convergence');
 const turnStart = await import('../projects/lib/turn-start-convergence');
 const convergence = await import('../projects/lib/session-config-convergence');
@@ -501,15 +502,20 @@ describe("the archive route's bounds", () => {
     expect(fake.calls.length - before).toBe(0);
   });
 
-  test('an agent the version does not declare: 404, and again with no provider read', async () => {
+  test('an agent the version does not declare: 404, and again with no provider read and no compile', async () => {
     const w = await workspace('crv-bound-agent-unknown', true);
     const tree = createHash('sha256').update('x').digest('hex');
     const ask = () => serveVolumeArchive(w.project, tree, V(2), 'agent:nobody', { store, publicOverride: null });
     expect([(await ask()).status, store.puts]).toEqual([404, 0]);
     __clearVolumeTreesForTests();
     const before = fake.calls.length;
-    expect((await ask()).status).toBe(404);
-    expect(fake.calls.length - before).toBe(0);
+    const compiles = spyOn(compileAgent, 'resolveSelectedAgentConfigForSession');
+    try {
+      expect((await ask()).status).toBe(404);
+      expect([fake.calls.length - before, compiles.mock.calls.length]).toEqual([0, 0]);
+    } finally {
+      compiles.mockRestore();
+    }
   });
 
   test('an over-cap error of the file list answers 413, as the archive cap does', async () => {

@@ -93,6 +93,8 @@ function useNumberAccountAccess(projectId: string) {
   return { accountId, canManageConnections, everyoneLabel };
 }
 
+/** Carrier prices are USD; credits pay them 1:1. */
+const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const EMPTY_DRAFT: NewAccountDraft = { label: '', audience: 'project', picked: { memberIds: [], groupIds: [] } };
 
 type Source = 'managed' | 'own';
@@ -130,6 +132,12 @@ export function AddPhoneNumberDialog({
   const [country, setCountry] = useState('US');
   const [numberType, setNumberType] = useState<NumberType>('local');
   const [areaCode, setAreaCode] = useState('');
+  // The carrier's price, paid 1:1 from credits: a person sees it before buying.
+  const priceLine = (n: { monthly_cost?: number | null; upfront_cost?: number | null }) => {
+    if (n.monthly_cost == null) return null;
+    const monthly = USD.format(n.monthly_cost);
+    return n.upfront_cost ? t('priceLine', { monthly, setup: USD.format(n.upfront_cost) }) : t('priceMonthly', { monthly });
+  };
   const [search, setSearch] = useState<{ country: string; type: NumberType; area_code?: string; limit: number } | null>(null);
   const [picked, setPicked] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -231,7 +239,7 @@ export function AddPhoneNumberDialog({
           inputMode="numeric"
           value={areaCode}
           onChange={(e) => setAreaCode(e.target.value.replace(/\D/g, '').slice(0, 3))}
-          placeholder="415"
+          placeholder={t('areaCodePlaceholder')}
         />
       </Field>
     </div>
@@ -284,7 +292,12 @@ export function AddPhoneNumberDialog({
                     results.data.length > 0 ? (
                       <RadioGroup aria-label={t('pickNumber')} value={picked} onValueChange={setPicked} className="gap-1">
                         {results.data.map((n) => (
-                          <RadioGroupItem key={n.phone_number} value={n.phone_number} label={n.phone_number} description={n.region ?? undefined} />
+                          <RadioGroupItem
+                            key={n.phone_number}
+                            value={n.phone_number}
+                            label={n.phone_number}
+                            description={[n.region, priceLine(n)].filter(Boolean).join(' · ') || undefined}
+                          />
                         ))}
                       </RadioGroup>
                     ) : (

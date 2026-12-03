@@ -104,7 +104,8 @@ export function registerChannelPhoneRoutes(): void {
           limit: Math.min(Number(q.limit) || 10, 50),
         });
         return c.json({
-          numbers: numbers.map((n) => ({ phone_number: n.phone_number, region: n.region, features: n.features })),
+          // The carrier's price, which credits pay 1:1 (USD): shown before a person buys.
+          numbers: numbers.map((n) => ({ phone_number: n.phone_number, region: n.region, features: n.features, monthly_cost: n.monthly_cost, upfront_cost: n.upfront_cost })),
         });
       } catch (err) {
         rethrowDatabaseError(err);

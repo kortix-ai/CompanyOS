@@ -26021,6 +26021,7 @@
     "typeLocal": "市外局番",
     "typeTollFree": "フリーダイヤル",
     "areaCode": "市外局番",
+    "areaCodePlaceholder": "例: 415",
     "search": "検索",
     "noMatches": "一致する番号がありません。別の市外局番を試してください。",
     "pickNumber": "番号を選択",
@@ -26059,7 +26060,9 @@
     "heroAddAnother": "番号をもう1つ追加",
     "heroStatus": "稼働中",
     "cancel": "キャンセル",
-    "save": "保存"
+    "save": "保存",
+    "priceLine": "月額 {monthly}、初期費用 {setup}",
+    "priceMonthly": "月額 {monthly}"
   },
   "connectorPolicySets": {
     "rulesFor": "ルールの対象",

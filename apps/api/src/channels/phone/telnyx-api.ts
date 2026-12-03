@@ -308,6 +308,8 @@ export interface TelnyxMessage {
   parts: number | null;
   cost: TelnyxCost | null;
   errors: string[];
+  /** Telnyx's error codes, e.g. `40010`: the number is not on an approved 10DLC campaign. */
+  errorCodes: string[];
   sent_at: string | null;
   received_at: string | null;
 }
@@ -332,6 +334,7 @@ export function telnyxMessage(m: any): TelnyxMessage {
     parts: typeof m?.parts === 'number' ? m.parts : null,
     cost: amount != null && amount !== '' ? { amount: Number(amount), currency: String(m.cost.currency ?? 'USD') } : null,
     errors: (Array.isArray(m?.errors) ? m.errors : []).map((e: any) => [e?.title, e?.detail].filter(Boolean).join(': ')),
+    errorCodes: (Array.isArray(m?.errors) ? m.errors : []).map((e: any) => String(e?.code ?? '')).filter(Boolean),
     sent_at: typeof m?.sent_at === 'string' ? m.sent_at : null,
     received_at: typeof m?.received_at === 'string' ? m.received_at : null,
   };

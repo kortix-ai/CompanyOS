@@ -160,7 +160,7 @@ export const JOBS: readonly Job[] = [
     stop: stopResidentialProxyBillingWorker,
   },
   // Phone usage the webhooks could not charge, and each number's monthly rent, 1:1.
-  { ticks: { 'phone-usage': 45 * MIN }, start: startPhoneUsageWorker, stop: stopPhoneUsageWorker },
+  { ticks: { 'phone-usage': 45 * MIN, 'phone-texting-campaign': 45 * MIN }, start: startPhoneUsageWorker, stop: stopPhoneUsageWorker },
   // Per-workspace daily usage of triggers, connectors, apps and artifacts to PostHog. Hourly; only where POSTHOG_PROJECT_KEY is set.
   { ticks: { 'product-usage-daily': 90 * MIN }, start: startProductUsageWorker, stop: stopProductUsageWorker },
   // Volume storage Platinum metered, charged once per (volume, UTC day, charge).

@@ -26021,6 +26021,7 @@
     "typeLocal": "Locale",
     "typeTollFree": "Numero verde",
     "areaCode": "Prefisso",
+    "areaCodePlaceholder": "es. 415",
     "search": "Cerca",
     "noMatches": "Nessun numero corrisponde. Prova un altro prefisso.",
     "pickNumber": "Scegli un numero",
@@ -26059,7 +26060,9 @@
     "heroAddAnother": "Aggiungi un altro numero",
     "heroStatus": "Attivo",
     "cancel": "Annulla",
-    "save": "Salva"
+    "save": "Salva",
+    "priceLine": "{monthly} al mese, {setup} di attivazione",
+    "priceMonthly": "{monthly} al mese"
   },
   "connectorPolicySets": {
     "rulesFor": "Regole per",

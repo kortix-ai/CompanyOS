@@ -26021,6 +26021,7 @@
     "typeLocal": "本地",
     "typeTollFree": "免费电话",
     "areaCode": "区号",
+    "areaCodePlaceholder": "例如 415",
     "search": "搜索",
     "noMatches": "没有匹配的号码。请换一个区号。",
     "pickNumber": "选择号码",
@@ -26059,7 +26060,9 @@
     "heroAddAnother": "再添加一个号码",
     "heroStatus": "运行中",
     "cancel": "取消",
-    "save": "保存"
+    "save": "保存",
+    "priceLine": "每月 {monthly}，开通费 {setup}",
+    "priceMonthly": "每月 {monthly}"
   },
   "connectorPolicySets": {
     "rulesFor": "规则适用于",

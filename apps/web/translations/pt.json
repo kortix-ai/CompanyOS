@@ -26021,6 +26021,7 @@
     "typeLocal": "Local",
     "typeTollFree": "Gratuito",
     "areaCode": "Código de área",
+    "areaCodePlaceholder": "ex.: 415",
     "search": "Pesquisar",
     "noMatches": "Nenhum número corresponde. Tente outro código de área.",
     "pickNumber": "Escolha um número",
@@ -26059,7 +26060,9 @@
     "heroAddAnother": "Adicionar outro número",
     "heroStatus": "Ativo",
     "cancel": "Cancelar",
-    "save": "Salvar"
+    "save": "Salvar",
+    "priceLine": "{monthly} por mês, {setup} de ativação",
+    "priceMonthly": "{monthly} por mês"
   },
   "connectorPolicySets": {
     "rulesFor": "Regras para",

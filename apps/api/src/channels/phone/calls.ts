@@ -79,8 +79,13 @@ export function phoneMediaUrl(state: PhoneClientState): string {
   return `${publicApiOrigin().replace(/^http/, 'ws')}/v1/phone/media?token=${encodeURIComponent(token)}`;
 }
 
-/** How long a call's `audio_url` admits a new client: a call's longest length. A connected client stays past it. */
-const AUDIO_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+/**
+ * How long a call's `audio_url` admits a new client. Short on purpose: the URL
+ * is a credential and lands in the session's transcript (a tool result), so a
+ * copy read later is stale. A connected client stays past it, and `get_call`
+ * mints a fresh URL while the call lives.
+ */
+const AUDIO_TOKEN_TTL_MS = 5 * 60 * 1000;
 
 /**
  * The WebSocket URL a client connects to for a socket-mode call's live audio:
@@ -347,7 +352,7 @@ async function answerIncomingCall(account: PhoneNumberAccount, payload: Record<s
           mode === 'stream'
             ? { call_control_id: cc, call_id: call.callId, mode, port: account.streamPort, path: account.streamPath }
             : mode === 'socket'
-              ? { call_control_id: cc, call_id: call.callId, mode, audio_url: phoneAudioUrl(call) }
+              ? { call_control_id: cc, call_id: call.callId, mode }
               : { call_control_id: cc, call_id: call.callId, mode },
       }),
     );

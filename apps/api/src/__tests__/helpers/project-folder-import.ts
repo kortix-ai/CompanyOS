@@ -70,6 +70,12 @@ export const ON_DRIVE: Record<string, string> = {
   'docs/guide.md': '/Project/docs/guide.md',
   'docs/faq.md': '/Project/docs/faq.md',
 };
+/** The fixture's uncopyable paths: over the Drive's file limit, a symlink, a submodule. */
+export const UNCOPYABLE = [
+  { path: 'data/big.bin', why: 'uncopyable' },
+  { path: 'docs/latest.md', why: 'uncopyable' },
+  { path: 'vendor/lib', why: 'uncopyable' },
+];
 export const bytesOf = (v: string | Buffer) => (typeof v === 'string' ? Buffer.from(v) : v);
 /** The bytes of these paths of CONFIG and CONTENT together. */
 export const sum = (paths: string[]) => paths.reduce((n, p) => n + bytesOf(CONTENT[p] ?? CONFIG[p]!).byteLength, 0);

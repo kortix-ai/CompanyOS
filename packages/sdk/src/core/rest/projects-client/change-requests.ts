@@ -55,6 +55,9 @@ export interface ChangeRequest {
     agent: string | null;
     /** The head commit a held request was checked at; null when merged. */
     head_commit_sha: string | null;
+    /** `merged` and `held`: when that check ended. `checking`: no check has
+     *  ended yet, so it is the time of this read, and it changes on every
+     *  read. */
     checked_at: string;
     /** True on a transient hold: the next push to the branch checks it again.
      *  False when it needs a person. Absent on older records. */

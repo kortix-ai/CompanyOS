@@ -2847,6 +2847,9 @@ export const ChangeRequestSchema = z.object({
       /** The head commit a held check read. Null when merged: the request's
        *  own `head_commit_sha` is the commit that landed. */
       head_commit_sha: z.string().nullable(),
+      /** `merged` and `held`: when that check ended. `checking`: no check has
+       *  ended yet, so it is the time of this read, and it changes on every
+       *  read. */
       checked_at: z.string(),
       /** True on a transient hold (`CR_HEAD_NOT_PUSHED`, `CR_HEAD_MOVED`,
        *  `CR_GOVERNANCE_UNVERIFIED`, `MANIFEST_UNREADABLE`, `CR_MERGE_FAILED`,

@@ -79,7 +79,7 @@ async function lintNavRules(files: string[], input?: string): Promise<string[]> 
   const { stdout: raw, stderr, code } = await run([
     resolve(WEB_ROOT, 'node_modules/.bin/eslint'),
     '--config',
-    '../../scripts/eslint/navigation-config.mjs',
+    resolve(import.meta.dir, 'nav-contract.eslint.config.mjs'),
     '--format',
     'json',
     ...files,

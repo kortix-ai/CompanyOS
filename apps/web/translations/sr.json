@@ -25948,6 +25948,7 @@
     "sourceOwn": "Koristi svoj Telnyx nalog",
     "sourceOwnHint": "Kortix ovde preusmerava broj sa tvog Telnyx naloga ili tamo kupuje novi. Telnyx ti naplaćuje direktno.",
     "apiKeyLabel": "Telnyx API ključ",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Broj sa tvog Telnyx naloga",
     "ownNumberHint": "Ostavi prazno da kupiš novi broj na svom Telnyx nalogu.",
     "country": "Zemlja",

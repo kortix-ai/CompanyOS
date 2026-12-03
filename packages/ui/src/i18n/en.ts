@@ -9256,6 +9256,7 @@ const catalog = {
     "sourceOwn": "Use your own Telnyx account",
     "sourceOwnHint": "Kortix routes a number of your Telnyx account here, or buys one there. Telnyx bills you directly.",
     "apiKeyLabel": "Telnyx API key",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "A number your Telnyx account holds",
     "ownNumberHint": "Leave it empty to buy a new number in your Telnyx account.",
     "country": "Country",

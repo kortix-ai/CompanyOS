@@ -25948,6 +25948,7 @@
     "sourceOwn": "使用你自己的 Telnyx 账户",
     "sourceOwnHint": "Kortix 将你 Telnyx 账户中的号码接入这里，或在那里购买新号码。Telnyx 直接向你收费。",
     "apiKeyLabel": "Telnyx API 密钥",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "你 Telnyx 账户中的号码",
     "ownNumberHint": "留空则在你的 Telnyx 账户中购买新号码。",
     "country": "国家",

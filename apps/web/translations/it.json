@@ -25948,6 +25948,7 @@
     "sourceOwn": "Usa il tuo account Telnyx",
     "sourceOwnHint": "Kortix instrada qui un numero del tuo account Telnyx o ne compra uno lì. Telnyx ti addebita direttamente.",
     "apiKeyLabel": "Chiave API di Telnyx",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Un numero del tuo account Telnyx",
     "ownNumberHint": "Lascia vuoto per comprare un nuovo numero nel tuo account Telnyx.",
     "country": "Paese",

@@ -27530,7 +27530,7 @@
   },
   "accountDpa": {
     "rowLabel": "Accordo sul trattamento dei dati (DPA)",
-    "rowDescription": "Facoltativo. Apre Documenso. Lì inserisci i dati dell’azienda e Documenso ti invia via email la copia firmata.",
+    "rowDescription": "Facoltativo. Apre Documenso. Lì inserisci i dati dell’azienda, firmi e poi scarichi la copia firmata.",
     "sign": "Firma il DPA",
     "emailDescription": "Facoltativo. Scrivi a legal@kortix.com per un DPA firmato.",
     "email": "Scrivi a legal"

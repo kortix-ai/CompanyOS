@@ -285,6 +285,12 @@ async function writeGroup(c: any) {
     .where(eq(accountGroups.groupId, groupId)).returning();
   invalidateIamCacheForUsers(before.map(m => m.userId));
   await invalidateIamCacheForGroup(groupId);
+  // A member left the group: their boxes' project folder follows now (inside
+  // this request's directory transaction, so the reads see the change).
+  const after = new Set((await groupMemberUserIds(groupId)).map(m => m.userId));
+  if (before.some(m => !after.has(m.userId))) {
+    await import('../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
+  }
   await scimAudit(c, {
     accountId, action: 'scim.group.update', resourceType: 'account_group', resourceId: groupId,
     before: { name: group.name }, after: { operations: changes.length },
@@ -486,6 +492,8 @@ export function registerScimGroupsRoutes(): void {
       if (!(await deleteGroup(accountId, groupId))) return c.body(null, 204);
       const rows = [{ groupId, name: existing.name }];
       invalidateIamCacheForUsers(memberIds);
+      // Its members lost what it gave: their boxes' project folder follows now.
+      await import('../drives/service').then(({ followAccessChange }) => followAccessChange({ accountId }));
 
       await scimAudit(c, {
         accountId,

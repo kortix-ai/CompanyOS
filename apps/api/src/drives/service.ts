@@ -1551,6 +1551,70 @@ export async function followRepositoryAccess(sessionId: string, projectId: strin
   if (box) await enforceDriveMounts({ sandboxIds: [box.sandboxId] });
 }
 
+/**
+ * An IAM change that can take a right away (a role, a custom role, a group, a
+ * session credential, the super-admin bit) can lower the level of
+ * `/Project` for the sessions it reaches (`sessionProjectFolderLevel`): every
+ * box in `scope` that holds the folder above its session's level today is
+ * brought in line now, running or stopped. Only a box that holds it can lose
+ * it, so a scope where none does costs this one read. A box whose level did
+ * not drop is left alone: bringing a running box in line attaches its folders
+ * again. The caller runs this after its write and its IAM cache bust, and
+ * waits for it: `enforceDriveMounts` answers once each box is in line or
+ * recorded as a pending revocation, which the API fences and the drive worker
+ * retries. Never throws.
+ */
+export async function followAccessChange(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
+  const where =
+    'sessionId' in scope
+      ? eq(projectSessions.sessionId, scope.sessionId)
+      : 'projectId' in scope
+        ? eq(projectSessions.projectId, scope.projectId)
+        : eq(projectSessions.accountId, scope.accountId);
+  let rows: ProjectFolderBox[];
+  try {
+    rows = await db
+      .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId, accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata })
+      .from(sessionSandboxes)
+      .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+      .where(and(where, sql`${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY} @> ${JSON.stringify([{ subdir: PROJECT_FOLDER_DIR }])}::jsonb`));
+  } catch (err) {
+    logger.error('[drives] REVOCATION: finding the boxes that hold the project folder failed:', { error: err instanceof Error ? err.message : String(err) });
+    return;
+  }
+  const lowered: string[] = [];
+  const queue = [...rows];
+  await Promise.all(
+    Array.from({ length: Math.min(ENFORCE_CONCURRENCY, queue.length) }, async () => {
+      for (let row = queue.shift(); row; row = queue.shift()) if (await projectFolderLowered(row)) lowered.push(row.sandboxId);
+    }),
+  );
+  if (lowered.length) await enforceDriveMounts({ sandboxIds: lowered });
+}
+
+type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown };
+
+/**
+ * Does the box hold `/Project` above its session's level today: the plan
+ * would drop it or make it read-only? A level that cannot be read counts as
+ * dropped, so the box is brought in line or recorded as pending.
+ */
+async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
+  const held = recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR);
+  if (!held) return false;
+  try {
+    const session = await sessionFacts(box.sessionId);
+    const level =
+      session && projectFolderLive(await projectDriveState(box.projectId))
+        ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session })
+        : null;
+    return level === null || (level === 'read' && !held.readOnly);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: the project folder level of session ${box.sessionId} could not be read; bringing its box in line:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
+}
+
 /** How long a sharing change waits for running sessions before it answers. */
 const ENFORCE_ANSWER_BUDGET_MS = 10_000;
 

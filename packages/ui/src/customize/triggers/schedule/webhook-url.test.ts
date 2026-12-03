@@ -28,3 +28,12 @@ describe('a new webhook shows the address the API will give it', () => {
     );
   });
 });
+
+test("the server's own webhook base wins over a saved webhook and the browser's API", () => {
+  expect(webhookUrlRoot(
+    ['https://old.example.test/v1/webhooks/workspaces/w1/old-hook'],
+    '/v1',
+    'https://app.example.test',
+    'https://api.example.test/v1/webhooks/workspaces/w1/',
+  )).toBe('https://api.example.test');
+});

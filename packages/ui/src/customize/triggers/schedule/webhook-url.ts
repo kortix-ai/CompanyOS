@@ -20,13 +20,17 @@ export function apiRootFromBackendUrl(backendUrl: string, origin: string): strin
   return url.replace(/\/v1\/router$/, '').replace(/\/v1$/, '');
 }
 
-/** The API root a new webhook's address starts with: a saved webhook's, else the browser's API root. */
+/**
+ * The API root a new webhook's address starts with: the server's own
+ * (`webhook_base_url`), else a saved webhook's, else the browser's API root.
+ */
 export function webhookUrlRoot(
   savedUrls: readonly (string | null | undefined)[],
   backendUrl: string,
   origin: string,
+  serverBase?: string | null,
 ): string {
-  for (const url of savedUrls) {
+  for (const url of [serverBase, ...savedUrls]) {
     const match = url?.match(WEBHOOK_PATH);
     if (match?.[1]) return match[1];
   }

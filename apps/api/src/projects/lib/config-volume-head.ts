@@ -1,6 +1,8 @@
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { configSourceFor, type ConfigStoreProject } from '../config-source';
-import { VOLUME_VERSION_ID } from '../config-source/volume';
+import type { ParsedManifest } from '../trigger-types';
+import { configSourceFor, configVolumeFlag, type ConfigStoreProject } from '../config-source';
+import type { ConfigManifestReadOptions } from '../config-source/types';
+import { ConfigVolumeNoManifestError, VOLUME_VERSION_ID } from '../config-source/volume';
 
 /**
  * The config volume head version id (`vc_…`) when the workspace is served
@@ -15,4 +17,27 @@ export async function servedConfigVolumeHead(project: ConfigStoreProject & { met
   if (!resolveFeatureFlag(project.metadata, 'config_volume')) return null;
   const head = await configSourceFor(project).head();
   return VOLUME_VERSION_ID.test(head) ? head : null;
+}
+
+/**
+ * The current manifest for a reader that decides access or governance (the
+ * agent roster and grants, the triggers). On git, null is "no manifest", the
+ * blank manifest, as before. A config volume version without a manifest
+ * throws `ConfigVolumeNoManifestError`: the blank manifest grants every
+ * secret, and a volume version must never read as it.
+ *
+ * Costs nothing more while the manifest is there. With none, the flag (no
+ * query for a project that carries `metadata`) and, flag on, the store's
+ * `head()` tell the two apart; flag off adds no git call.
+ */
+export async function readAccessManifest(
+  project: ConfigStoreProject,
+  opts?: ConfigManifestReadOptions,
+): Promise<ParsedManifest | null> {
+  const source = configSourceFor(project);
+  const manifest = await source.readManifest(opts);
+  if (manifest || !(await configVolumeFlag(project))) return manifest;
+  const head = await source.head();
+  if (VOLUME_VERSION_ID.test(head)) throw new ConfigVolumeNoManifestError(project.projectId, head);
+  return null;
 }

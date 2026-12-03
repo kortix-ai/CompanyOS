@@ -16,7 +16,8 @@ import {
 import { isPlainObject } from '../shared/json';
 import { agentRunCommand } from './agents/program';
 import { MANIFEST_FILENAME, runtimeManifest } from './manifest-io';
-import { configSourceFor, type ConfigStoreProject } from './config-source';
+import type { ConfigStoreProject } from './config-source';
+import { readAccessManifest } from './lib/config-volume-head';
 import { validateTriggerCron, validateTriggerTimezone } from './trigger-schedule';
 import {
   GIT_TRIGGER_SESSION_MODES,
@@ -322,7 +323,8 @@ export async function loadProjectTriggers(
 ): Promise<LoadedTriggers> {
   let manifest: ParsedManifest | null;
   try {
-    manifest = await configSourceFor(project).readManifest({ forceRefresh: opts?.forceRefresh });
+    // A config volume version without a manifest throws: no trigger is declared, never the blank manifest's.
+    manifest = await readAccessManifest(project, { forceRefresh: opts?.forceRefresh });
   } catch (err) {
     // The manifest failed to parse before we learned which candidate file it
     // actually was (.yaml/.yml) — fall back to the project's configured

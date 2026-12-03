@@ -38,12 +38,14 @@ const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-confi
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { seedProject, seedSession } = await import('./helpers/integration-fixtures');
 const { resetConfigSourceWarnings } = await import('../projects/config-source');
+const { ConfigVolumeNoManifestError } = await import('../projects/config-source/volume');
 const { gitConfigSource } = await import('../projects/config-source/git');
 const { loadProjectAgents } = await import('../projects/agents');
 const { reconcileStoredSessionAgentGrant, remintGrantForAgentSwitch, agentLaunchableInProject } = await import('../projects/lib/session-token-grant');
 const { loadSessionSecretContext } = await import('../projects/lib/session-secret-context');
 const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
 const { isSessionConfigDirStale } = await import('../projects/lib/session-reload');
+const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
 const { SESSION_CONFIG_VERSION_KEY } = await import('../projects/lib/session-create');
 const { app } = await import('../index');
 const { insertIntoView } = await import('./helpers/compat-views');
@@ -85,13 +87,17 @@ const fake = fakePlatinum();
 const traceDir = mkdtempSync(join(tmpdir(), 'kortix-git-trace-'));
 const traceFile = join(traceDir, 'git.trace');
 const previousTrace = config.KORTIX_GIT_TRACE;
+const previousUrl = config.KORTIX_URL;
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-hot-readers');
   fake.install();
   config.KORTIX_GIT_TRACE = traceFile;
+  // A loopback KORTIX_URL refuses a session create (the box could not call back).
+  config.KORTIX_URL = 'https://api.example.test';
 });
 afterAll(() => {
+  config.KORTIX_URL = previousUrl;
   config.KORTIX_GIT_TRACE = previousTrace;
   fake.uninstall();
   upstream.remove();
@@ -117,7 +123,7 @@ const setFlag = (projectId: string, on: boolean) =>
 
 let labels = 0;
 /** A workspace in `mode`: its git upstream holds `manifest('git')`; its config volume, when it has one, `manifest('vol')` at V(1). */
-async function workspace(mode: Mode) {
+async function workspace(mode: Mode, volumeFiles: Record<string, string> = { 'kortix.yaml': manifest('vol') }) {
   const label = `cvhot-${mode}-${++labels}`;
   let projectId: string;
   let accountId: string;
@@ -126,7 +132,7 @@ async function workspace(mode: Mode) {
     projectId = p.project_id;
     accountId = p.account_id;
   } else {
-    const w = await workspaceWithVolume(fake, label, { [V(1)]: { 'kortix.yaml': manifest('vol') } });
+    const w = await workspaceWithVolume(fake, label, { [V(1)]: volumeFiles });
     projectId = w.projectId;
     accountId = (await rowOf(projectId)).accountId;
   }
@@ -134,6 +140,38 @@ async function workspace(mode: Mode) {
   await setFlag(projectId, mode !== 'off');
   resetConfigSourceWarnings();
   return { projectId, accountId, seeded: { project_id: projectId, account_id: accountId } };
+}
+
+/** The reason the route rejected an unsigned delivery: `trigger_not_found` when the manifest it read has no such webhook. */
+async function rejectReason(projectId: string, slug: string) {
+  const warn = spyOn(logger, 'warn');
+  try {
+    const res = await app.request(`/v1/webhooks/projects/${projectId}/${slug}`, {
+      method: 'POST',
+      headers: { 'x-kortix-token': 'synthetic', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(401);
+    const call = warn.mock.calls.find(([message]) => String(message).includes('[trigger-webhook] rejected'));
+    return (call?.[1] as { reason?: string } | undefined)?.reason ?? null;
+  } finally {
+    warn.mockRestore();
+  }
+}
+
+/** POST /v1/projects/:id/sessions in `w` as its account owner. */
+async function createIn(w: Awaited<ReturnType<typeof workspace>>) {
+  const owner = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, { userId: owner, accountId: w.accountId, accountRole: 'owner' });
+  const token = (await createAccountToken({ accountId: w.accountId, userId: owner, name: 'synthetic-config-pin' })).secretKey;
+  const res = await app.request(`/v1/projects/${w.projectId}/sessions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    // A caller cannot choose the pin.
+    body: JSON.stringify({ metadata: { [SESSION_CONFIG_VERSION_KEY]: V(9) } }),
+  });
+  const body = (await res.json()) as Record<string, unknown>;
+  return { res, body, w };
 }
 
 /** The store a reader must have used in `mode`, and the git calls it may make. */
@@ -231,6 +269,25 @@ describe('4. session create: the roster, the config pin and the config-dir stale
     });
   }
 
+  test('on: the box env compiles at the session pin, not at a newer head', async () => {
+    const later = manifest('vol').replace('  vol-only:', '  later-only:');
+    const w = await workspaceWithVolume(fake, `cvhot-pin-${++labels}`, { [V(1)]: { 'kortix.yaml': manifest('vol') }, [V(2)]: { 'kortix.yaml': later } });
+    await setFlag(w.projectId, true);
+    const row = await rowOf(w.projectId);
+    const sessionId = await seedSession({ project_id: w.projectId, account_id: row.accountId }, crypto.randomUUID());
+    const build = (configPin: string | null) =>
+      buildSessionSandboxEnvVars({
+        accountId: row.accountId, projectId: w.projectId, sessionId, userId: crypto.randomUUID(),
+        repoUrl: row.repoUrl, baseRef: row.defaultBranch, agentName: 'worker',
+        defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, projectMetadata: row.metadata, configPin,
+      }).then((env) => JSON.stringify(env));
+    const pinned = await build(V(1));
+    expect(pinned).toContain('vol-only');
+    expect(pinned).not.toContain('later-only');
+    // No pin (a session created before the flag): the branch reads the head.
+    expect(await build(null)).toContain('later-only');
+  });
+
   test('the pin key is config_version', () => {
     expect(SESSION_CONFIG_VERSION_KEY).toBe('config_version');
   });
@@ -260,23 +317,6 @@ describe('4. session create: the roster, the config pin and the config-dir stale
 });
 
 describe('5. webhooks: POST /v1/webhooks/projects/:id/:slug', () => {
-  /** The reason the route rejected an unsigned delivery: `trigger_not_found` when the manifest it read has no such webhook. */
-  async function rejectReason(projectId: string, slug: string) {
-    const warn = spyOn(logger, 'warn');
-    try {
-      const res = await app.request(`/v1/webhooks/projects/${projectId}/${slug}`, {
-        method: 'POST',
-        headers: { 'x-kortix-token': 'synthetic', 'content-type': 'application/json' },
-        body: '{}',
-      });
-      expect(res.status).toBe(401);
-      const call = warn.mock.calls.find(([message]) => String(message).includes('[trigger-webhook] rejected'));
-      return (call?.[1] as { reason?: string } | undefined)?.reason ?? null;
-    } finally {
-      warn.mockRestore();
-    }
-  }
-
   for (const mode of MODES) {
     test(`${mode}: the route finds the webhook ${mode === 'on' ? 'the volume' : 'git'} declares`, async () => {
       const w = await workspace(mode);
@@ -318,33 +358,9 @@ describe('cost: statements of one connector call and one prompt, the second read
 
 describe('4b. session create over HTTP: the pin is written with the session row', () => {
 
-  const previousUrl = config.KORTIX_URL;
-  beforeAll(() => {
-    // A loopback KORTIX_URL refuses the create (the box could not call back).
-    config.KORTIX_URL = 'https://api.example.test';
-  });
-  afterAll(() => {
-    config.KORTIX_URL = previousUrl;
-  });
-
-  async function create(mode: Mode) {
-    const w = await workspace(mode);
-    const owner = crypto.randomUUID();
-    await insertIntoView(db, accountMembers, { userId: owner, accountId: w.accountId, accountRole: 'owner' });
-    const token = (await createAccountToken({ accountId: w.accountId, userId: owner, name: 'synthetic-config-pin' })).secretKey;
-    const res = await app.request(`/v1/projects/${w.projectId}/sessions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      // A caller cannot choose the pin.
-      body: JSON.stringify({ metadata: { [SESSION_CONFIG_VERSION_KEY]: V(9) } }),
-    });
-    const body = (await res.json()) as Record<string, unknown>;
-    return { res, body, w };
-  }
-
   for (const mode of MODES) {
     test(`${mode}: ${mode === 'on' ? 'metadata.config_version is the volume head' : 'no config_version key'}`, async () => {
-      const { res, body, w } = await create(mode);
+      const { res, body, w } = await createIn(await workspace(mode));
       expect({ status: res.status, body }).toMatchObject({ status: 201 });
       // The request's own git stage (Server-Timing): none on a workspace its volume serves.
       const timing = res.headers.get('server-timing') ?? '';
@@ -356,4 +372,60 @@ describe('4b. session create over HTTP: the pin is written with the session row'
       else expect(SESSION_CONFIG_VERSION_KEY in metadata).toBe(false);
     });
   }
+});
+
+describe('no manifest on the volume: every reader refuses with the flag on, reads git with it off', () => {
+  /** A workspace whose config volume head holds no kortix.yaml; git holds `manifest('git')`. */
+  const empty = (flag: 'on' | 'off') => workspace(flag, { 'README.md': '# synthetic\n' });
+
+  /** The error `work` threw, or null when it answered. */
+  const thrown = (work: () => Promise<unknown>) => work().then(() => null, (err: unknown) => err as Error);
+  /** `err` is `ConfigVolumeNoManifestError`, or an error whose `cause` chain holds one. */
+  const noManifest = (err: unknown): boolean =>
+    err instanceof ConfigVolumeNoManifestError || (err instanceof Error && err.cause !== undefined && noManifest(err.cause));
+
+  test('connector token grant: flag on, no grant read from it (a stored grant is kept, none fails closed); flag off is git\'s grant', async () => {
+    const stored = { agent: 'worker', connectors: ['old-conn'], permissions: [] as string[] };
+    const read = (projectId: string, storedGrant: typeof stored | null) =>
+      reconcileStoredSessionAgentGrant({ projectId, sessionId: crypto.randomUUID(), storedGrant });
+    const on = await empty('on');
+    // An unreadable manifest's rule: the last-known-good grant, never the blank manifest's.
+    expect(await read(on.projectId, stored)).toEqual(stored);
+    expect(noManifest(await thrown(() => read(on.projectId, null)))).toBe(true);
+    const off = await empty('off');
+    expect((await read(off.projectId, stored))?.connectors).toEqual(['git-conn']);
+  });
+
+  test('prompt env push and secret grant: flag on refuses (no secret, no grant written); flag off is git\'s', async () => {
+    const on = await empty('on');
+    const onSession = await seedSession(on.seeded, crypto.randomUUID());
+    expect(noManifest(await thrown(async () => (await loadSessionSecretContext(on.projectId, onSession, null)).grantEnv()))).toBe(true);
+    expect(noManifest(await thrown(() => remintGrantForAgentSwitch({ projectId: on.projectId, sessionId: onSession, sessionAgent: 'worker', requestedAgent: null })))).toBe(true);
+    const off = await empty('off');
+    const offSession = await seedSession(off.seeded, crypto.randomUUID());
+    expect(await (await loadSessionSecretContext(off.projectId, offSession, null)).grantEnv()).toEqual(['GIT_KEY']);
+  });
+
+  test('agent switch: flag on, no agent is launchable; flag off, git\'s agents are', async () => {
+    const on = await empty('on');
+    expect(await agentLaunchableInProject(on.projectId, 'worker')).toBe(false);
+    const off = await empty('off');
+    expect(await agentLaunchableInProject(off.projectId, 'worker')).toBe(true);
+  });
+
+  test('session create: flag on refuses and writes no session; flag off creates it from git', async () => {
+    const on = await createIn(await empty('on'));
+    expect(on.res.status).toBe(500);
+    expect(await db.select().from(projectSessions).where(eq(projectSessions.projectId, on.w.projectId))).toHaveLength(0);
+    const off = await createIn(await empty('off'));
+    expect(off.res.status).toBe(201);
+  });
+
+  test('webhook: flag on, no webhook exists; flag off, git\'s webhook does', async () => {
+    const on = await empty('on');
+    expect(await rejectReason(on.projectId, 'git-hook')).toBe('trigger_not_found');
+    expect(await rejectReason(on.projectId, 'vol-hook')).toBe('trigger_not_found');
+    const off = await empty('off');
+    expect(await rejectReason(off.projectId, 'git-hook')).not.toBe('trigger_not_found');
+  });
 });

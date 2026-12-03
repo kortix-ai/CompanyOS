@@ -121,17 +121,21 @@ export function agentNotDeclaredError(
  * config volume for a workspace served from it, git otherwise. Pass a project
  * that carries `metadata` (a `ProjectRow`, or a git project with the row's
  * `metadata`): the store then decides the `config_volume` flag with no query.
- * `forceRefresh` reaches only the git store.
+ * `forceRefresh` reaches only the git store. A config volume version without a
+ * manifest is never the blank manifest (`ConfigVolumeNoManifestError`): it reads
+ * as an unreadable manifest, so no agent is declared and every grant is deny-all,
+ * and `rethrowReadErrors` rethrows it.
  */
 export async function loadProjectAgents(
   project: ConfigStoreProject,
   opts?: { forceRefresh?: MirrorRefresh; rethrowReadErrors?: boolean },
 ): Promise<LoadedAgents> {
   const { runtimeManifest, synthesizeBlankManifest } = await import('../triggers');
-  const { configSourceFor } = await import('../config-source');
+  const { readAccessManifest } = await import('../lib/config-volume-head');
   let manifest: ParsedManifest | null;
   try {
-    manifest = await configSourceFor(project).readManifest(opts);
+    // A config volume version without a manifest throws here: it fails closed below.
+    manifest = await readAccessManifest(project, opts);
   } catch (err) {
     // FAIL CLOSED for callers that asked to. Both failure modes reaching here —
     // an unreadable manifest (rethrown by readManifest) and an unparseable one

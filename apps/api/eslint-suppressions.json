@@ -1696,7 +1696,7 @@
   },
   "src/projects/maintenance.ts": {
     "no-console": {
-      "count": 25
+      "count": 12
     },
     "no-restricted-properties": {
       "count": 3

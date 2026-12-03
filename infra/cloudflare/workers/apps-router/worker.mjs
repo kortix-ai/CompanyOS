@@ -121,12 +121,15 @@ function edgeCopy(response) {
   return copy;
 }
 
-// A browser page load asks for many files at once (Documenso: about 200). The
-// API's App proxy answers part of such a burst with `app_starting` (202, or 503
-// to a browser sub-resource) even while the App's machine runs, and the page
-// stays broken: a browser does not retry a failed module script. The Worker
-// retries an idempotent GET that got `app_starting`, with jittered backoff so
-// the retries of one burst spread out, for about 6 s before it gives up and
+// A browser page load asks for many files at once (Documenso: about 200). Part
+// of such a burst is refused for a moment by the platform, not by the App:
+// the API's App proxy answers `app_starting` (202, or 503 to a browser
+// sub-resource) even while the machine runs, and Platinum answers 503 with a
+// transient `x-pt-edge-verdict` (its per-request token revocation lookup times
+// out under the burst, or its transport cap is full). A browser does not retry
+// a failed module script, so the page stays broken. The Worker retries an
+// idempotent GET that got such an answer, with jittered backoff so the retries
+// of one burst spread out, for about 6 s of waiting before it gives up and
 // returns that answer. A navigation keeps the API's HTML starting page, which
 // refreshes itself.
 const DEFAULT_STARTING_RETRY_DELAYS_MS = [200, 400, 800, 1200, 1600, 2000];
@@ -141,8 +144,15 @@ function retriesWhileStarting(request) {
   return request.method === 'GET' && !request.headers.has('upgrade');
 }
 
-/** True for the API's JSON `app_starting` answer, never for an App's own response. */
-async function appStarting(response) {
+/** Platinum verdicts that mean "refused for now", never "this sandbox or token is gone". */
+const TRANSIENT_PLATINUM_VERDICTS = new Set(['revocation-unavailable', 'edge-transport-overloaded']);
+
+/**
+ * True for a platform refusal worth retrying: the API's JSON `app_starting`, or
+ * Platinum's 503 with a transient verdict. Never for an App's own response.
+ */
+async function platformRefusedForNow(response) {
+  if (response.status === 503 && TRANSIENT_PLATINUM_VERDICTS.has(response.headers.get('x-pt-edge-verdict'))) return true;
   if (response.status !== 202 && response.status !== 503) return false;
   if (!(response.headers.get('content-type') || '').toLowerCase().includes('application/json')) return false;
   const body = await response.clone().json().catch(() => null);
@@ -202,7 +212,7 @@ export default {
     try {
       response = await forward();
       if (retriesWhileStarting(request)) {
-        while (retries < startingRetryDelaysMs.length && await appStarting(response)) {
+        while (retries < startingRetryDelaysMs.length && await platformRefusedForNow(response)) {
           await new Promise((resolve) => setTimeout(resolve, startingRetryDelay(retries)));
           retries += 1;
           await response.body?.cancel().catch(() => {});

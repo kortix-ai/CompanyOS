@@ -50,6 +50,9 @@ import {
   type ConfigArchiveStore,
 } from './store';
 
+/** An agent name an archive request may name, on both branches. */
+const AGENT_NAME = /^[a-zA-Z0-9_-]+$/;
+
 /** Single-label names (`supabase-kong`) and these suffixes never resolve from a cloud sandbox. */
 const INTERNAL_SUFFIXES = ['.localhost', '.local', '.localdomain', '.internal', '.svc', '.cluster.local', '.lan', '.home.arpa'];
 
@@ -264,7 +267,7 @@ async function composedArchiveBuilder(
   const known = await runGitCapture(['cat-file', '-e', `${commit}^{commit}`], repo);
   if (known.exitCode !== 0) return null;
   const agent = variant ? variantAgent(variant) : null;
-  if (agent && !/^[a-zA-Z0-9_-]+$/.test(agent)) return null;
+  if (agent && !AGENT_NAME.test(agent)) return null;
   if (variant && agent) {
     // A one-agent release holds the files `agentRelease` lists, in a tree no mirror holds.
     const builder = await agentArchiveBuilder(project, repo, commit, variant, treeId);
@@ -321,6 +324,8 @@ export async function serveVolumeArchive(
     logger.warn('[config-releases] store read failed; rebuilding from the config volume', { key, error: (error as Error).message });
   }
   const releaseVariant = variant ?? 'project';
+  const agent = variantAgent(releaseVariant);
+  if (agent !== null && !AGENT_NAME.test(agent)) return json(404, { error: 'Not found' });
   const known = knownVolumeOutcome(project.projectId, version, releaseVariant);
   if (known?.tooLarge && known.tooLarge.limit === MAX_CONFIG_ARCHIVE_BYTES) return json(413, { error: known.tooLarge.error.message });
   if (known && known.treeId !== undefined && known.treeId !== treeId) return json(404, { error: 'Not found' });

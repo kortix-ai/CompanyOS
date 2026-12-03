@@ -29,6 +29,7 @@ import {
 } from '../projects/git/mirror';
 import {
   agentConfigEtag,
+  CompileAgentConfigError,
   resolveCompiledAgentConfigForSession,
   resolveSelectedAgentConfigForSession,
 } from '../projects/lib/compile-agent-config';
@@ -825,7 +826,8 @@ async function volumeReleaseFiles(
 /**
  * The archive of `variant`'s release at config volume `version` of THIS
  * project, with its tree id; null when the version is not in this project's
- * volume, or the release has no file. For the archive route on a store miss:
+ * volume, the version declares no such agent, or the release has no file.
+ * For the archive route on a store miss:
  * the caller compares the tree id recomputed here from what was read, so a
  * request can never make the content-addressed store hold bytes under another
  * tree's id. Runs in a volume build slot: throws `TreeJobBusyError` past its
@@ -845,6 +847,11 @@ export async function rebuildVolumeArchive(
       if (variant !== 'project') governance = await compileGovernance(project, version, variant);
     } catch (error) {
       if (error instanceof ConfigVersionInvalidError) return null;
+      // An agent the version does not declare (or keeps off) has no release: remembered, so it reads nothing again.
+      if (error instanceof CompileAgentConfigError) {
+        noteVolumeOutcome(project.projectId, version, variant, { treeId: null });
+        return null;
+      }
       const tooLarge = asVolumeTooLarge(version, error);
       if (tooLarge) noteVolumeOutcome(project.projectId, version, variant, { tooLarge: { limit: MAX_CONFIG_ARCHIVE_BYTES, error: tooLarge } });
       throw tooLarge ?? error;

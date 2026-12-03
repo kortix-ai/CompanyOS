@@ -51,6 +51,7 @@ const {
   __clearVolumeTreesForTests,
   __setVolumeBuildBoundsForTests,
   __setVolumeTreeMemoBudgetForTests,
+  withVolumeBuildSlot,
   VolumeReleaseTooLargeError,
   buildVolumeArchive,
   readVolumeTree,
@@ -440,6 +441,69 @@ describe("the archive route's bounds", () => {
       gate.release();
       __setVolumeBuildBoundsForTests();
     }
+  });
+
+  test('one build per project at a time, and a free slot goes to the project served least recently', async () => {
+    const started: string[] = [];
+    const held = new Map<string, () => void>();
+    const run = (projectId: string, label: string) =>
+      withVolumeBuildSlot(projectId, () => {
+        started.push(label);
+        return new Promise<void>((resolve) => held.set(label, resolve));
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      // Two slots: a second build of A waits although a slot is free; B starts at once.
+      const runs = [run('fair-a', 'A1'), run('fair-a', 'A2')];
+      await settle();
+      expect(started).toEqual(['A1']);
+      runs.push(run('fair-b', 'B1'));
+      await settle();
+      expect(started).toEqual(['A1', 'B1']);
+      held.get('B1')!();
+      held.get('A1')!();
+      await settle();
+      expect(started).toEqual(['A1', 'B1', 'A2']);
+      held.get('A2')!();
+      await Promise.all(runs);
+
+      // One slot, A running, A then C waiting: C (never served) goes before A's second build.
+      __setVolumeBuildBoundsForTests({ builds: 1 });
+      started.length = 0;
+      const one = [run('fair-a', 'A3'), run('fair-a', 'A4'), run('fair-c', 'C1')];
+      await settle();
+      expect(started).toEqual(['A3']);
+      held.get('A3')!();
+      await settle();
+      expect(started).toEqual(['A3', 'C1']);
+      held.get('C1')!();
+      await settle();
+      expect(started).toEqual(['A3', 'C1', 'A4']);
+      held.get('A4')!();
+      await Promise.all(one);
+    } finally {
+      for (const release of held.values()) release();
+      __setVolumeBuildBoundsForTests();
+    }
+  });
+
+  test('an agent name the git branch refuses: 404 with no provider read', async () => {
+    const w = await workspace('crv-bound-agent-name', true);
+    const before = fake.calls.length;
+    const res = await serveVolumeArchive(w.project, createHash('sha256').update('x').digest('hex'), V(2), 'agent:../x', { store, publicOverride: null });
+    expect([res.status, await res.json()]).toEqual([404, { error: 'Not found' }]);
+    expect(fake.calls.length - before).toBe(0);
+  });
+
+  test('an agent the version does not declare: 404, and again with no provider read', async () => {
+    const w = await workspace('crv-bound-agent-unknown', true);
+    const tree = createHash('sha256').update('x').digest('hex');
+    const ask = () => serveVolumeArchive(w.project, tree, V(2), 'agent:nobody', { store, publicOverride: null });
+    expect([(await ask()).status, store.puts]).toEqual([404, 0]);
+    __clearVolumeTreesForTests();
+    const before = fake.calls.length;
+    expect((await ask()).status).toBe(404);
+    expect(fake.calls.length - before).toBe(0);
   });
 
   test('an over-cap error of the file list answers 413, as the archive cap does', async () => {

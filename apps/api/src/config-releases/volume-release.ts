@@ -30,9 +30,9 @@
  * release, {@link VolumeReleaseTooLargeError}. A volume release has no other
  * source (no project snapshot, no git), so it never ships without its archive.
  * At most {@link MAX_VOLUME_BUILDS} reads of a version and archive builds run
- * at once in one process ({@link withVolumeBuildSlot}); past its wait bounds
- * a build fails with `TreeJobBusyError`, as a git build does when the tree
- * threads are busy. The gzip runs on the libuv thread pool, not the event loop.
+ * at once in one process, one per project ({@link withVolumeBuildSlot}); past
+ * its wait bounds a build fails with `TreeJobBusyError`, as a git build does
+ * when the tree threads are busy. The gzip runs on the libuv thread pool.
  */
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -79,18 +79,27 @@ export const VOLUME_READ_CONCURRENCY = 8;
 
 /**
  * The bounds of volume builds in one process: the git build's tree-thread
- * bounds (`tree-jobs.ts` DEFAULTS), because a build holds the same kind of
- * load: up to {@link MAX_CONFIG_TAR_BYTES} of files and their archive in
- * memory, and a gzip on the thread pool. `builds`: at most 2 at once (git
- * runs 2 tree threads). A build waits at most `maxWaitMillis` for a slot; at
- * most `maxWaitingPerProject` builds of one project and `maxWaiting` in all
- * wait. Past any of them: `TreeJobBusyError`, and nothing is cached.
+ * rules (`tree-jobs.ts`), because a build holds the same kind of load: up to
+ * {@link MAX_CONFIG_TAR_BYTES} of files and their archive in memory, and a
+ * gzip on the thread pool.
+ * - `builds`: at most 2 at once (git runs 2 tree threads).
+ * - One build per project runs at a time, and a free slot goes to the waiting
+ *   project served least recently: one project cannot hold every slot.
+ * - A build waits at most `maxWaitMillis`; at most `maxWaitingPerProject`
+ *   builds of one project and `maxWaiting` in all wait. Past any of them:
+ *   `TreeJobBusyError`, and nothing is cached.
  */
 export const MAX_VOLUME_BUILDS = 2;
 const VOLUME_BUILD_DEFAULTS = { builds: MAX_VOLUME_BUILDS, maxWaitMillis: 30_000, maxWaitingPerProject: 8, maxWaiting: 64 };
+/** Projects whose last service the fair share remembers. A forgotten one counts as never served. */
+const MAX_SERVED_VOLUME_PROJECTS = 1_000;
 let volumeBuildBounds = { ...VOLUME_BUILD_DEFAULTS };
-let runningVolumeBuilds = 0;
-// replica-local: the builds waiting for a slot in THIS process; the bound is per process.
+// replica-local: the projects with a volume build running in THIS process; the bound is per process.
+const runningVolumeProjects = new Set<string>();
+// replica-local: when each project's last volume build started here, for the fair share.
+const servedVolumeProjects = new Map<string, number>();
+let lastVolumeServed = 0;
+// replica-local: the builds waiting for a slot in THIS process.
 const waitingVolumeBuilds: Array<{ projectId: string; start: () => void }> = [];
 
 /** For tests: other bounds (omitted fields keep the defaults), or the defaults. */
@@ -98,9 +107,39 @@ export function __setVolumeBuildBoundsForTests(bounds?: Partial<typeof VOLUME_BU
   volumeBuildBounds = { ...VOLUME_BUILD_DEFAULTS, ...bounds };
 }
 
+function startVolumeBuild(projectId: string): void {
+  runningVolumeProjects.add(projectId);
+  servedVolumeProjects.delete(projectId);
+  servedVolumeProjects.set(projectId, (lastVolumeServed += 1));
+  if (servedVolumeProjects.size > MAX_SERVED_VOLUME_PROJECTS) servedVolumeProjects.delete(servedVolumeProjects.keys().next().value!);
+}
+
+/** Start waiting builds while a slot is free: of a project with none running, the one served least recently; first come first within it. */
+function pumpVolumeBuilds(): void {
+  while (runningVolumeProjects.size < volumeBuildBounds.builds) {
+    let best = -1;
+    let bestServed = Infinity;
+    for (let at = 0; at < waitingVolumeBuilds.length; at += 1) {
+      const { projectId } = waitingVolumeBuilds[at]!;
+      if (runningVolumeProjects.has(projectId)) continue;
+      const served = servedVolumeProjects.get(projectId) ?? -1;
+      if (served < bestServed) {
+        best = at;
+        bestServed = served;
+      }
+    }
+    if (best < 0) return;
+    const [job] = waitingVolumeBuilds.splice(best, 1);
+    startVolumeBuild(job!.projectId);
+    job!.start();
+  }
+}
+
 /** Run `work` (a read of a version, an archive build) in one of the process's volume build slots. */
 export async function withVolumeBuildSlot<T>(projectId: string, work: () => Promise<T>): Promise<T> {
-  if (runningVolumeBuilds >= volumeBuildBounds.builds) {
+  if (!runningVolumeProjects.has(projectId) && runningVolumeProjects.size < volumeBuildBounds.builds) {
+    startVolumeBuild(projectId);
+  } else {
     const ofProject = waitingVolumeBuilds.filter((job) => job.projectId === projectId).length;
     if (ofProject >= volumeBuildBounds.maxWaitingPerProject || waitingVolumeBuilds.length >= volumeBuildBounds.maxWaiting) {
       throw new TreeJobBusyError(projectId);
@@ -118,16 +157,12 @@ export async function withVolumeBuildSlot<T>(projectId: string, work: () => Prom
       };
       waitingVolumeBuilds.push(job);
     });
-  } else {
-    runningVolumeBuilds++;
   }
   try {
     return await work();
   } finally {
-    // The slot passes to the next waiting build, or frees.
-    const next = waitingVolumeBuilds.shift();
-    if (next) next.start();
-    else runningVolumeBuilds--;
+    runningVolumeProjects.delete(projectId);
+    pumpVolumeBuilds();
   }
 }
 

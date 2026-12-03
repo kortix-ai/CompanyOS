@@ -1117,6 +1117,7 @@
     "PersonDeletionBlocker",
     "PersonDeletionPlan",
     "PersonalToken",
+    "PhoneCallVoice",
     "PhoneInboundCalls",
     "PhoneNumber",
     "PhoneNumbersResult",

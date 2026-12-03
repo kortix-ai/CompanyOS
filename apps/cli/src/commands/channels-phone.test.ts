@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ExtraFlags } from './channels.ts';
 import { buildPhonePatch, normalizePhoneNumber, parseAllowedNumbers } from './channels-phone.ts';
 
-const NO_FLAGS: ExtraFlags = { allow: [], allowAll: false, noAgent: false, noModel: false, yes: false, noForwardTo: false, noGreeting: false };
+const NO_FLAGS: ExtraFlags = { allow: [], allowAll: false, noAgent: false, noModel: false, yes: false, noForwardTo: false, noGreeting: false, noVoice: false };
 
 describe('normalizePhoneNumber: the API rule (normalizeE164)', () => {
   test.each([
@@ -64,6 +64,19 @@ describe('buildPhonePatch: only the fields the caller named', () => {
       body: { agent_name: null, forward_to: null, greeting: null, sender_policy: { mode: 'allow_all', allowed_numbers: [] } },
     });
     expect(buildPhonePatch({ ...NO_FLAGS, greeting: '' })).toEqual({ body: { greeting: null } });
+  });
+
+  test('the --voice-* flags set only the fields named; an empty value or --no-voice clears', () => {
+    expect(
+      buildPhonePatch({ ...NO_FLAGS, voiceLanguage: 'de', voiceId: 'Ashley', voiceName: 'Ava', voiceStyle: 'Calm and brief.', voiceGreeting: 'Thanks for calling.', voiceModel: 'kortix/anthropic/claude-haiku-5.5' }),
+    ).toEqual({
+      body: {
+        voice: { language: 'de', voice: 'Ashley', name: 'Ava', style: 'Calm and brief.', greeting: 'Thanks for calling.', model: 'kortix/anthropic/claude-haiku-5.5' },
+      },
+    });
+    expect(buildPhonePatch({ ...NO_FLAGS, voiceGreeting: '' })).toEqual({ body: { voice: { greeting: null } } });
+    expect(buildPhonePatch({ ...NO_FLAGS, noVoice: true })).toEqual({ body: { voice: null } });
+    expect(buildPhonePatch({ ...NO_FLAGS, noVoice: true, voiceId: 'Ashley' })).toHaveProperty('error');
   });
 
   test('stream mode carries the server port and path', () => {

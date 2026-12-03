@@ -5,6 +5,7 @@ import { logger } from '../../lib/logger';
 import { revokeConnections } from '../../connectors/connection-status';
 import { decryptChannelSecret, encryptChannelSecret } from '../core/install-secrets';
 import { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy } from './format';
+import { mergePhoneCallVoice, type PhoneCallVoice, type PhoneCallVoicePatch, readPhoneCallVoice } from './voice';
 import { assignTelnyxNumberToCampaign, managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
 
 export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy };
@@ -58,6 +59,8 @@ export interface PhoneNumberAccount {
   outbound: PhoneOutbound;
   /** What a voicemail greeting says; null uses the default. */
   greeting: string | null;
+  /** How the agent sounds on this number's `agent` calls (`voice.ts`); null keeps the voice relay's defaults. */
+  voice: PhoneCallVoice | null;
   /** On Kortix's Telnyx account (billed to the workspace's credits); false: the workspace's own account. */
   managed: boolean;
   /** Kortix bought the number: removing it releases it. Attached (BYOK): only unrouted. */
@@ -98,6 +101,7 @@ function toAccount(row: ConnectionRow): PhoneNumberAccount | null {
     streamPath: str(meta.stream_path) ?? '/',
     outbound: meta.outbound === 'any' ? 'any' : 'replies_only',
     greeting: str(meta.greeting),
+    voice: readPhoneCallVoice(meta.voice),
     managed: meta.managed !== false,
     createdByKortix: meta.created_by_kortix !== false,
     createdAt: row.createdAt.toISOString(),
@@ -301,6 +305,8 @@ export interface PhoneNumberPatch {
   streamPath?: string;
   outbound?: PhoneOutbound;
   greeting?: string | null;
+  /** Changes to the call voice; null clears every field. */
+  voice?: PhoneCallVoicePatch | null;
   label?: string;
 }
 
@@ -315,6 +321,7 @@ export async function updatePhoneNumberAccount(account: PhoneNumberAccount, patc
   if (patch.streamPath !== undefined) metadata.stream_path = patch.streamPath;
   if (patch.outbound) metadata.outbound = patch.outbound;
   if (patch.greeting !== undefined) metadata.greeting = patch.greeting;
+  if (patch.voice !== undefined) metadata.voice = mergePhoneCallVoice(patch.voice === null ? null : account.voice, patch.voice);
   await db
     .update(connectorConnections)
     .set({

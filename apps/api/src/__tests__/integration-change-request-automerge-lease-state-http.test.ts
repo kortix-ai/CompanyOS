@@ -54,7 +54,7 @@ interface CrBody {
 }
 
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status).toBe(201);
@@ -140,7 +140,7 @@ describe('the lease', () => {
     expect((await read(cr.cr_id)).auto_merge).toMatchObject({ status: 'held', code: 'MANIFEST_INVALID' });
 
     // A run that died frees the request on expiry: the next push takes the lease over and checks its head.
-    const fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/after-expiry.md': 'after expiry\n' }, builder.branch);
+    const fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/after-expiry.md': 'after expiry\n' }, builder.branch);
     const rows = await afterPush(builder, fix);
     expect(rows.map((r) => r.status)).toEqual(['merged']);
     expect((await metadataOf(cr.number)).auto_merge_lease).toBeUndefined();

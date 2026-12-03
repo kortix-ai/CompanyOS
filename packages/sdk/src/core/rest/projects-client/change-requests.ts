@@ -52,8 +52,8 @@ export interface ChangeRequest {
      *  `reason` are null and `retryable` is absent. */
     status: 'merged' | 'held' | 'checking';
     /** A stable code, e.g. `CR_AUTOMERGE_NOT_PERMITTED` or
-     *  `CR_AUTOMERGE_FOREIGN_PUSH` (someone other than the session pushed to
-     *  its branch: a person decides). Null when merged. */
+     *  `CR_AUTOMERGE_FOREIGN_PUSH` (the branch moved outside the session's own
+     *  pushes through Kortix: a person decides). Null when merged. */
     code: string | null;
     reason: string | null;
     agent: string | null;

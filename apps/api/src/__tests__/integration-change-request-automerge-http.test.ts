@@ -50,7 +50,7 @@ describe('auto-merge on create', () => {
     const builder = await world.session('builder', world.MANAGER);
     expect(builder.credential.kind).toBe('agent_session');
     const serviceAccountId = builder.credential.kind === 'agent_session' ? builder.credential.serviceAccountId : '';
-    const head = world.pushBranch(builder.branch, { 'notes/builder.md': 'from builder\n' });
+    const head = await world.pushBranch(builder.branch, { 'notes/builder.md': 'from builder\n' });
 
     const body = await open(builder.secret, builder.branch);
     expect(body.status).toBe('merged');
@@ -69,7 +69,7 @@ describe('auto-merge on create', () => {
 
   test('flag on, an explicit grant without the action: stays open, the reason names the permission', async () => {
     const reviewer = await world.session('reviewer', world.MANAGER);
-    world.pushBranch(reviewer.branch, { 'notes/reviewer.md': 'from reviewer\n' });
+    await world.pushBranch(reviewer.branch, { 'notes/reviewer.md': 'from reviewer\n' });
     const mainBefore = world.tip('main');
 
     const body = await open(reviewer.secret, reviewer.branch);
@@ -85,7 +85,7 @@ describe('auto-merge on create', () => {
   test('flag off, the agent holds the action: stays open exactly as today, no auto-merge field', async () => {
     await world.setFlag(false);
     const builder = await world.session('builder', world.MANAGER);
-    world.pushBranch(builder.branch, { 'notes/flag-off.md': 'flag off\n' });
+    await world.pushBranch(builder.branch, { 'notes/flag-off.md': 'flag off\n' });
     const mainBefore = world.tip('main');
 
     const body = await open(builder.secret, builder.branch);
@@ -100,7 +100,7 @@ describe('auto-merge on create', () => {
 
   test('a person outside a session: stays open, auto-merge never runs', async () => {
     const branch = `person-${crypto.randomUUID().slice(0, 8)}`;
-    world.pushBranch(branch, { 'notes/person.md': 'from a person\n' });
+    await world.pushBranch(branch, { 'notes/person.md': 'from a person\n' });
     const mainBefore = world.tip('main');
 
     const body = await open(await world.personToken(world.MANAGER), branch);
@@ -115,14 +115,14 @@ describe('auto-merge after a push', () => {
   test('a push to a request that is open: merged after the push', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const broken = MANIFEST.replace('  reviewer:\n', '  reviewer:\n    model: 42\n');
-    world.pushBranch(builder.branch, { 'kortix.yaml': broken, 'notes/fixed.md': 'fixed later\n' });
+    await world.pushBranch(builder.branch, { 'kortix.yaml': broken, 'notes/fixed.md': 'fixed later\n' });
     const body = await open(builder.secret, builder.branch);
     expect(body.auto_merge?.code).toBe('MANIFEST_INVALID');
     const mainBefore = world.tip('main');
 
     // The agent fixes kortix.yaml and pushes again. The git proxy calls
     // autoMergeAfterPush with the pushing session's credential after the push.
-    const fixed = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
+    const fixed = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
     const rows = await autoMergeAfterPush({
       project: (await loadProjectRow(world.project.project_id))!,
       sessionId: builder.sessionId,
@@ -142,9 +142,9 @@ describe('auto-merge after a push', () => {
   test('a push by a session that did not open the request runs nothing', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const other = await world.session('builder', world.MANAGER);
-    world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST.replace('  reviewer:\n', '  reviewer:\n    model: 42\n') });
+    await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST.replace('  reviewer:\n', '  reviewer:\n    model: 42\n') });
     const body = await open(builder.secret, builder.branch);
-    const fixed = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
+    const fixed = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
     const rows = await autoMergeAfterPush({
       project: (await loadProjectRow(world.project.project_id))!,
       sessionId: other.sessionId,

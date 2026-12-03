@@ -77,7 +77,7 @@ afterAll(async () => {
 test('a git failure: held, retryable, no URL in the stored record; create tries once, a push 3 times 1 s and 3 s apart', async () => {
   const builder = await world.session('builder', world.MANAGER);
   expect(builder.credential.kind).toBe('agent_session');
-  const head = world.pushBranch(builder.branch, { 'notes/git-failure.md': 'retry me\n' });
+  const head = await world.pushBranch(builder.branch, { 'notes/git-failure.md': 'retry me\n' });
   failing = true;
   mergeCalls = 0;
   const res = await world.post(`/v1/projects/${world.project.project_id}/change-requests`, builder.secret, { title: 'Git fails', head_ref: builder.branch });
@@ -118,14 +118,14 @@ test('a git failure: held, retryable, no URL in the stored record; create tries 
 
 test('a database error in the lease renewal: the holder stops, the head it adopted gets its own run on the push budget, and the create route answers 201', async () => {
   const builder = await world.session('builder', world.MANAGER);
-  world.pushBranch(builder.branch, { 'notes/renewal.md': 'a\n' });
+  await world.pushBranch(builder.branch, { 'notes/renewal.md': 'a\n' });
   failing = true;
   // A push lands during the create's run: the run adopts it, and its lease
   // renewal fails in the database. Later renewals reach the database.
   let next = '';
   duringMerge = async () => {
     const [open] = await db.select().from(changeRequests).where(and(eq(changeRequests.projectId, world.project.project_id), eq(changeRequests.headRef, builder.branch)));
-    next = world.pushBranch(builder.branch, { 'notes/renewal-2.md': 'b\n' }, builder.branch);
+    next = await world.pushBranch(builder.branch, { 'notes/renewal-2.md': 'b\n' }, builder.branch);
     expect(await noteAutoMergePendingHead(open!.crId, next)).toBe(true);
   };
   let renewals = 0;
@@ -152,7 +152,7 @@ test('a database error in the lease renewal: the holder stops, the head it adopt
 
 test('git cannot say whether the tip holds the pushed commit: held as unread and retryable, never "not on the branch"', async () => {
   const builder = await world.session('builder', world.MANAGER);
-  world.pushBranch(builder.branch, { 'notes/ancestry.md': 'a\n' });
+  await world.pushBranch(builder.branch, { 'notes/ancestry.md': 'a\n' });
   // The create's merge fails in git, so the request stays open.
   failing = true;
   const res = await world.post(`/v1/projects/${world.project.project_id}/change-requests`, builder.secret, { title: 'Ancestry unread', head_ref: builder.branch });
@@ -160,9 +160,9 @@ test('git cannot say whether the tip holds the pushed commit: held as unread and
   expect(res.status, JSON.stringify(body)).toBe(201);
   expect(body.auto_merge).toMatchObject({ status: 'held', code: 'CR_MERGE_FAILED', retryable: true });
   failing = false;
-  const pushed = world.pushBranch(builder.branch, { 'notes/ancestry-2.md': 'b\n' }, builder.branch);
+  const pushed = await world.pushBranch(builder.branch, { 'notes/ancestry-2.md': 'b\n' }, builder.branch);
   // A newer tip on top: the run has to ask git whether it holds the pushed commit.
-  world.pushBranch(builder.branch, { 'notes/ancestry-3.md': 'c\n' }, builder.branch);
+  await world.pushBranch(builder.branch, { 'notes/ancestry-3.md': 'c\n' }, builder.branch);
   ancestryFails = true;
   const waits: number[] = [];
   setAutoMergeSleepForTests(async (ms) => void waits.push(ms));

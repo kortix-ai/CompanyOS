@@ -37,10 +37,13 @@
  * A check merges only when the branch tip is exactly the head it was started
  * for: the pushed commit, a head a push noted for the holder, or at create the
  * head the create route resolved. Any other tip holds the request
- * (retryable): the push that wrote that tip has its own run. A push to the
- * session's branch by anyone else marks the session (`lib/session-foreign-push.ts`,
- * written by the git proxy before it forwards the push): from then on no
- * request from that branch merges by itself (`CR_AUTOMERGE_FOREIGN_PUSH`).
+ * (retryable): the push that wrote that tip has its own run. And that head
+ * must be the tip the session's own latest push through Kortix recorded on
+ * the session (`lib/session-foreign-push.ts`): a head nobody recorded (a
+ * commit pushed straight to the Git provider, a session that pushed before
+ * the flag was on) holds the request for a person (`CR_AUTOMERGE_FOREIGN_PUSH`).
+ * A move of the branch by anyone else marks the session, and from then on no
+ * request from that branch merges by itself.
  *
  * One automatic run per request at a time (a lease in `metadata`; the request
  * serves `auto_merge.status: "checking"` while it is held). A push that
@@ -62,7 +65,7 @@ import { logger } from '../lib/logger';
 import { validateAccountTokenById } from '../repositories/account-tokens';
 import { grantHolds } from './agents/automerge-grant';
 import { mergeChangeRequest } from './change-request-merge';
-import { sessionHasForeignPush } from './lib/session-foreign-push';
+import { CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason, sessionBranchProvenance } from './lib/session-foreign-push';
 import {
   AUTO_MERGE_ORIGIN_KEY,
   countAutoMergesSince,
@@ -90,8 +93,8 @@ export const CR_AUTOMERGE_AGENT_UNGOVERNED = 'CR_AUTOMERGE_AGENT_UNGOVERNED';
 export const CR_AUTOMERGE_FAILED = 'CR_AUTOMERGE_FAILED';
 /** The project reached `AUTOMERGE_DAILY_LIMIT` automatic merges in 24 hours. */
 export const CR_AUTOMERGE_DAILY_LIMIT = 'CR_AUTOMERGE_DAILY_LIMIT';
-/** Someone other than the session pushed to its branch: a person decides. */
-export const CR_AUTOMERGE_FOREIGN_PUSH = 'CR_AUTOMERGE_FOREIGN_PUSH';
+/** The branch moved outside the session's own pushes through Kortix: a person decides. */
+export { CR_AUTOMERGE_FOREIGN_PUSH };
 
 /**
  * At most this many automatic merges per project in a rolling 24 hours. A
@@ -325,16 +328,11 @@ async function runOnce(input: RunInput): Promise<RunResult> {
     // The row the caller read may be seconds old: a person may have closed it.
     const fresh = await getCrById(cr.crId, project.projectId);
     if (!fresh || fresh.status !== 'open') return { kind: 'done', row: fresh };
-    // Someone else pushed to the session's branch: the branch no longer holds
-    // only the session's work, so the agent's grant cannot vouch for it.
-    if (await sessionHasForeignPush(session.sessionId)) {
-      return await hold(
-        CR_AUTOMERGE_FOREIGN_PUSH,
-        `Someone other than this session pushed to branch "${cr.headRef}": a person must review and merge this request.`,
-        gate.agent,
-        null,
-      );
-    }
+    // The branch moved outside the session's own pushes: it no longer holds
+    // only the session's work, so the agent's grant cannot vouch for it. The
+    // merge below also refuses any head but the session's recorded tip.
+    const provenance = await sessionBranchProvenance(session.sessionId);
+    if (provenance.foreign) return await hold(CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason(cr.headRef), gate.agent, null);
     // Counted only past the gate, so a project without the action pays nothing.
     if ((await countAutoMergesSince(project.projectId, new Date(Date.now() - 24 * 60 * 60 * 1000))) >= AUTOMERGE_DAILY_LIMIT) {
       return await hold(
@@ -345,12 +343,13 @@ async function runOnce(input: RunInput): Promise<RunResult> {
       );
     }
     const merged = await mergeChangeRequest({
-      caller: { actor: identity.actor, isSessionPrincipal: true, agentGrant: identity.agentGrant },
+      caller: { actor: identity.actor, isSessionPrincipal: true, agentGrant: identity.agentGrant, sessionId: session.sessionId },
       project,
       cr: fresh,
       mode: 'auto',
       mergedBy: gate.mergedBy,
       expectedHeadSha,
+      ownPushedTip: provenance.tip,
       notifyOriginSession: input.notifyOriginSession,
       // `checked_at` is stamped here, before the merge runs.
       metadataPatch: {

@@ -40,7 +40,7 @@ test('flag off: a person without the action merges a change request that gives i
   expect(next.agents.reviewer!.kortix_permissions).toEqual(['project.gitops.push']);
   next.agents.reviewer!.kortix_permissions = ['project.gitops.push', 'project.config.automerge'];
   const branch = `grant-${crypto.randomUUID().slice(0, 8)}`;
-  world.pushBranch(branch, { 'kortix.yaml': stringify(next) });
+  await world.pushBranch(branch, { 'kortix.yaml': stringify(next) });
   const editor = await world.personToken(world.EDITOR);
   const opened = await world.post(`${base()}/change-requests`, editor, { title: 'Grant', head_ref: branch });
   expect(opened.status).toBe(201);

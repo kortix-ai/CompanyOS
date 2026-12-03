@@ -44,7 +44,7 @@ interface CrBody {
 }
 
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status).toBe(201);
@@ -90,7 +90,7 @@ describe('a holder never gives up the lease without learning the head noted in i
     let notedInLease: unknown = null;
     beforeHold = async (call) => {
       if (call !== 3) return;
-      fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
+      fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
       rowsOfFix = await afterPush(builder, fix);
       notedInLease = (await metadataOf(cr.number)).auto_merge_lease?.pending_head;
     };
@@ -116,13 +116,13 @@ describe('a holder never gives up the lease without learning the head noted in i
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
     holdCalls = 0;
-    const first = world.pushBranch(builder.branch, { 'notes/push-1.md': '1\n' }, builder.branch);
+    const first = await world.pushBranch(builder.branch, { 'notes/push-1.md': '1\n' }, builder.branch);
     const later: string[] = [];
     const rowsOfLater: unknown[] = [];
     beforeHold = async (call) => {
       if (call > 3) return;
       const files: Record<string, string> = call === 3 ? { 'kortix.yaml': MANIFEST, 'notes/push-4.md': '4\n' } : { [`notes/push-${call + 1}.md`]: `${call + 1}\n` };
-      const sha = world.pushBranch(builder.branch, files, builder.branch);
+      const sha = await world.pushBranch(builder.branch, files, builder.branch);
       later.push(sha);
       rowsOfLater.push(await afterPush(builder, sha));
     };

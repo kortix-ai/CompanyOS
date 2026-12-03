@@ -23,11 +23,14 @@ export interface BareRepositoryServer {
    * the hook is cleared after one call.
    */
   onNextPush(hook: (() => Promise<void>) | null): void;
+  /** The body of the last receive-pack answer the upstream sent, or null before the first push. */
+  lastPushAnswer(): Uint8Array | null;
 }
 
 /** The bare repository at `repo`, served over smart HTTP on a local port. */
 export function serveBareRepository(repo: string): BareRepositoryServer {
   let nextPush: (() => Promise<void>) | null = null;
+  let lastAnswer: Uint8Array | null = null;
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -73,6 +76,7 @@ export function serveBareRepository(repo: string): BareRepositoryServer {
         if (name.toLowerCase() === 'status') status = Number(value.split(' ')[0]);
         else headers.set(name, value);
       }
+      if (body && url.pathname.endsWith('/git-receive-pack')) lastAnswer = new Uint8Array(bytes.subarray(split + 4));
       return new Response(bytes.subarray(split + 4), { status, headers });
     },
   });
@@ -82,21 +86,26 @@ export function serveBareRepository(repo: string): BareRepositoryServer {
     onNextPush(hook) {
       nextPush = hook;
     },
+    lastPushAnswer: () => lastAnswer,
   };
 }
 
 /**
  * The API app on a local port, for git to push to. A push answer is read
  * whole before git gets it: its end starts the after-push run, so the run is
- * scheduled when the push returns.
+ * scheduled when the push returns. `onPushAnswer` gets the bytes git gets.
  */
-export function serveApi(fetch: (req: Request, server: Server) => Response | Promise<Response>): Server {
+export function serveApi(
+  fetch: (req: Request, server: Server) => Response | Promise<Response>,
+  onPushAnswer?: (bytes: Uint8Array) => void,
+): Server {
   return Bun.serve({
     port: 0,
     async fetch(req, server) {
       const res = await fetch(req, server);
       if (!new URL(req.url).pathname.endsWith('/git-receive-pack')) return res;
       const bytes = new Uint8Array(await res.arrayBuffer());
+      onPushAnswer?.(bytes);
       return new Response(bytes, { status: res.status, headers: res.headers });
     },
   });

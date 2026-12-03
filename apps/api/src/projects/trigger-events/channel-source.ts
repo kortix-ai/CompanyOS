@@ -1,10 +1,12 @@
 /**
  * The `channel` event source: messages the Kortix Slack app already receives
- * (`message.channels`, `message.groups`) become app events of the project's
+ * in public channels (`message.channels`) become app events of the project's
  * Slack channel connector (`kortix_slack`). Slack pushes them to the channel
  * webhook (channels/slack/dispatch.ts), which delivers each one through
- * `slackMessageDeliveries`. `subscribe` makes no vendor call: the instance id is
- * the project and the channel it listens to.
+ * `slackMessageDeliveries`. `subscribe` makes no vendor call: one instance per
+ * project, and each trigger's `channel` picks its messages (`deliveryMatches`).
+ * Private channels and DMs never fire: their content is readable only by the
+ * people in them (connectors/slack-visibility.ts), and a trigger runs for none.
  */
 import { connectorConnections } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -16,14 +18,11 @@ import { EventSignatureError, type EventDelivery, type EventSourceProvider, type
 export const CHANNEL_SOURCE_ID = 'channel';
 export const SLACK_MESSAGE_EVENT = 'slack.message';
 
-/** Every channel the bot is in: the instance id when the trigger names no channel. */
-const ANY_CHANNEL = '*';
-
 const SLACK_MESSAGE: EventTypeInfo = {
   type: SLACK_MESSAGE_EVENT,
   name: 'New Slack message',
   description:
-    'A person posts a message or a thread reply in a Slack channel the Kortix bot is a member of. Bot messages, edits and deletions never fire.',
+    'A person posts a message or a thread reply in a public Slack channel the Kortix bot is a member of. Bot messages, edits, deletions, private channels and direct messages never fire.',
   app: 'slack',
   delivery: 'push',
   configSchema: {
@@ -32,7 +31,7 @@ const SLACK_MESSAGE: EventTypeInfo = {
       channel: {
         type: 'string',
         title: 'Channel ID',
-        description: 'The Slack channel id (C… or G…). Leave empty for every channel the Kortix bot is in.',
+        description: 'The Slack channel id (C…). Leave empty for every public channel the Kortix bot is in.',
       },
     },
   },
@@ -54,18 +53,13 @@ const SLACK_MESSAGE: EventTypeInfo = {
 /** Message subtypes a person's new post carries. Edits, deletions, joins and bot posts are not new messages. */
 const NEW_MESSAGE_SUBTYPES = new Set([undefined, 'thread_broadcast', 'file_share']);
 
-const instanceId = (projectId: string, channel: string) => `slack:${projectId}:${channel}`;
+const instanceId = (projectId: string) => `slack:${projectId}`;
 
-/**
- * The deliveries of one Slack event: one to the triggers on its channel (event
- * id `<channel>:<ts>`) and one to the triggers on every channel (`*:<channel>:<ts>`).
- * Each instance needs its own id: a repeated event id is a duplicate, and its
- * runs are not queued again. None for anything but a person's new message in a channel.
- */
+/** The delivery of one Slack event, deduplicated by `<channel>:<ts>`. None for anything but a person's new message in a public channel. */
 export function slackMessageDeliveries(projectId: string, event: SlackEvent, botUserId: string | null): EventDelivery[] {
   const { channel, ts, user } = event;
   if (event.type !== 'message' || !channel || !ts || !user) return [];
-  if (event.channel_type !== 'channel' && event.channel_type !== 'group') return [];
+  if (event.channel_type !== 'channel') return [];
   if (event.bot_id || !NEW_MESSAGE_SUBTYPES.has(event.subtype)) return [];
   const threadTs = event.thread_ts ?? ts;
   const text = event.text ?? '';
@@ -83,13 +77,7 @@ export function slackMessageDeliveries(projectId: string, event: SlackEvent, bot
     permalink,
   };
   const occurredAt = new Date(Number(ts) * 1000).toISOString();
-  return [channel, ANY_CHANNEL].map((target) => ({
-    externalId: instanceId(projectId, target),
-    eventId: target === ANY_CHANNEL ? `${ANY_CHANNEL}:${channel}:${ts}` : `${channel}:${ts}`,
-    type: SLACK_MESSAGE_EVENT,
-    occurredAt,
-    data,
-  }));
+  return [{ externalId: instanceId(projectId), eventId: `${channel}:${ts}`, type: SLACK_MESSAGE_EVENT, occurredAt, data }];
 }
 
 export const channelEventSource: EventSourceProvider = {
@@ -106,7 +94,7 @@ export const channelEventSource: EventSourceProvider = {
     return [{ app: 'slack', name: 'Slack', logo: null, eventCount: 1 }];
   },
 
-  async subscribe({ connection, type, config }) {
+  async subscribe({ connection, type }) {
     if (connection.app !== 'slack' || type !== SLACK_MESSAGE_EVENT) {
       throw new Error(`Unknown event ${type} for ${connection.connectorSlug}. Run kortix triggers events --connector ${connection.connectorSlug}.`);
     }
@@ -116,8 +104,12 @@ export const channelEventSource: EventSourceProvider = {
       .where(eq(connectorConnections.connectionId, connection.connectionId))
       .limit(1);
     if (!row) throw new Error(`The Slack account of ${connection.connectorSlug} is gone. Reconnect Slack.`);
+    return { externalId: instanceId(row.projectId) };
+  },
+
+  deliveryMatches(config, data) {
     const channel = typeof config.channel === 'string' ? config.channel.trim() : '';
-    return { externalId: instanceId(row.projectId, channel || ANY_CHANNEL) };
+    return !channel || (typeof data === 'object' && data !== null && 'channel' in data && data.channel === channel);
   },
 
   // Nothing runs per instance: the rows are the subscription.

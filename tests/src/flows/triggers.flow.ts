@@ -3709,8 +3709,9 @@ flow('TRG-48', {
 // own Slack app (BYO) is seeded: connecting proves the workspace through Slack's
 // auth.test, which the local profile cannot reach. A signed `message` event on
 // the project's Slack webhook fires the `slack.message` trigger once per
-// `<channel>:<ts>`; a bot post and another channel fire nothing. The flow
-// asserts the run and its payload, not whether the session could start (TRG-30).
+// `<channel>:<ts>`; a bot post and another channel fire nothing. A second
+// trigger on every channel shares the message's one workspace event. The flow
+// asserts the runs and their payload, not whether a session could start (TRG-30).
 flow(
   'TRG-49',
   {
@@ -3723,6 +3724,7 @@ flow(
       'GET /v1/workspaces/:projectId/triggers',
       'POST /v1/webhooks/slack/:projectId',
       'GET /v1/workspaces/:projectId/triggers/:slug/runs',
+      'GET /v1/workspaces/:projectId/events',
     ],
   },
   async (ctx) => {
@@ -3768,21 +3770,25 @@ flow(
       }
     });
 
-    await ctx.step('a keyed slack.message trigger on one channel → 201, and its subscription goes active', async () => {
-      (await owner.post('/v1/workspaces/:projectId/triggers', {
-        name: 'Slack triage',
-        type: 'event',
-        connector: 'kortix_slack',
-        event: 'slack.message',
-        event_config: { channel },
-        session_key: '{{ event.data.thread_ts }}',
-        prompt_template: 'Triage {{ event.data.text }}',
-      }, { params })).status(201);
-      const status = async () =>
+    await ctx.step('a keyed slack.message trigger on one channel and one on every channel → 201, and both subscriptions go active', async () => {
+      const create = async (name: string, eventConfig: Record<string, string>) =>
+        (await owner.post('/v1/workspaces/:projectId/triggers', {
+          name,
+          type: 'event',
+          connector: 'kortix_slack',
+          event: 'slack.message',
+          event_config: eventConfig,
+          session_key: '{{ event.data.thread_ts }}',
+          prompt_template: 'Triage {{ event.data.text }}',
+        }, { params })).status(201);
+      await create('Slack triage', { channel });
+      await create('Slack all', {});
+      const statuses = async () =>
         (await owner.get('/v1/workspaces/:projectId/triggers', { params })).json<{ triggers: EventTriggerRow[] }>()
-          .triggers.find((t) => t.slug === 'slack-triage')?.event?.status;
-      await waitFor(status, { until: (s) => s === 'active', timeoutMs: 30_000, intervalMs: 1_000, description: 'the slack.message subscription is active' });
+          .triggers.filter((t) => t.slug === 'slack-triage' || t.slug === 'slack-all').map((t) => t.event?.status);
+      await waitFor(statuses, { until: (s) => s.length === 2 && s.every((x) => x === 'active'), timeoutMs: 30_000, intervalMs: 1_000, description: 'both slack.message subscriptions are active' });
       await liftModelPause(ctx, p.id, 'slack-triage');
+      await liftModelPause(ctx, p.id, 'slack-all');
     });
 
     const ts = `${Math.floor(Date.now() / 1000)}.000100`;
@@ -3790,12 +3796,12 @@ flow(
       const body = JSON.stringify({ type: 'event_callback', team_id: team, event_id: `Ev${crypto.randomUUID().slice(0, 10)}`, event: { type: 'message', channel_type: 'channel', ...event } });
       (await ctx.client.as(ctx.P.ANON).post('/v1/webhooks/slack/:projectId', body, { params, ...slackSigned(signing, body, 'application/json') })).status(200);
     };
-    const runs = async () =>
-      (await owner.get('/v1/workspaces/:projectId/triggers/:slug/runs', { params: { ...params, slug: 'slack-triage' } })).status(200).json<RunList>().runs;
+    const runs = async (slug = 'slack-triage') =>
+      (await owner.get('/v1/workspaces/:projectId/triggers/:slug/runs', { params: { ...params, slug } })).status(200).json<RunList>().runs;
 
     await ctx.step("a person's message in the channel → exactly one run, with the documented payload", async () => {
       await post({ channel, user: 'UKE2EPERSON', text: 'The export page is blank', ts });
-      const [run] = await waitFor(runs, {
+      const [run] = await waitFor(() => runs(), {
         until: (list) => list.length > 0,
         timeoutMs: 30_000,
         intervalMs: 1_000,
@@ -3812,13 +3818,24 @@ flow(
       if (typeof event.data.permalink !== 'string' || !event.data.permalink.includes(channel)) throw new Error(`no permalink: ${JSON.stringify(event.data)}`);
     });
 
-    await ctx.step('the same message again (a new Slack event id), a bot post and another channel → still one run', async () => {
+    await ctx.step('the same message again (a new Slack event id), a bot post and another channel → still one run on the channel trigger', async () => {
       await post({ channel, user: 'UKE2EPERSON', text: 'The export page is blank', ts });
       await post({ channel, bot_id: 'BKE2EOTHER', subtype: 'bot_message', text: 'deploy finished', ts: `${Math.floor(Date.now() / 1000)}.000200` });
       await post({ channel: `COTHER${suffix}`, user: 'UKE2EPERSON', text: 'elsewhere', ts: `${Math.floor(Date.now() / 1000)}.000300` });
-      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      const all = await waitFor(() => runs('slack-all'), { until: (list) => list.length >= 2, timeoutMs: 30_000, intervalMs: 1_000, description: 'the every-channel runs' });
       const list = await runs();
       if (list.length !== 1) throw new Error(`expected one run, got ${list.length}: ${JSON.stringify(list.map((r) => r.payload.event?.id))}`);
+      const ids = all.map((r) => r.payload.event?.id).sort();
+      if (ids.length !== 2 || ids[0] !== `${channel}:${ts}` || !String(ids[1]).startsWith(`COTHER${suffix}:`)) {
+        throw new Error(`the every-channel trigger has one run per person's message: ${JSON.stringify(ids)}`);
+      }
+    });
+
+    await ctx.step("the message is one workspace event, shared by both triggers' runs", async () => {
+      const events = (await owner.get('/v1/workspaces/:projectId/events', { params, query: { type: 'connector.slack.*' } })).status(200)
+        .json<{ events: Array<{ data: { payload?: { channel?: string; ts?: string } } }> }>().events;
+      const mine = events.filter((e) => e.data.payload?.channel === channel && e.data.payload.ts === ts);
+      if (mine.length !== 1) throw new Error(`expected one event for ${channel}:${ts}, got ${mine.length}`);
     });
   },
 );

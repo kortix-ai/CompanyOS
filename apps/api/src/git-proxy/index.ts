@@ -54,8 +54,12 @@ import {
 import { fetchUpstreamBuffered } from './upstream';
 import { auth, makeOpenApiApp } from '../openapi';
 import { loadGitProject } from '../projects/lib/git';
+import { afterBodyEnds } from './after-body';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import {
   MAX_CHECKED_PUSH_BYTES,
+  autoMergeAfterPush,
+  markForeignSessionBranchPush,
   pushedChangedPaths,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
@@ -63,6 +67,7 @@ import {
   volumeServedWriteRule,
 } from '../projects/surface';
 import { refreshMirror, runGit } from '../projects/git/mirror';
+import { logger } from '../lib/logger';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -297,7 +302,8 @@ async function forwardAuthorized(
   // fails the push, and each is idempotent, so a push that did not move the tip
   // costs nothing. Session-start remains the on-demand fallback for projects
   // that never push.
-  if (suffix === '/git-receive-pack' && res.status >= 200 && res.status < 300) {
+  const pushAnswered = suffix === '/git-receive-pack' && res.status >= 200 && res.status < 300;
+  if (pushAnswered) {
     notifyPushedBranches(projectId, pushedRefs);
     void (async () => {
       try {
@@ -364,6 +370,22 @@ async function forwardAuthorized(
     })();
   }
 
+  // Auto-merge reads the pushed refs only after the upstream answer ended: a
+  // 2xx status comes before the per-ref result, and a refused ref still
+  // answers 200. Its run checks that the branch holds the pushed commit. Only
+  // a session's push to a project with the flag on is wrapped; every other
+  // answer passes through untouched.
+  if (
+    pushAnswered &&
+    auth.principal.kind === 'session' &&
+    pushedRefs.length > 0 &&
+    resolveFeatureFlag(auth.project.metadata, 'change_request_automerge')
+  ) {
+    return new Response(afterBodyEnds(res.body, () => autoMergePushedChangeRequests(auth, pushedRefs)), {
+      status: res.status,
+      headers: respHeaders,
+    });
+  }
   return new Response(res.body, { status: res.status, headers: respHeaders });
 }
 
@@ -404,6 +426,29 @@ export function movesDefaultBranch(updates: readonly RefUpdate[], defaultBranch:
  * triggers"). `notifyPushedRefs` filters the refs and rate-limits. Dynamic
  * import: `projects/lib` is a heavy graph this module does not load eagerly.
  */
+/**
+ * A session pushed its branch and the upstream answer ended: an open
+ * change request it opened from that branch merges by itself when auto-merge
+ * applies (projects/change-request-automerge.ts). Fire-and-forget: the answer
+ * never waits for a merge. A person's push never auto-merges. Only the token
+ * id goes on: `auth` can be the authorization memo's copy, and the run reads
+ * who the token acts as, and its grant, itself.
+ */
+function autoMergePushedChangeRequests(auth: Extract<GitProxyAuth, { ok: true }>, updates: readonly RefUpdate[]): void {
+  if (updates.length === 0 || auth.principal.kind !== 'session') return;
+  const principal = auth.principal;
+  void Promise.resolve()
+    .then(() =>
+      autoMergeAfterPush({
+        project: auth.project,
+        sessionId: principal.sessionId,
+        tokenId: principal.tokenId ?? null,
+        updates,
+      }),
+    )
+    .catch(() => {});
+}
+
 function notifyPushedBranches(projectId: string, updates: readonly RefUpdate[]): void {
   if (updates.length === 0) return;
   void import('../projects/lib/config-convergence-triggers')
@@ -534,6 +579,12 @@ async function gateReceivePack(
       }
     }
   }
+  // Last, once the push is allowed: a push to a session's branch by anyone
+  // else marks that session before the upstream sees the push, and a mark
+  // that cannot be written refuses it.
+  if (denials.length === 0 && !(await markedForeignSessionBranches(auth, parsed.updates))) {
+    for (const u of parsed.updates) denials.push({ ref: u.ref, reason: FOREIGN_PUSH_UNRECORDED_REASON });
+  }
   if (denials.length > 0) {
     // Refuse before a single pack byte is uploaded. The client is mid-send;
     // git handles an early response and prints our per-ref reasons, so there is
@@ -581,6 +632,45 @@ async function gateReceivePack(
       },
     }),
   };
+}
+
+/** The reason git prints for a push whose mark on a session could not be written. */
+const FOREIGN_PUSH_UNRECORDED_REASON =
+  'not pushed: the push to a session branch could not be recorded on that session; retry the push';
+
+/**
+ * A push to a session's own branch by anyone but that session (a person, or
+ * another session that may push any ref) marks that session: its change
+ * requests stop merging by themselves (projects/change-request-automerge.ts).
+ * Written in every project, whatever the auto-merge flag says, so a flag
+ * turned on later still sees the push. One indexed UPDATE, only for a push
+ * that names a branch other than the pusher's own and the default branch
+ * (no session's branch is the default branch). False when the write failed.
+ */
+async function markedForeignSessionBranches(
+  auth: Extract<GitProxyAuth, { ok: true }>,
+  updates: readonly RefUpdate[],
+): Promise<boolean> {
+  const principal = auth.principal;
+  const skip = new Set([`refs/heads/${auth.project.defaultBranch}`, ...(principal.kind === 'session' ? [`refs/heads/${principal.branch}`] : [])]);
+  const branches = updates
+    .filter((u) => u.ref.startsWith('refs/heads/') && !skip.has(u.ref))
+    .map((u) => u.ref.slice('refs/heads/'.length));
+  if (branches.length === 0) return true;
+  try {
+    await markForeignSessionBranchPush({
+      projectId: auth.project.projectId,
+      branches: [...new Set(branches)],
+      pusherSessionId: principal.kind === 'session' ? principal.sessionId : null,
+    });
+    return true;
+  } catch (error) {
+    logger.warn('[git-proxy] could not mark a push to a session branch; refusing the push', {
+      projectId: auth.project.projectId,
+      error: error instanceof Error ? error.name : typeof error,
+    });
+    return false;
+  }
 }
 
 /** The reason git prints for a push refused on a workspace served from its config volume. */

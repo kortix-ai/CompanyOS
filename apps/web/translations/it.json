@@ -1407,11 +1407,15 @@
         },
         "agent_rail": {
           "name": "Barra degli agenti",
-          "description": "Su desktop, la barra elenca My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, File, App, Altro) e le sue sessioni."
+          "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "Un gestore di password per gli agenti, come 1Password: ogni agente ha la propria cassaforte di accessi, password, chiavi a due fattori, codici di recupero e note sicure, cifrata in Kortix, e la usa per accedere ai siti."
+        },
+        "phone_channel": {
+          "name": "Canale telefonico",
+          "description": "Gli agenti ottengono numeri di telefono su Telnyx: inviano SMS, fanno chiamate e parlano dal vivo, e le persone li raggiungono con un SMS o una chiamata. In sviluppo."
         },
         "kortix_bot": {
           "name": "Kortix Bot",
@@ -2022,7 +2026,6 @@
         "triggers": "Trigger",
         "connectors": "Connettori",
         "skills": "Skill",
-        "files": "File",
         "apps": "App",
         "subagents": "Subagenti",
         "people": "Persone"
@@ -3015,7 +3018,7 @@
         },
         "dpa": {
           "question": "Posso firmare un accordo sul trattamento dei dati (DPA)?",
-          "answer": "Sì, con ogni piano, ed è facoltativo. Un owner o un amministratore lo apre da Impostazioni → Legale e lo firma su Documenso, che invia la copia firmata via email."
+          "answer": "Sì, con ogni piano, ed è facoltativo. Un owner o un amministratore lo apre da Impostazioni → Sicurezza e lo firma su Documenso, che invia la copia firmata via email."
         },
         "computer": {
           "question": "Quando un computer cloud consuma crediti?",
@@ -21687,7 +21690,6 @@
       "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato.",
       "text56b85b1967c1": "Workspace · Note legali",
       "text0d26fd7a76f6": "dpa accordo sul trattamento dei dati responsabile del trattamento data processing addendum gdpr legale contratto firmare firma privacy",
-      "textb63ea0e1cfef": "Il DPA stabilisce come Kortix tratta i dati personali per questo workspace. La firma è facoltativa.",
       "text077a293d1263": "Spazi",
       "text8c9a5554b30d": "Su {event}",
       "textc6a4816e72a9": "Quando “{event}” accade per {subject}, {agent} esegue la tua istruzione.",
@@ -22357,6 +22359,14 @@
     "partsTitle": "Posizione dei dati",
     "incomplete": "{count, plural, one {# parte è} other {# parti sono}} ancora fuori dall'UE.",
     "blockersTitle": "Rimuovi prima questi",
+    "blockedDescription": "Rimuovi prima {count, plural, one {l'elemento} other {i # elementi}} qui sotto. Poi potrai attivarlo.",
+    "deleteAction": "Elimina sessioni",
+    "deleteTitle": "Eliminare {count, plural, one {# sessione} other {# sessioni}}?",
+    "deleteDescription": "Le loro sandbox girano fuori dall'UE. Il lavoro in corso al loro interno si interrompe. Puoi ripristinarle da Eliminate di recente per 30 giorni.",
+    "deleteConfirm": "Elimina sessioni",
+    "deletedToast": "{count, plural, one {# sessione eliminata} other {# sessioni eliminate}}",
+    "notDeletedToast": "{count, plural, one {# sessione non è stata eliminata} other {# sessioni non sono state eliminate}}. Solo il proprietario di una sessione o un manager del workspace può eliminarla.",
+    "deleteFailed": "Impossibile eliminare le sessioni",
     "states": {
       "in_eu": "Nell'UE",
       "blocked": "Disattivato",
@@ -22859,8 +22869,9 @@
     "vaultRecoveryCodes": "{count, plural, one {# codice di recupero} other {# codici di recupero}}",
     "vaultRemove": "Rimuovi",
     "vaultAddTitle": "Aggiungi un accesso per {agent}",
-    "vaultAddDescription": "Il sito, il nome utente e la password con cui l'agente accede. Va bene anche solo una nota sicura.",
+    "vaultAddDescription": "L'accesso con cui entra l'agente: la password, la chiave a due fattori e i codici di recupero, e note o altri segreti.",
     "vaultSite": "Sito",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Utente",
     "vaultLoginPlaceholder": "Email o nome utente",
     "vaultPassword": "Password",
@@ -22894,7 +22905,46 @@
     "phoneGateDescription": "Dai all'agente un numero di telefono: messaggi e chiamate lo raggiungono, e lui risponde e richiama.",
     "mockPhoneContact": "Maya",
     "mockPhoneAsk": "Puoi spostare il mio appuntamento delle 15 a venerdì?",
-    "mockPhoneReply": "Fatto. Venerdì alle 15 è prenotato e il nuovo invito è nella tua casella."
+    "mockPhoneReply": "Fatto. Venerdì alle 15 è prenotato e il nuovo invito è nella tua casella.",
+    "vaultSiteHint": "Un dominio o la pagina di accesso. L'agente trova l'accesso tramite essa.",
+    "vaultTabLogin": "Accesso",
+    "vaultTabTwoFactor": "Due fattori",
+    "vaultTabNoteFields": "Nota e campi",
+    "vaultQrTooLarge": "L'immagine supera i 5 MB.",
+    "vaultTwoFactorRemoving": "I due fattori verranno rimossi al salvataggio.",
+    "vaultTwoFactorOnCounter": "Due fattori attivi: codici a contatore, {digits} cifre.",
+    "vaultTwoFactorOnTime": "Due fattori attivi: codici a tempo, {digits} cifre.",
+    "vaultUndo": "Annulla",
+    "vaultRemoveTwoFactor": "Rimuovi due fattori",
+    "vaultReplaceKey": "Sostituisci la chiave",
+    "vaultSetupKey": "Chiave di configurazione o link otpauth",
+    "vaultSetupKeyHint": "La chiave che un sito mostra sotto «Non riesci a scansionare il codice?», o il link otpauth://. Oppure carica uno screenshot del codice QR.",
+    "vaultSetupKeyPlaceholder": "Incolla la chiave o il link",
+    "vaultClearQr": "Rimuovi l'immagine QR",
+    "vaultUploadQr": "Carica codice QR",
+    "vaultRecoveryCodesLabel": "Codici di recupero",
+    "vaultRecoveryCodesPlaceholder": "Un codice per riga",
+    "vaultRecoveryCodesReplace": "{count, plural, one {# codice non usato salvato.} other {# codici non usati salvati.}} I nuovi codici sostituiscono tutto il set.",
+    "vaultRecoveryCodesHint": "Uno per riga, esattamente come li mostra il sito. L'agente ne usa uno solo quando nessun codice funziona.",
+    "vaultSecretFields": "Altri segreti",
+    "vaultFieldName": "Nome del campo",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "Valore di {name}",
+    "vaultFieldRemoving": "Rimosso al salvataggio",
+    "vaultKeepValue": "Lascia vuoto per mantenere il valore salvato",
+    "vaultRemoveField": "Rimuovi {name}",
+    "vaultAddField": "Aggiungi campo",
+    "vaultSecretFieldsHint": "Chiavi API, PIN, risposte di sicurezza. I nomi sono visibili; i valori non vengono più mostrati.",
+    "vaultSetupCodeTitle": "Completa l'attivazione dei due fattori",
+    "vaultSetupCodeDescription": "Inserisci ora questo codice nel sito. Viene mostrato una sola volta.",
+    "vaultCopyCode": "Copia codice",
+    "vaultSetupCodeCounter": "Un codice a contatore: usalo una volta.",
+    "vaultSetupCodeExpires": "Valido per {seconds, plural, one {# altro secondo} other {# altri secondi}}",
+    "vaultSetupCodeExpired": "Questo codice è scaduto. Salva di nuovo la chiave per averne uno nuovo, o chiedi all'agente: può ottenere un codice nuovo.",
+    "vaultDone": "Fatto",
+    "vaultHas2faCounter": "2FA (contatore)",
+    "vaultSavedByAgent": "Salvato da {agent}",
+    "vaultMyKortix": "My Kortix (il tuo)"
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -25952,6 +26002,7 @@
     "sourceOwn": "Usa il tuo account Telnyx",
     "sourceOwnHint": "Kortix instrada qui un numero del tuo account Telnyx o ne compra uno lì. Telnyx ti addebita direttamente.",
     "apiKeyLabel": "Chiave API di Telnyx",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Un numero del tuo account Telnyx",
     "ownNumberHint": "Lascia vuoto per comprare un nuovo numero nel tuo account Telnyx.",
     "country": "Paese",
@@ -27370,10 +27421,10 @@
   },
   "accountDpa": {
     "rowLabel": "Accordo sul trattamento dei dati (DPA)",
-    "rowDescription": "Apre Documenso. Lì inserisci i dati dell’azienda e Documenso ti invia via email la copia firmata.",
+    "rowDescription": "Facoltativo. Apre Documenso. Lì inserisci i dati dell’azienda e Documenso ti invia via email la copia firmata.",
     "sign": "Firma il DPA",
-    "unavailableTitle": "La firma del DPA non è configurata qui",
-    "unavailableDescription": "Scrivi a legal@kortix.com per un DPA firmato."
+    "emailDescription": "Facoltativo. Scrivi a legal@kortix.com per un DPA firmato.",
+    "email": "Scrivi a legal"
   },
   "contextReset": {
     "pill": "Nuovo contesto · cronologia completa conservata",
@@ -27553,7 +27604,6 @@
         "help": "Aiuto",
         "plan": "Piano",
         "usage": "Utilizzo",
-        "legal": "Legale",
         "agents": "Agenti",
         "connectors": "Connettori",
         "skills": "Competenze",

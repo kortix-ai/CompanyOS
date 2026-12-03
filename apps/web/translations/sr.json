@@ -1407,11 +1407,15 @@
         },
         "agent_rail": {
           "name": "Трака агената",
-          "description": "На десктопу трака приказује My Kortix и примарне агенте, заједничке странице (Преглед, Све сесије, Drive, Апликације, Циљеви) и Прилагоди. Агент отвара своју бочну траку: Нова сесија, његова подешавања (Упутства, Окидачи, Конектори, Вештине, Фајлови, Апликације, Више) и његове сесије."
+          "description": "На десктопу трака приказује радни простор, My Kortix и примарне агенте, заједничке странице (Преглед, Све сесије, Drive, Апликације, Циљеви) и Прилагоди. Агент отвара своју бочну траку: Нова сесија, одмах испод његова подешавања (Упутства, Окидачи, Конектори, Вештине, Више) и његове сесије."
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "Menadžer lozinki za agente, poput 1Password-a: svaki agent ima sopstveni sef sa prijavama, lozinkama, ključevima za dvofaktorsku prijavu, kodovima za oporavak i sigurnim beleškama, šifrovan u Kortixu, i njime se prijavljuje na sajtove."
+        },
+        "phone_channel": {
+          "name": "Telefonski kanal",
+          "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
         },
         "kortix_bot": {
           "name": "Kortix Bot",
@@ -2022,7 +2026,6 @@
         "triggers": "Окидачи",
         "connectors": "Конектори",
         "skills": "Вештине",
-        "files": "Фајлови",
         "apps": "Апликације",
         "subagents": "Подагенти",
         "people": "Људи"
@@ -3015,7 +3018,7 @@
         },
         "dpa": {
           "question": "Могу ли да потпишем уговор о обради података (DPA)?",
-          "answer": "Да, у сваком плану, и није обавезно. Власник или администратор га отвара у Подешавања → Правно и потписује на Documenso-у, који шаље потписану копију е-поштом."
+          "answer": "Да, у сваком плану, и није обавезно. Власник или администратор га отвара у Подешавања → Безбедност и потписује на Documenso-у, који шаље потписану копију е-поштом."
         },
         "computer": {
           "question": "Када рачунар у облаку троши кредите?",
@@ -21687,7 +21690,6 @@
       "text7085530253b0": "Овај имејл није потврђен: овај сервер потврђује регистрације без имејла, па адреса припада ономе ко се први регистровао. Учините га администратором само ако знате ко се регистровао.",
       "text56b85b1967c1": "Радни простор · Правне информације",
       "text0d26fd7a76f6": "dpa уговор о обради података обрађивач data processing addendum gdpr правно уговор потпис потписати приватност",
-      "textb63ea0e1cfef": "DPA утврђује услове под којима Kortix обрађује податке о личности за овај радни простор. Потписивање није обавезно.",
       "text077a293d1263": "Простори",
       "text8c9a5554b30d": "На {event}",
       "textc6a4816e72a9": "Када се „{event}“ догоди за {subject}, {agent} извршава ваше упутство.",
@@ -22357,6 +22359,14 @@
     "partsTitle": "Локације података",
     "incomplete": "{count, plural, one {# део је још} few {# дела су још} other {# делова је још}} ван ЕУ.",
     "blockersTitle": "Прво уклоните ово",
+    "blockedDescription": "Прво уклоните {count, plural, one {ставку} few {# ставке} other {# ставки}} испод. Затим можете да је укључите.",
+    "deleteAction": "Обриши сесије",
+    "deleteTitle": "Обрисати {count, plural, one {# сесију} few {# сесије} other {# сесија}}?",
+    "deleteDescription": "Њихови сандбокси раде ван ЕУ. Посао који се у њима извршава се зауставља. Сваку можете да вратите из „Недавно обрисане“ у року од 30 дана.",
+    "deleteConfirm": "Обриши сесије",
+    "deletedToast": "{count, plural, one {Обрисана је # сесија} few {Обрисане су # сесије} other {Обрисано је # сесија}}",
+    "notDeletedToast": "{count, plural, one {# сесија није обрисана} few {# сесије нису обрисане} other {# сесија није обрисано}}. Само власник сесије или менаџер workspace-а може да је обрише.",
+    "deleteFailed": "Сесије нису могле да се обришу",
     "states": {
       "in_eu": "У ЕУ",
       "blocked": "Искључено",
@@ -22859,8 +22869,9 @@
     "vaultRecoveryCodes": "{count, plural, one {# kod za oporavak} few {# koda za oporavak} other {# kodova za oporavak}}",
     "vaultRemove": "Ukloni",
     "vaultAddTitle": "Dodaj nalog za {agent}",
-    "vaultAddDescription": "Sajt, korisničko ime i lozinka kojima se agent prijavljuje. Može i samo sigurna beleška.",
+    "vaultAddDescription": "Nalog kojim se agent prijavljuje: lozinka, dvofaktorski ključ i kodovi za oporavak, i beleške ili druge tajne.",
     "vaultSite": "Sajt",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Nalog",
     "vaultLoginPlaceholder": "Imejl ili korisničko ime",
     "vaultPassword": "Lozinka",
@@ -22894,7 +22905,46 @@
     "phoneGateDescription": "Daj agentu broj telefona: poruke i pozivi stižu do njega, a on odgovara porukom i pozivom.",
     "mockPhoneContact": "Maya",
     "mockPhoneAsk": "Možeš li da pomeriš moj termin od 15h na petak?",
-    "mockPhoneReply": "Urađeno. Petak u 15h je zakazan, a nova pozivnica je u tvom sandučetu."
+    "mockPhoneReply": "Urađeno. Petak u 15h je zakazan, a nova pozivnica je u tvom sandučetu.",
+    "vaultSiteHint": "Domen ili stranica za prijavu. Agent po njoj pronalazi nalog.",
+    "vaultTabLogin": "Nalog",
+    "vaultTabTwoFactor": "Dvofaktorska prijava",
+    "vaultTabNoteFields": "Beleška i polja",
+    "vaultQrTooLarge": "Slika je veća od 5 MB.",
+    "vaultTwoFactorRemoving": "Dvofaktorska prijava biće uklonjena kad sačuvaš.",
+    "vaultTwoFactorOnCounter": "Dvofaktorska prijava je uključena: kodovi po brojaču, {digits} cifara.",
+    "vaultTwoFactorOnTime": "Dvofaktorska prijava je uključena: vremenski kodovi, {digits} cifara.",
+    "vaultUndo": "Poništi",
+    "vaultRemoveTwoFactor": "Ukloni dvofaktorsku prijavu",
+    "vaultReplaceKey": "Zameni ključ",
+    "vaultSetupKey": "Ključ za podešavanje ili otpauth link",
+    "vaultSetupKeyHint": "Ključ koji sajt prikazuje pod „Ne možete da skenirate kod?“, ili otpauth:// link. Ili otpremi snimak ekrana QR koda.",
+    "vaultSetupKeyPlaceholder": "Nalepi ključ ili link",
+    "vaultClearQr": "Ukloni QR sliku",
+    "vaultUploadQr": "Otpremi QR kod",
+    "vaultRecoveryCodesLabel": "Kodovi za oporavak",
+    "vaultRecoveryCodesPlaceholder": "Jedan kod po redu",
+    "vaultRecoveryCodesReplace": "{count, plural, one {Sačuvan je # nekorišćen kod.} few {Sačuvana su # nekorišćena koda.} other {Sačuvano je # nekorišćenih kodova.}} Novi kodovi zamenjuju ceo skup.",
+    "vaultRecoveryCodesHint": "Jedan po redu, tačno kako ih sajt prikazuje. Agent koristi jedan samo kad nijedan kod ne radi.",
+    "vaultSecretFields": "Druge tajne",
+    "vaultFieldName": "Naziv polja",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "Vrednost polja {name}",
+    "vaultFieldRemoving": "Biće uklonjeno kad sačuvaš",
+    "vaultKeepValue": "Ostavi prazno da zadržiš sačuvanu vrednost",
+    "vaultRemoveField": "Ukloni {name}",
+    "vaultAddField": "Dodaj polje",
+    "vaultSecretFieldsHint": "API ključevi, PIN-ovi, sigurnosni odgovori. Nazivi su vidljivi; vrednosti se više nikad ne prikazuju.",
+    "vaultSetupCodeTitle": "Završi uključivanje dvofaktorske prijave",
+    "vaultSetupCodeDescription": "Unesi ovaj kod na sajtu odmah. Prikazuje se samo jednom.",
+    "vaultCopyCode": "Kopiraj kod",
+    "vaultSetupCodeCounter": "Kod po brojaču: koristi ga jednom.",
+    "vaultSetupCodeExpires": "Važi još {seconds, plural, one {# sekundu} few {# sekunde} other {# sekundi}}",
+    "vaultSetupCodeExpired": "Ovaj kod je istekao. Ponovo sačuvaj ključ za novi, ili pitaj agenta: može da dobije novi kod.",
+    "vaultDone": "Gotovo",
+    "vaultHas2faCounter": "2FA (brojač)",
+    "vaultSavedByAgent": "Sačuvao {agent}",
+    "vaultMyKortix": "My Kortix (tvoj)"
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -25952,6 +26002,7 @@
     "sourceOwn": "Koristi svoj Telnyx nalog",
     "sourceOwnHint": "Kortix ovde preusmerava broj sa tvog Telnyx naloga ili tamo kupuje novi. Telnyx ti naplaćuje direktno.",
     "apiKeyLabel": "Telnyx API ključ",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Broj sa tvog Telnyx naloga",
     "ownNumberHint": "Ostavi prazno da kupiš novi broj na svom Telnyx nalogu.",
     "country": "Zemlja",
@@ -27370,10 +27421,10 @@
   },
   "accountDpa": {
     "rowLabel": "Уговор о обради података (DPA)",
-    "rowDescription": "Отвара Documenso. Тамо уносите податке о компанији, а Documenso вам шаље потписану копију е-поштом.",
+    "rowDescription": "Није обавезно. Отвара Documenso. Тамо уносите податке о компанији, а Documenso вам шаље потписану копију е-поштом.",
     "sign": "Потпишите DPA",
-    "unavailableTitle": "Потписивање DPA овде није подешено",
-    "unavailableDescription": "Пишите на legal@kortix.com за потписан DPA."
+    "emailDescription": "Није обавезно. Пишите на legal@kortix.com за потписан DPA.",
+    "email": "Пишите на legal"
   },
   "contextReset": {
     "pill": "Нови контекст · цела историја сачувана",
@@ -27553,7 +27604,6 @@
         "help": "Помоћ",
         "plan": "План",
         "usage": "Потрошња",
-        "legal": "Правно",
         "agents": "Агенти",
         "connectors": "Конектори",
         "skills": "Вештине",

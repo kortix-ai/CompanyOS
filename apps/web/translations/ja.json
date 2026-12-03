@@ -1407,11 +1407,15 @@
         },
         "agent_rail": {
           "name": "エージェントレール",
-          "description": "デスクトップでは、レールに My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、その設定（指示、トリガー、コネクター、スキル、ファイル、アプリ、その他）、そのセッション。"
+          "description": "デスクトップでは、レールにワークスペース、My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、そのすぐ下に設定（指示、トリガー、コネクター、スキル、その他）、そのセッション。"
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "1Password のようなエージェント向けパスワードマネージャー。各エージェントがログイン、パスワード、二要素認証の鍵、リカバリーコード、セキュアノートを Kortix 内で暗号化した専用の保管庫に持ち、それを使ってサイトにサインインします。"
+        },
+        "phone_channel": {
+          "name": "電話チャネル",
+          "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
         },
         "kortix_bot": {
           "name": "Kortix Bot",
@@ -2022,7 +2026,6 @@
         "triggers": "トリガー",
         "connectors": "コネクター",
         "skills": "スキル",
-        "files": "ファイル",
         "apps": "アプリ",
         "subagents": "サブエージェント",
         "people": "メンバー"
@@ -3015,7 +3018,7 @@
         },
         "dpa": {
           "question": "データ処理契約（DPA）に署名できますか？",
-          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → 法務」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → セキュリティ」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -21687,7 +21690,6 @@
       "text7085530253b0": "このメールアドレスは確認されていません。このサーバーはメールなしで登録を確認するため、最初に登録した人がこのアドレスを持っています。誰が登録したか分かっている場合にだけ管理者にしてください。",
       "text56b85b1967c1": "ワークスペース · 法務",
       "text0d26fd7a76f6": "dpa データ処理契約 データ処理補遺 data processing addendum gdpr 法務 契約 署名 サイン プライバシー",
-      "textb63ea0e1cfef": "DPA は、Kortix がこのワークスペースのために個人データを処理する条件を定めます。署名は任意です。",
       "text077a293d1263": "スペース",
       "text8c9a5554b30d": "{event} のとき",
       "textc6a4816e72a9": "{subject} で「{event}」が起きると、{agent} が指示を実行します。",
@@ -22357,6 +22359,14 @@
     "partsTitle": "データの保存場所",
     "incomplete": "{count, plural, other {# 件の項目がまだEU外にあります。}}",
     "blockersTitle": "先に削除するもの",
+    "blockedDescription": "まず下の{count, plural, other {#件の項目}}を削除してください。その後でオンにできます。",
+    "deleteAction": "セッションを削除",
+    "deleteTitle": "{count, plural, other {#件のセッション}}を削除しますか？",
+    "deleteDescription": "これらのサンドボックスはEU外で動作しています。実行中の作業は停止します。各セッションは「最近削除した項目」から30日間復元できます。",
+    "deleteConfirm": "セッションを削除",
+    "deletedToast": "{count, plural, other {#件のセッション}}を削除しました",
+    "notDeletedToast": "{count, plural, other {#件のセッション}}は削除されませんでした。セッションを削除できるのは、その所有者またはワークスペースのマネージャーだけです。",
+    "deleteFailed": "セッションを削除できませんでした",
     "states": {
       "in_eu": "EU内",
       "blocked": "オフ",
@@ -22859,8 +22869,9 @@
     "vaultRecoveryCodes": "{count, plural, other {リカバリーコード #件}}",
     "vaultRemove": "削除",
     "vaultAddTitle": "{agent} のログインを追加",
-    "vaultAddDescription": "エージェントがサインインに使うサイト、ログイン、パスワード。セキュアノートだけでも構いません。",
+    "vaultAddDescription": "エージェントがサインインに使うログイン情報：パスワード、二要素認証の鍵とリカバリーコード、メモやその他の秘密情報。",
     "vaultSite": "サイト",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "ログイン",
     "vaultLoginPlaceholder": "メールアドレスまたはユーザー名",
     "vaultPassword": "パスワード",
@@ -22894,7 +22905,46 @@
     "phoneGateDescription": "エージェントに電話番号を: SMS と電話が届き、エージェントが SMS と電話で返します。",
     "mockPhoneContact": "Maya",
     "mockPhoneAsk": "15時の予定を金曜日に移せますか？",
-    "mockPhoneReply": "完了しました。金曜15時で予約し、新しい招待を受信箱に送りました。"
+    "mockPhoneReply": "完了しました。金曜15時で予約し、新しい招待を受信箱に送りました。",
+    "vaultSiteHint": "ドメインまたはサインインページ。エージェントはこれでログイン情報を見つけます。",
+    "vaultTabLogin": "ログイン",
+    "vaultTabTwoFactor": "二要素認証",
+    "vaultTabNoteFields": "メモとフィールド",
+    "vaultQrTooLarge": "画像が 5 MB を超えています。",
+    "vaultTwoFactorRemoving": "保存すると二要素認証が削除されます。",
+    "vaultTwoFactorOnCounter": "二要素認証オン：カウンター方式、{digits} 桁。",
+    "vaultTwoFactorOnTime": "二要素認証オン：時間方式、{digits} 桁。",
+    "vaultUndo": "元に戻す",
+    "vaultRemoveTwoFactor": "二要素認証を削除",
+    "vaultReplaceKey": "鍵を置き換える",
+    "vaultSetupKey": "セットアップキーまたは otpauth リンク",
+    "vaultSetupKeyHint": "サイトが「コードをスキャンできませんか？」の下に表示する鍵、または otpauth:// リンク。QR コードのスクリーンショットをアップロードすることもできます。",
+    "vaultSetupKeyPlaceholder": "鍵またはリンクを貼り付け",
+    "vaultClearQr": "QR 画像を削除",
+    "vaultUploadQr": "QR コードをアップロード",
+    "vaultRecoveryCodesLabel": "リカバリーコード",
+    "vaultRecoveryCodesPlaceholder": "1 行に 1 つのコード",
+    "vaultRecoveryCodesReplace": "{count, plural, other {未使用のコードが # 件保存されています。}}新しいコードはセット全体を置き換えます。",
+    "vaultRecoveryCodesHint": "1 行に 1 つ、サイトの表示どおりに入力します。エージェントはコードが使えないときだけ 1 つ使います。",
+    "vaultSecretFields": "その他の秘密情報",
+    "vaultFieldName": "フィールド名",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "{name} の値",
+    "vaultFieldRemoving": "保存すると削除されます",
+    "vaultKeepValue": "空欄のままにすると保存済みの値を保持します",
+    "vaultRemoveField": "{name} を削除",
+    "vaultAddField": "フィールドを追加",
+    "vaultSecretFieldsHint": "API キー、PIN、秘密の質問の答えなど。名前は表示されますが、値は二度と表示されません。",
+    "vaultSetupCodeTitle": "二要素認証の設定を完了する",
+    "vaultSetupCodeDescription": "このコードを今すぐサイトに入力してください。表示は一度だけです。",
+    "vaultCopyCode": "コードをコピー",
+    "vaultSetupCodeCounter": "カウンター方式のコード：一度だけ使えます。",
+    "vaultSetupCodeExpires": "あと {seconds, plural, other {# 秒}}有効",
+    "vaultSetupCodeExpired": "このコードは期限切れです。鍵を保存し直すと新しいコードが表示されます。エージェントに頼んで新しいコードを取得することもできます。",
+    "vaultDone": "完了",
+    "vaultHas2faCounter": "2FA（カウンター）",
+    "vaultSavedByAgent": "{agent} が保存",
+    "vaultMyKortix": "My Kortix（あなた専用）"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -25952,6 +26002,7 @@
     "sourceOwn": "自分の Telnyx アカウントを使う",
     "sourceOwnHint": "Kortix があなたの Telnyx アカウントの番号をここにつなぐか、そこで番号を購入します。料金は Telnyx から直接請求されます。",
     "apiKeyLabel": "Telnyx API キー",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Telnyx アカウントにある番号",
     "ownNumberHint": "空欄にすると、Telnyx アカウントで新しい番号を購入します。",
     "country": "国",
@@ -27370,10 +27421,10 @@
   },
   "accountDpa": {
     "rowLabel": "データ処理契約（DPA）",
-    "rowDescription": "Documenso が開きます。会社の情報をそこで入力すると、署名済みのコピーが Documenso からメールで届きます。",
+    "rowDescription": "任意です。Documenso が開きます。会社の情報をそこで入力すると、署名済みのコピーが Documenso からメールで届きます。",
     "sign": "DPA に署名",
-    "unavailableTitle": "ここでは DPA の署名を利用できません",
-    "unavailableDescription": "署名済みの DPA は legal@kortix.com にご依頼ください。"
+    "emailDescription": "任意です。署名済みの DPA は legal@kortix.com にご依頼ください。",
+    "email": "legal にメール"
   },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
@@ -27553,7 +27604,6 @@
         "help": "ヘルプ",
         "plan": "プラン",
         "usage": "使用量",
-        "legal": "法務",
         "agents": "エージェント",
         "connectors": "コネクター",
         "skills": "スキル",

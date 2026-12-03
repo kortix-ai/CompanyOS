@@ -1542,11 +1542,11 @@ Reading, exporting and streaming the log are Enterprise features.
 
 The DPA sets the terms under which Kortix processes personal data for your workspace. Signing it is optional, and it is available on every plan.
 
-1. An owner or admin opens **Workspace settings** → **Legal**.
+1. An owner or admin opens **Workspace settings** → **Security**. The DPA is the last row.
 2. Select **Sign the DPA**. Documenso opens the DPA in a new tab.
 3. Enter the company's details, your name and your email address, then sign.
 
-Kortix has already signed the DPA, so your signature completes it. Documenso emails you the signed copy. If **Legal** says signing is not set up, email legal@kortix.com for a signed DPA. Self-hosted deployments do not show **Legal**.
+Kortix has already signed the DPA, so your signature completes it. Documenso emails you the signed copy. If the row offers **Email legal** instead, email legal@kortix.com for a signed DPA. Self-hosted deployments do not show the row.
 
 ### Sign-in controls
 
@@ -1576,7 +1576,8 @@ While it is on, Kortix refuses every Kortix feature that would send the workspac
 
 What to know:
 
-- The switch turns on only when nothing still keeps or sends data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), connected chat channels, and Composio or Pipedream connections. The settings page lists what to move, delete or disconnect first. A session's sandbox keeps its files until you delete the session.
+- The switch turns on only when nothing still keeps or sends data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), connected chat channels, and Composio or Pipedream connections. Until then the switch is disabled, and the settings page lists what to move, delete or disconnect first. A session's sandbox keeps its files until you delete the session.
+- **Delete sessions**, next to the sessions in that list, deletes every session whose sandbox runs outside the EU in one step. Running work in them stops. You can restore each one from **Recently deleted** for 30 days; a restored session starts on a new sandbox. A session is deleted only when you own it or manage its workspace; the others stay listed. The CLI is `kortix accounts data-boundary delete-sessions --yes`.
 - Only a person changes the switch: an owner or admin, signed in or with their own CLI key. Agents, bot keys, service accounts and connected apps cannot. Other members see the switch and its parts, but not the list of what blocks it.
 - The settings page shows each part of the workspace and whether it is in the EU. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
 - To keep model traffic in the EU, add your Amazon Bedrock key with an EU region: `kortix providers set bedrock <key> --region eu-central-1`, or **Models** → **Providers** in the web. A new session then uses the newest Bedrock model that stays in the EU, unless the workspace sets another default model. With an `eu-*` key, Kortix tries only `eu.` inference profiles, never `global.`.

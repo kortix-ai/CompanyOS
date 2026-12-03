@@ -1227,11 +1227,15 @@
         },
         "agent_rail": {
           "name": "Agent rail",
-          "description": "On desktop, the rail lists My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings (Instructions, Triggers, Connectors, Skills, Files, Apps, More) and its sessions."
+          "description": "On desktop, the rail lists the workspace, My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings right under it (Instructions, Triggers, Connectors, Skills, More) and its sessions."
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them."
+        },
+        "phone_channel": {
+          "name": "Phone channel",
+          "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         },
         "kortix_bot": {
           "name": "Kortix Bot",
@@ -2022,7 +2026,6 @@
         "triggers": "Triggers",
         "connectors": "Connectors",
         "skills": "Skills",
-        "files": "Files",
         "apps": "Apps",
         "subagents": "Subagents",
         "people": "People"
@@ -3015,7 +3018,7 @@
         },
         "dpa": {
           "question": "Can I sign a data processing addendum (DPA)?",
-          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Settings → Legal and signs it on Documenso, which emails the signed copy."
+          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Settings → Security and signs it on Documenso, which emails the signed copy."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",
@@ -21732,7 +21735,6 @@
       "text7085530253b0": "This email is not verified: this server confirms sign-ups without mail, so whoever signed up first holds the address. Make it an admin only if you know who signed up.",
       "text56b85b1967c1": "Workspace · Legal",
       "text0d26fd7a76f6": "dpa data processing addendum agreement gdpr legal contract sign signature privacy",
-      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional.",
       "text077a293d1263": "Spaces",
       "text8c9a5554b30d": "On {event}",
       "textc6a4816e72a9": "When “{event}” happens for {subject}, {agent} runs your instruction.",
@@ -22402,6 +22404,14 @@
     "partsTitle": "Data locations",
     "incomplete": "{count, plural, one {# part is} other {# parts are}} still outside the EU.",
     "blockersTitle": "Remove these first",
+    "blockedDescription": "Remove {count, plural, one {the item} other {the # items}} below first. Then you can turn it on.",
+    "deleteAction": "Delete sessions",
+    "deleteTitle": "Delete {count, plural, one {# session} other {# sessions}}?",
+    "deleteDescription": "Their sandboxes run outside the EU. Work running in them stops. You can restore each one from Recently deleted for 30 days.",
+    "deleteConfirm": "Delete sessions",
+    "deletedToast": "{count, plural, one {Deleted # session} other {Deleted # sessions}}",
+    "notDeletedToast": "{count, plural, one {# session was} other {# sessions were}} not deleted. Only a session's owner or a workspace manager can delete it.",
+    "deleteFailed": "Could not delete the sessions",
     "states": {
       "in_eu": "In the EU",
       "blocked": "Turned off",
@@ -22859,8 +22869,9 @@
     "vaultRecoveryCodes": "{count, plural, one {# recovery code} other {# recovery codes}}",
     "vaultRemove": "Remove",
     "vaultAddTitle": "Add a login for {agent}",
-    "vaultAddDescription": "The site, the login and the password the agent signs in with. A secure note alone is fine too.",
+    "vaultAddDescription": "The login the agent signs in with: its password, its two-factor key and recovery codes, and any notes or other secrets.",
     "vaultSite": "Site",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Login",
     "vaultLoginPlaceholder": "Email or user name",
     "vaultPassword": "Password",
@@ -22894,7 +22905,46 @@
     "phoneGateDescription": "Give the agent a phone number: texts and calls reach it, and it texts and calls back.",
     "mockPhoneContact": "Maya",
     "mockPhoneAsk": "Can you move my 3 pm to Friday?",
-    "mockPhoneReply": "Done. Friday at 3 pm is booked, and the new invite is in your inbox."
+    "mockPhoneReply": "Done. Friday at 3 pm is booked, and the new invite is in your inbox.",
+    "vaultSiteHint": "A domain or the sign-in page. The agent finds the login by it.",
+    "vaultTabLogin": "Login",
+    "vaultTabTwoFactor": "Two-factor",
+    "vaultTabNoteFields": "Note & fields",
+    "vaultQrTooLarge": "The image is larger than 5 MB.",
+    "vaultTwoFactorRemoving": "Two-factor will be removed when you save.",
+    "vaultTwoFactorOnCounter": "Two-factor is on: counter-based codes, {digits} digits.",
+    "vaultTwoFactorOnTime": "Two-factor is on: time-based codes, {digits} digits.",
+    "vaultUndo": "Undo",
+    "vaultRemoveTwoFactor": "Remove two-factor",
+    "vaultReplaceKey": "Replace the key",
+    "vaultSetupKey": "Setup key or otpauth link",
+    "vaultSetupKeyHint": "The key a site shows under “can't scan the code?”, or the otpauth:// link. Or upload a screenshot of the QR code.",
+    "vaultSetupKeyPlaceholder": "Paste the key or the link",
+    "vaultClearQr": "Remove the QR image",
+    "vaultUploadQr": "Upload QR code",
+    "vaultRecoveryCodesLabel": "Recovery codes",
+    "vaultRecoveryCodesPlaceholder": "One code per line",
+    "vaultRecoveryCodesReplace": "{count, plural, one {# unused code stored.} other {# unused codes stored.}} New codes replace the whole set.",
+    "vaultRecoveryCodesHint": "One per line, exactly as the site shows them. The agent uses one only when no code works.",
+    "vaultSecretFields": "Other secrets",
+    "vaultFieldName": "Field name",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "Value of {name}",
+    "vaultFieldRemoving": "Removed when you save",
+    "vaultKeepValue": "Leave empty to keep the stored value",
+    "vaultRemoveField": "Remove {name}",
+    "vaultAddField": "Add field",
+    "vaultSecretFieldsHint": "API keys, PINs, security answers. Names are visible; values are never shown again.",
+    "vaultSetupCodeTitle": "Finish turning two-factor on",
+    "vaultSetupCodeDescription": "Type this code into the site now. It is shown once.",
+    "vaultCopyCode": "Copy code",
+    "vaultSetupCodeCounter": "A counter-based code: use it once.",
+    "vaultSetupCodeExpires": "Valid for {seconds, plural, one {# more second} other {# more seconds}}",
+    "vaultSetupCodeExpired": "This code expired. Save the key again for a new one, or ask the agent: it can get a fresh code.",
+    "vaultDone": "Done",
+    "vaultHas2faCounter": "2FA (counter)",
+    "vaultSavedByAgent": "Saved by {agent}",
+    "vaultMyKortix": "My Kortix (yours)"
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -25952,6 +26002,7 @@
     "sourceOwn": "Use your own Telnyx account",
     "sourceOwnHint": "Kortix routes a number of your Telnyx account here, or buys one there. Telnyx bills you directly.",
     "apiKeyLabel": "Telnyx API key",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "A number your Telnyx account holds",
     "ownNumberHint": "Leave it empty to buy a new number in your Telnyx account.",
     "country": "Country",
@@ -27370,10 +27421,10 @@
   },
   "accountDpa": {
     "rowLabel": "Data processing addendum (DPA)",
-    "rowDescription": "Opens Documenso. You enter the company's details there, and Documenso emails you the signed copy.",
+    "rowDescription": "Optional. Opens Documenso. You enter the company's details there, and Documenso emails you the signed copy.",
     "sign": "Sign the DPA",
-    "unavailableTitle": "DPA signing is not set up here",
-    "unavailableDescription": "Email legal@kortix.com for a signed DPA."
+    "emailDescription": "Optional. Email legal@kortix.com for a signed DPA.",
+    "email": "Email legal"
   },
   "contextReset": {
     "pill": "Fresh context · full history kept",
@@ -27553,7 +27604,6 @@
         "help": "Help",
         "plan": "Plan",
         "usage": "Usage",
-        "legal": "Legal",
         "agents": "Agents",
         "connectors": "Connectors",
         "skills": "Skills",

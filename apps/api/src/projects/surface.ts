@@ -54,6 +54,8 @@ export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert'
 // Chat (`chat`): a thread's board of the chat's other threads (consumed by the turn-start path).
 export { chatThreadBoardTurn } from './lib/chat-threads';
 export { sessionWhereTurn } from './lib/session-where';
+// The phone channel binds a conversation's session to its number's account.
+export { ensureChannelAccountSessionBinding } from './lib/session-connector-bindings';
 export { messageAddressesOnlyPeople, notifyMessageMentions } from './lib/space-posts';
 export { runSpaceWatcherTick } from './lib/space-watch/wake';
 export { runSpaceMemoryTick } from './lib/space-memory-update/service';
@@ -328,3 +330,10 @@ export { applySessionNetworkPolicy } from './lib/session-network-apply';
 
 // The write-time check for a value the sandbox environment cannot carry (consumed by setup-links/public-app).
 export { secretValueWriteRefusalFor } from './lib/secret-env-budget';
+
+// The config import of a workspace (Config Volume Plan P3.2; consumed by
+// admin/config-import-routes.ts and scripts/config-volume-import.ts). Loaded
+// on first use: it reaches the Platinum volume client and the git reader.
+export function loadConfigImport(): Promise<typeof import('./config-volume/import')> {
+  return import('./config-volume/import');
+}

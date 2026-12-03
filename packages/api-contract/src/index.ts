@@ -67,6 +67,7 @@ export const FeatureFlagMapSchema = z.object({
   shared_drives: z.boolean(),
   goals: z.boolean(),
   email_channel: z.boolean(),
+  phone_channel: z.boolean(),
   session_groups: z.boolean(),
   agent_teams: z.boolean(),
   voice_call: z.boolean(),
@@ -83,8 +84,8 @@ export const FeatureFlagMapSchema = z.object({
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
   change_request_automerge: z.boolean(),
-  /** Agent Authenticator: agents keep two-factor keys and recovery codes in Kortix and read one-time codes. Off by default. */
-  agent_authenticator: z.boolean(),
+  /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
+  agent_vault: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

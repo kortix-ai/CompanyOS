@@ -1405,13 +1405,13 @@
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
         },
-        "agent_authenticator": {
-          "name": "Autenticatore per agenti",
-          "description": "Gli agenti hanno la propria app di autenticazione: il connettore Kortix Agent Authenticator conserva chiavi a due fattori e codici di recupero, cifrati in Kortix, e fornisce all'agente un codice alla volta per accedere a qualsiasi sito che supporti un'app di autenticazione."
-        },
         "agent_rail": {
           "name": "Barra degli agenti",
-          "description": "Su desktop, la barra elenca il progetto e i suoi agenti principali (prima My Kortix). Un agente apre la propria barra laterale: Nuova sessione, una sezione Personalizza con le sue pagine e le sue sessioni. Il progetto apre le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e ogni pagina di Personalizza."
+          "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."
+        },
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Un gestore di password per gli agenti, come 1Password: ogni agente ha la propria cassaforte di accessi, password, chiavi a due fattori, codici di recupero e note sicure, cifrata in Kortix, e la usa per accedere ai siti."
         }
       },
       "channelsSwitch": {
@@ -1844,6 +1844,7 @@
         "discord": "Discord",
         "teams": "Teams",
         "email": "E-mail",
+        "phone": "Telefono",
         "scheduled": "Programmato",
         "webhook": "Webhook",
         "event": "Evento del connettore",
@@ -2008,23 +2009,17 @@
       "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Imposta primary: true, così compare nella barra laterale."
     },
     "agentRail": {
-      "navigation": "Progetto e agenti",
-      "project": "Progetto",
-      "projectHint": "{name}: pagine condivise e Personalizza",
+      "navigation": "Agenti e pagine condivise",
       "reviewCount": "Revisione, {count} in attesa",
-      "shared": "Condiviso",
       "allSessions": "Tutte le sessioni",
       "agentRows": {
         "instructions": "Istruzioni",
         "triggers": "Trigger",
         "connectors": "Connettori",
         "skills": "Skill",
-        "files": "File",
         "apps": "App",
         "subagents": "Subagenti",
-        "people": "Persone",
-        "runtime": "Modello e sandbox",
-        "advanced": "Avanzate"
+        "people": "Persone"
       }
     }
   },
@@ -3348,6 +3343,22 @@
       "repo": "I tuoi agenti, skill e memoria in un repository tutto tuo.",
       "approve": "Gli agenti fanno il lavoro. Tu approvi cosa va online.",
       "worksWith": "Funziona con gli strumenti che il tuo team usa già"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Accedi a Kortix",
+        "signup": "Conferma la tua email",
+        "recovery": "Reimposta la password",
+        "invite": "Accetta l’invito",
+        "emailChange": "Conferma la nuova email"
+      },
+      "description": "Continua per completare. Questo passaggio impedisce agli scanner di sicurezza email di usare il tuo link prima di te.",
+      "continue": "Continua",
+      "continuing": "Continuazione…",
+      "invalid": {
+        "title": "Questo link è incompleto",
+        "description": "Richiedi una nuova email dalla pagina di accesso."
+      }
     }
   },
   "onboarding": {
@@ -21685,7 +21696,8 @@
       "text00142d9144be": "Nuovo trigger di evento",
       "text090d928adff1": "Cerca trigger di eventi",
       "text35576b2f227e": "Ancora nessun trigger di evento",
-      "text3eca5ea78f9c": "Creane uno per far partire un agente quando in questo workspace viene registrato un evento."
+      "text3eca5ea78f9c": "Creane uno per far partire un agente quando in questo workspace viene registrato un evento.",
+      "textPhoneChannel": "Telefono"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22160,7 +22172,12 @@
     "estimateInfoLabel": "Informazioni su questa stima",
     "estimateDetail": "Chiamate al modello riuscite valutate ai prezzi di listino pubblici. Le richieste non riuscite e i modelli senza un prezzo noto non hanno prezzo.",
     "estimateRateVersion": "Listino: {version}",
-    "llmEstimateLabel": "Stima LLM:"
+    "llmEstimateLabel": "Stima LLM:",
+    "agentCaps": "Limiti per agente",
+    "agentCapsHint": "Ogni sessione dell'agente, in crediti",
+    "groupCaps": "Limiti per gruppo",
+    "groupCapsHint": "Tutti i membri del gruppo insieme, in crediti",
+    "capsCompose": "Ogni limite che si applica a una richiesta è vincolante. Il più specifico viene controllato per primo: agente, membro, gruppo, poi il workspace."
   },
   "triggerComposer": {
     "programInputPlaceholder": "Vuoto: il programma legge i dati del trigger come JSON",
@@ -22586,7 +22603,7 @@
     "statusNoTools": "Nessuno strumento",
     "connectAccount": "Connetti",
     "notSignedIn": "Accesso non effettuato",
-    "perAgentKeyRings": "Ogni agente ha il proprio portachiavi",
+    "perAgentVaults": "Ogni agente ha la propria cassaforte",
     "credentialRejected": "Credenziale rifiutata: sostituiscila",
     "deliveryEmailFailed": "{count, plural, one {Un’email non è riuscita {time}} other {# email non riuscite, l’ultima {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un messaggio non è riuscito {time}} other {# messaggi non riusciti, l’ultimo {time}}}",
@@ -22823,7 +22840,56 @@
     "otherWaysLead": "Altri modi:",
     "typeFilterKortix": "Kortix",
     "scopeAll": "Tutti",
-    "scopeAdded": "Aggiunti"
+    "scopeAdded": "Aggiunti",
+    "vaultTitle": "Casseforti degli agenti",
+    "vaultDescription": "Ogni agente accede con i propri account. Affida qui un accesso a un agente: questa pagina non mostra più la password, e l'agente la legge solo quando accede. Ciò che ha affidato una persona può essere modificato dalle persone; gli accessi propri di un agente si possono solo rimuovere.",
+    "vaultAddLogin": "Aggiungi accesso",
+    "vaultNoAgents": "In kortix.yaml non è ancora dichiarato nessun agente.",
+    "vaultAgent": "Agente",
+    "vaultEmpty": "{agent} non ha ancora accessi",
+    "vaultHasPassword": "Password",
+    "vaultHas2fa": "2FA",
+    "vaultHasNote": "Nota",
+    "vaultRecoveryCodes": "{count, plural, one {# codice di recupero} other {# codici di recupero}}",
+    "vaultRemove": "Rimuovi",
+    "vaultAddTitle": "Aggiungi un accesso per {agent}",
+    "vaultAddDescription": "Il sito, il nome utente e la password con cui l'agente accede. Va bene anche solo una nota sicura.",
+    "vaultSite": "Sito",
+    "vaultSitePlaceholder": "github.com",
+    "vaultLogin": "Utente",
+    "vaultLoginPlaceholder": "Email o nome utente",
+    "vaultPassword": "Password",
+    "vaultNote": "Nota sicura",
+    "vaultCancel": "Annulla",
+    "vaultSave": "Salva nella cassaforte",
+    "vaultSaved": "Salvato nella cassaforte di {agent}",
+    "vaultRemoveTitle": "Rimuovere {label}?",
+    "vaultRemoveDescription": "{agent} perde questo elemento e ogni segreto al suo interno: password, nota, chiave a due fattori e codici di recupero.",
+    "vaultPendingApproval": "Salvato quando una persona lo approva",
+    "vaultPointer": "Gli accessi con cui i tuoi agenti entrano nei siti web sono in",
+    "vaultPointerLink": "Kortix Vault",
+    "vaultUpdated": "Aggiornato nella cassaforte di {agent}",
+    "vaultRemoved": "{label} rimosso",
+    "vaultRemovePendingApproval": "Rimosso quando una persona lo approva",
+    "vaultNeedsAdmin": "Solo chi amministra i connettori può vedere e affidare gli accessi degli agenti.",
+    "vaultLoadFailed": "Impossibile caricare le casseforti",
+    "vaultRetry": "Riprova",
+    "vaultAddedByPerson": "Affidato",
+    "vaultEdit": "Modifica {label}",
+    "vaultEditTitle": "Modifica {label}",
+    "vaultEditDescription": "Lascia un campo vuoto per mantenere il valore salvato.",
+    "vaultRemoveItem": "Rimuovi {label}",
+    "vaultName": "Nome",
+    "vaultNamePlaceholder": "Wi-Fi dell'ufficio",
+    "vaultKeepPassword": "Lascia vuoto per mantenere la password salvata",
+    "vaultKeepNote": "Lascia vuoto per mantenere la nota salvata",
+    "phoneHeroTitle": "Dai all'agente un numero di telefono",
+    "phoneHeroLede": "Le persone scrivono e chiamano il numero. L'agente risponde, scrive, chiama, preme tasti e trasferisce le chiamate.",
+    "phoneGateName": "Telefono",
+    "phoneGateDescription": "Dai all'agente un numero di telefono: messaggi e chiamate lo raggiungono, e lui risponde e richiama.",
+    "mockPhoneContact": "Maya",
+    "mockPhoneAsk": "Puoi spostare il mio appuntamento delle 15 a venerdì?",
+    "mockPhoneReply": "Fatto. Venerdì alle 15 è prenotato e il nuovo invito è nella tua casella."
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -25870,6 +25936,65 @@
     "removeKeeps": "Rimuove l'account da Kortix. {address} resta nel tuo account Resend.",
     "removed": "Casella rimossa"
   },
+  "phoneNumbers": {
+    "defaultLabel": "Telefono",
+    "addTitle": "Aggiungi un numero di telefono",
+    "addDescription": "Dai un nome all'account e scegli chi può usarlo, poi scegli il numero.",
+    "labelHint": "Il nome che persone e agenti vedono per questo numero.",
+    "nameFirst": "Prima dai un nome all'account.",
+    "sourceManaged": "Compra un numero tramite Kortix",
+    "sourceManagedHint": "Kortix lo compra sul suo account operatore. I crediti dello spazio di lavoro pagano l'attivazione, il canone ogni 30 giorni, i messaggi e le chiamate.",
+    "sourceOwn": "Usa il tuo account Telnyx",
+    "sourceOwnHint": "Kortix instrada qui un numero del tuo account Telnyx o ne compra uno lì. Telnyx ti addebita direttamente.",
+    "apiKeyLabel": "Chiave API di Telnyx",
+    "apiKeyPlaceholder": "KEY…",
+    "ownNumberLabel": "Un numero del tuo account Telnyx",
+    "ownNumberHint": "Lascia vuoto per comprare un nuovo numero nel tuo account Telnyx.",
+    "country": "Paese",
+    "typeLabel": "Tipo",
+    "typeLocal": "Locale",
+    "typeTollFree": "Numero verde",
+    "areaCode": "Prefisso",
+    "search": "Cerca",
+    "noMatches": "Nessun numero corrisponde. Prova un altro prefisso.",
+    "pickNumber": "Scegli un numero",
+    "addNumber": "Aggiungi numero",
+    "added": "{number} è pronto.",
+    "homeManaged": "Kortix",
+    "homeOwn": "Il tuo account Telnyx",
+    "settingsMenu": "Impostazioni del numero",
+    "settingsTitle": "Impostazioni di {number}",
+    "settingsDescription": "Cosa fa una chiamata al numero, chi raggiunge l'agente e chi l'agente può contattare per primo.",
+    "callsLabel": "Chiamate a questo numero",
+    "callsAgent": "Risponde l'agente",
+    "callsStream": "Trasmetti al server dell'agente",
+    "callsForward": "Inoltra a un altro numero",
+    "callsVoicemail": "Segreteria",
+    "callsReject": "Rifiuta la chiamata",
+    "forwardTo": "Inoltra a",
+    "streamPort": "Porta del server",
+    "streamPortHelp": "L'audio della chiamata va a un server WebSocket che il tuo agente esegue nella sua sessione su questa porta (PCM16, 16 kHz).",
+    "greeting": "Messaggio della segreteria",
+    "greetingPlaceholder": "Ciao, hai raggiunto il nostro numero. Lascia un messaggio dopo il segnale.",
+    "outboundLabel": "Primo contatto",
+    "outboundReplies": "Solo risposte: l'agente scrive e chiama solo chi ha contattato prima questo numero",
+    "outboundAny": "Qualsiasi numero: l'agente può scrivere e chiamare chiunque per primo",
+    "restrictedLabel": "Solo questi numeri raggiungono l'agente",
+    "restrictedHint": "Un numero per riga, come +14155550123.",
+    "saved": "Salvato.",
+    "invalidNumber": "{value} non è un numero di telefono. Usa il formato +14155550123.",
+    "invalidPort": "{value} non è una porta da 1024 a 65535.",
+    "removeReleases": "{number} torna all'operatore e non si può recuperare.",
+    "removeKeeps": "{number} resta nel tuo account Telnyx. Kortix smette di instradarlo.",
+    "removed": "Il numero è rimosso.",
+    "heroCount": "{count, plural, one {# numero di telefono} other {# numeri di telefono}}",
+    "heroManage": "Gestisci numeri",
+    "heroAdd": "Aggiungi un numero di telefono",
+    "heroAddAnother": "Aggiungi un altro numero",
+    "heroStatus": "Attivo",
+    "cancel": "Annulla",
+    "save": "Salva"
+  },
   "connectorPolicySets": {
     "rulesFor": "Regole per",
     "baseRules": "Regole di base",
@@ -27623,7 +27748,11 @@
   },
   "gatewayBudgets": {
     "capWorkspace": "Limita la spesa del gateway per questo workspace.",
-    "capMember": "Limita la spesa del gateway per {who}."
+    "capMember": "Limita la spesa del gateway per {who}.",
+    "agentCap": "Limite per agente",
+    "groupCap": "Limite per gruppo",
+    "capAgent": "Limita la spesa del gateway per ogni sessione dell'agente {who}.",
+    "capGroup": "Limita la spesa complessiva del gateway dei membri del gruppo {who}."
   },
   "connectSignIn": {
     "openSignIn": "Apri l'accesso a {app}",

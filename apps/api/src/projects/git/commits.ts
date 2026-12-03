@@ -2,6 +2,8 @@
 // separators, LOG_FORMAT, parseLogStdout, decodeStatusChar). branches.ts
 // imports FIELD_SEP for its branch listing.
 
+import { structuredPatch } from 'diff';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { validateRef, validateSha } from '../git-ref';
 import {
@@ -518,6 +520,64 @@ export async function getCommitDiff(
   );
 
   return { hash: sha, parent: ids[1] ?? null, patch: result.stdout };
+}
+
+/** Git's blob id of `bytes`: sha1 over `blob <length>\0` and the bytes. */
+export function gitBlobId(bytes: Uint8Array): string {
+  return createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
+}
+
+/** True when git's `-I` / numstat reads `bytes` as binary: a NUL byte in its first 8,000 bytes. */
+export function looksBinary(bytes: Uint8Array): boolean {
+  return bytes.subarray(0, 8000).includes(0);
+}
+
+/** A hunk range as git prints it: `start` when it holds one line, the line before when it holds none. */
+const hunkRange = (start: number, lines: number) => (lines === 0 ? `${start - 1},0` : lines === 1 ? `${start}` : `${start},${lines}`);
+
+/**
+ * One file's change in the format of `git diff-tree -p` (no renames, mode
+ * 100644 on both sides): the `diff --git` header, `new file` / `deleted
+ * file`, the `index` line of the two blob ids, and unified hunks with 3 lines
+ * of context, or `Binary files … differ`. `old` is null for an added file,
+ * `new` null for a deleted one. Answers the patch and git's numstat counts
+ * (0 and 0 for a binary file, as `--numstat` prints `-`). Diffs of a store
+ * without git (the config volume) use it, so the file routes answer one patch
+ * format whatever the store.
+ */
+export function fileChangePatch(
+  path: string,
+  oldBytes: Uint8Array | null,
+  newBytes: Uint8Array | null,
+): { patch: string; status: 'added' | 'deleted' | 'modified'; additions: number; deletions: number } {
+  const status = oldBytes === null ? 'added' : newBytes === null ? 'deleted' : 'modified';
+  const oldId = oldBytes ? gitBlobId(oldBytes).slice(0, 7) : '0000000';
+  const newId = newBytes ? gitBlobId(newBytes).slice(0, 7) : '0000000';
+  const header = [`diff --git a/${path} b/${path}`];
+  if (status === 'added') header.push('new file mode 100644', `index ${oldId}..${newId}`);
+  else if (status === 'deleted') header.push('deleted file mode 100644', `index ${oldId}..${newId}`);
+  else header.push(`index ${oldId}..${newId} 100644`);
+  const before = oldBytes ?? new Uint8Array();
+  const after = newBytes ?? new Uint8Array();
+  if (looksBinary(before) || looksBinary(after)) {
+    const a = oldBytes ? `a/${path}` : '/dev/null';
+    const b = newBytes ? `b/${path}` : '/dev/null';
+    return { patch: `${[...header, `Binary files ${a} and ${b} differ`].join('\n')}\n`, status, additions: 0, deletions: 0 };
+  }
+  const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  const { hunks } = structuredPatch(path, path, decode(before), decode(after), '', '', { context: 3 });
+  if (hunks.length === 0) return { patch: `${header.join('\n')}\n`, status, additions: 0, deletions: 0 };
+  const lines = [...header, oldBytes ? `--- a/${path}` : '--- /dev/null', newBytes ? `+++ b/${path}` : '+++ /dev/null'];
+  let additions = 0;
+  let deletions = 0;
+  for (const hunk of hunks) {
+    lines.push(`@@ -${hunkRange(hunk.oldStart, hunk.oldLines)} +${hunkRange(hunk.newStart, hunk.newLines)} @@`, ...hunk.lines);
+    for (const line of hunk.lines) {
+      if (line.startsWith('+')) additions += 1;
+      else if (line.startsWith('-')) deletions += 1;
+    }
+  }
+  return { patch: `${lines.join('\n')}\n`, status, additions, deletions };
 }
 
 /**

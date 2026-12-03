@@ -1,7 +1,8 @@
 /**
  * A fake Platinum for the config volume's read routes, served at `fetch`:
- * files per version (`GET …/files/content?path&at`) and listings
- * (`GET …/files?path&recursive&at`). For database integration tests of the
+ * files per version (`GET …/files/content?path&at`), listings
+ * (`GET …/files?path&recursive&at`) and the version list (`GET …/commits`,
+ * `GET …/commits/:id`). For database integration tests of the
  * compiled config cache: no network, no key, no real sleep.
  *
  * Answers as Platinum does: `404 volume_not_found`, `404 commit_not_found`,
@@ -37,6 +38,33 @@ export interface FakePlatinum {
   gate(): { pending: () => number; release: () => void };
   install(): void;
   uninstall(): void;
+}
+
+/**
+ * Platinum's version routes over `ids` (oldest first): `GET …/commits?limit&before`
+ * lists newest first, older than `before`; `GET …/commits/:id` answers one.
+ * Version `i` was made at minute `i` of 2026-01-01; it names no author and no
+ * message, as production Platinum.
+ */
+function commitsAnswer(ids: string[], id: string | undefined, query: URLSearchParams): Response {
+  const commit = (i: number) => ({
+    id: ids[i]!,
+    kind: 'commit',
+    author: { kind: 'system', id: null },
+    on_behalf_of: null,
+    message: null,
+    created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
+    parent_id: i > 0 ? ids[i - 1]! : null,
+  });
+  if (id !== undefined) {
+    const i = ids.indexOf(id);
+    return i < 0 ? Response.json({ error: 'commit_not_found', code: 'commit_not_found' }, { status: 404 }) : Response.json(commit(i));
+  }
+  const before = query.get('before');
+  const end = before ? ids.indexOf(before) : ids.length;
+  const limit = Number(query.get('limit') ?? 100);
+  const listed = ids.slice(0, Math.max(end, 0)).map((_, i) => commit(i)).reverse().slice(0, limit);
+  return Response.json({ commits: listed });
 }
 
 export function fakePlatinum(): FakePlatinum {
@@ -80,6 +108,7 @@ export function fakePlatinum(): FakePlatinum {
     }
     const versions = volumes.get(volumeId ?? '');
     if (!versions) return refuse(404, 'volume_not_found');
+    if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams);
     const files = versions.get(url.searchParams.get('at') ?? '');
     if (!files) return refuse(404, 'commit_not_found');
     if (method !== 'GET') return refuse(400, 'unhandled');

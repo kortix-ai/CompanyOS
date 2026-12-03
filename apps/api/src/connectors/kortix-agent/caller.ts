@@ -72,16 +72,16 @@ export async function callerRing(input: { projectId: string; sessionId: string |
     if (!session) throw new UnknownCaller('the calling session is not a session of this workspace');
     // A name kortix.yaml could not declare (its agent slug rule) never keys a ring.
     const agent = agentSlug(session.agentName);
-    if (!agent) throw new UnknownCaller('the calling session names an agent Kortix Vault does not accept');
+    if (!agent) throw new UnknownCaller('the calling session names an agent Kortix does not accept here');
     if (isMyKortixAgentName(agent)) {
-      if (!session.createdBy) throw new UnknownCaller('this My Kortix session names no person, so it has no vault');
+      if (!session.createdBy) throw new UnknownCaller('this My Kortix session names no person, so it has no vault or wallet of its own');
       return { key: ringKey('agent', agent, session.createdBy), owner: 'My Kortix of the person who started this session', personId: null };
     }
     return { key: ringKey('agent', agent), owner: `agent ${agent}`, personId: null };
   }
   if (input.agent) {
     const agent = agentSlug(input.agent);
-    if (!agent || isMyKortixAgentName(agent)) throw new UnknownCaller('the calling token names an agent Kortix Vault does not accept');
+    if (!agent || isMyKortixAgentName(agent)) throw new UnknownCaller('the calling token names an agent Kortix does not accept here');
     return { key: ringKey('agent', agent), owner: `agent ${agent}`, personId: null };
   }
   if (input.userId) return { key: ringKey('person', input.userId), owner: 'you (a call outside an agent session)', personId: input.userId };

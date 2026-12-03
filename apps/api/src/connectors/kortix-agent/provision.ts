@@ -9,7 +9,7 @@ import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { resolveConnectionCredentialValue, upsertConnectionCredential } from '../credentials';
 import { upsertConnectorInManifest } from '../manifest-crud';
-import { KORTIX_AGENT_SLUGS, kortixAgentMcpUrl, kortixAgentServiceForUrl, type KortixAgentService } from './host';
+import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl, type KortixAgentService } from './host';
 import { encodeAccountState } from './state';
 
 export async function ensureKortixAgentAccount(input: {
@@ -59,7 +59,8 @@ export async function kortixAgentAccountRefusal(input: {
   label: string;
 }): Promise<string | null> {
   if (input.providerType !== 'mcp') return null;
-  if (!kortixAgentServiceForUrl(String((input.config as { url?: unknown } | null)?.url ?? ''))) return null;
+  const service = kortixAgentServiceForUrl(String((input.config as { url?: unknown } | null)?.url ?? ''));
+  if (!service) return null;
   const [other] = await db
     .select({ label: connectorConnections.label })
     .from(connectorConnections)
@@ -75,33 +76,34 @@ export async function kortixAgentAccountRefusal(input: {
     )
     .limit(1);
   return other
-    ? 'Kortix Vault keeps one account: inside it every agent, and every person calling on their own, has a private vault. Use that account.'
+    ? `${KORTIX_AGENT_TITLES[service]} keeps one account: inside it every agent, and every person calling on their own, has a private ${service === 'payments' ? 'wallet' : 'vault'}. Use that account.`
     : null;
 }
 
 /**
- * Kortix Vault in the workspace, installed when its flag turns on: written to
- * kortix.yaml like a catalog install, after which sync mints the account and
- * every agent may call it (./host.ts `isPerCallerConnectorSlug`). Does nothing
- * when the workspace already has it under any slug. Never throws: the flag
- * stays on, and a person can still install it from the catalog.
+ * A Kortix agent service in the workspace, installed when its flag turns on
+ * (`agent_vault`, `agent_payments`): written to kortix.yaml like a catalog
+ * install, after which sync mints the account and every agent may call it
+ * (./host.ts `isPerCallerConnectorSlug`). Does nothing when the workspace
+ * already has it under any slug. Never throws: the flag stays on, and a
+ * person can still install it from the catalog.
  */
-export async function installKortixVault(projectId: string, accountId: string): Promise<void> {
+export async function installKortixAgentService(service: KortixAgentService, projectId: string, accountId: string): Promise<void> {
   try {
     const rows = await db
       .select({ providerType: connectors.providerType, config: connectors.config })
       .from(connectors)
       .where(eq(connectors.projectId, projectId));
-    if (rows.some((r) => r.providerType === 'mcp' && kortixAgentServiceForUrl(String((r.config as { url?: unknown } | null)?.url ?? '')) === 'vault')) return;
+    if (rows.some((r) => r.providerType === 'mcp' && kortixAgentServiceForUrl(String((r.config as { url?: unknown } | null)?.url ?? '')) === service)) return;
     const result = await upsertConnectorInManifest(projectId, accountId, {
-      slug: KORTIX_AGENT_SLUGS.vault.replace(/_/g, '-'),
-      name: 'Kortix Vault',
+      slug: KORTIX_AGENT_SLUGS[service].replace(/_/g, '-'),
+      name: KORTIX_AGENT_TITLES[service],
       provider: 'mcp',
-      url: kortixAgentMcpUrl('vault'),
+      url: kortixAgentMcpUrl(service),
       create_only: true,
     });
-    if (!result.ok) logger.warn('[kortix-vault] install on flag failed', { projectId, error: result.error });
+    if (!result.ok) logger.warn('[kortix-agent] install on flag failed', { service, projectId, error: result.error });
   } catch (error) {
-    logger.warn('[kortix-vault] install on flag failed', { projectId, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[kortix-agent] install on flag failed', { service, projectId, error: error instanceof Error ? error.message : String(error) });
   }
 }

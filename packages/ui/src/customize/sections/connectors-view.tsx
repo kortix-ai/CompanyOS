@@ -159,6 +159,7 @@ import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oau
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
 import { useAddRequest } from './use-add-request';
+import { isKortixPayments, PaymentCardsSection } from './payment-cards';
 import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
 import { AudienceText } from './view/audience-badge';
@@ -876,6 +877,10 @@ export function ConnectionsList({
 
       {isKortixVault(connector.slug) && rows.length > 0 ? (
         <VaultItemsSection projectId={projectId} slug={connector.slug} disabled={disabled} />
+      ) : null}
+
+      {isKortixPayments(connector.slug) && rows.length > 0 ? (
+        <PaymentCardsSection projectId={projectId} slug={connector.slug} disabled={disabled} />
       ) : null}
 
       {accountId && shareTarget ? (

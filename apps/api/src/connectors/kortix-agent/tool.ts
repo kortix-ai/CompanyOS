@@ -23,6 +23,8 @@ export interface AgentToolContext<D> {
   sleep(ms: number): Promise<void>;
   /** The caller's own key ring (./caller.ts): a tool reads and writes only this one. */
   ring: CallerRing;
+  /** The calling session, as the gateway names it; null for a call outside a session. */
+  sessionId?: string | null;
 }
 
 export interface AgentTool<D = Record<string, unknown>> {

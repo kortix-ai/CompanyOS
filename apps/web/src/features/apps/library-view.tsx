@@ -51,7 +51,6 @@ import {
   CaretRightIcon,
   FolderPlusIcon,
   FunnelSimpleIcon,
-  InfoIcon,
   ListBulletsIcon,
   MagnifyingGlassIcon,
   PlusIcon,
@@ -60,7 +59,6 @@ import {
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useRef, useState } from 'react';
 
-import Link from '@/components/site-link';
 import { AppArtifactCard, AppRow, ArtifactCard, ArtifactRow, CreatingCard } from '@/features/artifacts/artifact-card';
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
 import {
@@ -361,20 +359,7 @@ export function LibraryView({
             <span className="ms-0.5 flex shrink-0">
               <ArtifactFolderActions folder={currentFolder} folders={allFolders} projectId={projectId} />
             </span>
-          ) : (
-            <Hint label={tI18nComplete.raw('text7af023c43013')}>
-              <Link
-                href="/docs/developers#apps-reference"
-                target="_blank"
-                rel="noopener noreferrer"
-                prefetch={false}
-                aria-label={tI18nComplete.raw('text7af023c43013')}
-                className="text-muted-foreground hover:text-foreground flex shrink-0 items-center transition-colors"
-              >
-                <InfoIcon className="size-3.5" aria-hidden />
-              </Link>
-            </Hint>
-          )
+          ) : undefined
         }
       >
         {anything ? (

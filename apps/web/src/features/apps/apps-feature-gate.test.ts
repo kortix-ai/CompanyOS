@@ -219,7 +219,6 @@ for (const [name, experimental] of [
     expect(link?.textContent).toBe('Library');
     expect(host.querySelector('h1')?.textContent).toBe('Library');
     expect(host.textContent).toContain('No artifacts yet');
-    expect(host.querySelector('a[href="/docs/developers#apps-reference"]')).not.toBeNull();
     expect(host.querySelector('[role="switch"], input[type="checkbox"]')).toBeNull();
     expect(host.textContent).not.toMatch(/Enable Apps|Feature flags|Experimental/);
     expect(host.querySelector('a[href*="settings"]')).toBeNull();

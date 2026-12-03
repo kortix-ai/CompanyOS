@@ -420,6 +420,7 @@
     "deleteConnectorPolicySet",
     "deleteCredential",
     "deleteCustomLlmProvider",
+    "deleteDataBoundarySessions",
     "deleteDriveFile",
     "deleteEnv",
     "deleteFile",

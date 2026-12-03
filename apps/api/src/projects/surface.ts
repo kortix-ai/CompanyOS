@@ -96,6 +96,7 @@ export {
   createSession,
   startSession,
   continueSession,
+  deleteSession,
   deliverThroughQueue,
   drainSessionLifecycleQueue,
   resolveProjectAutomationActor,

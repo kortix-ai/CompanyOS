@@ -28,7 +28,8 @@ export async function servedConfigVolumeHead(project: ConfigStoreProject & { met
  *
  * Costs nothing more while the manifest is there. With none, the flag (no
  * query for a project that carries `metadata`) and, flag on, the store's
- * `head()` tell the two apart; flag off adds no git call.
+ * `head()` tell the two apart; flag off adds no git call. A volume read that
+ * failed throws its own error, never this one.
  */
 export async function readAccessManifest(
   project: ConfigStoreProject,
@@ -38,6 +39,11 @@ export async function readAccessManifest(
   const manifest = await source.readManifest(opts);
   if (manifest || !(await configVolumeFlag(project))) return manifest;
   const head = await source.head();
-  if (VOLUME_VERSION_ID.test(head)) throw new ConfigVolumeNoManifestError(project.projectId, head);
-  return null;
+  if (!VOLUME_VERSION_ID.test(head)) return null;
+  // Without `rethrowReadErrors` a failed read also answers null. Read again
+  // strictly: a failure throws as itself, and only a version that holds no
+  // manifest is reported as one.
+  const strict = opts?.rethrowReadErrors ? null : await source.readManifest({ ...opts, rethrowReadErrors: true });
+  if (strict) return strict;
+  throw new ConfigVolumeNoManifestError(project.projectId, head);
 }

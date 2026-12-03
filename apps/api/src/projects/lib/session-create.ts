@@ -102,7 +102,7 @@ import { projectSessionMetadataMerge } from './session-metadata-merge';
 import { transitionSession } from '../session-lifecycle/status-transitions';
 import { mergeSessionSandboxEnv, parseSessionRuntimeContext, reservedRuntimeContextRefusal } from './session-runtime-context';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { servedConfigVolumeHead } from './config-volume-head';
+import { ConfigReadDeadlineError, ConfigVolumeNoManifestError, VOLUME_VERSION_ID } from '../config-source/volume';
 import { AGENT_CHAT_CONTEXT_KEY, startsAgentChat } from './agent-directory';
 import { FRONT_THREAD_CONTEXT_KEY, FRONT_THREAD_METADATA_KEY, sessionIsFrontThread, sessionSpaceAgents, spaceRosterAllows, startsFrontThread } from './front-thread';
 import { SPACE_WATCHER_SOURCE, WATCHER_CONTEXT_KEY } from './space-watch/keys';
@@ -321,12 +321,57 @@ type SessionCreateMetadata = ReturnType<typeof buildSessionCreateMetadata>['meta
 
 /**
  * `project_sessions.metadata.config_version`: the config volume version id
- * (`vc_…`) a session created on a workspace served from its config volume
- * reads its config at. Absent for a session git serves.
+ * (`vc_…`) the create read the agent roster at, on a workspace served from its
+ * config volume. Only the create compile reads it. Absent for a session git
+ * serves. Server-managed (`SERVER_MANAGED_SESSION_METADATA_KEYS`).
  */
 export const SESSION_CONFIG_VERSION_KEY = 'config_version';
 
+/**
+ * The session's config pin: the config volume version the roster was read at
+ * (`loadedAgents.manifest.commit`), so the box compiles the config the create
+ * checked the agent against. Null for a workspace git serves. Under the
+ * last-valid rule that version is the last valid one, never an invalid head.
+ */
+function sessionConfigPin(project: { metadata: unknown }, loadedAgents: LoadedProjectAgents): string | null {
+  const read = loadedAgents.manifest?.commit ?? null;
+  if (!read || !resolveFeatureFlag(project.metadata, 'config_volume')) return null;
+  return VOLUME_VERSION_ID.test(read) ? read : null;
+}
 
+/**
+ * The project's agents, read strictly. A config store that refuses the read
+ * answers a typed error (`sessionConfigReadFailure`); any other failure throws.
+ */
+async function readSessionRoster(
+  project: CreateProjectSessionInput['project'],
+): Promise<SessionCreateStep<{ loadedAgents: LoadedProjectAgents }>> {
+  try {
+    const loadedAgents = await loadProjectAgents(project, {
+      // The same freshness the per-prompt grant read asks for (`MirrorRefresh`):
+      // no `ls-remote` when the branch tip was proven inside the interval.
+      forceRefresh: 'tip-proof',
+      rethrowReadErrors: true,
+    });
+    return { loadedAgents };
+  } catch (err) {
+    const error = sessionConfigReadFailure(err);
+    if (error) return { error };
+    throw err;
+  }
+}
+
+/** The create's answer when the config store refused the roster read; null for any other error. */
+function sessionConfigReadFailure(err: unknown): SessionCreateError | null {
+  if (err instanceof ConfigVolumeNoManifestError) {
+    return { status: 409, body: { error: 'The workspace config has no kortix.yaml.', code: 'config_volume_no_manifest' } };
+  }
+  if (err instanceof ConfigReadDeadlineError) {
+    return { status: 503, body: { error: 'The workspace config could not be read in time.', code: 'config_read_timeout', retry: true } };
+  }
+  // A reader may wrap the store's error: its `cause` chain is searched.
+  return err instanceof Error && err.cause !== undefined ? sessionConfigReadFailure(err.cause) : null;
+}
 
 /**
  * `chat` on: the space the body names, checked, and the sharing it
@@ -609,6 +654,25 @@ async function validateSessionSecretsAllowlist(params: {
 }
 
 /** Resolve the session's agent: explicit request, meta coordinator, manifest or mirrored default. */
+/**
+ * A new thread in a channel with no agent named runs the channel's default
+ * (its first agent) for every caller: CLI, SDK, triggers, integrations. A
+ * fork keeps its source's agent and a child its spawner's choice.
+ */
+async function channelDefaultAgents(
+  input: CreateProjectSessionInput,
+  projectId: string,
+  spaceId: string | null,
+): Promise<readonly string[]> {
+  const { body } = input;
+  const unnamed =
+    !normalizeString(body.agent_name ?? body.agentName) &&
+    body.fork_from_session_id === undefined &&
+    body.parent_session_id === undefined &&
+    !input.callerSessionId;
+  return spaceId && unnamed ? ((await findLiveChannel(projectId, spaceId))?.agents ?? []) : [];
+}
+
 async function resolveSessionAgent(params: {
   input: CreateProjectSessionInput;
   projectId: string;
@@ -622,16 +686,15 @@ async function resolveSessionAgent(params: {
     platformMetaAgent: boolean;
     repositoryAccess: boolean;
     myKortixColleague: boolean;
+    /** {@link SESSION_CONFIG_VERSION_KEY}: the version the roster was read at, or null. */
+    configVersion: string | null;
   }>
 > {
   const { input, projectId } = params;
   const { project, body } = input;
-  const loadedAgents = await loadProjectAgents(project, {
-    // The same freshness the per-prompt grant read asks for (`MirrorRefresh`):
-    // no `ls-remote` when the branch tip was proven inside the interval.
-    forceRefresh: 'tip-proof',
-    rethrowReadErrors: true,
-  });
+  const roster = await readSessionRoster(project);
+  if (roster.error) return { error: roster.error };
+  const { loadedAgents } = roster;
   // The literal "default" is a non-binding legacy sentinel. It must not block
   // the configured project default. This rule applies to every caller,
   // including older triggers and channel adapters that still send the sentinel.
@@ -792,7 +855,8 @@ async function resolveSessionAgent(params: {
     projectId,
   });
 
-  return { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, myKortixColleague };
+  const configVersion = sessionConfigPin(project, loadedAgents);
+  return { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, myKortixColleague, configVersion };
 }
 
 /** The fix for an unnamed or My Kortix child: the field, the CLI flag and the agents to name. */
@@ -2070,23 +2134,10 @@ export async function createProjectSession(input: {
   const { secretsAllowlist } = secretsCheck;
 
   const baseRef = normalizeString(body.base_ref ?? body.baseRef) ?? project.defaultBranch;
-  // A new thread in a channel with no agent named runs the channel's default
-  // (its first agent) for every caller: CLI, SDK, triggers, integrations. A
-  // fork keeps its source's agent and a child its spawner's choice.
-  const channelAgents =
-    requestedSpace.spaceId &&
-    !normalizeString(body.agent_name ?? body.agentName) &&
-    body.fork_from_session_id === undefined &&
-    body.parent_session_id === undefined &&
-    !input.callerSessionId
-      ? ((await findLiveChannel(projectId, requestedSpace.spaceId))?.agents ?? [])
-      : [];
+  const channelAgents = await channelDefaultAgents(input, projectId, requestedSpace.spaceId);
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
-  // The session's config pin: the volume head for a workspace served from its
-  // config volume, none for git (no read at all while the flag is off).
-  const configVersion = await servedConfigVolumeHead(project);
-  const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess } = agent;
+  const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess, configVersion } = agent;
   const colleagueAccessCheck = await checkColleagueAccessForCreate({ input, projectId, colleague: agent.myKortixColleague });
   if (colleagueAccessCheck.error) return { error: colleagueAccessCheck.error };
   const { colleagueAccess } = colleagueAccessCheck;

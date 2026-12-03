@@ -26,8 +26,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const { eq } = await import('drizzle-orm');
-const { accountMembers, projectSessions, projects } = await import('@kortix/db');
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, configVolumes, projectSessions, projects } = await import('@kortix/db');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
 const { projectsView } = await import('../workspaces/rows');
@@ -38,12 +38,13 @@ const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-confi
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { seedProject, seedSession } = await import('./helpers/integration-fixtures');
 const { resetConfigSourceWarnings } = await import('../projects/config-source');
-const { ConfigVolumeNoManifestError } = await import('../projects/config-source/volume');
+const { ConfigReadDeadlineError, ConfigVolumeNoManifestError, setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
 const { gitConfigSource } = await import('../projects/config-source/git');
 const { loadProjectAgents } = await import('../projects/agents');
 const { reconcileStoredSessionAgentGrant, remintGrantForAgentSwitch, agentLaunchableInProject } = await import('../projects/lib/session-token-grant');
 const { loadSessionSecretContext } = await import('../projects/lib/session-secret-context');
-const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
+const { isAgentLaunchableForProject, resolveSessionSecretGrant } = await import('../projects/lib/secret-grant');
+const { readAccessManifest, servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
 const { isSessionConfigDirStale } = await import('../projects/lib/session-reload');
 const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
 const { SESSION_CONFIG_VERSION_KEY } = await import('../projects/lib/session-create');
@@ -159,20 +160,35 @@ async function rejectReason(projectId: string, slug: string) {
   }
 }
 
-/** POST /v1/projects/:id/sessions in `w` as its account owner. */
-async function createIn(w: Awaited<ReturnType<typeof workspace>>) {
+/** A token of a new account owner of `w`, a user in `auth.users` (the session token is minted on its behalf). */
+async function ownerToken(w: Awaited<ReturnType<typeof workspace>>) {
   const owner = crypto.randomUUID();
+  await db.execute(
+    sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES (${owner}::uuid, ${`cvhot-${owner.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`,
+  );
   await insertIntoView(db, accountMembers, { userId: owner, accountId: w.accountId, accountRole: 'owner' });
-  const token = (await createAccountToken({ accountId: w.accountId, userId: owner, name: 'synthetic-config-pin' })).secretKey;
+  return (await createAccountToken({ accountId: w.accountId, userId: owner, name: 'synthetic-config-pin' })).secretKey;
+}
+
+/** POST /v1/projects/:id/sessions in `w` as its account owner, with `metadata` when given. */
+async function createIn(w: Awaited<ReturnType<typeof workspace>>, metadata?: Record<string, unknown>) {
+  const token = await ownerToken(w);
   const res = await app.request(`/v1/projects/${w.projectId}/sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    // A caller cannot choose the pin.
-    body: JSON.stringify({ metadata: { [SESSION_CONFIG_VERSION_KEY]: V(9) } }),
+    body: JSON.stringify(metadata ? { metadata } : {}),
   });
   const body = (await res.json()) as Record<string, unknown>;
-  return { res, body, w };
+  return { res, body, w, token };
 }
+
+/** The id of the one session in `projectId`. */
+const sessionIdOf = async (projectId: string) =>
+  (await db.select().from(projectSessions).where(eq(projectSessions.projectId, projectId)))[0]!.sessionId;
+
+/** The stored metadata of the one session in `projectId`. */
+const sessionMetadata = async (projectId: string) =>
+  ((await db.select().from(projectSessions).where(eq(projectSessions.projectId, projectId)))[0]?.metadata ?? {}) as Record<string, unknown>;
 
 /** The store a reader must have used in `mode`, and the git calls it may make. */
 function expectStore(mode: Mode, got: { git: number }, sideOfAnswer: 'git' | 'vol') {
@@ -239,6 +255,14 @@ describe('2. prompt env push and secret grant', () => {
       if (mode === 'on') expect(remint.git).toBe(0);
     });
   }
+
+  test('on: a caller that omits the row\'s metadata still reads the volume (the store reads the flag itself)', async () => {
+    const w = await workspace('on');
+    const row = await rowOf(w.projectId);
+    const bare = { projectId: w.projectId, repoUrl: row.repoUrl, defaultBranch: row.defaultBranch, manifestPath: row.manifestPath };
+    expect(await resolveSessionSecretGrant({ ...bare, sessionAgent: 'worker' })).toEqual(['VOL_KEY']);
+    expect(await isAgentLaunchableForProject({ ...bare, agentName: 'vol-only' })).toBe(true);
+  });
 });
 
 describe('3. agent switch: agentLaunchableInProject', () => {
@@ -366,12 +390,72 @@ describe('4b. session create over HTTP: the pin is written with the session row'
       const timing = res.headers.get('server-timing') ?? '';
       if (mode === 'on') expect(timing).not.toContain('git;');
       else expect(timing).toContain('git;');
-      const [row] = await db.select().from(projectSessions).where(eq(projectSessions.projectId, w.projectId));
-      const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+      const metadata = await sessionMetadata(w.projectId);
       if (mode === 'on') expect(metadata[SESSION_CONFIG_VERSION_KEY]).toBe(V(1));
       else expect(SESSION_CONFIG_VERSION_KEY in metadata).toBe(false);
     });
   }
+
+  test('an invalid head with a last valid version: the pin is the version the roster was read at, and the box compiles at it', async () => {
+    // V(2) is the head, but its manifest imports a file that does not exist; V(1) is the last valid version.
+    const broken = manifest('vol').replace('default_agent: worker', 'imports: [missing.yaml]\ndefault_agent: worker').replace('  vol-only:', '  later-only:');
+    const w = await workspaceWithVolume(fake, `cvhot-lastvalid-${++labels}`, { [V(1)]: { 'kortix.yaml': manifest('vol') }, [V(2)]: { 'kortix.yaml': broken } });
+    await db.update(configVolumes).set({ lastValidVersionId: V(1) }).where(eq(configVolumes.projectId, w.projectId));
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, w.projectId));
+    await setFlag(w.projectId, true);
+    const row = await rowOf(w.projectId);
+    expect(await servedConfigVolumeHead(row)).toBe(V(2));
+    const created = await createIn({ projectId: w.projectId, accountId: row.accountId, seeded: { project_id: w.projectId, account_id: row.accountId } });
+    expect({ status: created.res.status, body: created.body }).toMatchObject({ status: 201 });
+    const pin = (await sessionMetadata(w.projectId))[SESSION_CONFIG_VERSION_KEY];
+    expect(pin).toBe(V(1));
+    const env = await buildSessionSandboxEnvVars({
+      accountId: row.accountId, projectId: w.projectId, sessionId: await sessionIdOf(w.projectId), userId: crypto.randomUUID(),
+      repoUrl: row.repoUrl, baseRef: row.defaultBranch, agentName: 'worker',
+      defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, projectMetadata: row.metadata, configPin: pin as string,
+    });
+    expect(JSON.stringify(env)).toContain('vol-only');
+  });
+
+  test('a caller cannot write the pin: POST and PATCH with metadata.config_version answer 400, the stored pin is unchanged', async () => {
+    const refused = await createIn(await workspace('on'), { [SESSION_CONFIG_VERSION_KEY]: V(9) });
+    expect({ status: refused.res.status, body: refused.body }).toMatchObject({ status: 400, body: { error: `metadata key is server-managed: ${SESSION_CONFIG_VERSION_KEY}` } });
+    const { w, token } = await createIn(await workspace('on'));
+    const sessionId = await sessionIdOf(w.projectId);
+    for (const value of [V(9), null]) {
+      const res = await app.request(`/v1/projects/${w.projectId}/sessions/${sessionId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ metadata: { [SESSION_CONFIG_VERSION_KEY]: value } }),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await sessionMetadata(w.projectId))[SESSION_CONFIG_VERSION_KEY]).toBe(V(1));
+  });
+
+  test('a roster read past the read deadline: 503 config_read_timeout, no session', async () => {
+    const w = await workspace('on');
+    const expiries: Array<() => void> = [];
+    setConfigReadDeadlineTimer(() => {
+      let expire!: () => void;
+      const expired = new Promise<void>((resolve) => (expire = resolve));
+      expiries.push(expire);
+      return { expired, cancel: () => {} };
+    });
+    const held = fake.gate();
+    try {
+      const outcome = createIn(w);
+      for (let i = 0; i < 500 && held.pending() === 0; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(held.pending()).toBeGreaterThan(0);
+      for (const expire of expiries) expire();
+      const { res, body } = await outcome;
+      expect({ status: res.status, body }).toMatchObject({ status: 503, body: { code: 'config_read_timeout' } });
+    } finally {
+      held.release();
+      setConfigReadDeadlineTimer();
+    }
+    expect(await db.select().from(projectSessions).where(eq(projectSessions.projectId, w.projectId))).toHaveLength(0);
+  });
 });
 
 describe('no manifest on the volume: every reader refuses with the flag on, reads git with it off', () => {
@@ -413,12 +497,26 @@ describe('no manifest on the volume: every reader refuses with the flag on, read
     expect(await agentLaunchableInProject(off.projectId, 'worker')).toBe(true);
   });
 
-  test('session create: flag on refuses and writes no session; flag off creates it from git', async () => {
+  test('session create: flag on answers 409 config_volume_no_manifest and writes no session; flag off creates it from git', async () => {
     const on = await createIn(await empty('on'));
-    expect(on.res.status).toBe(500);
+    expect({ status: on.res.status, body: on.body }).toMatchObject({ status: 409, body: { code: 'config_volume_no_manifest' } });
     expect(await db.select().from(projectSessions).where(eq(projectSessions.projectId, on.w.projectId))).toHaveLength(0);
     const off = await createIn(await empty('off'));
     expect(off.res.status).toBe(201);
+  });
+
+  test('a failed volume read is reported as a read failure, never as a missing manifest', async () => {
+    const w = await workspace('on');
+    const row = await rowOf(w.projectId);
+    // Every manifest read fails: the lenient read answers null, the strict one throws the store's error.
+    fake.inject(/kortix\.yaml/, 500, 'internal', 10);
+    try {
+      const err = await thrown(() => readAccessManifest(row));
+      expect(err).not.toBeNull();
+      expect(noManifest(err)).toBe(false);
+    } finally {
+      fake.clearFaults();
+    }
   });
 
   test('webhook: flag on, no webhook exists; flag off, git\'s webhook does', async () => {

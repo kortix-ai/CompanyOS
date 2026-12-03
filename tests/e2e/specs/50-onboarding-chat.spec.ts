@@ -276,7 +276,10 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
     test.setTimeout(300_000);
     const user = await freshUserWithProject();
     try {
-      await page.addInitScript(() => localStorage.setItem('kortix:signup-channel', 'slack'));
+      // Only on a browser with no answer yet, so the email case below can replace it.
+      await page.addInitScript(() => {
+        if (!localStorage.getItem('kortix:signup-channel')) localStorage.setItem('kortix:signup-channel', 'slack');
+      });
       await installBrowserSessionDirect(page, user.session, `/workspaces/${user.projectId}`, authOptions);
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('progressbar', { name: /^Step 1 of [34]$/ })).toBeVisible();
@@ -289,13 +292,12 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
         await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
       }
       await expect(chatStep).toBeVisible();
-      await expect(page.getByRole('button', { name: /^(Add to|Set up) Slack$/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /^(Add to|Set up) Slack$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
       await expect(heading(page, 'Bring your tools')).toBeVisible();
 
       // An email answer is no team chat: the setup goes straight to the apps.
-      await page.addInitScript(() => localStorage.setItem('kortix:signup-channel', 'email'));
-      // Init scripts run in order, so this one overwrites the Slack answer.
+      await page.evaluate(() => localStorage.setItem('kortix:signup-channel', 'email'));
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('progressbar', { name: /^Step 1 of [23]$/ })).toBeVisible();

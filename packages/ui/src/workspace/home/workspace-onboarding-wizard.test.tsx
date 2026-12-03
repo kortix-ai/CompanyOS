@@ -39,6 +39,8 @@ const { createRoot } = await import("react-dom/client");
 
 const PROJECT = "synthetic-workspace";
 let models: Array<{ enabled: boolean; available: boolean }> = [];
+/** Holds the model read open until a test resolves it. */
+let modelsGate: Promise<void> | null = null;
 let connectors: AdminConnector[] = [];
 let extraCatalog: DiscoverConnector[] = [];
 let installedProfiles: string[] | undefined;
@@ -74,7 +76,10 @@ mock.module("@kortix/sdk", () => ({
   ...sdk,
   setWorkspaceOnboardingProfile: saveProfile,
   setWorkspaceOnboardingComplete: stamp,
-  getWorkspaceModelPicker: async () => ({ models }),
+  getWorkspaceModelPicker: async () => {
+    await modelsGate;
+    return { models };
+  },
   listConnectors: async () => ({ connectors }),
   listDiscoverConnectors: async () => ({ items: catalog(), hasMore: false }),
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
@@ -203,6 +208,7 @@ async function type(input: HTMLInputElement, value: string) {
 afterEach(async () => {
   await act(async () => root.render(null));
   models = [];
+  modelsGate = null;
   connectors = [];
   extraCatalog = [];
   installedProfiles = undefined;
@@ -239,6 +245,26 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
   expect(heading()).toBe("Connect a model");
   expect(progress()).toBe("Step 2 of 3");
+});
+
+test("a model read that lands while the profile saves still skips the model step", async () => {
+  models = [{ enabled: true, available: true }];
+  let releaseModels = () => {};
+  modelsGate = new Promise((resolve) => (releaseModels = resolve));
+  let releaseSave = () => {};
+  saveProfile.mockImplementationOnce(async (_id, profile) => {
+    await new Promise<void>((resolve) => (releaseSave = resolve));
+    return project({ onboarding: profile });
+  });
+  await render();
+
+  await click("Engineering");
+  await act(async () => releaseModels());
+  await settle();
+  await act(async () => releaseSave());
+  await settle();
+
+  expect(heading()).toBe("Bring your tools");
 });
 
 test("switching workspace resets the step and the selected apps", async () => {

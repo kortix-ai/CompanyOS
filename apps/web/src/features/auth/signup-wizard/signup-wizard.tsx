@@ -26,6 +26,7 @@ import {
   type OnboardingArtLabels,
 } from '@kortix/ui/workspace/home/onboarding-art';
 import {
+  forgetSignupChannel,
   rememberSignupChannel,
   type SignupChannel,
 } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
@@ -163,7 +164,24 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
               <p className="text-muted-foreground mt-3 text-base text-pretty">{description}</p>
 
               {step === 'team' ? (
-                <ChannelPicker value={channel} onPick={pickChannel} />
+                <>
+                  <ChannelPicker value={channel} onPick={pickChannel} />
+                  {/* No answer needed to make an account: setup then offers no
+                      chat, so an answer picked before (then Back) is dropped. */}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="text-muted-foreground mt-4 w-full"
+                    onClick={() => {
+                      setChannel(null);
+                      forgetSignupChannel();
+                      go(STEPS.length - 1);
+                    }}
+                  >
+                    {t('skipIntro')}
+                  </Button>
+                </>
               ) : (
                 <>
                   <Button

@@ -131,13 +131,15 @@ function WorkspaceOnboardingWizardState({
   const back = index > 0 ? () => go(steps[index - 1]) : undefined;
   const next = () => go(steps[Math.min(index + 1, steps.length - 1)]);
 
-  // A saved profile resumes on the model step. When the first model read
-  // finds a runnable model, there is nothing to do there: skip it, once. A
-  // model connected later, on the step, shows as ready and waits for Continue.
-  const [modelsRead, setModelsRead] = useState(false);
-  if (!modelsRead && !models.loading) {
-    setModelsRead(true);
-    if (step === "model" && models.ready > 0) setStep(chat ? "chat" : "apps");
+  // The model step can be reached before the model read lands: a saved
+  // profile resumes on it, and a profile save that started before the read
+  // advances with the step list of that moment. The first time the step shows
+  // with the read settled, a runnable model skips it. A model connected later,
+  // on the step, shows as ready and waits for Continue.
+  const [modelChecked, setModelChecked] = useState(false);
+  if (!modelChecked && step === "model" && !models.loading) {
+    setModelChecked(true);
+    if (models.ready > 0) setStep(chat ? "chat" : "apps");
   }
 
   const chatName = chat === "teams" ? t("chat.teams") : "Slack";
@@ -631,7 +633,6 @@ type AppsView = {
   connectors: AdminConnector[];
   slackInstalled: boolean;
   slackInstallUrl: string | null;
-  connected: number;
   refresh: () => void;
 };
 
@@ -657,8 +658,6 @@ function useWorkspaceApps(projectId: string): AppsView {
   });
   const connectors = connectorsQuery.data?.connectors ?? [];
   const slackInstalled = Boolean(slackInstall.data);
-  const connectedApps = new Set(connectors.filter((connector) => connectorState(connector) === "connected").map((connector) => connector.name.trim().toLowerCase()));
-  if (slackInstalled) connectedApps.add("slack");
   return {
     loading: connectorsQuery.isLoading || slackInstall.isLoading,
     failed: connectorsQuery.isError || slackInstall.isError,
@@ -667,7 +666,6 @@ function useWorkspaceApps(projectId: string): AppsView {
     slackInstallUrl: slackMode.data?.oauth_available
       ? slackMode.data.install_url
       : null,
-    connected: connectedApps.size,
     refresh: () => {
       void connectorsQuery.refetch();
       void slackInstall.refetch();

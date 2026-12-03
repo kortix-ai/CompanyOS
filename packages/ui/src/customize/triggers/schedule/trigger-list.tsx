@@ -20,7 +20,7 @@ import { Fragment, type ReactNode } from 'react';
 import { describeNextRun, describeWhen, triggerName, triggerSubtitle } from './schedule-copy';
 import { TriggerTile } from './trigger-tile';
 
-/** "next in 5 minutes", "next in 3 hours", "next in 2 days"; "On event" for webhooks and app events; "Paused" while paused. */
+/** "next in 5 minutes", "next in 3 hours", "next in 2 days"; "On call" for a webhook; "On event" for every event trigger; "Paused" while paused. */
 export function nextRunLabel(
   trigger: Pick<ProjectTrigger, 'type' | 'enabled' | 'next_fire_at' | 'next_cron_at' | 'auto_paused_at' | 'auto_paused_code'>,
   t: UiTranslator,
@@ -36,6 +36,8 @@ export function nextRunLabel(
   }
   // An auto-pause (KRTX-1721) is runtime state: the manifest still says enabled.
   if (!trigger.enabled || trigger.auto_paused_at) return t.raw('texte159b06187d3');
+  // Say what fires it: a webhook runs when it is called, any other trigger but a schedule on an event.
+  if (trigger.type === 'webhook') return t.raw('triggerOnCall');
   if (trigger.type !== 'cron') return t.raw('text84b05fbb7f76');
   const iso = trigger.next_cron_at ?? trigger.next_fire_at;
   if (!iso || Number.isNaN(Date.parse(iso))) return '—';

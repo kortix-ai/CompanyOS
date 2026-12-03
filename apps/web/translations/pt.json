@@ -21685,7 +21685,8 @@
       "text00142d9144be": "Novo gatilho de evento",
       "text090d928adff1": "Buscar gatilhos de eventos",
       "text35576b2f227e": "Ainda não há gatilhos de eventos",
-      "text3eca5ea78f9c": "Crie um para que um agente rode quando um evento for registrado neste espaço de trabalho."
+      "text3eca5ea78f9c": "Crie um para que um agente rode quando um evento for registrado neste espaço de trabalho.",
+      "triggerOnCall": "Ao ser chamado"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",

@@ -540,6 +540,30 @@ export function gitFileMode(bits: number | undefined): '100644' | '100755' {
   return bits !== undefined && (bits & 0o111) !== 0 ? '100755' : '100644';
 }
 
+/** The C escapes git writes in a quoted name. Any other byte under 0x20, DEL and each byte of a non-ASCII character is three octal digits. */
+const GIT_NAME_ESCAPES: Record<number, string> = { 0x07: 'a', 0x08: 'b', 0x09: 't', 0x0a: 'n', 0x0b: 'v', 0x0c: 'f', 0x0d: 'r', 0x22: '"', 0x5c: '\\' };
+
+/**
+ * `prefix` and `path` as one name in patch text, quoted as git quotes it
+ * (default `core.quotePath`): bare when every byte is printable ASCII other
+ * than `"` and `\`, else the whole token in double quotes with C escapes. A
+ * file name then never starts a patch line of its own or reaches a terminal
+ * as a control byte.
+ */
+function gitPatchName(prefix: string, path: string): string {
+  const token = `${prefix}${path}`;
+  if (/^[\x20\x21\x23-\x5b\x5d-\x7e]*$/.test(token)) return token;
+  let quoted = '';
+  for (const byte of new TextEncoder().encode(token)) {
+    const named = GIT_NAME_ESCAPES[byte];
+    quoted += named ? `\\${named}` : byte < 0x20 || byte > 0x7e ? `\\${byte.toString(8).padStart(3, '0')}` : String.fromCharCode(byte);
+  }
+  return `"${quoted}"`;
+}
+
+/** A `---` / `+++` line. Git ends it with a tab when the name holds a space. */
+const fileNameLine = (marker: '---' | '+++', name: string) => `${marker} ${name}${name.includes(' ') ? '\t' : ''}`;
+
 /** One file's change as {@link fileChangePatch} answers it: git's patch text and numstat counts. */
 export interface FileChange {
   patch: string;
@@ -567,7 +591,9 @@ export interface FileChangeOptions {
  * unified hunks with 3 lines of context, or `Binary files … differ`. A mode
  * change of equal bytes is the header alone, as git prints it. `old` is null
  * for an added file, `new` null for a deleted one. Answers the patch and git's
- * numstat counts (0 and 0 for a binary file, as `--numstat` prints `-`).
+ * numstat counts (0 and 0 for a binary file, as `--numstat` prints `-`). A
+ * name that holds a control byte, `"`, `\` or a non-ASCII byte is C-quoted,
+ * as git quotes it.
  *
  * A text change that `opts` does not let the line diff finish (over
  * `maxTextBytes`, no `timeoutMs` left, or the diff aborted at it) takes git's
@@ -590,10 +616,14 @@ export function fileChangePatch(
   const withPatch = opts.patch ?? true;
   const sameBytes = status === 'modified' && Buffer.compare(before, after) === 0;
   const header: string[] = [];
+  const aName = gitPatchName('a/', path);
+  const bName = gitPatchName('b/', path);
+  const oldName = oldBytes ? aName : '/dev/null';
+  const newName = newBytes ? bName : '/dev/null';
   if (withPatch) {
     const oldId = oldBytes ? gitBlobId(oldBytes).slice(0, 7) : '0000000';
     const newId = newBytes ? gitBlobId(newBytes).slice(0, 7) : '0000000';
-    header.push(`diff --git a/${path} b/${path}`);
+    header.push(`diff --git ${aName} ${bName}`);
     if (status === 'added') header.push(`new file mode ${newMode}`, `index ${oldId}..${newId}`);
     else if (status === 'deleted') header.push(`deleted file mode ${oldMode}`, `index ${oldId}..${newId}`);
     else if (oldMode !== newMode) header.push(`old mode ${oldMode}`, `new mode ${newMode}`, ...(sameBytes ? [] : [`index ${oldId}..${newId}`]));
@@ -603,7 +633,7 @@ export function fileChangePatch(
   // Equal bytes (a mode change), or no line on either side (an empty file): no content to diff.
   if (sameBytes || (before.byteLength === 0 && after.byteLength === 0)) return only(header);
   const timeout = opts.timeoutMs ?? Number.POSITIVE_INFINITY;
-  const binaryForm = () => only([...header, `Binary files ${oldBytes ? `a/${path}` : '/dev/null'} and ${newBytes ? `b/${path}` : '/dev/null'} differ`]);
+  const binaryForm = () => only([...header, `Binary files ${oldName} and ${newName} differ`]);
   const overCap = before.byteLength + after.byteLength > (opts.maxTextBytes ?? Number.POSITIVE_INFINITY);
   if (looksBinary(before) || looksBinary(after) || overCap || !(timeout > 0)) return binaryForm();
   const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
@@ -616,7 +646,7 @@ export function fileChangePatch(
   const diff = structuredPatch(path, path, decode(before), decode(after), '', '', { context: 3, timeout });
   if (!diff) return binaryForm();
   if (diff.hunks.length === 0) return only(header);
-  const lines = [...header, oldBytes ? `--- a/${path}` : '--- /dev/null', newBytes ? `+++ b/${path}` : '+++ /dev/null'];
+  const lines = [...header, fileNameLine('---', oldName), fileNameLine('+++', newName)];
   let additions = 0;
   let deletions = 0;
   for (const hunk of diff.hunks) {

@@ -11669,7 +11669,9 @@ const catalog = {
     "columnKind": "Kind",
     "filterBy": "Filter: {scope}",
     "library": "Library",
-    "createMore": "More ways to create"
+    "createMore": "More ways to create",
+    "sortSection": "Sort by",
+    "showSection": "Show"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",

@@ -19,6 +19,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -31,7 +32,7 @@ import { useSlashFocus } from '@kortix/ui/internal/hooks/use-slash-focus';
 import { InputGroupSearch, InputGroupSearchClear, InputGroupSearchIcon, InputGroupSearchInput } from '@kortix/ui/input-group';
 import Loading from '@kortix/ui/loading';
 import { Skeleton } from '@kortix/ui/skeleton';
-import { SortMenu, useStoredSort } from '@kortix/ui/sort-menu';
+import { useStoredSort } from '@kortix/ui/sort-menu';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   ALL_SPACES,
@@ -45,6 +46,7 @@ import {
   useSpacesEnabled,
 } from '@kortix/ui/workspace';
 import {
+  ArrowsDownUpIcon,
   CaretDownIcon,
   CaretRightIcon,
   FolderPlusIcon,
@@ -377,11 +379,13 @@ export function LibraryView({
       >
         {anything ? (
           <>
-            <SortMenu
-              value={sort}
-              onValueChange={setSort}
-              options={SORTS.map((mode) => ({ value: mode, label: sortLabel[mode] }))}
-              label={tSort('sortBy', { mode: sortLabel[sort] })}
+            <ViewMenu
+              sort={sort}
+              onSortChange={setSort}
+              sortOptions={SORTS.map((mode) => ({ value: mode, label: sortLabel[mode] }))}
+              sortName={tSort('sortBy', { mode: sortLabel[sort] })}
+              scope={artifactsOn ? scope : undefined}
+              onScopeChange={setScope}
             />
             <LayoutControl value={layout} onChange={setLayout} />
           </>
@@ -404,7 +408,6 @@ export function LibraryView({
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <LibraryTabs value={tab} onValueChange={setTab} tabs={tabs} />
               <div className="flex min-w-0 items-center gap-2">
-                {artifactsOn ? <ScopeMenu value={scope} onValueChange={setScope} /> : null}
                 <InputGroupSearch className="w-full min-w-0 sm:w-64">
                   <InputGroupSearchIcon>
                     <MagnifyingGlassIcon />
@@ -702,12 +705,30 @@ function CreateMenu({
   );
 }
 
-/** Whose artifacts show: all, yours, shared with you, or pinned. Marked while it narrows the page. */
-function ScopeMenu({ value, onValueChange }: { value: ArtifactListScope; onValueChange: (next: ArtifactListScope) => void }) {
+/**
+ * The header's one view control: the order (always) and, with artifacts on, whose items show
+ * (all, yours, shared, pinned). Marked while the scope narrows the page.
+ */
+function ViewMenu({
+  sort,
+  onSortChange,
+  sortOptions,
+  sortName,
+  scope,
+  onScopeChange,
+}: {
+  sort: LibrarySort;
+  onSortChange: (next: LibrarySort) => void;
+  sortOptions: { value: LibrarySort; label: string }[];
+  sortName: string;
+  /** Absent when artifacts are off: the menu then holds only the order. */
+  scope?: ArtifactListScope;
+  onScopeChange: (next: ArtifactListScope) => void;
+}) {
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
-  const label = tApps('filterBy', { scope: t(`scope.${value}`) });
-  const active = value !== 'all';
+  const active = scope !== undefined && scope !== 'all';
+  const label = active ? `${sortName} · ${tApps('filterBy', { scope: t(`scope.${scope}`) })}` : sortName;
   return (
     <DropdownMenu>
       <Hint label={label}>
@@ -717,20 +738,35 @@ function ScopeMenu({ value, onValueChange }: { value: ArtifactListScope; onValue
             size="icon-base"
             aria-label={label}
             data-active={active || undefined}
+            data-testid="library-view-menu"
             className="text-muted-foreground hover:text-foreground data-[active]:bg-secondary data-[active]:text-foreground shrink-0"
           >
-            <FunnelSimpleIcon className="size-4" weight={active ? 'fill' : 'regular'} />
+            {active ? <FunnelSimpleIcon className="size-4" weight="fill" /> : <ArrowsDownUpIcon className="size-4" />}
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onValueChange(next as ArtifactListScope)}>
-          {SCOPES.map((scope) => (
-            <DropdownMenuRadioItem key={scope} value={scope} className="cursor-pointer">
-              {t(`scope.${scope}`)}
+      <DropdownMenuContent align="end" className="w-48">
+        {scope !== undefined ? <DropdownMenuLabel>{tApps('sortSection')}</DropdownMenuLabel> : null}
+        <DropdownMenuRadioGroup value={sort} onValueChange={(next) => onSortChange(next as LibrarySort)}>
+          {sortOptions.map((option) => (
+            <DropdownMenuRadioItem key={option.value} value={option.value} className="cursor-pointer">
+              {option.label}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {scope !== undefined ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{tApps('showSection')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onScopeChange(next as ArtifactListScope)}>
+              {SCOPES.map((value) => (
+                <DropdownMenuRadioItem key={value} value={value} className="cursor-pointer">
+                  {t(`scope.${value}`)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

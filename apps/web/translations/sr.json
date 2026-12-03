@@ -28473,7 +28473,9 @@
     "columnKind": "Vrsta",
     "filterBy": "Filter: {scope}",
     "library": "Biblioteka",
-    "createMore": "Još opcija za kreiranje"
+    "createMore": "Još opcija za kreiranje",
+    "sortSection": "Sortiraj po",
+    "showSection": "Prikaži"
   },
   "helpMenu": {
     "trigger": "Pomoć",

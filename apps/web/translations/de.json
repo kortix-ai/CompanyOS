@@ -28473,7 +28473,9 @@
     "columnKind": "Art",
     "filterBy": "Filter: {scope}",
     "library": "Bibliothek",
-    "createMore": "Weitere Optionen zum Erstellen"
+    "createMore": "Weitere Optionen zum Erstellen",
+    "sortSection": "Sortieren nach",
+    "showSection": "Anzeigen"
   },
   "helpMenu": {
     "trigger": "Hilfe",

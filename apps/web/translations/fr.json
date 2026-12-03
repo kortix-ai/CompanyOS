@@ -28473,7 +28473,9 @@
     "columnKind": "Type",
     "filterBy": "Filtre : {scope}",
     "library": "Bibliothèque",
-    "createMore": "Autres options de création"
+    "createMore": "Autres options de création",
+    "sortSection": "Trier par",
+    "showSection": "Afficher"
   },
   "helpMenu": {
     "trigger": "Aide",

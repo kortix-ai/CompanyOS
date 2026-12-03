@@ -28473,7 +28473,9 @@
     "columnKind": "类型",
     "filterBy": "筛选：{scope}",
     "library": "资料库",
-    "createMore": "更多创建选项"
+    "createMore": "更多创建选项",
+    "sortSection": "排序方式",
+    "showSection": "显示"
   },
   "helpMenu": {
     "trigger": "帮助",

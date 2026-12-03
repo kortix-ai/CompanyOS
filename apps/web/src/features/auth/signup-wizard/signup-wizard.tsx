@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  ArrowLeftIcon,
   ArrowRightIcon,
   EnvelopeSimpleIcon,
   UserIcon,
@@ -16,7 +15,7 @@ import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { AuthLegalFooter } from '@kortix/ui/internal/auth/auth-card-shell';
-import { AuthFrameContext, Rise } from '@kortix/ui/internal/auth/auth-primitives';
+import { AuthFrameContext } from '@kortix/ui/internal/auth/auth-primitives';
 import { MicrosoftTeams } from '@kortix/ui/internal/icons/microsoft-teams';
 import { Slack } from '@kortix/ui/internal/icons/slack';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
@@ -62,8 +61,8 @@ const ART_LABELS = [
  * so the account is made here, with the return URL `/auth` would use.
  *
  * One action per screen: the first screen advances on a pick, every other on
- * Continue. Back sits beside the mark; "Sign in" in the corner is the way out
- * from any screen.
+ * Continue, with Back and Skip under it. "Sign in" in the corner is the way
+ * out from any screen.
  */
 export function SignupWizard({ params }: { params: URLSearchParams }) {
   const t = useTranslations('signup');
@@ -108,30 +107,16 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
   return (
     <div className="bg-background flex min-h-svh flex-col">
       <header className="flex h-16 shrink-0 items-center justify-between px-4 sm:px-6">
-        <div className="flex items-center gap-2">
-          {index > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={t('back')}
-              className="hit-area-2 rounded-full"
-              onClick={() => go(index - 1)}
-            >
-              <ArrowLeftIcon className="size-4" />
-            </Button>
-          ) : null}
-          <Link href="/" aria-label={t('home')} className="hit-area-y-3 inline-flex px-1">
-            <KortixLogo variant="icon" size={24} className="text-foreground" />
-          </Link>
-        </div>
+        <Link href="/" aria-label={t('home')} className="hit-area-y-3 inline-flex px-1">
+          <KortixLogo variant="icon" size={24} className="text-foreground" />
+        </Link>
         <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
           <Link href={authHref}>{t('signIn')}</Link>
         </Button>
       </header>
 
       <main ref={mainRef} className="flex flex-1 flex-col items-center justify-center px-4 pb-16 sm:px-6">
-        <Rise key={step} className="flex w-full flex-col items-center">
+        <div className="flex w-full flex-col items-center">
           {art ? (
             <OnboardingArt
               kind={art}
@@ -193,21 +178,33 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                     {t('continue')}
                     <ArrowRightIcon className="size-4 shrink-0" />
                   </Button>
-                  {/* The explanation is optional: one click to the account. */}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-muted-foreground mt-2 w-full"
-                    onClick={() => go(STEPS.length - 1)}
-                  >
-                    {t('skipIntro')}
-                  </Button>
+                  {/* Back to the screen before, or skip the optional
+                      explanation: one click to the account. */}
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground"
+                      onClick={() => go(index - 1)}
+                    >
+                      {t('back')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground"
+                      onClick={() => go(STEPS.length - 1)}
+                    >
+                      {t('skipIntro')}
+                    </Button>
+                  </div>
                 </>
               )}
             </div>
           )}
-        </Rise>
+        </div>
       </main>
 
       <AuthLegalFooter centered />

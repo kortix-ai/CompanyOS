@@ -16,6 +16,7 @@ import type { Context } from 'hono';
 import { type ChannelDeliveryHealth, readChannelDeliveryHealth } from '../../channels/core/delivery-health';
 import { assertPhoneSpendAllowed, chargePhoneNumberRent } from '../../channels/phone/billing';
 import { destinationRefusal } from '../../channels/phone/format';
+import { parsePhoneCallVoice } from '../../channels/phone/voice';
 import {
   insertPhoneNumberAccount,
   listPhoneNumberAccounts,
@@ -167,7 +168,7 @@ export function registerChannelPhoneRoutes(): void {
       method: 'patch',
       path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
       tags: ['channels'],
-      summary: 'Update a phone number: its agent, who reaches it, what a call does, who it may contact first',
+      summary: 'Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call, who it may contact first',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), connectionId: z.string() }),
@@ -435,6 +436,11 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
     patch.outbound = body.outbound;
   }
   if (body.greeting !== undefined) patch.greeting = typeof body.greeting === 'string' && body.greeting.trim() ? body.greeting.trim().slice(0, 1000) : null;
+  if (body.voice !== undefined) {
+    const voice = parsePhoneCallVoice(body.voice);
+    if ('error' in voice) return voice;
+    patch.voice = voice.voice;
+  }
   if (typeof body.label === 'string' && body.label.trim()) patch.label = body.label;
   return patch;
 }
@@ -504,6 +510,7 @@ function numberView(a: PhoneNumberAccount, delivery?: ChannelDeliveryHealth) {
     stream_path: a.streamPath,
     outbound: a.outbound,
     greeting: a.greeting,
+    voice: a.voice,
     carrier_account: a.managed ? 'kortix' : 'own',
     created_at: a.createdAt,
     ...(delivery ? { delivery } : {}),

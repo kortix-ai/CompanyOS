@@ -1,5 +1,5 @@
 {
-  "id": "59ba162f-fbc2-4b9c-8dbc-ab6011a11069",
+  "id": "1061f616-362b-4f2d-ba63-9f27173c171b",
   "prevId": "bd753278-a386-4468-9ab5-cd2738afd5de",
   "version": "7",
   "dialect": "postgresql",
@@ -11139,6 +11139,67 @@
       },
       "isRLSEnabled": false
     },
+    "kortix.config_compiled": {
+      "name": "config_compiled",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "config_compiled_project_id_projects_project_id_fk": {
+          "name": "config_compiled_project_id_projects_project_id_fk",
+          "tableFrom": "config_compiled",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "config_compiled_project_id_version_id_pk": {
+          "name": "config_compiled_project_id_version_id_pk",
+          "columns": [
+            "project_id",
+            "version_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
     "kortix.config_release_failures": {
       "name": "config_release_failures",
       "schema": "kortix",
@@ -11406,6 +11467,134 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "kortix.config_version_paths": {
+      "name": "config_version_paths",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_kind": {
+          "name": "author_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_id": {
+          "name": "author_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "author_label": {
+          "name": "author_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_config_version_paths_path": {
+          "name": "idx_config_version_paths_path",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "path",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "config_version_paths_project_id_projects_project_id_fk": {
+          "name": "config_version_paths_project_id_projects_project_id_fk",
+          "tableFrom": "config_version_paths",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "config_version_paths_project_id_version_id_path_pk": {
+          "name": "config_version_paths_project_id_version_id_path_pk",
+          "columns": [
+            "project_id",
+            "version_id",
+            "path"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "config_version_paths_author_kind_check": {
+          "name": "config_version_paths_author_kind_check",
+          "value": "\"kortix\".\"config_version_paths\".\"author_kind\" IN ('person', 'agent', 'system')"
+        },
+        "config_version_paths_path_bytes_check": {
+          "name": "config_version_paths_path_bytes_check",
+          "value": "octet_length(\"kortix\".\"config_version_paths\".\"path\") <= 1024"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "kortix.config_volumes": {
       "name": "config_volumes",
       "schema": "kortix",
@@ -11440,6 +11629,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "last_valid_version_id": {
+          "name": "last_valid_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -17325,18 +17520,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "subject_agent_name": {
-          "name": "subject_agent_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "subject_group_id": {
-          "name": "subject_group_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "limit_usd": {
           "name": "limit_usd",
           "type": "numeric(12, 4)",
@@ -17429,20 +17612,6 @@
           ],
           "columnsTo": [
             "project_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "gateway_budgets_subject_group_id_account_groups_group_id_fk": {
-          "name": "gateway_budgets_subject_group_id_account_groups_group_id_fk",
-          "tableFrom": "gateway_budgets",
-          "tableTo": "account_groups",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "subject_group_id"
-          ],
-          "columnsTo": [
-            "group_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
@@ -38855,9 +39024,7 @@
       "schema": "kortix",
       "values": [
         "project",
-        "member",
-        "agent",
-        "group"
+        "member"
       ]
     },
     "kortix.platform_role": {

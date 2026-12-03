@@ -28458,7 +28458,8 @@
       }
     },
     "columnKind": "Vrsta",
-    "filterBy": "Filter: {scope}"
+    "filterBy": "Filter: {scope}",
+    "library": "Biblioteka"
   },
   "helpMenu": {
     "trigger": "Pomoć",

@@ -15,7 +15,7 @@ import {
 } from '@phosphor-icons/react';
 
 /**
- * The library (`/apps`, titled Artifacts) shows everything agents make: the
+ * The library (`/apps`, named Library) shows everything agents make: the
  * Apps they deploy and the artifacts they publish, one gallery with a tab per
  * kind. A PDF is a document: it sits under Docs and keeps its own label.
  */

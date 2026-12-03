@@ -28458,7 +28458,8 @@
       }
     },
     "columnKind": "类型",
-    "filterBy": "筛选：{scope}"
+    "filterBy": "筛选：{scope}",
+    "library": "资料库"
   },
   "helpMenu": {
     "trigger": "帮助",

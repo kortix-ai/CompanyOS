@@ -28458,7 +28458,8 @@
       }
     },
     "columnKind": "種類",
-    "filterBy": "フィルター: {scope}"
+    "filterBy": "フィルター: {scope}",
+    "library": "ライブラリ"
   },
   "helpMenu": {
     "trigger": "ヘルプ",

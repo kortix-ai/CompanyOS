@@ -11654,7 +11654,8 @@ const catalog = {
       }
     },
     "columnKind": "Kind",
-    "filterBy": "Filter: {scope}"
+    "filterBy": "Filter: {scope}",
+    "library": "Library"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",

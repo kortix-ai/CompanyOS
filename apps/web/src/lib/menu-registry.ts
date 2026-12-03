@@ -830,10 +830,10 @@ export const menuRegistry: MenuItemDef[] = [
   },
   {
     // The library: the Apps agents deploy and the docs, slides, sheets and
-    // pages they publish, titled Artifacts, at `/apps`. One row, as the
+    // pages they publish, named Library, at `/apps`. One row, as the
     // sidebar has one; it shows where the sidebar row shows (`appsRow`).
     id: 'proj-apps',
-    label: 'Artifacts',
+    label: 'Library',
     icon: CardsThree,
     group: 'navigation',
     showIn: ['commandPalette'],

@@ -213,11 +213,11 @@ for (const [name, experimental] of [
     queryClient.setQueryData(qk.project.artifactList(projectId, JSON.stringify({ scope: 'all', limit: 200 })), []);
     queryClient.setQueryData([...qk.project.artifacts(projectId), 'folders'], []);
     const host = await mountAppsPage(queryClient);
-    // One library, one name: the sidebar row and the page both say Artifacts.
+    // One library, one name: the sidebar row and the page both say Library.
     const link = host.querySelector('[data-testid="sidebar"] a');
     expect(link?.getAttribute('href')).toBe(`/workspaces/${projectId}/apps`);
-    expect(link?.textContent).toBe('Artifacts');
-    expect(host.querySelector('h1')?.textContent).toBe('Artifacts');
+    expect(link?.textContent).toBe('Library');
+    expect(host.querySelector('h1')?.textContent).toBe('Library');
     expect(host.textContent).toContain('No artifacts yet');
     expect(host.querySelector('a[href="/docs/developers#apps-reference"]')).not.toBeNull();
     expect(host.querySelector('[role="switch"], input[type="checkbox"]')).toBeNull();

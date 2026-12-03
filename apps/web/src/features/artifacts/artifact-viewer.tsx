@@ -132,6 +132,7 @@ export function ArtifactViewer(props: ArtifactViewerProps) {
 function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewerProps) {
   const embedded = !!onClose;
   const t = useTranslations('artifacts');
+  const tApps = useTranslations('appsList');
   const locale = useLocale();
   const router = useRouter();
   const [version, setVersion] = useState<string | undefined>(undefined);
@@ -354,7 +355,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
-                    <Link href={libraryHref(projectId)}>{t('title')}</Link>
+                    <Link href={libraryHref(projectId)}>{tApps('library')}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator>

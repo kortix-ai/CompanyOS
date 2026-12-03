@@ -71,6 +71,7 @@ function TabLabelBody({
 }) {
   // The Project admin rail's own names, so a tab reads exactly like its row.
   const tSections = useTranslations('workspaces.settings.sections');
+  const tApps = useTranslations('appsList');
   if (route?.kind === 'session') {
     return <SessionLabel projectId={projectId} sessionId={route.sessionId} pinned={pinned} t={t} />;
   }
@@ -103,7 +104,7 @@ function TabLabelBody({
       />
     );
   }
-  const { icon: IconComponent, title } = staticLabel(route, t, tSections);
+  const { icon: IconComponent, title } = staticLabel(route, t, tSections, tApps('library'));
   return (
     <Label
       pinned={pinned}
@@ -512,6 +513,7 @@ function staticLabel(
   route: TabRoute | null,
   t: Translate,
   tSections: Translate,
+  library: string,
 ): { icon: Icon | typeof NewSessionIcon | 'customize'; title: string } {
   if (!route) return { icon: BrowserIcon, title: t('page') };
   switch (route.kind) {
@@ -559,8 +561,8 @@ function staticLabel(
         review: GitDiffIcon,
         setup: CheckCircleIcon,
       };
-      // `/apps` is the library, titled Artifacts like the sidebar row.
-      return { icon: icons[route.page], title: route.page === 'apps' ? t('artifacts') : t(`pages.${route.page}`) };
+      // `/apps` is the Library, named like the sidebar row.
+      return { icon: icons[route.page], title: route.page === 'apps' ? library : t(`pages.${route.page}`) };
     }
     case 'section':
       return { icon: BrowserIcon, title: t('page') };

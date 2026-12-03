@@ -28458,7 +28458,8 @@
       }
     },
     "columnKind": "Art",
-    "filterBy": "Filter: {scope}"
+    "filterBy": "Filter: {scope}",
+    "library": "Bibliothek"
   },
   "helpMenu": {
     "trigger": "Hilfe",

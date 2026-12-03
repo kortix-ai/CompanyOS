@@ -28458,7 +28458,8 @@
       }
     },
     "columnKind": "Kind",
-    "filterBy": "Filter: {scope}"
+    "filterBy": "Filter: {scope}",
+    "library": "Library"
   },
   "helpMenu": {
     "trigger": "Help",

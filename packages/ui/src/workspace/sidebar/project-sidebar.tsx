@@ -114,7 +114,7 @@ export function ProjectSidebar({
   menu?: ReactNode;
 }) {
   const t = useTranslations('sidebar');
-  const tArtifacts = useTranslations('artifacts');
+  const tLibrary = useTranslations('appsList');
   const tCommon = useTranslations('common');
   const { state, setOpenMobile, toggleSidebar, peek } = useSidebar();
   const isExpanded = state === 'expanded';
@@ -159,7 +159,7 @@ export function ProjectSidebar({
     showingPage === 'bots'
       ? t('iconRail.bot')
       : showingPage === 'apps'
-        ? tArtifacts('title')
+        ? tLibrary('library')
         : showingPage === 'goals'
           ? t('goals')
           : '';

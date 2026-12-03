@@ -59,7 +59,7 @@ export function useAppsRowVisible(projectId: string | undefined): boolean {
  * cache entry. The row is the current page on an artifact too.
  */
 export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
-  const tArtifacts = useTranslations('artifacts');
+  const tLibrary = useTranslations('appsList');
   const t = useTranslations('sidebar');
   const pathname = useUiPathname();
   const visible = useAppsRowVisible(projectId);
@@ -95,8 +95,8 @@ export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
   const href = projectId ? uiRoutes().apps(projectId) : null;
   const artifactsHref = uiRoutes().artifacts(projectId);
   if (!href || !visible) return null;
-  // The library: Apps and artifacts, titled Artifacts.
-  const label = tArtifacts('title');
+  // The library: Apps and artifacts, named Library.
+  const label = tLibrary('library');
   const close = () => card.setOpen(false);
   return (
     <Popover

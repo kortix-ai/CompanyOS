@@ -156,12 +156,12 @@ function usePinnedFiles(projectId: string): PinnedPage {
 }
 
 function usePinnedApps(projectId: string): PinnedPage {
-  const tArtifacts = useTranslations('artifacts');
+  const tLibrary = useTranslations('appsList');
   const visible = useAppsRowVisible(projectId);
   const href = uiRoutes().apps(projectId);
   if (!visible || !href) return null;
-  // The library: Apps and artifacts, titled Artifacts.
-  return { href, label: tArtifacts('title'), icon: <CardsThreeIcon /> };
+  // The library: Apps and artifacts, named Library.
+  return { href, label: tLibrary('library'), icon: <CardsThreeIcon /> };
 }
 
 function usePinnedCalendar(projectId: string): PinnedPage {

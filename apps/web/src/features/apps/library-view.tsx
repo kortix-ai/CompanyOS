@@ -126,7 +126,7 @@ const failed = (query: { isError: boolean; error: unknown }) =>
   query.isError && !(query.error instanceof ApiError && query.error.status === 403);
 
 /**
- * `/workspaces/<id>/apps`: everything agents make, in one library titled Artifacts. The Apps they
+ * `/workspaces/<id>/apps`: everything agents make, in one Library. The Apps they
  * deploy and the docs, decks, sheets, PDFs and pages they publish share one grid (or list), one
  * order, one search and one set of folders. A tab per kind narrows it; a folder holds any kind.
  *
@@ -287,7 +287,7 @@ export function LibraryView({
   const moveApp = canWrite
     ? (app: App, target: string | null) => {
         if ((app.folder_id ?? null) === target) return;
-        const name = target ? allFolders.find((f) => f.folder_id === target)?.name : t('title');
+        const name = target ? allFolders.find((f) => f.folder_id === target)?.name : tApps('library');
         apps.update.mutate(
           { appId: app.app_id, input: { folder_id: target } },
           {
@@ -318,13 +318,13 @@ export function LibraryView({
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
 
   return (
-    <div role="region" aria-label={t('title')} hidden={hidden} className="flex h-svh flex-col overflow-hidden">
+    <div role="region" aria-label={tApps('library')} hidden={hidden} className="flex h-svh flex-col overflow-hidden">
       {creatingFolder ? <ArtifactFolderEditor projectId={projectId} parent={currentFolder ?? null} onClose={() => setCreatingFolder(false)} /> : null}
       <ProjectPageHeader
         // In a folder the header is its path: Artifacts › parents › the folder (the h1), then its menu.
         title={
           !folderId
-            ? t('title')
+            ? tApps('library')
             : (currentFolder?.name ?? (folders.isError ? t('folderLoadFailed') : folders.isSuccess ? t('folderUnavailable') : ''))
         }
         breadcrumb={
@@ -332,7 +332,7 @@ export function LibraryView({
             <nav aria-label={t('folderNavigation')} className="me-0.5 flex min-w-0 shrink items-center gap-2">
               {/* A phone shows only the parent crumb: the open folder's name keeps the room. */}
               <span className={cn('min-w-0 shrink items-center', ancestors.length ? 'hidden sm:flex' : 'flex')}>
-                <ArtifactFolderCrumb projectId={projectId} folderId={null} name={t('title')} onOpen={() => setFolderId(null)} back={!ancestors.length} />
+                <ArtifactFolderCrumb projectId={projectId} folderId={null} name={tApps('library')} onOpen={() => setFolderId(null)} back={!ancestors.length} />
               </span>
               {ancestors.map((folder, index) => (
                 <span key={folder.folder_id} className={cn('min-w-0 shrink items-center gap-2', index === ancestors.length - 1 ? 'flex' : 'hidden sm:flex')}>
@@ -451,7 +451,7 @@ export function LibraryView({
                 title={t('folderUnavailable')}
                 action={
                   <Button size="sm" variant="outline" onClick={() => setFolderId(null)}>
-                    {t('title')}
+                    {tApps('library')}
                   </Button>
                 }
               />

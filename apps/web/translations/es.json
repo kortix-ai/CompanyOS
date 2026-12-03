@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "¿Puedo firmar un acuerdo de tratamiento de datos (DPA)?",
-          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo firma en Configuración → Legal y descarga allí el PDF firmado. Si la firma aún no está disponible, escribe a legal@kortix.com."
+          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo abre en Configuración → Legal y lo firma en Documenso, que envía la copia firmada por correo."
         },
         "computer": {
           "question": "¿Cuándo consume créditos un ordenador en la nube?",
@@ -27168,39 +27168,11 @@
     "openSettings": "Abrir los ajustes de ChatGPT"
   },
   "accountDpa": {
-    "signedLabel": "Acuerdo de tratamiento de datos",
-    "signedOldLabel": "Acuerdo de tratamiento de datos, versión anterior",
-    "signedDescription": "Firmado el {date} por {name} en nombre de {company}.",
-    "awaitingLabel": "Pendiente de Kortix",
-    "awaitingDescription": "{name} firmó el {date}. Después firma Kortix y el PDF aparece aquí.",
-    "openLabel": "Firma en curso",
-    "openMineDescription": "Empezaste a firmar el {date}.",
-    "openOtherDescription": "{name} empezó a firmar el {date}.",
-    "continue": "Continuar firma",
-    "download": "Descargar PDF",
-    "companyLabel": "Razón social",
-    "companyDescription": "Tal como figura en el registro mercantil.",
-    "companyRequired": "Introduce la razón social.",
-    "nameLabel": "Tu nombre completo",
-    "nameDescription": "Firmas con tu propio correo electrónico.",
-    "nameRequired": "Introduce tu nombre completo.",
-    "redirectNote": "Abre Documenso para firmar. Vuelves aquí al terminar.",
-    "replaceNote": "Sustituye la solicitud de firma abierta.",
+    "rowLabel": "Acuerdo de tratamiento de datos (DPA)",
+    "rowDescription": "Abre Documenso. Allí introduces los datos de la empresa y Documenso te envía la copia firmada por correo.",
     "sign": "Firmar el DPA",
     "unavailableTitle": "La firma del DPA no está configurada aquí",
-    "unavailableDescription": "Escribe a legal@kortix.com para obtener un DPA firmado.",
-    "loadError": "No se pudo cargar el DPA.",
-    "retry": "Reintentar",
-    "errors": {
-      "dpa_unavailable": "La firma del DPA no está configurada aquí.",
-      "dpa_already_signed": "Este espacio de trabajo ya firmó el DPA vigente.",
-      "dpa_awaiting_countersignature": "Ya firmaste. Después firma Kortix.",
-      "dpa_in_progress": "Otro administrador acaba de empezar a firmar.",
-      "dpa_start_limit": "Demasiadas solicitudes de firma hoy. Inténtalo mañana.",
-      "documenso_error": "Documenso no responde. Inténtalo de nuevo en un minuto.",
-      "generic": "No se pudo iniciar la firma. Inténtalo de nuevo.",
-      "download": "No se pudo descargar el PDF. Inténtalo de nuevo."
-    }
+    "unavailableDescription": "Escribe a legal@kortix.com para obtener un DPA firmado."
   },
   "contextReset": {
     "pill": "Contexto nuevo · historial completo guardado",

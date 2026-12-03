@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Can I sign a data processing addendum (DPA)?",
-          "answer": "Yes, on every plan, and it is optional. An owner or admin signs it in Settings → Legal and downloads the signed PDF there. Where signing is not set up yet, email legal@kortix.com."
+          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Settings → Legal and signs it on Documenso, which emails the signed copy."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",
@@ -27168,39 +27168,11 @@
     "openSettings": "Open ChatGPT settings"
   },
   "accountDpa": {
-    "signedLabel": "Data processing addendum",
-    "signedOldLabel": "Data processing addendum, earlier version",
-    "signedDescription": "Signed on {date} by {name} for {company}.",
-    "awaitingLabel": "Waiting for Kortix",
-    "awaitingDescription": "{name} signed on {date}. Kortix signs next, then the PDF is here.",
-    "openLabel": "Signing in progress",
-    "openMineDescription": "You started signing on {date}.",
-    "openOtherDescription": "{name} started signing on {date}.",
-    "continue": "Continue signing",
-    "download": "Download PDF",
-    "companyLabel": "Company legal name",
-    "companyDescription": "As it appears in your company register.",
-    "companyRequired": "Enter the company’s legal name.",
-    "nameLabel": "Your full name",
-    "nameDescription": "You sign with your own email address.",
-    "nameRequired": "Enter your full name.",
-    "redirectNote": "Opens Documenso to sign. You come back here when you are done.",
-    "replaceNote": "This replaces the open signing request.",
+    "rowLabel": "Data processing addendum (DPA)",
+    "rowDescription": "Opens Documenso. You enter the company's details there, and Documenso emails you the signed copy.",
     "sign": "Sign the DPA",
     "unavailableTitle": "DPA signing is not set up here",
-    "unavailableDescription": "Email legal@kortix.com for a signed DPA.",
-    "loadError": "Could not load the DPA.",
-    "retry": "Try again",
-    "errors": {
-      "dpa_unavailable": "DPA signing is not set up here.",
-      "dpa_already_signed": "This workspace already signed the current DPA.",
-      "dpa_awaiting_countersignature": "You already signed. Kortix signs next.",
-      "dpa_in_progress": "Another admin started signing just now.",
-      "dpa_start_limit": "Too many signing requests today. Try again tomorrow.",
-      "documenso_error": "Documenso did not answer. Try again in a minute.",
-      "generic": "Could not start signing. Try again.",
-      "download": "Could not download the PDF. Try again."
-    }
+    "unavailableDescription": "Email legal@kortix.com for a signed DPA."
   },
   "contextReset": {
     "pill": "Fresh context · full history kept",

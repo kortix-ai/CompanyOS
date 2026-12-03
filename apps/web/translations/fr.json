@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Puis-je signer un accord de traitement des données (DPA) ?",
-          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur le signe dans Paramètres → Juridique et y télécharge le PDF signé. Si la signature n’est pas encore disponible, écrivez à legal@kortix.com."
+          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur l’ouvre depuis Paramètres → Juridique et le signe sur Documenso, qui envoie la copie signée par e-mail."
         },
         "computer": {
           "question": "Quand un ordinateur cloud consomme-t-il des crédits ?",
@@ -27168,39 +27168,11 @@
     "openSettings": "Ouvrir les paramètres ChatGPT"
   },
   "accountDpa": {
-    "signedLabel": "Accord de traitement des données",
-    "signedOldLabel": "Accord de traitement des données, version antérieure",
-    "signedDescription": "Signé le {date} par {name} pour {company}.",
-    "awaitingLabel": "En attente de Kortix",
-    "awaitingDescription": "{name} a signé le {date}. Kortix signe ensuite, puis le PDF apparaît ici.",
-    "openLabel": "Signature en cours",
-    "openMineDescription": "Vous avez commencé la signature le {date}.",
-    "openOtherDescription": "{name} a commencé la signature le {date}.",
-    "continue": "Reprendre la signature",
-    "download": "Télécharger le PDF",
-    "companyLabel": "Raison sociale",
-    "companyDescription": "Telle qu’inscrite au registre du commerce.",
-    "companyRequired": "Saisissez la raison sociale.",
-    "nameLabel": "Votre nom complet",
-    "nameDescription": "Vous signez avec votre propre adresse e-mail.",
-    "nameRequired": "Saisissez votre nom complet.",
-    "redirectNote": "Ouvre Documenso pour signer. Vous revenez ici une fois terminé.",
-    "replaceNote": "Remplace la demande de signature en cours.",
+    "rowLabel": "Accord de traitement des données (DPA)",
+    "rowDescription": "Ouvre Documenso. Vous y saisissez les informations de l’entreprise, et Documenso vous envoie la copie signée par e-mail.",
     "sign": "Signer le DPA",
     "unavailableTitle": "La signature du DPA n'est pas configurée ici",
-    "unavailableDescription": "Écrivez à legal@kortix.com pour obtenir un DPA signé.",
-    "loadError": "Impossible de charger le DPA.",
-    "retry": "Réessayer",
-    "errors": {
-      "dpa_unavailable": "La signature du DPA n'est pas configurée ici.",
-      "dpa_already_signed": "Cet espace de travail a déjà signé le DPA en vigueur.",
-      "dpa_awaiting_countersignature": "Vous avez déjà signé. Kortix signe ensuite.",
-      "dpa_in_progress": "Un autre administrateur vient de commencer la signature.",
-      "dpa_start_limit": "Trop de demandes de signature aujourd'hui. Réessayez demain.",
-      "documenso_error": "Documenso ne répond pas. Réessayez dans une minute.",
-      "generic": "Impossible de lancer la signature. Réessayez.",
-      "download": "Impossible de télécharger le PDF. Réessayez."
-    }
+    "unavailableDescription": "Écrivez à legal@kortix.com pour obtenir un DPA signé."
   },
   "contextReset": {
     "pill": "Nouveau contexte · historique complet conservé",

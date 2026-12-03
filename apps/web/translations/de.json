@@ -2974,7 +2974,7 @@
         },
         "dpa": {
           "question": "Kann ich einen Auftragsverarbeitungsvertrag (DPA) unterschreiben?",
-          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin unterschreibt ihn unter Einstellungen → Rechtliches und lädt dort das unterschriebene PDF herunter. Wo das noch nicht eingerichtet ist, schreib an legal@kortix.com."
+          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin öffnet ihn unter Einstellungen → Rechtliches und unterschreibt ihn auf Documenso, das die unterschriebene Kopie per E-Mail schickt."
         },
         "computer": {
           "question": "Wann verbraucht ein Cloud-Computer Credits?",
@@ -27168,39 +27168,11 @@
     "openSettings": "ChatGPT-Einstellungen öffnen"
   },
   "accountDpa": {
-    "signedLabel": "Auftragsverarbeitungsvertrag",
-    "signedOldLabel": "Auftragsverarbeitungsvertrag, frühere Version",
-    "signedDescription": "Am {date} von {name} für {company} unterschrieben.",
-    "awaitingLabel": "Wartet auf Kortix",
-    "awaitingDescription": "{name} hat am {date} unterschrieben. Kortix unterschreibt als Nächstes, dann liegt das PDF hier.",
-    "openLabel": "Unterschrift läuft",
-    "openMineDescription": "Du hast am {date} mit der Unterschrift begonnen.",
-    "openOtherDescription": "{name} hat am {date} mit der Unterschrift begonnen.",
-    "continue": "Weiter unterschreiben",
-    "download": "PDF herunterladen",
-    "companyLabel": "Rechtlicher Firmenname",
-    "companyDescription": "Wie im Handelsregister eingetragen.",
-    "companyRequired": "Gib den rechtlichen Firmennamen ein.",
-    "nameLabel": "Dein vollständiger Name",
-    "nameDescription": "Du unterschreibst mit deiner eigenen E-Mail-Adresse.",
-    "nameRequired": "Gib deinen vollständigen Namen ein.",
-    "redirectNote": "Öffnet Documenso zum Unterschreiben. Danach kommst du hierher zurück.",
-    "replaceNote": "Ersetzt die offene Unterschriftsanfrage.",
+    "rowLabel": "Auftragsverarbeitungsvertrag (DPA)",
+    "rowDescription": "Öffnet Documenso. Dort gibst du die Firmendaten ein, und Documenso schickt dir die unterschriebene Kopie per E-Mail.",
     "sign": "DPA unterschreiben",
     "unavailableTitle": "DPA-Unterschrift ist hier nicht eingerichtet",
-    "unavailableDescription": "Schreib an legal@kortix.com für einen unterschriebenen DPA.",
-    "loadError": "Der DPA konnte nicht geladen werden.",
-    "retry": "Erneut versuchen",
-    "errors": {
-      "dpa_unavailable": "DPA-Unterschrift ist hier nicht eingerichtet.",
-      "dpa_already_signed": "Dieser Workspace hat den aktuellen DPA bereits unterschrieben.",
-      "dpa_awaiting_countersignature": "Du hast bereits unterschrieben. Kortix unterschreibt als Nächstes.",
-      "dpa_in_progress": "Ein anderer Admin hat gerade mit der Unterschrift begonnen.",
-      "dpa_start_limit": "Heute zu viele Unterschriftsanfragen. Versuch es morgen erneut.",
-      "documenso_error": "Documenso antwortet nicht. Versuch es in einer Minute erneut.",
-      "generic": "Die Unterschrift konnte nicht gestartet werden. Versuch es erneut.",
-      "download": "Das PDF konnte nicht heruntergeladen werden. Versuch es erneut."
-    }
+    "unavailableDescription": "Schreib an legal@kortix.com für einen unterschriebenen DPA."
   },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",

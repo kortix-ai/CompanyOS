@@ -1,7 +1,9 @@
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, withReply, type ConversationItem } from './bot-conversation-items';
+import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
+
+import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, showSender, sideOf, withReply, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -165,6 +167,7 @@ describe('conversationItems', () => {
         key: 'q',
         text: 'What changed today?',
         at: '2026-01-01T00:00:00Z',
+        sender: null,
       },
     ]);
   });
@@ -258,11 +261,12 @@ describe('quick task preamble', () => {
 });
 
 describe('conversationRows', () => {
-  const person = (key: string, at: string): ConversationItem => ({
+  const person = (key: string, at: string, sender: { id: string; name: string } | null = null): ConversationItem => ({
     kind: 'person',
     key,
     text: key,
     at,
+    sender,
   });
   const bot = (key: string, at: string): ConversationItem => ({
     kind: 'bot',
@@ -298,6 +302,48 @@ describe('conversationRows', () => {
     expect(shape(rows)).toEqual(['time', 'person:p0', 'time', 'person:p1']);
   });
 
+  test('a run of person messages splits where the sender changes', () => {
+    const ada = { id: 'user-a', name: 'Synthetic Ada' };
+    const bo = { id: 'user-b', name: 'Synthetic Bo' };
+    const rows = conversationRows([
+      person('p1', '2026-12-02T10:00:00Z', ada),
+      person('p2', '2026-12-02T10:00:10Z', ada),
+      person('p3', '2026-12-02T10:00:20Z', bo),
+    ]);
+    expect(shape(rows)).toEqual(['time', 'person:p1,p2', 'person:p3']);
+  });
+
+  test('another person\'s run sits on the left (peer), the viewer\'s own on the right, the Bot on the left', () => {
+    const ada = { id: 'user-a', name: 'Synthetic Ada' };
+    const bo = { id: 'user-b', name: 'Synthetic Bo' };
+    const rows = conversationRows(
+      [
+        person('p1', '2026-12-02T10:00:00Z', ada),
+        person('p2', '2026-12-02T10:00:10Z', bo),
+        person('p3', '2026-12-02T10:00:15Z', bo),
+        bot('b1', '2026-12-02T10:00:20Z'),
+        person('p4', '2026-12-02T10:00:30Z', ada),
+      ],
+      ada.id,
+    );
+    expect(shape(rows)).toEqual(['time', 'person:p1', 'peer:p2,p3', 'bot:b1', 'person:p4']);
+  });
+
+  test('a peer run and a Bot run stay separate groups though both sit on the left', () => {
+    const bo = { id: 'user-b', name: 'Synthetic Bo' };
+    const rows = conversationRows([bot('b1', '2026-12-02T10:00:00Z'), person('p1', '2026-12-02T10:00:10Z', bo), bot('b2', '2026-12-02T10:00:20Z')], 'user-a');
+    expect(shape(rows)).toEqual(['time', 'bot:b1', 'peer:p1', 'bot:b2']);
+  });
+
+  test('an unstamped message, or any message while the viewer is unknown, is drawn as the viewer\'s own', () => {
+    const bo = { id: 'user-b', name: 'Synthetic Bo' };
+    expect(sideOf(person('p1', '2026-12-02T10:00:00Z', null), 'user-a')).toBe('person');
+    expect(sideOf(person('p2', '2026-12-02T10:00:00Z', bo), null)).toBe('person');
+    expect(sideOf(person('p3', '2026-12-02T10:00:00Z', bo), 'user-b')).toBe('person');
+    expect(sideOf(person('p4', '2026-12-02T10:00:00Z', bo), 'user-a')).toBe('peer');
+    expect(sideOf(bot('b1', '2026-12-02T10:00:00Z'), 'user-a')).toBe('bot');
+  });
+
   test('an empty chat has no rows', () => {
     expect(conversationRows([])).toEqual([]);
   });
@@ -306,12 +352,31 @@ describe('conversationRows', () => {
 describe('lastPersonText', () => {
   test('finds the last thing the person sent', () => {
     const items: ConversationItem[] = [
-      { kind: 'person', key: 'p1', text: 'First', at: '2026-01-01T00:00:00Z' },
-      { kind: 'person', key: 'p2', text: 'Second', at: '2026-01-01T00:00:01Z' },
+      { kind: 'person', key: 'p1', text: 'First', at: '2026-01-01T00:00:00Z', sender: null },
+      { kind: 'person', key: 'p2', text: 'Second', at: '2026-01-01T00:00:01Z', sender: null },
       { kind: 'failed', key: 'f', at: '2026-01-01T00:00:02Z' },
     ];
     expect(lastPersonText(items)).toBe('Second');
     expect(lastPersonText([])).toBeNull();
+  });
+
+  test('a shared chat: the viewer retries only their own last message, never someone else\'s', () => {
+    const jay = { id: 'u-jay', name: 'Jay' };
+    const sam = { id: 'u-sam', name: 'Sam' };
+    const mine: ConversationItem[] = [
+      { kind: 'person', key: 'p1', text: 'From Sam', at: '2026-01-01T00:00:00Z', sender: sam },
+      { kind: 'person', key: 'p2', text: 'From Jay', at: '2026-01-01T00:00:01Z', sender: jay },
+      { kind: 'failed', key: 'f', at: '2026-01-01T00:00:02Z' },
+    ];
+    expect(lastPersonText(mine, jay.id)).toBe('From Jay');
+    // Sam wrote last: Jay is offered no retry, neither Sam's text nor Jay's earlier one.
+    const theirs: ConversationItem[] = [
+      { kind: 'person', key: 'p1', text: 'From Jay', at: '2026-01-01T00:00:00Z', sender: jay },
+      { kind: 'person', key: 'p2', text: 'From Sam', at: '2026-01-01T00:00:01Z', sender: sam },
+      { kind: 'failed', key: 'f', at: '2026-01-01T00:00:02Z' },
+    ];
+    expect(lastPersonText(theirs, jay.id)).toBeNull();
+    expect(lastPersonText(theirs, sam.id)).toBe('From Sam');
   });
 });
 
@@ -376,5 +441,114 @@ describe('bubbleCorners', () => {
       'rounded-t-sm rounded-b-xl',
     ]);
     expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-xl rounded-b-sm', 'rounded-t-sm rounded-b-xl']);
+  });
+});
+
+describe('a shared Bot chat', () => {
+  const ada = { id: 'user-a', name: 'Synthetic Ada' };
+
+  test('a user message shows its parsed body, not the sender line', () => {
+    const items = conversationItems([message('q', 'user', [text('t', stampBotSender('Draft the weekly note', ada))])]);
+    expect(items).toEqual([{ kind: 'person', key: 'q', text: 'Draft the weekly note', at: '2026-01-01T00:00:00Z', sender: ada }]);
+    expect(JSON.stringify(items)).not.toContain('kortix_sender');
+  });
+
+  test('a reply keeps its quote under the sender line', () => {
+    const items = conversationItems([message('q', 'user', [text('t', stampBotSender(withReply('Your flight is at 9.', 'Move it'), ada))])]);
+    expect(items).toMatchObject([{ kind: 'person', sender: ada }]);
+    const item = items[0] as Extract<ConversationItem, { kind: 'person' }>;
+    expect(parseReply(item.text)).toEqual({ quote: 'Your flight is at 9.', text: 'Move it' });
+  });
+
+  test('a handoff message is not shown', () => {
+    const brief = `${BOT_HANDOFF_OPEN}\nSynthetic summary of the chat so far\n${BOT_HANDOFF_CLOSE}`;
+    const items = conversationItems([
+      message('h', 'user', [text('t', brief)]),
+      message('q', 'user', [text('t', stampBotSender('Next step?', ada))]),
+    ]);
+    expect(items.map((item) => item.key)).toEqual(['q']);
+    expect(JSON.stringify(items)).not.toContain('Synthetic summary');
+  });
+
+  test('showSender is false in a one-person chat and for the viewer\'s own messages', () => {
+    const fromAda: ConversationItem = { kind: 'person', key: 'p', text: 'Hi', at: '2026-01-01T00:00:00Z', sender: ada };
+    const unstamped: ConversationItem = { kind: 'person', key: 'u', text: 'Hi', at: '2026-01-01T00:00:00Z', sender: null };
+    const reply: ConversationItem = { kind: 'bot', key: 'b', text: 'Hi', at: '2026-01-01T00:00:00Z', streaming: false };
+    expect(showSender(fromAda, 'user-b', 1)).toBe(false);
+    expect(showSender(fromAda, 'user-a', 3)).toBe(false);
+    expect(showSender(fromAda, 'user-b', 3)).toBe(true);
+    expect(showSender(fromAda, undefined, 3)).toBe(true);
+    expect(showSender(unstamped, 'user-b', 3)).toBe(false);
+    expect(showSender(reply, 'user-b', 3)).toBe(false);
+  });
+});
+
+describe('person messages with files', () => {
+  const jay = { id: 'u_jay', name: 'Jay' };
+  const ref = 'kortix-attachment://p/s/a1';
+  const tag = `<file path="/workspace/uploads/1-shot.png" mime="image/png" filename="shot.png" attachment="${ref}">\nThis file has been uploaded and is available at the path above.\n</file>`;
+  const image: SessionLogBlock = { type: 'attachment', id: 'm-n1', mime: 'image/png', ref, source_path: '/workspace/uploads/1-shot.png' } as SessionLogBlock;
+  const person = (items: ConversationItem[]) => items.filter((item) => item.kind === 'person') as Extract<ConversationItem, { kind: 'person' }>[];
+
+  test('an image sent with no text is a person message with its file and no text', () => {
+    const [item, ...rest] = person(conversationItems([message('m1', 'user', [image])]));
+    expect(rest).toHaveLength(0);
+    expect(item!.text).toBe('');
+    expect(item!.blocks).toEqual([image]);
+  });
+
+  test('a stamped image-only message: the sender before the file tag (in one text block)', () => {
+    const [item] = person(conversationItems([message('m1', 'user', [text('t', `${stampBotSender('', jay)}${tag}`), image])]));
+    expect(item!.sender).toEqual(jay);
+    expect(item!.text).toBe('');
+    expect(item!.blocks).toHaveLength(2);
+  });
+
+  test('a stamped image-only message: the sender part after the file (the API keeps file indices)', () => {
+    const [item] = person(conversationItems([message('m1', 'user', [text('t', tag), image, text('s', stampBotSender('', jay))])]));
+    expect(item!.sender).toEqual(jay);
+    expect(item!.text).toBe('');
+  });
+
+  test('the delivered shape: the sender line right after the file tag, in the same text block', () => {
+    const [item] = person(conversationItems([message('m1', 'user', [text('t', `${tag}${stampBotSender('', jay)}`), image])]));
+    expect(item!.sender).toEqual(jay);
+    expect(item!.text).toBe('');
+    expect(item!.blocks).toHaveLength(2);
+  });
+
+  test('text with an image: the bubble text is what was typed, never the file tag', () => {
+    const [item] = person(conversationItems([message('m1', 'user', [text('t', `${stampBotSender('', jay)}${tag}\nLook at this`), image])]));
+    expect(item!.sender).toEqual(jay);
+    expect(item!.text).toBe('Look at this');
+  });
+
+  test('a provisional prompt (inbox row) with only a file still draws', () => {
+    const file: SessionLogBlock = { type: 'attachment', id: 'p-file-0', name: 'shot.png', mime: 'image/png' } as SessionLogBlock;
+    expect(person(conversationItems([message('p1', 'user', [file], { origin: 'prompt' })]))).toHaveLength(1);
+  });
+
+  test('a message with neither text nor a file stays out', () => {
+    expect(person(conversationItems([message('m1', 'user', [text('s', stampBotSender('', jay))])]))).toHaveLength(0);
+  });
+});
+
+describe('a reply that never came', () => {
+  const ask = () => message('u1', 'user', [text('t', 'which brand did we use?')]);
+  const failedAttempt = (id: string) => message(id, 'assistant', [], { status: 'error', hidden_reason: 'failed_attempt' } as Partial<SessionLogMessage>);
+  const aborted = (id: string) => message(id, 'assistant', [], { status: 'aborted', hidden_reason: 'aborted' } as Partial<SessionLogMessage>);
+
+  test('failed attempts after the last person message, then nothing: one failed line', () => {
+    const items = conversationItems([ask(), failedAttempt('a1'), failedAttempt('a2'), aborted('a3')]);
+    expect(items.map((item) => item.kind)).toEqual(['person', 'failed']);
+  });
+
+  test('a failed attempt the Bot recovered from shows no failure', () => {
+    const items = conversationItems([ask(), failedAttempt('a1'), message('a2', 'assistant', [text('r', 'Daily Grind.')])]);
+    expect(items.map((item) => item.kind)).toEqual(['person', 'bot']);
+  });
+
+  test('a turn the person stopped (aborted, no failed attempt) shows no failure', () => {
+    expect(conversationItems([ask(), aborted('a1')]).map((item) => item.kind)).toEqual(['person']);
   });
 });

@@ -1,43 +1,37 @@
 'use client';
 
-import type { Bot, ToolCallBlock } from '@kortix/sdk';
-import { useAddBotMemoryNote, useSessionLogThread, useUnarchiveBot, type UseSessionResult } from '@kortix/sdk/react';
-import { CaretDownIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Bot, SessionLogBlock } from '@kortix/sdk';
+import { useAddBotMemoryNote, useSessionLogThread, useSessionPrompts, useUnarchiveBot, type UseSessionResult } from '@kortix/sdk/react';
+import { CaretDownIcon } from '@phosphor-icons/react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { useLocale, useTranslations } from '../../i18n';
+import { useTranslations } from '../../i18n';
+import { SessionDriveFilesScope } from '../../internal/files/session-drive-files';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
-import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
-import { STATUS_TEXT } from '../../primitives/status';
 import { errorToast, successToast } from '../../primitives/toast';
+import { useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
-import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
-import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
-import '../../session/tool/tools/register';
-import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
-import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { markdownToPlainText } from '../spaces/space-timeline';
-import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
-import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
-  bubbleCorners,
   conversationItems,
   conversationRows,
   lastPersonText,
-  messageTime,
   parseReply,
   replyExcerpt,
+  showSender,
+  type BotSender,
   type ConversationItem,
-  type ConversationRow,
 } from './bot-conversation-items';
 import { BotConversationEmpty } from './bot-conversation-empty';
-import { BotMessageActions, BotRememberContext } from './bot-message-actions';
+import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
+import { BotEarlierSessions } from './bot-earlier-sessions';
+import { BotRememberContext } from './bot-message-actions';
 
 /**
  * The conversation column: the width of the session transcript. The stream
@@ -52,32 +46,33 @@ const END_SLACK_PX = 64;
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
 const UNREAD_CLEAR_MS = 2000;
-/** A reply's markdown: body type, and headings at the body rung, never a page heading inside chat. */
-const REPLY_CLASS = cn(
-  MESSAGE_TEXT_CLASS,
-  'min-w-0 [&_.kortix-markdown]:text-sm',
-  '[&_h1]:text-sm [&_h2]:text-sm [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm',
-  '[&_h1]:font-medium [&_h2]:font-medium [&_h3]:font-medium [&_h4]:font-medium [&_h5]:font-medium [&_h6]:font-medium',
-);
-/** A message that arrived while the chat was on screen fades in; history and reduced motion do not. */
-const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
-/** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
-const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
-/** Every chat bubble is fully round, both sides: no squared corner toward the speaker. Cards keep their own radius. */
+
+/** What the chat knows beyond its current session (`BotChat`). */
+interface ChatScope {
+  /** The chat's older sessions, newest first (`BotChat.previous_session_ids`). */
+  previousSessionIds: readonly string[];
+  /** People in the chat (`BotChat.member_count`): more than one draws sender names. */
+  memberCount: number;
+}
 
 /**
- * The Bot chat as a plain conversation: the person's messages in bubbles on
- * the right, the Bot's replies in bubbles on the left, the files it shows as
- * cards on the left, and a centred time line between quiet runs. No name and
- * no mark. The session behind it keeps every tool call and step; "View work"
- * in a reply's More menu opens it.
+ * The Bot chat as a plain conversation: people's messages in bubbles on the
+ * right, the Bot's replies in bubbles on the left, the files it shows as
+ * cards on the left, and a centred time line between quiet runs. In a chat
+ * shared by several people, a run from someone else opens with their name.
+ * Above the current session, the chat's older sessions load as one history.
+ * The session behind it keeps every tool call and step; "View work" in a
+ * reply's More menu opens it.
  */
-export function BotConversation({ bot, session }: { bot: Bot; session: UseSessionResult }) {
+export function BotConversation({ bot, session, previousSessionIds, memberCount }: { bot: Bot; session: UseSessionResult } & ChatScope) {
   const { projectId, sessionId, runtimeSessionId } = session;
   return (
     <ProjectScope projectId={projectId} sessionId={sessionId}>
+      {/* The Bot's files live in its drive folder (`/drives/bot`): cards, the side panel and
+          downloads read them through the drive API, as on the session page. */}
+      <SessionDriveFilesScope projectId={projectId} sessionId={sessionId} />
       <div className="@container/botchat relative flex min-h-0 flex-1 flex-col">
-        <ConversationBody bot={bot} session={session} />
+        <ConversationBody bot={bot} session={session} previousSessionIds={previousSessionIds} memberCount={memberCount} />
         {/* Renders nothing once the bot view's side panel is mounted; it covers the window before the runtime is up. */}
         <SessionPanelFallback projectId={projectId} projectSessionId={sessionId} runtimeSessionId={runtimeSessionId} />
       </div>
@@ -85,12 +80,36 @@ export function BotConversation({ bot, session }: { bot: Bot; session: UseSessio
   );
 }
 
-function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResult }) {
+function ConversationBody({ bot, session, previousSessionIds, memberCount }: { bot: Bot; session: UseSessionResult } & ChatScope) {
   const t = useTranslations('botPage');
+  const viewerId = useUiViewerId();
+  // The viewer's own message before its echo: the same sender as the echo, so the run does not split.
+  const self = useMemo<BotSender | null>(() => (viewerId ? { id: viewerId, name: '' } : null), [viewerId]);
+  const senderName = useCallback(
+    (item: ConversationItem) => (item.kind === 'person' && showSender(item, viewerId, memberCount) ? (item.sender?.name ?? null) : null),
+    [viewerId, memberCount],
+  );
+  // The session's inbox joins the thread, as on the session page. The server
+  // re-mints a prompt's id when it delivers it (a prompt that waited for the
+  // computer to boot or for a turn to end): only the inbox row names both ids,
+  // so without it the bubble drawn at Enter and the delivered message both stay.
+  // It also draws a prompt the log does not hold yet, files included. Another
+  // person's queued prompt waits for the log, where it carries their name.
+  const inbox = useSessionPrompts(session.projectId, session.sessionId);
+  const ownInbox = useMemo(() => {
+    const mine = (author: string | null | undefined) => !author || author === viewerId;
+    return { prompts: inbox.prompts.filter((p) => mine(p.author_user_id)), sent: inbox.sent.filter((p) => mine(p.author_user_id)) };
+  }, [inbox.prompts, inbox.sent, viewerId]);
   const thread = useSessionLogThread(session, undefined, {
     throttleMs: THREAD_THROTTLE_MS,
+    prompts: ownInbox,
   });
-  const items = useMemo(() => conversationItems(thread?.messages ?? []), [thread]);
+  const busy = session.isBusy;
+  const items = useMemo(() => {
+    const all = conversationItems(thread?.messages ?? []);
+    // A failed model call the turn is still retrying is not a failed reply yet.
+    return busy && all[all.length - 1]?.kind === 'failed' ? all.slice(0, -1) : all;
+  }, [thread, busy]);
   const workHref = uiRoutes().session(session.projectId, session.sessionId);
   const ready = session.switched && !!session.runtimeSessionId;
   const canChat = !bot.archived_at && bot.access.use;
@@ -124,7 +143,7 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
 
   // A message with files, drawn as sent while its uploads finish (see `fromComposer`).
   const personCount = useMemo(() => items.filter((item) => item.kind === 'person').length, [items]);
-  const [outgoing, setOutgoing] = useState<{ key: string; text: string; at: string; after: number }[]>([]);
+  const [outgoing, setOutgoing] = useState<{ key: string; text: string; files: SessionLogBlock[]; at: string; after: number }[]>([]);
 
   // The last message sent, so a send that failed keeps its bubble and offers Retry.
   const [lastSent, setLastSent] = useState<{ text: string; at: string } | null>(null);
@@ -137,21 +156,28 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
         kind: 'person' as const,
         key: `waiting:${i}`,
         ...item,
+        sender: self,
       })),
     ];
     // Until its echo is in the log: one bubble, never two.
     for (const item of outgoing)
-      if (item.text && personCount <= item.after)
+      if ((item.text || item.files.length > 0) && personCount <= item.after)
         out.push({
           kind: 'person',
           key: item.key,
           text: item.text,
           at: item.at,
+          sender: self,
+          ...(item.files.length > 0 ? { blocks: item.files } : {}),
         });
-    if (unsent && lastPersonText(out) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent });
+    if (unsent && lastPersonText(out, viewerId) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent, sender: self });
     return out;
-  }, [items, waiting, outgoing, personCount, unsent]);
-  const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
+  }, [items, waiting, outgoing, personCount, unsent, self, viewerId]);
+  // The Bot's own turn often ends once it hands real work to a child session; the work
+  // still runs (`bot.status` 'working': a run other than the chat is in progress). The chat
+  // keeps showing that it is on it, after a reload too, until that work reports back.
+  const working =
+    session.isBusy || bot.status === 'working' || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   const enter = useEnteringKeys(shown, thread !== null);
@@ -172,7 +198,7 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
   // bubble stays until the session log has a newer person message (its echo), and goes
   // when the post fails, which gives the draft back to the composer.
   const fromComposer = useCallback(
-    async ({ text, deliver }: BotOutgoing) => {
+    async ({ text, files = [], deliver }: BotOutgoing) => {
       if (!deliver) {
         if (text) submit(text);
         return;
@@ -181,7 +207,9 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
       const at = new Date().toISOString();
       const key = `outgoing:${at}`;
       // Echoed ones are already hidden (`shown`); drop them here rather than in an effect.
-      setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key, text, at, after: personCount }]);
+      // Its files draw by name until the post lands; the delivered message draws the pictures.
+      const blocks = files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${key}:file:${i}`, name: file.filename, mime: file.mime }));
+      setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key, text, files: blocks, at, after: personCount }]);
       try {
         await deliver();
       } catch (error) {
@@ -202,19 +230,22 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
       if (!quote) return;
       setReplyTo({
         key: item.key,
-        author: item.kind === 'bot' ? bot.name : null,
+        // Another person's message names them, in any chat; the viewer's own reads as "yourself".
+        author: item.kind === 'bot' ? bot.name : item.kind === 'person' && item.sender && item.sender.id !== viewerId ? item.sender.name : null,
         quote,
       });
       focusBotComposer();
     },
-    [bot.name],
+    [bot.name, viewerId],
   );
 
   // An example the person picked from the empty chat: it fills the composer, it does not send.
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
 
-  const loading = shown.length === 0 && !thread && !session.conversationEmpty && !session.isError;
+  // A chat with older sessions draws them at once: a session just switched has no log yet
+  // (its box is booting), and a blank page there read as a brand-new Bot.
+  const loading = shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0;
   if (loading) {
     return (
       <div aria-busy className="flex min-h-0 flex-1 items-center justify-center">
@@ -238,14 +269,15 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     );
   }
 
-  const rows = conversationRows(shown);
+  const rows = conversationRows(shown, viewerId);
   const lastItem = shown[shown.length - 1];
   // Three dots in the Bot's lane while it works and no reply streams in.
   const typing = working && !(lastItem?.kind === 'bot' && lastItem.streaming);
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const retry = (() => {
-    const text = lastPersonText(shown);
+    // Only the viewer's own last message: never resend someone else's under the viewer's name.
+    const text = lastPersonText(shown, viewerId);
     return canChat && !working && text ? () => submit(text) : undefined;
   })();
   const groupProps = {
@@ -254,7 +286,9 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     runtimeSessionId: session.runtimeSessionId ?? undefined,
     sessionId: session.sessionId,
     onReply: canChat ? startReply : undefined,
+    senderName,
   };
+  const history = previousSessionIds.length > 0;
 
   // The composer floats over the bottom of the conversation: no band behind it, the
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
@@ -262,10 +296,12 @@ function ConversationBody({ bot, session }: { bot: Bot; session: UseSessionResul
     <div className="relative flex min-h-0 flex-1 flex-col">
       <BotRememberContext.Provider value={canChat ? remember : null}>
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-          {shown.length === 0 && !working ? (
+          {shown.length === 0 && !working && !history ? (
             <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
+              {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
+              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} /> : null}
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
@@ -360,320 +396,6 @@ function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean;
       >
         <CaretDownIcon className="size-4" />
       </Button>
-    </div>
-  );
-}
-
-type UnreadMarker = ReturnType<typeof useUnreadMarker>;
-
-interface GroupProps {
-  enter: ReadonlySet<string>;
-  workHref: string;
-  runtimeSessionId?: string;
-  /** The chat's session: its dot matrix is the working indicator, as on the session page. */
-  sessionId: string;
-  /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
-  typing: boolean;
-  /** Resend the person's last message (a reply that failed). */
-  retry?: () => void;
-  unread: UnreadMarker;
-  /** Reply to a message (absent when the viewer cannot write). */
-  onReply?: (item: ConversationItem) => void;
-}
-
-function RowView({
-  row,
-  unsent,
-  resend,
-  ...props
-}: GroupProps & {
-  row: ConversationRow;
-  unsent: string | null;
-  resend?: (text: string) => void;
-}) {
-  if (row.type === 'time') return <TimeLine at={row.at} />;
-  if (row.side === 'person') {
-    return (
-      <PersonGroup items={row.items} enter={props.enter} unsent={unsent} unread={props.unread} resend={resend} onReply={props.onReply} />
-    );
-  }
-  return <BotGroup {...props} items={row.items} />;
-}
-
-/** Splice the "New" line in before the first unread item of a group (a group's first item gets it above the group). */
-function withUnread(item: ConversationItem, index: number, unread: UnreadMarker, node: ReactNode) {
-  if (index === 0 || item.key !== unread.key) return node;
-  return (
-    <Fragment key={item.key}>
-      <UnreadLine lineRef={unread.lineRef} />
-      {node}
-    </Fragment>
-  );
-}
-
-/**
- * One run of the Bot's messages: bubbles and cards on the column's left edge,
- * stacked tight. While the Bot works and nothing streams in yet, the run ends
- * in a bubble with the typing dots.
- */
-function BotGroup({
-  sessionId,
-  items,
-  enter,
-  workHref,
-  runtimeSessionId,
-  typing,
-  retry,
-  unread,
-  onReply,
-}: GroupProps & { items: ConversationItem[] }) {
-  const t = useTranslations('botPage');
-  const last = items[items.length - 1];
-  return (
-    <div className="flex flex-col items-start gap-1">
-      {items.map((item, index) =>
-        withUnread(
-          item,
-          index,
-          unread,
-          <BotItem
-            key={item.key}
-            item={item}
-            shape={bubbleCorners(index, items.length)}
-            entering={enter.has(item.key)}
-            workHref={workHref}
-            runtimeSessionId={runtimeSessionId}
-            retry={item === last ? retry : undefined}
-            onReply={onReply}
-          />,
-        ),
-      )}
-      {typing ? (
-        // The Bot is working: the glyph on the bubbles' left edge, then the session page's
-        // shimmering status ("Thinking", then the rotating working labels).
-        <SessionBusyIndicator ambient sessionId={sessionId} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="h-9 px-1" />
-      ) : null}
-    </div>
-  );
-}
-
-function BotItem({
-  item,
-  shape,
-  entering,
-  workHref,
-  runtimeSessionId,
-  retry,
-  onReply,
-}: {
-  item: ConversationItem;
-  /** This bubble's corners in its run (`bubbleCorners`). */
-  shape: string;
-  entering: boolean;
-  workHref: string;
-  runtimeSessionId?: string;
-  retry?: () => void;
-  onReply?: (item: ConversationItem) => void;
-}) {
-  const t = useTranslations('botPage');
-  if (item.kind === 'result') {
-    return (
-      <div className={cn('w-full', BUBBLE_WIDTH, entering && ENTER)}>
-        <ResultCards calls={item.calls} runtimeSessionId={runtimeSessionId} />
-      </div>
-    );
-  }
-  if (item.kind === 'failed') {
-    return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
-  }
-  if (item.kind !== 'bot') return null;
-  return (
-    <div className={cn('group/message flex w-full items-center gap-1', entering && ENTER)}>
-      <Bubble variant="secondary" align="start" className={cn('mr-0', shape, BUBBLE_WIDTH)}>
-        <div className={REPLY_CLASS}>
-          <ThrottledMarkdown content={item.text} isStreaming={item.streaming} revealKey={item.streaming ? item.key : undefined} />
-        </div>
-      </Bubble>
-      {item.streaming ? null : (
-        <BotMessageActions
-          text={item.text}
-          reply
-          workHref={workHref}
-          onReply={onReply ? () => onReply(item) : undefined}
-          time={<FullTime at={item.at} />}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * One run of the person's messages: filled bubbles on the column's right
- * edge, stacked tight, Reply and Copy on each bubble's left on hover. A
- * reply opens with the message it answers as a quote strip; Copy copies the
- * person's own text only. A message that did not send says so under its
- * bubble, with Retry.
- */
-function PersonGroup({
-  items,
-  enter,
-  unsent,
-  unread,
-  resend,
-  onReply,
-}: {
-  items: ConversationItem[];
-  enter: ReadonlySet<string>;
-  unsent: string | null;
-  unread: UnreadMarker;
-  /** Send a message again (one that did not send). */
-  resend?: (text: string) => void;
-  onReply?: (item: ConversationItem) => void;
-}) {
-  const t = useTranslations('botPage');
-  const last = items[items.length - 1];
-  const people = items.filter((item) => item.kind === 'person');
-  return (
-    <div className="flex flex-col items-end gap-1">
-      {items.map((item, index) =>
-        item.kind === 'person'
-          ? withUnread(
-              item,
-              index,
-              unread,
-              <PersonItem
-                key={item.key}
-                item={item}
-                shape={bubbleCorners(people.indexOf(item), people.length)}
-                entering={enter.has(item.key)}
-                onReply={onReply}
-              />,
-            )
-          : null,
-      )}
-      {last && unsent && unsent === (last.kind === 'person' ? last.text : null) ? (
-        <FailedLine label={t('chat.notSent')} retry={resend ? () => resend(unsent) : undefined} />
-      ) : null}
-    </div>
-  );
-}
-
-/** One message of the person: the quote strip when it is a reply, then their own text. */
-function PersonItem({
-  item,
-  shape,
-  entering,
-  onReply,
-}: {
-  item: Extract<ConversationItem, { kind: 'person' }>;
-  /** This bubble's corners in its run (`bubbleCorners`). */
-  shape: string;
-  entering: boolean;
-  onReply?: (item: ConversationItem) => void;
-}) {
-  const { quote, text } = parseReply(item.text);
-  return (
-    <div className={cn('group/message flex w-full items-center justify-end gap-1', entering && ENTER)}>
-      <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />
-      {quote ? (
-        // A reply: a tight inset holds the quote, one line in a page-coloured block, then the
-        // person's words on the quote text's left edge.
-        <Bubble align="end" className={cn('ml-0 flex flex-col gap-0.5 p-1 pb-1.5', shape, BUBBLE_WIDTH)}>
-          <blockquote
-            className={cn(
-              'bg-background min-w-0 rounded-b-sm px-2 py-1',
-              // Concentric with the bubble: its top radius minus the p-1 inset (xl 14px → lg 10px,
-              // a run's 6px join → xs 2px).
-              shape.includes('rounded-t-sm') || shape === 'rounded-sm' ? 'rounded-t-xs' : 'rounded-t-lg',
-            )}
-          >
-            <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
-          </blockquote>
-          {text ? <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>{text}</BubbleContent> : null}
-        </Bubble>
-      ) : (
-        <Bubble align="end" className={cn('ml-0', shape, BUBBLE_WIDTH)}>
-          {text ? <BubbleContent className={MESSAGE_TEXT_CLASS}>{text}</BubbleContent> : null}
-        </Bubble>
-      )}
-    </div>
-  );
-}
-
-/** A small muted line under a bubble that did not go through, with Retry. */
-function FailedLine({ label, retry, className }: { label: string; retry?: () => void; className?: string }) {
-  const t = useTranslations('botPage');
-  return (
-    <p className={cn('text-muted-foreground flex items-center gap-1.5 text-xs', className)}>
-      <XCircleIcon className={cn('size-3.5 shrink-0', STATUS_TEXT.destructive)} />
-      {label}
-      {retry ? (
-        <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
-          {t('chat.retry')}
-        </Button>
-      ) : null}
-    </p>
-  );
-}
-
-/** The files, pages and links the Bot showed, as the session draws them: a card, or one carousel for several. */
-function ResultCards({ calls, runtimeSessionId }: { calls: ToolCallBlock[]; runtimeSessionId?: string }) {
-  if (calls.length === 1) return <ToolPartRenderer call={calls[0]!} sessionId={runtimeSessionId} />;
-  return <ShowGroupRenderer calls={calls} sessionId={runtimeSessionId} />;
-}
-
-function FullTime({ at }: { at: string }) {
-  const locale = useLocale();
-  return (
-    <>
-      {new Intl.DateTimeFormat(locale, {
-        dateStyle: 'full',
-        timeStyle: 'short',
-      }).format(new Date(messageTime(at)))}
-    </>
-  );
-}
-
-/** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */
-function TimeLine({ at }: { at: string }) {
-  const t = useTranslations('botPage');
-  const locale = useLocale();
-  const iso = messageTime(at);
-  const date = new Date(iso);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const time = new Intl.DateTimeFormat(locale, {
-    hour: 'numeric',
-    minute: '2-digit',
-  }).format(date);
-  const label =
-    date.toDateString() === today.toDateString()
-      ? t('chat.today', { time })
-      : date.toDateString() === yesterday.toDateString()
-        ? t('chat.yesterday', { time })
-        : `${new Intl.DateTimeFormat(locale, {
-            month: 'short',
-            day: 'numeric',
-            ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }),
-          }).format(date)} ${time}`;
-  return (
-    <p className="text-muted-foreground text-center text-xs tabular-nums">
-      <time dateTime={iso}>{label}</time>
-    </p>
-  );
-}
-
-/** The line above messages that arrived while the reader was away. Blue means unread, as on agent rows. */
-function UnreadLine({ lineRef }: { lineRef: (node: HTMLDivElement | null) => void }) {
-  const t = useTranslations('botPage');
-  return (
-    <div ref={lineRef} role="separator" aria-label={t('chat.unread')} className="flex items-center gap-2">
-      {/* The hairline carries the unread hue; the word stays meta ink (an accent paints a line or glyph, never text). */}
-      <span aria-hidden className="border-kortix-blue flex-1 border-t" />
-      <span aria-hidden className="text-muted-foreground text-xs">
-        {t('chat.unread')}
-      </span>
     </div>
   );
 }

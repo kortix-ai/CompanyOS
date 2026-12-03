@@ -22,12 +22,20 @@ import { Close } from '../../icons/close';
 /** A message the composer handed over: its text, with mention refs appended. */
 export interface BotOutgoing {
   text: string;
+  /** The files sent with it, by name and type: the bubble draws them while they upload. */
+  files?: Array<{ filename: string; mime: string }>;
   /**
    * Set when files came with it: waits for the uploads, then posts the text
    * and the files. Rejects (after a toast) when an upload or the post failed.
    * Absent for a text-only message, which the host sends itself.
    */
   deliver?: () => Promise<void>;
+}
+
+/** A composer file's name and type: what a sent bubble draws while the file uploads. */
+function attachedFileMeta(file: AttachedFile): { filename: string; mime: string } {
+  if (file.kind === 'local') return { filename: file.file.name, mime: file.file.type || 'application/octet-stream' };
+  return { filename: file.filename, mime: file.mime };
 }
 
 /** The message a reply answers, as the composer's reply chip shows it. */
@@ -110,6 +118,7 @@ export function BotComposer({
       }
       await onSend({
         text: message,
+        files: files.map(attachedFileMeta),
         deliver: async () => {
           try {
             const parts = promptFileParts(files, attachments ? await attachments.whenReady() : []);

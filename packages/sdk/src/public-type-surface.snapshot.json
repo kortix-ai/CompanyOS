@@ -4381,6 +4381,7 @@
     "sessionPromptsPollMs",
     "sessionSyncBusy",
     "setGlobalDefaultModel",
+    "setProjectAgentPick",
     "settleOptimisticPrompt",
     "shouldApplyProbeResult",
     "shouldCountProbeFailure",

@@ -908,6 +908,10 @@ const catalog = {
         "agent_authenticator": {
           "name": "Agent Authenticator",
           "description": "Agents get their own authenticator app: the Kortix Agent Authenticator connector stores two-factor keys and recovery codes, encrypted in Kortix, and gives the agent one code at a time to sign in to any site that offers an authenticator app."
+        },
+        "agent_rail": {
+          "name": "Agent rail",
+          "description": "On desktop, the rail lists the project and its primary agents (My Kortix first). An agent opens its own sidebar: New session, a Customize fold with its pages, and its sessions. The project opens the shared pages (Review, All sessions, Drive, Apps, Goals) and every Customize page."
         }
       },
       "channelsSwitch": {
@@ -1470,6 +1474,26 @@ const catalog = {
       "noMessages": "No messages yet",
       "newAgent": "New agent",
       "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all). Set primary: true, so it shows in the sidebar."
+    },
+    "agentRail": {
+      "navigation": "Project and agents",
+      "project": "Project",
+      "projectHint": "{name}: shared pages and Customize",
+      "reviewCount": "Review, {count} waiting",
+      "shared": "Shared",
+      "allSessions": "All sessions",
+      "agentRows": {
+        "instructions": "Instructions",
+        "triggers": "Triggers",
+        "connectors": "Connectors",
+        "skills": "Skills",
+        "files": "Files",
+        "apps": "Apps",
+        "subagents": "Subagents",
+        "people": "People",
+        "runtime": "Model and sandbox",
+        "advanced": "Advanced"
+      }
     }
   },
   "thread": {

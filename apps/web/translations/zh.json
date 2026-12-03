@@ -1408,6 +1408,10 @@
         "agent_authenticator": {
           "name": "智能体身份验证器",
           "description": "智能体拥有自己的身份验证器应用：Kortix Agent Authenticator 连接器将双重验证密钥和恢复码加密保存在 Kortix 中，每次只向智能体提供一个验证码，用于登录任何支持身份验证器应用的网站。"
+        },
+        "agent_rail": {
+          "name": "智能体栏",
+          "description": "在桌面端，侧栏列出项目及其主要智能体（My Kortix 在最前）。点击智能体会打开它自己的侧边栏：新建会话、包含其页面的自定义折叠区，以及它的会话。点击项目会打开共享页面（审阅、所有会话、Drive、应用、目标）和所有自定义页面。"
         }
       },
       "channelsSwitch": {
@@ -2002,6 +2006,26 @@
       "noMessages": "暂无消息",
       "newAgent": "新建智能体",
       "newAgentPrompt": "我想要一个新的智能体。先问我它应该负责什么，以及我们如何判断它已完成。然后提出方案，在我同意后，把它作为拥有工作区所有应用（connectors: all）的智能体添加到 kortix.yaml。请设为 primary: true，使它出现在侧边栏中。"
+    },
+    "agentRail": {
+      "navigation": "项目和智能体",
+      "project": "项目",
+      "projectHint": "{name}：共享页面和自定义",
+      "reviewCount": "审阅，{count} 项待处理",
+      "shared": "共享",
+      "allSessions": "所有会话",
+      "agentRows": {
+        "instructions": "指令",
+        "triggers": "触发器",
+        "connectors": "连接器",
+        "skills": "技能",
+        "files": "文件",
+        "apps": "应用",
+        "subagents": "子智能体",
+        "people": "成员",
+        "runtime": "模型和沙盒",
+        "advanced": "高级"
+      }
     }
   },
   "dashboard": {

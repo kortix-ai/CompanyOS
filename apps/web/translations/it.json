@@ -1408,6 +1408,10 @@
         "agent_authenticator": {
           "name": "Autenticatore per agenti",
           "description": "Gli agenti hanno la propria app di autenticazione: il connettore Kortix Agent Authenticator conserva chiavi a due fattori e codici di recupero, cifrati in Kortix, e fornisce all'agente un codice alla volta per accedere a qualsiasi sito che supporti un'app di autenticazione."
+        },
+        "agent_rail": {
+          "name": "Barra degli agenti",
+          "description": "Su desktop, la barra elenca il progetto e i suoi agenti principali (prima My Kortix). Un agente apre la propria barra laterale: Nuova sessione, una sezione Personalizza con le sue pagine e le sue sessioni. Il progetto apre le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e ogni pagina di Personalizza."
         }
       },
       "channelsSwitch": {
@@ -2002,6 +2006,26 @@
       "noMessages": "Ancora nessun messaggio",
       "newAgent": "Nuovo agente",
       "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Imposta primary: true, così compare nella barra laterale."
+    },
+    "agentRail": {
+      "navigation": "Progetto e agenti",
+      "project": "Progetto",
+      "projectHint": "{name}: pagine condivise e Personalizza",
+      "reviewCount": "Revisione, {count} in attesa",
+      "shared": "Condiviso",
+      "allSessions": "Tutte le sessioni",
+      "agentRows": {
+        "instructions": "Istruzioni",
+        "triggers": "Trigger",
+        "connectors": "Connettori",
+        "skills": "Skill",
+        "files": "File",
+        "apps": "App",
+        "subagents": "Subagenti",
+        "people": "Persone",
+        "runtime": "Modello e sandbox",
+        "advanced": "Avanzate"
+      }
     }
   },
   "dashboard": {

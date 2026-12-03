@@ -27483,7 +27483,7 @@
   },
   "accountDpa": {
     "rowLabel": "Auftragsverarbeitungsvertrag (DPA)",
-    "rowDescription": "Optional. Öffnet Documenso. Dort gibst du die Firmendaten ein, und Documenso schickt dir die unterschriebene Kopie per E-Mail.",
+    "rowDescription": "Optional. Öffnet Documenso. Dort gibst du die Firmendaten ein, unterschreibst und lädst danach die unterschriebene Kopie herunter.",
     "sign": "DPA unterschreiben",
     "emailDescription": "Optional. Schreib an legal@kortix.com für einen unterschriebenen DPA.",
     "email": "E-Mail schreiben"

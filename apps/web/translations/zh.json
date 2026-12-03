@@ -27483,7 +27483,7 @@
   },
   "accountDpa": {
     "rowLabel": "数据处理协议（DPA）",
-    "rowDescription": "可选。将打开 Documenso。你在那里填写公司信息，Documenso 会通过邮件发送已签署的副本。",
+    "rowDescription": "可选。将打开 Documenso。你在那里填写公司信息并签署，然后下载已签署的副本。",
     "sign": "签署 DPA",
     "emailDescription": "可选。如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
     "email": "发邮件给 legal"

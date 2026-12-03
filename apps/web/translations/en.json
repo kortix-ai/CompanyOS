@@ -27483,7 +27483,7 @@
   },
   "accountDpa": {
     "rowLabel": "Data processing addendum (DPA)",
-    "rowDescription": "Optional. Opens Documenso. You enter the company's details there, and Documenso emails you the signed copy.",
+    "rowDescription": "Optional. Opens Documenso. You enter the company's details and sign there, then download the signed copy.",
     "sign": "Sign the DPA",
     "emailDescription": "Optional. Email legal@kortix.com for a signed DPA.",
     "email": "Email legal"

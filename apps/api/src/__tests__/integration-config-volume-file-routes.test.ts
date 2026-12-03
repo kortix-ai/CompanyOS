@@ -17,7 +17,9 @@
  * - Flag off: every route answers from git as before, a write commits, and a
  *   volume version id still reads the volume.
  * - Access and isolation: a member scoped out of an agent never sees its file
- *   in a folder list, the recursive list or a search; another workspace's
+ *   in a folder list, the recursive list or a search; scoped out of an agent
+ *   and a skill, never gets their files from `commits`, a commit, its diff or
+ *   a version diff, and nothing of theirs is read; another workspace's
  *   version ids (the fixtures reuse V1 on purpose) and path index rows never
  *   reach this workspace; a version id on a workspace with no config volume is
  *   a missing ref; a folder page cursor keeps the version its first page read.
@@ -26,11 +28,15 @@
  *   the paths the path index recorded for it, else every file; `version-diff`
  *   reads the union of the recorded paths of the versions between the two
  *   when each has rows, else every file. Over the 64 MiB bound nothing is read.
+ *   A mode change shows as git writes it. A file over the line diff's text
+ *   cap, or diffed after the request's line diff budget, takes git's binary
+ *   form; a commit's files and a version diff build no patch text.
  * - Bounds: a content search reads at most `SEARCH_MAX_BYTES` and skips a file
  *   with no listed size.
  * - Storage down, a file index still building, a read past its deadline, or
  *   the volume gone answers 503 `config_volume_unavailable`; a name Platinum's
- *   path rule refuses is a missing file, as on git.
+ *   path rule refuses, a path under a file and a folder are a missing file,
+ *   as on git.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -47,15 +53,16 @@ const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-confi
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { upsertResourceGrant, deleteResourceGrant } = await import('../iam/resource-grants');
 const { encodeDirectoryCursor } = await import('../projects/git/files');
-const { SEARCH_MAX_BYTES } = await import('../projects/lib/config-volume-files');
-const { DIFF_BLOB_FETCH_MAX_BYTES } = await import('../projects/git/commits');
+const { DIFF_TEXT_MAX_BYTES, SEARCH_MAX_BYTES, __setDiffLineBudgetForTests } = await import('../projects/lib/config-volume-files');
+const commitsModule = await import('../projects/git/commits');
+const { DIFF_BLOB_FETCH_MAX_BYTES } = commitsModule;
 const { setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
 const { logger } = await import('../lib/logger');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const V1 = V(1);
 const V2 = V(2);
-const MANIFEST = 'default_agent: writer\nagents:\n  writer:\n    prompt_file: agents/writer.md\n';
+const MANIFEST = 'default_agent: writer\nagents:\n  writer:\n    prompt_file: agents/writer.md\nskills:\n  notes: skills/notes\n';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00, 0x80]);
 const V1_FILES = { 'kortix.yaml': MANIFEST, 'agents/writer.md': 'You write.\n', 'skills/notes/SKILL.md': '# Notes\n', 'logo.png': PNG };
 const V2_FILES = { ...V1_FILES, 'agents/writer.md': 'You write well.\nAlways.\n', 'agents/editor.md': 'You edit.\n' };
@@ -85,15 +92,40 @@ const D5 = { ...D4, 'same.md': 'six\n' };
 /** Every file of the diff workspace, read on both sides: what a diff with no index rows reads. */
 const EVERY_D_FILE_TWICE = Object.keys(D1).flatMap((p) => [p, p]).sort();
 
+// The mode and bound workspace (its own version ids: a listing's modes are
+// set per version id). M2 changes modes: run.sh the mode only, tool.sh mode
+// and content. M3 changes a 2 MiB text file (2,048 lines of 1 KiB, over the
+// line diff's text cap) and a small one.
+const KIB_LINE = `${'x'.repeat(1023)}\n`;
+const BIG_OLD = KIB_LINE.repeat(2048);
+const BIG_NEW = `${KIB_LINE.repeat(1000)}${'y'.repeat(1023)}\n${KIB_LINE.repeat(1047)}`;
+const M1 = { 'kortix.yaml': MANIFEST, 'big.txt': BIG_OLD, 'run.sh': 'a\n', 'small.md': 'a\n', 'tool.sh': 'k\n' };
+const M2 = { ...M1, 'tool.sh': 'K\n' };
+const M3 = { ...M2, 'big.txt': BIG_NEW, 'small.md': 'b\n' };
+const [W1, W2, W3] = [V(11), V(12), V(13)];
+
 const fake = fakePlatinum();
 const upstream = createLocalGitUpstream('config-volume-file-routes', GIT_FILES);
 const OWNER = crypto.randomUUID();
 let projectId = '';
 let secret = '';
 let gitSha = '';
+let memberId = '';
 let memberSecret = '';
 let other = { projectId: '', secret: '' };
 let diffSpace = { projectId: '', secret: '' };
+let modeSpace = { projectId: '', secret: '' };
+
+/** A synthetic workspace served from its config volume (flag on), with an owner and the owner's token. */
+async function servedSpace(label: string, versions: Record<string, Record<string, string | Uint8Array>>) {
+  const w = await workspaceWithVolume(fake, label, versions);
+  const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+  await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+  const owner = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, [{ userId: owner, accountId: row!.accountId, accountRole: 'owner', isSuperAdmin: false }]);
+  const token = await createAccountToken({ accountId: row!.accountId, userId: owner, projectId: w.projectId, name: label, agentGrant: null as any });
+  return { projectId: w.projectId, secret: token.secretKey, owner };
+}
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-file-routes');
@@ -110,46 +142,41 @@ beforeAll(async () => {
   await recordVersionPaths(projectId, V1, Object.keys(V1_FILES), { kind: 'system', id: 'import', label: 'Import' }, 'Import from git abc\n\nThe first import.', new Date('2026-01-01T00:01:00Z'));
   await recordVersionPaths(projectId, V2, ['agents/writer.md', 'agents/editor.md'], { kind: 'person', id: OWNER, label: 'Example Person' }, 'Sharpen the writer', new Date('2026-01-01T00:02:00Z'));
   gitSha = execFileSync('git', ['rev-parse', 'main'], { cwd: upstream.repoUrl }).toString().trim();
-  // A member (not an owner): per-agent grants scope what they see.
-  const member = crypto.randomUUID();
-  await insertIntoView(db, accountMembers, [{ userId: member, accountId: row!.accountId, accountRole: 'member', isSuperAdmin: false }]);
-  await insertIntoView(db, projectMembers, [{ accountId: row!.accountId, projectId, userId: member, projectRole: 'manager' }]);
-  memberSecret = (await createAccountToken({ accountId: row!.accountId, userId: member, projectId, name: 'config-volume-file-routes-member', agentGrant: null as any })).secretKey;
+  // A member (not an owner): per-agent and per-skill grants scope what they see.
+  memberId = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, [{ userId: memberId, accountId: row!.accountId, accountRole: 'member', isSuperAdmin: false }]);
+  await insertIntoView(db, projectMembers, [{ accountId: row!.accountId, projectId, userId: memberId, projectRole: 'manager' }]);
+  memberSecret = (await createAccountToken({ accountId: row!.accountId, userId: memberId, projectId, name: 'config-volume-file-routes-member', agentGrant: null as any })).secretKey;
 
-  const o = await workspaceWithVolume(fake, 'config-volume-file-routes-other', { [V1]: B1, [V(3)]: B3, [V(4)]: B4, [V(5)]: B5 });
+  const o = await servedSpace('config-volume-file-routes-other', { [V1]: B1, [V(3)]: B3, [V(4)]: B4, [V(5)]: B5 });
   fake.unsized.add('zz/unsized.txt');
-  const [orow] = await db.select().from(projects).where(eq(projects.projectId, o.projectId));
-  await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, o.projectId));
-  const otherOwner = crypto.randomUUID();
-  await insertIntoView(db, accountMembers, [{ userId: otherOwner, accountId: orow!.accountId, accountRole: 'owner', isSuperAdmin: false }]);
-  other = {
-    projectId: o.projectId,
-    secret: (await createAccountToken({ accountId: orow!.accountId, userId: otherOwner, projectId: o.projectId, name: 'config-volume-file-routes-other', agentGrant: null as any })).secretKey,
-  };
+  other = { projectId: o.projectId, secret: o.secret };
   // Its path index: V1 touches `agents/` (sorting before this workspace's rows), V3 changed `agents/a.md`; V4 has no row.
   await recordVersionPaths(o.projectId, V1, Object.keys(B1), { kind: 'system', id: 'import', label: 'Other import' }, 'Other import', new Date('2026-01-01T00:05:00Z'));
   await recordVersionPaths(o.projectId, V(3), ['agents/a.md'], { kind: 'system', id: 'other', label: 'Other person' }, 'Other change', new Date('2026-01-01T00:06:00Z'));
   await recordVersionPaths(o.projectId, V(5), ['zz/unsized.txt'], { kind: 'system', id: 'other', label: 'Other person' }, 'Other add', new Date('2026-01-01T00:07:00Z'));
 
-  const d = await workspaceWithVolume(fake, 'config-volume-file-routes-diff', { [V1]: D1, [V2]: D2, [V(3)]: D3, [V(4)]: D4, [V(5)]: D5 });
-  const [drow] = await db.select().from(projects).where(eq(projects.projectId, d.projectId));
-  await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, d.projectId));
-  const diffOwner = crypto.randomUUID();
-  await insertIntoView(db, accountMembers, [{ userId: diffOwner, accountId: drow!.accountId, accountRole: 'owner', isSuperAdmin: false }]);
-  diffSpace = {
-    projectId: d.projectId,
-    secret: (await createAccountToken({ accountId: drow!.accountId, userId: diffOwner, projectId: d.projectId, name: 'config-volume-file-routes-diff', agentGrant: null as any })).secretKey,
-  };
-  const person = { kind: 'person' as const, id: diffOwner, label: 'Example Person' };
+  const d = await servedSpace('config-volume-file-routes-diff', { [V1]: D1, [V2]: D2, [V(3)]: D3, [V(4)]: D4, [V(5)]: D5 });
+  diffSpace = { projectId: d.projectId, secret: d.secret };
+  const person = { kind: 'person' as const, id: d.owner, label: 'Example Person' };
   await recordVersionPaths(d.projectId, V1, Object.keys(D1), person, 'First', new Date('2026-01-01T00:01:00Z'));
   await recordVersionPaths(d.projectId, V2, ['same.md'], person, 'Same size', new Date('2026-01-01T00:02:00Z'));
   await recordVersionPaths(d.projectId, V(3), ['a.md'], person, 'Change a', new Date('2026-01-01T00:03:00Z'));
   await recordVersionPaths(d.projectId, V(4), ['b.md'], person, 'Change b', new Date('2026-01-01T00:04:00Z'));
+
+  const m = await servedSpace('config-volume-file-routes-modes', { [W1]: M1, [W2]: M2, [W3]: M3 });
+  modeSpace = { projectId: m.projectId, secret: m.secret };
+  fake.modesAt.set(W1, new Map([['run.sh', 0o644], ['tool.sh', 0o644]]));
+  for (const id of [W2, W3]) fake.modesAt.set(id, new Map([['run.sh', 0o755], ['tool.sh', 0o755]]));
+  const modePerson = { kind: 'person' as const, id: m.owner, label: 'Example Person' };
+  await recordVersionPaths(m.projectId, W1, Object.keys(M1), modePerson, 'First', new Date('2026-01-01T00:11:00Z'));
+  await recordVersionPaths(m.projectId, W2, ['run.sh', 'tool.sh'], modePerson, 'Modes', new Date('2026-01-01T00:12:00Z'));
+  await recordVersionPaths(m.projectId, W3, ['big.txt', 'small.md'], modePerson, 'Big and small', new Date('2026-01-01T00:13:00Z'));
 });
 
 afterAll(async () => {
   fake.uninstall();
-  for (const id of [projectId, other.projectId, diffSpace.projectId].filter(Boolean)) {
+  for (const id of [projectId, other.projectId, diffSpace.projectId, modeSpace.projectId].filter(Boolean)) {
     await db.execute(sql`delete from kortix.account_tokens where project_id = ${id}`);
     await db.delete(projects).where(eq(projects.projectId, id));
   }
@@ -168,6 +195,7 @@ const getJson = async (path: string) => jsonOf(await call(path));
 const asMember = async (path: string) => jsonOf(await callAs(memberSecret, projectId, path));
 const asOther = async (path: string) => jsonOf(await callAs(other.secret, other.projectId, path));
 const asDiff = async (path: string) => jsonOf(await callAs(diffSpace.secret, diffSpace.projectId, path));
+const asModes = async (path: string) => jsonOf(await callAs(modeSpace.secret, modeSpace.projectId, path));
 const paths = (entries: Array<{ path: string }>) => entries.map((e) => e.path);
 /** The files the fake served content of since `from` (an index into `fake.reads`). */
 const contentReads = (from: number) => fake.reads.slice(from).filter((r) => r.route === 'content').map((r) => r.path.replace(/^\//, ''));
@@ -175,6 +203,7 @@ const blobId = (text: string | Uint8Array) => {
   const bytes = Buffer.from(text);
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 };
+const blob = (text: string) => blobId(text).slice(0, 7);
 
 describe('file routes on a workspace served from its config volume', () => {
   test('files: one folder level with sizes and paging, and the recursive list, from the volume head or a version', async () => {
@@ -399,6 +428,58 @@ describe('file routes on a workspace served from its config volume', () => {
     }
   });
 
+  test('a member scoped out of an agent and a skill never gets their files from commits, a commit, its diff or a version diff', async () => {
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, projectId));
+    const grant = async (resourceType: 'agent' | 'skill', resourceId: string, principalId: string) =>
+      (await upsertResourceGrant({ accountId: row!.accountId, projectId, resourceType, resourceId, principalType: 'member', principalId, grantedBy: OWNER })).grantId;
+    // `writer` and `notes` are granted to the owner only: the member is scoped out of agents/writer.md and skills/notes/.
+    const grants = [await grant('agent', 'writer', OWNER), await grant('skill', 'notes', OWNER)];
+    const denied = ['agents/writer.md', 'skills/notes/SKILL.md'];
+    /** A diff header or a content line of a denied file (the shared manifest names their paths, so a path alone is no leak). */
+    const leaks = (patch: string) => denied.some((p) => patch.includes(`diff --git a/${p}`)) || ['You write', '# Notes'].some((line) => patch.includes(line));
+    const notFound = { status: 404, body: { error: 'File not found' } };
+    try {
+      // A path's history answers as files/history: a missing file when the path is, or holds, a denied file.
+      for (const path of ['agents/writer.md', 'agents', 'skills/notes', 'skills/notes/SKILL.md', 'agents/editor.md']) {
+        expect({ path, ...(await asMember(`/commits?path=${path}`)) }).toEqual({ path, ...(await asMember(`/files/history?path=${path}`)) });
+      }
+      expect(await asMember('/commits?path=agents/writer.md')).toEqual(notFound);
+      expect((await asMember('/commits?path=agents/editor.md')).body.commits.map((c: { hash: string }) => c.hash)).toEqual([V2]);
+      // Without a path: the version list, which names no file.
+      const versions = await asMember('/commits');
+      expect(versions).toEqual(await getJson('/commits'));
+      expect(denied.some((p) => JSON.stringify(versions.body).includes(p))).toBe(false);
+
+      // A commit, its diff and a version diff leave the denied files out, and never read them.
+      const from = fake.reads.length;
+      expect((await asMember(`/commits/${V1}`)).body.files.map((f: { path: string }) => f.path)).toEqual(['kortix.yaml', 'logo.png']);
+      expect((await asMember(`/commits/${V2}`)).body.files).toEqual([{ path: 'agents/editor.md', old_path: null, status: 'added', additions: 1, deletions: 0 }]);
+      const first = await asMember(`/commits/${V1}/diff`);
+      expect(first.body.patch).toContain('diff --git a/kortix.yaml b/kortix.yaml');
+      expect(leaks(first.body.patch)).toBe(false);
+      expect((await asMember(`/commits/${V2}/diff`)).body.patch).toBe(
+        `${V2}\ndiff --git a/agents/editor.md b/agents/editor.md\nnew file mode 100644\nindex 0000000..${blob('You edit.\n')}\n--- /dev/null\n+++ b/agents/editor.md\n@@ -0,0 +1 @@\n+You edit.\n`,
+      );
+      // The owner's version diff counts 2 files, +3 -1; the member's leaves agents/writer.md out.
+      expect((await asMember(`/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 0 });
+      expect(contentReads(from).filter((p) => denied.includes(p))).toEqual([]);
+      // A diff of a path that is, or holds, a denied file answers as files/history.
+      for (const path of ['agents/writer.md', 'agents', 'skills/notes']) {
+        expect({ path, ...(await asMember(`/commits/${V2}/diff?path=${path}`)) }).toEqual({ path, ...notFound });
+      }
+      expect(leaks((await getJson(`/commits/${V1}/diff`)).body.patch)).toBe(true);
+
+      // Granted both, the member gets what the owner gets.
+      grants.push(await grant('agent', 'writer', memberId), await grant('skill', 'notes', memberId));
+      for (const route of ['/commits?path=agents/writer.md', `/commits/${V1}`, `/commits/${V2}`, `/commits/${V1}/diff`, `/commits/${V2}/diff?path=agents`, `/version-diff?from=${V2}&into=${V1}`]) {
+        expect({ route, ...(await asMember(route)) }).toEqual({ route, ...(await getJson(route)) });
+      }
+      expect((await asMember(`/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 2, additions: 3, deletions: 1 });
+    } finally {
+      for (const grantId of grants) await deleteResourceGrant(grantId, projectId, row!.accountId);
+    }
+  });
+
   test("another workspace's version ids and path index rows never reach this workspace, though both use V1", async () => {
     // V1 is this workspace's own version: it reads this volume.
     expect((await getJson(`/files/content?path=agents/writer.md&ref=${V1}`)).body.content).toBe('You write.\n');
@@ -491,7 +572,6 @@ describe('file routes on a workspace served from its config volume', () => {
   });
 
   test('a change that keeps the size and the listed time shows in a diff, with path index rows and without', async () => {
-    const blob = (text: string) => blobId(text).slice(0, 7);
     const sameChanged = { path: 'same.md', old_path: null, status: 'modified', additions: 1, deletions: 1 };
     const patch = (id: string, a: string, b: string) =>
       `${id}\ndiff --git a/same.md b/same.md\nindex ${blob(`${a}\n`)}..${blob(`${b}\n`)} 100644\n--- a/same.md\n+++ b/same.md\n@@ -1 +1 @@\n-${a}\n+${b}\n`;
@@ -525,6 +605,110 @@ describe('file routes on a workspace served from its config volume', () => {
     expect(contentReads(from).sort()).toEqual(EVERY_D_FILE_TWICE);
   });
 
+  test('a mode change shows as git writes it: in the commit diff, the commit\'s files and the version diff', async () => {
+    expect((await asModes(`/commits/${W2}/diff`)).body.patch).toBe(
+      [
+        W2,
+        'diff --git a/run.sh b/run.sh',
+        'old mode 100644',
+        'new mode 100755',
+        'diff --git a/tool.sh b/tool.sh',
+        'old mode 100644',
+        'new mode 100755',
+        `index ${blob('k\n')}..${blob('K\n')}`,
+        '--- a/tool.sh',
+        '+++ b/tool.sh',
+        '@@ -1 +1 @@',
+        '-k',
+        '+K',
+        '',
+      ].join('\n'),
+    );
+    expect((await asModes(`/commits/${W2}`)).body.files).toEqual([
+      { path: 'run.sh', old_path: null, status: 'modified', additions: 0, deletions: 0 },
+      { path: 'tool.sh', old_path: null, status: 'modified', additions: 1, deletions: 1 },
+    ]);
+    expect((await asModes(`/version-diff?from=${W2}&into=${W1}`)).body).toMatchObject({ files_changed: 2, additions: 1, deletions: 1 });
+    // Over the range: the two mode changes, the binary-form file and the small change.
+    expect((await asModes(`/version-diff?from=${W3}&into=${W1}`)).body).toMatchObject({ files_changed: 4, additions: 2, deletions: 2 });
+  });
+
+  test('a file over the line diff text cap takes git binary form beside a normal patch, and counts as binary', async () => {
+    expect(Buffer.byteLength(BIG_OLD) + Buffer.byteLength(BIG_NEW)).toBeGreaterThan(DIFF_TEXT_MAX_BYTES);
+    expect(await asModes(`/commits/${W3}/diff`)).toEqual({
+      status: 200,
+      body: {
+        path: null,
+        hash: W3,
+        parent: W2,
+        patch: [
+          W3,
+          'diff --git a/big.txt b/big.txt',
+          `index ${blob(BIG_OLD)}..${blob(BIG_NEW)} 100644`,
+          'Binary files a/big.txt and b/big.txt differ',
+          'diff --git a/small.md b/small.md',
+          `index ${blob('a\n')}..${blob('b\n')} 100644`,
+          '--- a/small.md',
+          '+++ b/small.md',
+          '@@ -1 +1 @@',
+          '-a',
+          '+b',
+          '',
+        ].join('\n'),
+      },
+    });
+    expect((await asModes(`/commits/${W3}`)).body.files).toEqual([
+      { path: 'big.txt', old_path: null, status: 'modified', additions: 0, deletions: 0 },
+      { path: 'small.md', old_path: null, status: 'modified', additions: 1, deletions: 1 },
+    ]);
+    expect((await asModes(`/version-diff?from=${W3}&into=${W2}`)).body).toMatchObject({ files_changed: 2, additions: 1, deletions: 1 });
+  });
+
+  test('the line diff budget is one per request: a file diffed after it is spent takes git binary form; none left, every text change does', async () => {
+    const editor = `diff --git a/agents/editor.md b/agents/editor.md\nnew file mode 100644\nindex 0000000..${blob('You edit.\n')}\n`;
+    const writerIndex = `diff --git a/agents/writer.md b/agents/writer.md\nindex ${blob('You write.\n')}..${blob('You write well.\nAlways.\n')} 100644\n`;
+    try {
+      // A clock that reads 0 when the request's deadline is set and when the first file's diff starts, then 300 ms: the 250 ms are spent after the first file.
+      let reads = 0;
+      __setDiffLineBudgetForTests(250, () => (reads++ < 2 ? 0 : 300));
+      expect((await getJson(`/commits/${V2}/diff`)).body.patch).toBe(
+        `${V2}\n${editor}--- /dev/null\n+++ b/agents/editor.md\n@@ -0,0 +1 @@\n+You edit.\n${writerIndex}Binary files a/agents/writer.md and b/agents/writer.md differ\n`,
+      );
+
+      // No budget: every text change takes the binary form, in the patch and in the counts. A mode change of equal bytes needs no line diff.
+      __setDiffLineBudgetForTests(0);
+      expect((await getJson(`/commits/${V2}/diff`)).body.patch).toBe(
+        `${V2}\n${editor}Binary files /dev/null and b/agents/editor.md differ\n${writerIndex}Binary files a/agents/writer.md and b/agents/writer.md differ\n`,
+      );
+      expect((await getJson(`/commits/${V2}`)).body.files).toEqual([
+        { path: 'agents/editor.md', old_path: null, status: 'added', additions: 0, deletions: 0 },
+        { path: 'agents/writer.md', old_path: null, status: 'modified', additions: 0, deletions: 0 },
+      ]);
+      expect((await getJson(`/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 2, additions: 0, deletions: 0 });
+      expect((await asModes(`/commits/${W2}/diff`)).body.patch).toBe(
+        `${W2}\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\ndiff --git a/tool.sh b/tool.sh\nold mode 100644\nnew mode 100755\nindex ${blob('k\n')}..${blob('K\n')}\nBinary files a/tool.sh and b/tool.sh differ\n`,
+      );
+    } finally {
+      __setDiffLineBudgetForTests();
+    }
+  });
+
+  test('a commit\'s files and a version diff are counted with no patch text; a commit diff builds it', async () => {
+    const diffed = spyOn(commitsModule, 'fileChangePatch');
+    /** Each file the diff took, and whether it asked for patch text. */
+    const calls = () => diffed.mock.calls.map(([path, , , opts]) => [path, opts?.patch ?? true]);
+    try {
+      await asModes(`/commits/${W3}`);
+      await asModes(`/version-diff?from=${W3}&into=${W1}`);
+      expect(calls()).toEqual([['big.txt', false], ['small.md', false], ['big.txt', false], ['run.sh', false], ['small.md', false], ['tool.sh', false]]);
+      diffed.mockClear();
+      await asModes(`/commits/${W3}/diff`);
+      expect(calls()).toEqual([['big.txt', true], ['small.md', true]]);
+    } finally {
+      diffed.mockRestore();
+    }
+  });
+
   test('a name Platinum refuses (over 255 bytes) is a missing file on content and raw, as on git', async () => {
     const path = `agents/${'a'.repeat(300)}.md`;
     const notFound = { status: 404, body: { error: 'File not found' } };
@@ -535,6 +719,19 @@ describe('file routes on a workspace served from its config volume', () => {
     expect(contentReads(from)).toEqual([path, path]);
     expect(await getJson(`/files/content?path=${path}&ref=${gitSha}`)).toEqual(notFound);
     expect(await jsonOf(await call(`/files/raw?path=${path}&ref=${gitSha}`))).toEqual(notFound);
+  });
+
+  test('a read under a file or at a folder is a missing file on content and raw, as on git', async () => {
+    const notFound = { status: 404, body: { error: 'File not found' } };
+    // Platinum answers `404 path_not_found` under a file and `409 not_a_file` for a folder.
+    for (const path of ['kortix.yaml/x', 'agents']) {
+      const from = fake.reads.length;
+      expect({ path, ...(await getJson(`/files/content?path=${path}`)) }).toEqual({ path, ...notFound });
+      expect({ path, ...(await jsonOf(await call(`/files/raw?path=${path}`))) }).toEqual({ path, ...notFound });
+      expect(contentReads(from)).toEqual([path, path]);
+      expect({ path, ...(await getJson(`/files/content?path=${path}&ref=${gitSha}`)) }).toEqual({ path, ...notFound });
+      expect({ path, ...(await jsonOf(await call(`/files/raw?path=${path}&ref=${gitSha}`))) }).toEqual({ path, ...notFound });
+    }
   });
 
   test('storage down or the volume gone answers 503 config_volume_unavailable, never 500', async () => {

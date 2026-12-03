@@ -2,7 +2,7 @@
 // separators, LOG_FORMAT, parseLogStdout, decodeStatusChar). branches.ts
 // imports FIELD_SEP for its branch listing.
 
-import { structuredPatch } from 'diff';
+import { diffLines, structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { validateRef, validateSha } from '../git-ref';
@@ -535,49 +535,98 @@ export function looksBinary(bytes: Uint8Array): boolean {
 /** A hunk range as git prints it: `start` when it holds one line, the line before when it holds none. */
 const hunkRange = (start: number, lines: number) => (lines === 0 ? `${start - 1},0` : lines === 1 ? `${start}` : `${start},${lines}`);
 
+/** A file's mode as git records it: `100755` when any execute bit is set, else `100644` (also when the store names no bits). */
+export function gitFileMode(bits: number | undefined): '100644' | '100755' {
+  return bits !== undefined && (bits & 0o111) !== 0 ? '100755' : '100644';
+}
+
+/** One file's change as {@link fileChangePatch} answers it: git's patch text and numstat counts. */
+export interface FileChange {
+  patch: string;
+  status: 'added' | 'deleted' | 'modified';
+  additions: number;
+  deletions: number;
+}
+
+/** How {@link fileChangePatch} diffs one file. Every field is optional: no limit, mode `100644`, a patch. */
+export interface FileChangeOptions {
+  oldMode?: '100644' | '100755';
+  newMode?: '100644' | '100755';
+  /** Milliseconds the line diff may run (jsdiff's `timeout`). At or under 0, or when the diff runs past it, the change takes git's binary form. */
+  timeoutMs?: number;
+  /** The most bytes, old and new together, the line diff reads. Over it, the change takes git's binary form. */
+  maxTextBytes?: number;
+  /** false: the status and the counts only; `patch` is '' and no patch text is built. */
+  patch?: boolean;
+}
+
 /**
- * One file's change in the format of `git diff-tree -p` (no renames, mode
- * 100644 on both sides): the `diff --git` header, `new file` / `deleted
- * file`, the `index` line of the two blob ids, and unified hunks with 3 lines
- * of context, or `Binary files … differ`. `old` is null for an added file,
- * `new` null for a deleted one. Answers the patch and git's numstat counts
- * (0 and 0 for a binary file, as `--numstat` prints `-`). Diffs of a store
- * without git (the config volume) use it, so the file routes answer one patch
- * format whatever the store.
+ * One file's change in the format of `git diff-tree -p` (no renames): the
+ * `diff --git` header, `new file` / `deleted file` with the mode, `old mode` /
+ * `new mode` for a mode change, the `index` line of the two blob ids, and
+ * unified hunks with 3 lines of context, or `Binary files … differ`. A mode
+ * change of equal bytes is the header alone, as git prints it. `old` is null
+ * for an added file, `new` null for a deleted one. Answers the patch and git's
+ * numstat counts (0 and 0 for a binary file, as `--numstat` prints `-`).
+ *
+ * A text change that `opts` does not let the line diff finish (over
+ * `maxTextBytes`, no `timeoutMs` left, or the diff aborted at it) takes git's
+ * binary form and counts: the line diff is quadratic in the changed lines, and
+ * a caller bounds the time it may block. Diffs of a store without git (the
+ * config volume) use it, so the file routes answer one patch format whatever
+ * the store.
  */
 export function fileChangePatch(
   path: string,
   oldBytes: Uint8Array | null,
   newBytes: Uint8Array | null,
-): { patch: string; status: 'added' | 'deleted' | 'modified'; additions: number; deletions: number } {
+  opts: FileChangeOptions = {},
+): FileChange {
   const status = oldBytes === null ? 'added' : newBytes === null ? 'deleted' : 'modified';
-  const oldId = oldBytes ? gitBlobId(oldBytes).slice(0, 7) : '0000000';
-  const newId = newBytes ? gitBlobId(newBytes).slice(0, 7) : '0000000';
-  const header = [`diff --git a/${path} b/${path}`];
-  if (status === 'added') header.push('new file mode 100644', `index ${oldId}..${newId}`);
-  else if (status === 'deleted') header.push('deleted file mode 100644', `index ${oldId}..${newId}`);
-  else header.push(`index ${oldId}..${newId} 100644`);
   const before = oldBytes ?? new Uint8Array();
   const after = newBytes ?? new Uint8Array();
-  if (looksBinary(before) || looksBinary(after)) {
-    const a = oldBytes ? `a/${path}` : '/dev/null';
-    const b = newBytes ? `b/${path}` : '/dev/null';
-    return { patch: `${[...header, `Binary files ${a} and ${b} differ`].join('\n')}\n`, status, additions: 0, deletions: 0 };
+  const oldMode = opts.oldMode ?? '100644';
+  const newMode = opts.newMode ?? '100644';
+  const withPatch = opts.patch ?? true;
+  const sameBytes = status === 'modified' && Buffer.compare(before, after) === 0;
+  const header: string[] = [];
+  if (withPatch) {
+    const oldId = oldBytes ? gitBlobId(oldBytes).slice(0, 7) : '0000000';
+    const newId = newBytes ? gitBlobId(newBytes).slice(0, 7) : '0000000';
+    header.push(`diff --git a/${path} b/${path}`);
+    if (status === 'added') header.push(`new file mode ${newMode}`, `index ${oldId}..${newId}`);
+    else if (status === 'deleted') header.push(`deleted file mode ${oldMode}`, `index ${oldId}..${newId}`);
+    else if (oldMode !== newMode) header.push(`old mode ${oldMode}`, `new mode ${newMode}`, ...(sameBytes ? [] : [`index ${oldId}..${newId}`]));
+    else header.push(`index ${oldId}..${newId} ${newMode}`);
   }
+  const only = (patch: string[], additions = 0, deletions = 0): FileChange => ({ patch: withPatch ? `${patch.join('\n')}\n` : '', status, additions, deletions });
+  // Equal bytes (a mode change), or no line on either side (an empty file): no content to diff.
+  if (sameBytes || (before.byteLength === 0 && after.byteLength === 0)) return only(header);
+  const timeout = opts.timeoutMs ?? Number.POSITIVE_INFINITY;
+  const binaryForm = () => only([...header, `Binary files ${oldBytes ? `a/${path}` : '/dev/null'} and ${newBytes ? `b/${path}` : '/dev/null'} differ`]);
+  const overCap = before.byteLength + after.byteLength > (opts.maxTextBytes ?? Number.POSITIVE_INFINITY);
+  if (looksBinary(before) || looksBinary(after) || overCap || !(timeout > 0)) return binaryForm();
   const decode = (bytes: Uint8Array) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
-  const { hunks } = structuredPatch(path, path, decode(before), decode(after), '', '', { context: 3 });
-  if (hunks.length === 0) return { patch: `${header.join('\n')}\n`, status, additions: 0, deletions: 0 };
+  if (!withPatch) {
+    const changes = diffLines(decode(before), decode(after), { timeout });
+    if (!changes) return binaryForm();
+    const count = (side: 'added' | 'removed') => changes.reduce((n, change) => n + (change[side] ? change.count : 0), 0);
+    return only([], count('added'), count('removed'));
+  }
+  const diff = structuredPatch(path, path, decode(before), decode(after), '', '', { context: 3, timeout });
+  if (!diff) return binaryForm();
+  if (diff.hunks.length === 0) return only(header);
   const lines = [...header, oldBytes ? `--- a/${path}` : '--- /dev/null', newBytes ? `+++ b/${path}` : '+++ /dev/null'];
   let additions = 0;
   let deletions = 0;
-  for (const hunk of hunks) {
+  for (const hunk of diff.hunks) {
     lines.push(`@@ -${hunkRange(hunk.oldStart, hunk.oldLines)} +${hunkRange(hunk.newStart, hunk.newLines)} @@`, ...hunk.lines);
     for (const line of hunk.lines) {
       if (line.startsWith('+')) additions += 1;
       else if (line.startsWith('-')) deletions += 1;
     }
   }
-  return { patch: `${lines.join('\n')}\n`, status, additions, deletions };
+  return only(lines, additions, deletions);
 }
 
 /**

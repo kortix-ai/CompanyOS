@@ -6,9 +6,10 @@
  * compiled config cache: no network, no key, no real sleep.
  *
  * Answers as Platinum does: `404 volume_not_found`, `404 commit_not_found`,
- * `404 path_not_found` (a missing file, or a listing of a missing folder),
- * `409 not_a_directory` (a listing of a file), `400 bad_request` (its path
- * rule: a NUL byte, a path over 4,096 bytes, a name over 255 bytes).
+ * `404 path_not_found` (a missing file, a path under a file such as
+ * `kortix.yaml/x`, or a listing of a missing folder), `409 not_a_file` (a read
+ * of a folder), `409 not_a_directory` (a listing of a file), `400 bad_request`
+ * (its path rule: a NUL byte, a path over 4,096 bytes, a name over 255 bytes).
  * `inject` answers a matching call instead (a fault); `gate` holds every call
  * until the test releases it.
  *
@@ -33,6 +34,8 @@ export interface FakePlatinum {
   reads: Array<{ route: string; path: string; at: string | null }>;
   /** Path (no leading `/`) → permission bits the listing names; a path not here is listed with no mode. */
   modes: Map<string, number>;
+  /** Version id → path → permission bits a listing at that version names (on any volume), before `modes`. */
+  modesAt: Map<string, Map<string, number>>;
   /** Paths (no leading `/`) a listing names with no size. */
   unsized: Set<string>;
   /** When true, every call takes one macrotask, so calls made at once overlap. */
@@ -82,6 +85,7 @@ export function fakePlatinum(): FakePlatinum {
   const calls: string[] = [];
   const reads: Array<{ route: string; path: string; at: string | null }> = [];
   const modes = new Map<string, number>();
+  const modesAt = new Map<string, Map<string, number>>();
   const unsized = new Set<string>();
   let inFlight = 0;
   let maxInFlight = 0;
@@ -120,13 +124,17 @@ export function fakePlatinum(): FakePlatinum {
     const versions = volumes.get(volumeId ?? '');
     if (!versions) return refuse(404, 'volume_not_found');
     if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams);
-    const files = versions.get(url.searchParams.get('at') ?? '');
+    const at = url.searchParams.get('at') ?? '';
+    const files = versions.get(at);
     if (!files) return refuse(404, 'commit_not_found');
     if (method !== 'GET') return refuse(400, 'unhandled');
     if (path.includes('\0') || Buffer.byteLength(path) > 4096 || path.split('/').some((name) => Buffer.byteLength(name) > 255)) return refuse(400, 'bad_request');
     if (route === 'content') {
-      const body = files.get(path.replace(/^\//, ''));
-      return body === undefined ? refuse(404, 'path_not_found') : new Response(body as BodyInit);
+      const name = path.replace(/^\//, '');
+      const body = files.get(name);
+      if (body !== undefined) return new Response(body as BodyInit);
+      // Platinum looks the whole path up in the version's file index: a folder is an entry that is not a file; any other path is no entry.
+      return [...files.keys()].some((p) => p.startsWith(`${name}/`)) ? refuse(409, 'not_a_file') : refuse(404, 'path_not_found');
     }
     if (route === 'list') {
       const folder = path.replace(/^\/+|\/+$/g, '');
@@ -137,13 +145,10 @@ export function fakePlatinum(): FakePlatinum {
       if (folder && inside.length === 0) return refuse(404, 'path_not_found');
       const entries = inside
         .filter(([p]) => recursive || !p.slice(under.length).includes('/'))
-        .map(([p, body]) => ({
-          path: `/${p}`,
-          type: 'file',
-          ...(unsized.has(p) ? {} : { size: size(body) }),
-          mtime: LISTED_MTIME,
-          ...(modes.has(p) ? { mode: modes.get(p) } : {}),
-        }));
+        .map(([p, body]) => {
+          const mode = modesAt.get(at)?.get(p) ?? modes.get(p);
+          return { path: `/${p}`, type: 'file', ...(unsized.has(p) ? {} : { size: size(body) }), mtime: LISTED_MTIME, ...(mode !== undefined ? { mode } : {}) };
+        });
       return Response.json({ entries, next_cursor: null });
     }
     return refuse(400, 'unhandled');
@@ -154,6 +159,7 @@ export function fakePlatinum(): FakePlatinum {
     calls,
     reads,
     modes,
+    modesAt,
     unsized,
     get slow() {
       return state.slow;

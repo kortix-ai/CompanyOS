@@ -41,7 +41,7 @@ import {
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
-import { resourceDenierForRequest } from '../lib/project-resources';
+import { resourceDenierForRequest, type ResourceDenier } from '../lib/project-resources';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
@@ -54,6 +54,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { ConfigPathInvalidError, ConfigVersionInvalidError } from '../config-source';
 import { ConfigReadDeadlineError, VOLUME_VERSION_ID } from '../config-source/volume';
 import { RepoFileNotFoundError, rankFileNameMatches } from '../git/files';
+import { CONFIG_VOLUME_SERVED_CODE } from '../manifest-io';
 import {
   VersionWalkTooDeepError,
   VolumeDiffTooLargeError,
@@ -115,13 +116,6 @@ const DirectoryListingSchema = z
   .openapi('ProjectDirectoryListing');
 
 /**
- * The code of a write refused because the workspace is served from its config
- * volume: the write would land in git while every read serves the volume.
- * Writes on the volume arrive with plan task P4.2.
- */
-export const CONFIG_VOLUME_SERVED_CODE = 'served_from_config_volume';
-
-/**
  * The code of a config volume read that a retry can outlast: Platinum down
  * or busy, the volume gone, or the read too slow (see
  * {@link isVolumeUnavailable}). Retryable, as the git routes answer a mirror
@@ -173,17 +167,37 @@ function volumeFilesOf(store: Exclude<FileStore, { kind: 'git' }>, ref: string):
   return store.files;
 }
 
+/** The caller's agent and skill scope, as the file routes apply it: null when nothing is denied. */
+function requestDenier(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+): Promise<ResourceDenier | null> {
+  return resourceDenierForRequest({
+    userId: loaded.userId,
+    accountId: loaded.row.accountId,
+    projectId,
+    actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+    row: loaded.row,
+  });
+}
+
 /**
  * A single-file read on the config volume that failed, answered as the git
- * read answers it: an unknown version is a missing ref; a missing file, a
- * path the seam refuses, or a name Platinum's path rule refuses (`400`: a NUL
- * byte, a path over 4,096 bytes, a name over 255 bytes) is a missing file.
+ * read answers it: an unknown version is a missing ref. These are a missing
+ * file:
+ * - a missing path, a path under a file (`kortix.yaml/x`) included: Platinum
+ *   looks the whole path up in the version's file index and answers
+ *   `404 path_not_found` (`RepoFileNotFoundError`);
+ * - a folder: Platinum answers `409 not_a_file`, git finds a tree, not a file;
+ * - a path the seam refuses, or a name Platinum's path rule refuses (`400`: a
+ *   NUL byte, a path over 4,096 bytes, a name over 255 bytes).
  * Any other failure throws.
  */
 function volumeReadFailure(error: unknown): { status: 404; error: string } {
   if (error instanceof ConfigVersionInvalidError) return { status: 404, error: 'ref not found' };
-  const refusedName = error instanceof DriveStorageError && error.status === 400;
-  if (refusedName || error instanceof RepoFileNotFoundError || error instanceof ConfigPathInvalidError) return { status: 404, error: 'File not found' };
+  const refused = error instanceof DriveStorageError && (error.status === 400 || (error.status === 409 && error.code === 'not_a_file'));
+  if (refused || error instanceof RepoFileNotFoundError || error instanceof ConfigPathInvalidError) return { status: 404, error: 'File not found' };
   throw error;
 }
 
@@ -937,9 +951,12 @@ export function registerProjectFilesRoutes(): void {
     const skip = Number(c.req.query('skip') || '0');
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
+      const treePath = normalizeTreePath(path ?? null);
+      // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file.
+      // Without a path the answer is the version list, which names no file.
+      if (treePath && (await requestDenier(c, loaded, projectId))?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
       try {
         const files = volumeFilesOf(store, ref);
-        const treePath = normalizeTreePath(path ?? null);
         const result = treePath
           ? await volumePathHistory(files, projectId, treePath, { limit, skip })
           : await listVolumeVersions(files, projectId, { limit, skip });
@@ -991,9 +1008,11 @@ export function registerProjectFilesRoutes(): void {
     // `sha` resolves any git ref, a session branch name included.
     if (!(await (await projectReadView(c, loaded)).refsVisible(sha))) return c.json({ error: 'Commit not found' }, 404);
     if (VOLUME_VERSION_ID.test(sha)) {
+      // An agent or skill file outside the caller's scope is left out before any read.
+      const denier = await requestDenier(c, loaded, projectId);
       try {
         const files = volumeFilesOf(await fileStoreFor(loaded.row, sha) as Exclude<FileStore, { kind: 'git' }>, sha);
-        return c.json(await volumeCommitDetail(files.cv, projectId, sha), 200);
+        return c.json(await volumeCommitDetail(files.cv, projectId, sha, { visible: denier ? (p) => !denier.isDenied(p) : undefined }), 200);
       } catch (error) {
         rethrowDatabaseError(error);
         if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'Commit not found' }, 404);
@@ -1042,9 +1061,13 @@ export function registerProjectFilesRoutes(): void {
 
     if (!(await (await projectReadView(c, loaded)).refsVisible(sha))) return c.json({ error: 'Not found' }, 404);
     if (VOLUME_VERSION_ID.test(sha)) {
+      const treePath = normalizeTreePath(path ?? null);
+      // An agent or skill file outside the caller's scope is left out before any read; a `path` that is, or holds, one answers as files/history.
+      const denier = await requestDenier(c, loaded, projectId);
+      if (treePath && denier?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
       try {
         const files = volumeFilesOf(await fileStoreFor(loaded.row, sha) as Exclude<FileStore, { kind: 'git' }>, sha);
-        const diff = await volumeCommitDiff(files.cv, projectId, sha, normalizeTreePath(path ?? null));
+        const diff = await volumeCommitDiff(files.cv, projectId, sha, treePath, { visible: denier ? (p) => !denier.isDenied(p) : undefined });
         return c.json({ path: path ?? null, ...diff }, 200);
       } catch (error) {
         rethrowDatabaseError(error);
@@ -1123,11 +1146,15 @@ export function registerProjectFilesRoutes(): void {
       if (intoStore.kind === 'git' || fromStore.kind === 'git') {
         return c.json({ error: 'Compare two config volume versions, or two git refs: not one of each' }, 400);
       }
+      // An agent or skill file outside the caller's scope is left out before any read, and from every count.
+      const denier = await requestDenier(c, loaded, projectId);
       try {
         const into = volumeFilesOf(intoStore, intoRef);
         const from = volumeFilesOf(fromStore, fromRef);
         // A config volume's history is one line: the two versions are compared directly, with no merge base.
-        const diff = from.at === into.at ? { files_changed: 0, additions: 0, deletions: 0 } : await volumeVersionDiff(into.cv, projectId, into.at, from.at);
+        const diff = from.at === into.at
+          ? { files_changed: 0, additions: 0, deletions: 0 }
+          : await volumeVersionDiff(into.cv, projectId, into.at, from.at, { visible: denier ? (p) => !denier.isDenied(p) : undefined });
         return c.json({
           from: fromRef,
           into: intoRef,

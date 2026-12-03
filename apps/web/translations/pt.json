@@ -26069,7 +26069,8 @@
     "cancel": "Cancelar",
     "save": "Salvar",
     "priceLine": "{monthly} por mês, {setup} de ativação",
-    "priceMonthly": "{monthly} por mês"
+    "priceMonthly": "{monthly} por mês",
+    "autoPick": "Ou adicione sem pesquisar: a Kortix compra o número disponível mais barato, no código de área, se você informar um."
   },
   "connectorPolicySets": {
     "rulesFor": "Regras para",

@@ -268,11 +268,17 @@ export async function detachTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>,
 
 /** Release the number back to Telnyx. A number already gone is not an error. */
 export async function releaseTelnyxNumber(account: Pick<TelnyxAccount, 'apiKey'>, id: string): Promise<void> {
-  try {
-    await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  } catch (err) {
-    if (err instanceof TelnyxApiError && err.status === 404) return;
-    throw err;
+  // Telnyx refuses a release (400) in a number's first seconds after purchase, and accepts it a little later
+  // (measured 2026-12-03): retry a refusal for about 20 s before giving up.
+  for (const wait of [0, 3_000, 6_000, 10_000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      await telnyxRequest(account.apiKey, `/phone_numbers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      return;
+    } catch (err) {
+      if (err instanceof TelnyxApiError && err.status === 404) return;
+      if (!(err instanceof TelnyxApiError) || err.status !== 400 || wait === 10_000) throw err;
+    }
   }
 }
 

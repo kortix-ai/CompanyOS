@@ -9375,7 +9375,8 @@ const catalog = {
     "cancel": "Cancel",
     "save": "Save",
     "priceLine": "{monthly} a month, {setup} to set up",
-    "priceMonthly": "{monthly} a month"
+    "priceMonthly": "{monthly} a month",
+    "autoPick": "Or add without searching: Kortix buys the cheapest available number, in the area code if you give one."
   },
   "connectorPolicySets": {
     "rulesFor": "Rules for",

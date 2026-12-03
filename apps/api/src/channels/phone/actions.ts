@@ -8,6 +8,7 @@ import { loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxA
 import { phoneChannelOnForProject } from './session';
 import {
   getPhoneMessage,
+  hasTextedBefore,
   listPhoneCalls,
   listPhoneConversations,
   listPhoneMessages,
@@ -35,6 +36,9 @@ import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError
  */
 
 const TOKEN_TTL_MS = 10 * 60 * 1000;
+
+/** Appended to a Kortix number's first text to a person: the opt-in confirmation US carriers expect. */
+export const OPT_IN_CONFIRMATION = '\n\nKortix: msg frequency varies, msg & data rates may apply. Reply HELP for help, STOP to opt out.';
 
 interface ActionClaims {
   p: string;
@@ -192,7 +196,11 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
   if (text.length > 1600) throw new ActionError(400, `a text holds up to 1,600 characters; this one has ${text.length}`);
   const refusal = await outboundRefusal(account, to, 'text');
   if (refusal) throw new ActionError(refusal.status, refusal.message);
-  const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text, mediaUrls });
+  // US carriers expect the first text to a person on Kortix's texting registration to confirm the opt-in. A
+  // workspace's own Telnyx account texts under its own registration and adds its own.
+  const confirm = account.managed && text && !(await hasTextedBefore(account.projectId, account.phoneNumber, to));
+  const body = confirm ? `${text.slice(0, 1600 - OPT_IN_CONFIRMATION.length)}${OPT_IN_CONFIRMATION}` : text;
+  const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text: body, mediaUrls });
   const { row } = await storePhoneMessage({
     projectId: account.projectId,
     connectionId: account.connectionId,
@@ -200,7 +208,7 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
     counterpart: to,
     direction: 'outbound',
     providerMessageId: sent.id,
-    text,
+    text: body,
     media: mediaUrls.map((url) => ({ url, content_type: null, size: null })),
     status: sent.status ?? 'queued',
     parts: sent.parts,

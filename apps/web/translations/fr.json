@@ -26069,7 +26069,8 @@
     "cancel": "Annuler",
     "save": "Enregistrer",
     "priceLine": "{monthly} par mois, {setup} de mise en service",
-    "priceMonthly": "{monthly} par mois"
+    "priceMonthly": "{monthly} par mois",
+    "autoPick": "Ou ajoutez sans chercher : Kortix achète le numéro disponible le moins cher, dans l'indicatif indiqué le cas échéant."
   },
   "connectorPolicySets": {
     "rulesFor": "Règles pour",

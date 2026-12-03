@@ -26069,7 +26069,8 @@
     "cancel": "Otkaži",
     "save": "Sačuvaj",
     "priceLine": "{monthly} mesečno, {setup} za aktivaciju",
-    "priceMonthly": "{monthly} mesečno"
+    "priceMonthly": "{monthly} mesečno",
+    "autoPick": "Ili dodaj bez pretrage: Kortix kupuje najjeftiniji dostupan broj, u pozivnom broju ako ga navedeš."
   },
   "connectorPolicySets": {
     "rulesFor": "Правила за",

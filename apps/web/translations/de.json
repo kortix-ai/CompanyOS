@@ -26069,7 +26069,8 @@
     "cancel": "Abbrechen",
     "save": "Speichern",
     "priceLine": "{monthly} pro Monat, {setup} Einrichtung",
-    "priceMonthly": "{monthly} pro Monat"
+    "priceMonthly": "{monthly} pro Monat",
+    "autoPick": "Oder ohne Suche hinzufügen: Kortix kauft die günstigste verfügbare Nummer, in der Vorwahl, falls angegeben."
   },
   "connectorPolicySets": {
     "rulesFor": "Regeln für",

@@ -173,7 +173,8 @@ export function AddPhoneNumberDialog({
   const ready =
     named &&
     !add.isPending &&
-    (source === 'managed' ? Boolean(picked) : apiKey.trim().length > 0 && (!ownNumber.trim() || ownNumberE164 !== null));
+    // A number need not be picked: without one, Kortix buys the cheapest available (in the area code, if one is given).
+    (source === 'managed' ? true : apiKey.trim().length > 0 && (!ownNumber.trim() || ownNumberE164 !== null));
 
   const submit = () => {
     if (!ready) return;
@@ -184,7 +185,9 @@ export function AddPhoneNumberDialog({
         label: draft.label.trim(),
         share,
         ...(source === 'managed'
-          ? { phone_number: picked, country, type: numberType }
+          ? picked
+            ? { phone_number: picked, country, type: numberType }
+            : { country, type: numberType, ...(areaCode ? { area_code: areaCode } : {}) }
           : {
               api_key: apiKey.trim(),
               ...(ownNumberE164 ? { phone_number: ownNumberE164 } : { country, type: numberType, ...(areaCode ? { area_code: areaCode } : {}) }),
@@ -288,6 +291,7 @@ export function AddPhoneNumberDialog({
                     {results.isFetching ? <Loading className="size-4 shrink-0" /> : null}
                     {t('search')}
                   </Button>
+                  {search ? null : <p className="text-muted-foreground text-xs">{t('autoPick')}</p>}
                   {search && results.data ? (
                     results.data.length > 0 ? (
                       <RadioGroup aria-label={t('pickNumber')} value={picked} onValueChange={setPicked} className="gap-1">

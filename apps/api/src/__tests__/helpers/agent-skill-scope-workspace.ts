@@ -1,0 +1,120 @@
+// A synthetic workspace for the agent and skill scope suites, on a real local
+// git upstream with two commits.
+//
+// The first commit holds the `writer` agent's prompt at `prompts/writer.md`
+// and the `notes` skill at `lib/skills/notes/`; the second moves them to
+// `agents/writer.md` and `skills/notes/`, changes `agents/editor.md` and adds
+// the `pdf` skill. Branch `old` stays on the first commit.
+//
+// `writer` and `notes` are granted to one member (IN). Another member (OUT)
+// is scoped out of both; `editor` and `pdf` have no grant and stay open to
+// both (both are project managers). The account owner (OWNER) is not scoped.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { eq, sql } from 'drizzle-orm';
+import { accountMembers, accounts, projectMembers, projects } from '@kortix/db';
+import { db } from '../../shared/db';
+import { app } from '../../index';
+import { createAccountToken } from '../../repositories/account-tokens';
+import { upsertResourceGrant } from '../../iam/resource-grants';
+import { insertIntoView } from './compat-views';
+import { createLocalGitUpstream } from './local-git-upstream';
+
+const OLD_MANIFEST = `default_agent: editor
+agents:
+  writer:
+    prompt_file: prompts/writer.md
+  editor:
+    prompt_file: agents/editor.md
+skills:
+  notes: lib/skills/notes
+`;
+const HEAD_MANIFEST = `default_agent: editor
+agents:
+  writer:
+    prompt_file: agents/writer.md
+  editor:
+    prompt_file: agents/editor.md
+skills:
+  notes: skills/notes
+  pdf: skills/pdf
+`;
+export const NOTES_DESCRIPTION = 'Keep private notes.';
+export const PDF_DESCRIPTION = 'Make PDF files.';
+/** The `writer` prompt at the head commit. */
+export const WRITER_PROMPT = 'You write. Old private prompt.\nNew private line.\n';
+const skillFile = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\nBody.\n`;
+
+export type Who = 'OWNER' | 'IN' | 'OUT';
+
+export interface ScopedWorkspace {
+  oldSha: string;
+  headSha: string;
+  as: (who: Who, path: string) => Promise<Response> | Response;
+  jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
+  remove: () => Promise<void>;
+}
+
+export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
+  const upstream = createLocalGitUpstream(label, {
+    'kortix.yaml': OLD_MANIFEST,
+    'prompts/writer.md': 'You write. Old private prompt.\n',
+    'agents/editor.md': 'You edit.\n',
+    'lib/skills/notes/SKILL.md': skillFile('notes', NOTES_DESCRIPTION),
+    'docs/guide.md': 'A guide.\n',
+  });
+  const work = join(dirname(upstream.repoUrl), 'work-2');
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', ...args], { cwd: work, stdio: 'pipe' }).toString().trim();
+  execFileSync('git', ['clone', '-q', upstream.repoUrl, work], { stdio: 'pipe' });
+  const oldSha = git('rev-parse', 'HEAD');
+  git('branch', 'old');
+  mkdirSync(join(work, 'skills/pdf'), { recursive: true });
+  git('mv', 'prompts/writer.md', 'agents/writer.md');
+  git('mv', 'lib/skills/notes', 'skills/notes');
+  writeFileSync(join(work, 'agents/writer.md'), WRITER_PROMPT);
+  writeFileSync(join(work, 'agents/editor.md'), 'You edit.\nCarefully.\n');
+  writeFileSync(join(work, 'skills/pdf/SKILL.md'), skillFile('pdf', PDF_DESCRIPTION));
+  writeFileSync(join(work, 'kortix.yaml'), HEAD_MANIFEST);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'move writer and notes');
+  const headSha = git('rev-parse', 'HEAD');
+  git('push', '-q', 'origin', 'main', 'old');
+
+  const accountId = crypto.randomUUID();
+  const projectId = crypto.randomUUID();
+  const users: Record<Who, string> = { OWNER: crypto.randomUUID(), IN: crypto.randomUUID(), OUT: crypto.randomUUID() };
+  await db.insert(accounts).values({ accountId, name: label });
+  await db.insert(projects).values({ projectId, accountId, name: label, repoUrl: upstream.repoUrl, defaultBranch: 'main', manifestPath: 'kortix.yaml', metadata: {} });
+  await insertIntoView(db, accountMembers, [
+    { userId: users.OWNER, accountId, accountRole: 'owner', isSuperAdmin: false },
+    { userId: users.IN, accountId, accountRole: 'member', isSuperAdmin: false },
+    { userId: users.OUT, accountId, accountRole: 'member', isSuperAdmin: false },
+  ]);
+  await insertIntoView(db, projectMembers, Object.values(users).map((userId) => ({ accountId, projectId, userId, projectRole: 'manager' })));
+  const secrets = {} as Record<Who, string>;
+  for (const who of Object.keys(users) as Who[]) {
+    secrets[who] = (await createAccountToken({ accountId, userId: users[who], projectId, name: `${label}-${who}`, agentGrant: null as any })).secretKey;
+  }
+  for (const [resourceType, resourceId] of [['agent', 'writer'], ['skill', 'notes']] as const) {
+    await upsertResourceGrant({ accountId, projectId, resourceType, resourceId, principalType: 'member', principalId: users.IN, grantedBy: users.OWNER });
+  }
+
+  const as = (who: Who, path: string) => app.request(`/v1/projects/${projectId}${path}`, { headers: { Authorization: `Bearer ${secrets[who]}` } });
+  return {
+    oldSha,
+    headSha,
+    as,
+    jsonAs: async (who, path) => {
+      const res = await as(who, path);
+      return { status: res.status, body: await res.json() };
+    },
+    remove: async () => {
+      await db.execute(sql`delete from kortix.account_tokens where account_id = ${accountId}`);
+      await db.delete(projects).where(eq(projects.accountId, accountId));
+      await db.delete(accounts).where(eq(accounts.accountId, accountId));
+      upstream.remove();
+    },
+  };
+}

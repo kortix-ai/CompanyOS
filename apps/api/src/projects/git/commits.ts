@@ -513,8 +513,26 @@ export async function getCommitDiff(
     throw new CommitDiffTooLargeError(sha);
   }
 
+  // A file `visible` rejects is left out: the patch is limited to the changed
+  // files it keeps, both names of a rename included.
+  let limit = pathspec;
+  if (options.visible) {
+    const visible = options.visible;
+    const nameStatus = await runGit(
+      ['--literal-pathspecs', 'diff-tree', '-r', '--no-commit-id', '--name-status', '-z', '--root', '-M', sha, ...pathspec],
+      repoPath,
+      false,
+    );
+    const { files } = parseGitFileChanges(nameStatus.stdout, '');
+    const kept = files.filter((f) => visible(f.path) && !(f.old_path && !visible(f.old_path)));
+    if (kept.length < files.length) {
+      if (kept.length === 0) return { hash: sha, parent: ids[1] ?? null, patch: '' };
+      limit = ['--', ...kept.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path]))];
+    }
+  }
+
   const result = await runGit(
-    ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...pathspec],
+    ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...limit],
     repoPath,
     false,
   );
@@ -535,9 +553,9 @@ export function looksBinary(bytes: Uint8Array): boolean {
 /** A hunk range as git prints it: `start` when it holds one line, the line before when it holds none. */
 const hunkRange = (start: number, lines: number) => (lines === 0 ? `${start - 1},0` : lines === 1 ? `${start}` : `${start},${lines}`);
 
-/** A file's mode as git records it: `100755` when any execute bit is set, else `100644` (also when the store names no bits). */
+/** A file's mode as git records it: `100755` when the owner execute bit is set, else `100644` (also when the store names no bits). Git reads the owner bit only. */
 export function gitFileMode(bits: number | undefined): '100644' | '100755' {
-  return bits !== undefined && (bits & 0o111) !== 0 ? '100755' : '100644';
+  return bits !== undefined && (bits & 0o100) !== 0 ? '100755' : '100644';
 }
 
 /** The C escapes git writes in a quoted name. Any other byte under 0x20, DEL and each byte of a non-ASCII character is three octal digits. */

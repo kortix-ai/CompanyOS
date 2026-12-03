@@ -369,12 +369,13 @@ export async function readProjectSkillDescriptions(
   );
 }
 
-/** The project config summary at the default branch, with the Kortix skills. */
+/** The project config summary at `ref` (the default branch), with the Kortix skills. `files` must be the listing at `ref`. */
 export async function loadProjectConfig(
   project: GitBackedProject,
   files?: ProjectFileEntry[],
+  ref = project.defaultBranch,
 ): Promise<ProjectConfigSummary> {
-  return withKortixSkills(await loadRepoConfigSummary(project, files));
+  return withKortixSkills(await loadRepoConfigSummary(project, files, ref));
 }
 
 /**

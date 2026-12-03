@@ -53,6 +53,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
+import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit } from '../lib/triggers';
@@ -239,6 +240,17 @@ export function registerAgentConfigRoutes(): void {
         );
       }
 
+      // An agent outside the caller's agent scope answers as an undeclared one,
+      // and the declared list leaves it out (the file routes' rule).
+      const hidden = await hiddenResourcesForRequest({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        projectId,
+        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+        row: loaded.row,
+      });
+      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+
       const read = readAgentBlockV2(manifest, agentName);
       if (!read.ok) return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
 
@@ -254,7 +266,7 @@ export function registerAgentConfigRoutes(): void {
       // `agents scope --show` must not exit 0 on a phantom agent
       // (KRTX-2071/KRTX-2535).
       if (read.block === null) {
-        const notDeclared = agentNotDeclaredError(manifest, agentName);
+        const notDeclared = agentNotDeclaredError(manifest, agentName, hidden?.agent);
         if (notDeclared) return c.json(notDeclared, 404);
       }
 

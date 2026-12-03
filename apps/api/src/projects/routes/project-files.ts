@@ -41,7 +41,7 @@ import {
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
-import { resourceDenierForRequest, type ResourceDenier } from '../lib/project-resources';
+import { resourceDenierAtRef, resourceDenierForRequest, type ResourceDenier } from '../lib/project-resources';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
@@ -482,14 +482,15 @@ export function registerProjectFilesRoutes(): void {
     // Visibility isolation: a zip can't be stripped mid-stream, so refuse any
     // archive whose subtree would include an agent/skill this member is scoped out
     // of (e.g. the whole repo, or `agents/`). They can still archive a narrower
-    // path that contains none. No-op when nothing is scoped.
-    const denier = await resourceDenierForRequest({
+    // path that contains none. No-op when nothing is scoped. The paths are the
+    // head's and those of the version zipped: a file moved since is denied there too.
+    const denier = await resourceDenierAtRef({
       userId: loaded.userId,
       accountId: loaded.row.accountId,
       projectId,
       actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
       row: loaded.row,
-    });
+    }, ref);
     if (denier?.containsDenied(path ?? '')) {
       return c.json(
         { error: 'This folder includes agents or skills you are not allowed to access. Archive a more specific path instead.' },
@@ -950,11 +951,11 @@ export function registerProjectFilesRoutes(): void {
     const limit = Number(c.req.query('limit') || '50');
     const skip = Number(c.req.query('skip') || '0');
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
+    const treePath = normalizeTreePath(path ?? null);
+    // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file.
+    // Without a path the answer is the commit list, which names no file.
+    if (treePath && (await requestDenier(c, loaded, projectId))?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
     if (store.kind !== 'git') {
-      const treePath = normalizeTreePath(path ?? null);
-      // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file.
-      // Without a path the answer is the version list, which names no file.
-      if (treePath && (await requestDenier(c, loaded, projectId))?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
       try {
         const files = volumeFilesOf(store, ref);
         const result = treePath
@@ -1024,7 +1025,10 @@ export function registerProjectFilesRoutes(): void {
     try {
       const commit = await getCommit(await withProjectGitAuth(loaded.row), sha);
       if (!commit) return c.json({ error: 'Commit not found' }, 404);
-      return c.json(commit, 200);
+      // An agent or skill file outside the caller's scope is left out, under its new or its old name.
+      const denier = await requestDenier(c, loaded, projectId);
+      if (!denier) return c.json(commit, 200);
+      return c.json({ ...commit, files: commit.files.filter((f) => !denier.isDenied(f.path) && !(f.old_path && denier.isDenied(f.old_path))) }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       const message = error instanceof Error ? error.message : 'Failed to load commit';
@@ -1078,8 +1082,11 @@ export function registerProjectFilesRoutes(): void {
         return c.json({ error: error instanceof Error ? error.message : 'Failed to load diff' }, 400);
       }
     }
+    // As on the volume: a `path` that is, or holds, an agent or skill file outside the caller's scope answers as files/history, and the patch leaves those files out.
+    const denier = await requestDenier(c, loaded, projectId);
+    if (path && denier?.containsDenied(path)) return c.json({ error: 'File not found' }, 404);
     try {
-      const diff = await getCommitDiff(await withProjectGitAuth(loaded.row), sha, { path });
+      const diff = await getCommitDiff(await withProjectGitAuth(loaded.row), sha, { path, ...(denier ? { visible: (p: string) => !denier.isDenied(p) } : {}) });
       return c.json({ path: path ?? null, ...diff }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
@@ -1181,16 +1188,18 @@ export function registerProjectFilesRoutes(): void {
         sessionReadRef(gitProject, intoRef),
         sessionReadRef(gitProject, fromRef),
       ]);
-      const diff = await getBranchDiff(gitProject, intoRead, fromRead);
+      const [diff, denier] = await Promise.all([getBranchDiff(gitProject, intoRead, fromRead), requestDenier(c, loaded, projectId)]);
+      // As on the volume: an agent or skill file outside the caller's scope is left out of every count.
+      const visible = denier ? diff.files.filter((f) => !denier.isDenied(f.path) && !(f.old_path && denier.isDenied(f.old_path))) : null;
       return c.json({
         from: fromRef,
         into: intoRef,
         from_sha: diff.head_sha,
         into_sha: diff.base_sha,
         merge_base: diff.merge_base,
-        files_changed: diff.files_changed,
-        additions: diff.additions,
-        deletions: diff.deletions,
+        files_changed: visible ? visible.length : diff.files_changed,
+        additions: visible ? visible.reduce((sum, f) => sum + f.additions, 0) : diff.additions,
+        deletions: visible ? visible.reduce((sum, f) => sum + f.deletions, 0) : diff.deletions,
         is_up_to_date: diff.head_sha === diff.base_sha,
         is_same_ref: false,
       }, 200);

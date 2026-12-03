@@ -17,9 +17,11 @@ import { actorForToken } from '../../iam/actor';
 import { loadProjectConfig, listRepoFiles } from '../git';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
+import { sessionReadRef } from './session-read-ref';
 import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
+import { logger } from '../../lib/logger';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -275,6 +277,14 @@ export function buildResourceDenier(
 export async function resourceDenierForRequest(ctx: ResourceAccessContext & {
   row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
 }): Promise<ResourceDenier | null> {
+  const scope = await requestScope(ctx);
+  return scope && buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
+}
+
+/** The head config and the caller's accessible sets, or null when the project scopes nothing (or its config fails to load, as above). */
+async function requestScope(ctx: ResourceAccessContext & {
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
+}): Promise<{ config: ProjectConfigSummary; okAgents: Set<string>; okSkills: Set<string> } | null> {
   if (!(await hasAnyResourceGrants(ctx.projectId))) return null;
   let config: ProjectConfigSummary;
   try {
@@ -286,7 +296,65 @@ export async function resourceDenierForRequest(ctx: ResourceAccessContext & {
     });
     return null;
   }
-  return denierFromConfig(config, ctx);
+  return { config, ...(await accessibleResourceSets(config, ctx)) };
+}
+
+/** The agents and skills a caller is scoped out of, by id: an agent by name, a skill by its slug. */
+export interface HiddenResources {
+  agent: (name: string) => boolean;
+  skill: (slug: string) => boolean;
+}
+
+/**
+ * The resources {@link resourceDenierForRequest} hides the files of, by id, for
+ * a route that names an agent or a skill instead of a path. The same rule: a
+ * resource the head config declares and the caller may not access. Null when
+ * nothing is hidden.
+ */
+export async function hiddenResourcesForRequest(ctx: ResourceAccessContext & {
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
+}): Promise<HiddenResources | null> {
+  const scope = await requestScope(ctx);
+  if (!scope) return null;
+  const agents = new Set((scope.config.agents ?? []).map((a) => a.name).filter((name) => !scope.okAgents.has(name)));
+  const skills = new Set((scope.config.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name).filter((slug) => !scope.okSkills.has(slug)));
+  if (agents.size === 0 && skills.size === 0) return null;
+  return { agent: (name) => agents.has(name), skill: (slug) => skills.has(slug) };
+}
+
+/**
+ * {@link resourceDenierForRequest} for a read of the repository at `ref`: a
+ * path is denied when the head config or the config at `ref` makes it the file
+ * of an agent or a skill outside the caller's scope. A prompt file moved or a
+ * skill folder renamed since `ref` is then denied at its old path in that
+ * version too. The default branch reads the head config alone. A config at
+ * `ref` that fails to load leaves the head's denier, as a head config that
+ * fails to load leaves none.
+ */
+export async function resourceDenierAtRef(
+  ctx: ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } },
+  ref: string,
+): Promise<ResourceDenier | null> {
+  const head = await resourceDenierForRequest(ctx);
+  if (ref === ctx.row.defaultBranch || !(await hasAnyResourceGrants(ctx.projectId))) return head;
+  let config: ProjectConfigSummary;
+  try {
+    const gitProject = await withProjectGitAuth(ctx.row);
+    config = await loadProjectConfig(gitProject, undefined, await sessionReadRef(gitProject, ref));
+  } catch (err) {
+    logger.warn('[resource-denier] config load at ref failed; scoping by the head config', {
+      projectId: ctx.projectId,
+      error: errorMessage(err),
+    });
+    return head;
+  }
+  const atRef = await denierFromConfig(config, ctx);
+  if (!head || !atRef) return head ?? atRef;
+  return {
+    isDenied: (path) => head.isDenied(path) || atRef.isDenied(path),
+    containsDenied: (subtree) => head.containsDenied(subtree) || atRef.containsDenied(subtree),
+    denied: [...head.denied, ...atRef.denied],
+  };
 }
 
 /** A committed resource mutation must not leave the IAM picker on its old catalog. */

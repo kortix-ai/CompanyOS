@@ -1,0 +1,359 @@
+/**
+ * Integration test (real Postgres, Platinum faked at `fetch`, git from a
+ * local upstream): the hot-path config readers read through
+ * `configSourceFor(project)` (Config Volume Plan P3.5).
+ *
+ * Reader groups, each in three workspaces:
+ * - `off`: a config volume head and the flag `config_volume` off: git, as before;
+ * - `on`: a config volume head and the flag on: the volume, and 0 git calls;
+ * - `nohead`: the flag on and no config volume: git.
+ *
+ * 1. Connector token grant (`reconcileStoredSessionAgentGrant`), also after a
+ *    grant read from git while the flag was off (the ancestry check).
+ * 2. Prompt env push and secret grant (`loadSessionSecretContext().grantEnv`,
+ *    `remintGrantForAgentSwitch`).
+ * 3. Agent switch (`agentLaunchableInProject`, the turn-start agent check).
+ * 4. Session create (the roster read and the config pin, and the reload's
+ *    config-dir staleness).
+ * 5. Webhooks (`POST /v1/webhooks/projects/:id/:slug`).
+ *
+ * The git upstream and the config volume hold different manifests, so every
+ * answer names the store it came from. Git calls are counted with
+ * `KORTIX_GIT_TRACE` (one line per git process the API starts).
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const { eq } = await import('drizzle-orm');
+const { accountMembers, projectSessions, projects } = await import('@kortix/db');
+const { config } = await import('../config');
+const { db } = await import('../shared/db');
+const { projectsView } = await import('../workspaces/rows');
+const { logger } = await import('../lib/logger');
+const { runWithContext } = await import('../lib/request-context');
+const { stageSnapshot } = await import('../lib/server-timing');
+const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
+const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { seedProject, seedSession } = await import('./helpers/integration-fixtures');
+const { resetConfigSourceWarnings } = await import('../projects/config-source');
+const { gitConfigSource } = await import('../projects/config-source/git');
+const { loadProjectAgents } = await import('../projects/agents');
+const { reconcileStoredSessionAgentGrant, remintGrantForAgentSwitch, agentLaunchableInProject } = await import('../projects/lib/session-token-grant');
+const { loadSessionSecretContext } = await import('../projects/lib/session-secret-context');
+const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
+const { isSessionConfigDirStale } = await import('../projects/lib/session-reload');
+const { SESSION_CONFIG_VERSION_KEY } = await import('../projects/lib/session-create');
+const { app } = await import('../index');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { createAccountToken } = await import('../repositories/account-tokens');
+
+type Mode = 'off' | 'on' | 'nohead';
+const MODES: Mode[] = ['off', 'on', 'nohead'];
+const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
+
+/**
+ * The same agent `worker` in both stores, with a different grant; one agent and
+ * one webhook each store alone declares. `worker` runs a program
+ * (`program_agents`), so a session create needs no model.
+ */
+const manifest = (side: 'git' | 'vol') => {
+  const key = side.toUpperCase();
+  return `default_agent: worker
+agents:
+  worker:
+    run: echo synthetic
+    connectors: [${side}-conn]
+    secrets: [${key}_KEY]
+  ${side}-only:
+    connectors: []
+connectors:
+  - slug: ${side}-conn
+    provider: mcp
+    url: http://127.0.0.1:9/mcp
+triggers:
+  - slug: ${side}-hook
+    type: webhook
+    secret_env: ${key}_HOOK_SECRET
+    prompt: synthetic
+`;
+};
+
+const upstream = createLocalGitUpstream('config-volume-hot-readers', { 'kortix.yaml': manifest('git') });
+const fake = fakePlatinum();
+const traceDir = mkdtempSync(join(tmpdir(), 'kortix-git-trace-'));
+const traceFile = join(traceDir, 'git.trace');
+const previousTrace = config.KORTIX_GIT_TRACE;
+
+beforeAll(() => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-hot-readers');
+  fake.install();
+  config.KORTIX_GIT_TRACE = traceFile;
+});
+afterAll(() => {
+  config.KORTIX_GIT_TRACE = previousTrace;
+  fake.uninstall();
+  upstream.remove();
+  rmSync(traceDir, { recursive: true, force: true });
+});
+
+/** Git processes the API started so far (`KORTIX_GIT_TRACE`). */
+const gitCalls = () => (existsSync(traceFile) ? readFileSync(traceFile, 'utf8').split('\n').filter(Boolean).length : 0);
+
+/** `work`'s answer, its git calls, its Platinum calls and its SQL statements. */
+async function measured<T>(work: () => Promise<T>): Promise<{ value: T; git: number; platinum: number; queries: number }> {
+  const git = gitCalls();
+  const platinum = fake.calls.length;
+  return runWithContext('POST', '/test/config-volume-hot-readers', async () => {
+    const value = await work();
+    return { value, git: gitCalls() - git, platinum: fake.calls.length - platinum, queries: stageSnapshot().db?.count ?? 0 };
+  });
+}
+
+const rowOf = async (projectId: string) => (await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)))[0]!;
+const setFlag = (projectId: string, on: boolean) =>
+  db.update(projects).set({ metadata: { experimental: { config_volume: on, program_agents: true } } }).where(eq(projects.projectId, projectId));
+
+let labels = 0;
+/** A workspace in `mode`: its git upstream holds `manifest('git')`; its config volume, when it has one, `manifest('vol')` at V(1). */
+async function workspace(mode: Mode) {
+  const label = `cvhot-${mode}-${++labels}`;
+  let projectId: string;
+  let accountId: string;
+  if (mode === 'nohead') {
+    const p = await seedProject(label);
+    projectId = p.project_id;
+    accountId = p.account_id;
+  } else {
+    const w = await workspaceWithVolume(fake, label, { [V(1)]: { 'kortix.yaml': manifest('vol') } });
+    projectId = w.projectId;
+    accountId = (await rowOf(projectId)).accountId;
+  }
+  await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, projectId));
+  await setFlag(projectId, mode !== 'off');
+  resetConfigSourceWarnings();
+  return { projectId, accountId, seeded: { project_id: projectId, account_id: accountId } };
+}
+
+/** The store a reader must have used in `mode`, and the git calls it may make. */
+function expectStore(mode: Mode, got: { git: number }, sideOfAnswer: 'git' | 'vol') {
+  if (mode === 'on') {
+    expect(sideOfAnswer).toBe('vol');
+    expect(got.git).toBe(0);
+  } else {
+    expect(sideOfAnswer).toBe('git');
+    expect(got.git).toBeGreaterThan(0);
+  }
+}
+
+const sideOf = (values: readonly string[] | 'all' | undefined | null): 'git' | 'vol' => {
+  const text = JSON.stringify(values).toLowerCase();
+  if (text.includes('vol')) return 'vol';
+  if (text.includes('git')) return 'git';
+  throw new Error(`no store named in ${text}`);
+};
+
+describe('1. connector token grant: reconcileStoredSessionAgentGrant', () => {
+  for (const mode of MODES) {
+    test(`${mode}: reads ${mode === 'on' ? 'the volume with 0 git calls' : 'git'}`, async () => {
+      const w = await workspace(mode);
+      const got = await measured(() =>
+        reconcileStoredSessionAgentGrant({
+          projectId: w.projectId,
+          sessionId: crypto.randomUUID(),
+          storedGrant: { agent: 'worker', connectors: [], permissions: [] },
+        }),
+      );
+      expectStore(mode, got, sideOf(got.value?.connectors));
+      if (mode === 'on') expect(got.value?.manifestCommit).toBe(V(1));
+    });
+  }
+
+  test('a grant read from git while the flag was off, then the flag on: the volume, and no git ancestry check', async () => {
+    const w = await workspace('off');
+    const sessionId = crypto.randomUUID();
+    const fromGit = await reconcileStoredSessionAgentGrant({ projectId: w.projectId, sessionId, storedGrant: { agent: 'worker', connectors: [], permissions: [] } });
+    expect(fromGit?.connectors).toEqual(['git-conn']);
+    expect(fromGit?.manifestCommit).toMatch(/^[0-9a-f]{40}$/);
+    await setFlag(w.projectId, true);
+    // The stored grant names a git commit, the volume read a volume version: without the
+    // guard, `git merge-base --is-ancestor` runs against the mirror the first read made.
+    const got = await measured(() => reconcileStoredSessionAgentGrant({ projectId: w.projectId, sessionId, storedGrant: fromGit }));
+    expect(got.value?.connectors).toEqual(['vol-conn']);
+    expect(got.value?.manifestCommit).toBe(V(1));
+    expect(got.git).toBe(0);
+  });
+});
+
+describe('2. prompt env push and secret grant', () => {
+  for (const mode of MODES) {
+    test(`${mode}: the secret grant and the per-prompt re-mint read ${mode === 'on' ? 'the volume with 0 git calls' : 'git'}`, async () => {
+      const w = await workspace(mode);
+      const sessionId = await seedSession(w.seeded, crypto.randomUUID());
+      const env = await measured(async () => (await loadSessionSecretContext(w.projectId, sessionId, null)).grantEnv());
+      expectStore(mode, env, sideOf(env.value));
+      const remint = await measured(() => remintGrantForAgentSwitch({ projectId: w.projectId, sessionId, sessionAgent: 'worker', requestedAgent: null }));
+      const grant = remint.value.action === 'write' || remint.value.action === 'keep' ? remint.value.grant : null;
+      // The session token holds no grant yet: the re-mint writes the running agent's.
+      expect(remint.value.action).toBe('write');
+      expectStore(mode, mode === 'on' ? remint : { git: env.git }, sideOf(grant?.connectors));
+      if (mode === 'on') expect(remint.git).toBe(0);
+    });
+  }
+});
+
+describe('3. agent switch: agentLaunchableInProject', () => {
+  for (const mode of MODES) {
+    test(`${mode}: an agent only ${mode === 'on' ? 'the volume' : 'git'} declares is launchable, the other is not`, async () => {
+      const w = await workspace(mode);
+      const got = await measured(async () => ({
+        vol: await agentLaunchableInProject(w.projectId, 'vol-only'),
+        git: await agentLaunchableInProject(w.projectId, 'git-only'),
+      }));
+      expect(got.value).toEqual(mode === 'on' ? { vol: true, git: false } : { vol: false, git: true });
+      expectStore(mode, got, got.value.vol ? 'vol' : 'git');
+    });
+  }
+});
+
+describe('4. session create: the roster, the config pin and the config-dir staleness', () => {
+  for (const mode of MODES) {
+    test(`${mode}: the roster reads ${mode === 'on' ? 'the volume and the pin is the volume head' : 'git and there is no pin'}`, async () => {
+      const w = await workspace(mode);
+      const row = await rowOf(w.projectId);
+      const got = await measured(async () => ({
+        roster: (await loadProjectAgents(row, { forceRefresh: 'tip-proof', rethrowReadErrors: true })).specs.map((s) => s.name),
+        pin: await servedConfigVolumeHead(row),
+      }));
+      expectStore(mode, got, got.value.roster.includes('vol-only') ? 'vol' : 'git');
+      expect(got.value.pin).toBe(mode === 'on' ? V(1) : null);
+    });
+  }
+
+  test('the pin key is config_version', () => {
+    expect(SESSION_CONFIG_VERSION_KEY).toBe('config_version');
+  });
+
+  test('flag off: the pin reads nothing (no query, no git call, no Platinum call)', async () => {
+    const w = await workspace('off');
+    const row = await rowOf(w.projectId);
+    const got = await measured(() => servedConfigVolumeHead(row));
+    expect(got).toMatchObject({ value: null, git: 0, platinum: 0, queries: 0 });
+  });
+
+  test('on: the config-dir staleness of a daemon without config releases answers null and reads no git', async () => {
+    const w = await workspace('on');
+    const row = await rowOf(w.projectId);
+    const sha = await gitConfigSource({ ...row, metadata: null }).head();
+    const project = { projectId: w.projectId, repoUrl: row.repoUrl, defaultBranch: row.defaultBranch, manifestPath: row.manifestPath, gitAuthToken: null, metadata: row.metadata };
+    const got = await measured(() => isSessionConfigDirStale({ project, baseRef: row.defaultBranch, configDirSha: sha, commitSha: sha }));
+    expect(got.value).toBeNull();
+    expect(got.git).toBe(0);
+    // Flag off, the same box: git answers (same commit, not stale).
+    await setFlag(w.projectId, false);
+    const offMetadata = (await rowOf(w.projectId)).metadata;
+    const off = await measured(() => isSessionConfigDirStale({ project: { ...project, metadata: offMetadata }, baseRef: row.defaultBranch, configDirSha: sha, commitSha: sha }));
+    expect(off.value).toBe(false);
+    expect(off.git).toBeGreaterThan(0);
+  });
+});
+
+describe('5. webhooks: POST /v1/webhooks/projects/:id/:slug', () => {
+  /** The reason the route rejected an unsigned delivery: `trigger_not_found` when the manifest it read has no such webhook. */
+  async function rejectReason(projectId: string, slug: string) {
+    const warn = spyOn(logger, 'warn');
+    try {
+      const res = await app.request(`/v1/webhooks/projects/${projectId}/${slug}`, {
+        method: 'POST',
+        headers: { 'x-kortix-token': 'synthetic', 'content-type': 'application/json' },
+        body: '{}',
+      });
+      expect(res.status).toBe(401);
+      const call = warn.mock.calls.find(([message]) => String(message).includes('[trigger-webhook] rejected'));
+      return (call?.[1] as { reason?: string } | undefined)?.reason ?? null;
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  for (const mode of MODES) {
+    test(`${mode}: the route finds the webhook ${mode === 'on' ? 'the volume' : 'git'} declares`, async () => {
+      const w = await workspace(mode);
+      const got = await measured(async () => ({ vol: await rejectReason(w.projectId, 'vol-hook'), git: await rejectReason(w.projectId, 'git-hook') }));
+      const found = mode === 'on' ? got.value.vol : got.value.git;
+      const missing = mode === 'on' ? got.value.git : got.value.vol;
+      expect(missing).toBe('trigger_not_found');
+      expect(found).not.toBe('trigger_not_found');
+      expect(found).not.toBeNull();
+      expectStore(mode, got, mode === 'on' ? 'vol' : 'git');
+    });
+  }
+});
+
+describe('cost: statements of one connector call and one prompt, the second read (compiled memo hit, warm mirror)', () => {
+  /** One connector call's grant read, and one prompt's secret grant and re-mint. */
+  async function costs(projectId: string, sessionId: string) {
+    const connector = () => reconcileStoredSessionAgentGrant({ projectId, sessionId, storedGrant: { agent: 'worker', connectors: [], permissions: [] } });
+    const prompt = async () => {
+      await (await loadSessionSecretContext(projectId, sessionId, null)).grantEnv();
+      await remintGrantForAgentSwitch({ projectId, sessionId, sessionAgent: 'worker', requestedAgent: null });
+    };
+    await connector();
+    await prompt();
+    return { connector: await measured(connector), prompt: await measured(prompt) };
+  }
+
+  test('flag on: no Platinum call, no git call, and one statement more per manifest read than git (the compiled pointers)', async () => {
+    const off = await workspace('off');
+    const on = await workspace('on');
+    const offCost = await costs(off.projectId, await seedSession(off.seeded, crypto.randomUUID()));
+    const onCost = await costs(on.projectId, await seedSession(on.seeded, crypto.randomUUID()));
+    expect([onCost.connector.platinum, onCost.prompt.platinum, onCost.connector.git, onCost.prompt.git]).toEqual([0, 0, 0, 0]);
+    // A connector call reads the manifest once; a prompt twice (the secret grant and the re-mint).
+    expect(onCost.connector.queries).toBe(offCost.connector.queries + 1);
+    expect(onCost.prompt.queries).toBe(offCost.prompt.queries + 2);
+  });
+});
+
+describe('4b. session create over HTTP: the pin is written with the session row', () => {
+
+  const previousUrl = config.KORTIX_URL;
+  beforeAll(() => {
+    // A loopback KORTIX_URL refuses the create (the box could not call back).
+    config.KORTIX_URL = 'https://api.example.test';
+  });
+  afterAll(() => {
+    config.KORTIX_URL = previousUrl;
+  });
+
+  async function create(mode: Mode) {
+    const w = await workspace(mode);
+    const owner = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { userId: owner, accountId: w.accountId, accountRole: 'owner' });
+    const token = (await createAccountToken({ accountId: w.accountId, userId: owner, name: 'synthetic-config-pin' })).secretKey;
+    const res = await app.request(`/v1/projects/${w.projectId}/sessions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      // A caller cannot choose the pin.
+      body: JSON.stringify({ metadata: { [SESSION_CONFIG_VERSION_KEY]: V(9) } }),
+    });
+    const body = (await res.json()) as Record<string, unknown>;
+    return { res, body, w };
+  }
+
+  for (const mode of MODES) {
+    test(`${mode}: ${mode === 'on' ? 'metadata.config_version is the volume head' : 'no config_version key'}`, async () => {
+      const { res, body, w } = await create(mode);
+      expect({ status: res.status, body }).toMatchObject({ status: 201 });
+      // The request's own git stage (Server-Timing): none on a workspace its volume serves.
+      const timing = res.headers.get('server-timing') ?? '';
+      if (mode === 'on') expect(timing).not.toContain('git;');
+      else expect(timing).toContain('git;');
+      const [row] = await db.select().from(projectSessions).where(eq(projectSessions.projectId, w.projectId));
+      const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+      if (mode === 'on') expect(metadata[SESSION_CONFIG_VERSION_KEY]).toBe(V(1));
+      else expect(SESSION_CONFIG_VERSION_KEY in metadata).toBe(false);
+    });
+  }
+});

@@ -300,6 +300,35 @@ describe('Kortix Apps Cloudflare router', () => {
       expect(response.headers.get('x-kortix-edge-retries')).toBe('2');
     });
 
+    test('retries a GET that Platinum refused for a moment (revocation lookup, transport cap)', async () => {
+      setStartingRetryDelaysForTests([1, 1]);
+      for (const verdict of ['revocation-unavailable', 'edge-transport-overloaded']) {
+        let calls = 0;
+        globalThis.fetch = async () => {
+          calls += 1;
+          return calls === 1
+            ? new Response('Preview access denied', { status: 503, headers: { 'x-pt-edge-verdict': verdict, 'cache-control': 'no-store' } })
+            : new Response('ok', { status: 200 });
+        };
+        const response = await worker.fetch(new Request(app), env);
+        expect(calls).toBe(2);
+        expect(response.status).toBe(200);
+        expect(response.headers.get('x-kortix-edge-retries')).toBe('1');
+      }
+    });
+
+    test('never retries a Platinum verdict that is not transient', async () => {
+      setStartingRetryDelaysForTests([1, 1]);
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls += 1;
+        return new Response('Preview access denied', { status: 404, headers: { 'x-pt-edge-verdict': 'bad-token' } });
+      };
+      const response = await worker.fetch(new Request(app), env);
+      expect(calls).toBe(1);
+      expect(response.status).toBe(404);
+    });
+
     test('never retries a write', async () => {
       setStartingRetryDelaysForTests([1, 1]);
       let calls = 0;

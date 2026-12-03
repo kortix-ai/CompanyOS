@@ -3,12 +3,15 @@
 import type { Bot } from '@kortix/sdk';
 import type { UseSessionResult } from '@kortix/sdk/react';
 
+import { FolderSimpleIcon, GlobeSimpleIcon, TerminalIcon } from '@phosphor-icons/react';
+
 import { useTranslations } from '../../i18n';
 import { Close } from '../../icons/close';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
+import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { BotInbox } from './bot-inbox';
 import { BotMedia } from './bot-media';
 import { BotRuns } from './bot-runs';
@@ -21,7 +24,7 @@ export const BOT_PANEL_TABS: ReadonlySet<BotPanelTab> = new Set(['needs', 'work'
 /**
  * The Bot's details, on the right of its chat: the Bot's identity, then
  * Needs you (what the Bot asks the viewer), Work (its runs) and Media (what
- * it produced). The Bot's configuration lives in the settings dialog the
+ * it produced). The header opens the chat's Browser, Files and Terminal here. The Bot's configuration lives in the settings dialog the
  * header's gear opens, not here.
  */
 export function BotPanel({
@@ -47,6 +50,16 @@ export function BotPanel({
   const tTabs = useTranslations('botPage');
   const current: BotPanelTab = BOT_PANEL_TABS.has(tab) ? tab : 'needs';
   const waiting = bot.archived_at ? 0 : bot.open_inbox_count;
+  // The chat's computer, as on a session page: its browser, its files (the Bot's folder is
+  // /drives/bot), its terminal. Each opens in this panel's place.
+  const computer = useOptionalSessionPanel();
+  const tools = computer
+    ? [
+        { key: 'browser', label: t('browser'), icon: <GlobeSimpleIcon className="size-4" />, open: () => computer.openBrowser() },
+        { key: 'files', label: t('files'), icon: <FolderSimpleIcon className="size-4" />, open: () => computer.openFiles() },
+        { key: 'terminal', label: t('terminal'), icon: <TerminalIcon className="size-4" />, open: () => computer.openTerminal() },
+      ]
+    : [];
 
   return (
     <aside aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
@@ -54,6 +67,13 @@ export function BotPanel({
         <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center px-3">
           <h2 className="text-sm font-medium">{t('title')}</h2>
         </div>
+        {tools.map((tool) => (
+          <Hint key={tool.key} label={tool.label} side="bottom">
+            <Button variant="ghost" size="icon-base" aria-label={tool.label} onClick={tool.open}>
+              {tool.icon}
+            </Button>
+          </Hint>
+        ))}
         <Hint label={t('close')} side="bottom">
           <Button variant="ghost" size="icon-base" aria-label={t('close')} onClick={onClose}>
             <Close />

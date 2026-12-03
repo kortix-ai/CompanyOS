@@ -8,6 +8,7 @@ import {
   type Bot,
   type BotInboxItem,
   type SessionLogMessage,
+  type ToolCallBlock,
 } from '@kortix/sdk';
 import { useBotInbox, useSessionLogThread, type UseSessionResult } from '@kortix/sdk/react';
 import { safeHttpUrl } from '@kortix/shared';
@@ -93,6 +94,77 @@ export function botMediaItems(messages: readonly SessionLogMessage[], inbox: rea
   }
   for (const item of inbox) add(fromInbox(item));
   return [...byKey.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+/**
+ * The files and links one run of `show` calls handed the person, in order, each
+ * once: what the chat draws as result cards. Empty while the calls run, and for
+ * inline content (text, a table), which has no file or link to open. Pure.
+ */
+export function shownResults(calls: readonly ToolCallBlock[], at: string): BotMediaItem[] {
+  const done = calls.filter((call) => call.status !== 'error');
+  if (done.length === 0) return [];
+  const input = sessionLogShowGroupCall([...done]).input as { items?: ShownItem[] } | undefined;
+  const seen = new Set<string>();
+  const out: BotMediaItem[] = [];
+  for (const shown of input?.items ?? []) {
+    const item = fromShown(shown, at);
+    if (!item || seen.has(item.key)) continue;
+    seen.add(item.key);
+    out.push(item);
+  }
+  return out;
+}
+
+const KIND_LABEL: Readonly<Record<string, string>> = {
+  md: 'Markdown',
+  mdx: 'Markdown',
+  pdf: 'PDF',
+  csv: 'CSV',
+  tsv: 'TSV',
+  html: 'HTML page',
+  htm: 'HTML page',
+  xlsx: 'Spreadsheet',
+  xls: 'Spreadsheet',
+  docx: 'Document',
+  doc: 'Document',
+  pptx: 'Slides',
+  txt: 'Text',
+  json: 'JSON',
+  png: 'Image',
+  jpg: 'Image',
+  jpeg: 'Image',
+  gif: 'Image',
+  webp: 'Image',
+  svg: 'Image',
+  mp4: 'Video',
+  mov: 'Video',
+  mp3: 'Audio',
+  wav: 'Audio',
+};
+
+/** A result's second line: its kind and file name ("Markdown · review.md"), or a link's host. Pure. */
+export function shownResultDetail(item: BotMediaItem): string {
+  if (item.kind === 'link') {
+    try {
+      return new URL(item.url).host;
+    } catch {
+      return item.url;
+    }
+  }
+  const file = baseName(item.path);
+  const ext = file.includes('.') ? file.split('.').pop()!.toLowerCase() : '';
+  const kind = KIND_LABEL[ext] ?? (ext ? ext.toUpperCase() : '');
+  return kind && file !== item.name ? `${kind} · ${file}` : kind || file;
+}
+
+/** The glyph of a result: a pull request mark, or the file type's icon. */
+export function shownResultGlyph(item: BotMediaItem, className = 'size-4') {
+  return item.kind === 'link' && isPullRequest(item.url) ? (
+    <GitPullRequestIcon className={cn(className, 'shrink-0')} />
+  ) : (
+    showFileTypeIcon(item.type, item.kind === 'file' ? item.path : undefined, className, item.kind === 'link' ? item.url : undefined)
+  );
 }
 
 const TIME: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };

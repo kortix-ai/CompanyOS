@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, showSender, sideOf, withReply, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -550,5 +550,95 @@ describe('a reply that never came', () => {
 
   test('a turn the person stopped (aborted, no failed attempt) shows no failure', () => {
     expect(conversationItems([ask(), aborted('a1')]).map((item) => item.kind)).toEqual(['person']);
+  });
+});
+
+describe('files land at the end of a reply', () => {
+  const call = (id: string, path: string) =>
+    ({ type: 'tool_call', id, call_id: id, name: 'show', status: 'complete', input: { type: 'file', path } }) as never;
+  test('a reply run shows its text first and all its files as one result at the end', () => {
+    const items: ConversationItem[] = [
+      { kind: 'person', key: 'p', text: 'make it', at: '2026-01-01T00:00:00Z', sender: null },
+      { kind: 'result', key: 'r1', calls: [call('c1', '/drives/bot/Files/a.md')], at: '2026-01-01T00:00:10Z' },
+      { kind: 'bot', key: 'b1', text: 'Here is the review.', at: '2026-01-01T00:00:11Z', streaming: false },
+      { kind: 'result', key: 'r2', calls: [call('c2', '/drives/bot/Files/b.csv')], at: '2026-01-01T00:00:12Z' },
+      { kind: 'bot', key: 'b2', text: 'Both are in Files.', at: '2026-01-01T00:00:13Z', streaming: false },
+    ];
+    const group = conversationRows(items).filter((row) => row.type === 'group')[1] as Extract<ReturnType<typeof conversationRows>[number], { type: 'group' }>;
+    expect(group.items.map((item) => item.kind)).toEqual(['bot', 'bot', 'result']);
+    const result = group.items[2] as Extract<ConversationItem, { kind: 'result' }>;
+    expect(result.key).toBe('r1');
+    expect(result.calls).toHaveLength(2);
+  });
+});
+
+describe('tasks the Bot handed off', () => {
+  const run = (id: string, created: string, extra: Record<string, unknown> = {}) =>
+    ({
+      run_id: id, bot_id: 'b', session_id: `s-${id}`, parent_session_id: 'chat-1', trigger: 'child', requested_by_user_id: null,
+      space_id: null, title: 'Clone the site.', status: 'running', created_at: created, finished_at: null, ...extra,
+    }) as never;
+  const person = (key: string, at: string): ConversationItem => ({ kind: 'person', key, text: key, at, sender: null });
+  const bot = (key: string, at: string): ConversationItem => ({ kind: 'bot', key, text: key, at, streaming: false });
+
+  test('a task lands at the end of the reply that started it, before the next person message', () => {
+    const items = [person('p1', '2026-01-01T10:00:00Z'), bot('b1', '2026-01-01T10:00:20Z'), person('p2', '2026-01-01T10:05:00Z')];
+    const out = withTasks(items, [run('r1', '2026-01-01T10:00:15Z')], 'chat-1');
+    expect(out.map((item) => item.key)).toEqual(['p1', 'b1', 'task:r1', 'p2']);
+  });
+
+  test('only child runs of this chat session count; a later task goes last', () => {
+    const items = [person('p1', '2026-01-01T10:00:00Z')];
+    const runs = [
+      run('r1', '2026-01-01T10:01:00Z'),
+      run('chat', '2026-01-01T09:00:00Z', { trigger: 'chat', parent_session_id: null }),
+      run('other', '2026-01-01T10:02:00Z', { parent_session_id: 'chat-0' }),
+    ];
+    expect(withTasks(items, runs, 'chat-1').map((item) => item.key)).toEqual(['p1', 'task:r1']);
+  });
+
+  test('the title is the brief first sentence, without "requested by"', () => {
+    expect(taskTitle('Recreate https://sutharjay.com as a faithful HTML clone requested by Jay. Inspect the live site.')).toBe(
+      'Recreate https://sutharjay.com as a faithful HTML clone',
+    );
+    expect(taskTitle('Jay requests clone https://markokraemer.com in a Vite app, start port')).toBe(
+      'Jay requests clone https://markokraemer.com in a Vite app, start port',
+    );
+  });
+});
+
+describe('what a finished task delivered', () => {
+  const notice = (sessionId: string, result: string) =>
+    `A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: ${sessionId}\nstatus: completed\n\n<kortix_system type="session-report" source="subagent">\n<session-report>\n<session-id>${sessionId}</session-id>\n<status>COMPLETE</status>\n<prompt>Clone portfolio into HTML</prompt>\n<result>\n<task_result>\n${result}\n</task_result>\n</result>\n</session-report>\n</kortix_system>`;
+
+  test('a notice gives the task its short title and its drive files, the page first', () => {
+    const reports = taskReports([
+      message('n1', 'user', [
+        text('t', notice('child-1', '- **HTML:** `/drives/bot/Files/clone.html`\n- shots: `/drives/bot/Files/desktop.png`\n- review `/drives/bot/Files/review.md` and `/workspace/copy.html`')),
+      ]),
+    ]);
+    expect(reports.get('child-1')).toEqual({
+      title: 'Clone portfolio into HTML',
+      files: ['/drives/bot/Files/clone.html', '/drives/bot/Files/review.md', '/drives/bot/Files/desktop.png'],
+      ports: [],
+    });
+  });
+
+  test('a notice gives the ports of the apps the task left running, without the box daemon', () => {
+    const reports = taskReports([
+      message('n1', 'user', [
+        text('t', notice('child-2', 'The clone runs in Vite on port 4174 (http://localhost:4174/). Also at 127.0.0.1:4174. Daemon: localhost:8000. Source in /drives/bot/Files/clone')),
+      ]),
+    ]);
+    expect(reports.get('child-2')?.ports).toEqual([4174]);
+  });
+
+  test('a task card carries its report', () => {
+    const run = {
+      run_id: 'r1', bot_id: 'b', session_id: 'child-1', parent_session_id: 'chat-1', trigger: 'child', requested_by_user_id: null,
+      space_id: null, title: 'Clone the site.', status: 'done', created_at: '2026-01-01T10:00:00Z', finished_at: '2026-01-01T10:04:00Z',
+    } as never;
+    const [task] = withTasks([], [run], 'chat-1', new Map([['child-1', { title: 'Clone portfolio into HTML', files: ['/drives/bot/Files/clone.html'], ports: [] }]]));
+    expect(task).toMatchObject({ kind: 'task', report: { title: 'Clone portfolio into HTML' } });
   });
 });

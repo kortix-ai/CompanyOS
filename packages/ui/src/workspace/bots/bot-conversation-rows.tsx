@@ -1,13 +1,20 @@
 'use client';
 
 import type { ToolCallBlock } from '@kortix/sdk';
-import { XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, useMemo, type ReactNode } from 'react';
+import type { BotRun } from '@kortix/sdk';
+import { useWorkspaceSession } from '@kortix/sdk/react';
+import { GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
+import { useSessionIds } from '../../providers/session-ids';
+import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
+import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button } from '../../primitives/button';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
 import { STATUS_TEXT } from '../../primitives/status';
 import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
@@ -18,7 +25,9 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { bubbleCorners, messageTime, parseReply, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { bubbleCorners, messageTime, parseReply, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { runDuration } from './bot-runs';
+import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
 
 /**
@@ -171,6 +180,21 @@ function BotItem({
 }) {
   const t = useTranslations('botPage');
   if (item.kind === 'result') {
+    // Files and links the Bot handed over: one compact card each (icon, title, kind, Preview),
+    // never the session's full show viewer. Inline content, and calls still running, keep it.
+    const results = shownResults(item.calls, item.at);
+    // A call with nothing to open (inline content, or still running) keeps the show viewer, above the files.
+    const viewer = results.length > 0 ? item.calls.filter((call) => shownResults([call], item.at).length === 0) : item.calls;
+    if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} shape={shape} entering={entering} />;
+    if (results.length > 0)
+      return (
+        <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
+          <div className={cn('w-full rounded-xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+            <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
+          </div>
+          <ResultItems items={results} shape={shape} entering={entering} />
+        </div>
+      );
     return (
       // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-lg`.
       <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, BUBBLE_WIDTH, entering && ENTER)}>
@@ -178,6 +202,7 @@ function BotItem({
       </div>
     );
   }
+  if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
   if (item.kind === 'failed') {
     return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
   }
@@ -356,6 +381,203 @@ function PersonBubble({
       </blockquote>
       {text ? <BubbleContent className={cn(MESSAGE_TEXT_CLASS, 'px-2 pt-0.5')}>{text}</BubbleContent> : null}
     </Bubble>
+  );
+}
+
+/**
+ * What the Bot made, as a short card per file or link: the type's icon, the
+ * title, its kind and file name, and Preview, which opens the file in the
+ * panel on the right (a link opens in a new tab). The whole row opens it too.
+ * The card takes its run's corners like a bubble.
+ */
+function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape: string; entering: boolean }) {
+  const t = useTranslations('hardcodedUi.i18nComplete');
+  const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
+  return (
+    <div className={cn('bg-background divide-y overflow-hidden border', shape, BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
+      {items.map((result) => {
+        const open = result.kind === 'file' ? () => preview(result.path) : undefined;
+        return (
+          <Item
+            key={result.key}
+            size="sm"
+            className={cn('rounded-none border-0 px-3 py-2.5', open && 'hover:bg-hover cursor-pointer')}
+            onClick={open}
+          >
+            <ItemMedia variant="icon" className="text-muted-foreground rounded-md">
+              {shownResultGlyph(result)}
+            </ItemMedia>
+            <ItemContent className="min-w-0 gap-0.5">
+              <ItemTitle className="text-foreground block w-full truncate font-normal">{result.name}</ItemTitle>
+              <ItemDescription className="truncate text-xs">{shownResultDetail(result)}</ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              {result.kind === 'file' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    preview(result.path);
+                  }}
+                >
+                  {t.raw('text324b134f57c7')}
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={result.url} target="_blank" rel="noopener noreferrer">
+                    {t.raw('texted077f3d8125')}
+                  </a>
+                </Button>
+              )}
+            </ItemActions>
+          </Item>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Now, re-read every 15 s while `live`: a running task's time moves without a re-render from above. */
+export function useTaskClock(live: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [live]);
+  return now;
+}
+
+/** A task's title for the screen: its goal's first sentence, links without their scheme. */
+export function taskLabel(run: Pick<BotRun, 'title'>): string {
+  return taskTitle(run.title).replace(/https?:\/\//g, '');
+}
+
+/** File rows a task card lists before "Show all". */
+const TASK_FILES_SHOWN = 3;
+
+/**
+ * Work the Bot handed to a background session, as one card: the session status
+ * mark (running, done, failed), the task, and how it stands ("Working · 4m",
+ * "Done · 6m"). Once it reports back, the files it delivered follow as rows,
+ * a page or document first; Preview opens one in the panel on the right (an
+ * HTML page renders as a page), never the task's session. Its status re-reads
+ * while it runs (`useBotRuns` polls). Takes its run's corners like a bubble.
+ */
+function TaskCard({ item, shape, entering }: { item: Extract<ConversationItem, { kind: 'task' }>; shape: string; entering: boolean }) {
+  const t = useTranslations('botPage.tasks');
+  const tPreview = useTranslations('hardcodedUi.i18nComplete');
+  const { run, report } = item;
+  const running = run.status === 'running';
+  const now = useTaskClock(running);
+  const [all, setAll] = useState(false);
+  const time = runDuration(run, now);
+  const state = running ? t('working', { time }) : run.status === 'failed' ? t('failed', { time }) : t('done', { time });
+  const files: BotMediaItem[] = (report?.files ?? []).map((path) => ({
+    kind: 'file',
+    key: `file:${path}`,
+    name: path.split('/').pop() || path,
+    path,
+    type: 'file',
+    at: run.finished_at ?? run.created_at,
+  }));
+  const shown = all ? files : files.slice(0, TASK_FILES_SHOWN);
+  const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
+  // A page the task delivered is its outcome; a server it left running is the
+  // outcome only when no page came with it (a Vite app, not an HTML clone).
+  const ports = files.some((file) => /\.html?$/i.test(file.name)) ? [] : (report?.ports ?? []);
+  const title = report?.title || taskLabel(run);
+  return (
+    <div className={cn('bg-background divide-y overflow-hidden border', shape, BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
+      <Item size="sm" className="rounded-none border-0 px-3 py-2.5">
+        <ItemMedia variant="icon" className="rounded-md">
+          <SessionStatusMark status={run.status} waitingOn="answer" />
+        </ItemMedia>
+        <ItemContent className="min-w-0 gap-0.5">
+          <ItemTitle className="text-foreground block w-full truncate font-normal" title={run.title}>
+            {title}
+          </ItemTitle>
+          <ItemDescription className="truncate text-xs tabular-nums">{state}</ItemDescription>
+        </ItemContent>
+      </Item>
+      {ports.map((port) => (
+        <TaskAppRow key={port} sessionId={run.session_id} port={port} title={title} />
+      ))}
+      {shown.map((file) => (
+        <Item
+          key={file.key}
+          size="sm"
+          className="hover:bg-hover cursor-pointer rounded-none border-0 px-3 py-2"
+          onClick={() => file.kind === 'file' && preview(file.path)}
+        >
+          <ItemMedia className="text-muted-foreground w-8">{shownResultGlyph(file)}</ItemMedia>
+          <ItemContent className="min-w-0">
+            <ItemTitle className="text-foreground block w-full truncate font-normal">{file.name}</ItemTitle>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                if (file.kind === 'file') preview(file.path);
+              }}
+            >
+              {tPreview.raw('text324b134f57c7')}
+            </Button>
+          </ItemActions>
+        </Item>
+      ))}
+      {files.length > TASK_FILES_SHOWN ? (
+        <button
+          type="button"
+          onClick={() => setAll((open) => !open)}
+          className="text-muted-foreground hover:text-foreground hover:bg-hover w-full cursor-pointer px-3 py-2 text-left text-xs transition-colors duration-(--duration-fast)"
+        >
+          {all ? t('fewerFiles') : t('allFiles', { count: files.length })}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * An app a task left running, opened in the panel's browser. The task ran in a
+ * box of its own, so the browser is pointed at that box: `localhost` in the
+ * chat's box is a different machine.
+ */
+function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: number; title: string }) {
+  const t = useTranslations('botPage.tasks');
+  const tPreview = useTranslations('hardcodedUi.i18nComplete');
+  const { projectId } = useSessionIds();
+  const panel = useOptionalSessionPanel();
+  const session = useWorkspaceSession(projectId, sessionId);
+  const sandboxId = session.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1];
+  const open = sandboxId && panel ? () => panel.openBrowser({ url: `http://localhost:${port}/`, title, sandboxId }) : undefined;
+  return (
+    <Item size="sm" className={cn('rounded-none border-0 px-3 py-2', open && 'hover:bg-hover cursor-pointer')} onClick={open}>
+      <ItemMedia className="text-muted-foreground w-8">
+        <GlobeSimpleIcon className="size-4" />
+      </ItemMedia>
+      <ItemContent className="min-w-0 gap-0.5">
+        <ItemTitle className="text-foreground block w-full truncate font-normal">{t('app')}</ItemTitle>
+        <ItemDescription className="truncate text-xs tabular-nums">{t('appPort', { port })}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!open}
+          onClick={(event) => {
+            event.stopPropagation();
+            open?.();
+          }}
+        >
+          {tPreview.raw('text324b134f57c7')}
+        </Button>
+      </ItemActions>
+    </Item>
   );
 }
 

@@ -1,7 +1,7 @@
 import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type BotInboxItem, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
-import { botMediaItems } from './bot-media';
+import { botMediaItems, shownResultDetail, shownResults } from './bot-media';
 
 function assistant(id: string, completedAt: string, blocks: SessionLogBlock[]): SessionLogMessage {
   return {
@@ -73,5 +73,36 @@ describe('botMediaItems', () => {
       ['link', 'Review i1'],
       ['file', 'plan.md'],
     ]);
+  });
+});
+
+describe('a run of show calls as chat result cards', () => {
+  const at = '2026-12-03T10:00:00.000Z';
+  test('a file becomes one card with its title, path and a short kind line', () => {
+    const [item, ...rest] = shownResults(
+      [show('s1', { type: 'file', title: 'Landing page review', path: '/drives/bot/Files/landing-review.md' }) as never],
+      at,
+    );
+    expect(rest).toHaveLength(0);
+    expect(item).toMatchObject({ kind: 'file', name: 'Landing page review', path: '/drives/bot/Files/landing-review.md' });
+    expect(shownResultDetail(item!)).toBe('Markdown · landing-review.md');
+  });
+
+  test('inline content has nothing to open: no card, the show viewer keeps it', () => {
+    expect(shownResults([show('s1', { type: 'markdown', content: '# Notes' }) as never], at)).toEqual([]);
+  });
+
+  test('a link shows its host; the same file shown twice is one card', () => {
+    const items = shownResults(
+      [
+        show('s1', { type: 'url', title: 'Pricing', url: 'https://example.com/pricing' }) as never,
+        show('s2', { type: 'file', path: '/drives/bot/Files/a.csv' }) as never,
+        show('s3', { type: 'file', path: '/drives/bot/Files/a.csv' }) as never,
+      ],
+      at,
+    );
+    expect(items.map((item) => item.kind)).toEqual(['link', 'file']);
+    expect(shownResultDetail(items[0]!)).toBe('example.com');
+    expect(shownResultDetail(items[1]!)).toBe('CSV');
   });
 });

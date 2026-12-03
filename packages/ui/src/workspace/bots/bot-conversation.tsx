@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { useAddBotMemoryNote, useSessionLogThread, useSessionPrompts, useUnarchiveBot, type UseSessionResult } from '@kortix/sdk/react';
+import { useAddBotMemoryNote, useBotRuns, useSessionLogThread, useSessionPrompts, useUnarchiveBot, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -25,12 +25,15 @@ import {
   parseReply,
   replyExcerpt,
   showSender,
+  taskReports,
+  withTasks,
   type BotSender,
   type ConversationItem,
 } from './bot-conversation-items';
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
+import { BotTasksBar } from './bot-tasks-bar';
 import { BotRememberContext } from './bot-message-actions';
 
 /**
@@ -105,11 +108,16 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     prompts: ownInbox,
   });
   const busy = session.isBusy;
+  // The Bot's runs: its tasks join the chat (`withTasks`) and the bar above the composer.
+  // The list re-reads every 5 s while a task runs (`useBotRuns`).
+  const runs = useBotRuns(session.projectId, bot.bot_id);
+  const runList = runs.data;
   const items = useMemo(() => {
     const all = conversationItems(thread?.messages ?? []);
     // A failed model call the turn is still retrying is not a failed reply yet.
-    return busy && all[all.length - 1]?.kind === 'failed' ? all.slice(0, -1) : all;
-  }, [thread, busy]);
+    const settled = busy && all[all.length - 1]?.kind === 'failed' ? all.slice(0, -1) : all;
+    return withTasks(settled, runList ?? [], session.sessionId, taskReports(thread?.messages ?? []));
+  }, [thread, busy, runList, session.sessionId]);
   const workHref = uiRoutes().session(session.projectId, session.sessionId);
   const ready = session.switched && !!session.runtimeSessionId;
   const canChat = !bot.archived_at && bot.access.use;
@@ -173,11 +181,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     if (unsent && lastPersonText(out, viewerId) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent, sender: self });
     return out;
   }, [items, waiting, outgoing, personCount, unsent, self, viewerId]);
-  // The Bot's own turn often ends once it hands real work to a child session; the work
-  // still runs (`bot.status` 'working': a run other than the chat is in progress). The chat
-  // keeps showing that it is on it, after a reload too, until that work reports back.
-  const working =
-    session.isBusy || bot.status === 'working' || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
+  // Typing dots while the Bot itself writes. Work it handed to background sessions shows
+  // as task cards in the chat and in the tasks bar above the composer (`BotTasksBar`).
+  const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   const enter = useEnteringKeys(shown, thread !== null);
@@ -297,11 +303,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
       <BotRememberContext.Provider value={canChat ? remember : null}>
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
-            <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
+            <div className={cn(COLUMN, 'pt-6 pb-40')}>
+              <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
+            </div>
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
               {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
-              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} /> : null}
+              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} runs={runList} /> : null}
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
@@ -331,6 +339,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
         />
         <div className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
+          <BotTasksBar runs={runList ?? []} />
           {canChat ? (
             <BotComposer
               session={session}

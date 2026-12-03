@@ -1,6 +1,6 @@
 'use client';
 
-import { getSessionLogPage, type SessionLogMessage } from '@kortix/sdk';
+import { getSessionLogPage, type BotRun, type SessionLogMessage } from '@kortix/sdk';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -9,7 +9,7 @@ import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import { useUiViewerId } from '../../providers/ui-provider';
-import { conversationItems, conversationRows, type ConversationItem } from './bot-conversation-items';
+import { conversationItems, conversationRows, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
 import { NO_UNREAD, RowView } from './bot-conversation-rows';
 
 /** Messages per log page read (the API's maximum). */
@@ -54,6 +54,7 @@ export function BotEarlierSessions({
   sessionIds,
   senderName,
   onReply,
+  runs,
 }: {
   projectId: string;
   sessionIds: readonly string[];
@@ -65,6 +66,8 @@ export function BotEarlierSessions({
    * (the viewer cannot write to the chat): no Reply.
    */
   onReply?: (item: ConversationItem) => void;
+  /** The Bot's runs: each older session shows the tasks it started (`withTasks`). */
+  runs?: readonly BotRun[];
 }) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
@@ -89,9 +92,9 @@ export function BotEarlierSessions({
     () =>
       [...loaded].reverse().map((page) => ({
         sessionId: page.sessionId,
-        rows: conversationRows(conversationItems(page.messages), viewerId),
+        rows: conversationRows(withTasks(conversationItems(page.messages), runs ?? [], page.sessionId, taskReports(page.messages)), viewerId),
       })),
-    [loaded, viewerId],
+    [loaded, viewerId, runs],
   );
 
   // Keep the messages on screen in place while a session lands above them: hold their distance to the

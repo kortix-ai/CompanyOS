@@ -1,4 +1,4 @@
-import { parseNoticeBatch, parseSubagentNotice, toolKind, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import { parseNoticeBatch, parseSubagentNotice, toolKind, type BotRun, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, removeSpans } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
@@ -16,12 +16,27 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *   bot     the Bot's text between two results: one markdown block
  *   result  the files, pages and links the Bot showed on purpose (`show`)
  *   failed  a reply that ended in an error before it said anything
+ *   task    work the Bot handed to a background session (a `child` run):
+ *           its goal, its status and how long it has run (`withTasks`)
  */
 export type ConversationItem =
   | { kind: 'person'; key: string; text: string; at: string; sender: BotSender | null; blocks?: readonly SessionLogBlock[] }
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
-  | { kind: 'failed'; key: string; at: string };
+  | { kind: 'failed'; key: string; at: string }
+  | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport };
+
+/**
+ * What a finished task reported back (the platform's subagent notice in the
+ * chat): its short title, and the files it delivered in the Bot's drive
+ * folder (`/drives/…`), most useful first.
+ */
+export interface TaskReport {
+  title: string | null;
+  files: string[];
+  /** Ports of apps the task left running in its own box (`localhost:4174`, "port 4174"). */
+  ports: number[];
+}
 
 /** Who wrote a person message in a shared Bot chat: the API's sender line. */
 export type BotSender = { id: string; name: string };
@@ -287,7 +302,26 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
   }
+  for (const row of rows) if (row.type === 'group' && row.side === 'bot') row.items = resultsLast(row.items);
   return rows;
+}
+
+/**
+ * A Bot reply reads text first, then what it made: every result of the run
+ * (files and links it showed, wherever in the reply it showed them) joins one
+ * result at the end, under the first one's key. Pure.
+ */
+function resultsLast(items: ConversationItem[]): ConversationItem[] {
+  const results = items.filter((item): item is Extract<ConversationItem, { kind: 'result' }> => item.kind === 'result');
+  if (results.length === 0) return items;
+  const rest = items.filter((item) => item.kind !== 'result');
+  const merged: ConversationItem = {
+    kind: 'result',
+    key: results[0]!.key,
+    calls: results.flatMap((result) => result.calls),
+    at: results[results.length - 1]!.at,
+  };
+  return [...rest, merged];
 }
 
 /**
@@ -368,3 +402,93 @@ export function bubbleCorners(index: number, count: number): string {
   return 'rounded-sm';
 }
 
+
+// ── Tasks ───────────────────────────────────────────────────────────────────
+//
+// Real work goes to a background session (a `child` run). The Bot's own turn
+// ends when it hands the work off, so without these the chat goes quiet while
+// the work runs. A task joins the chat at the end of the reply that started it.
+
+/**
+ * `items` with a task for each `child` run started from `sessionId`, oldest
+ * first: each goes before the first person message sent after the run started
+ * (the end of the Bot's reply to the request), or last. Pure.
+ */
+export function withTasks(
+  items: readonly ConversationItem[],
+  runs: readonly BotRun[],
+  sessionId: string,
+  reports: ReadonlyMap<string, TaskReport> = new Map(),
+): ConversationItem[] {
+  const tasks = runs
+    .filter((run) => run.trigger === 'child' && run.parent_session_id === sessionId)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  if (tasks.length === 0) return [...items];
+  const out = [...items];
+  for (const run of tasks) {
+    const started = Date.parse(run.created_at);
+    const before = out.findIndex((item) => item.kind === 'person' && Date.parse(messageTime(item.at)) > started);
+    const report = reports.get(run.session_id);
+    const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}) };
+    if (before < 0) out.push(task);
+    else out.splice(before, 0, task);
+  }
+  return out;
+}
+
+/**
+ * A task's goal as a short title: the brief's first sentence (its first line,
+ * up to the first ". "), without a trailing "requested by <name>". Pure.
+ */
+export function taskTitle(brief: string): string {
+  const line = brief.trim().split('\n')[0]!.trim();
+  const sentence = line.split(/(?<=[.!?])\s/)[0]!.trim();
+  return sentence.replace(/\s+(?:as\s+)?requested by [^.!?]+([.!?]?)$/i, '$1').replace(/[.]$/, '') || line;
+}
+
+/** File kinds a person opens first: a page or a document before its screenshots. */
+const FILE_RANK: Readonly<Record<string, number>> = { html: 0, htm: 0, pdf: 1, md: 2, docx: 2, csv: 3, xlsx: 3, pptx: 3 };
+
+/** `/drives/…` file paths in a report, each once, a page or document first. Pure. */
+export function reportFiles(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(/\/drives\/[^\s`'"()<>\]\[,;]+\.[A-Za-z0-9]{1,5}\b/g)) found.add(match[0]);
+  const rank = (path: string) => FILE_RANK[path.split('.').pop()!.toLowerCase()] ?? 9;
+  return [...found].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The box daemon's port: never an app the task built. */
+const DAEMON_PORT = 8000;
+
+/**
+ * Ports of apps a report says are running, each once, in the order named:
+ * `localhost:4174`, `127.0.0.1:4174`, "on port 4174". Pure.
+ */
+export function reportPorts(text: string): number[] {
+  const found = new Set<number>();
+  for (const match of text.matchAll(/(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})\b|\bport\s+(\d{2,5})\b/gi)) {
+    const port = Number(match[1] ?? match[2]);
+    if (port >= 1024 && port <= 65535 && port !== DAEMON_PORT) found.add(port);
+  }
+  return [...found];
+}
+
+/**
+ * The finished tasks' reports in a chat log, by the task's session id: the
+ * subagent notices the platform posts when a background session ends (one
+ * notice, or a batch of them). Pure.
+ */
+export function taskReports(messages: readonly SessionLogMessage[]): Map<string, TaskReport> {
+  const reports = new Map<string, TaskReport>();
+  for (const message of messages) {
+    if (message.role !== 'user') continue;
+    const raw = message.blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+    const batch = (parseNoticeBatch(raw) ?? []).flatMap((item) => (item.kind === 'peer_idle' ? [] : [item.notice]));
+    const notices = batch.length > 0 ? batch : [parseSubagentNotice(raw)].filter((notice) => notice !== null);
+    for (const notice of notices) {
+      const result = notice.result ?? '';
+      reports.set(notice.sessionId, { title: notice.title ?? null, files: reportFiles(result), ports: reportPorts(result) });
+    }
+  }
+  return reports;
+}

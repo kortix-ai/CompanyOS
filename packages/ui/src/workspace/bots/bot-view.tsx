@@ -207,8 +207,14 @@ function BotLayout({
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
-  const fileOpen = !!sessionPanel?.detail;
-  const closeFile = sessionPanel?.closeDetail;
+  // A file, the browser, the files or the terminal holds the panel (the session panel's own views).
+  const fileOpen = !!sessionPanel?.detail || !!sessionPanel?.terminalOpen;
+  const closeDetail = sessionPanel?.closeDetail;
+  const closeTerminal = sessionPanel?.closeTerminal;
+  const closeFile = useCallback(() => {
+    closeDetail?.();
+    closeTerminal?.();
+  }, [closeDetail, closeTerminal]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [tab, setTabState] = useState<BotPanelTab>(() => readPanelTab() ?? 'work');
   const [settingsPane, setSettingsPane] = useState<BotSettingsPane | null>(null);

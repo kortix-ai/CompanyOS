@@ -155,11 +155,20 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
               <h1
                 ref={headingRef}
                 tabIndex={-1}
-                className="text-foreground text-2xl font-medium tracking-tight text-balance outline-none"
+                // A phone wraps some titles: two lines held, so Continue stays put.
+                className={cn(
+                  'text-foreground text-2xl font-medium tracking-tight text-balance outline-none',
+                  art && 'max-sm:min-h-[2lh]',
+                )}
               >
                 {t(`${step}.title`)}
               </h1>
-              <p className="text-muted-foreground mt-3 text-base text-pretty">{description}</p>
+              {/* Every art step holds the longest description's lines, so
+                  Continue sits at the same spot on each step and a repeated
+                  click lands on it. */}
+              <p className={cn('text-muted-foreground mt-3 text-base text-pretty', art && 'min-h-[3lh] max-sm:min-h-[4lh]')}>
+                {description}
+              </p>
 
               {step === 'team' ? (
                 <>
@@ -189,7 +198,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                     onClick={() => go(index + 1)}
                   >
                     {t('continue')}
-                    <ArrowRightIcon className="size-4 shrink-0" />
+                    <ArrowRightIcon weight="bold" className="size-4 shrink-0" />
                   </Button>
                   {/* The explanation is optional: one click to the account. */}
                   <Button

@@ -128,13 +128,16 @@ export function OnboardingArt({
     ? Math.min(1, width / (focus.w + 2 * COMPACT_GUTTER))
     : Math.min(1, Math.max(0.75, width / DESIGN.width));
   const center = compact ? focus.x + focus.w / 2 : DESIGN.width / 2;
+  // Every scene's stage is one height at a given width, so the text and
+  // buttons under it never move between steps; a narrower focus crops.
+  const stageScale = compact ? Math.min(1, width / (HERO.w + 2 * COMPACT_GUTTER)) : scale;
 
   return (
     <div
       ref={frame}
       aria-hidden
       className={cn("relative mx-auto w-full max-w-3xl overflow-hidden select-none", className)}
-      style={{ height: height * scale, ...FOOT_FADE }}
+      style={{ height: height * stageScale, ...FOOT_FADE }}
     >
       <div
         className="absolute top-0 left-0"

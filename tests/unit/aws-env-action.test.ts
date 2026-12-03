@@ -481,7 +481,7 @@ describe('workflows read credentials from AWS, not GitHub', () => {
     // Each exception reads a whole blob in the region its blob_region row names.
     const allowed = new Set([
       'deploy-dev.yml', // masks every value of kortix-dev-env (job AWS_REGION us-east-2)
-      'deploy-staging.yml', // read-modify-write of kortix-staging-env in eu-west-2
+      'deploy-staging.yml', // read-modify-write of kortix-staging-env in eu-central-1
     ]);
     const raw = files.filter(
       (file) => !allowed.has(file) && readWorkflow(file).includes('get-secret-value'),

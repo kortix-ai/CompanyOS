@@ -608,8 +608,8 @@ describe('deploy workflows roll the worker before the API', () => {
     const job = between(read('deploy-staging.yml'), '  deploy-ecs:', '  wire-cloudflare:');
     expectWorkerStep(
       job,
-      'bash infra/scripts/ecs-deploy.sh staging-euw2 "kortix/kortix-api:staging-${SHA8}" --service worker --version "${VERSION}"',
-      'bash infra/scripts/ecs-deploy.sh staging-euw2 "kortix/kortix-api:staging-${SHA8}" --version "${VERSION}"',
+      'bash infra/scripts/ecs-deploy.sh staging-euc1 "kortix/kortix-api:staging-${SHA8}" --service worker --version "${VERSION}"',
+      'bash infra/scripts/ecs-deploy.sh staging-euc1 "kortix/kortix-api:staging-${SHA8}" --version "${VERSION}"',
     );
   });
 

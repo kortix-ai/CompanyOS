@@ -53,6 +53,7 @@ const reconcileProjectChannels: ToggleEffect = async ({ projectId }) => {
  */
 const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   email_channel: reconcileProjectChannels,
+  phone_channel: reconcileProjectChannels,
   // The project folder mounts only while the flag is on (drives/project-folder.ts):
   // running sessions gain or lose it now, stopped ones never come back with it.
   config_volume: async ({ projectId, metadata }) => {

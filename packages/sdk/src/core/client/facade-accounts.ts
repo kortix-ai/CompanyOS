@@ -13,6 +13,7 @@ export function bindAccounts() {
       create: P.createAccountSecretResource,
       rotate: P.rotateAccountSecretResource,
       retry: P.retryAccountSecretResource,
+      update: P.updateAccountSecretResource,
       verify: P.verifyAccountSecretResource,
       usage: P.refreshAccountSecretUsage,
       remove: P.deleteAccountSecretResource,
@@ -33,6 +34,7 @@ export function bindAccounts() {
     dataBoundary: {
       get: P.getAccountDataBoundary,
       set: P.setAccountDataBoundary,
+      deleteSessions: P.deleteDataBoundarySessions,
     },
     leave: P.leaveAccount,
     members: P.listAccountMembers,

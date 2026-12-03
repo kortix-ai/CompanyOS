@@ -335,9 +335,10 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
 }
 
 /**
- * Every file at `at` (default: the head), as config-relative paths. `prefix`
- * names a folder: `agents` and `agents/` list everything under it; a partial
- * name matches nothing. `recursive: false` lists only the folder's own files.
+ * Every file at `at` (default: the head), as config-relative paths in byte
+ * order. `prefix` names a folder: `agents` and `agents/` list everything
+ * under it; a partial name matches nothing; a file throws Platinum's
+ * `409 not_a_directory`. `recursive: false` lists only the folder's own files.
  * Empty when the folder is not there (Platinum's `path_not_found`; any other
  * 404 throws). Throws `ConfigVersionInvalidError` for an unknown version.
  */
@@ -360,7 +361,8 @@ export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; pref
     if (isMissingPath(err)) return [];
     throw err;
   }
-  return files.sort((a, b) => a.path.localeCompare(b.path));
+  // Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`).
+  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
 }
 
 /** Versions, newest first: `limit` of them, older than `before` when given. */

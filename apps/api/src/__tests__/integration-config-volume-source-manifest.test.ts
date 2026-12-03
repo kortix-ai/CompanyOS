@@ -12,17 +12,21 @@
  * - The review items of P3.3 this task owns: a broken stored record, a
  *   pointer to a version Platinum lost, read repair under a held row lock,
  *   one load of the stored row on a record miss, `..` inside a name.
+ * - The last-valid pointer: a transient compile failure never clears it,
+ *   `dropLastValid` never clears a pointer that names the head, and a
+ *   database error in it is logged and answers false.
  *
  * Every workspace's repository URL cannot be read: a git read would fail.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { and, eq, sql } = await import('drizzle-orm');
 const { configCompiled, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { projectsView } = await import('../workspaces/rows');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
-const { findConfigVolumeRow, moveConfigVolumeHead } = await import('../projects/config-volume/rows');
+const { dropLastValid, findConfigVolumeRow, moveConfigVolumeHead } = await import('../projects/config-volume/rows');
+const { logger } = await import('../lib/logger');
 const { CONFIG_FILE_MAX_BYTES, compileConfigVersion, readCompiledConfig, resetCompiledMemo } = await import('../projects/config-volume/compiled');
 const { configSourceFor } = await import('../projects/config-source');
 const { setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
@@ -257,5 +261,53 @@ describe('the P3.3 review items', () => {
     const got = await w.source().readManifest({ rethrowReadErrors: true });
     expect(got?.imports?.files.map((f) => f.path)).toEqual(['kortix.yaml', 'team/v1..2.yaml']);
     expect(got?.fallback).toBeUndefined();
+  });
+});
+
+describe('the last-valid pointer', () => {
+  test('a transient compile failure of the last valid version (a 5xx) never clears the pointer', async () => {
+    const w = await volumeWorkspace('cvm-transient', { [V(1)]: { 'kortix.yaml': VALID }, [V(2)]: { 'kortix.yaml': BROKEN } });
+    await pointerAt(w, V(1), V(2));
+    await w.compile(V(2));
+    // Version 1's record is pruned: the head read compiles it again, and Platinum fails.
+    await db.delete(configCompiled).where(and(eq(configCompiled.projectId, w.projectId), eq(configCompiled.versionId, V(1))));
+    resetCompiledMemo();
+    fake.inject(/^list \/$/, 500, 'internal', 5);
+    const err = await w.source().readManifest({ rethrowReadErrors: true }).catch((e: unknown) => e);
+    expect((err as Error).name).toBe('DriveStorageError');
+    expect((await findConfigVolumeRow(w.projectId))?.lastValidVersionId).toBe(V(1));
+    fake.clearFaults();
+    const served = await w.source().readManifest({ rethrowReadErrors: true });
+    expect(served?.commit).toBe(V(1));
+    expect(served?.fallback?.brokenCommit).toBe(V(2));
+  });
+
+  test('dropLastValid never clears a pointer that names the head; it clears one that names an older version', async () => {
+    const w = await volumeWorkspace('cvm-drop-head', { [V(1)]: { 'kortix.yaml': VALID }, [V(2)]: { 'kortix.yaml': VALID } });
+    await w.compile(V(2));
+    expect((await findConfigVolumeRow(w.projectId))?.lastValidVersionId).toBe(V(2));
+    expect(await dropLastValid(w.projectId, V(2))).toBe(false);
+    expect((await findConfigVolumeRow(w.projectId))?.lastValidVersionId).toBe(V(2));
+    await db.execute(sql`update kortix.config_volumes set last_valid_version_id = ${V(1)} where project_id = ${w.projectId}`);
+    expect(await dropLastValid(w.projectId, V(1))).toBe(true);
+    expect((await findConfigVolumeRow(w.projectId))?.lastValidVersionId).toBeNull();
+  });
+
+  test('a database error in dropLastValid is logged with its SQLSTATE and answers false: an unknown version reads as null', async () => {
+    const w = await volumeWorkspace('cvm-drop-error', { [V(1)]: { 'kortix.yaml': VALID } });
+    // A statement trigger refuses every update of the table, also one that matches no row: a real SQL error.
+    await db.execute(sql`create function kortix.cvm_refuse_update() returns trigger language plpgsql as $$ begin raise exception 'refused by the test' using errcode = '40P01'; end $$`);
+    await db.execute(sql`create trigger cvm_refuse_update before update on kortix.config_volumes for each statement execute function kortix.cvm_refuse_update()`);
+    const warn = spyOn(logger, 'warn');
+    try {
+      expect(await dropLastValid(w.projectId, V(9))).toBe(false);
+      // An unknown version compiles to ConfigVersionInvalidError, then asks to drop the pointer: absent, not a SQL error.
+      expect(await w.source().readManifestAt(V(9))).toBeNull();
+      expect(warn.mock.calls.filter(([m]) => String(m).includes('SQLSTATE 40P01')).length).toBe(2);
+    } finally {
+      warn.mockRestore();
+      await db.execute(sql`drop trigger cvm_refuse_update on kortix.config_volumes`);
+      await db.execute(sql`drop function kortix.cvm_refuse_update()`);
+    }
   });
 });

@@ -123,14 +123,23 @@ export interface ConfigSource {
    */
   readFile(path: string, opts?: { at?: ConfigVersionId }): Promise<string>;
 
+  /**
+   * One file's exact bytes at `at` (default: head): the read for a file that
+   * is not UTF-8 text (an image, a PDF). `readFile` replaces bytes that are
+   * not valid UTF-8. Throws as `readFile`.
+   */
+  readFileBytes(path: string, opts?: { at?: ConfigVersionId }): Promise<Uint8Array>;
+
   /** Best-effort batch warmup; subsequent reads remain authoritative. */
   prefetchFiles(paths: readonly string[], opts?: { at?: ConfigVersionId }): Promise<void>;
 
   /**
    * Every file (no directories) at `at` (default: head), as repo-relative
-   * paths. `prefix` names a directory: `agents` and `agents/` list everything
-   * under `agents/`; a partial name matches nothing (`agent` lists nothing).
-   * An empty list when nothing is there. Throws `ConfigVersionInvalidError`
+   * paths in byte order. `prefix` names a directory: `agents` and `agents/`
+   * list everything under `agents/`; a partial name matches nothing (`agent`
+   * lists nothing); a file (`agents/a.md`) lists that one file. An empty list
+   * when nothing is there. `size`: git answers null for a blob its partial
+   * store has not fetched; the volume answers the size. Throws `ConfigVersionInvalidError`
    * for an `at` this store cannot name. An entry carries no file mode on
    * either store: the volume store does not surface the mode its listing
    * names, and Platinum writes 0o644 for a file saved without one.

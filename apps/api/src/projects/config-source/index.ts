@@ -3,7 +3,21 @@
  * flag switch lands here and nowhere else. The factories are synchronous and
  * do no I/O: the store resolves what it needs on its first method call.
  *
- * The reader. A project is served from its config volume when BOTH hold:
+ * The reader. A read with a version id (`at`) goes to the store that made
+ * the id, whatever the flag says:
+ * - a Platinum commit id (`VOLUME_VERSION_ID`, `vc_…`) reads the config
+ *   volume. A flag turned off again keeps every session and release pinned
+ *   to a volume version working. A workspace with no config volume head
+ *   refuses it (`ConfigVersionInvalidError`; `readManifestAt` answers null
+ *   unless `strictRef`), never git.
+ * - any other id (a 40-hex commit sha; the git store refuses a branch or tag
+ *   name) reads git. Every pin made before the flag (sessions, releases,
+ *   eval tasks, file route refs) is a git sha and keeps reading git when the
+ *   flag turns on.
+ * This rule holds while git exists, until plan task P9 removes it.
+ *
+ * A read with no `at` (and `head()`, `readManifest`) is served from the
+ * config volume when BOTH hold:
  * - the flag `config_volume` resolves on for it;
  * - the workspace has a `config_volumes` row with a head.
  * Otherwise git serves, exactly as before. The second condition exists for
@@ -11,7 +25,11 @@
  * workspace, and a workspace that was not imported yet keeps reading git
  * (with one warning per workspace per replica).
  *
- * The flag is decided on the first method call and kept for the store's
+ * `prefetchFiles` runs the git warmup when the reads it warms go to git (a
+ * git `at`; no `at` and the flag off; no `at`, the flag on and no volume
+ * head), and nothing when they go to the volume (no batch read there).
+ *
+ * The flag is decided on the first read with no `at` and kept for the store's
  * lifetime (a store is made for one request):
  * - a project that carries `metadata` (a `ProjectRow`): `resolveFeatureFlag`,
  *   no query, so a flag-off row runs the same SQL as the git store alone;
@@ -31,7 +49,7 @@ import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { logger } from '../../lib/logger';
 import { type ConfigStoreProject, gitConfigSource, gitConfigWriter } from './git';
 import { ConfigVersionInvalidError, type ConfigSource, type ConfigWriter } from './types';
-import { NO_VOLUME_HEAD, type NoVolumeHead, volumeConfigReader } from './volume';
+import { NO_VOLUME_HEAD, type NoVolumeHead, VOLUME_VERSION_ID, volumeConfigReader } from './volume';
 
 export type { ConfigStoreProject } from './git';
 export {
@@ -93,18 +111,38 @@ export function configSourceFor(project: ConfigStoreProject): ConfigSource {
     warnNoVolumeHead(project.projectId);
     return viaGit();
   }
+  /** A read with no config volume head behind a volume version id: refused, never sent to git. */
+  const noVolume = (at: string): never => {
+    throw new ConfigVersionInvalidError(at, 'this workspace has no config volume');
+  };
+  /** A read at `at`: the store the id names; with no `at`, the flag and the head decide. */
+  async function routed<T>(
+    at: string | undefined,
+    viaVolume: () => Promise<T | NoVolumeHead>,
+    viaGit: () => Promise<T>,
+    absent: (at: string) => T = noVolume,
+  ): Promise<T> {
+    if (at === undefined) return served(await flagOn(), viaVolume, viaGit);
+    if (!VOLUME_VERSION_ID.test(at)) return viaGit();
+    const got = await viaVolume();
+    return got === NO_VOLUME_HEAD ? absent(at) : got;
+  }
   return {
     head: async () => served(await flagOn(), () => volume.head(), () => git.head()),
-    readFile: async (path, opts) => served(await flagOn(), () => volume.readFile(path, opts), () => git.readFile(path, opts)),
-    readTree: async (opts) => served(await flagOn(), () => volume.readTree(opts), () => git.readTree(opts)),
-    /**
-     * Git: the git batch warmup. Volume: nothing (the volume client has no
-     * batch read), and no query: a flag-on workspace that still reads git
-     * goes without the warmup. Never fails for the flag lookup.
-     */
+    readFile: async (path, opts) => routed(opts?.at, () => volume.readFile(path, opts), () => git.readFile(path, opts)),
+    readFileBytes: async (path, opts) => routed(opts?.at, () => volume.readFileBytes(path, opts), () => git.readFileBytes(path, opts)),
+    readTree: async (opts) => routed(opts?.at, () => volume.readTree(opts), () => git.readTree(opts)),
+    /** The git warmup when the reads it warms go to git (see the header). Never fails for the flag or the head lookup. */
     prefetchFiles: async (paths, opts) => {
-      const on = await flagOn().catch(() => true);
-      if (!on) await git.prefetchFiles(paths, opts);
+      const at = opts?.at;
+      if (at !== undefined) {
+        if (!VOLUME_VERSION_ID.test(at)) await git.prefetchFiles(paths, opts);
+        return;
+      }
+      const on = await flagOn().catch(() => null);
+      if (on === null) return;
+      if (on && (await volume.head().catch(() => null)) !== NO_VOLUME_HEAD) return;
+      await git.prefetchFiles(paths, opts);
     },
     readManifest: async (opts) => {
       let on: boolean;
@@ -120,7 +158,9 @@ export function configSourceFor(project: ConfigStoreProject): ConfigSource {
     readManifestAt: async (at, opts) => {
       // Neither store reads a manifest at no version: refused before any I/O.
       if (at === undefined) throw new ConfigVersionInvalidError('', 'readManifestAt needs a version');
-      return served(await flagOn(), () => volume.readManifestAt(at, opts), () => git.readManifestAt(at, opts));
+      // An unknown version is absent unless strictRef, as on both stores.
+      const absent = (version: string) => (opts?.strictRef ? noVolume(version) : null);
+      return routed(at, () => volume.readManifestAt(at, opts), () => git.readManifestAt(at, opts), absent);
     },
   };
 }

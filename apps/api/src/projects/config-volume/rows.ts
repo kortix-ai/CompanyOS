@@ -131,17 +131,23 @@ export async function repairLastValid(projectId: string, versionId: string): Pro
  * pruned and its version gone, every head read would answer `uncompiled` for
  * it forever. Never clears a pointer that names the head. The next head read
  * then follows the rule for a workspace with no last valid version (`invalid`).
- * Best effort as {@link repairLastValid}: a held row is skipped. True when it cleared.
+ * Best effort as {@link repairLastValid}: a held row is skipped, and a failure
+ * is logged with its SQLSTATE and answers false. True when it cleared.
  */
 export async function dropLastValid(projectId: string, versionId: string): Promise<boolean> {
-  const dropped = await db.execute(sql`
-    update ${configVolumes} set last_valid_version_id = null
-     where project_id = (
-       select v.project_id from ${configVolumes} v
-        where v.project_id = ${projectId}
-          and v.last_valid_version_id = ${versionId}
-          and v.head_version_id is distinct from ${versionId}::text
-        for update skip locked)
-    returning project_id`);
-  return (dropped as unknown as unknown[]).length > 0;
+  try {
+    const dropped = await db.execute(sql`
+      update ${configVolumes} set last_valid_version_id = null
+       where project_id = (
+         select v.project_id from ${configVolumes} v
+          where v.project_id = ${projectId}
+            and v.last_valid_version_id = ${versionId}
+            and v.head_version_id is distinct from ${versionId}::text
+          for update skip locked)
+      returning project_id`);
+    return (dropped as unknown as unknown[]).length > 0;
+  } catch (err) {
+    logger.warn(`[config-volume] clearing the last-valid pointer failed (SQLSTATE ${errorSqlstate(err) ?? 'none'})`);
+    return false;
+  }
 }

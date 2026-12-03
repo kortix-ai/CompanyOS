@@ -6,14 +6,16 @@
  * of `kortix.config_compiled`).
  *
  * Every method answers {@link NO_VOLUME_HEAD} when the workspace has no
- * config volume or the volume has no head: the selector (./index.ts) then
- * reads git. This file checks no flag.
+ * config volume or the volume has no head. The selector (./index.ts) then
+ * reads git for a read with no `at`, and refuses a volume version id. This
+ * file checks no flag.
  *
  * What one read costs:
  * - `head()`: one query (the `config_volumes` row).
- * - `readFile`: one query (the row) and one Platinum file read (plus up to
- *   ~7.75 s of `index_pending` retries). No memo.
- * - `readTree`: one query and one Platinum listing call per page. No memo.
+ * - `readFile`, `readFileBytes`: one query (the row) and one Platinum file
+ *   read (plus up to ~7.75 s of `index_pending` retries). No memo.
+ * - `readTree`: one query and one Platinum listing call per page. No memo. A
+ *   `prefix` that names a file adds one listing call of its folder.
  * - `readManifest`: on a memo hit one query (the pointers), no Platinum call;
  *   a replica that has not loaded the version adds one query. A miss compiles
  *   (see `compileConfigVersion`).
@@ -23,7 +25,8 @@
  */
 import { ManifestImportError, ManifestSyntaxError } from '@kortix/manifest-schema';
 import { compileConfigVersion, readCompiledConfig, type CompiledConfigRead, type ConfigCompileIssue } from '../config-volume/compiled';
-import { findConfigVolume, readConfigFile, readConfigTree, type ConfigVolume } from '../config-volume/index';
+import { DriveStorageError } from '../../drives/volumes';
+import { findConfigVolume, readConfigFile, readConfigFileBytes, readConfigTree, type ConfigVolume } from '../config-volume/index';
 import { dropLastValid, findConfigVolumeRow } from '../config-volume/rows';
 import type { ProjectFileEntry } from '../git/types';
 import { parsedManifestFromFile } from '../manifest-io';
@@ -149,9 +152,31 @@ function parsedManifest(read: Extract<CompiledConfigRead, { status: 'compiled' }
 export interface VolumeConfigReader {
   head(): Promise<string | NoVolumeHead>;
   readFile(path: string, opts?: { at?: string }): Promise<string | NoVolumeHead>;
+  readFileBytes(path: string, opts?: { at?: string }): Promise<Uint8Array | NoVolumeHead>;
   readTree(opts?: { at?: string; prefix?: string }): Promise<ProjectFileEntry[] | NoVolumeHead>;
   readManifest(opts?: ConfigManifestReadOptions): Promise<ParsedManifest | null | NoVolumeHead>;
   readManifestAt(at: string, opts?: ConfigManifestAtOptions): Promise<ConfigManifestFile | null | NoVolumeHead>;
+}
+
+/** Platinum's answer for a listing of a path that is a file. */
+const isNotAFolder = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_directory';
+
+/**
+ * The tree at `at` as the git store answers it (`listRepoFiles`): byte order
+ * (from `readConfigTree`), and a `prefix` that names a file lists that one
+ * file, where Platinum answers `409 not_a_directory`.
+ */
+async function treeAsGit(cv: ConfigVolume, at: string, prefix: string | undefined): Promise<ProjectFileEntry[]> {
+  try {
+    return await readConfigTree(cv, { at, ...(prefix !== undefined ? { prefix } : {}) });
+  } catch (err) {
+    if (!isNotAFolder(err)) throw err;
+  }
+  const segments = prefix!.split('/').filter((segment) => segment !== '' && segment !== '.');
+  const file = segments.join('/');
+  const folder = segments.slice(0, -1).join('/');
+  const listed = await readConfigTree(cv, { at, recursive: false, ...(folder ? { prefix: folder } : {}) });
+  return listed.filter((entry) => entry.path === file);
 }
 
 /**
@@ -212,11 +237,18 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
       return readConfigFile(cv, path, { at: opts?.at ?? cv.head! });
     },
 
+    async readFileBytes(path, opts) {
+      const cv = await volumeAtHead();
+      if (!cv) return NO_VOLUME_HEAD;
+      if (opts?.at !== undefined) assertVolumeVersion(opts.at);
+      return readConfigFileBytes(cv, path, { at: opts?.at ?? cv.head! });
+    },
+
     async readTree(opts) {
       const cv = await volumeAtHead();
       if (!cv) return NO_VOLUME_HEAD;
       if (opts?.at !== undefined) assertVolumeVersion(opts.at);
-      return readConfigTree(cv, { at: opts?.at ?? cv.head!, ...(opts?.prefix !== undefined ? { prefix: opts.prefix } : {}) });
+      return treeAsGit(cv, opts?.at ?? cv.head!, opts?.prefix);
     },
 
     async readManifest(opts) {

@@ -10,7 +10,9 @@
  * - A workspace served from its volume has a repository URL that cannot be
  *   read, so a git read would fail the assertion.
  *
- * The manifest read at the head is in integration-config-volume-source-manifest.test.ts.
+ * The manifest read at the head is in integration-config-volume-source-manifest.test.ts;
+ * the routing by version id, `prefetchFiles`, `readFileBytes` and the git
+ * shape of `readTree` are in integration-config-volume-source-routing.test.ts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
@@ -50,7 +52,6 @@ afterEach(() => {
 
 /** A Platinum commit id: `vc_` and 26 Crockford characters. */
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
-const GIT_SHA = 'a'.repeat(40);
 const VALID = 'default_agent: worker\nagents:\n  worker:\n    mode: primary\n';
 const BROKEN = 'default_agent: worker\nagents:\n  worker: [unclosed\n';
 
@@ -193,35 +194,14 @@ describe('head, readFile, readTree on the volume', () => {
     expect((await source.readTree({ prefix: 'skills' }))[0]).toEqual({ path: 'skills/notes/SKILL.md', type: 'file', size: 2 });
   });
 
-  test('a version this store cannot name is refused before any Platinum call; another workspace\'s version is unknown', async () => {
+  test('another workspace\'s version id names no version of this volume', async () => {
     const v = await volumeWorkspace('cvs-shapes', { [V(1)]: { 'kortix.yaml': VALID } });
     const other = await volumeWorkspace('cvs-shapes-other', { [V(7)]: { 'kortix.yaml': VALID } });
     const source = configSourceFor(v.row);
-    const before = fake.calls.length;
-    for (const bad of [GIT_SHA, '', 'head', 'HEAD', 'main', 'vc_1', 'vc_01m3rpakbq6j155y51s53p3xfy']) {
-      await expect(source.readFile('kortix.yaml', { at: bad })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
-      await expect(source.readTree({ at: bad })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
-      await expect(source.readManifestAt(bad)).rejects.toBeInstanceOf(ConfigVersionInvalidError);
-    }
-    await expect(source.readManifestAt(undefined as unknown as string)).rejects.toBeInstanceOf(ConfigVersionInvalidError);
-    expect(fake.calls.length).toBe(before);
-    // Another workspace's version id names no version of this volume.
     await expect(source.readFile('kortix.yaml', { at: V(7) })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
     expect(await source.readManifestAt(V(7))).toBeNull();
     await expect(source.readManifestAt(V(7), { strictRef: true })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
     expect(await configSourceFor(other.row).readFile('kortix.yaml', { at: V(7) })).toBe(VALID);
-  });
-});
-
-describe('prefetchFiles', () => {
-  test('on the volume: a no-op that never fails, with no query and no Platinum call; flag off: the git warmup', async () => {
-    const v = await volumeWorkspace('cvs-prefetch', { [V(1)]: { 'kortix.yaml': VALID } });
-    const warm = await cost(() => configSourceFor(v.row).prefetchFiles(['kortix.yaml', 'agents/a.md'], { at: GIT_SHA }));
-    expect([warm.queries, warm.platinum]).toEqual([0, 0]);
-    const g = await gitWorkspace('cvs-prefetch-git', false);
-    const source = configSourceFor(g.row);
-    await source.prefetchFiles(['kortix.yaml']);
-    await expect(source.prefetchFiles(['kortix.yaml'], { at: 'main' })).rejects.toBeInstanceOf(ConfigVersionInvalidError);
   });
 });
 

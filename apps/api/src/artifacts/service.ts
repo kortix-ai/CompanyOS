@@ -20,7 +20,10 @@
 // by them, whatever its sharing, and is never `project` or `public`.
 //
 // The project folder (`/Project`, drives/project-folder.ts) follows repository
-// access here as in the Drive routes, and nothing in it is shared as an artifact.
+// access here as in the Drive routes. While Kortix owns it, an artifact there
+// gives nothing beyond Files: only who may read its path in Files sees it
+// (`mayView`), its sharing only narrows, and the content server serves none
+// of it (`contentServed`).
 import { createHash } from 'node:crypto';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../drives/limits';
 import { artifactFolders, artifacts, projectSessions } from '@kortix/db';
@@ -233,6 +236,16 @@ function refuseWiderThanChannel(folder: string | null, visibility: ArtifactVisib
   }
 }
 
+/**
+ * 400 `project_folder_not_shareable` for a path in the project folder while Kortix owns it:
+ * who reaches it follows repository access, as `PUT /v1/drives/:id/access` refuses.
+ */
+async function refuseProjectFolderShare(projectId: string, path: string): Promise<void> {
+  if (await projectFolderOwnsPath(projectId, path)) {
+    throw new ArtifactError(400, `${PROJECT_FOLDER_DIR} follows repository access, so nothing in it is shared as an artifact. Share a copy from your own folder.`, 'project_folder_not_shareable');
+  }
+}
+
 /** 400 kind_mismatch when `kind` does not go with `type`: doc only with a doc, the others only with html. */
 function refuseKindMismatch(kind: ArtifactKind | undefined | null, type: string): void {
   if (kind && !kindFitsType(kind, type)) {
@@ -345,11 +358,8 @@ export async function share(
   if (!path || path === '/') throw new ArtifactError(400, 'Name a file or a folder in Files', 'invalid_path');
   const drive = await ensureProjectDrive(scope.accountId, scope.projectId);
   if (!(await accessAt(drive, path, viewer, 'read'))) throw new ArtifactError(404, 'File or folder not found', 'not_found');
-  // Kortix owns who reaches the project folder, as `PUT /v1/drives/:id/access` refuses:
-  // an artifact would show its content to people its repository access leaves out.
-  if (await projectFolderOwnsPath(scope.projectId, path)) {
-    throw new ArtifactError(400, `${PROJECT_FOLDER_DIR} follows repository access, so nothing in it is shared as an artifact. Share a copy from your own folder.`, 'project_folder_not_shareable');
-  }
+  // An artifact would show the project folder's content to people its repository access leaves out.
+  await refuseProjectFolderShare(scope.projectId, path);
   const target = await readDriveVolume(drive, async (volume) => {
     const stat = await statVolumeFile(volume, path).catch((err) => {
       if (err instanceof DriveStorageError && err.status === 404) return null;
@@ -561,10 +571,10 @@ export async function getArtifactById(artifactId: string): Promise<ArtifactRow |
 
 export type ListScope = 'all' | 'mine' | 'shared' | 'pinned';
 
-/** The artifacts of a project the viewer may view (`canView`), newest change first. */
+/** The artifacts of a project the viewer may view (`mayView`), newest change first. */
 export async function listArtifacts(
   projectId: string,
-  viewer: Pick<Viewer, 'userId' | 'privateFolders' | 'allPrivateFolders'>,
+  viewer: Viewer,
   opts: { scope: ListScope; type?: string; q?: string; limit: number; space?: string; agents?: string[]; unbound?: boolean; folder_id?: string },
 ) {
   const userId = viewer.userId;
@@ -592,7 +602,10 @@ export async function listArtifacts(
   if (opts.scope === 'pinned') filters.push(sql`${userId}::uuid = any(${artifacts.pinnedByUserIds})`);
   if (opts.type) filters.push(eq(artifacts.type, opts.type));
   if (opts.q?.trim()) filters.push(sql`(${artifacts.title} ilike ${`%${opts.q.trim()}%`} or ${artifacts.description} ilike ${`%${opts.q.trim()}%`})`);
-  return db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
+  const rows = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
+  // The filters above are `canView`; `mayView` adds the project folder's rule, and reads nothing for a row outside it.
+  const shown = await Promise.all(rows.map((row) => mayView(row, viewer)));
+  return rows.filter((_, i) => shown[i]);
 }
 
 /** Who sees an artifact: its sharing, and for one in a private channel, only that channel's members. */
@@ -600,6 +613,28 @@ export function canView(row: ArtifactRow, viewer: Pick<Viewer, 'userId' | 'priva
   const folder = privateChannelFolderOf(row.root, viewer.allPrivateFolders);
   if (folder && !viewer.privateFolders.has(folder)) return false;
   return row.visibility !== 'private' || row.createdByUserId === viewer.userId || row.sharedWithUserIds.includes(viewer.userId);
+}
+
+/**
+ * Who sees an artifact (`canView`). One in the project folder while Kortix owns
+ * it also needs read access to its path in Files: it never shows the folder to
+ * someone its repository access leaves out.
+ */
+export async function mayView(row: ArtifactRow, viewer: Viewer): Promise<boolean> {
+  if (!canView(row, viewer)) return false;
+  const path = sharedPath(row);
+  if (!(await projectFolderOwnsPath(row.projectId, path))) return true;
+  const drive = await getDrive(row.driveId);
+  return !!drive && (await accessAt(drive, path, viewer, 'read'));
+}
+
+/**
+ * May the content server (artifacts/content-routes.ts) serve the artifact? Not
+ * one in the project folder while Kortix owns it: a view URL or a public link
+ * names no caller whose repository access it could check.
+ */
+export async function contentServed(row: ArtifactRow): Promise<boolean> {
+  return !(await projectFolderOwnsPath(row.projectId, sharedPath(row)));
 }
 
 /** May change how the artifact is shared, rename it or remove it from Artifacts. */
@@ -613,6 +648,9 @@ export async function updateArtifactMeta(
 ): Promise<ArtifactRow> {
   refuseKindMismatch(patch.kind, row.type);
   if (patch.visibility && patch.visibility !== 'private') refuseWiderThanChannel(await artifactPrivateFolder(row), patch.visibility);
+  // In the project folder its sharing only narrows: `project`, `public` or a new recipient is a share, refused as `share` refuses it.
+  const widens = (!!patch.visibility && patch.visibility !== 'private') || !!patch.shared_with_user_ids?.some((id) => !row.sharedWithUserIds.includes(id));
+  if (widens) await refuseProjectFolderShare(row.projectId, sharedPath(row));
   const meta = {
     ...(patch.title?.trim() ? { title: patch.title.trim() } : {}),
     ...(patch.description !== undefined ? { description: patch.description } : {}),

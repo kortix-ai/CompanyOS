@@ -343,7 +343,9 @@ export function registerArtifactRoutes(): void {
   projectsApp.openapi(createRoute({
     method: 'post', path: '/{workspaceId}/artifacts/share', tags: ['artifacts'],
     summary: 'Share a path that is already in Files as an artifact',
-    description: 'A .md file (doc), a .html file (page), or a folder with index.md or index.html. You must be able to read it in Files. 409 already_shared when the path already is an artifact.',
+    description:
+      'A .md file (doc), a .html file (page), or a folder with index.md or index.html. You must be able to read it in Files. 409 already_shared when the path already is an artifact. ' +
+      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access.',
     ...auth,
     request: { params: ProjectParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: { 201: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
@@ -402,7 +404,9 @@ export function registerArtifactRoutes(): void {
   projectsApp.openapi(createRoute({
     method: 'patch', path: '/{workspaceId}/artifacts/{artifactId}', tags: ['artifacts'],
     summary: 'Rename or share an artifact',
-    description: 'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link).',
+    description:
+      'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
+      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: project, public or a new recipient answers 400 project_folder_not_shareable.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },

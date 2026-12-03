@@ -18,6 +18,11 @@
  *   still answers the V1 paths as missing: V5, the newest earlier version
  *   whose root is YAML, names them, as the head config reads a head that is
  *   not YAML.
+ * - V7 holds V1's files; its root names only `editor` and imports
+ *   `shared/team.yaml`, which declares `writer` and `notes` at the V1 paths.
+ *   V8 does not hold the imported file, V9 holds it as text that is not YAML.
+ *   `files/content` at V8 and V9 answers the V1 paths as missing: V7, the
+ *   newest earlier version whose imports resolve, names them.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
  * - A read with no `ref` serves the volume head (V3, where `writer`'s prompt
@@ -79,6 +84,19 @@ const V5_FILES = { ...V4_FILES, 'shared/team.yaml': 'agents: [unclosed\n' };
 /** V1's files, with a manifest that is not YAML. */
 const V6 = V(6);
 const V6_FILES = { ...V1_FILES, 'kortix.yaml': 'agents: [unclosed\n' };
+/** V1's files, with a root that names only `editor` and an imported file that declares `writer` and `notes` at the V1 paths. */
+const V7 = V(7);
+const V7_FILES = {
+  ...V1_FILES,
+  'kortix.yaml': 'default_agent: editor\nagents:\n  editor:\n    prompt_file: agents/editor.md\nimports:\n  - shared/team.yaml\n',
+  'shared/team.yaml': 'agents:\n  writer:\n    prompt_file: prompts/writer.md\nskills:\n  notes: lib/skills/notes\n',
+};
+/** V7's files without the imported file. */
+const V8 = V(8);
+const V8_FILES = Object.fromEntries(Object.entries(V7_FILES).filter(([path]) => path !== 'shared/team.yaml'));
+/** V7's files, with the imported file as text that is not YAML. */
+const V9 = V(9);
+const V9_FILES = { ...V7_FILES, 'shared/team.yaml': 'agents: [unclosed\n' };
 
 type Who = 'OWNER' | 'IN' | 'OUT';
 const fake = fakePlatinum();
@@ -90,7 +108,17 @@ beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-volume-reads-http');
   fake.install();
   // The head is the last version: V3.
-  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V4]: V4_FILES, [V5]: V5_FILES, [V6]: V6_FILES, [V3]: V3_FILES });
+  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', {
+    [V1]: V1_FILES,
+    [V2]: V2_FILES,
+    [V4]: V4_FILES,
+    [V5]: V5_FILES,
+    [V6]: V6_FILES,
+    [V7]: V7_FILES,
+    [V8]: V8_FILES,
+    [V9]: V9_FILES,
+    [V3]: V3_FILES,
+  });
   projectId = w.projectId;
   await db
     .update(projects)
@@ -163,6 +191,19 @@ describe('reads at a config volume version', () => {
     for (const who of ['IN', 'OWNER'] as const) {
       expect([who, (await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${V6}`)).body.content]).toEqual([who, OLD_PROMPT]);
       expect([who, (await jsonAs(who, `/files/content?path=lib/skills/notes/SKILL.md&ref=${V6}`)).body.content]).toEqual([who, NOTES]);
+    }
+  });
+
+  test('at a version whose imports fail, files/content hides the paths the newest earlier version whose imports resolve names', async () => {
+    for (const version of [V8, V9]) {
+      for (const path of OLD_PATHS) {
+        expect([version, path, await jsonAs('OUT', `/files/content?path=${path}&ref=${version}`)]).toEqual([version, path, { status: 404, body: { error: 'File not found' } }]);
+      }
+      expect([version, (await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${version}`)).status]).toEqual([version, 200]);
+      for (const who of ['IN', 'OWNER'] as const) {
+        expect([version, who, (await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${version}`)).body.content]).toEqual([version, who, OLD_PROMPT]);
+        expect([version, who, (await jsonAs(who, `/files/content?path=lib/skills/notes/SKILL.md&ref=${version}`)).body.content]).toEqual([version, who, NOTES]);
+      }
     }
   });
 

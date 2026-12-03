@@ -86,10 +86,14 @@ describe('terminal theme catalog', () => {
     });
     const blocks = [...kortix, ...TERMINAL_THEMES.map(blockFor)];
     expect(blocks).toHaveLength(4 + TERMINAL_TOTAL);
+    // `Bun.color` parses each value as CSS does, so `rgb(11 14 20)` and
+    // `#0b0e14` compare as the same color.
+    const color = (block: string, token: string) =>
+      Bun.color(block.match(new RegExp(`${token}:\\s*([^;]+);`))?.[1] ?? '', 'hex');
     for (const block of blocks) {
-      const card = block.match(/--card:\s*([^;]+);/)?.[1];
-      expect(card).toBeDefined();
-      expect(card?.toLowerCase()).not.toBe(block.match(/--background:\s*([^;]+);/)?.[1].toLowerCase());
+      expect(color(block, '--card')).toBeTruthy();
+      expect(color(block, '--background')).toBeTruthy();
+      expect(color(block, '--card')).not.toBe(color(block, '--background'));
     }
   });
 

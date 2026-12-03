@@ -3,9 +3,11 @@
  * (`kortix.config_version_paths`, Config Volume Plan P3.3). No Platinum call.
  *
  * - A version's rows carry the time the caller gave, the author and the
- *   message cleaned as the save cleans them for Platinum.
+ *   message cleaned as the save cleans them for Platinum; an id with nothing
+ *   visible in it is stored as null.
  * - A bad path is refused before any write; a version with no path stores
- *   no row; two records of one version keep one row per path.
+ *   no row; two records of one version keep one row per path. A failed write
+ *   throws an error that holds none of the values.
  * - Pages are keyed on (created_at, version_id), newest first.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
@@ -28,7 +30,7 @@ const rowsOf = async (projectId: string) =>
 describe('config_version_paths', () => {
   test('a record carries the given version time and the cleaned author and message; a system author keeps a null id', async () => {
     const p = await seedProject('cvp-record');
-    await recordVersionPaths(p.project_id, 'vc_1', ['./agents//a.md', 'kortix.yaml', 'agents/a.md'], { kind: 'person', id: 'user-1', label: 'Ex\u0000ample‮ Person\uD800' }, 'fix\u0000 it\n', at(1));
+    await recordVersionPaths(p.project_id, 'vc_1', ['./agents//a.md', 'kortix.yaml', 'agents/a.md'], { kind: 'person', id: 'user-1', label: 'Ex\u0000ample\u202e Person\uD800' }, 'fix\u0000 it\n', at(1));
     await recordVersionPaths(p.project_id, 'vc_2', ['kortix.yaml'], { kind: 'system', id: null, label: 'Kortix' }, '', at(2));
     const rows = await rowsOf(p.project_id);
     expect(rows.map((r) => [r.versionId, r.path, r.authorKind, r.authorId, r.authorLabel, r.message, r.createdAt.toISOString()])).toEqual([
@@ -36,6 +38,31 @@ describe('config_version_paths', () => {
       ['vc_1', 'kortix.yaml', 'person', 'user-1', 'Example Person', 'fix it', at(1).toISOString()],
       ['vc_2', 'kortix.yaml', 'system', null, 'Kortix', '', at(2).toISOString()],
     ]);
+  });
+
+  test('an author id with nothing visible in it is stored as null, not as the kind the save sends in its place', async () => {
+    const p = await seedProject('cvp-empty-id');
+    await recordVersionPaths(p.project_id, 'vc_1', ['a.md'], { kind: 'person', id: '', label: 'Example Person' }, 'm', at(1));
+    await recordVersionPaths(p.project_id, 'vc_2', ['a.md'], { kind: 'agent', id: ' \u200b\u0000 ', label: '' }, 'm', at(2));
+    const rows = await rowsOf(p.project_id);
+    expect(rows.map((r) => [r.versionId, r.authorKind, r.authorId, r.authorLabel])).toEqual([
+      ['vc_1', 'person', null, 'Example Person'],
+      ['vc_2', 'agent', null, 'agent'],
+    ]);
+    const [newest] = await listVersionsOfPath(p.project_id, 'a.md', { limit: 1 });
+    expect(newest!.author).toEqual({ kind: 'agent', id: null, label: 'agent' });
+  });
+
+  test('a failed write throws an error with the SQLSTATE and none of the paths, the author or the message', async () => {
+    const mark = { path: 'agents/PATH_MARK_7c1.md', id: 'ID_MARK_7c1', label: 'LABEL_MARK_7c1', message: 'MESSAGE_MARK_7c1' };
+    // A workspace that does not exist: the insert fails on the project's key (23503).
+    const err = (await recordVersionPaths(crypto.randomUUID(), 'vc_1', [mark.path], { kind: 'person', id: mark.id, label: mark.label }, mark.message, at(1)).catch(
+      (e: unknown) => e,
+    )) as Error & { code?: string; cause?: unknown };
+    expect([err.name, err.code, err.cause]).toEqual(['ConfigVersionPathsStoreError', '23503', undefined]);
+    const fields = Object.getOwnPropertyNames(err).map((key) => String((err as unknown as Record<string, unknown>)[key]));
+    const text = [...fields, Bun.inspect(err), JSON.stringify(err)].join('\n');
+    for (const value of Object.values(mark)) expect(text).not.toContain(value);
   });
 
   test('a path over 1,024 bytes or one that names no file is refused before any write; the database refuses it too', async () => {

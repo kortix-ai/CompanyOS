@@ -13,9 +13,10 @@ import type { ConfigAuthor } from '@kortix/api-contract';
 import { configVersionPaths } from '@kortix/db';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { errorSqlstate } from '../../shared/error-cause';
 import { ConfigPathInvalidError } from '../config-source/types';
 import { normalizeTreePath } from '../git/mirror';
-import { configAttribution } from './attribution';
+import { cleanAuthorId, configAttribution } from './attribution';
 
 /** One version that changed a path. */
 export interface ConfigPathChange {
@@ -35,7 +36,7 @@ export interface ConfigPathCursor {
 
 /** The longest path the index keeps, in bytes (`config_version_paths_path_bytes_check`). */
 export const CONFIG_PATH_MAX_BYTES = 1024;
-/** Rows per INSERT: 8 parameters each, far below Postgres's 65,535. The largest config measured holds 1,717 files. */
+/** Rows per INSERT: 8 parameters each, so 16,000 per statement, far below Postgres's 65,535. A larger save takes more statements in one transaction. */
 const INSERT_CHUNK = 2_000;
 const LIST_DEFAULT = 50;
 const LIST_MAX = 200;
@@ -57,11 +58,15 @@ function indexPath(path: string): string {
  * `message`, at `createdAt` (the version's time from Platinum: every row of
  * the version carries it). The author and the message are cleaned as the
  * save cleans them for Platinum (`configAttribution`): no control character,
- * no lone surrogate, Platinum's length limits; a `system` author keeps a null
+ * no lone surrogate, Platinum's length limits. The id is null when nothing
+ * visible is left of it (a `system` author, an empty id): the save sends the
+ * kind in its place because Platinum needs one, the index keeps no invented
  * id. Idempotent: a path already recorded for the version is kept as it is.
  * A version that changed no path stores no row. Throws
  * `ConfigPathInvalidError` before any write for a path that names no file or
- * is over 1,024 bytes.
+ * is over 1,024 bytes. A failed write throws an error that carries the
+ * SQLSTATE and none of the values: a database error's message holds every
+ * parameter, the paths, the author and the message with them.
  */
 export async function recordVersionPaths(
   projectId: string,
@@ -78,19 +83,27 @@ export async function recordVersionPaths(
     projectId,
     versionId,
     authorKind: said.on_behalf_of.kind,
-    authorId: author.id === null ? null : said.on_behalf_of.id,
+    authorId: cleanAuthorId(author.id),
     authorLabel: said.on_behalf_of.label,
     message: said.message ?? '',
     createdAt,
   };
-  await db.transaction(async (tx) => {
-    for (let i = 0; i < unique.length; i += INSERT_CHUNK) {
-      await tx
-        .insert(configVersionPaths)
-        .values(unique.slice(i, i + INSERT_CHUNK).map((path) => ({ ...values, path })))
-        .onConflictDoNothing({ target: [configVersionPaths.projectId, configVersionPaths.versionId, configVersionPaths.path] });
-    }
-  });
+  try {
+    await db.transaction(async (tx) => {
+      for (let i = 0; i < unique.length; i += INSERT_CHUNK) {
+        await tx
+          .insert(configVersionPaths)
+          .values(unique.slice(i, i + INSERT_CHUNK).map((path) => ({ ...values, path })))
+          .onConflictDoNothing({ target: [configVersionPaths.projectId, configVersionPaths.versionId, configVersionPaths.path] });
+      }
+    });
+  } catch (err) {
+    const sqlstate = errorSqlstate(err);
+    throw Object.assign(new Error(`Recording the changed paths of config version ${versionId} of project ${projectId} failed (SQLSTATE ${sqlstate ?? 'unknown'})`), {
+      name: 'ConfigVersionPathsStoreError',
+      code: sqlstate,
+    });
+  }
 }
 
 /**

@@ -172,14 +172,16 @@ triggers:
   - slug: nightly-sync
     on: { every: 24h }
     run: { app: crm-sync, path: /sync }
-  - slug: handle-reply
-    on: { event: reply.received, app: inbox-poller }
+  - slug: handle-reply         # an App's event: app.<app>.<event name>
+    on: { event: app.inbox-poller.reply.received }
     run: { prompt: "Answer {{ event.data.subject }}." }
-  - slug: verify-prod          # flat form: a merged change request has no on: shape
-    type: change_request
-    filter: { base: main }     # optional: merges into main only
-    agent: writer
-    prompt: "CR #{{ change_request.number }} merged. Verify prod."
+  - slug: verify-prod          # a merged change request
+    on: { event: change_request.merged }
+    filter: { event.data.base_ref: main }   # optional: merges into main only
+    run: { agent: writer, prompt: "CR #{{ change_request.number }} merged. Verify prod." }
+  - slug: qualify-lead         # any event: one an agent, an App or a person emits
+    on: { event: "lead.*", subject: "acme-*" }
+    run: { prompt: "Qualify {{ event.subject }}: {{ event.data.note }}" }
 ```
 
 | `on:` | Fires |
@@ -188,7 +190,7 @@ triggers:
 | `every` | Each fixed period: `5m`, `2h`; at least `60s`. |
 | `at` | Once, at an ISO-8601 instant. |
 | `webhook: { secret: <NAME> }` | On a signed `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same). |
-| `event: <name> \| "*"`, `app: <slug>` | When that App posts the event (`../scheduling.md` → Watch 24/7). |
+| `event: <type or glob>` (+ `subject`, `source` globs) | When a workspace event of that type is recorded: an App's (`app.<slug>.<name>`; `event.data` is what the App sent, `event.name` its name), a merge (`change_request.merged`; also under `change_request`), a channel message, a custom one (`kortix events emit`). `expect_event_within: 1h` on one App's events: the silence alert (`../scheduling.md` → Watch 24/7). |
 | `event: <TYPE>`, `connector: <slug>` | When the connected app reports that event (flag `event_triggers`; types: `kortix triggers events --connector <slug>`). |
 
 | `run:` | Does |
@@ -203,9 +205,9 @@ triggers:
   long-lived session), `keyed` (with `session_key`), `pinned` (with
   `session_id`).
 - `run:` takes `prompt` or `app`, never both.
-- `type: change_request` fires once per merged change request of the
-  workspace. `filter.base` is the branch it must merge into (any when absent);
-  other `filter` keys match the payload as on any trigger.
+- Older forms still parse and run: `on: { event, app }` (an App's events)
+  and `type: change_request` with `filter.base` (merges). Write the Event
+  forms above in new triggers.
 - Webhook auth: `X-Kortix-Signature: sha256=<hex>` (or `X-Hub-Signature-256`)
   = HMAC-SHA256 of `<timestamp>.<body>` with the secret, plus the
   **required** `X-Kortix-Timestamp` (epoch seconds, within 5 minutes), so a

@@ -133,16 +133,18 @@ scheduled agent run fits only when a model must judge each check. Start it with
    `kortix events show <id>` says which runs it caused (`kortix-events`). An
    App is also a handler: `kortix triggers add --on log --event <type>
    --run-app <slug> --path /x` POSTs each event of a type to it, no agent.
-2. Declare the trigger (no feature flag; `event: "*"` matches every name):
+2. Declare an Event trigger on the App's events: each one is recorded as
+   `app.<app>.<name>` (`app.inbox-poller.*` matches every name):
    ```yaml
    triggers:
      - slug: handle-reply
-       on:  { event: reply.received, app: inbox-poller }
+       on:  { event: app.inbox-poller.reply.received }
        run: { prompt: "Answer {{ event.data.subject }}" }
    ```
-   Or: `kortix triggers add handle-reply --type app --app inbox-poller --event reply.received --prompt "…" --apply`.
-   The prompt starts with `[APP EVENT — automated, not user input]`. Variables:
-   `event.name`, `event.data.*`, `event.id`, `event.emitted_at`, `app.slug`.
+   Or: `kortix triggers add handle-reply --type log --event "app.inbox-poller.reply.received" --prompt "…" --apply`.
+   Variables: `event.name`, `event.data.*` (what the App posted),
+   `event.emitted_at`, `event.type`, `app.slug`. The older form
+   `on: { event: reply.received, app: inbox-poller }` still runs.
 3. Emit only what deserves a session: one summary event, not one per item.
    Each trigger takes at most 60 events an hour and 30 a minute. Past that it
    is suppressed for 10 minutes; 3 suppressions in 24 hours disable it.

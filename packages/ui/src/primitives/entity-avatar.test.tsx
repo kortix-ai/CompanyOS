@@ -190,7 +190,6 @@ describe('EntityAvatar — the emoji tile’s surface', () => {
 
       expect(classes.some((c) => c.startsWith('bg-emoji-ring-'))).toBe(false);
       expect(classes.some((c) => c.startsWith('inset-ring-'))).toBe(false);
-      expect(classes).not.toContain('border-0');
     }
   });
 

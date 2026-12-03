@@ -404,7 +404,6 @@ export function LibraryView({
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     variant="popover"
-                    size="sm"
                   />
                   <InputGroupSearchClear className="size-7" onClick={() => setQ('')} />
                 </InputGroupSearch>

@@ -166,6 +166,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-pane: var(--pane);
+  --color-frame: var(--frame);
   --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-foreground-strong: var(--foreground-strong);

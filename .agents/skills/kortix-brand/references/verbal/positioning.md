@@ -50,11 +50,11 @@ Kortix is the open-source CompanyOS: your agents, their skills, your company mem
 | --- | --- | --- |
 | Page `<title>` and `og:title` (home) | Tagline: "Kortix CompanyOS – the open-source operating system for your company" | Brand name once. |
 | Page `<title>` (subpage) | "Pricing" (the template adds "| Kortix") | Do not repeat "Kortix" in the page's own title. Today titles read "Kortix pricing \| Kortix". |
-| Home hero subhead (under the title "The CompanyOS") | "The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one git repo you own. Open source, any model, in our cloud or yours." | Word for word (D44). |
+| Home hero subhead (under the title "The CompanyOS") | "The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one git repo you own. Open source, any model, in our cloud or yours." | Word for word (D53). |
 | Meta description (home, manifest, Slack app short text) | Short | 128 characters. |
 | Meta description (subpage) | One sentence: the mechanism or the offer. 155 characters or fewer. | Not "Current plans and included features." |
 | PWA manifest `name` | "Kortix" | `description` = Short. |
-| README, GitHub About | The D44 lines: "The open-source CompanyOS: the operating system for the AI-native company." (README), the D44 About text (GitHub) | Set 2026-11-24. |
+| README, GitHub About | The D53 lines: "The open-source CompanyOS: the operating system for the AI-native company." (README), the D53 About text (GitHub) | Set 2026-11-24. |
 | CLI banner and `--help` | Tagline | Already correct. |
 | Auth screen subtitle | None | The heading "Welcome to Kortix CompanyOS" stands alone (D30). A branded self-host instance shows its own product name there. |
 | Transactional email footer | "Kortix CompanyOS – the open-source operating system for your company" | Shipped since 2026-10-01 (`BRAND_FOOTER`). |

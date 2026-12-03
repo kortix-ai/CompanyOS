@@ -272,9 +272,10 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
+        size="md"
         disabled
         aria-label={unavailableHint ?? undefined}
+        className="text-muted-foreground"
       >
         <span className={cn('max-w-[100px] truncate', triggerLabelClassName)}>{displayName}</span>
         <CaretDownIcon className="size-3" />
@@ -301,7 +302,7 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
+        size="md"
         disabled
       >
         {triggerMark}
@@ -318,8 +319,10 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
+        // md (28px, the ladder's 8px corner): the composer toolbar's height.
+        size="md"
         aria-label={compact ? `${t('selectAgent')}: ${displayName}` : t('selectAgent')}
+        className={cn('text-muted-foreground', compact && 'px-1.5')}
       >
         {compact ? (
           // The mark alone: the name is the tooltip and the menu's checked row.

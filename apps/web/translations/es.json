@@ -22843,6 +22843,7 @@
     "vaultAddTitle": "Añadir un acceso para {agent}",
     "vaultAddDescription": "El sitio, el usuario y la contraseña con los que inicia sesión el agente. También vale solo una nota segura.",
     "vaultSite": "Sitio",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Usuario",
     "vaultLoginPlaceholder": "Correo o nombre de usuario",
     "vaultPassword": "Contraseña",

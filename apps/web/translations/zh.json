@@ -22843,6 +22843,7 @@
     "vaultAddTitle": "为 {agent} 添加登录信息",
     "vaultAddDescription": "智能体用于登录的网站、账号和密码。只填一条安全笔记也可以。",
     "vaultSite": "网站",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "账号",
     "vaultLoginPlaceholder": "邮箱或用户名",
     "vaultPassword": "密码",

@@ -7623,6 +7623,7 @@ const catalog = {
     "vaultAddTitle": "Add a login for {agent}",
     "vaultAddDescription": "The site, the login and the password the agent signs in with. A secure note alone is fine too.",
     "vaultSite": "Site",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Login",
     "vaultLoginPlaceholder": "Email or user name",
     "vaultPassword": "Password",

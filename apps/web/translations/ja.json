@@ -22843,6 +22843,7 @@
     "vaultAddTitle": "{agent} のログインを追加",
     "vaultAddDescription": "エージェントがサインインに使うサイト、ログイン、パスワード。セキュアノートだけでも構いません。",
     "vaultSite": "サイト",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "ログイン",
     "vaultLoginPlaceholder": "メールアドレスまたはユーザー名",
     "vaultPassword": "パスワード",

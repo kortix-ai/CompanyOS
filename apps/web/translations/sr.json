@@ -22843,6 +22843,7 @@
     "vaultAddTitle": "Dodaj nalog za {agent}",
     "vaultAddDescription": "Sajt, korisničko ime i lozinka kojima se agent prijavljuje. Može i samo sigurna beleška.",
     "vaultSite": "Sajt",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Nalog",
     "vaultLoginPlaceholder": "Imejl ili korisničko ime",
     "vaultPassword": "Lozinka",

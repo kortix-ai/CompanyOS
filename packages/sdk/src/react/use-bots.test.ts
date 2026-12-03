@@ -250,3 +250,20 @@ describe('bot members', () => {
     expect(invalidated).toEqual([...each, ...each]);
   });
 });
+
+describe('useBotRuns polls while background work runs', () => {
+  const run = (trigger: string, status: string) => ({ run_id: `${trigger}-${status}`, trigger, status });
+  const interval = (data: unknown) => {
+    const config = useBotRuns('p1', 'b1') as unknown as { refetchInterval: (query: unknown) => unknown };
+    return config.refetchInterval({ state: { data, error: null, status: 'success', fetchFailureCount: 0 } });
+  };
+
+  test('a running child (a task the Bot started) re-reads every 5 s, so its card updates live', () => {
+    expect(interval([run('chat', 'running'), run('child', 'running')])).toBe(5_000);
+  });
+
+  test('only the chat run running, or nothing running: no live poll', () => {
+    expect(interval([run('chat', 'running'), run('child', 'done')])).not.toBe(5_000);
+    expect(interval([])).not.toBe(5_000);
+  });
+});

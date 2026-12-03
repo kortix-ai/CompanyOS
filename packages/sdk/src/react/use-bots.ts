@@ -91,8 +91,18 @@ export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions) {
     queryFn: () => listBotRuns(projectId as string, botId as string),
     enabled: on(options, projectId, botId),
     ...inventory,
+    // While a task the Bot started runs (a run other than the chat), the list
+    // re-reads every 5 s, so its status and time move on screen; otherwise the
+    // inventory contract's error self-heal applies.
+    refetchInterval: (query) =>
+      (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
+        ? BOT_RUNS_LIVE_MS
+        : (inventory.refetchInterval as (q: typeof query) => number | false)(query),
   });
 }
+
+/** How often a Bot's runs re-read while one of its tasks runs (`useBotRuns`). */
+const BOT_RUNS_LIVE_MS = 5_000;
 
 /** One Bot's inbox items the caller can see; `status` keeps only `open` or `resolved` ones. */
 export function useBotInbox(projectId: Id, botId: Id, options?: ReadOptions & { status?: BotInboxStatus }) {

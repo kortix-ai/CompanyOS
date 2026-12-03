@@ -1,29 +1,28 @@
-"use client";
+'use client';
 
-import type { OnboardingUseCase } from "@kortix/sdk";
-import { ArrowElbowDownRightIcon } from "@phosphor-icons/react";
-import { useId, type ReactNode } from "react";
+import type { OnboardingUseCase } from '@kortix/sdk';
+import { useId, type ReactNode } from 'react';
 
-import { useUiViewer } from "../../providers/ui-provider";
+import { useUiViewer } from '../../providers/ui-provider';
 import {
   ModelConnectionLayoutContext,
   SubscriptionOfferContext,
-} from "../../session/models/model-connection-layout";
-import { SESSION_TRANSCRIPT_CLASS } from "../../session/thread/session-transcript-class";
-import { useTranslations } from "../../i18n";
-import { cn } from "../../internal/lib/utils";
-import { Skeleton } from "../../primitives/skeleton";
+} from '../../session/models/model-connection-layout';
+import { SESSION_TRANSCRIPT_CLASS } from '../../session/thread/session-transcript-class';
+import { useTranslations } from '../../i18n';
+import { cn } from '../../internal/lib/utils';
+import { Skeleton } from '../../primitives/skeleton';
 
-import { firstNameOf } from "./first-chat-name";
+import { firstNameOf } from './first-chat-name';
 
 /** The first tasks of one use case. Keys under `firstChat.starters.<use case>`. */
-const TASKS = ["first", "second", "third"] as const;
+const TASKS = ['first', 'second', 'third'] as const;
 
 /**
  * One leading slot for every row, so all the messages start on one x.
  * `mt-0.5` centres a `size-4` glyph in a `text-sm` line.
  */
-const LEAD = "mt-0.5 flex w-5 shrink-0 justify-center";
+const LEAD = 'mt-0.5 flex w-5 shrink-0 justify-center';
 
 /**
  * "Your first chat with Kortix": what project home shows a new person instead
@@ -73,7 +72,7 @@ export function FirstChat({
   /** Puts a row's message in the composer. */
   onPickStarter: (text: string) => void;
 }) {
-  const t = useTranslations("firstChat");
+  const t = useTranslations('firstChat');
   const user = useUiViewer();
   const name = firstNameOf(user?.metadata);
   const headingId = useId();
@@ -91,8 +90,8 @@ export function FirstChat({
             className={cn(
               SESSION_TRANSCRIPT_CLASS,
               // `pt-16` clears the floating sidebar toggle.
-              "flex flex-col gap-6 pt-16 pb-6 md:pt-24",
-              "transition-opacity duration-(--duration-slow) ease-out starting:opacity-0",
+              'flex flex-col gap-6 pt-16 pb-6 md:pt-24',
+              'transition-opacity duration-(--duration-slow) ease-out starting:opacity-0',
             )}
           >
             <div className="flex flex-col gap-2">
@@ -100,25 +99,19 @@ export function FirstChat({
                 id={headingId}
                 className="text-foreground text-2xl font-medium tracking-tight text-balance"
               >
-                {name ? t("greeting", { name }) : t("greetingNoName")}
+                {name ? t('greeting', { name }) : t('greetingNoName')}
               </h1>
-              <p className="text-muted-foreground text-base text-pretty">
-                {t("intro")}
-              </p>
+              <p className="text-muted-foreground text-base text-pretty">{t('intro')}</p>
             </div>
 
             {/* `-mx-3` puts the rows' glyphs on the heading's x and lets the
                   hover fill run past the text on both sides. */}
             <ul
-              aria-label={t("startersLabel")}
+              aria-label={t('startersLabel')}
               aria-busy={profileLoading}
               className="-mx-3 flex flex-col"
             >
-              <Starter
-                text={t("kickoff")}
-                hint={t("setupHint")}
-                onPick={onPickStarter}
-              />
+              <Starter text={t('kickoff')} hint={t('setupHint')} onPick={onPickStarter} />
               {TASKS.map((task) =>
                 profileLoading ? (
                   <li key={task} className="flex h-11 items-center gap-3 px-3">
@@ -128,7 +121,7 @@ export function FirstChat({
                 ) : (
                   <Starter
                     key={task}
-                    text={t(`starters.${useCase ?? "other"}.${task}`)}
+                    text={t(`starters.${useCase ?? 'other'}.${task}`)}
                     onPick={onPickStarter}
                   />
                 ),
@@ -174,10 +167,7 @@ function Starter({
             on the first words when the message wraps. */}
         <span className="flex min-w-0 items-start gap-3">
           <span className={LEAD}>
-            <ArrowElbowDownRightIcon
-              className="text-muted-foreground size-4"
-              aria-hidden
-            />
+            <ReplyArrowIcon className="text-muted-foreground size-4" />
           </span>
           {/* `text-sm` here sets one line height for the name and the smaller
               hint, so a wrapped hint keeps the row's rhythm. */}
@@ -197,5 +187,24 @@ function Starter({
         </span>
       </button>
     </li>
+  );
+}
+
+/** The row's glyph: a line down, then an arrow right, as a reply hangs off a message. */
+function ReplyArrowIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="M13.25 19.25L16.75 15.75L13.25 12.25" />
+      <path d="M16.75 15.75H10.75C8.54086 15.75 6.75 13.9591 6.75 11.75V4.75" />
+    </svg>
   );
 }

@@ -11,6 +11,8 @@ import {
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
+  QuestionIcon,
+  ScalesIcon,
   ScrollIcon,
   ShieldIcon,
   UsersIcon,
@@ -70,12 +72,14 @@ const ACCOUNT_SECTION_ICONS: Record<WorkspaceAccountSectionKey, Icon> = {
   roles: ShieldIcon,
   identity: FingerprintIcon,
   audit: ScrollIcon,
+  help: QuestionIcon,
+  legal: ScalesIcon,
   plan: CreditCardIcon,
   usage: CoinsIcon,
 };
 
-/** The rail group drawn in the rail's footer instead of the scrolling list. None since Help left the panel (2026-11-25). */
-export const RAIL_FOOTER_GROUP: WorkspaceSettingsGroupId | null = null;
+/** The rail group drawn in the rail's footer instead of the scrolling list. */
+export const RAIL_FOOTER_GROUP: WorkspaceSettingsGroupId = 'support';
 
 export interface RailRow {
   key: ProjectAdminSectionKey;

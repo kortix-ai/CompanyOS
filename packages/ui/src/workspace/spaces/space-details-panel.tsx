@@ -4,12 +4,14 @@ import type { ProjectSpace, ProjectSpaceMember } from '@kortix/sdk';
 import {
   qk,
   useFeatureFlag,
+  useProjectConfig,
   useProjectSpaceMembers,
   useProjectSpaceProactive,
   useProjectTriggers,
   useSetProjectSpaceProactive,
+  useUpdateProjectSpace,
 } from '@kortix/sdk/react';
-import { GearSixIcon, LightningIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react';
+import { DotsThreeIcon, GearSixIcon, LightningIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 
@@ -18,25 +20,34 @@ import { TriggerComposer } from '../../customize/triggers/schedule/trigger-compo
 import { useTriggerControls } from '../../customize/triggers/schedule/trigger-controls';
 import { useTranslations } from '../../i18n';
 import { Close } from '../../icons/close';
+import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
 import { triggerHref } from '../../internal/lib/capability-tab-routes';
 import { Button } from '../../primitives/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
 import { Label } from '../../primitives/label';
 import { Switch } from '../../primitives/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
-import { errorToast } from '../../primitives/toast';
+import { errorToast, successToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { UiLink as Link, useUiViewer } from '../../providers/ui-provider';
 import { type Principal, PrincipalRow } from './principal-card';
 import { SpaceAvatar } from './space-avatar';
 import { isPersonalSpace, isPrivateSpace, viewerDisplayName } from './space-identity';
 import { AddChannelMembersDialog, MemberAvatar } from './space-members';
+import { agentLabel } from './space-timeline';
 
 /**
  * A space's details, on the right of the space (flag `chat`), opened from its
  * name in the header: its tile, name and description, then underline tabs.
- * Members: its People, with "Add people".
+ * Members: Agents (the default first) and People, each with its own "Add".
  * Routines: the routines that post here, and Proactive (flag
  * `spaces_proactive`). An agent's chat (a DM) passes its own tabs as `body`.
  * The rarer settings (make private, leave, archive, member menus) stay in
@@ -73,7 +84,7 @@ export function SpaceDetailsPanel({
   const [tab, setTab] = useState<'members' | 'routines'>(dm ? 'routines' : 'members');
   const editable = space.can_edit !== false;
   const members = useProjectSpaceMembers(projectId, channel?.space_id);
-  const canAdd = !!channel && members.data?.can_add === true;
+  const canAdd = !!channel && (members.data?.can_add === true || editable);
   const [adding, setAdding] = useState(addOnOpen && canAdd);
   // "Add members" opens once the members' rights are known.
   const [addPending, setAddPending] = useState(addOnOpen);
@@ -139,6 +150,7 @@ export function SpaceDetailsPanel({
             </TabsList>
             {dm ? null : (
               <TabsContent value="members" className="space-y-6 px-3 py-4">
+                <AgentsSection projectId={projectId} space={space} editable={!!channel && editable} />
                 <PeopleSection projectId={projectId} space={space} members={members.data?.members} onAdd={canAdd ? () => setAdding(true) : undefined} />
               </TabsContent>
             )}
@@ -210,6 +222,117 @@ function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
       <PlusIcon className="size-3.5 shrink-0" />
       {label}
     </Button>
+  );
+}
+
+/**
+ * The space's agents, the default first: the agents its threads hand work to
+ * (the router routes only to them). A channel's editor makes one the default
+ * (moves it first), removes one, and adds a project agent from a picker.
+ */
+function AgentsSection({ projectId, space, editable }: { projectId: string; space: ProjectSpace; editable: boolean }) {
+  const t = useTranslations('spaces.panel');
+  const tDetails = useTranslations('spaces.details');
+  const config = useProjectConfig(projectId);
+  const update = useUpdateProjectSpace(projectId);
+  const projectDefault = config?.default_agent ?? null;
+  const agents = space.kind === 'dm' ? (space.dm_agent_name ? [space.dm_agent_name] : []) : (space.agents ?? []);
+  // No agent list: a new thread starts on the project's default agent.
+  const shown = agents.length > 0 ? agents : projectDefault ? [projectDefault] : [];
+  const spaceName = space.slug ?? space.name;
+  const addable = (config?.agents ?? [])
+    .filter((agent) => agent.enabled !== false)
+    .filter((agent) => !agents.includes(agent.name));
+  const save = (next: string[], done: string) =>
+    update.mutate(
+      { spaceId: space.space_id, input: { agents: next } },
+      { onSuccess: () => successToast(done), onError: () => errorToast(tDetails('agentsFailed')) },
+    );
+  const add = editable ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground gap-1.5" disabled={update.isPending}>
+          <PlusIcon className="size-3.5 shrink-0" />
+          {t('addAgent')}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        {addable.length === 0 ? (
+          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">{t('noAgentsToAdd')}</DropdownMenuLabel>
+        ) : (
+          addable.map((agent) => (
+            <DropdownMenuItem
+              key={agent.name}
+              className="gap-2.5"
+              onSelect={() =>
+                // An empty list ran on the project's default: adding keeps that agent first, so the default does not move.
+                save(
+                  agents.length === 0 && projectDefault && projectDefault !== agent.name ? [projectDefault, agent.name] : [...agents, agent.name],
+                  tDetails('agentAdded', { agent: agentLabel(agent.name), name: spaceName }),
+                )
+              }
+            >
+              <AgentMark slug={agent.name} size={21} />
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-sm">{agentLabel(agent.name)}</span>
+                {agent.description ? <span className="text-muted-foreground truncate text-xs">{agent.description}</span> : null}
+              </span>
+            </DropdownMenuItem>
+          ))
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+  return (
+    <Section title={t('agents')} add={add}>
+      {shown.map((agent, index) => {
+        const label = agentLabel(agent);
+        const isDefault = index === 0;
+        // The project's default stands in for an empty list: nothing to move or remove.
+        const listed = agents.includes(agent);
+        return (
+          <PrincipalRow
+            key={agent}
+            projectId={projectId}
+            principal={{ kind: 'agent', name: agent }}
+            avatar={<AgentMark slug={agent} size={21} />}
+            name={label}
+            tag={isDefault ? (listed ? t('default') : t('projectDefault')) : null}
+            actions={
+              editable && listed ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="text-muted-foreground shrink-0"
+                      aria-label={tDetails('agentMenu', { agent: label })}
+                      disabled={update.isPending}
+                    >
+                      <DotsThreeIcon className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {isDefault ? null : (
+                      <DropdownMenuItem
+                        onSelect={() => save([agent, ...agents.filter((item) => item !== agent)], tDetails('defaultSet', { agent: label, name: spaceName }))}
+                      >
+                        {tDetails('makeDefault')}
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      onSelect={() => save(agents.filter((item) => item !== agent), tDetails('agentRemoved', { agent: label, name: spaceName }))}
+                    >
+                      {tDetails('removeAgent', { name: spaceName })}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null
+            }
+          />
+        );
+      })}
+    </Section>
   );
 }
 

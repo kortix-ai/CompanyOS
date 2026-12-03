@@ -58,6 +58,7 @@ import {
   PlusIcon as Plus,
   ArrowClockwiseIcon as RefreshCw,
   BellIcon as Bell,
+  ScalesIcon as Scales,
   ScrollIcon as ScrollText,
   MagnifyingGlassIcon as Search,
   ShieldCheckIcon as ShieldCheck,
@@ -1137,6 +1138,18 @@ export const menuRegistry: MenuItemDef[] = [
     accountTab: 'branding',
     keywords:
       'branding logo icon favicon product name app name white label whitelabel theme identity',
+  },
+  {
+    id: 'account-legal',
+    label: 'Workspace · Legal',
+    icon: Scales,
+    group: 'account',
+    showIn: ['commandPalette'],
+    kind: 'account',
+    // The optional data processing addendum, signed on Documenso. The pane
+    // exists for owners and admins on the Kortix cloud.
+    accountTab: 'legal',
+    keywords: 'dpa data processing addendum agreement gdpr legal contract sign signature privacy',
   },
   {
     id: 'account-audit',

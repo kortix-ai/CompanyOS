@@ -50,7 +50,7 @@ export function useSpaceMentionSource(projectId: string, space: ProjectSpace | u
           avatarUrl: member.avatar_url,
         };
       });
-    const configAgents = (config?.agents ?? []).filter((agent) => !agent.hidden && agent.enabled !== false && agent.mode !== 'subagent');
+    const configAgents = (config?.agents ?? []).filter((agent) => agent.enabled !== false);
     const describe = (name: string) => configAgents.find((agent) => agent.name === name)?.description ?? null;
     const projectDefault = config?.default_agent ?? null;
     const names =

@@ -176,6 +176,10 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       platinum_cache: false,
       sidebar_rail: false,
       kortix_bot: false,
+      agent_rail: false,
+      config_volume: false,
+      change_request_automerge: false,
+      agent_vault: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -971,6 +975,10 @@ describe('envelopes', () => {
       'platinum_cache',
       'sidebar_rail',
       'kortix_bot',
+      'agent_rail',
+      'config_volume',
+      'change_request_automerge',
+      'agent_vault',
     ]);
   });
 

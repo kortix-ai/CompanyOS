@@ -148,6 +148,7 @@ import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oau
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
 import { useAddRequest } from './use-add-request';
+import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
 import { AudienceText } from './view/audience-badge';
 import {
@@ -536,6 +537,7 @@ export function ConnectionsList({
   const [emailOpen, setEmailOpen] = useState(false);
   const [policyInbox, setPolicyInbox] = useState<EmailInbox | null>(null);
   const tInboxes = useTranslations('emailInboxes');
+  const tConnectorPages = useTranslations('connectorPages');
   const inboxesQuery = useEmailInboxes(isEmail ? projectId : null);
   const inboxByConnection = new Map((inboxesQuery.data ?? []).map((inbox) => [inbox.connection_id, inbox]));
   const removeInbox = useRemoveEmailInbox();
@@ -715,8 +717,10 @@ export function ConnectionsList({
           : null;
   // Re-open the credential entry for an existing direct-provider account —
   // wired from the row menu ("Set credential") and reused right after
-  // `useAddAccount` creates a brand new one.
-  const setCredential = isDirectProvider
+  // `useAddAccount` creates a brand new one. Never for a connector whose
+  // credential Kortix mints (`platform`, Kortix Vault): a pasted
+  // value would replace the account's encrypted vault.
+  const setCredential = isDirectProvider && connector.credentialSource !== 'platform'
     ? (connection: Connection) =>
         openCredential({
           connectionId: connection.connection_id,
@@ -745,7 +749,10 @@ export function ConnectionsList({
                 <ChannelDeliveryFailure key="delivery" outcome={inbox.delivery} unit="email" />
               ) : null,
             ]
-          : undefined
+          : connector.credentialSource === 'platform'
+            ? // The audience says who may call; the keys are never shared (Kortix Vault).
+              <span>{tConnectorPages('perAgentVaults')}</span>
+            : undefined
       }
       menuItems={
         inbox ? (
@@ -800,7 +807,9 @@ export function ConnectionsList({
               <Plus className="size-4" />
               {tSharing('addAccount')}
             </Button>
-          ) : (
+          ) : connector.credentialSource === 'platform' ? null : (
+            // A Kortix-minted connector keeps one account: every agent has its
+            // own vault inside it (Kortix Vault).
             <Button size="sm" variant={addVariant} onClick={openAdd} disabled={disabled}>
               <Plus className="size-4" />
               {tSharing('addAccount')}
@@ -825,6 +834,10 @@ export function ConnectionsList({
           </ul>
         )}
       </section>
+
+      {isKortixVault(connector.slug) && rows.length > 0 ? (
+        <VaultItemsSection projectId={projectId} slug={connector.slug} disabled={disabled} />
+      ) : null}
 
       {accountId && shareTarget ? (
         <AccessDialog
@@ -882,7 +895,8 @@ export function ConnectionsList({
                 canManageConnections={canManageConnections}
                 accountId={accountId}
                 everyoneLabel={everyoneLabel}
-                hint={tI18nComplete.raw('text99953938d987')}
+                // Kortix mints a platform account's credential: there is no next step.
+                hint={connector.credentialSource === 'platform' ? undefined : tI18nComplete.raw('text99953938d987')}
                 disabled={adding || disabled}
                 autoFocus
               />

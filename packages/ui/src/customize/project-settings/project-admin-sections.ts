@@ -42,7 +42,7 @@ import { type ProjectSettingsSectionKey } from './project-settings-sections';
  *     **Evals** (flag `evals`) — Overview, Datasets, Tasks, Jobs.
  *  3. **People** — Members (one roster, one role per person), Groups, Roles,
  *     Identity, Audit log.
- *  4. **Billing** — Plan, Usage.
+ *  4. **Billing** — Plan, Usage, Legal (the DPA).
  *  5. **Support** — Help.
  *
  * A key IS its URL segment (`/admin/<key>`), so renaming one breaks live links:
@@ -72,7 +72,7 @@ export type ProjectAdminSettingsKey = Exclude<ProjectSettingsSectionKey, 'review
 /** The sections whose pane is a host pane of the workspace's account (`apps/web`). */
 export type WorkspaceAccountSectionKey = Extract<
   WorkspaceSettingsSection,
-  'security' | 'branding' | 'api-keys' | 'members' | 'groups' | 'roles' | 'identity' | 'audit' | 'plan' | 'usage'
+  'security' | 'branding' | 'api-keys' | 'members' | 'groups' | 'roles' | 'identity' | 'audit' | 'help' | 'plan' | 'usage' | 'legal'
 >;
 
 export type WorkspaceSettingsGroupId = WorkspaceSettingsGroup;
@@ -97,8 +97,10 @@ export const ACCOUNT_TAB_FOR_SECTION: Partial<Record<ProjectAdminSectionKey, Acc
   roles: 'roles',
   identity: 'identity',
   audit: 'audit',
+  help: 'help',
   plan: 'billing',
   usage: 'transactions',
+  legal: 'legal',
 };
 
 /**
@@ -116,10 +118,10 @@ export const SECTION_FOR_ACCOUNT_TAB: Record<AccountSection, ProjectAdminSection
   roles: 'roles',
   identity: 'identity',
   audit: 'audit',
-  // The Help section left Workspace settings: an old Help link opens General.
-  help: 'general',
+  help: 'help',
   billing: 'plan',
   transactions: 'usage',
+  legal: 'legal',
 };
 
 const ACCOUNT_SECTION_KEYS: readonly WorkspaceAccountSectionKey[] = [
@@ -131,8 +133,10 @@ const ACCOUNT_SECTION_KEYS: readonly WorkspaceAccountSectionKey[] = [
   'roles',
   'identity',
   'audit',
+  'help',
   'plan',
   'usage',
+  'legal',
 ];
 
 export function isWorkspaceAccountSection(key: ProjectAdminSectionKey): key is WorkspaceAccountSectionKey {

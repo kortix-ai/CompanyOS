@@ -13,6 +13,26 @@
 // of only behind the routes that also import the module.
 import './subagent-notice';
 
+// The config store seam (Config Volume Plan): the one way to read and write a
+// workspace's config (kortix.yaml and what it imports). Outside projects/, read it
+// through these names, never through the git readers (lint: kortix-api/git-config-read).
+export {
+  ConfigPathInvalidError,
+  ConfigVersionInvalidError,
+  configSourceFor,
+  configWriterFor,
+  type ConfigGitRefresh,
+  type ConfigManifestAtOptions,
+  type ConfigManifestFile,
+  type ConfigManifestLegacy,
+  type ConfigManifestReadOptions,
+  type ConfigSource,
+  type ConfigStoreProject,
+  type ConfigWrite,
+  type ConfigWriteResult,
+  type ConfigWriter,
+} from './config-source';
+
 // Git-proxy public API (consumed by ../git-proxy).
 export {
   withProjectGitAuth,
@@ -104,7 +124,7 @@ export {
 export { extractAgents, grantsByAgent, loadProjectAgents } from './agents';
 export { mentionTokens } from './lib/mentions';
 export { resolveAndAuthorizeAgentAs } from './lib/agent-access';
-export { isSpawnAncestor, loadVisibleSession, sessionTokenMayMessage } from './lib/session-visibility';
+export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessionTokenMayMessage } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 // Does a sandbox's runtime keep a prompt's message id (consumed by the sandbox proxy's wire-id placement).
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';
@@ -191,6 +211,10 @@ export const runDueEventPolls = async (onSlotFree?: () => void): Promise<number>
 export const loadEventPoller = async (): Promise<void> => {
   await import('./trigger-events/mcp-poll');
 };
+
+// Emit a workspace event, best effort, with the handler runs it matches (consumed by channels/core/channel-event.ts).
+export const produceWorkspaceEvent: typeof import('./events/producers').produce =
+  async (...args) => (await import('./events/producers')).produce(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';
@@ -308,3 +332,10 @@ export { applySessionNetworkPolicy } from './lib/session-network-apply';
 
 // The write-time check for a value the sandbox environment cannot carry (consumed by setup-links/public-app).
 export { secretValueWriteRefusalFor } from './lib/secret-env-budget';
+
+// The config import of a workspace (Config Volume Plan P3.2; consumed by
+// admin/config-import-routes.ts and scripts/config-volume-import.ts). Loaded
+// on first use: it reaches the Platinum volume client and the git reader.
+export function loadConfigImport(): Promise<typeof import('./config-volume/import')> {
+  return import('./config-volume/import');
+}

@@ -31,7 +31,7 @@ reviewable and self-hostable.
 | Research | Searches the live web, reads whole pages, writes cited reports. |
 | Browser | Drives a real browser in the sandbox: logins, forms, JavaScript sites. |
 | Code and data | A full Linux sandbox: run any language, install any package, process files. |
-| Documents | Finished PDF, DOCX, PPTX and XLSX files, not text dumps. |
+| Documents | Private doc/HTML artifacts by default; explicit PDF, DOCX, PPTX and XLSX downloads when requested. |
 | Media | Generates and edits images; processes audio and video files in the sandbox. |
 | Apps | Builds sites, servers and backends in the repository and deploys them at a stable URL (the `kortix-apps` skill). |
 | Connectors | Acts in connected apps, MCP servers and HTTP APIs, with credentials kept server-side (the `kortix-connectors` skill). |
@@ -41,28 +41,16 @@ reviewable and self-hostable.
 | Channels | Slack and Teams start sessions where the team already works (the `kortix-slack` and `kortix-teams` skills). |
 | Subagents | Splits a large job across agents that run in parallel and report back. |
 | Evals | Scores agents on lists of tasks (the Harbor format, Terminal-Bench and built-in datasets), shows a leaderboard, and compares two jobs task by task: the proof that a change to an agent or a model made it better (flag `evals`, the `kortix-evals` skill). |
+| Event log | The workspace runs on events: every message, prompt, webhook, schedule slot, connector and App event, merge and custom event is in one log, in order, forever, and every trigger is a handler of events. A handler starts an agent, wakes a session or runs App code (`--run-app`), built at run time with no commit; each event shows what happened to it; `kortix events claim` keeps two agents off one piece of work; `kortix events watch` and watcher Apps turn anything into events (the `kortix-events` skill). |
 | Models | Kortix-managed models (Platinum Inference) or the workspace's own provider keys, all through the Kortix LLM gateway (`kortix models ls`). |
 | Other AI tools | Claude, ChatGPT, Cursor and other MCP clients reach Kortix through its hosted MCP server. |
-
-## Example answers
-
-**"Can you send me a summary of new support tickets every morning?"**
-Yes. I add a scheduled run for weekdays at 08:00 in your time zone. Each run
-reads the tickets opened since the last run, writes a short summary and posts
-it to the Slack channel you pick. It stays silent on a morning with no new
-tickets.
-
-**"Can you build us an internal dashboard?"**
-Yes. I build it in the workspace repository and deploy it as an App with its
-own URL. You choose who can open it: only you, the whole workspace, or named
-people.
 
 ## What makes Kortix different
 
 - **It is code you own.** Agents, skills, memory and triggers are a Git
   repository. Nothing is a black box.
-- **A workforce, not one assistant.** Specialist agents run in parallel and
-  share one company memory.
+- **A team, not one assistant.** A few primary agents you talk to hand work
+  to the other agents. They run in parallel and share one company memory.
 - **Real output.** Agents run on real computers, return finished files and
   deployed sites, and act in connected tools.
 - **Reviewed improvement.** Every lasting change to the workspace is a change

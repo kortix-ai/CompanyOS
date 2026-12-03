@@ -107,8 +107,10 @@
  * The same state also serves INTERNAL-ONLY surfaces: not offered in Settings,
  * on by the operator default or per project by a Kortix operator on request.
  * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
- * see (gate.ts). No flag is hidden today: the last one, `workspace_volume`
- * (stateless sandboxes), graduated on 2026-11-23.
+ * see (gate.ts). `config_volume` and `change_request_automerge` are hidden today
+ * (the Config Volume Plan, `.agents/skills/learnings/work/config-volume/README.md`);
+ * the last one before them, `workspace_volume` (stateless sandboxes), graduated
+ * on 2026-11-23.
  */
 import { config } from '../config';
 import { platinumUsRegion } from '../shared/platinum-region';
@@ -169,6 +171,11 @@ export interface FeatureFlagDef {
    */
   iamActions?: readonly string[];
 }
+
+/** What every flag carries with no feature code: the surfaces that read the resolved value generically. */
+const GENERIC_SURFACES_NOTE =
+  "The generic flag surfaces carry it: the project's experimental map, the Feature flags list while it is on, " +
+  'KORTIX_FEATURE_FLAGS in new boxes, the kortix projects output and the copy into eval trial workspaces.';
 
 /**
  * The registry. Order here is the order shown in Settings → Feature flags.
@@ -680,12 +687,88 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcement: 'routes',
     enforcementNote:
       'API: every /bots route (routes/bots.ts) answers 403 feature_disabled while off. Tables bots (current_session_id, generation), bot_members, bot_runs, ' +
-      'bot_inbox_items, bot_channels (migration 20261202133742182_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
+      'bot_inbox_items, bot_channels (migration 20261203134746881_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
       '(source `bot`, lib/bots/service.ts ensureBotChat), and session create gives it the `kortix.bot.*` runtime_context keys (lib/bots/context.ts), ' +
       'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
       '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +
       '(lib/bots/prompt.ts), which every released kortixd reads at boot; a changed prompt replaces the chat session (`kortix.bot.version`, generation + 1). ' +
       'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on.',
+  },
+  {
+    key: 'agent_rail',
+    name: 'Agent rail',
+    description:
+      'On desktop, the rail lists the project and its primary agents (My Kortix first). An agent opens its own sidebar: New session, a Customize fold with its pages, and its sessions. The project opens the shared pages (Review, All sessions, Drive, Apps, Goals) and every Customize page.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts AgentRail and the place panels on desktop while this is on. ' +
+      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'config_volume',
+    name: 'Config volume',
+    description:
+      "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    // A config volume is a Platinum block volume: a deployment without Platinum
+    // cannot have one. KORTIX_CONFIG_VOLUMES=off is the kill switch: unavailable,
+    // so it resolves off for every project whatever it stored.
+    available: () => Boolean(config.PLATINUM_API_KEY) && configVolumesSwitch() !== 'off',
+    // Off unless the operator sets KORTIX_CONFIG_VOLUMES=on. A project's own
+    // choice still wins: `false` keeps that one project off.
+    platformDefault: () => configVolumesSwitch() === 'on',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // The plan's rollout (P8) makes it the default; its last phase (P9) deletes
+    // the git path and this flag.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL, but NO FEATURE CODE READS THE FLAG YET. ' + GENERIC_SURFACES_NOTE + ' The reader that ' +
+      'moves a workspace\'s config to the volume is plan task P3.4. KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
+      'for every project, whatever is stored), unset leaves it to each project (default off).',
+  },
+  {
+    key: 'change_request_automerge',
+    name: 'Change request auto-merge',
+    description:
+      "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // It graduates when the rollout of auto-merge ends (P1.10); after that the
+    // permission alone decides.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL, but NO FEATURE CODE READS THE FLAG YET. ' + GENERIC_SURFACES_NOTE + ' Auto-merge will run only ' +
+      'when this flag is on for the project AND the agent holds project.config.automerge. The reader for change ' +
+      'requests is plan task P1.3; the same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+  },
+  {
+    key: 'agent_vault',
+    name: 'Kortix Vault',
+    description:
+      'A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them.',
+    stability: 'experimental',
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: the connector catalog hides kortix:kortix_vault from listings, search and detail, and its install answers 404 ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/vault answers a tool error ' +
+      'naming the flag while it is off, so an account added by URL or kortix.yaml cannot read an item (connectors/kortix-agent/server.ts); stored ' +
+      'items stay encrypted and come back when it is on. BOX: kortixd withholds the kortix-vault skill.',
   },
 ];
 
@@ -712,10 +795,19 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
   return exp && typeof exp === 'object' ? (exp as Record<string, unknown>) : {};
 }
 
-/** Read a single project's explicit override for a flag. Non-boolean garbage
- *  in the stored map is treated as "no override". */
-function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
-  const value = overridesOf(metadata)[key];
+/** A flag's earlier key: a workspace that set it keeps its choice. `agent_vault` was `agent_authenticator` until 2026-12-02. */
+const RENAMED_FROM: Partial<Record<FeatureFlagKey, string>> = { agent_vault: 'agent_authenticator' };
+
+/**
+ * The project's own stored choice for `key`, or undefined when it stored
+ * none; a value that is not a boolean counts as none, and a choice stored
+ * under the flag's earlier key ({@link RENAMED_FROM}) counts. Unlike
+ * {@link resolveFeatureFlag} it ignores availability and the kill switch: a
+ * guard that must hold while the flag is switched off reads this.
+ */
+export function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
+  const overrides = overridesOf(metadata);
+  const value = overrides[key] ?? (RENAMED_FROM[key] ? overrides[RENAMED_FROM[key]!] : undefined);
   return typeof value === 'boolean' ? value : undefined;
 }
 
@@ -803,6 +895,19 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
       scope: 'project' as const,
     }];
   });
+}
+
+/**
+ * KORTIX_CONFIG_VOLUMES: `on` (or 1/true/yes) makes `config_volume` the
+ * default for a project without its own choice; `off` (or 0/false/no) is the
+ * kill switch: the flag resolves off for every project; unset or anything else
+ * leaves it to each project (default off).
+ */
+export function configVolumesSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_CONFIG_VOLUMES ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
 }
 
 /** True when only a platform operator may write this flag. */

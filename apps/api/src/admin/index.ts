@@ -19,6 +19,7 @@ import { makeOpenApiApp, json, errors, auth } from '../openapi';
 import { analyticsApp } from './analytics';
 import { creditCodesApp } from './credit-codes';
 import { instanceAdminsApp, registerInstanceAdminsRoutes } from './instance-admins-routes';
+import { configImportApp, registerConfigImportRoutes } from './config-import-routes';
 import { isUuid } from '../shared/validate';
 import { isoValue } from '../shared/cost-values';
 import { readJsonObject } from '../shared/http-body';
@@ -114,6 +115,9 @@ adminApp.route('/api/credit-codes', creditCodesApp);
 // Instance admins: same rule.
 registerInstanceAdminsRoutes();
 adminApp.route('/api/instance-admins', instanceAdminsApp);
+// The config import (Config Volume Plan P3.2): same rule.
+registerConfigImportRoutes();
+adminApp.route('/api/projects', configImportApp);
 
 // ── List accounts ────────────────────────────────────────────────────────────
 adminApp.openapi(
@@ -487,8 +491,9 @@ adminApp.openapi(
 );
 
 // ── Set a project's feature flag (operator) ─────────────────────────────────
-// The operator lever for internal-only flags (none today; `workspace_volume`
-// graduated on 2026-11-23): Kortix turns them on per project on request.
+// The operator lever for internal-only flags (`config_volume` and
+// `change_request_automerge`; `workspace_volume` graduated on 2026-11-23):
+// Kortix turns them on per project on request.
 // `PATCH /v1/projects/:id/features` refuses those flags for everyone but a
 // platform operator, and this route needs no project membership. Any flag key
 // works here. Audited on the project.

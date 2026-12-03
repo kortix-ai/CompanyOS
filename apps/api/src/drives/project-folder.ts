@@ -11,12 +11,14 @@
 //   (project metadata `project_folder`), at `sessionProjectFolderLevel`: the
 //   lowest level of the session's live credentials (each provisioning mints one):
 //     write: it may push its own branch, and its change lands on the default
-//       branch without a person: its agent grant names `project.gitops.merge`
-//       (the self-merge rule of the change request merge route), or the ref
-//       policy takes its push of the default branch (git-proxy/ref-policy.ts);
+//       branch without a person: it opens and merges its own change request
+//       (its base is the default branch, and its actor and its agent grant
+//       hold `project.gitops.push` and `project.gitops.merge`: the change
+//       request create and merge routes), or the ref policy takes its push of
+//       the default branch (git-proxy/ref-policy.ts);
 //     read: the file routes serve its repository reads: it has repository
-//       access, an active unrevoked token, a launcher still in the account,
-//       and its token's actor holds `project.file.read`;
+//       access, an active unrevoked unexpired token, a launcher still in the
+//       account, and its token's actor holds `project.file.read`;
 //     otherwise: no mount.
 //   A session-bound credential reaches it through the Drive API at that same
 //   level, never by its person's rights or the admin rule.
@@ -36,7 +38,7 @@
 
 import { type AgentGrant, accountTokens, projectSessions, readStoredAgentGrant } from '@kortix/db';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { type Actor, actorForToken } from '../iam/actor';
@@ -131,7 +133,7 @@ export interface SessionFolderFacts {
   metadata: unknown;
 }
 
-/** One active, unrevoked token of the session, read as the Git proxy reads a sandbox token's row. */
+/** One live token of the session: active and unrevoked, as the Git proxy reads a sandbox token's row, and unexpired. */
 interface SessionToken {
   userId: string;
   tokenId: string;
@@ -144,13 +146,15 @@ interface SessionToken {
  * token and the older ones stay live until the session is deleted
  * (`revokeSessionConnectorTokens`), and the Git proxy authorizes a sandbox
  * key by whichever row it reads first. One token per credential: tokens with
- * the same person, service account and grant authorize alike.
+ * the same person, service account and grant authorize alike. An expired
+ * token counts for nothing (`validateAccountToken` refuses it), so it fails
+ * closed although session tokens are minted without an expiry.
  */
 async function activeSessionTokens(accountId: string, sessionId: string): Promise<SessionToken[]> {
   const rows = await db
     .select({ userId: accountTokens.userId, tokenId: accountTokens.tokenId, agentGrant: accountTokens.agentGrant, serviceAccountId: accountTokens.serviceAccountId })
     .from(accountTokens)
-    .where(and(eq(accountTokens.sessionId, sessionId), eq(accountTokens.accountId, accountId), eq(accountTokens.status, 'active'), isNull(accountTokens.revokedAt)));
+    .where(and(eq(accountTokens.sessionId, sessionId), or(isNull(accountTokens.expiresAt), gt(accountTokens.expiresAt, sql`now()`)), eq(accountTokens.accountId, accountId), eq(accountTokens.status, 'active'), isNull(accountTokens.revokedAt)));
   const credentials = new Map<string, SessionToken>();
   for (const row of rows) {
     const key = JSON.stringify([row.userId, row.serviceAccountId, row.agentGrant]);
@@ -173,17 +177,18 @@ const SOME_COMMIT = '1'.repeat(40);
 type SessionRef = { accountId: string; projectId: string; sessionId: string };
 /** A governed session's token: rule 1 needs a grant that is not null. */
 type GrantedToken = SessionToken & { agentGrant: AgentGrant };
-type SessionBranches = { branch: string; defaultBranch: string };
+/** `baseRef`: the branch the session started from, which its change request targets. */
+type SessionBranches = { branch: string; defaultBranch: string; baseRef: string };
 
-/** The session's branch and the project's default branch, in one statement; null without either. */
+/** The session's branch and base and the project's default branch, in one statement; null without a branch or a default branch. */
 async function sessionBranches(input: SessionRef): Promise<SessionBranches | null> {
   const [row] = await db
-    .select({ branch: projectSessions.branchName, defaultBranch: projectsView.defaultBranch })
+    .select({ branch: projectSessions.branchName, baseRef: projectSessions.baseRef, defaultBranch: projectsView.defaultBranch })
     .from(projectSessions)
     .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
     .where(and(eq(projectSessions.sessionId, input.sessionId), eq(projectSessions.projectId, input.projectId), eq(projectSessions.accountId, input.accountId)))
     .limit(1);
-  return row?.branch && row.defaultBranch ? { branch: row.branch, defaultBranch: row.defaultBranch } : null;
+  return row?.branch && row.defaultBranch ? { branch: row.branch, defaultBranch: row.defaultBranch, baseRef: row.baseRef } : null;
 }
 
 /**
@@ -198,14 +203,26 @@ async function sessionMayPushOwnBranch(branches: { branch: string } | null, acto
 }
 
 /**
- * The self-merge path (`POST /workspaces/:id/change-requests/:crId/merge`):
- * the route loads the project for `project.read`, asks the token's actor for
- * `project.gitops.merge`, and refuses a session's own request unless its
- * agent grant names that action (`refusesSelfMerge`, `CR_SELF_MERGE_REFUSED`).
+ * The self-merge path: the session opens its change request, then merges it.
+ * - Open (`POST /workspaces/:id/change-requests`): the request targets the
+ *   session's base, which a session cannot retarget (`resolveChangeRequestBase`,
+ *   `CR_BASE_NOT_SESSION_BASE`), so it lands on the default branch only from a
+ *   session started there. The route asks the token's actor for
+ *   `project.gitops.push`, and the agent grant apart (`assertAgentScope`):
+ *   `authorize` gives a token that acts as a super-admin launcher every
+ *   action, whatever its grant names.
+ * - Merge (`POST …/change-requests/:crId/merge`): the route loads the project
+ *   for `project.read`, asks the actor for `project.gitops.merge`, and refuses
+ *   a session's own request unless its agent grant names that action
+ *   (`refusesSelfMerge`, `CR_SELF_MERGE_REFUSED`).
  */
-async function selfMergeLands(input: SessionRef, token: GrantedToken, actor: Actor): Promise<boolean> {
+async function selfMergeLands(input: SessionRef, token: GrantedToken, actor: Actor, branches: SessionBranches): Promise<boolean> {
   // Loaded here: the projects surface must not load with the drive service.
-  const { refusesSelfMerge } = await import('../projects/surface');
+  const { refusesSelfMerge, resolveChangeRequestBase } = await import('../projects/surface');
+  const base = resolveChangeRequestBase({ requested: null, sessionBase: branches.baseRef, projectDefault: branches.defaultBranch, actorIsSession: true });
+  if (!base.ok || base.baseRef !== branches.defaultBranch) return false;
+  if (!agentMayPerform(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH)) return false;
+  if (!(await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, input.projectId))) return false;
   const hasExplicitMergeGrant = agentMayPerform(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
   if (refusesSelfMerge({ actingSessionId: input.sessionId, originSessionId: input.sessionId, hasExplicitMergeGrant })) return false;
   return (await allowed(actor, PROJECT_ACTIONS.PROJECT_READ, input.projectId)) && (await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE, input.projectId));
@@ -238,7 +255,7 @@ async function defaultBranchPushLands(input: SessionRef, branches: { branch: str
  */
 async function sessionWritesDefaultBranch(input: SessionRef, token: GrantedToken, actor: Actor, branches: SessionBranches | null): Promise<boolean> {
   if (!branches || !(await sessionMayPushOwnBranch(branches, actor, input.projectId))) return false;
-  return (await selfMergeLands(input, token, actor)) || (await defaultBranchPushLands(input, branches, token));
+  return (await selfMergeLands(input, token, actor, branches)) || (await defaultBranchPushLands(input, branches, token));
 }
 
 /** Rules 1 and 2 for one credential of the session; null is rule 3. */

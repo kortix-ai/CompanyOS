@@ -9,15 +9,17 @@
  * - flag `config_volume` off: no `/Project`, and the plan equals the plan of
  *   the same project before the import made the folder;
  * - read-write only when the session's change lands on the default branch
- *   without a person: its agent grant names `project.gitops.merge` (the
- *   self-merge rule of the merge route), or the Git proxy takes its push of
- *   the default branch (`project.gitops.ref.any` and every kortix.yaml write
- *   permission);
+ *   without a person: it opens and self-merges its change request (it started
+ *   from the default branch, and its actor and its grant hold
+ *   `project.gitops.push` and `project.gitops.merge`), or the Git proxy takes
+ *   its push of the default branch (`project.gitops.ref.any` and every
+ *   kortix.yaml write permission, and a governed agent holds every grant);
  * - read-only when the file routes serve its reads (its token's actor holds
- *   `project.file.read`): a governed grant without merge, and a session
- *   without a grant, which may only push its own branch;
- * - not mounted: no repository access, a revoked token, a launcher who left
- *   the account, an actor without `project.file.read`;
+ *   `project.file.read`): a governed grant without merge, a session without a
+ *   grant, which may only push its own branch, and a session that fails one
+ *   check of read-write and passes every other;
+ * - not mounted: no repository access, a revoked or expired token, a launcher
+ *   who left the account, an actor without `project.file.read`;
  * - a session with several live credentials (one per box) mounts at the lowest;
  * - one slot, right after the person's own folder, before the agent's folders.
  * A session-bound credential reaches `/Project` through the Drive API at its
@@ -39,7 +41,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
 
-const { accountMembers, accounts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, accountTokens, accounts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
 const { createAccountToken, revokeAccountToken } = await import('../repositories/account-tokens');
@@ -65,6 +67,10 @@ const ADMIN = crypto.randomUUID();
 const MAINTAINER = crypto.randomUUID();
 /** Starts a session, then leaves the account. */
 const GONE = crypto.randomUUID();
+/** May merge, may not push. */
+const MERGER = crypto.randomUUID();
+/** A super-admin: `authorize` allows every action to a credential that acts as them, so only the routes' grant checks narrow their sessions. */
+const SUPER = crypto.randomUUID();
 const HELPER = crypto.randomUUID();
 
 /** Sessions of `helper`, by what their credential may do. */
@@ -83,12 +89,23 @@ const SHARED = crypto.randomUUID();
 const SHARED_LATE = crypto.randomUUID();
 /** The key of the colleague's credential of `SHARED`. */
 const SHARED_COLLEAGUE = `${SHARED}:colleague`;
+/** Each fails one check of read-write and passes every other. */
+const MERGES_NO_PUSH = crypto.randomUUID();
+const MERGES_OTHER_BASE = crypto.randomUUID();
+const ROLE_NO_MERGE = crypto.randomUUID();
+const ROLE_NO_PUSH = crypto.randomUUID();
+const GRANT_NO_MERGE = crypto.randomUUID();
+const GRANT_NO_PUSH = crypto.randomUUID();
+const PUSHES_MAIN_SHORT = crypto.randomUUID();
+const GOVERNED_PUSHES_MAIN = crypto.randomUUID();
+/** Mounts read-write until its only token expires. */
+const EXPIRES = crypto.randomUUID();
 
 const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const GUIDE = '# Guide\n';
 const grant = (permissions: string[]): AgentGrant => ({ agent: 'helper', permissions, connectors: [] });
-/** Self-merges its change request: lands on the default branch without a person. */
-const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']);
+/** Opens and self-merges its change request: lands on the default branch without a person. */
+const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read']);
 /** Pushes the default branch, folded with a launcher who may (no service account: launcher ∩ grant). */
 const DEFAULT_PUSH_GRANT = grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
 
@@ -112,11 +129,11 @@ async function customRole(name: string, actions: readonly string[]): Promise<str
   return roleId;
 }
 
-async function person(userId: string, label: string, accountRole: 'owner' | 'member', projectRole?: string) {
+async function person(userId: string, label: string, accountRole: 'owner' | 'member', projectRole?: string, opts: { superAdmin?: boolean } = {}) {
   await db.execute(
     sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES (${userId}::uuid, ${`${label}-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`,
   );
-  await insertIntoView(db, accountMembers, { userId, accountId: ACCOUNT, accountRole });
+  await insertIntoView(db, accountMembers, { userId, accountId: ACCOUNT, accountRole, ...(opts.superAdmin ? { isSuperAdmin: true } : {}) });
   if (projectRole) {
     await db.insert(roleAssignments).values({ accountId: ACCOUNT, principalType: 'user', principalId: userId, roleId: projectRole, scopeType: 'project', scopeId: PROJECT });
   }
@@ -127,13 +144,16 @@ async function person(userId: string, label: string, accountRole: 'owner' | 'mem
  * A private session of `helper` started by `createdBy`, and its credential as
  * `mintSessionToken` mints it: a governed grant names the agent's service
  * account; `folded` mints a grant without one (authorized as its launcher ∩ the grant).
+ * `baseRef`: the branch it started from; without it, the column's default
+ * `main`, which is the project's default branch.
  */
-async function session(sessionId: string, createdBy: string, opts: { grant?: AgentGrant; folded?: boolean; metadata?: Record<string, unknown> } = {}) {
+async function session(sessionId: string, createdBy: string, opts: { grant?: AgentGrant; folded?: boolean; metadata?: Record<string, unknown>; baseRef?: string } = {}) {
   await db.insert(projectSessions).values({
     sessionId,
     accountId: ACCOUNT,
     projectId: PROJECT,
     branchName: `session/${sessionId}`,
+    ...(opts.baseRef ? { baseRef: opts.baseRef } : {}),
     createdBy,
     visibility: 'private',
     origin: 'user',
@@ -214,6 +234,7 @@ beforeAll(async () => {
   const half = await customRole('files-editor', ['project.read', 'project.file.read', 'project.file.write']);
   const admin = await customRole('project-admin', ['project.read', 'project.write']);
   const maintains = await customRole('maintainer', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
+  const merges = await customRole('merger', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.merge']);
   await person(OWNER, 'owner', 'owner');
   await person(READER, 'reader', 'member', reads);
   await person(WRITER, 'writer', 'member', writes);
@@ -223,6 +244,8 @@ beforeAll(async () => {
   await person(ADMIN, 'admin', 'member', admin);
   await person(MAINTAINER, 'maintainer', 'member', maintains);
   await person(GONE, 'gone', 'member', writes);
+  await person(MERGER, 'merger', 'member', merges);
+  await person(SUPER, 'super', 'owner', undefined, { superAdmin: true });
   await db.insert(serviceAccounts).values({
     serviceAccountId: HELPER,
     accountId: ACCOUNT,
@@ -254,6 +277,15 @@ beforeAll(async () => {
   await session(REVOKED, WRITER, { grant: MERGE_GRANT });
   await session(LEFT, GONE, { grant: MERGE_GRANT });
   await session(OWNER_OWN, OWNER);
+  await session(MERGES_NO_PUSH, WRITER, { grant: grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']) });
+  await session(MERGES_OTHER_BASE, WRITER, { grant: MERGE_GRANT, baseRef: 'dev' });
+  await session(ROLE_NO_MERGE, WRITER, { grant: MERGE_GRANT, folded: true });
+  await session(ROLE_NO_PUSH, MERGER, { grant: MERGE_GRANT, folded: true });
+  await session(GRANT_NO_MERGE, SUPER, { grant: grant(['project.gitops.read', 'project.gitops.push', 'project.file.read']), folded: true });
+  await session(GRANT_NO_PUSH, SUPER, { grant: grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']), folded: true });
+  await session(PUSHES_MAIN_SHORT, MAINTAINER, { grant: grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS.slice(1)]), folded: true });
+  await session(GOVERNED_PUSHES_MAIN, MAINTAINER, { grant: DEFAULT_PUSH_GRANT });
+  await session(EXPIRES, WRITER, { grant: MERGE_GRANT });
   // A session credential authenticates only while its box is provisioning or active.
   for (const sessionId of [OWNER_OWN, SHARED]) {
     await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: ACCOUNT, projectId: PROJECT, provider: 'platinum', status: 'provisioning' });
@@ -266,7 +298,7 @@ afterAll(async () => {
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, ACCOUNT));
   await db.delete(projects).where(eq(projects.accountId, ACCOUNT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
-  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER, ADMIN, MAINTAINER, GONE]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
+  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER, ADMIN, MAINTAINER, GONE, MERGER, SUPER]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
 });
 
 describe('a session mounts /Project at the level its credential has today', () => {
@@ -298,9 +330,29 @@ describe('a session mounts /Project at the level its credential has today', () =
     expect(await level(READS, READER)).toBe('read');
   });
 
+  // One case per check of read-write: each session fails that check alone.
+  test.each([
+    ['a merge grant without project.gitops.push cannot open its change request', MERGES_NO_PUSH, WRITER],
+    ['a session started from another branch merges its change request there', MERGES_OTHER_BASE, WRITER],
+    ["the merge grant, on a launcher's role without project.gitops.merge", ROLE_NO_MERGE, WRITER],
+    ["the merge grant, on a launcher's role without project.gitops.push", ROLE_NO_PUSH, MERGER],
+    ['a grant without project.gitops.merge, on an actor that holds every action', GRANT_NO_MERGE, SUPER],
+    ['a grant without project.gitops.push, on an actor that holds every action', GRANT_NO_PUSH, SUPER],
+    ['project.gitops.ref.any without one kortix.yaml write permission', PUSHES_MAIN_SHORT, MAINTAINER],
+    ['a governed agent that may push the default branch but does not hold every grant', GOVERNED_PUSHES_MAIN, MAINTAINER],
+  ])('read-only: %s', async (_case, sessionId, launcher) => {
+    expect(await level(sessionId, launcher)).toBe('read');
+  });
+
   test('not mounted: no repository access, an actor without project.file.read', async () => {
     expect(await level(NO_REPO, WRITER)).toBeNull();
     expect(await level(BLIND, WRITER)).toBeNull();
+  });
+
+  test('not mounted: its only token expired', async () => {
+    expect(await level(EXPIRES, WRITER)).toBe('write');
+    await db.update(accountTokens).set({ expiresAt: sql`now() - interval '1 hour'` }).where(eq(accountTokens.tokenId, tokenIds[EXPIRES]!));
+    expect(await level(EXPIRES, WRITER)).toBeNull();
   });
 
   test('not mounted: its token revoked', async () => {

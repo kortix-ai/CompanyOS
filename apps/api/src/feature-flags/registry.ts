@@ -763,8 +763,12 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
 
 /** Read a single project's explicit override for a flag. Non-boolean garbage
  *  in the stored map is treated as "no override". */
+/** A flag's earlier key: a workspace that set it keeps its choice. `agent_vault` was `agent_authenticator` until 2026-12-02. */
+const RENAMED_FROM: Partial<Record<FeatureFlagKey, string>> = { agent_vault: 'agent_authenticator' };
+
 function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
-  const value = overridesOf(metadata)[key];
+  const overrides = overridesOf(metadata);
+  const value = overrides[key] ?? (RENAMED_FROM[key] ? overrides[RENAMED_FROM[key]!] : undefined);
   return typeof value === 'boolean' ? value : undefined;
 }
 

@@ -38,6 +38,8 @@ export const NOTE_MAX_CHARS = 10_000;
 /** At most this many secret fields and URLs per item. */
 export const FIELDS_MAX = 30;
 export const URLS_MAX = 10;
+/** One vault's items never grow past this many bytes of JSON, so one agent cannot fill the account for all. */
+export const VAULT_MAX_BYTES = 1024 * 1024;
 /** Generated passwords: the default length and the bounds. */
 export const PASSWORD_DEFAULT_LENGTH = 24;
 const PASSWORD_MIN_LENGTH = 12;
@@ -71,6 +73,13 @@ export interface VaultItem {
   recoveryCodes?: RecoveryCode[];
   addedAt: string;
   updatedAt?: string;
+  /**
+   * `person`: a person handed it to this agent's vault (`agent`), and no agent
+   * has written it since; a person may change it. Absent: the agent's own, and
+   * a person may only remove it, so nobody can point an agent's password at
+   * another site or swap its 2FA key.
+   */
+  addedBy?: 'person';
 }
 
 /**
@@ -87,11 +96,13 @@ type VaultContext = AgentToolContext<VaultData>;
 /** The items of one vault. Pure. */
 export const ringOf = (data: VaultData, ring: string): VaultItem[] => data.rings?.[ring]?.entries ?? [];
 
-/** `data` with one vault's items replaced; every other vault untouched. Pure. */
-export const withRing = (data: VaultData, ring: string, entries: VaultItem[]): VaultData => ({
-  ...data,
-  rings: { ...data.rings, [ring]: { entries } },
-});
+/** `data` with one vault's items replaced; every other vault untouched. Refuses a vault over {@link VAULT_MAX_BYTES}. */
+export function withRing(data: VaultData, ring: string, entries: VaultItem[]): VaultData {
+  if (JSON.stringify(entries).length > VAULT_MAX_BYTES) {
+    throw new ToolInputError(`this vault would pass ${VAULT_MAX_BYTES / 1024 / 1024} MiB; remove items or shorten notes first`);
+  }
+  return { ...data, rings: { ...data.rings, [ring]: { entries } } };
+}
 
 const issuerOf = (e: VaultItem) => e.issuer ?? e.key?.issuer ?? null;
 const loginOf = (e: VaultItem) => e.login ?? e.key?.account ?? null;
@@ -110,6 +121,7 @@ function view(entry: VaultItem) {
     secret_fields: Object.keys(entry.fields ?? {}),
     key: entry.key ? (entry.key.type === 'hotp' ? { type: 'hotp', digits: entry.key.digits } : { type: 'totp', digits: entry.key.digits, period: entry.key.period }) : null,
     recovery_codes_left: codesLeft(entry),
+    ...(entry.addedBy === 'person' ? { added_by_person: true } : {}),
     added_at: entry.addedAt,
     ...(entry.updatedAt ? { updated_at: entry.updatedAt } : {}),
   };
@@ -132,49 +144,106 @@ const callerOnlyCode = (code: string) => callerOnly({ code });
 
 const sameText = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** The host of a URL or a bare domain, lowercased without `www.`; null when it is neither. */
-export function hostOf(value: string): string | null {
+/** Where a login is used: scheme, host (lowercase, no `www.`, no trailing dot) and port. */
+export interface SiteOrigin {
+  scheme: string;
+  host: string;
+  port: string;
+}
+
+/** The origin of a URL or a bare domain (`https://` assumed); null when the text is neither. */
+export function originOf(value: string): SiteOrigin | null {
   const text = value.trim();
   if (!text) return null;
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`);
-    return url.hostname.toLowerCase().replace(/^www\./, '') || null;
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/\.$/, '');
+    return host ? { scheme: url.protocol, host, port: url.port } : null;
   } catch {
     return null;
   }
 }
 
-/** The page's host is the item's host or one of its subdomains (accounts.example.com signs in to example.com). */
-const hostMatches = (page: string, item: string) => page === item || page.endsWith(`.${item}`);
+/** The host of a URL or a bare domain; null when the text is neither. */
+export const hostOf = (value: string): string | null => originOf(value)?.host ?? null;
+
+/** How an item keeps a URL: the origin only, never a path or a query (reset links carry tokens). */
+const originText = (o: SiteOrigin) => `${o.scheme}//${o.host}${o.port ? `:${o.port}` : ''}`;
+
+/**
+ * The page signs in to the saved origin: the same scheme and port (a password
+ * saved for https never goes to an http page), and the page's host is the
+ * saved host or one of its subdomains (accounts.example.com for example.com).
+ */
+const originMatches = (page: SiteOrigin, saved: SiteOrigin) =>
+  page.scheme === saved.scheme && page.port === saved.port && (page.host === saved.host || page.host.endsWith(`.${saved.host}`));
+
+/**
+ * A site's name however it is given: "GitHub", "github.com" and
+ * "https://www.github.com/login" are all `github`. A two-factor setup names a
+ * site by issuer, a sign-up page by URL: this is how both land on one item.
+ */
+export function siteKey(value: string | null | undefined): string | null {
+  const text = value?.trim().toLowerCase();
+  if (!text) return null;
+  if (/[.:/]/.test(text)) {
+    const host = hostOf(text);
+    if (host) {
+      const labels = host.split('.');
+      if (labels.length < 2) return host;
+      const second = labels[labels.length - 2]!;
+      // example.co.uk, example.com.au: the name sits one label further left.
+      if (labels.length >= 3 && second.length <= 3 && labels[labels.length - 1]!.length === 2) return labels[labels.length - 3]!;
+      return second;
+    }
+  }
+  return text.replace(/[^\p{L}\p{N}]/gu, '') || null;
+}
+
+/** The item is for `site` (an issuer, a domain or a URL), by its issuer or any saved URL. */
+function sameSite(e: VaultItem, site: string | null | undefined): boolean {
+  const key = siteKey(site);
+  if (!key) return false;
+  return siteKey(issuerOf(e)) === key || (e.urls ?? []).some((u) => siteKey(u) === key);
+}
 
 /**
  * The items `args` names by id, or by label, issuer, login and url. Each name
  * matches its own field only (an issuer never matches a login's email
  * domain), every name given must match, and an exact value beats a partial
- * one: "Git" matches GitHub and GitLab, "GitHub" only GitHub. A url matches
- * an item one of whose URLs has the same host or a parent of it. Pure.
+ * one: "Git" matches GitHub and GitLab, "GitHub" only GitHub; an issuer
+ * written as a domain ("github.com") is exact for GitHub. A url matches an
+ * item one of whose URLs has its origin or a parent of it. Pure.
  */
 export function matchEntries(entries: readonly VaultItem[], args: Record<string, unknown>): VaultItem[] | null {
   const id = optStr(args, 'id');
   if (id) return entries.filter((e) => e.id === id);
-  const filters: Array<{ query: string; fields: (e: VaultItem) => Array<string | null | undefined> }> = [];
+  const filters: Array<{ exact: (e: VaultItem) => boolean; partial: (e: VaultItem) => boolean }> = [];
+  const text = (query: string, fields: (e: VaultItem) => Array<string | null | undefined>) => ({
+    exact: (e: VaultItem) => fields(e).some((v) => v?.toLowerCase() === query),
+    partial: (e: VaultItem) => fields(e).some((v) => v?.toLowerCase().includes(query)),
+  });
   const label = optStr(args, 'label')?.toLowerCase();
   const issuer = optStr(args, 'issuer')?.toLowerCase();
   const login = optStr(args, 'login')?.toLowerCase();
-  if (label) filters.push({ query: label, fields: (e) => [e.label] });
-  // The default label holds the login: an issuer reads the label only on an item with no issuer.
-  if (issuer) filters.push({ query: issuer, fields: (e) => [issuerOf(e) ?? e.label] });
-  if (login) filters.push({ query: login, fields: (e) => [loginOf(e)] });
+  if (label) filters.push(text(label, (e) => [e.label]));
+  if (issuer) {
+    // The default label holds the login: an issuer reads the label only on an item with no issuer.
+    const byText = text(issuer, (e) => [issuerOf(e) ?? e.label]);
+    filters.push({ exact: (e) => byText.exact(e) || sameSite(e, issuer), partial: (e) => byText.partial(e) || sameSite(e, issuer) });
+  }
+  if (login) filters.push(text(login, (e) => [loginOf(e)]));
   const url = optStr(args, 'url');
-  const page = url ? hostOf(url) : null;
-  if (url && !page) throw new ToolInputError(`"${url.slice(0, 80)}" is not a URL or a domain`);
+  const page = url ? originOf(url) : null;
+  if (url && !page) throw new ToolInputError('url is not a web address or a domain');
   if (filters.length === 0 && !page) return null;
   const onPage = (e: VaultItem) => !page || (e.urls ?? []).some((u) => {
-    const host = hostOf(u);
-    return !!host && hostMatches(page, host);
+    const saved = originOf(u);
+    return !!saved && originMatches(page, saved);
   });
-  const hits = entries.filter((e) => onPage(e) && filters.every((f) => f.fields(e).some((v) => v?.toLowerCase().includes(f.query))));
-  const exact = hits.filter((e) => filters.every((f) => f.fields(e).some((v) => v?.toLowerCase() === f.query)));
+  const hits = entries.filter((e) => onPage(e) && filters.every((f) => f.partial(e)));
+  const exact = hits.filter((e) => filters.every((f) => f.exact(e)));
   return exact.length > 0 ? exact : hits;
 }
 
@@ -183,9 +252,9 @@ export function findEntry(entries: readonly VaultItem[], args: Record<string, un
   const hits = matchEntries(entries, args);
   if (hits === null) throw new ToolInputError('give id, or label, issuer, login or url');
   if (hits.length === 1) return hits[0]!;
-  const named = ['id', 'label', 'issuer', 'login', 'url'].map((k) => optStr(args, k)).filter(Boolean).join(' / ');
-  if (hits.length === 0) throw new ToolInputError(`no item matches "${named}"; list_items names them`);
-  throw new ToolInputError(`"${named}" matches ${hits.length} items (${hits.map((h) => `${h.id} ${h.label}`).join(', ')}); give the id`);
+  const named = ['id', 'label', 'issuer', 'login'].map((k) => optStr(args, k)).filter(Boolean).concat(optStr(args, 'url') ? ['the url'] : []).join(' / ');
+  if (hits.length === 0) throw new ToolInputError(`no item matches ${named}; list_items names them`);
+  throw new ToolInputError(`${named} matches ${hits.length} items (${hits.map((h) => `${h.id} ${h.label}`).join(', ')}); give the id`);
 }
 
 /** Recovery codes from a list, trimmed and deduplicated. Spaces inside a code stay. */
@@ -195,7 +264,7 @@ export function parseRecoveryCodes(value: unknown): string[] {
   if (codes.length === 0) throw new ToolInputError('recovery_codes is empty: give the recovery codes as a list of strings');
   if (codes.length > RECOVERY_CODES_MAX) throw new ToolInputError(`at most ${RECOVERY_CODES_MAX} recovery codes per site`);
   const long = codes.find((c) => c.length > 64);
-  if (long) throw new ToolInputError(`"${long.slice(0, 20)}…" is longer than 64 characters: not a recovery code`);
+  if (long) throw new ToolInputError('a recovery code is longer than 64 characters: give the codes one string each');
   return codes;
 }
 
@@ -315,35 +384,70 @@ async function issueCode(entryId: string, vault: CallerRing, ctx: Pick<VaultCont
 const ITEM_NAME = {
   id: s('The item id from list_items.'),
   label: s('Its label, or part of it.', { maxLength: NAME_MAX_CHARS }),
-  issuer: s('The site, e.g. "GitHub".', { maxLength: NAME_MAX_CHARS }),
+  issuer: s('The site, e.g. "GitHub" or "github.com".', { maxLength: NAME_MAX_CHARS }),
   login: s('The login on that site, e.g. the email address.', { maxLength: NAME_MAX_CHARS }),
 };
-const ITEM_FINDER = { ...ITEM_NAME, url: s('The page you sign in on, or its domain: finds the item saved for that site.') };
+const URL_ARG = { url: s('The page you sign in on, or its domain: finds the item saved for that site.') };
+const ITEM_FINDER = { ...ITEM_NAME, ...URL_ARG };
 const AGENT = {
-  agent: s('People only, outside a session: the agent whose vault this goes to (its name in kortix.yaml; "mykortix" is your My Kortix). An agent leaves it out: it always works in its own vault.', { maxLength: 100 }),
+  agent: s('People with connector administration only, outside a session: the agent whose vault this goes to (its name in kortix.yaml; "mykortix" is your My Kortix). A person may add items there and change or remove the ones people added; an agent\'s own items can only be removed. An agent leaves it out: it always works in its own vault.', { maxLength: 100 }),
 };
 
-/** The vault a call works in: its caller's own, or for a person, the agent's that `agent` names. */
-function vaultOf(args: Record<string, unknown>, ctx: VaultContext): CallerRing {
+/** The vault a call works in, and whether a person is handing items to another vault. */
+async function vaultOf(args: Record<string, unknown>, ctx: VaultContext): Promise<{ vault: CallerRing; handing: boolean }> {
   const agent = optStr(args, 'agent');
-  if (!agent) return ctx.ring;
+  if (!agent) return { vault: ctx.ring, handing: false };
   try {
-    return agentRingFor(ctx.ring, agent);
+    return { vault: await agentRingFor(ctx.ring, agent, ctx.state.projectId), handing: true };
   } catch (error) {
     if (error instanceof UnknownCaller) throw new ToolInputError(error.message);
     throw error;
   }
 }
 
+/**
+ * Who may change `target`: its own agent always; a person handing items only
+ * when people added it ({@link VaultItem.addedBy}). Throws for anyone else.
+ */
+function assertMayChange(target: VaultItem, handing: boolean, vault: CallerRing): void {
+  if (handing && target.addedBy !== 'person') {
+    throw new ToolInputError(`${target.label} is ${vault.owner}'s own login: a person may remove it, not change it`);
+  }
+}
+
+/** The ownership a write leaves: a person's write keeps a person's item; the agent's own write makes it the agent's. */
+const ownedBy = (handing: boolean): Pick<VaultItem, 'addedBy'> => (handing ? { addedBy: 'person' } : { addedBy: undefined });
+
+/** `urls` with the origin of `url` added once; null when `url` is not a web address or a domain. */
+function withUrl(urls: readonly string[] | undefined, url: string | undefined): string[] {
+  const list = [...(urls ?? [])];
+  if (!url) return list;
+  const origin = originOf(url);
+  if (!origin) throw new ToolInputError('url is not a web address or a domain');
+  const text = originText(origin);
+  if (!list.includes(text)) list.push(text);
+  if (list.length > URLS_MAX) throw new ToolInputError(`an item keeps at most ${URLS_MAX} sign-in addresses`);
+  return list;
+}
+
 const isFull = (entries: readonly VaultItem[]) => entries.length >= VAULT_MAX_ITEMS;
 const FULL = `this vault holds ${VAULT_MAX_ITEMS} items; remove one first`;
+
+/** Drop the `addedBy: undefined` a spread leaves, so stored items stay minimal. */
+function tidy(item: VaultItem): VaultItem {
+  const out = { ...item };
+  if (out.addedBy === undefined) delete out.addedBy;
+  if (!out.fields || Object.keys(out.fields).length === 0) delete out.fields;
+  if (!out.urls || out.urls.length === 0) delete out.urls;
+  return out;
+}
 
 export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
   {
     name: 'save_item',
     title: 'Save a login or note',
     description:
-      'Save a site login (login, password, url) or a secure note in your own vault, encrypted in Kortix; no other agent can read it. When you sign up on a site, call this BEFORE you submit the form with generate_password: true: it returns a new strong password in caller_only.password to type in, and it is already saved. The same id, or the same issuer and login, updates that item: only the fields you give change (a new password replaces the old one; secret_fields merge, an empty value removes one). An item with none of those is a new item. Never shows a stored secret back except a password it generated.',
+      'Save a site login (login, password, url) or a secure note in your own vault, encrypted in Kortix; no other agent can read it. When you sign up on a site, call this BEFORE you submit the form with generate_password: true: it returns a new strong password in caller_only.password to type in, and it is already saved. The same id, or the same site (issuer or url) and login, updates that item: only the fields you give change (a new password replaces the old one; secret_fields merge, an empty value removes one). A note with the same label updates that note. Anything else is a new item. Never shows a stored secret back except a password it generated.',
     inputSchema: schema({
       id: s('The item to update, from list_items.'),
       issuer: s('The site, e.g. "GitHub". Defaults to the url\'s domain.', { maxLength: NAME_MAX_CHARS }),
@@ -352,7 +456,7 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
       generate_password: b('true: make a new strong password, save it, and return it in caller_only.password. Use it when you sign up or change a password.'),
       password_length: i(`Length of a generated password; ${PASSWORD_DEFAULT_LENGTH} by default, ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH}.`),
       password_symbols: b('false: a generated password has letters and digits only, for sites that refuse symbols.'),
-      url: s('The sign-in page or the site\'s domain. Added to the item\'s URLs; get_item finds the item by it.'),
+      url: s('The sign-in page or the site\'s domain. Its origin (scheme, host, port; never the path) is added to the item; get_item finds the item by it.'),
       secure_note: s('A secure note: free text kept encrypted, e.g. a license, setup answers, or how this account was made. Replaces the stored note.', { maxLength: NOTE_MAX_CHARS }),
       secret_fields: { type: 'object', additionalProperties: { type: 'string' }, description: 'Other secrets by name, e.g. {"api_key":"…","pin":"…"}. Merged into the stored ones; an empty value removes that field.' },
       label: s('Your own name for it. Default: "<issuer> (<login>)". A note with no site needs one.', { maxLength: NAME_MAX_CHARS }),
@@ -360,10 +464,10 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
     }),
     annotations: WRITE,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
+      const { vault, handing } = await vaultOf(args, ctx);
       const url = optStr(args, 'url');
       const host = url ? hostOf(url) : null;
-      if (url && !host) throw new ToolInputError(`"${url.slice(0, 80)}" is not a URL or a domain`);
+      if (url && !host) throw new ToolInputError('url is not a web address or a domain');
       const issuer = capped(optStr(args, 'issuer'), 'issuer') ?? host;
       const login = capped(optStr(args, 'login'), 'login');
       const label = capped(optStr(args, 'label'), 'label');
@@ -381,33 +485,31 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
         const entries = ringOf(data, vault.key);
         const target = id
           ? findEntry(entries, { id })
-          : issuer && login
-            ? entries.find((e) => sameText(issuerOf(e), issuer) && sameText(loginOf(e), login))
+          : (issuer || url) && login
+            ? entries.find((e) => (sameSite(e, issuer) || sameSite(e, url)) && sameText(loginOf(e), login))
             : !issuer && !login && label
               ? entries.find((e) => e.label.toLowerCase() === label.toLowerCase())
               : undefined;
+        if (target) assertMayChange(target, handing, vault);
         if (!target && !issuer && !label) throw new ToolInputError('give issuer or url (the site), or label for a note');
         if (!target && isFull(entries)) throw new ToolInputError(FULL);
         const base: VaultItem = target ?? { id: newId(), label: label ?? defaultLabel(issuer, login), addedAt: at };
-        const urls = [...(base.urls ?? [])];
-        if (url && !urls.some((u) => hostOf(u) === host && u === url)) urls.push(url);
-        if (urls.length > URLS_MAX) throw new ToolInputError(`an item keeps at most ${URLS_MAX} URLs`);
         const merged = { ...(base.fields ?? {}), ...(fields ?? {}) };
         for (const [k, v] of Object.entries(merged)) if (v === '') delete merged[k];
         if (Object.keys(merged).length > FIELDS_MAX) throw new ToolInputError(`an item keeps at most ${FIELDS_MAX} secret fields`);
-        saved = {
+        saved = tidy({
           ...base,
           ...(label ? { label } : {}),
-          // Matched by its issuer and login, the item keeps them as stored; an update by id renames.
+          // Matched by its site and login, the item keeps them as stored; an update by id renames.
           ...(issuer && (id || !target) ? { issuer } : {}),
           ...(login && (id || !target) ? { login } : {}),
           ...(password ? { password } : {}),
           ...(note !== null ? { note } : {}),
-          ...(urls.length ? { urls } : {}),
-          ...(Object.keys(merged).length ? { fields: merged } : { fields: undefined }),
+          urls: withUrl(base.urls, url),
+          fields: merged,
           ...(target ? { updatedAt: at } : {}),
-        };
-        if (!saved.fields) delete saved.fields;
+          ...ownedBy(handing),
+        });
         outcome = target ? 'updated' : 'added';
         return withRing(data, vault.key, target ? entries.map((e) => (e.id === target.id ? saved! : e)) : [...entries, saved]);
       });
@@ -418,7 +520,7 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
     name: 'get_item',
     title: 'Get a login',
     description:
-      'The login, password, secret fields and secure note of one item in your vault, in caller_only: type them into the site at once and never write them anywhere else. Name the item by id, label, issuer or login, or by url: the page you are signing in on. For the two-factor code use get_code.',
+      'The login, password, secret fields and secure note of one item in your vault, in caller_only: type them into the site at once and never write them anywhere else. Name the item by id, label, issuer or login, or by url: the page you are signing in on (same scheme and port; a subdomain of the saved site matches). For the two-factor code use get_code.',
     inputSchema: schema(ITEM_FINDER),
     annotations: READ,
     async run(args, ctx) {
@@ -438,14 +540,13 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
   {
     name: 'list_items',
     title: 'List vault items',
-    description: 'The items in your vault (owner names whose it is): id, label, issuer, login, URLs, which secrets each holds (password, note, field names, two-factor key, unused recovery codes). Never a secret. Filter like get_item, or leave every filter out for all.',
+    description: 'The items in your vault (owner names whose it is): id, label, issuer, login, sign-in addresses, which secrets each holds (password, note, field names, two-factor key, unused recovery codes), and added_by_person for an item a person handed you. Never a secret. Filter like get_item, or leave every filter out for all.',
     inputSchema: schema({ ...ITEM_FINDER, ...AGENT }),
     annotations: READ,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
+      const { vault } = await vaultOf(args, ctx);
       const entries = ringOf(ctx.state.data, vault.key);
-      const { agent: _agent, ...filter } = args;
-      return { owner: vault.owner, items: (matchEntries(entries, filter) ?? entries).map(view) };
+      return { owner: vault.owner, items: (matchEntries(entries, args) ?? entries).map(view) };
     },
   },
   {
@@ -455,22 +556,27 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
     inputSchema: schema({ id: s('The item id from list_items.'), ...AGENT }, ['id']),
     annotations: DESTRUCTIVE,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
-      const entry = findEntry(ringOf(ctx.state.data, vault.key), { id: optStr(args, 'id') });
-      await ctx.update((data) => withRing(data, vault.key, ringOf(data, vault.key).filter((e) => e.id !== entry.id)));
-      return { owner: vault.owner, removed: view(entry) };
+      const { vault } = await vaultOf(args, ctx);
+      let removed: VaultItem | undefined;
+      await ctx.update((data) => {
+        const entries = ringOf(data, vault.key);
+        removed = findEntry(entries, { id: optStr(args, 'id') });
+        return withRing(data, vault.key, entries.filter((e) => e.id !== removed!.id));
+      });
+      return { owner: vault.owner, removed: view(removed!) };
     },
   },
   {
     name: 'add_key',
     title: 'Add a 2FA key',
     description:
-      'Store the two-factor key a site shows when you turn on two-factor authentication with an authenticator app (Google Authenticator, Authy, 1Password and the like: any of them works with this one). Give ONE of: uri (the otpauth:// link behind the QR code), qr_image (a screenshot of the QR code), or secret (the "can\'t scan? enter this key" text). It goes on the item of the same issuer and login (your saved login for that site), or a new item. Returns the current code in caller_only.code: type it into the site to finish the setup. Setting 2FA up again on the same login replaces the old key (sites cancel it). The key itself is never shown again. If the site also shows recovery codes, store them with save_recovery_codes.',
+      'Store the two-factor key a site shows when you turn on two-factor authentication with an authenticator app (Google Authenticator, Authy, 1Password and the like: any of them works with this one). Give ONE of: uri (the otpauth:// link behind the QR code), qr_image (a screenshot of the QR code), or secret (the "can\'t scan? enter this key" text). It goes on your saved login of that site: the item named by id, else the item whose site (issuer or url, "GitHub" and github.com are one site) and login match; else a new item. Pass url (the page you are on) so it finds the login you saved at sign-up. Returns the current code in caller_only.code: type it into the site to finish the setup. Setting 2FA up again on the same login replaces the old key (sites cancel it). The key itself is never shown again. If the site also shows recovery codes, store them with save_recovery_codes.',
     inputSchema: schema({
       uri: s('The otpauth://totp/... URI from the QR code.', { maxLength: URI_MAX_CHARS }),
       qr_image: s('A screenshot or image of the QR code: base64, a data: URL, or the ref `kortix connectors upload <file> --connector <slug>` prints.'),
       secret: s('The base32 setup key, when there is no URI or QR code.'),
-      id: s('The item to put the key on, from list_items. Default: the item of the same issuer and login.'),
+      id: s('The item to put the key on, from list_items.'),
+      ...URL_ARG,
       issuer: s('The site, e.g. "GitHub". Taken from the URI when it has one.', { maxLength: NAME_MAX_CHARS }),
       login: s('The login on that site, e.g. the email address. Taken from the URI when it has one.', { maxLength: NAME_MAX_CHARS }),
       label: s('Your own name for a new item. Default: "<issuer> (<login>)".', { maxLength: NAME_MAX_CHARS }),
@@ -483,9 +589,10 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
     }),
     annotations: WRITE,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
+      const { vault, handing } = await vaultOf(args, ctx);
       const key = await keyFrom(args);
       const id = optStr(args, 'id');
+      const url = optStr(args, 'url');
       const explicitLabel = capped(optStr(args, 'label'), 'label') ?? undefined;
       const at = new Date(ctx.now()).toISOString();
       let entry: VaultItem | undefined;
@@ -500,14 +607,17 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
           return data;
         }
         // The saved login of this site, or the item named; setting 2FA up again replaces its key.
-        const target = id ? findEntry(entries, { id }) : entries.find((e) => sameText(issuerOf(e), key.issuer) && sameText(loginOf(e), key.account));
+        const target = id
+          ? findEntry(entries, { id })
+          : entries.find((e) => (sameSite(e, key.issuer) || sameSite(e, url)) && (!key.account || !loginOf(e) || sameText(loginOf(e), key.account)));
         if (target) {
+          assertMayChange(target, handing, vault);
           outcome = target.key ? 'replaced' : 'added';
-          entry = { ...target, key, issuer: issuerOf(target) ?? key.issuer, login: loginOf(target) ?? key.account, label: explicitLabel ?? target.label, updatedAt: at };
+          entry = tidy({ ...target, key, issuer: issuerOf(target) ?? key.issuer, login: loginOf(target) ?? key.account, label: explicitLabel ?? target.label, urls: withUrl(target.urls, url), updatedAt: at, ...ownedBy(handing) });
           return withRing(data, vault.key, entries.map((e) => (e.id === target.id ? entry! : e)));
         }
         if (isFull(entries)) throw new ToolInputError(FULL);
-        entry = { id: newId(), label: explicitLabel ?? defaultLabel(key.issuer, key.account), issuer: key.issuer, login: key.account, key, addedAt: at };
+        entry = tidy({ id: newId(), label: explicitLabel ?? defaultLabel(key.issuer ?? (url ? hostOf(url) : null), key.account), issuer: key.issuer ?? (url ? hostOf(url) : null), login: key.account, key, urls: withUrl(undefined, url), addedAt: at, ...ownedBy(handing) });
         outcome = 'added';
         return withRing(data, vault.key, [...entries, entry]);
       });
@@ -534,33 +644,43 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
     name: 'save_recovery_codes',
     title: 'Save 2FA recovery codes',
     description:
-      'Store the one-time recovery (backup) codes a site shows when you turn on two-factor authentication. Name the item like get_code does; a site with no item yet gets one (give issuer, and login). A new set replaces the old one: sites cancel the old codes when they issue new ones. The codes are not shown again; use_recovery_code hands them out one at a time.',
+      'Store the one-time recovery (backup) codes a site shows when you turn on two-factor authentication. They go on the item named by id, else the one item whose site (issuer or url) and login match; a site with no item yet gets one (give issuer or url, and login). A new set replaces the old one: sites cancel the old codes when they issue new ones. The codes are not shown again; use_recovery_code hands them out one at a time.',
     inputSchema: schema({
-      ...ITEM_NAME,
+      ...ITEM_FINDER,
       recovery_codes: strs('The recovery codes, one string per code, exactly as the site shows them.'),
       ...AGENT,
     }, ['recovery_codes']),
     annotations: WRITE,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
+      const { vault, handing } = await vaultOf(args, ctx);
       const codes = parseRecoveryCodes(args.recovery_codes);
-      const issuer = capped(optStr(args, 'issuer'), 'issuer');
+      const id = optStr(args, 'id');
+      const url = optStr(args, 'url');
+      const issuer = capped(optStr(args, 'issuer'), 'issuer') ?? (url ? hostOf(url) : null);
       const login = capped(optStr(args, 'login'), 'login');
       const label = capped(optStr(args, 'label'), 'label');
-      const fresh = (): VaultItem => {
-        if (!issuer && !label) throw new ToolInputError('no item matches; give issuer (the site) to create one');
-        return { id: newId(), label: label ?? defaultLabel(issuer, login), issuer, login, addedAt: new Date(ctx.now()).toISOString() };
-      };
+      const at = new Date(ctx.now()).toISOString();
       let saved: VaultItem | undefined;
       await ctx.update((data) => {
         const entries = ringOf(data, vault.key);
-        const hits = matchEntries(entries, args);
-        if (hits && hits.length > 1) findEntry(entries, args);
-        const target = hits?.[0] ?? (isFull(entries) ? null : fresh());
-        if (!target) throw new ToolInputError(FULL);
-        saved = { ...target, recoveryCodes: codes.map((code) => ({ code, usedAt: null })) };
-        const exists = entries.some((e) => e.id === target.id);
-        return withRing(data, vault.key, exists ? entries.map((e) => (e.id === target.id ? saved! : e)) : [...entries, saved]);
+        // A write names its item exactly: by id, or by site and login, or by its whole label.
+        const hits = id
+          ? [findEntry(entries, { id })]
+          : entries.filter(
+              (e) =>
+                ((issuer && (sameSite(e, issuer) || sameSite(e, url))) || (!issuer && label && e.label.toLowerCase() === label.toLowerCase())) &&
+                (!login || sameText(loginOf(e), login)),
+            );
+        if (hits.length > 1) throw new ToolInputError(`${hits.length} items match (${hits.map((h) => `${h.id} ${h.label}`).join(', ')}); give the id`);
+        let target = hits[0];
+        if (target) assertMayChange(target, handing, vault);
+        else {
+          if (!issuer && !label) throw new ToolInputError('no item matches; give issuer or url (the site) to create one');
+          if (isFull(entries)) throw new ToolInputError(FULL);
+          target = { id: newId(), label: label ?? defaultLabel(issuer, login), issuer, login, addedAt: at };
+        }
+        saved = tidy({ ...target, recoveryCodes: codes.map((code) => ({ code, usedAt: null })), urls: withUrl(target.urls, url), ...(hits[0] ? { updatedAt: at } : {}), ...ownedBy(handing) });
+        return withRing(data, vault.key, hits[0] ? entries.map((e) => (e.id === target!.id ? saved! : e)) : [...entries, saved]);
       });
       return { ...view(saved!), owner: vault.owner, saved: codes.length };
     },
@@ -597,19 +717,24 @@ export const VAULT_TOOLS: readonly AgentTool<VaultData>[] = [
   {
     name: 'remove_key',
     title: 'Remove a 2FA key',
-    description: 'Delete an item\'s two-factor key and recovery codes, and keep its login and password. Do this only after two-factor authentication is turned off on that site. An item with nothing else in it is removed.',
+    description: 'Delete an item\'s two-factor key and recovery codes, and keep its login, password and the rest. Do this only after two-factor authentication is turned off on that site. An item with nothing else left is removed.',
     inputSchema: schema({ id: s('The item id from list_items.'), ...AGENT }, ['id']),
     annotations: DESTRUCTIVE,
     async run(args, ctx) {
-      const vault = vaultOf(args, ctx);
-      const entry = findEntry(ringOf(ctx.state.data, vault.key), { id: optStr(args, 'id') });
-      const { key: _key, recoveryCodes: _codes, ...rest } = entry;
-      const keep = !!(rest.password || rest.note || (rest.fields && Object.keys(rest.fields).length));
-      const kept: VaultItem = { ...rest, updatedAt: new Date(ctx.now()).toISOString() };
-      await ctx.update((data) =>
-        withRing(data, vault.key, ringOf(data, vault.key).flatMap((e) => (e.id !== entry.id ? [e] : keep ? [kept] : []))),
-      );
-      return keep ? { owner: vault.owner, removed_key_from: view(kept) } : { owner: vault.owner, removed: view(entry) };
+      const { vault, handing } = await vaultOf(args, ctx);
+      let result: { kept: VaultItem | null; removed: VaultItem } | undefined;
+      await ctx.update((data) => {
+        // Built from the stored item inside the update: a save that landed a moment ago stays.
+        const entries = ringOf(data, vault.key);
+        const entry = findEntry(entries, { id: optStr(args, 'id') });
+        assertMayChange(entry, handing, vault);
+        const { key: _key, recoveryCodes: _codes, ...rest } = entry;
+        const keep = !!(rest.password || rest.note || rest.urls?.length || (rest.fields && Object.keys(rest.fields).length));
+        const kept = keep ? tidy({ ...rest, updatedAt: new Date(ctx.now()).toISOString() }) : null;
+        result = { kept, removed: entry };
+        return withRing(data, vault.key, entries.flatMap((e) => (e.id !== entry.id ? [e] : kept ? [kept] : [])));
+      });
+      return result!.kept ? { owner: vault.owner, removed_key_from: view(result!.kept) } : { owner: vault.owner, removed: view(result!.removed) };
     },
   },
 ];

@@ -15,17 +15,20 @@ key with its recovery codes. It is encrypted in Kortix and private to you:
 no other agent sees it. Every secret comes back under `caller_only`: an
 approver of a held call never sees it.
 
-Install it once (ready at once, no sign-in):
-`kortix connectors catalog install kortix:kortix_vault`. The slug is
-`kortix-vault`; `kortix connectors ls` confirms it.
+Every agent has it once the workspace turns Kortix Vault on: no install, no
+grant, no sign-in. The slug is `kortix-vault`; `kortix connectors ls` shows it.
+If it is missing, install it once:
+`kortix connectors catalog install kortix:kortix_vault`.
 </overview>
 
 <vaults>
 Each agent has its own vault inside the one Kortix Vault account of the
 workspace. Your calls always read and write your own vault: another agent's
 items are out of reach, and yours are out of reach for it. My Kortix keeps
-one vault per person. A person can hand you a login: it appears in your
-`list_items`.
+one vault per person. A person who administers connectors can hand you a
+login: it appears in your `list_items` with `added_by_person: true`, and that
+person may still change it until you write it yourself. Nobody else can
+change your own logins; a person can only remove them.
 </vaults>
 
 <sign-up>
@@ -46,7 +49,10 @@ it (below).
 ```sh
 kortix connectors call $V get_item '{"url":"<the sign-in page URL>"}'   # or {"issuer":"GitHub"}
 ```
-Type `caller_only.login` and `caller_only.password`. When the site then asks
+Type `caller_only.login` and `caller_only.password`. A URL matches by its
+origin: the same scheme and port, and the saved site or a subdomain of it, so
+a password saved for https://example.com never goes to an http page or to
+example.com.evil.test. When the site then asks
 for a code: `kortix connectors call $V get_code '{"issuer":"GitHub"}'` and type
 `caller_only.code` at once. A code has at least 8 seconds left and is never
 one handed out before (sites refuse a code twice), so `get_code` can wait up
@@ -58,20 +64,21 @@ when 2 or fewer are left: then generate a new set on the site and store it.
 <two-factor>
 Turn on two-factor on a site:
 1. In the site's security settings, choose the authenticator app method.
-2. Store the key the site shows, with ONE of these. It goes on your saved
-   login of that site (same issuer and login):
+2. Store the key the site shows, with ONE of these, and pass `url` (the page
+   you are on). It goes on your saved login of that site: "GitHub" and
+   github.com are one site, so the login from your sign-up gets the key:
    ```sh
    # A QR code: screenshot the page into /workspace/output/, upload it, pass the ref.
    kortix connectors upload /workspace/output/2fa-qr.png --connector $V   # prints {"$kortix_attachment":"<id>"}
-   kortix connectors call $V add_key '{"qr_image":{"$kortix_attachment":"<id>"}}'
+   kortix connectors call $V add_key '{"qr_image":{"$kortix_attachment":"<id>"},"url":"<page URL>"}'
    # An otpauth:// link (the QR code's content):
-   kortix connectors call $V add_key '{"uri":"otpauth://totp/…"}'
+   kortix connectors call $V add_key '{"uri":"otpauth://totp/…","url":"<page URL>"}'
    # The "can't scan? enter this key" text:
-   kortix connectors call $V add_key '{"secret":"<setup key>","issuer":"GitHub","login":"<login>"}'
+   kortix connectors call $V add_key '{"secret":"<setup key>","url":"<page URL>","login":"<login>"}'
    ```
 3. Type the returned `caller_only.code` into the site to finish the setup.
 4. When the site shows recovery (backup) codes, store them all:
-   `kortix connectors call $V save_recovery_codes '{"issuer":"GitHub","recovery_codes":["…","…"]}'`.
+   `kortix connectors call $V save_recovery_codes '{"url":"<page URL>","login":"<login>","recovery_codes":["…","…"]}'`.
 </two-factor>
 
 <notes-and-secrets>

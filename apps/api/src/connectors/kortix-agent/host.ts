@@ -21,6 +21,8 @@ export const KORTIX_AGENT_MCP_ORIGIN = 'https://agent.mcp.kortix.com';
  */
 export const KORTIX_CALLER_SESSION_HEADER = 'x-kortix-caller-session';
 export const KORTIX_CALLER_USER_HEADER = 'x-kortix-caller-user';
+/** The agent an agent's token (an agent key, no session) acts as; empty otherwise. */
+export const KORTIX_CALLER_AGENT_HEADER = 'x-kortix-caller-agent';
 
 export const KORTIX_AGENT_SERVICES = ['vault'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
@@ -52,3 +54,25 @@ export function kortixAgentServiceForUrl(url: string | URL): KortixAgentService 
   if (SERVICE_SET.has(service)) return service as KortixAgentService;
   return SERVICE_ALIASES[service] ?? null;
 }
+
+/**
+ * Slugs only a Kortix agent server may take: kortix.yaml parsing and connector
+ * writes refuse them for any other URL ({@link reservedKortixAgentSlugRefusal}),
+ * so a gate may trust the slug alone. The second pair is the Vault's slug from
+ * before 2026-12-02 (Agent Authenticator).
+ */
+const RESERVED_SLUGS: ReadonlySet<string> = new Set(['kortix-vault', 'kortix_vault', 'kortix-agent-authenticator', 'kortix_agent_authenticator']);
+
+/** Why `slug` may not name this connector, or null when it may. */
+export function reservedKortixAgentSlugRefusal(slug: string, provider: string, url: string | null | undefined): string | null {
+  if (!RESERVED_SLUGS.has(slug)) return null;
+  if (provider === 'mcp' && url && kortixAgentServiceForUrl(url)) return null;
+  return `"${slug}" is reserved for Kortix Vault; install it with \`kortix connectors catalog install kortix:kortix_vault\``;
+}
+
+/**
+ * Every agent may call these connectors without a `connectors:` grant: each
+ * caller reaches only its own vault (./caller.ts), so a grant would protect
+ * nothing. Tool rules (Allow / Ask / Block per agent) still apply.
+ */
+export const isPerCallerConnectorSlug = (slug: string): boolean => RESERVED_SLUGS.has(slug);

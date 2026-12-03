@@ -563,6 +563,13 @@ describe('kortix accounts data-boundary delete-sessions', () => {
     expect(stripAnsi(stdout)).not.toContain('still block');
   });
 
+  test('--yes with nothing left to delete says so, not "Deleted 0 sessions"', async () => {
+    mockBoundary(status([]), { deleted: 0, not_allowed: 0, failed: 0, status: status([]) });
+    expect(await runAccounts(['data-boundary', 'delete-sessions', '--yes'])).toBe(0);
+    expect(stripAnsi(stdout)).toContain('No session keeps its sandbox outside the EU.');
+    expect(stripAnsi(stdout)).not.toContain('Deleted 0');
+  });
+
   test('--yes exits 1 and names the sessions it may not delete', async () => {
     const left = { ...SANDBOX, message: '1 session keeps its sandbox outside the EU (Daytona: 1).', count: 1 };
     mockBoundary(status([SANDBOX]), { deleted: 2, not_allowed: 1, failed: 0, status: status([left]) });

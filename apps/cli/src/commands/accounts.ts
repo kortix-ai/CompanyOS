@@ -403,6 +403,10 @@ async function accountsDataBoundaryDelete(yes: boolean, json: boolean, hostArg?:
     emitJson(result);
     return result.not_allowed + result.failed > 0 ? 1 : 0;
   }
+  if (!result.deleted && !result.not_allowed && !result.failed) {
+    process.stdout.write(`${status.ok('No session keeps its sandbox outside the EU.')}\n`);
+    return 0;
+  }
   const deleted = result.deleted === 1 ? '1 session' : `${result.deleted} sessions`;
   process.stdout.write(`${status.ok(`Deleted ${deleted}. Each stays restorable for 30 days: kortix sessions ls --deleted`)}\n`);
   if (result.not_allowed) {

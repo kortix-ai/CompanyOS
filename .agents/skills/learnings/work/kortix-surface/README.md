@@ -128,6 +128,248 @@ has is a connector behind one gateway.
     one API call can move to its operation command (`kortix <id>`) when its
     card is checked in the browser.
 
+12. **Unified (Marko, 2026-11-29: "1 unified SYSTEM").** The rules page
+    reads `decideKortixOperation` for `kortix` (people-only operations
+    "always ask", Allow disabled); rules on platform connectors save (first
+    rule adds the kortix.yaml entry). In a session the approval card is the
+    one place to decide: the agent gets no `approval_url`. The built-in web
+    tools call Kortix Toolbox through the gateway (`kortix_toolbox`, a
+    platform connector in every project, `call_tool` asks by default);
+    `/v1/router/{tavily,serper,firecrawl}` stays for old images and ejected
+    copies only. treg is a subprocessor from 2026-11-29 (prod from
+    2027-01-05, `tregNoticeServed`). PR #13290.
+
+13. **One access model (Marko, 2026-11-29: "HUMANS & AGENTS … treated
+    nearly identical"; "BE BOLD & TAKE STANCE").** See "Phase 8" below.
+
+## Phase 8: one access model for people and agents
+
+Problem (2026-11-29, read in the browser on the worktree stack): three
+places limited what an agent may do on the Kortix API, in two vocabularies.
+Agent › Access › "Kortix permissions" (an IAM-action checklist), Agent ›
+Connectors › Kortix (a switch that changed nothing for a direct call), and
+Connectors › Kortix › Tools & rules (operation ids, which a direct call did
+not read until `38d721c635`). An agent's role, the real maximum, had no UI
+in a one-project workspace (every new workspace): `ProjectAgentAccessList`
+renders only for legacy multi-project accounts. So every agent ran at the
+default maximum, and the checklist was the only limit anyone could set.
+
+Stance: every principal, person or agent, answers three questions with the
+same words.
+
+| | Person | Agent |
+|---|---|---|
+| Role: the most it can reach | account role, Members | its role, Members (new), agent page › Role |
+| Connectors: what it works through | its own accounts | the connectors it is given; Kortix is one |
+| Rules: Allow / Ask / Block per tool | none (a person approves) | per connector, the base rules or a set |
+
+Decisions:
+- **Members lists people and agents.** Agents get a row each, with their
+  role or "Default for agents", changed with the same role dialog.
+- **The agent's "Kortix permissions" view becomes "Role".** Old links
+  (`?view=permissions`) open it.
+- **Kortix is a connector on the agent page.** Its switch is
+  `kortix_permissions`: on = `"*"` (role and rules decide), off = `none`
+  (the manifest default, unchanged: an agent with no key stays denied).
+  A specific list still works and reads "Limited by kortix.yaml (N
+  actions)" with a "Use rules instead" action that writes `"*"`. Nothing
+  widens without a person choosing it.
+- **Kortix Toolbox is built in for every agent:** no switch, rules only.
+  `agentMayUseConnector` grants `kortix_toolbox` like `kortix`, so the
+  built-in web tools work for an agent with a `connectors:` list.
+- **A built-in connector's page has no Accounts tab.** A call acts as its
+  caller; there is no account to add. It opens on Tools & rules. The list
+  of built-in slugs is `@kortix/shared/built-in-connectors`, read by the
+  API grant check and the UI alike.
+
+Done 2026-11-30 (`38d721c635`, `089a9f2752`, `e76debf71c`): the gate reads
+the Kortix connector's rules and the agent's set; Members lists agents with
+their role (`WorkspaceAgentRows`, `AgentRoleDialog`); the agent page's Access
+is Role, Connectors, Secrets, Apps, Drives, and Skills to Tools moved to
+Abilities; the Kortix switch writes `kortix_permissions`; built-in
+connectors have no Accounts or Settings tab. Checked in the browser: role
+set from Members (`POST …/iam/assignments` 201) and reset from the agent
+page (`DELETE` 200); Kortix off saves no key, on saves `"all"`; a legacy
+list shows on Role and Connectors and "Use role and rules" saves `"all"`.
+
+## Phase 9: an agent's access is accounts, each with its rule set
+
+Marko, 2026-11-30: "add CONNECTOR Account & Ruleset for access to that
+account respectively for the Agent that gets this connector"; several
+accounts per agent per connector, one default; stored in the database.
+
+Model:
+- **Account**: who a call runs as (a connection). Database.
+- **Rule set**: a reusable template on the connector (`connectors[].policy_sets`,
+  kortix.yaml). It holds no account.
+- **Access**: agent × connector × account → rule set, one default per agent
+  and connector (`agent_connector_access`, migration
+  `20261203135201000_agent_connector_access.sql`). A built-in connector has
+  one row with no account.
+
+Enforcement (one path): the rows join the agent grant on every request
+(`connectors/agent-access.ts` `joinAgentConnectorAccess`, at the three
+places a connector principal is built). With rows for a connector:
+`agentMayUseConnector` grants it; `resolveActiveConnectorConnection` runs
+the call only as a given account (named, else the default row); the gateway
+re-derives the rule set from the resolved account (`policySetForAccount`);
+the direct Kortix API gate reads the agent's Kortix row. Without rows,
+nothing changed: kortix.yaml and the accounts' sharing decide.
+
+API: `GET …/agents/{agent}/access`, `GET …/connectors/{slug}/access` (one
+read model, `agent-access-view.ts`: source, accounts with sets, runs_as,
+problem), `PUT …/agents/{agent}/access/{slug}` (people only; a private
+account only by its owner; audit `connector.agent_access.set`). Flow
+`CONN-AGENT-ACCESS`.
+
+UI: one list (`packages/ui/src/customize/access/connector-access.tsx`) on
+Agent › Connectors and Connector › Agents: "Runs as Sales team · Rules: Read
+only" per account; a click opens the panel (accounts, a rule set each, the
+default, Add account, Remove access). Removed: the agent page's catalog grid
+of switches, its rule-set pickers, the "Give to agent" menu on the rule-set
+strip, the old Agents tab switches.
+
+Open: an agent cannot set access yet (the PUT is people-only until the grant
+non-escalation check covers accounts); the CLI reaches it only as the
+generated operation commands.
+
+## Phase 10: the connectors screens say one thing each
+
+Marko, 2026-11-30: controlling connectors and tools was "super weird",
+adding a connector was unclear, and rule clicks saved one by one ("mass 1
+CLICK save"). He handed the design over ("u decide it all").
+
+Words, used the same on every screen: **Connector** (an app the workspace
+added), **Account** (who a call runs as), **Rules** (Allow, Ask, Block per
+tool; a **rule set** is a named set reused by many agents), **Access** (an
+agent's accounts on a connector, each with its rules). "Tools & rules",
+"Approval rules" and "Base rules" became Rules, Workspace rules and Default
+rules. The agent page's own "Tools" became "Sandbox tools".
+
+Screens:
+- Settings › Connectors: a table of what the workspace added
+  (`connectors/connector-table.tsx`; accounts and agents come from
+  `GET /connectors/projects/{id}/access`, op `connectors.access_view.get`).
+  The catalogue is not in this list.
+- Add connector: one dialog (`AddConnectorDialog` in `connectors-page.tsx`)
+  with the catalogue and "Other ways". The Connectors page and an agent's
+  Connectors view open it. It closes when the new connector's page opens.
+- A connector's page: a one-line meta under the name; tabs Accounts, Rules,
+  Agents, Settings.
+- Rules: a draft (`connector-tools.tsx`), one `PUT` per Save, a leave guard,
+  filters All / Ask / Blocked / Set here.
+
+- Access: one inline table on Agent › Connectors and Connector › Agents
+  (`access/connector-access.tsx`): a row per connector (or agent) with a
+  switch, the accounts it runs as (radio = default, × removes, + Add
+  account) and the rules per account. No dialog. Edits are a draft
+  (`access/use-access-editor.ts`); the agent page's own Save bar writes
+  kortix.yaml and every changed access row in one Save, the Agents tab has
+  its own. Marko, 2026-11-30, on the old per-connector dialog: "so
+  incredibly shitty". A built-in connector offers no account
+  (`agent-access-view.ts`).
+- Add connector from an agent (`connectors/add-for-agent.ts`): titled for the
+  agent, no channels or built-ins in it, an app the workspace has reads
+  "Turn on". Every way that ends ready turns the connector on in place,
+  unsaved; a sign-in returns to the agent page with `?grant=<slug>`; one
+  that needs an account first opens the connector page with
+  `?for=<agent>` and a "Back to <agent>" row.
+- The floating promo card is off on settings pages: it covered the Save bar.
+- One place for what an agent may do in Kortix: the agent page's "Kortix"
+  view (`agents/agent-kortix-view.tsx`, was "Role") holds the Kortix API
+  switch, the role (the ceiling, shared with people) and the agent's own
+  Kortix rules. Marko, 2026-12-02: role and Kortix rules read as two words
+  for one thing; option A, both kept, one view. The rules are a rule set
+  named after the agent, made on its first save and given to it through its
+  access row; the workspace's set strip counts access-row users too.
+  Actions outside the role are locked ("Not in role") and counted apart.
+- Kortix rules by topic (`connectors/tools/kortix-topics.ts`): 87 API areas
+  in 14 topics, one Allow/Ask/Block per topic, rows titled by the
+  operation's summary. Read/Write grouping stays for other connectors.
+- Add account is one dialog (`sections/add-account-dialog.tsx`), used by the
+  connector page's Accounts list and the access table. Marko, 2026-12-01: adding
+  an account "redirects me to a new tab". From an agent it opens in place,
+  shares the account with that agent alone, and the row holds it unsaved. Each
+  row has one +: a spare account of the connector, or "New account…".
+
+Proposal canvas: https://claude.ai/artifact/BvhBvNtDUcbtWaKgiKyg5q.
+Not built from it: catalogue categories and a dedicated "Connect by URL"
+footer (the dialog keeps the existing type filter and "Other ways").
+
+## Phase 11: one row per agent and account (2026-12-02)
+
+Marko: "just add CONNECTOR with an account & the ruleset for that given
+thing"; reference: a "give this agent access to your connections" dialog.
+
+- **One row = one agent × one account**: connector or agent, the account and
+  who it signs in as, Shared or Private, the access level, ⋯. Agent ›
+  Connectors and Connector › Agents render the same row
+  (`packages/ui/src/customize/access/agent-connections.tsx`, data and the
+  save actions in `use-agent-connections.ts`). Every change saves at once;
+  the agent page rebases its kortix.yaml draft afterwards (`rebase` in
+  `agent-editor.tsx`), so a later Save never writes back an old `connectors`.
+- **Levels are rule sets** (`access-level.ts`): `read-access` and
+  `full-access` are shared sets on each connector, written from the API
+  templates `read_access` (likely reads run, `*` asks: a tool added later
+  asks) and `full_access` (`*` runs). Customize… writes the agent's own set on
+  that account, `<agent>-<account>`: picked tools run, `*` asks. A set named
+  by hand shows by its name. Workspace rules still win over every level.
+- **Kortix keeps one editor**, its own page: switch, role, Allow / Ask / Block
+  by topic. Its row links there; Customize never opens on Kortix (on/off
+  switches would erase its Block rules).
+- **Add connection**: the workspace's spare accounts with "+ Read access ▾",
+  then "Connect a new account" (Connect {app}: the level, who may use it,
+  Continue). A sign-in on the provider's page returns with
+  `?grant=<slug>&level=<level>` and gives the new account there.
+- **Agent keys**: a workspace key that acts as an agent, outside a session,
+  runs under the agent's rules like its sessions (`isAgentRequest` in
+  `middleware/agent-operation-gate.ts`; WS-AUTH-20, WS-AUTH-15).
+- **`kortix_permissions` lists stay, enforced, not "legacy"**: the list is
+  checked in 7 places (handler `authorize`, git ref push scopes, merges, chat
+  threads, the rules gate) and is the only least-privilege control for git
+  pushes. No rewrite keeps that meaning, so none runs; the button that wrote
+  `"*"` over a list is gone, and the page says what the list does. Retiring
+  it needs role or rules to cover git scopes first: an open design question.
+- **Removed from this branch**: Kortix Browser and Kortix Phone (Humanoid
+  identity work, kept there) with their config and catalogue entries; the old
+  access table (`connector-access.tsx`, `use-access-editor.ts`,
+  `connector-access-draft.ts`). dev's Kortix Vault (#13464, #13514, behind
+  `agent_vault`) replaces this branch's authenticator copy.
+- Open: the connector's Accounts tab still lists accounts as cards.
+
+### Merge-readiness rules (2026-12-03)
+
+The gate replaced every handler-level agent check, so it must answer as those
+handlers did. Four rules came out of the CI lanes:
+
+- **A route whose action depends on the body or the caller is catalogued at
+  its floor**, and the handler keeps the finer check: `sessions.list` and
+  `connect_requests.create` at `project.read`, the artifact writes at
+  `project.artifact.write` (a public link adds `project.artifact.public`).
+- **An internal operation is not gated.** It is the platform's own RPC (the
+  sandbox daemon's config release, the turn stream, secret brokers); its
+  handler checks the credential.
+- **A people-only route keeps its handler's answer.** `PEOPLE_ONLY_REFUSALS`
+  in `middleware/agent-operation-gate.ts` holds each body
+  (`session_bound_caller`, `use_files`, `person_only`, `ASK_REQUIRES_HUMAN`,
+  `APPROVAL_REQUIRES_HUMAN`, the turn-share text).
+- **Untrusted sessions ship behind the flag `untrusted_sessions`** (beta,
+  off): `iam/enforced-session-trust.ts`. The flag and the project rules are
+  read once per request (`requestMemo`); one connector call reads 22
+  statements (was 19).
+- **Kill switch: `KORTIX_AGENT_RULES=0`** (`false`, `off`; default on). Every
+  agent request is then decided as the handlers decided it before the rules
+  (`decideListOnly` in `iam/kortix-rules.ts`): people-only operations and
+  HUMAN_ONLY actions are refused (never held), a `kortix_permissions` list
+  allows only its actions, and no rule, rule set, untrusted session or hold
+  applies, on a direct call and on the `kortix` connector. Saved rules stay
+  stored. To use it on dev or prod: set the key in the environment's AWS
+  Secrets Manager blob (`kortix-<env>-env`) and redeploy the API. Proof:
+  `integration-agent-rules-kill-switch.test.ts`.
+- MCP keeps `search_api`, `describe_api`, `call_api` and the `kortix` CLI
+  tool beside the operation verbs: clients only learn tools from
+  `tools/list`, so a removal breaks them silently.
+
 ## Phase 2: agent rules on the Kortix API
 
 One rule engine and one hold system for every connector, `kortix`

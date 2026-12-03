@@ -11,7 +11,8 @@
  * - a skill folder the manifest references that is a symlink;
  * - a fixed folder (`skills/`) that is a symlink;
  * - a file the manifest references under a symlinked folder;
- * - the manifest path under a symlinked folder, and a manifest that is a symlink.
+ * - the manifest path under a symlinked folder, and a manifest that is a symlink;
+ * - a file the legacy conversion opens by name (`.kortix/opencode/opencode.json`).
  * A config symlink to a file is `integration-config-import-link-files.test.ts`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
@@ -75,5 +76,20 @@ describe('config import: a path a reader opens by name is no symlink', () => {
     const linked = await workspace('config-links-manifest-file', { 'config/main.yaml': 'kortix_version: 3\n', 'agents/a.md': 'A.\n' });
     pushRaw(linked.repo, [['ln', '-s', 'config/main.yaml', 'kortix.yaml']]);
     await expectLinkRefusal(linked.projectId, tipSha(linked.repo), ['kortix.yaml'], 'kortix.yaml (a symlink)');
+  });
+
+  test('a file the legacy conversion opens by name (its OpenCode config) that is a symlink is refused', async () => {
+    const { projectId, repo } = await workspace(
+      'config-links-legacy-file',
+      {
+        'kortix.toml': 'kortix_version = 1\n[[agents]]\nname = "old"\n',
+        '.kortix/opencode/agents/old.md': '---\ndescription: Old.\n---\nOld.\n',
+        'shared/opencode.json': '{ "permission": { "edit": "allow" } }\n',
+      },
+      { manifestPath: 'kortix.toml' },
+    );
+    // Git reads the link's text as the file; a session's checkout reads the JSON it leads to.
+    pushRaw(repo, [['ln', '-s', '../../shared/opencode.json', '.kortix/opencode/opencode.json']]);
+    await expectLinkRefusal(projectId, tipSha(repo), ['.kortix/opencode/opencode.json'], '.kortix/opencode/opencode.json (a symlink)');
   });
 });

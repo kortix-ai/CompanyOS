@@ -58,6 +58,9 @@ app.openapi(
   createRoute({
     method: 'get',
     path: '/health',
+    operationId: 'system.health.get_unversioned',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['system'],
     summary: 'Service health (unversioned, used by the load balancer)',
     responses: { 200: json(HealthSchema, 'Service health') },
@@ -81,9 +84,45 @@ const livenessHandler = (c: any) => {
   return c.json({ status: 'ok', event_loop_lag_ms: lag });
 };
 
+const LivenessSchema = z.object({
+  status: z.enum(['ok', 'degraded']),
+  event_loop_lag_ms: z.number(),
+  threshold_ms: z.number().optional(),
+});
+
 // Unversioned + /v1 forms so either can be wired as the kubelet liveness probe.
-app.get('/health/live', livenessHandler);
-app.get('/v1/health/live', livenessHandler);
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/health/live',
+    operationId: 'system.health.live_unversioned',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
+    tags: ['system'],
+    summary: 'Liveness: 503 when the event loop lags past the threshold (unversioned, the kubelet probe)',
+    responses: {
+      200: json(LivenessSchema, 'Live'),
+      503: json(LivenessSchema, 'Event loop lag past the threshold'),
+    },
+  }),
+  livenessHandler,
+);
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/v1/health/live',
+    operationId: 'system.health.live',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
+    tags: ['system'],
+    summary: 'Liveness: 503 when the event loop lags past the threshold',
+    responses: {
+      200: json(LivenessSchema, 'Live'),
+      503: json(LivenessSchema, 'Event loop lag past the threshold'),
+    },
+  }),
+  livenessHandler,
+);
 
 // ─── Readiness gate — returns 503 until the app is fully initialized ──────────
 //
@@ -108,8 +147,39 @@ const readinessHandler = (c: any) => {
   }
   return c.json({ status: 'ok' });
 };
-app.get('/health/ready', readinessHandler);
-app.get('/v1/health/ready', readinessHandler);
+const ReadinessSchema = z.object({ status: z.string(), reason: z.string().optional() });
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/health/ready',
+    operationId: 'system.health.ready_unversioned',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
+    tags: ['system'],
+    summary: 'Readiness (unversioned, the load balancer target health check): 503 until boot finishes and while draining',
+    responses: {
+      200: json(ReadinessSchema, 'Ready'),
+      503: json(ReadinessSchema, 'Starting or draining'),
+    },
+  }),
+  readinessHandler,
+);
+app.openapi(
+  createRoute({
+    method: 'get',
+    path: '/v1/health/ready',
+    operationId: 'system.health.ready',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
+    tags: ['system'],
+    summary: 'Readiness: 503 until boot finishes and while draining',
+    responses: {
+      200: json(ReadinessSchema, 'Ready'),
+      503: json(ReadinessSchema, 'Starting or draining'),
+    },
+  }),
+  readinessHandler,
+);
 
 // Sign in with Kortix — RFC 8414 discovery at the API root. The issuer is the
 // configured public API origin (KORTIX_URL); the request origin is only the
@@ -159,6 +229,9 @@ app.openapi(
   createRoute({
     method: 'get',
     path: '/v1/health',
+    operationId: 'system.health.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['system'],
     summary: 'Service health',
     responses: { 200: json(HealthSchema, 'Service health') },

@@ -10,6 +10,8 @@ import { createServiceAccountSecret } from '../secrets/service-account';
 export function registerSecretServiceAccountRoutes(): void {
   projectsApp.openapi(createRoute({
     method: 'post', path: '/{workspaceId}/secrets/service-account', tags: ['secrets'],
+    // Minting a credential: an agent's call always asks a person (HUMAN_ONLY).
+    operationId: 'secrets.service_account.create', 'x-kortix-action': 'project.credentials.issue', 'x-kortix-exposure': 'agent',
     summary: 'Create a member service account directly into an App-only secret', ...auth,
     request: { params: z.object({ workspaceId: z.string() }), body: { content: { 'application/json': { schema: serviceAccountSecretInput } } } },
     responses: { 201: json(z.object({ service_account_id: z.string(), secret_name: z.string() }), 'Credential stored without revealing its bearer'), ...errors(400, 403, 404, 409, 500) },

@@ -369,13 +369,15 @@ flow(
         await world.writeManifest('project:\n  name: example-org-wsa5\ndefault_agent: kortix\nagents:\n  kortix: {}\n  steward:\n    kortix_permissions: "*"\n');
       });
 
-      await ctx.step('an inherited session (no agent grant) of the owner: `kortix access invite` → exit 0, the invite exists', async () => {
+      await ctx.step("an inherited session (no agent grant) of the owner: `kortix access invite` administers the workspace, so it asks by default: the CLI says it is held, and no invite exists yet", async () => {
         const inherited = await world.mintAgentSession({ agent: 'kortix', launcher: ctx.P.OWNER, skipGrantSync: true });
         const email = `${ctx.fixtures.name('wsa5-invitee')}@example.test`.toLowerCase();
         const r = await sandbox.run(['access', 'invite', email, '--role', 'member'], { env: cliEnv(inherited.secret) });
-        if (r.exitCode !== 0) throw new Error(`kortix access invite: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+        if (!r.all.includes("Held for a person's approval (access.invites.create)")) {
+          throw new Error(`kortix access invite: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+        }
         const pending = (await ctx.client.as(ctx.P.OWNER).get(`/v1/workspaces/${project.id}/access/pending-invites`)).status(200).json<any>();
-        if (!JSON.stringify(pending).includes(email)) throw new Error(`the invite is not pending: ${JSON.stringify(pending).slice(0, 300)}`);
+        if (JSON.stringify(pending).includes(email)) throw new Error(`the invite ran before a person approved: ${JSON.stringify(pending).slice(0, 300)}`);
       });
 
       let governedSecret = '';
@@ -388,10 +390,11 @@ flow(
         if (r.exitCode !== 0) throw new Error(`kortix members ls: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
       });
 
-      await ctx.step('the same agent minting a key or deleting the workspace → 403 agent_human_only_action', async () => {
+      await ctx.step('the same agent: a personal-style token → 403 operation_not_for_agents; deleting the workspace → 202, held for a person', async () => {
         const mint = await governed.client.post(`/v1/workspaces/${project.id}/tokens`, { name: 'wsa5-agent-key' });
-        mint.status(403).body().has('$.code', 'agent_human_only_action').has('$.workspace_action', 'workspace.token.create');
-        (await governed.client.del(`/v1/workspaces/${project.id}`)).status(403).body().has('$.code', 'agent_human_only_action');
+        mint.status(403).body().has('$.code', 'operation_not_for_agents').has('$.operation', 'tokens.create');
+        (await governed.client.del(`/v1/workspaces/${project.id}`)).status(202).body().has('$.status', 'pending_approval').has('$.operation', 'workspaces.delete');
+        (await ctx.client.as(ctx.P.OWNER).get(`/v1/workspaces/${project.id}`)).status(200);
       });
     } finally {
       sandbox.dispose();
@@ -498,6 +501,7 @@ flow(
     routes: [
       'POST /v1/workspaces/:workspaceId/tokens',
       'POST /v1/workspaces/:workspaceId/iam/service-accounts',
+      'POST /v1/workspaces/:workspaceId/secrets/service-account',
       'POST /v1/billing/auto-topup/configure',
       'DELETE /v1/workspaces/:workspaceId',
       'GET /v1/workspaces/:workspaceId/members',
@@ -542,12 +546,19 @@ flow(
         (await session.get(`/v1/workspaces/${w.id}/members`)).status(200);
       });
 
-      await ctx.step('minting a service account, configuring auto-topup and deleting the workspace → 403 agent_human_only_action', async () => {
+      await ctx.step('minting a service account or deleting the workspace → 202, held for a person; auto-topup (a browser flow) → 403 operation_not_for_agents', async () => {
         (await session.post(`/v1/workspaces/${w.id}/iam/service-accounts`, { name: 'wsa8-sa' }))
-          .status(403).body().has('$.code', 'agent_human_only_action');
+          .status(202).body().has('$.status', 'pending_approval').has('$.operation', 'iam.service_accounts.create');
         (await session.post('/v1/billing/auto-topup/configure', { account_id: team.id, enabled: true, threshold: 5, amount: 20 }))
-          .status(403).body().has('$.code', 'agent_human_only_action');
-        (await session.del(`/v1/workspaces/${w.id}`)).status(403).body().has('$.code', 'agent_human_only_action');
+          .status(403).body().has('$.code', 'operation_not_for_agents');
+        (await session.del(`/v1/workspaces/${w.id}`)).status(202).body().has('$.status', 'pending_approval');
+      });
+
+      await ctx.step('minting a service account straight into a secret → 202, held for a person; no secret is written yet', async () => {
+        (await session.post(`/v1/workspaces/${w.id}/secrets/service-account`, { secret_name: 'WSA8_BOT_TOKEN', name: 'wsa8-bot', role: 'member' }))
+          .status(202).body().has('$.status', 'pending_approval').has('$.operation', 'secrets.service_account.create');
+        const { rows } = await db.query(`SELECT 1 FROM kortix.project_secrets WHERE project_id = $1 AND name = 'WSA8_BOT_TOKEN'`, [w.id]);
+        if (rows.length !== 0) throw new Error('the held call wrote the secret before approval');
       });
 
       await ctx.step('the owner in the browser keeps the same power: POST /iam/service-accounts → 201; the workspace still answers 200', async () => {
@@ -1066,13 +1077,15 @@ flow(
       });
 
       let stewardKey!: Key;
-      await ctx.step("acts_as agent steward → 201; it authorizes as the agent: sessions and secrets 200, minting a key → 403 agent_human_only_action; audit names the agent, no person", async () => {
+      await ctx.step("acts_as agent steward → 201; it authorizes as the agent: sessions and secrets 200, minting a service account waits for a person (202), a key acting as a person → 403; audit names the agent, no person", async () => {
         stewardKey = await mint(ctx.P.OWNER, { name: 'wsa15-steward', acts_as: 'agent', agent: 'steward' });
         if (stewardKey.acts_as.type !== 'agent' || stewardKey.acts_as.name !== 'steward' || !stewardKey.acts_as.service_account_id) throw new Error(JSON.stringify(stewardKey.acts_as));
         const agent = ctx.client.as(as(stewardKey, 'STEWARD_KEY'));
         (await agent.get(`/v1/workspaces/${w.id}/sessions`)).status(200);
         (await agent.get(`/v1/workspaces/${w.id}/secrets`)).status(200);
-        (await agent.post(`/v1/workspaces/${w.id}/iam/service-accounts`, { name: 'from-agent-key' })).status(403).body().has('$.code', 'agent_human_only_action');
+        // A key that acts as an agent runs under the agent's rules: a mint waits for a person, as from a session.
+        (await agent.post(`/v1/workspaces/${w.id}/iam/service-accounts`, { name: 'from-agent-key' })).status(202).body()
+          .has('$.status', 'pending_approval').has('$.operation', 'iam.service_accounts.create');
         (await agent.post(keys, { name: 'from-agent-key', acts_as: 'me' })).status(403);
         const rows = await auditOf(stewardKey.key_id);
         const read = rows.find((row) => row.actor_type === 'agent');
@@ -1154,6 +1167,471 @@ flow(
           (await owner.post(`/v1/accounts/${w.id}/keys`, { name: 'wsa15-alias-2', expires_at: expiresAt() })).status(201);
           (await owner.del(`${keys}/${k.key_id}`)).status(200);
         });
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);
+
+// ── WS-AUTH-21 — agent rules on the Kortix API: one gate per operation ─────────
+flow(
+  'WS-AUTH-21',
+  {
+    domain: 'workspaces',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      'GET /v1/workspaces/:workspaceId/sessions',
+      'GET /v1/workspaces/:workspaceId/secrets',
+      'POST /v1/workspaces/:workspaceId/secrets',
+      'POST /v1/workspaces/:workspaceId/spaces',
+      'PUT /v1/connectors/projects/:projectId/policies',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const sandbox = new CliSandbox('wsa17');
+    const w = project.id;
+    try {
+      const cliEnv = (secret: string) => ({ KORTIX_TOKEN: secret, KORTIX_PROJECT_ID: w, KORTIX_API_URL: ctx.env.apiUrl });
+      await ctx.step('the manifest declares `auditor` (session read only) and `steward` ("*")', async () => {
+        await world.writeManifest(
+          'project:\n  name: example-org-wsa17\ndefault_agent: steward\nagents:\n  steward:\n    kortix_permissions: "*"\n  auditor:\n    kortix_permissions: [project.session.read]\n',
+        );
+      });
+
+      const auditor = await world.mintAgentSession({ agent: 'auditor', launcher: ctx.P.OWNER });
+      const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+
+      await ctx.step('the list reads as rules: auditor lists sessions → 200; lists or sets secrets → 403 agent_scope_insufficient naming the operation', async () => {
+        (await auditor.client.get(`/v1/workspaces/${w}/sessions`)).status(200);
+        (await auditor.client.get(`/v1/workspaces/${w}/secrets`))
+          .status(403).body().has('$.code', 'agent_scope_insufficient').has('$.operation', 'secrets.list').has('$.source', 'agent_permissions');
+        (await auditor.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA17_KEY', value: 'v1' }))
+          .status(403).body().has('$.code', 'agent_scope_insufficient').has('$.operation', 'secrets.set').has('$.action', 'project.secret.write');
+      });
+
+      await ctx.step('the real CLI of the auditor: `kortix secrets ls` → non-zero exit naming the operation', async () => {
+        const r = await sandbox.run(['secrets', 'ls', '--json'], { env: cliEnv(auditor.secret) });
+        if (r.exitCode === 0) throw new Error(`kortix secrets ls exited 0: ${r.all.slice(0, 400)}`);
+        if (!r.all.includes('secrets.list')) throw new Error(`the CLI error does not name secrets.list: ${r.all.slice(0, 600)}`);
+      });
+
+      await ctx.step('steward ("*") sets a secret → 200; an operation for people only (spaces.create) → 403 session_bound_caller, the channel route\'s own answer', async () => {
+        (await steward.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA17_KEY', value: 'v1' })).status(200);
+        (await steward.client.post(`/v1/workspaces/${w}/spaces`, { name: 'wsa17' }))
+          .status(403).body().has('$.code', 'session_bound_caller').has('$.operation', 'spaces.create');
+      });
+
+      await ctx.step('a project rule `kortix.secrets.set` block (with a condition) stops steward for PROD_* names only; `*` block leaves the Kortix API alone', async () => {
+        const policies = [
+          { match: 'kortix.secrets.set', action: 'block', conditions: [{ arg: 'name', match: 'PROD_*' }] },
+          { match: '*', action: 'block' },
+        ];
+        (await ctx.client.as(ctx.P.OWNER).put('/v1/connectors/projects/:projectId/policies', { policies, defaultMode: 'allow_all' }, { params: { projectId: w }, timeoutMs: 60_000 }))
+          .status(200);
+
+        (await steward.client.post(`/v1/workspaces/${w}/secrets`, { name: 'PROD_DB', value: 'v1' }))
+          .status(403).body().has('$.code', 'policy_block').has('$.source', 'project').has('$.operation', 'secrets.set');
+        (await steward.client.post(`/v1/workspaces/${w}/secrets`, { name: 'DEV_DB', value: 'v1' })).status(200);
+        (await steward.client.get(`/v1/workspaces/${w}/sessions`)).status(200);
+      });
+
+      await ctx.step('people are not gated: the owner sets PROD_DB → 200', async () => {
+        (await ctx.client.as(ctx.P.OWNER).post(`/v1/workspaces/${w}/secrets`, { name: 'PROD_DB', value: 'v1' })).status(200);
+      });
+    } finally {
+      sandbox.dispose();
+      await world.close();
+    }
+  },
+);
+
+// ── WS-AUTH-18 — the `kortix` connector and "ask" on the Kortix API ─────────────
+flow(
+  'WS-AUTH-18',
+  {
+    domain: 'workspaces',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/connectors/workspaces/:workspaceId/call',
+      'POST /v1/workspaces/:workspaceId/secrets',
+      'GET /v1/workspaces/:workspaceId/secrets',
+      'POST /v1/workspaces/:workspaceId/approvals/:executionId',
+      'PUT /v1/connectors/projects/:projectId/policies',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const sandbox = new CliSandbox('wsa18');
+    const w = project.id;
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const secretNames = async () => (await owner.get(`/v1/workspaces/${w}/secrets`)).status(200).text();
+    try {
+      await ctx.step('the manifest declares `steward` ("*") with no connector list', async () => {
+        await world.writeManifest('project:\n  name: example-org-wsa18\ndefault_agent: steward\nagents:\n  steward:\n    kortix_permissions: "*"\n    connectors: []\n');
+      });
+      const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+
+      await ctx.step('`kortix` is a connector of every workspace: steward lists sessions through it → ok, the route answered 200', async () => {
+        const r = (await steward.client.post(`/v1/connectors/workspaces/${w}/call`, { connector: 'kortix', action: 'sessions.list', args: { workspaceId: w } })).status(200);
+        r.body().has('$.ok', true);
+        const body = r.json<any>();
+        const ran = body.output ?? body.data?.structuredContent ?? body.data;
+        if (ran?.status !== 200 || !Array.isArray(ran?.data?.sessions ?? ran?.data)) throw new Error(`the route did not answer 200 with sessions: ${r.text().slice(0, 600)}`);
+      });
+
+      await ctx.step('a people-only operation is no kortix tool: spaces.create → action_not_found', async () => {
+        const r = await steward.client.post(`/v1/connectors/workspaces/${w}/call`, { connector: 'kortix', action: 'spaces.create', args: { workspaceId: w, body: { name: 'x' } } });
+        if (!JSON.stringify(r.json<any>()).includes('action_not_found')) throw new Error(`expected action_not_found: ${r.text().slice(0, 400)}`);
+      });
+
+      await ctx.step('the real CLI calls the kortix connector: `kortix connectors call kortix sessions.list` → exit 0', async () => {
+        const r = await sandbox.run(['connectors', 'call', 'kortix', 'sessions.list', JSON.stringify({ workspaceId: w })], {
+          env: { KORTIX_TOKEN: steward.secret, KORTIX_PROJECT_ID: w, KORTIX_API_URL: ctx.env.apiUrl },
+        });
+        if (r.exitCode !== 0) throw new Error(`kortix connectors call: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+      });
+
+      let executionId = '';
+      await ctx.step('a rule asks for kortix.secrets.set: steward\'s direct POST /secrets → 202 pending_approval with an execution id; nothing is written yet', async () => {
+        (await owner.put('/v1/connectors/projects/:projectId/policies', { policies: [{ match: 'kortix.secrets.set', action: 'require_approval' }], defaultMode: 'allow_all' }, { params: { projectId: w }, timeoutMs: 60_000 }))
+          .status(200);
+        const r = (await steward.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA18_KEY', value: 'v1' })).status(202);
+        r.body().has('$.status', 'pending_approval').has('$.operation', 'secrets.set').has('$.runs_on_approval', true);
+        executionId = r.json<{ execution_id: string }>().execution_id;
+        if (!executionId) throw new Error(`no execution_id: ${r.text().slice(0, 400)}`);
+        if ((await secretNames()).includes('"WSA18_KEY"')) throw new Error('the secret was written before approval');
+      });
+
+      await ctx.step('a hand-written CLI command held by the rule: `kortix secrets set` → exit 3, the approval line, nothing written', async () => {
+        const r = await sandbox.run(['secrets', 'set', 'WSA18_CLI=v1', '--project', w], {
+          env: { KORTIX_TOKEN: steward.secret, KORTIX_PROJECT_ID: w, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_ERROR_FORMAT: 'json' },
+        });
+        if (r.exitCode !== 3) throw new Error(`kortix secrets set: exit ${r.exitCode}: out=${r.stdout.slice(0, 400).replace(/\n/g, " | ")} err=${r.stderr.slice(0, 600).replace(/\n/g, " | ")}`);
+        if (!r.stderr.includes('"kind":"pending_approval"') || !r.stderr.includes('"execution_id"')) throw new Error(`no pending line: ${r.stderr.slice(0, 600)}`);
+        if ((await secretNames()).includes('"WSA18_CLI"')) throw new Error('the CLI write ran without approval');
+      });
+
+      await ctx.step('the same call again gets the same held call back (one decision runs at most one call)', async () => {
+        const again = (await steward.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA18_KEY', value: 'v1' })).status(202);
+        again.body().has('$.execution_id', executionId);
+      });
+
+      await ctx.step('the owner approves → Kortix runs it once, as steward: the secret exists', async () => {
+        (await owner.post(`/v1/workspaces/${w}/approvals/${executionId}`, { decision: 'approve' })).status([200, 201]);
+        await waitFor(async () => (await secretNames()).includes('"WSA18_KEY"'), {
+          until: (present) => present,
+          timeoutMs: 60_000,
+          intervalMs: 1_000,
+          description: 'the approved held call wrote WSA18_KEY',
+        });
+      });
+
+      await ctx.step('through the connector the same rule asks too → 202 pending_approval', async () => {
+        const r = (await steward.client.post(`/v1/connectors/workspaces/${w}/call`, { connector: 'kortix', action: 'secrets.set', args: { workspaceId: w, body: { name: 'WSA18_TWO', value: 'v2' } } })).status(202);
+        r.body().has('$.status', 'pending_approval');
+      });
+    } finally {
+      sandbox.dispose();
+      await world.close();
+    }
+  },
+);
+
+// ── WS-AUTH-19 — an untrusted session: reads pass, writes ask, secrets block ───
+flow(
+  'WS-AUTH-19',
+  {
+    domain: 'workspaces',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'GET /v1/workspaces/:workspaceId/sessions',
+      'POST /v1/workspaces/:workspaceId/secrets',
+      'PATCH /v1/workspaces/:workspaceId/sessions/:sessionId',
+      'POST /v1/connectors/workspaces/:workspaceId/call',
+      'PATCH /v1/workspaces/:workspaceId/features',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const w = project.id;
+    try {
+      await ctx.step('the manifest declares `steward` ("*")', async () => {
+        await world.writeManifest('project:\n  name: example-org-wsa19\ndefault_agent: steward\nagents:\n  steward:\n    kortix_permissions: "*"\n');
+      });
+      const tainted = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+      const clean = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+
+      await ctx.step('one session read an email from outside the workspace: its row says trust untrusted', async () => {
+        // What the email channel writes when it delivers (senderTrust: untrusted → markSessionUntrusted).
+        await world.db.query(
+          `UPDATE kortix.project_sessions SET metadata = coalesce(metadata, '{}'::jsonb) || '{"trust":"untrusted","trust_reason":"email"}'::jsonb WHERE session_id = $1`,
+          [tainted.sessionId],
+        );
+      });
+
+      await ctx.step('flag `untrusted_sessions` off (the default): the marked session is held to nothing; renaming its own session → 200', async () => {
+        (await tainted.client.patch(`/v1/workspaces/${w}/sessions/${tainted.sessionId}`, { name: 'renamed with the flag off' })).status(200);
+      });
+
+      await ctx.step('the owner turns `untrusted_sessions` on for the workspace → 200', async () => {
+        (await ctx.client.as(ctx.P.OWNER).patch(`/v1/workspaces/${w}/features`, { feature: 'untrusted_sessions', enabled: true })).status(200);
+      });
+
+      await ctx.step('the untrusted session still reads: GET /sessions → 200', async () => {
+        (await tainted.client.get(`/v1/workspaces/${w}/sessions`)).status(200);
+      });
+
+      await ctx.step('it may not touch secrets: POST /secrets → 403 untrusted_session; the trusted session of the same agent → 200', async () => {
+        (await tainted.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA19_KEY', value: 'v1' }))
+          .status(403).body().has('$.code', 'untrusted_session').has('$.operation', 'secrets.set');
+        (await clean.client.post(`/v1/workspaces/${w}/secrets`, { name: 'WSA19_KEY', value: 'v1' })).status(200);
+      });
+
+      await ctx.step('any other write asks a person: renaming its own session → 202 pending_approval', async () => {
+        const r = (await tainted.client.patch(`/v1/workspaces/${w}/sessions/${tainted.sessionId}`, { name: 'renamed by an email' })).status(202);
+        r.body().has('$.status', 'pending_approval').has('$.operation', 'sessions.update');
+      });
+
+      await ctx.step('through the kortix connector the same rules hold: secrets.list → denied untrusted_session', async () => {
+        const r = await tainted.client.post(`/v1/connectors/workspaces/${w}/call`, { connector: 'kortix', action: 'secrets.list', args: { workspaceId: w } });
+        if (!r.text().includes('untrusted_session')) throw new Error(`expected untrusted_session: ${r.text().slice(0, 400)}`);
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);
+
+// ── WS-AUTH-20 — an agent mints its own key, with a person's approval ────────────
+flow(
+  'WS-AUTH-20',
+  {
+    domain: 'workspaces',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:workspaceId/keys',
+      'GET /v1/workspaces/:workspaceId/keys',
+      'POST /v1/workspaces/:workspaceId/approvals/:executionId',
+      'GET /v1/connectors/projects/:projectId/connectors/:slug/policies',
+      'PUT /v1/connectors/projects/:projectId/connectors/:slug/policies',
+      'PUT /v1/connectors/projects/:projectId/connectors/:slug/policy-sets/:name',
+      'PUT /v1/connectors/projects/:projectId/agents/:agentName/access/:slug',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const w = project.id;
+    const owner = ctx.client.as(ctx.P.OWNER);
+    type KeyRow = { name: string; acts_as: { type: string; name?: string | null } };
+    const keyNamed = async (name: string) =>
+      ((await owner.get(`/v1/workspaces/${w}/keys`)).status(200).json<{ keys: KeyRow[] }>().keys ?? []).find((k) => k.name === name) ?? null;
+    const approve = (executionId: string, by = owner) => by.post(`/v1/workspaces/${w}/approvals/${executionId}`, { decision: 'approve' });
+    const heldThenApproved = async (agent: { client: typeof owner }, body: Record<string, unknown>, by = owner) => {
+      const r = (await agent.client.post(`/v1/workspaces/${w}/keys`, body)).status(202);
+      r.body().has('$.status', 'pending_approval').has('$.operation', 'keys.create');
+      (await approve(r.json<{ execution_id: string }>().execution_id, by)).status([200, 201]);
+    };
+    const keyCreated = (name: string) =>
+      waitFor(() => keyNamed(name), { until: (k) => k !== null, timeoutMs: 60_000, intervalMs: 1_000, description: `the approved mint created ${name}` });
+    try {
+      await ctx.step('the manifest runs My Kortix and declares `steward` ("*")', async () => {
+        await world.writeManifest('project:\n  name: example-org-wsa20\ndefault_agent: steward\nbuiltin_agents:\n  my_kortix: true\nagents:\n  steward:\n    kortix_permissions: "*"\n');
+      });
+      const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+
+      let executionId = '';
+      await ctx.step('steward asks for a key acting as itself → 202 pending_approval, always ask; no key exists yet', async () => {
+        const r = (await steward.client.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-own', acts_as: 'agent', agent: 'steward' })).status(202);
+        r.body().has('$.status', 'pending_approval').has('$.operation', 'keys.create');
+        const held = r.json<{ execution_id: string; approval_url: string | null; approval_instructions: string | null }>();
+        executionId = held.execution_id;
+        // In a session the card is where a person decides: the agent gets no bearer link to repost.
+        if (held.approval_url !== null) throw new Error(`an agent in a session got an approval link: ${held.approval_url}`);
+        if (!held.approval_instructions?.includes('approval card in this session')) throw new Error(`instructions: ${held.approval_instructions}`);
+        if (await keyNamed('wsa20-own')) throw new Error('the key exists before approval');
+      });
+
+      await ctx.step('the owner approves → Kortix runs it once, as steward: the key exists and acts as steward', async () => {
+        (await approve(executionId)).status([200, 201]);
+        const key = await waitFor(() => keyNamed('wsa20-own'), {
+          until: (k) => k !== null,
+          timeoutMs: 60_000,
+          intervalMs: 1_000,
+          description: 'the approved mint created wsa20-own',
+        }).catch(async (e) => {
+          // The held call's own outcome names why the run did not create the key.
+          const { rows } = await world.db.query(`SELECT state, outcome::text AS outcome FROM kortix.connector_held_calls WHERE execution_id = $1`, [executionId]);
+          throw new Error(`${(e as Error).message} :: held ${JSON.stringify(rows)}`);
+        });
+        if (key!.acts_as.type !== 'agent' || key!.acts_as.name !== 'steward') throw new Error(`acts_as: ${JSON.stringify(key!.acts_as)}`);
+      });
+
+      await ctx.step("the kortix connector's rules read what the gate decides: keys.create always asks (Allow is no choice), keys.list runs", async () => {
+        type Effective = { path: string; action: string; source: string; always_asks?: boolean };
+        const r = (await owner.get(`/v1/connectors/projects/${w}/connectors/kortix/policies`)).status(200);
+        const effective = r.json<{ effective: Effective[] }>().effective;
+        const create = effective.find((e) => e.path === 'keys.create');
+        const list = effective.find((e) => e.path === 'keys.list');
+        if (create?.action !== 'require_approval' || create.source !== 'always_ask' || create.always_asks !== true) throw new Error(`keys.create: ${JSON.stringify(create)}`);
+        if (list?.action !== 'always_run' || list.always_asks) throw new Error(`keys.list: ${JSON.stringify(list)}`);
+      });
+
+      await ctx.step('the owner saves a Block rule on the kortix connector (no kortix.yaml entry yet) → the rules read it, steward calling the API directly gets 403; cleared → 200', async () => {
+        const url = `/v1/connectors/projects/${w}/connectors/kortix/policies`;
+        (await owner.put(url, { policies: [{ match: 'keys.list', action: 'block' }] })).status(200);
+        const effective = (await owner.get(url)).status(200).json<{ effective: Array<{ path: string; action: string; source: string }> }>().effective;
+        const list = effective.find((e) => e.path === 'keys.list');
+        if (list?.action !== 'block' || list.source !== 'connector') throw new Error(`keys.list after Block: ${JSON.stringify(list)}`);
+        // The page and the gate are one decision: what the page shows is what a direct call gets.
+        (await steward.client.get(`/v1/workspaces/${w}/keys`)).status(403);
+        (await owner.put(url, { policies: [] })).status(200);
+        (await steward.client.get(`/v1/workspaces/${w}/keys`)).status(200);
+      });
+
+      await ctx.step("steward's own Kortix rules, as its Kortix page saves them: a set `steward` that blocks keys.list, given to steward → its direct call gets 403, from its session and with a workspace key that acts as it, while the workspace's rules still run it; access removed → 200", async () => {
+        const base = `/v1/connectors/projects/${w}/connectors/kortix`;
+        (await owner.put(`${base}/policy-sets/steward`, {})).status(200);
+        (await owner.put(`${base}/policies?policy_set=steward`, {
+          policies: [{ match: 'keys.list', action: 'block' }, { match: 'sessions.list', action: 'block' }],
+        })).status(200);
+        const access = `/v1/connectors/projects/${w}/agents/steward/access/kortix`;
+        (await owner.put(access, { accounts: [{ connection_id: null, policy_set: 'steward', default: true }] })).status(200);
+        (await steward.client.get(`/v1/workspaces/${w}/keys`)).status(403);
+        // A key that acts as steward, outside any session, runs under the same rules.
+        const minted = (await owner.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-steward-key', acts_as: 'agent', agent: 'steward' })).status(201);
+        const stewardKey = ctx.client.as(keyPrincipal(ctx.P.OWNER, minted.json<{ secret_key: string }>().secret_key, 'WSA20_STEWARD_KEY'));
+        (await stewardKey.get(`/v1/workspaces/${w}/sessions`)).status(403).body().has('$.code', 'policy_block').has('$.operation', 'sessions.list');
+        // Only steward's set blocks it: the workspace's own Kortix rules still let keys.list run.
+        const effective = (await owner.get(`${base}/policies`)).status(200).json<{ effective: Array<{ path: string; action: string }> }>().effective;
+        if (effective.find((e) => e.path === 'keys.list')?.action !== 'always_run') throw new Error('the workspace rules changed with the agent set');
+        (await owner.put(access, { accounts: [] })).status(200);
+        (await steward.client.get(`/v1/workspaces/${w}/keys`)).status(200);
+        (await stewardKey.get(`/v1/workspaces/${w}/sessions`)).status(200);
+      });
+
+      await ctx.step('steward asks for a key acting as its person → 403 agent_key_acts_as_minter at once: nothing is held, no key', async () => {
+        (await steward.client.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-me', acts_as: 'me' })).status(403).body().has('$.code', 'agent_key_acts_as_minter');
+        const { rows } = await world.db.query(
+          `SELECT count(*)::int AS n FROM kortix.connector_calls WHERE project_id = $1 AND action_path = 'keys.create' AND status = 'pending_approval'`,
+          [w],
+        );
+        if (rows[0]?.n !== 0) throw new Error(`${rows[0]?.n} call(s) held for an impossible mint`);
+        if (await keyNamed('wsa20-me')) throw new Error('an agent minted a key acting as its person');
+      });
+
+      const myKortix = await world.mintAgentSession({ agent: 'mykortix', launcher: ctx.P.OWNER });
+
+      await ctx.step('My Kortix asks for a key of its own → 400 agent_not_keyable at once: My Kortix acts as its person', async () => {
+        (await myKortix.client.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-mk-own', acts_as: 'agent', agent: 'mykortix' })).status(400).body().has('$.code', 'agent_not_keyable');
+      });
+
+      await ctx.step('My Kortix asks for a key acting as the owner; the owner approves → the key acts as the owner and works', async () => {
+        await heldThenApproved(myKortix, { name: 'wsa20-mk-me', acts_as: 'me' });
+        const key = await keyCreated('wsa20-mk-me');
+        if (key!.acts_as.type !== 'me') throw new Error(`acts_as: ${JSON.stringify(key!.acts_as)}`);
+      });
+
+      await ctx.step('My Kortix asks for an agent key for steward and a bot key; the owner approves → each acts as its principal', async () => {
+        await heldThenApproved(myKortix, { name: 'wsa20-mk-steward', acts_as: 'agent', agent: 'steward' });
+        await heldThenApproved(myKortix, { name: 'wsa20-mk-bot', acts_as: 'bot', bot: 'wsa20-ci' });
+        const agentKey = await keyCreated('wsa20-mk-steward');
+        const botKey = await keyCreated('wsa20-mk-bot');
+        if (agentKey!.acts_as.type !== 'agent' || agentKey!.acts_as.name !== 'steward') throw new Error(`agent key acts_as: ${JSON.stringify(agentKey!.acts_as)}`);
+        if (botKey!.acts_as.type !== 'bot' || botKey!.acts_as.name !== 'wsa20-ci') throw new Error(`bot key acts_as: ${JSON.stringify(botKey!.acts_as)}`);
+      });
+
+      await ctx.step('My Kortix asks for a key acting as the owner; another admin approves → refused at the run: no key acts as the owner', async () => {
+        const admin = ctx.client.as(await team.addMember('admin'));
+        await heldThenApproved(myKortix, { name: 'wsa20-mk-admin', acts_as: 'me' }, admin);
+        // The run settles within seconds; then the key must not exist.
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        if (await keyNamed('wsa20-mk-admin')) throw new Error('an admin approved a key that acts as another person');
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);
+
+flow(
+  'WS-AUTH-22',
+  {
+    domain: 'workspaces',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'PUT /v1/workspaces/:workspaceId/agents/:agentName/config',
+      'GET /v1/workspaces/:workspaceId/agents/:agentName/config',
+      'POST /v1/workspaces/:workspaceId/approvals/:executionId',
+      'PUT /v1/connectors/projects/:projectId/policies',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const world = await AgentPrincipalsWorld.open(ctx, { accountId: team.id, projectId: project.id });
+    const w = project.id;
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const title = async (agent: string) =>
+      (await owner.get(`/v1/workspaces/${w}/agents/${agent}/config`)).status(200).json<any>().block?.title as string | undefined;
+    // A PUT replaces the whole block: steward keeps its reach in every edit of itself.
+    const stewardBlock = { kortix_permissions: '*', connectors: [] };
+    const rules = async (policies: { match: string; action: string }[]) =>
+      (await owner.put('/v1/connectors/projects/:projectId/policies', { policies, defaultMode: 'allow_all' }, { params: { projectId: w }, timeoutMs: 60_000 })).status(200);
+    try {
+      await ctx.step('the manifest declares `steward` ("*") and `sales`', async () => {
+        await world.writeManifest('project:\n  name: example-org-wsa22\ndefault_agent: steward\nagents:\n  steward:\n    title: steward v1\n    kortix_permissions: "*"\n    connectors: []\n  sales:\n    title: sales v1\n');
+      });
+      const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
+
+      await ctx.step('steward configures itself → 200; its config carries the change', async () => {
+        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { ...stewardBlock, title: 'steward v2' })).status(200);
+        if ((await title('steward')) !== 'steward v2') throw new Error('steward did not change its own config');
+      });
+
+      let executionId = '';
+      await ctx.step('steward configures `sales` → 202 pending_approval (agents.config.set); sales is unchanged', async () => {
+        const r = (await steward.client.put(`/v1/workspaces/${w}/agents/sales/config`, { title: 'sales v2' })).status(202);
+        r.body().has('$.status', 'pending_approval').has('$.operation', 'agents.config.set');
+        executionId = r.json<{ execution_id: string }>().execution_id;
+        if ((await title('sales')) !== 'sales v1') throw new Error('sales changed before a person approved');
+      });
+
+      await ctx.step('the owner approves → Kortix runs it once, as steward: sales carries the change', async () => {
+        (await owner.post(`/v1/workspaces/${w}/approvals/${executionId}`, { decision: 'approve' })).status([200, 201]);
+        await waitFor(async () => title('sales'), { until: (d) => d === 'sales v2', timeoutMs: 60_000, intervalMs: 1_000, description: 'the approved held call configured sales' });
+      });
+
+      await ctx.step('workspace rule `kortix.@agents.sales: always_run` → steward configures sales → 200', async () => {
+        await rules([{ match: 'kortix.@agents.sales', action: 'always_run' }]);
+        (await steward.client.put(`/v1/workspaces/${w}/agents/sales/config`, { title: 'sales v3' })).status(200);
+        if ((await title('sales')) !== 'sales v3') throw new Error('the allowed edit did not land');
+      });
+
+      await ctx.step('workspace rule `kortix.@agents: block` → 403 agent_boundary for sales; its own config still → 200', async () => {
+        await rules([{ match: 'kortix.@agents', action: 'block' }]);
+        (await steward.client.put(`/v1/workspaces/${w}/agents/sales/config`, { title: 'sales v4' }))
+          .status(403).body().has('$.code', 'agent_boundary').has('$.source', 'boundary').has('$.operation', 'agents.config.set');
+        (await steward.client.put(`/v1/workspaces/${w}/agents/steward/config`, { ...stewardBlock, title: 'steward v3' })).status(200);
+        if ((await title('sales')) !== 'sales v3') throw new Error('a blocked edit changed sales');
+      });
+
+      await ctx.step('the boundary is for agents: the owner configures sales → 200', async () => {
+        (await owner.put(`/v1/workspaces/${w}/agents/sales/config`, { title: 'sales v5' })).status(200);
       });
     } finally {
       await world.close();

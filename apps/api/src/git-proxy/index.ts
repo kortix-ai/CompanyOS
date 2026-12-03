@@ -54,6 +54,7 @@ import {
 import { fetchUpstreamBuffered } from './upstream';
 import { auth, makeOpenApiApp } from '../openapi';
 import { loadGitProject } from '../projects/lib/git';
+import { decideAgentBoundaryFor } from '../connectors/project-policies';
 import {
   MAX_CHECKED_PUSH_BYTES,
   pushedChangedPaths,
@@ -486,6 +487,23 @@ async function gateReceivePack(
       });
     }
   }
+  // A push to the default branch lands without a merge, so nothing checks
+  // whose config it changes: an agent pushes it only when it may configure
+  // every agent (`kortix.@agents`). Otherwise its own branch and a change
+  // request, whose merge checks each agent it changes.
+  if (denials.length === 0 && toDefault.length > 0 && refCaller.agentGrant?.agent) {
+    const boundary = await decideAgentBoundaryFor(auth.project.projectId, refCaller.agentGrant, ['*']);
+    if (boundary.action !== 'always_run') {
+      for (const u of parsed.updates) {
+        denials.push({
+          ref: u.ref,
+          reason: u.ref === defaultRef
+            ? `pushing ${auth.project.defaultBranch} could change another agent's config unchecked; push your own branch and open a change request`
+            : `not pushed: ${auth.project.defaultBranch} was refused`,
+        });
+      }
+    }
+  }
   // The checks below read the pack, so only a push to the default branch is
   // buffered (up to MAX_CHECKED_PUSH_BYTES). Undefined: larger, not read whole.
   const readPack = async (): Promise<Uint8Array | null | undefined> => {
@@ -683,6 +701,9 @@ gitProxyApp.openapi(
   createRoute({
     method: 'get',
     path: '/{project}/project-snapshot',
+    operationId: 'git.project_snapshot.get',
+    'x-kortix-action': 'project.gitops.read',
+    'x-kortix-exposure': 'internal',
     ...auth, tags: ['git'],
     summary: 'Short-lived download descriptor for a prepared project snapshot archive',
     request: {

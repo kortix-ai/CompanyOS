@@ -1,12 +1,12 @@
 /**
- * Kortix's agent-identity MCP servers: MCP Streamable HTTP, JSON responses.
+ * Kortix's own MCP servers (./host.ts): MCP Streamable HTTP, JSON responses.
  *
  * `POST /<service>` with `Authorization: Bearer <the account's credential>`
  * (./state.ts). Answers `initialize`, `ping`, `tools/list` and `tools/call`;
  * HTTP 401 when the credential is missing or not this service's, so the
  * gateway marks it rejected; a tool error (`isError`) for a refused call,
- * and for every call while the workspace's flag for the service is off
- * (`agent_vault`): however the connector was added, no code is read.
+ * and for every call while the workspace's flag for a flagged service is off
+ * (the Vault: `agent_vault`): however the connector was added, no code is read.
  *
  * {@link dispatchKortixAgentMcp} is the in-process entry `../egress.ts` uses
  * for every request to `https://agent.mcp.kortix.com` (./host.ts).
@@ -15,9 +15,10 @@ import { featureDisabledBody } from '../../feature-flags/gate';
 import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import type { FeatureFlagKey } from '../../feature-flags/registry';
 import { bearerToken } from '../../shared/bearer-token';
+import { KORTIX_CALLER_HEADER, verifyCaller } from '../../shared/in-process-caller';
 import { logger } from '../../lib/logger';
 import { kortixAgentTools, toolListing } from './catalog';
-import { callerRing, UnknownCaller } from './caller';
+import { callerRing, UnknownCaller, type CallerRing } from './caller';
 import { KORTIX_CALLER_AGENT_HEADER, KORTIX_CALLER_SESSION_HEADER, KORTIX_CALLER_USER_HEADER, kortixAgentServiceForUrl, type KortixAgentService } from './host';
 import { type AccountState, decodeAccountState, InvalidAccountToken, updateAccountState } from './state';
 import { type AgentTool, ToolInputError } from './tool';
@@ -26,11 +27,20 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const SERVICE_TITLES: Record<KortixAgentService, string> = {
   vault: 'Kortix Vault',
+  kortix: 'Kortix',
+  toolbox: 'Kortix Toolbox',
 };
 
-/** The workspace flag each service ships behind. */
-const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey> = {
+/** Services that keep state per caller (a key ring per agent). */
+const SERVICE_KEEPS_RINGS: Record<KortixAgentService, boolean> = { vault: true, kortix: false, toolbox: false };
+/** The ring of a service that keeps nothing per caller: never read. */
+const NO_RING: CallerRing = { key: '', owner: '', personId: null };
+
+/** The workspace flag a service ships behind; null: it is in every workspace. */
+const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey | null> = {
   vault: 'agent_vault',
+  kortix: null,
+  toolbox: null,
 };
 
 let flagEnabled: (projectId: string, key: FeatureFlagKey) => Promise<boolean> = projectFeatureFlagEnabled;
@@ -68,21 +78,25 @@ export function setKortixAgentClockForTests(fn: (() => number) | null, wait?: (m
   sleep = wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
-async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState, caller: { sessionId: string | null; userId: string | null; agent: string | null }): Promise<Answer> {
+async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState, caller: { sessionId: string | null; userId: string | null; agent: string | null }, request: Request): Promise<Answer> {
   const name = rpc.params.name;
   if (typeof name !== 'string') return rpcError(rpc.id, -32602, 'Invalid params: name must be a tool name');
   const tool = kortixAgentTools(service).find((t) => t.name === name) as AgentTool<Record<string, unknown>> | undefined;
   if (!tool) return rpcError(rpc.id, -32602, `Unknown tool: ${name}. tools/list names the ${SERVICE_TITLES[service]} tools.`);
-  if (!(await flagEnabled(state.projectId, SERVICE_FLAGS[service]))) {
-    return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(featureDisabledBody(SERVICE_FLAGS[service]).error) } };
+  const flag = SERVICE_FLAGS[service];
+  if (flag && !(await flagEnabled(state.projectId, flag))) {
+    return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(featureDisabledBody(flag).error) } };
   }
   // Every call works in its caller's own ring (./caller.ts): one agent never sees another's keys.
-  let ring;
-  try {
-    ring = await callerRing({ projectId: state.projectId, ...caller });
-  } catch (error) {
-    if (error instanceof UnknownCaller) return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(error.message) } };
-    throw error;
+  // A service that keeps nothing per caller (Kortix, Toolbox) never reads it, so it needs no caller.
+  let ring: CallerRing = NO_RING;
+  if (SERVICE_KEEPS_RINGS[service]) {
+    try {
+      ring = await callerRing({ projectId: state.projectId, ...caller });
+    } catch (error) {
+      if (error instanceof UnknownCaller) return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(error.message) } };
+      throw error;
+    }
   }
   const args = rpc.params.arguments && typeof rpc.params.arguments === 'object' ? (rpc.params.arguments as Record<string, unknown>) : {};
   let current = state;
@@ -95,6 +109,8 @@ async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountSta
     now: () => clock(),
     sleep: (ms: number) => sleep(ms),
     ring,
+    sessionId: caller.sessionId,
+    caller: verifyCaller(request.headers.get(KORTIX_CALLER_HEADER)),
   };
   try {
     const output = await tool.run(args, ctx);
@@ -158,11 +174,17 @@ async function answer(service: KortixAgentService, request: Request): Promise<An
     case 'tools/list':
       return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: { tools: kortixAgentTools(service).map(toolListing) } } };
     case 'tools/call':
-      return callTool(service, rpc, state, {
-        sessionId: request.headers.get(KORTIX_CALLER_SESSION_HEADER) || null,
-        userId: request.headers.get(KORTIX_CALLER_USER_HEADER) || null,
-        agent: request.headers.get(KORTIX_CALLER_AGENT_HEADER) || null,
-      });
+      return callTool(
+        service,
+        rpc,
+        state,
+        {
+          sessionId: request.headers.get(KORTIX_CALLER_SESSION_HEADER) || null,
+          userId: request.headers.get(KORTIX_CALLER_USER_HEADER) || null,
+          agent: request.headers.get(KORTIX_CALLER_AGENT_HEADER) || null,
+        },
+        request,
+      );
     default:
       return rpcError(rpc.id, -32601, `Method not found: ${rpc.method}`);
   }

@@ -13,7 +13,7 @@ import {
   sharingChangeKeepsEditorAccess,
 } from '../../connectors/share';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertAgentScope, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { isAgentPrincipalActor } from '../../iam/actor';
 import { supabaseAuth } from '../../middleware/auth';
 import { RESPONSE_ISSUE_LIMIT, auth, defaultHook, errors, json, lenientBody } from '../../openapi';
@@ -169,6 +169,9 @@ export function registerSessionLookupRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{sessionId}',
+      operationId: 'sessions.lookup',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get a session by id, in any project',
       ...auth,
@@ -204,6 +207,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions',
+      operationId: 'sessions.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Create a session (start an agent task)',
       ...auth,
@@ -259,9 +265,6 @@ export function registerProjectSessionsRoutes(): void {
       }
     }
 
-    // Per-agent gate: starting a session provisions compute. A scoped agent token
-    // must hold project.session.start (no-op for human/PAT tokens).
-    assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_START);
     const requestedConnectorBindings = body.connector_bindings;
     const mayManageSystemConnections =
       requestedConnectorBindings &&
@@ -457,6 +460,11 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions',
+      operationId: 'sessions.list',
+      // The floor: the handler takes project.session.list (the inventory) or
+      // project.session.read, each checked against the agent's list too.
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List sessions of a project',
       ...auth,
@@ -724,6 +732,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}',
+      operationId: 'sessions.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get a session',
       ...auth,
@@ -746,6 +757,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/sharing',
+      operationId: 'sessions.sharing.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Set who can see a session',
       ...auth,
@@ -939,6 +953,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/sessions/{sessionId}',
+      operationId: 'sessions.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Rename a session or merge metadata into it',
       ...auth,
@@ -1088,6 +1105,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/sessions/{sessionId}',
+      operationId: 'sessions.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Delete a session (restorable until restore_until; then its content and branch are deleted)',
       ...auth,
@@ -1106,9 +1126,6 @@ export function registerProjectSessionsRoutes(): void {
 
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // Per-agent gate: tearing down a session. A scoped agent token must hold
-    // project.session.stop (no-op for human/PAT tokens).
-    assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
 
     // Stopping a session is reserved for its owner or a project manager.
     const gate = await loadLifecycleSession(
@@ -1148,6 +1165,9 @@ export function registerProjectSessionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/restore',
+      operationId: 'sessions.restore',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_STOP,
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Restore a deleted session before its restore_until',
       ...auth,
@@ -1166,7 +1186,6 @@ export function registerProjectSessionsRoutes(): void {
 
     const loaded = await loadProjectForUser(c, projectId, 'session');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
 
     const gate = await loadLifecycleSession(
       c,

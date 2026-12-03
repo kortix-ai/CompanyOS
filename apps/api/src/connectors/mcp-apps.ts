@@ -92,6 +92,8 @@ export interface McpApp {
    * My Kortix names it before the person says yes to a sign-in.
    */
   access?: string;
+  /** False while the server lacks what the app needs (a Kortix agent phone needs a phone provider). */
+  available?: () => boolean;
 }
 
 const DCR = { kind: 'dcr' } as const;
@@ -153,6 +155,10 @@ export const MCP_APPS: readonly McpApp[] = [
   {
     slug: 'kortix_vault', name: 'Kortix Vault', description: 'A password manager and authenticator for agents, like 1Password: logins, passwords, two-factor (2FA, MFA, TOTP) keys, recovery codes and secure notes, one private vault per agent.', domain: 'vault.kortix', categories: ['security'], url: kortixAgentMcpUrl('vault'), icon: 'vault', auth: NONE,
     access: 'Store logins, passwords, two-factor (TOTP) keys, recovery codes and secure notes for the sites an agent signs in to, one private vault per agent, encrypted in Kortix. The agent reads a password or a code only when it signs in.',
+  },
+  {
+    slug: 'kortix_toolbox', name: 'Kortix Toolbox', description: 'Paid tools with no sign-in: web search, page reading, images, and thousands of data tools (people, companies, SEO, social, jobs, markets), billed to credits.', domain: 'toolbox.kortix', categories: ['search'], url: kortixAgentMcpUrl('toolbox'), icon: false, auth: NONE,
+    access: 'Run paid data tools with Kortix\'s keys (search, scraping, people and company data, SEO, social, markets), billed to this workspace\'s credits.',
   },
   { slug: 'cloudflare', name: 'Cloudflare', description: 'Accounts, Workers and DNS.', domain: 'cloudflare.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.cloudflare.com/mcp', icon: true, auth: DCR },
   // Kortix's own Google MCP servers (./google): Composio-compatible tools over
@@ -224,6 +230,7 @@ export { kortixOAuthClients };
  * clients it approved: oauth2-closed-registration.ts).
  */
 export function mcpAppAvailable(app: McpApp, clients = kortixOAuthClients()): boolean {
+  if (app.available && !app.available()) return false;
   if (closedRegistrationVendorForMcpUrl(app.url)) return false;
   return app.auth.kind !== 'kortix_client' || clients.has(app.auth.client);
 }

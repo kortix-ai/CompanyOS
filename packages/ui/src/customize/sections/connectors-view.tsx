@@ -9,12 +9,9 @@ import {
   CopyIcon as Copy,
   DotsThreeIcon,
   ArrowSquareOutIcon as ExternalLink,
-  LockIcon as Lock,
   PlugIcon as Plug,
   PlusIcon as Plus,
   ShareNetworkIcon,
-  UsersIcon as Users,
-  UsersThreeIcon as UsersThree,
   XIcon as X,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -81,7 +78,7 @@ import {
   useSlackManifest,
   useSlackMode,
 } from '../../internal/hooks/channels/use-channels-installations';
-import { emptyProjectSlot, useAddAccount } from '../../internal/hooks/connectors/use-add-account';
+import { emptyProjectSlot } from '../../internal/hooks/connectors/use-add-account';
 import { useDeleteTunnelConnection } from '@kortix/sdk/react';
 import { useCopy } from '../../internal/hooks/use-copy';
 import { cn } from '../../internal/lib/utils';
@@ -118,7 +115,6 @@ import {
   waitForConnectionOAuth2,
 } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
-import { AddAccountFields } from './add-account-fields';
 import {
   type EmailInbox,
   useEmailInboxes,
@@ -158,17 +154,17 @@ import { OAuth2ApplicationFields } from './connector-oauth2-application-fields';
 import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oauth2-auto';
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
+import { AddAccountDialog } from './add-account-dialog';
 import { useAddRequest } from './use-add-request';
 import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
-import { AudienceText } from './view/audience-badge';
+import { AccountAudience, withAgentDisplayNames } from './view/audience-badge';
+import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
+import { installedConnectorLogoSource } from '../../internal/connector-logo/connector-logo-source';
 import {
   accountNeedsSignIn,
   accountVisibility,
   connectorConnectionRows,
-  type NewAccountDraft,
-  newAccountLabelTaken,
-  newAccountReady,
 } from './view/connector-connections';
 
 function SaveBar({
@@ -255,8 +251,14 @@ function ConnectionRow({
   disabled = false,
   meta,
   menuItems,
+  logo,
+  showAudience = true,
 }: {
   connection: Connection;
+  /** Who may use it, and its Share. Off where a connector's Access tab holds them. */
+  showAudience?: boolean;
+  /** The connector's logo, leading the row. */
+  logo?: ReactNode;
   /** A provider's own facts about the account, on its meta line (an inbox's address and home). */
   meta?: ReactNode;
   /** A provider's own row actions, above Disconnect (an inbox's "Who can email"). */
@@ -299,26 +301,16 @@ function ConnectionRow({
   // Only the owner of a connection may change it: your own personal connection,
   // or, for a project authorization, a project manager.
   const mayMutate = isProjectAuthorization ? canManage : isMine;
-  const visibility = accountVisibility(connection, viewerId);
-  const everyoneWithAccess = (connection.shared_with ?? []).map((share) => share.label);
+  const named = withAgentDisplayNames(connection);
+  const visibility = accountVisibility(named, viewerId);
+  const everyoneWithAccess = (named.shared_with ?? []).map((share) => share.label);
 
   const { copy } = useCopy({ successMessage: tI18nComplete.raw('text56ee71f3ece0') });
 
   return (
     <li className="flex items-center gap-3 px-4 py-3">
-      {/* Who may use it, as a glyph: neutral, so the row reads by its label. */}
-      <span
-        aria-hidden
-        className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md"
-      >
-        {visibility.kind === 'you' ? (
-          <Lock className="size-4" />
-        ) : visibility.kind === 'everyone' ? (
-          <UsersThree className="size-4" />
-        ) : (
-          <Users className="size-4" />
-        )}
-      </span>
+      {/* The connector's logo, as on every account row (an agent's Connectors). */}
+      {logo ? <span className="shrink-0">{logo}</span> : null}
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-sm font-medium">{connection.label}</span>
@@ -329,9 +321,6 @@ function ConnectionRow({
           )}
         </div>
         <InlineMeta>
-          {/* Who may use this account. Plain text: the row's one meta line,
-              not a chip beside the name. The hint lists every name. */}
-          <AudienceText visibility={visibility} labels={everyoneWithAccess} />
           {meta}
           {/* Listed only because the caller manages the project's connections. */}
           {connection.usable === false ? tSharing('notSharedWithYou') : null}
@@ -366,6 +355,12 @@ function ConnectionRow({
               row menu copies it. */}
         </InlineMeta>
       </div>
+      {/* Who may use it: its own column, as on every account row. The hint lists every name. */}
+      {showAudience ? (
+        <span className="hidden w-48 shrink-0 sm:block">
+          <AccountAudience visibility={visibility} labels={everyoneWithAccess} />
+        </span>
+      ) : null}
       {/* Share and the row menu: one control group, so the pair reads as one
           set of actions for this account. */}
       {/* An account that never finished signing in (an abandoned OAuth flow)
@@ -380,7 +375,7 @@ function ConnectionRow({
         </Button>
       ) : null}
       <ButtonGroup className="shrink-0">
-        {onShare && mayMutate ? (
+        {showAudience && onShare && mayMutate ? (
           // Your own private account is shared by turning it into a shared one,
           // which needs the same right as creating a shared account.
           isProjectAuthorization || canManage ? (
@@ -413,7 +408,7 @@ function ConnectionRow({
             </Hint>
           )
         ) : null}
-        <ButtonGroupSeparator className="bg-border" />
+        {showAudience && onShare && mayMutate ? <ButtonGroupSeparator className="bg-border" /> : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -483,12 +478,6 @@ function ConnectionRow({
  * always the caller's own. Another member's private account is not visible
  * here and is not meant to be.
  */
-const EMPTY_NEW_ACCOUNT: NewAccountDraft = {
-  label: '',
-  audience: 'private',
-  picked: { memberIds: [], groupIds: [] },
-};
-
 export function ConnectionsList({
   projectId,
   connector,
@@ -504,11 +493,15 @@ export function ConnectionsList({
   addRequest = 0,
   onAddRequestHandled,
   disabled = false,
+  showAudience = true,
 }: {
   projectId: string;
   connector: AdminConnector;
   displayName: string;
   canManageConnections: boolean;
+  /** Each row says who may use it and offers Share. Off where the connector's
+   *  Access tab holds who may use each account; the list is then credentials only. */
+  showAudience?: boolean;
   /** Sits beside the "Accounts" title (the page's ⓘ). Omitted in the modal. */
   titleAddon?: ReactNode;
   /** Add account's button style. The connector page makes it its primary action. */
@@ -639,23 +632,6 @@ export function ConnectionsList({
   // everyone in the project, or picked people and groups. The connector
   // profile itself is always the project's.
   const [addOpen, setAddOpen] = useState(false);
-  const [draft, setDraft] = useState<NewAccountDraft>(EMPTY_NEW_ACCOUNT);
-  // The proposed name is the next free one. Right after Install the dialog
-  // opens before this account list has loaded, so the proposal follows the
-  // list until the user types a name of their own.
-  const [labelEdited, setLabelEdited] = useState(false);
-  const closeAdd = () => setAddOpen(false);
-  const addAccount = useAddAccount({
-    projectId,
-    connector,
-    displayName,
-    onAdded: () => {
-      closeAdd();
-      refresh();
-    },
-    onCredential: openCredential,
-  });
-  const adding = addAccount.pending;
   const openAdd = () => {
     if (isComputer) {
       setComputerOpen(true);
@@ -669,21 +645,9 @@ export function ConnectionsList({
       setPhoneOpen(true);
       return;
     }
-    // "Everyone in this workspace" for a person who may share, as model keys
-    // default: a trigger runs only on a shared account. "Only you" otherwise.
-    setDraft({ ...EMPTY_NEW_ACCOUNT, audience: canManageConnections ? 'project' : 'private', label: addAccount.proposedLabel() });
-    setLabelEdited(false);
     setAddOpen(true);
   };
-  const proposedLabel = addAccount.proposedLabel();
-  if (addOpen && !labelEdited && draft.label !== proposedLabel) setDraft({ ...draft, label: proposedLabel });
   useAddRequest(addRequest, openAdd, onAddRequestHandled);
-  const labelTaken = newAccountLabelTaken(draft, rows);
-  const canSubmitAdd =
-    !disabled && !adding && newAccountReady(draft, rows, { canManageConnections, accountId });
-  const submitAdd = () => {
-    if (canSubmitAdd) addAccount.submit(draft);
-  };
   const setDefault = useMutation({
     mutationFn: (connectionId: string) => setDefaultConnection(projectId, connectionId),
     onSuccess: () => {
@@ -764,6 +728,7 @@ export function ConnectionsList({
     <ConnectionRow
       key={connection.connection_id}
       connection={connection}
+      logo={<ConnectorLogo source={installedConnectorLogoSource(connector)} size="md" />}
       // An array, not a fragment: InlineMeta separates its children, and a
       // fragment is one child (address and home ran together).
       meta={
@@ -809,6 +774,7 @@ export function ConnectionsList({
       onSetCredential={setCredential ? () => setCredential(connection) : undefined}
       onConnect={onConnect ? () => onConnect(connection) : undefined}
       needsSignIn={!isEmail && !isPhone && accountNeedsSignIn(connection, connector)}
+      showAudience={showAudience}
       signsIn={signsIn || isManagedConnectorProvider(connector.provider)}
       onShare={
         accountId
@@ -905,53 +871,19 @@ export function ConnectionsList({
         />
       ) : null}
 
-      <Modal
-        open={addOpen}
-        onOpenChange={(open) => {
-          if (!open && !adding) closeAdd();
-        }}
-      >
-        <ModalContent className="lg:max-w-md">
-          <ModalHeader>
-            <ModalTitle>{tSharing('addAccountTitle', { connector: displayName })}</ModalTitle>
-            <ModalDescription>{tSharing('addAccountDescription')}</ModalDescription>
-          </ModalHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitAdd();
-            }}
-          >
-            <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">
-              <AddAccountFields
-                projectId={projectId}
-                value={draft}
-                onChange={(next) => {
-                  if (next.label !== draft.label) setLabelEdited(true);
-                  setDraft(next);
-                }}
-                labelTaken={labelTaken}
-                canManageConnections={canManageConnections}
-                accountId={accountId}
-                everyoneLabel={everyoneLabel}
-                // Kortix mints a platform account's credential: there is no next step.
-                hint={connector.credentialSource === 'platform' ? undefined : tI18nComplete.raw('text99953938d987')}
-                disabled={adding || disabled}
-                autoFocus
-              />
-            </ModalBody>
-            <ModalFooter className="sm:justify-between">
-              <Button type="button" variant="outline-ghost" onClick={closeAdd} disabled={adding}>
-                {tI18nComplete.raw('text19766ed6ccb2')}
-              </Button>
-              <Button type="submit" disabled={!canSubmitAdd}>
-                {adding ? <Loading className="size-4 shrink-0" /> : null}
-                {tI18nComplete.raw('text31fbef162594')}
-              </Button>
-            </ModalFooter>
-          </form>
-        </ModalContent>
-      </Modal>
+      {/* Add account: the same dialog an agent's Connectors table opens. */}
+      {!isComputer && !isEmail ? (
+        <AddAccountDialog
+          projectId={projectId}
+          connector={connector}
+          displayName={displayName}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          canManageConnections={canManageConnections}
+          onAdded={refresh}
+          onCredential={openCredential}
+        />
+      ) : null}
 
       <Modal
         open={renameTarget !== null}

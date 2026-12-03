@@ -71,6 +71,9 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/data-boundary',
+      operationId: 'workspaces.data_boundary.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['accounts'],
       summary: "The account's EU data boundary and where each part of its data is",
       ...auth,
@@ -93,6 +96,9 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/data-boundary',
+      operationId: 'workspaces.data_boundary.set',
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Turn the EU data boundary on or off',
       description:
@@ -163,6 +169,10 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/data-boundary/delete-sessions',
+      operationId: 'workspaces.data_boundary.sessions.delete',
+      // Deleting sessions to meet the boundary is a person's decision, as setting the boundary is.
+      'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Delete the sessions that keep a sandbox outside the EU',
       description:

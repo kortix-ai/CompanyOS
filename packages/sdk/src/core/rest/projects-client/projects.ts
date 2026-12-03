@@ -163,6 +163,8 @@ export type FeatureFlagKey =
   | 'change_request_automerge'
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   | 'agent_vault'
+  /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
+  | 'untrusted_sessions'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -237,6 +239,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'config_volume',
   'change_request_automerge',
   'agent_vault',
+  'untrusted_sessions',
 ] as const;
 
 /**

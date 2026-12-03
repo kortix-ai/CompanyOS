@@ -41,7 +41,7 @@ import {
   stringValue,
 } from '../connector-gateway/io.ts';
 import { saveCallerOnly } from '../connector-gateway/caller-only.ts';
-import { saveResult } from '../connector-gateway/result-spill.ts';
+import { saveFileOutput, saveResult } from '../connector-gateway/result-spill.ts';
 import { resolveProjectId } from '../project-link.ts';
 import { tokenRejectedLine } from '../command-helpers.ts';
 import { fromWorkspaceAlias } from '../command-argv.ts';
@@ -334,7 +334,8 @@ async function call({ args, flags, repeated }: Invocation): Promise<void> {
   const secretsPath = stringValue(flags['secrets-to']);
   const printed = secretsPath ? await saveCallerOnly(result, resolve(secretsPath)) : result;
   const outPath = stringValue(flags.out);
-  out(outPath ? await saveResult(printed, resolve(outPath)) : printed);
+  const file = await saveFileOutput(printed, outPath ? resolve(outPath) : undefined);
+  out(file ?? (outPath ? await saveResult(printed, resolve(outPath)) : printed));
 }
 
 async function upload({ args, flags }: Invocation): Promise<void> {

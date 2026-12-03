@@ -1,13 +1,14 @@
 /** Change request resolution: merge, close, and reopen. */
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
-import { agentMayPerform, assertAgentScope, getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { agentListAllows, getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { logger } from '../../lib/logger';
 import { refusesSelfMerge, secretMergeRefusal } from '../change-request-policy';
 // Its own module, not the `../git` barrel: several route suites replace the
 // barrel wholesale with `mock.module`.
 import { classifyMerge, type MergeClassification } from '../change-request-governance';
 import { assertNoGrantEscalation } from '../../iam/agent-grant-ceiling';
+import { decideAgentBoundaryFor } from '../../connectors/project-policies';
 import { actorOf } from '../../iam/actor';
 import { actsAsFullIdentity } from '../../iam/person-credential';
 import { auth, boundedIssues, errors, json, lenientBody } from '../../openapi';
@@ -54,6 +55,9 @@ export function registerChangeRequestActionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/change-requests/{crId}/merge',
+      operationId: 'change_requests.merge',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+      'x-kortix-exposure': 'agent',
       tags: ['change-requests'],
       summary: 'Merge a change request',
       ...auth,
@@ -97,7 +101,6 @@ export function registerChangeRequestActionsRoutes(): void {
       // manifest still spelling it that way is rewritten on input by
       // `canonicalizeGrantActions`. Non-agent tokens (human dashboard / laptop
       // CLI) pass through.
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
 
       const cr = await getCrById(crId, projectId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
@@ -105,15 +108,15 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json({ error: `Change request is ${cr.status}` }, 409);
       }
 
-      // An explicit agent grant permits self merge. Ungoverned sessions keep the
-      // original protection because a null grant makes assertAgentScope a no-op.
+      // An explicit agent grant permits self merge. A session with no list
+      // (ungoverned) keeps the protection.
       const agentGrant = getAgentGrant(c);
       if (
         refusesSelfMerge({
           actingSessionId: (c.get('sessionId') as string | null | undefined) ?? null,
           originSessionId: cr.originSessionId ?? null,
           hasExplicitMergeGrant: agentGrant !== null
-            && agentMayPerform(agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE),
+            && agentListAllows(agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE),
         })
       ) {
         return c.json(
@@ -178,6 +181,26 @@ export function registerChangeRequestActionsRoutes(): void {
         }
         // And a merging agent grants only what it holds (iam/agent-grant-ceiling.ts).
         await assertNoGrantEscalation(c, projectId, change.grantsBefore, change.grantsAfter);
+        // And a merging agent configures another agent only as its settings
+        // allow (`kortix.@agents`); a merge it could not read may change any.
+        if (agentGrant?.agent) {
+          const targets = change.agentsChanged ?? ['*'];
+          const boundary = await decideAgentBoundaryFor(projectId, agentGrant, targets);
+          if (boundary.action !== 'always_run') {
+            const others = targets.filter((name) => name !== agentGrant.agent);
+            return c.json(
+              {
+                error:
+                  `Change request #${cr.number} changes ${others.includes('*') ? 'config this agent could not check' : `the config of ${others.join(', ')}`}. ` +
+                  'A person merges it, or allows this agent under "Configure other agents" on its Kortix page.',
+                code: 'agent_boundary',
+                decision: boundary.action,
+                agents: others,
+              },
+              403,
+            );
+          }
+        }
 
         // Secret check: a key the change's commits add would reach the base
         // branch and its history, and a change the scan could not read in full
@@ -468,6 +491,9 @@ export function registerChangeRequestActionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/change-requests/{crId}/close',
+      operationId: 'change_requests.close',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
+      'x-kortix-exposure': 'agent',
       tags: ['change-requests'],
       summary: 'Close a change request',
       ...auth,
@@ -487,7 +513,6 @@ export function registerChangeRequestActionsRoutes(): void {
       // Managing a CR's lifecycle is part of the change-request capability,
       // `project.gitops.push`, for humans and agents alike.
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
 
       const cr = await getCrById(crId, projectId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
@@ -515,6 +540,9 @@ export function registerChangeRequestActionsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/change-requests/{crId}/reopen',
+      operationId: 'change_requests.reopen',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
+      'x-kortix-exposure': 'agent',
       tags: ['change-requests'],
       summary: 'Reopen a change request',
       ...auth,
@@ -534,7 +562,6 @@ export function registerChangeRequestActionsRoutes(): void {
       // Managing a CR's lifecycle is part of the change-request capability,
       // `project.gitops.push`, for humans and agents alike.
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
-      assertAgentScope(c, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
 
       const cr = await getCrById(crId, projectId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);

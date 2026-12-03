@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1935,
-  "aliases": 745,
+  "count": 1943,
+  "aliases": 766,
   "routes": [
     {
       "method": "GET",
@@ -1682,6 +1682,21 @@
       "path": "/v1/connectors/oauth2/client-metadata.json"
     },
     {
+      "method": "GET",
+      "path": "/v1/connectors/projects/:workspaceId/access",
+      "aliasOf": "/v1/connectors/workspaces/:workspaceId/access"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/projects/:workspaceId/agents/:agentName/access",
+      "aliasOf": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/connectors/projects/:workspaceId/agents/:agentName/access/:slug",
+      "aliasOf": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access/:slug"
+    },
+    {
       "method": "POST",
       "path": "/v1/connectors/projects/:workspaceId/attachments",
       "aliasOf": "/v1/connectors/workspaces/:workspaceId/attachments"
@@ -1720,6 +1735,11 @@
       "method": "DELETE",
       "path": "/v1/connectors/projects/:workspaceId/connectors/:slug",
       "aliasOf": "/v1/connectors/workspaces/:workspaceId/connectors/:slug"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/projects/:workspaceId/connectors/:slug/access",
+      "aliasOf": "/v1/connectors/workspaces/:workspaceId/connectors/:slug/access"
     },
     {
       "method": "GET",
@@ -1891,6 +1911,18 @@
       "path": "/v1/connectors/webhook/pipedream"
     },
     {
+      "method": "GET",
+      "path": "/v1/connectors/workspaces/:workspaceId/access"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access/:slug"
+    },
+    {
       "method": "POST",
       "path": "/v1/connectors/workspaces/:workspaceId/attachments"
     },
@@ -1921,6 +1953,10 @@
     {
       "method": "DELETE",
       "path": "/v1/connectors/workspaces/:workspaceId/connectors/:slug"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/workspaces/:workspaceId/connectors/:slug/access"
     },
     {
       "method": "GET",

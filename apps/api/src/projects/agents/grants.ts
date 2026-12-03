@@ -2,7 +2,7 @@ import type { EnvironmentNetwork } from '@kortix/shared/sandbox';
 import type { AgentGrant } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { agentMayPerform, canonicalizeGrantActions, canonicalizeGrantConnectors } from '../../iam/agent-scope';
+import { agentListAllows, canonicalizeGrantActions, canonicalizeGrantConnectors } from '../../iam/agent-scope';
 import type { GitBackedProject } from '../git';
 import { disabledMyKortixAgentGrant, myKortixAgentGrant } from '../lib/my-kortix-agent';
 import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
@@ -243,7 +243,7 @@ export function grantFromLoadedAgents(agentName: string, loaded: LoadedAgents): 
  * launching person's `project.file.read`.
  */
 export function agentGrantAllowsRepository(agentName: string, loaded: LoadedAgents): boolean {
-  return agentMayPerform(canonicalizeGrantActions(grantFromLoadedAgents(agentName, loaded)), PROJECT_ACTIONS.PROJECT_GITOPS_READ);
+  return agentListAllows(canonicalizeGrantActions(grantFromLoadedAgents(agentName, loaded)), PROJECT_ACTIONS.PROJECT_GITOPS_READ);
 }
 
 /**

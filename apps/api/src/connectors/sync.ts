@@ -1,8 +1,12 @@
 import { customMcpIconForSync } from './connector-icons-live';
 import { hasPhoneNumbers } from '../channels/phone/numbers';
 import { createHash } from 'node:crypto';
+import { kortixAgentMcpUrl, kortixAgentServiceForUrl, TOOLBOX_CONNECTOR_SLUG } from './kortix-agent/host';
 import { kortixAgentTools, toolListing } from './kortix-agent/catalog';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { kortixToolsReady } from './kortix-agent/kortix';
+import { invalidateRequestMemo } from '../lib/request-context';
+import { projectPoliciesMemoKey } from './project-policies';
+import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { connectorConnections, connectorActions, connectorPolicies, connectorPolicySets, connectors, connectorProjectPolicies, connectorProjectSettings, connectorSyncFences, projectSessionConnectorBindings, tunnelConnections } from '@kortix/db';
 /**
  * Connector materialization sweep — read `connectors:` from kortix.yaml,
@@ -118,7 +122,8 @@ function builtCatalog(spec: ConnectorSpec): { actions: NormalizedAction[]; serve
   if (spec.provider === 'computer') return { actions: computerCatalog(), server: null };
   // Kortix's agent-identity servers run in this process (kortix-agent/catalog.ts).
   const agentService = spec.provider === 'mcp' && spec.url ? kortixAgentServiceForUrl(spec.url) : null;
-  if (agentService) return { actions: normalizeMcp(kortixAgentTools(agentService).map(toolListing) as any[]), server: spec.url! };
+  // `kortix` operation ids are dotted (`sessions.list`): normalized as written.
+  if (agentService) return { actions: normalizeMcp(kortixAgentTools(agentService).map(toolListing) as any[], { dotted: agentService === 'kortix' }), server: spec.url! };
   return null;
 }
 
@@ -620,6 +625,8 @@ async function syncProjectConnectorsFenced(
   // (the parser rejects `provider="computer"`). Every existing one stays
   // materialized, which also keeps its native catalog current after a code change.
   const computerSpecs = await existingComputerConnectorSpecs(projectId, declaredSpecs);
+  // The platform connectors are in every project (`kortix`, `kortix_toolbox`), declared or not.
+  declaredSpecs = withPlatformConnectors(declaredSpecs);
   const specs = [...declaredSpecs, ...channelSpecs, ...computerSpecs];
   // The summary must agree with `connectors ls` (KRTX-2669): the list applies
   // two hiding predicates (`hideMachinelessComputers` and `hideSupersededSlack`,
@@ -668,13 +675,11 @@ async function syncProjectConnectorsFenced(
       .map((identifier) => confineSharedProjectSecretToConnector(projectId, identifier)),
   );
 
-  // No readable manifest AND nothing installed → bail WITHOUT deleting (a
-  // transient git error must never wipe a project's connectors).
+  // No readable manifest AND nothing installed: say so, and materialize only
+  // `kortix`. Deletions below need a readable manifest, so a transient git
+  // error never wipes a project's connectors.
   if (!manifest && channelSpecs.length === 0 && computerSpecs.length === 0) {
-    return {
-      synced: 0,
-      errors: [{ slug: '(manifest)', error: 'kortix.yaml not found or unreadable' }],
-    };
+    errors.push({ slug: '(manifest)', error: 'kortix.yaml not found or unreadable' });
   }
 
   const existing = await db
@@ -737,6 +742,11 @@ async function syncProjectConnectorsFenced(
         }
       }
       const ex = existingBySlug.get(spec.slug);
+      // The `kortix` tool list is the route registry, which app.ts installs
+      // after mounting every route. Before that it is empty: never store an
+      // empty Kortix catalog over a whole one. The next pass syncs it.
+      const kortixNotReady = spec.provider === 'mcp' && !!spec.url && kortixAgentServiceForUrl(spec.url) === 'kortix' && !kortixToolsReady();
+      if (kortixNotReady && !ex) return;
       // Cheap reconcile: when the connector's catalog-affecting fields are
       // unchanged (hash match) and it last materialized cleanly, skip the
       // network catalog fetch. The DB row's cheap fields (name/enabled/
@@ -745,7 +755,7 @@ async function syncProjectConnectorsFenced(
       // catalog is built from our own code, and its stored hash covers that
       // catalog (`storedManifestHash`): a release that adds a Slack, Teams,
       // email or computer action re-materializes every such connector once.
-      const catalogUnchanged = shouldReuseConnectorCatalog({
+      const catalogUnchanged = kortixNotReady || shouldReuseConnectorCatalog({
         force: opts.force === true,
         hasExisting: !!ex,
         existingStatus: ex?.status ?? null,
@@ -1203,6 +1213,56 @@ const LEGACY_EMPTY_COMPUTER_PROFILE = {
   computer_accounts_backfilled: true,
 } as const;
 
+/**
+ * The platform connectors, in every project, declared or not: `kortix` (the
+ * Kortix API, kortix-agent/kortix.ts) and `kortix_toolbox` (Kortix Toolbox,
+ * kortix-agent/toolbox.ts: web search, page reading, images and paid data
+ * tools; the built-in web tools call it). A kortix.yaml entry with the same
+ * slug keeps its rules and policy sets; the server, provider and auth are
+ * always Kortix's own. A paid catalog call asks a person until a rule says
+ * otherwise.
+ */
+export const PLATFORM_CONNECTORS = [
+  { slug: KORTIX_CONNECTOR_SLUG, service: 'kortix', name: 'Kortix', defaultPolicies: [] as ConnectorSpec['policies'] },
+  {
+    slug: TOOLBOX_CONNECTOR_SLUG,
+    service: 'toolbox',
+    name: 'Kortix Toolbox',
+    defaultPolicies: [{ match: 'call_tool', action: 'require_approval' }] as ConnectorSpec['policies'],
+  },
+] as const;
+
+export function withPlatformConnectors(declared: ConnectorSpec[]): ConnectorSpec[] {
+  const platform = PLATFORM_CONNECTORS.map(({ slug, service, name, defaultPolicies }): ConnectorSpec => {
+    const own = declared.find((spec) => spec.slug === slug);
+    return {
+      slug,
+      path: own?.path ?? `platform: ${slug}`,
+      name,
+      enabled: true,
+      provider: 'mcp',
+      credentialMode: 'shared',
+      authorizationStrategy: 'project',
+      sensitive: false,
+      app: null,
+      account: null,
+      url: kortixAgentMcpUrl(service),
+      transport: 'http',
+      endpoint: null,
+      baseUrl: null,
+      platform: null,
+      spec: null,
+      // The account's minted credential (kortix-agent/state.ts), as every Kortix-built server takes it.
+      auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer', secret: null },
+      headers: {},
+      policies: own ? own.policies : [...defaultPolicies],
+      ...(own?.policySets ? { policySets: own.policySets } : {}),
+    };
+  });
+  const slugs = new Set<string>(PLATFORM_CONNECTORS.map((c) => c.slug));
+  return [...declared.filter((spec) => !slugs.has(spec.slug)), ...platform];
+}
+
 function computerConnectorSpec(input: {
   slug: string;
   name: string;
@@ -1499,7 +1559,7 @@ export async function resolveCatalog(
         };
       }
       case 'mcp': {
-        // Kortix's agent-identity servers: the tool list is code, no credential or network needed.
+        // Kortix's own servers: the tool list is code, no credential or network needed.
         const built = builtCatalog(spec);
         if (built) return built;
         assertAllowedEndpointUrl(spec.url!);
@@ -1789,6 +1849,8 @@ export async function reconcileProjectPolicies(
 ): Promise<void> {
   // One transaction: the gateway reads these rows on every call, so a delete
   // committed ahead of its insert served calls with no project `block` rule.
+  // A later read in this request (the PUT that wrote them answers with them) reads the new rows.
+  invalidateRequestMemo(projectPoliciesMemoKey(projectId));
   await withConnectorSyncWrite(fence, PROJECT_POLICY_SCOPE, async (tx) => {
     await tx
       .delete(connectorProjectPolicies)

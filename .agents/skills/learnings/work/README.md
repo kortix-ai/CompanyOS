@@ -18,6 +18,8 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`kortix-surface/`](kortix-surface/README.md) | built on branch `kortix-surface` (phases 1–7, not merged): one operation catalog, agent rules enforced by the API (allow, ask, block, untrusted sessions, HUMAN_ONLY always asks), the `kortix` connector, SDK `callOperation`, MCP operation verbs, generated CLI commands |
+| [`browser-identity/`](browser-identity/README.md) | parked 2026-11-27: the whole browser profile on a Platinum volume, a copy per session on a fork, a merge that repairs divergence, loadable named profiles; with a Platinum Browsers refactor |
 | [`eu-data-boundary/`](eu-data-boundary/README.md) | in progress (started 2026-12-02): one switch per account keeps its data in the EU; every non-EU Kortix feature answers 403 `data_boundary`; models stay usable with a warning; hosting waits for the Frankfurt move, workspace config for Config Volume, dictation for the Mistral EU route |
 | [`config-volume/`](config-volume/README.md) | in progress (started 2026-12-02): workspace config moves from git to one versioned Platinum volume per workspace; auto-merge of change requests under the permission `project.config.automerge`; flags `config_volume` and `change_request_automerge`; P0 and P1 in flight |
 | [`everything-is-a-connector/`](everything-is-a-connector/README.md) | parked, intent only (Marko, 2026-12-03): every capability and every config surface (secrets, sandbox templates) behind the connector mechanism for one enforcement point; D1–D4 open |

@@ -1,6 +1,8 @@
 /**
- * Kortix's own agent-identity MCP servers: today Kortix Vault, the password
- * manager and authenticator an agent uses as its own. Served by this API in-process, like the
+ * Kortix's own MCP servers: Kortix Vault, the password manager and
+ * authenticator an agent uses as its own; Kortix Toolbox (paid tools, no
+ * sign-in); and `kortix` (the Kortix API itself, acting as the caller). Served
+ * by this API in-process, like the
  * Google servers (../google/host.ts): `../egress.ts` hands every request for
  * {@link KORTIX_AGENT_MCP_ORIGIN} to `dispatchKortixAgentMcp`, and the name
  * does not resolve in DNS, so a request that bypassed the egress fails closed.
@@ -24,10 +26,13 @@ export const KORTIX_CALLER_USER_HEADER = 'x-kortix-caller-user';
 /** The agent an agent's token (an agent key, no session) acts as; empty otherwise. */
 export const KORTIX_CALLER_AGENT_HEADER = 'x-kortix-caller-agent';
 
-export const KORTIX_AGENT_SERVICES = ['vault'] as const;
+export const KORTIX_AGENT_SERVICES = ['vault', 'kortix', 'toolbox'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
 
 const SERVICE_SET: ReadonlySet<string> = new Set(KORTIX_AGENT_SERVICES);
+
+/** Kortix Toolbox's connector slug: a platform connector in every project (sync.ts). */
+export const TOOLBOX_CONNECTOR_SLUG = 'kortix_toolbox';
 
 /** Earlier names of a service: the Vault was Kortix Vault until 2026-12-02. */
 const SERVICE_ALIASES: Readonly<Record<string, KortixAgentService>> = { authenticator: 'vault' };
@@ -35,6 +40,8 @@ const SERVICE_ALIASES: Readonly<Record<string, KortixAgentService>> = { authenti
 /** The connector slug each service installs as. */
 export const KORTIX_AGENT_SLUGS: Record<KortixAgentService, string> = {
   vault: 'kortix_vault',
+  kortix: 'kortix',
+  toolbox: TOOLBOX_CONNECTOR_SLUG,
 };
 
 export function kortixAgentMcpUrl(service: KortixAgentService): string {
@@ -53,6 +60,19 @@ export function kortixAgentServiceForUrl(url: string | URL): KortixAgentService 
   const service = parsed.pathname.replace(/^\/+|\/+$/g, '');
   if (SERVICE_SET.has(service)) return service as KortixAgentService;
   return SERVICE_ALIASES[service] ?? null;
+}
+
+/** The platform connectors in every project (sync.ts `withPlatformConnectors`), by slug. */
+const PLATFORM_CONNECTOR_SERVICES: Readonly<Record<string, KortixAgentService>> = { kortix: 'kortix', [TOOLBOX_CONNECTOR_SLUG]: 'toolbox' };
+
+/**
+ * The kortix.yaml entry a platform connector gets when a person first saves a
+ * rule on it: the slug, provider and server sync uses anyway. Null for any
+ * other slug.
+ */
+export function platformConnectorEntry(slug: string): Record<string, unknown> | null {
+  const service = PLATFORM_CONNECTOR_SERVICES[slug];
+  return service ? { slug, provider: 'mcp', url: kortixAgentMcpUrl(service) } : null;
 }
 
 /**

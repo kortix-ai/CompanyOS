@@ -1,9 +1,11 @@
 import { areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
+import type { AgentGrant } from '@kortix/db';
 import { type DefaultMode, type ProjectPolicySpec, extractProjectPolicies, projectPoliciesToManifestEntries, projectPolicySettingsToManifest, type ConnectorPolicyAction, type ConnectorPolicySpec, extractConnectors, extractAgents, grantsByAgent, loadManifestForEdit } from '../projects/surface';
 import { type RulesMatrix, rulesMatrix } from './agent-rules-matrix';
 import { normalizeConditions } from './policy';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { loadRow, mutateProjectConnectorManifest, type CrudResult } from './manifest-mutation';
+import { platformConnectorEntry } from './kortix-agent/host';
 
 const CONNECTOR_POLICY_ACTIONS: readonly ConnectorPolicyAction[] = [
   'always_run',
@@ -99,6 +101,17 @@ function cleanRules(
 }
 
 /**
+ * A platform connector (`kortix`, `kortix_toolbox`) is in every project with
+ * no kortix.yaml entry: the first rule a person saves on it adds the entry to
+ * `current`. Null for any other slug.
+ */
+function withPlatformEntry(current: Record<string, unknown>[], slug: string): Record<string, unknown> | null {
+  const entry = platformConnectorEntry(slug);
+  if (entry) current.push(entry);
+  return entry;
+}
+
+/**
  * Replace a connector's rules in kortix.yaml, commit, re-sync (→
  * connector_policies / connector_policy_sets, which the gateway enforces).
  * Without `policySet` it replaces the base `policies:`; with it, the rules of
@@ -123,7 +136,7 @@ export async function setConnectorPoliciesInManifest(
     `the connector ${slug} policies were being updated`,
     (manifest) => {
       const current = connectorEntries(manifest);
-      const entry = current.find((candidate) => candidate?.slug === slug);
+      const entry = current.find((candidate) => candidate?.slug === slug) ?? withPlatformEntry(current, slug);
       if (!entry) return { ok: false, error: 'connector not found', status: 404 };
 
       if (policySet) {
@@ -223,7 +236,7 @@ function policySetTarget(
   | { ok: true; current: Record<string, unknown>[]; entry: Record<string, unknown> }
   | ReturnType<typeof policySetError> {
   const current = connectorEntries(manifest);
-  const entry = current.find((candidate) => candidate?.slug === slug);
+  const entry = current.find((candidate) => candidate?.slug === slug) ?? withPlatformEntry(current, slug);
   if (!entry) return policySetError(404, 'connector_not_found', 'connector not found');
   const provider = typeof entry.provider === 'string' ? entry.provider.trim().toLowerCase() : '';
   if ((POLICY_SETS_UNSUPPORTED_PROVIDERS as readonly string[]).includes(provider)) {
@@ -490,6 +503,18 @@ export async function rulesMatrixFromManifest(projectId: string): Promise<RulesM
   if (!row) return null;
   const manifest = await loadManifestForEdit(row).catch(() => null);
   if (!manifest) return null;
+  return rulesMatrixOf(manifest);
+}
+
+/** Every declared agent's grant from kortix.yaml, by name. Null: no project, or the manifest cannot be read. */
+export async function manifestAgentGrantsFor(projectId: string): Promise<Map<string, AgentGrant> | null> {
+  const row = await loadRow(projectId);
+  if (!row) return null;
+  const manifest = await loadManifestForEdit(row).catch(() => null);
+  return manifest ? grantsByAgent(extractAgents(manifest)) : null;
+}
+
+function rulesMatrixOf(manifest: Awaited<ReturnType<typeof loadManifestForEdit>>): RulesMatrix {
   const connectors = connectorEntries(manifest)
     .filter((entry) => typeof entry?.slug === 'string')
     .map((entry) => ({

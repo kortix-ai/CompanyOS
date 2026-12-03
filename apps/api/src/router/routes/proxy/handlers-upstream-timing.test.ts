@@ -33,7 +33,7 @@ mock.module('../../../config', () => ({
   config: { KORTIX_BILLING_INTERNAL_ENABLED: true },
 }));
 
-mock.module('./helpers', () => ({
+const helpersMock = () => ({
   webSearchDataBoundaryRefusal: async () => null,
   tryAuthenticate: async () => ({ isKortixUser: true, accountId: 'acct-synthetic' }),
   buildForwardHeaders: () => new Headers(),
@@ -50,7 +50,10 @@ mock.module('./helpers', () => ({
   },
   refundToolReservation: async () => undefined,
   injectApiKey: (_s: unknown, _h: Headers, body: unknown) => body,
-}));
+});
+mock.module('./helpers', helpersMock);
+// The billed call reads these from the proxy-billing service; the same fakes stand in there.
+mock.module('../../services/proxy-billing', helpersMock);
 
 const { handleProxy } = await import('./handlers');
 

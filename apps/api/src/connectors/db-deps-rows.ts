@@ -1,7 +1,9 @@
 /** Connector row reads shared by the DB-backed deps: auth/headers/base URL of a row, its connected state, the active connection, and the policy loaders. */
+import type { AgentConnectorAccessEntry } from '@kortix/db';
 import { hasPhoneNumbers, loadPhoneNumberAccountForNumber } from '../channels/phone/numbers';
 import {
   connectorActions,
+  connectorConnections,
   connectorPolicies,
   connectorPolicySets,
   connectors,
@@ -18,8 +20,13 @@ import {
   loadTelegramInstall,
   loadDiscordInstall,
 } from '../channels/install-store';
-import { callPolicySetOf, principalMayUseConnector } from './principal-access';
-import { canonicalConnectorAlias, resolveSessionConnectorConnection } from '../projects/lib/session-connector-bindings';
+import { callPolicySetOf, deciderGrantOf, principalMayUseConnector } from './principal-access';
+import { accessEntriesFor, pickAccessAccount } from '../iam/agent-connector-access';
+import {
+  canonicalConnectorAlias,
+  resolveSessionConnectorConnection,
+  type ResolvedSessionConnectorConnection,
+} from '../projects/lib/session-connector-bindings';
 import { db } from '../shared/db';
 import {
   connectionIsEffectiveProjectDefault,
@@ -27,6 +34,11 @@ import {
   connectionCredentialExists,
 } from './credentials';
 import type { ConnectorAuth } from './call';
+import { loadProjectPoliciesFor, policiesOfStoredSet, toPolicy } from './project-policies';
+
+export { policiesOfStoredSet };
+
+export { loadProjectPoliciesFor };
 import { type DefaultMode, type Policy, type PolicyAction, type Risk, parseStoredConditions, resolveEffectiveAction } from './policy';
 import type { ConnectorPrincipal } from './router-contract';
 
@@ -190,6 +202,12 @@ export async function connectorConnected(
  * in the catalog and then lose it when the gateway resolves the call.
  */
 export async function resolveActiveConnectorConnection(principal: ConnectorPrincipal, row: ConnectorRow) {
+  // An agent given accounts on this connector (`agent_connector_access`) runs
+  // only as those: the one the call names, else its default.
+  const given = accessEntriesFor(deciderGrantOf(principal, row.slug), canonicalConnectorAlias(row.slug)).filter(
+    (entry) => entry.connectionId !== null,
+  );
+  if (given.length > 0) return givenAccessConnection(principal, row, given);
   const connection = await resolveSessionConnectorConnection({
     accountId: principal.accountId,
     projectId: row.projectId,
@@ -204,6 +222,48 @@ export async function resolveActiveConnectorConnection(principal: ConnectorPrinc
     connectorRow: row,
   });
   return connection?.status === 'active' ? connection : null;
+}
+
+/** The account an agent with access rows runs as, or null: not given, ambiguous, or not active. */
+async function givenAccessConnection(
+  principal: ConnectorPrincipal,
+  row: ConnectorRow,
+  given: readonly AgentConnectorAccessEntry[],
+): Promise<ResolvedSessionConnectorConnection | null> {
+  const accounts = await db
+    .select({
+      connectionId: connectorConnections.connectionId,
+      label: connectorConnections.label,
+      isDefault: connectorConnections.isDefault,
+      ownerType: connectorConnections.ownerType,
+      status: connectorConnections.status,
+      metadata: connectorConnections.metadata,
+    })
+    .from(connectorConnections)
+    .where(
+      and(
+        eq(connectorConnections.connectorId, row.connectorId),
+        inArray(
+          connectorConnections.connectionId,
+          given.flatMap((entry) => (entry.connectionId ? [entry.connectionId] : [])),
+        ),
+      ),
+    );
+  const pick = pickAccessAccount(given, principal.requestedConnectorAccount ?? null, accounts);
+  if (pick.kind !== 'one') return null;
+  const chosen = accounts.find((account) => account.connectionId === pick.connectionId);
+  if (!chosen || chosen.status !== 'active') return null;
+  return {
+    connectionId: chosen.connectionId,
+    connectorId: row.connectorId,
+    alias: canonicalConnectorAlias(row.slug),
+    status: chosen.status,
+    isDefault: chosen.isDefault,
+    metadata: chosen.metadata ?? {},
+    source: principal.requestedConnectorAccount ? 'request' : 'default',
+    label: chosen.label,
+    ownerType: chosen.ownerType,
+  };
 }
 
 /**
@@ -268,16 +328,6 @@ export async function connectorActionAlwaysRuns(input: {
 
 /** One stored rule row → the engine's `Policy`. `connector_policies`,
  *  `connector_project_policies` and a stored set's rules carry the same shape. */
-function toPolicy(r: { match: string; action: PolicyAction; position: number; conditions: unknown }): Policy {
-  return {
-    match: r.match,
-    action: r.action,
-    position: r.position,
-    // Conditions are re-validated on READ, never trusted from storage.
-    ...parseStoredConditions(r.conditions),
-  };
-}
-
 export async function loadConnectorPoliciesFor(connectorId: string): Promise<Policy[]> {
   const rows = await db
     .select()
@@ -304,22 +354,6 @@ export async function loadConnectorPoliciesForMany(
     else map.set(r.connectorId, [policy]);
   }
   return map;
-}
-
-/** One stored set's rules → `Policy[]`, or null when the stored shape is not
- *  a rule list (read as a missing set: the caller blocks). */
-export function policiesOfStoredSet(raw: unknown): Policy[] | null {
-  if (!Array.isArray(raw)) return null;
-  const out: Policy[] = [];
-  for (const [position, rule] of raw.entries()) {
-    if (!rule || typeof rule !== 'object') return null;
-    const { match, action, conditions } = rule as Record<string, unknown>;
-    if (typeof match !== 'string' || (action !== 'always_run' && action !== 'require_approval' && action !== 'block')) {
-      return null;
-    }
-    out.push(toPolicy({ match, action, position, conditions }));
-  }
-  return out;
 }
 
 /**
@@ -351,14 +385,6 @@ export async function loadConnectorPolicySetsForMany(
     map.set(r.connectorId, sets);
   }
   return map;
-}
-
-export async function loadProjectPoliciesFor(projectId: string): Promise<Policy[]> {
-  const rows = await db
-    .select()
-    .from(connectorProjectPolicies)
-    .where(eq(connectorProjectPolicies.projectId, projectId));
-  return rows.map(toPolicy);
 }
 
 export async function loadDefaultModeFor(projectId: string): Promise<DefaultMode> {

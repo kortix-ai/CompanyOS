@@ -181,6 +181,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       change_request_automerge: false,
       agent_vault: false,
       phone_channel: false,
+      untrusted_sessions: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -981,6 +982,7 @@ describe('envelopes', () => {
       'config_volume',
       'change_request_automerge',
       'agent_vault',
+      'untrusted_sessions',
     ]);
   });
 

@@ -3,6 +3,7 @@
  * argument readers are the Google servers' (../google/tool.ts).
  */
 import type { ToolAnnotations } from '../google/tool';
+import type { InProcessCaller } from '../../shared/in-process-caller';
 import type { CallerRing } from './caller';
 import type { AccountState } from './state';
 
@@ -23,6 +24,10 @@ export interface AgentToolContext<D> {
   sleep(ms: number): Promise<void>;
   /** The caller's own key ring (./caller.ts): a tool reads and writes only this one. */
   ring: CallerRing;
+  /** The calling session (set by the gateway), or null for a call outside a session. */
+  sessionId: string | null;
+  /** The caller the gateway signed (`x-kortix-caller`), or null; the `kortix` connector acts as it. */
+  caller: InProcessCaller | null;
 }
 
 export interface AgentTool<D = Record<string, unknown>> {

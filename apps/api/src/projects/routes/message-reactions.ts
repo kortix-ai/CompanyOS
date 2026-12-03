@@ -93,6 +93,9 @@ export function registerMessageReactionRoutes(): void {
       path: '/{workspaceId}/reactions',
       tags: ['sessions'],
       summary: 'List reactions on threads',
+      operationId: 'reactions.list',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'agent',
       description:
         'The reactions on up to 100 threads (`session_ids`, comma-separated), one group per thread, message and emoji. ' +
         'Threads the caller cannot see are left out. `option` names the answer a group picked on an agent question.',
@@ -120,6 +123,9 @@ export function registerMessageReactionRoutes(): void {
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
       tags: ['sessions'],
       summary: 'React to a thread message',
+      operationId: 'reactions.add',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       description:
         'Body `{ message_key, emoji, confirm? }`. `message_key` is `root`, `reply:<id>`, `message:<id>` or `question:<pending question id>`. ' +
         'On an open single-choice question, ✅/👍 or ❌/👎 picks the one option whose label reads as yes or no; ' +
@@ -159,6 +165,9 @@ export function registerMessageReactionRoutes(): void {
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
       tags: ['sessions'],
       summary: 'Remove a reaction from a thread message',
+      operationId: 'reactions.remove',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       description:
         'Query `message_key` and `emoji`. A reaction that already answered a question leaves the answer in place ' +
         '(`answered: true`): the agent has it. A vote toward a quorum is withdrawn.',
@@ -190,6 +199,9 @@ export function registerMessageReactionRoutes(): void {
       path: '/{workspaceId}/agents/{agentName}/feedback',
       tags: ['projects'],
       summary: "Count reactions on an agent's replies",
+      operationId: 'agents.feedback.get',
+      'x-kortix-action': 'project.agent.read',
+      'x-kortix-exposure': 'agent',
       description:
         'Positive (👍 ❤️ 🎉 🙌 🔥 💯) and negative (👎) reactions people left on the agent’s replies in channel threads, ' +
         'last 30 days. Question answers and votes do not count.',

@@ -542,9 +542,6 @@
   "src/channels/teams-oauth.ts": {
     "no-console": {
       "count": 6
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/channels/teams-webhook.ts": {
@@ -2317,16 +2314,13 @@
   },
   "src/router/routes/proxy/handlers.ts": {
     "no-console": {
-      "count": 5
+      "count": 2
     },
     "no-restricted-syntax": {
       "count": 5
     }
   },
   "src/router/routes/proxy/helpers.ts": {
-    "no-console": {
-      "count": 1
-    },
     "no-restricted-syntax": {
       "count": 3
     }

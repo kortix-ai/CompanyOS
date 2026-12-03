@@ -60,6 +60,9 @@ export function registerEnvironmentsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/environments',
+      operationId: 'environments.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['agents'],
       summary: 'List the environments kortix.yaml declares',
       description:

@@ -48,6 +48,8 @@ export {
 
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
+// The agents a write configures, for the agent boundary (consumed by middleware/agent-operation-gate).
+export { AGENT_BOUNDARY_OPERATIONS, agentBoundaryTargets } from './lib/agent-boundary-targets';
 
 // A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
 export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
@@ -340,6 +342,9 @@ export { type DefaultMode, type ProjectPolicySpec, extractProjectPolicies, proje
 
 // One QualiLoop test turn against the real agent (consumed by ../qualiloop).
 export { runQualiloopTurn, QualiloopTurnError } from './qualiloop/turn';
+
+// The accounts an agent reaches on many connectors at once (consumed by ../connectors/agent-access-view).
+export { listEntitledConnectorConnectionsBatch } from './lib/session-connector-bindings';
 
 // A session's box onto its agent environment's current `network` (consumed by config-releases/repoint).
 export { applySessionNetworkPolicy } from './lib/session-network-apply';

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { agentMayPerform } from '../../iam/agent-scope';
+import { agentListAllows } from '../../iam/agent-scope';
 import { getAgentGrant } from '../../middleware/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { isSandboxAuthored } from '../../projects/sandbox-deadline';
@@ -139,7 +139,7 @@ preview.all('/:sandboxId/:port/*', async (c) => {
       // sandbox key nor a credential bound to an agent session.
       bindTurnIdentity: !isSandboxAuthored(c.get('apiKeyType'), callerKortixSessionId(c)),
       // The `peer-messages` grant check: a session token reads the files of a session it may message.
-      agentMayMessage: agentMayPerform(getAgentGrant(c), PROJECT_ACTIONS.PROJECT_SESSION_START),
+      agentMayMessage: agentListAllows(getAgentGrant(c), PROJECT_ACTIONS.PROJECT_SESSION_START),
     },
     method,
     remainingPath,

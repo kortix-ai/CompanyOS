@@ -1,20 +1,13 @@
 /**
  * Tests for the per-agent authorization layer: the grant-resolution rule
  * (grantFromLoadedAgents) and the enforcement helpers (agentMayPerform,
- * agentMayUseConnector, assertAgentScope). These are the heart of the security
+ * agentMayUseConnector). These are the heart of the security
  * update — a scoped agent is denied actions/connectors it wasn't granted, and
  * agent ≤ user is preserved (the route's role check provides the ∩ user).
  */
 import { describe, expect, test } from 'bun:test';
 import { extractAgents, grantFromLoadedAgents } from '../projects/agents';
-import {
-  agentMayPerform,
-  canonicalizeGrantActions,
-  agentMayUseConnector,
-  agentMayUseEnv,
-  assertAgentScope,
-  isProjectSessionPrincipal,
-} from '../iam/agent-scope';
+import { agentListAllows as agentMayPerform, agentMayUseConnector, agentMayUseEnv, canonicalizeGrantActions, isProjectSessionPrincipal } from '../iam/agent-scope';
 import { parseManifestString } from '../projects/triggers';
 import { AGENT_DEFAULT_CEILING, agentPrincipalDecision } from '../iam/agent-principal';
 
@@ -291,23 +284,11 @@ describe('agentMayUseConnector — connector gate', () => {
     expect(agentMayUseConnector(grant, 'github')).toBe(true);
     expect(agentMayUseConnector(grant, 'salesforce')).toBe(false);
   });
-});
-
-describe('assertAgentScope — throws 403 on deny', () => {
-  function fakeCtx(grant: unknown) {
-    return { get: (k: string) => (k === 'agentGrant' ? grant : undefined) } as any;
-  }
-  test('throws for a non-granted action', () => {
-    const c = fakeCtx({ agent: 'a', permissions: ['project.gitops.push'], connectors: [] });
-    expect(() => assertAgentScope(c, 'project.gitops.merge')).toThrow();
-  });
-  test('does not throw for a granted action', () => {
-    const c = fakeCtx({ agent: 'a', permissions: ['project.gitops.push'], connectors: [] });
-    expect(() => assertAgentScope(c, 'project.gitops.push')).not.toThrow();
-  });
-  test('does not throw when there is no grant (human / laptop CLI)', () => {
-    const c = fakeCtx(null);
-    expect(() => assertAgentScope(c, 'project.gitops.merge')).not.toThrow();
+  test('Kortix and Kortix Toolbox are held by every agent, whatever its list: their rules decide', () => {
+    const grant = { agent: 'a', permissions: [], connectors: ['github'] };
+    expect(agentMayUseConnector(grant, 'kortix')).toBe(true);
+    expect(agentMayUseConnector(grant, 'kortix_toolbox')).toBe(true);
+    expect(agentMayUseConnector({ agent: 'a', permissions: [], connectors: [] }, 'kortix_toolbox')).toBe(true);
   });
 });
 

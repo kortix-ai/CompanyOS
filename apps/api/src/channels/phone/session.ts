@@ -109,6 +109,9 @@ export async function handlePhoneEvent(event: IntegrationEvent, run: { finalAtte
         createClaim: `phone:threadcreate:${data.number}:${data.from}`,
       },
       followUp: phoneEnvelope(data),
+      // A caller ID or SMS sender number proves no one: it is set by the sending
+      // carrier and spoofed in one line. The session is untrusted.
+      senderTrust: 'untrusted',
       files: mediaFiles(data),
       plan: () => planPhoneSession(projectId, account!, data),
     },

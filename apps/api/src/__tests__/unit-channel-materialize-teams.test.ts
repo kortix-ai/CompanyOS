@@ -24,7 +24,10 @@ mock.module('../shared/db', () => ({
   },
 }));
 
+// Spread the real module: the connector rows this test loads read its email inbox export.
+const realInstallStore = await import('../channels/install-store');
 mock.module('../channels/install-store', () => ({
+  ...realInstallStore,
   loadSlackBotIdForProject: async () => null,
   ensureSlackBotId: async () => null,
   loadSlackInstall: async () => null,

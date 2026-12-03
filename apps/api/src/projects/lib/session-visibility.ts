@@ -18,7 +18,7 @@ import { authorize } from '../../iam/authorize';
 import { actorForUser, credentialAgentGrant, isAgentPrincipalActor, type Actor } from '../../iam/actor';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
-import { agentMayPerform } from '../../iam/agent-scope';
+import { agentListAllows } from '../../iam/agent-scope';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionSharedThroughGroup } from '../../shared/session-group-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -207,7 +207,7 @@ export async function sessionTokenMayMessage(input: {
 
 /** Does the actor's agent grant hold `project.session.start`? No grant: yes, as for messages. */
 export function agentGrantMayPrompt(actor: Actor | null | undefined): boolean {
-  return agentMayPerform(actor ? credentialAgentGrant(actor) : null, PROJECT_ACTIONS.PROJECT_SESSION_START);
+  return agentListAllows(actor ? credentialAgentGrant(actor) : null, PROJECT_ACTIONS.PROJECT_SESSION_START);
 }
 
 /**

@@ -9,7 +9,7 @@ test('create-service-account posts metadata only and prints only the receipt', a
   let denied = false;
   const calls: Array<{ path: string; method: string; body: unknown }> = [];
   const server = Bun.serve({ port: 0, fetch: async (request) => {
-    if (request.method === 'GET') return Response.json({ user_id: 'synthetic-user' });
+    if (request.method === 'GET' || request.method === 'HEAD') return Response.json({ user_id: 'synthetic-user' });
     calls.push({ path: new URL(request.url).pathname, method: request.method, body: await request.json() });
     if (denied) return Response.json({ detail: 'Permission denied' }, { status: 403 });
     return Response.json({ service_account_id: 'sa-1', secret_name: 'BOT_TOKEN' });

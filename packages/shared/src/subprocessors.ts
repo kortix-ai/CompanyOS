@@ -49,6 +49,9 @@ export function formatSubprocessorDate(day: string): string {
   });
 }
 
+/** Treg's operator: Kortix Toolbox sends it no customer data before this row's effective date. */
+export const TREG_SUBPROCESSOR_NAME = "Superdesign Dev Pty Ltd";
+
 export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
   {
     name: "Amazon Web Services, Inc.",
@@ -214,6 +217,12 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     name: "Tavily; Serper; Firecrawl",
     purpose: "Web search and page retrieval when an agent uses these tools",
     location: "United States",
+  },
+  {
+    name: TREG_SUBPROCESSOR_NAME,
+    purpose: "Data tools in Kortix Toolbox (Treg) when an agent uses them",
+    location: "United States",
+    addedOn: "2026-12-03",
   },
   {
     name: "Plain",

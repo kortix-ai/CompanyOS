@@ -1569,27 +1569,29 @@ Each person can see and sign out their own devices under **Settings** → **Secu
 
 ### EU data boundary
 
-The EU data boundary keeps a workspace's data inside the European Union. Owners and admins turn it on under **Workspace settings** → **Settings** → **Security** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.
+The EU data boundary keeps a workspace's sandboxes and files inside the European Union. Owners and admins turn it on under **Workspace settings** → **Settings** → **Security** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.
 
-While it is on, Kortix refuses every Kortix feature that would send the workspace's data outside the EU. A refused action says so and names the feature; nothing is changed or downgraded silently. AI models are the exception: every model and provider still works, because where their data goes depends on the provider you choose and how you set it up.
+A new workspace can start with it on. Select **Keep this workspace's data in the EU** when you create the workspace; the box is not selected by default. The CLI is `kortix workspaces create "<name>" --eu-data-boundary`. The option applies to a workspace that Kortix hosts the configuration of; a workspace you connect to your own GitHub repository turns it on later in Security.
+
+While it is on, sandboxes and files stay in the EU, and Composio and Pipedream connectors are refused. A refused action says so and names the feature; nothing is changed or downgraded silently. Every other feature keeps working. Some of them send data through services in the United States: the table says which.
 
 | Part | With the EU data boundary on |
 | --- | --- |
 | Sandboxes and Files | Run on Platinum in the EU. The US region and other sandbox providers are refused. |
-| AI models | Every model and provider still works, with a warning when you set one up. Kortix models and Claude and ChatGPT subscription logins run in the United States. Your own Amazon Bedrock key in an `eu-*` region keeps data in the EU with a bare or `eu.` model id. Any other provider keeps data where that provider and your setup put it. |
-| Dictation | Refused: it runs on a Kortix speech service in the United States. The microphone button is hidden. |
 | Connectors | Composio and Pipedream connectors are refused. Native Google connectors still work: they call Google directly. |
-| Chat channels | Slack, Microsoft Teams, Telegram, Discord and the email inbox are refused. |
-| Web search and page fetch | Refused. |
-| Push notifications | Not sent. Email and in-app notifications still arrive. |
+| AI models | Every model and provider still works, with a warning when you set one up. Kortix models and Claude and ChatGPT subscription logins run in the United States. Your own Amazon Bedrock key in an `eu-*` region keeps data in the EU with a bare or `eu.` model id. Any other provider keeps data where that provider and your setup put it. |
+| Chat channels | Slack, Microsoft Teams, Telegram, Discord and the email inbox still work. Their messages pass through services in the United States. |
+| Web search and page fetch | Still work. They run in the United States. |
+| Dictation | Still works. It runs on a speech service in the United States. |
+| Push notifications | Still sent, through services in the United States. |
 
 What to know:
 
-- The switch turns on only when nothing still keeps or sends data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), connected chat channels, and Composio or Pipedream connections. Until then the switch is disabled, and the settings page lists what to delete or disconnect first. A session's sandbox keeps its files until you delete the session.
+- The switch turns on only when nothing keeps data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), and Composio or Pipedream connections. Until then the switch is disabled, and the settings page lists what to delete or disconnect first. A session's sandbox keeps its files until you delete the session. Connected chat channels do not block it.
 - Files stored in the US region cannot be moved from the product. Select **Contact us** next to them, or email support@kortix.com, and we move them to the EU for you.
 - **Delete sessions**, next to the sessions in that list, deletes every session whose sandbox runs outside the EU in one step. Running work in them stops. You can restore each one from **Recently deleted** for 30 days; a restored session starts on a new sandbox. A session whose files are stored in the US region restores only while the EU data boundary is off. A session is deleted only when you own it or manage its workspace; the others stay listed. The CLI is `kortix accounts data-boundary delete-sessions --yes`.
 - Only a person changes the switch: an owner or admin, signed in or with their own CLI key. Agents, bot keys, service accounts and connected apps cannot. Other members see the switch and its parts, but not the list of what blocks it.
-- The settings page shows each part of the workspace and whether it is in the EU. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
+- The settings page shows each part of the workspace and where its data goes. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
 - To keep model traffic in the EU, add your Amazon Bedrock key with an EU region: `kortix providers set bedrock <key> --region eu-central-1`, or **Models** → **Providers** in the web. A new session then uses the newest Bedrock model that stays in the EU, unless the workspace sets another default model. With an `eu-*` key, Kortix tries only `eu.` inference profiles, never `global.`.
 - Setting up a model provider while the switch is on shows a warning, in the web and in `kortix providers`. The provider still connects.
 - Turning the switch on takes effect at once.

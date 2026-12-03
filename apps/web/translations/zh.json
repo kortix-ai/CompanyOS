@@ -22391,14 +22391,14 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将此工作区的数据保留在欧盟内。会把数据发送到欧盟以外的功能将被关闭。 模型仍可使用：其数据发往何处取决于你的设置方式。",
+    "description": "将此工作区的沙箱和文件保留在欧盟内，并关闭 Composio 和 Pipedream 连接器。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "此工作区中所有人的 Composio 和 Pipedream 连接器、频道、网页搜索、语音输入和推送通知都将关闭。所有模型和提供商仍可使用：其数据发往何处取决于你的设置方式。",
+    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 和 Pipedream 连接器都将关闭。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "所有功能恢复可用，此工作区中的新工作可能会把数据发送到欧盟以外。",
+    "disableDescription": "Composio 和 Pipedream 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -22446,7 +22446,7 @@
       },
       "dictation": {
         "name": "语音输入",
-        "blocked": "语音输入已关闭：其语音服务在美国运行。",
+        "depends": "语音输入仍可使用。其语音服务在美国运行。",
         "open": "在美国的语音服务上运行。"
       },
       "connectors": {
@@ -22456,17 +22456,17 @@
       },
       "channels": {
         "name": "频道",
-        "blocked": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件。",
+        "depends": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件仍可使用。其消息经过美国的服务。",
         "open": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件在美国运行。"
       },
       "web_search": {
         "name": "网页搜索",
-        "blocked": "智能体无法使用内置的网页搜索和网页读取。",
+        "depends": "智能体仍可通过美国的服务搜索网页和读取网页。",
         "open": "通过美国的服务运行。"
       },
       "push_notifications": {
         "name": "推送通知",
-        "blocked": "电子邮件和应用内通知仍会送达。",
+        "depends": "仍会通过美国的服务发送。",
         "open": "通过美国的服务发送。"
       }
     }
@@ -27684,7 +27684,9 @@
       "description": "工作区是你的公司使用 Kortix 工作的地方：成员、智能体以及他们创建的一切。",
       "submit": "创建工作区",
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
-      "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。"
+      "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
+      "euDataBoundary": "将此工作区的数据保留在欧盟内",
+      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 和 Pipedream 连接器将关闭。之后可以在“安全”中更改。"
     },
     "settings": {
       "title": "工作区设置",

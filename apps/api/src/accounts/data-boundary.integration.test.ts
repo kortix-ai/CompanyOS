@@ -396,6 +396,48 @@ describe('Delete sessions: the sessions that keep a sandbox outside the EU', () 
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
+  /** A session on a /workspace volume in `location` (null = home) whose idle box was retired: the region is kept. */
+  const volumeSession = async (createdBy: string, location: string | null) => {
+    const sessionId = await foreignSession(createdBy, 'platinum', {
+      ...(location ? { platinumRegion: location } : {}),
+      ephemeralRetiredExternalId: 'box-retired-when-idle',
+    });
+    await db
+      .update(projectSessions)
+      .set({ metadata: { workspace_volume: { name: `kws-${sessionId}`, location } } })
+      .where(eq(projectSessions.sessionId, sessionId));
+    return sessionId;
+  };
+
+  test('a session whose /workspace volume is outside the EU blocks the switch after its box is retired, until it is deleted', async () => {
+    await volumeSession(admin, null);
+    const inUsEast = await volumeSession(admin, 'us-east');
+    expect(isRetiredSandboxRow((await sandboxOf(inUsEast))!)).toBe(true);
+
+    const blocker = await sandboxBlocker();
+    expect(blocker?.count).toBe(1);
+    expect(blocker?.message).toContain('Platinum us-east: 1');
+    expect(await accountDataBoundary(team.account_id)).toBeNull();
+
+    expect((await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id)).deleted).toEqual([inUsEast]);
+    expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+  });
+
+  test('with the switch on, a deleted session whose /workspace volume is outside the EU does not restore; with it off, it does', async () => {
+    const session = await volumeSession(admin, 'us-east');
+    expect((await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id)).deleted).toEqual([session]);
+    expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+
+    // Every box of the session starts in its volume's region, so a restore would leave a session that cannot start.
+    expect(await restore(session)).toMatchObject({ status: 403, code: 'data_boundary', feature: 'sandbox_region' });
+    expect(await tombstoned(session)).toBe(true);
+
+    await setAccountDataBoundary(team.account_id, null);
+    expect(await restore(session)).toEqual({ ok: true });
+    expect((await sandboxBlocker())?.count).toBe(1);
+    expect((await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id)).deleted).toEqual([session]);
+  });
+
   test('nothing to delete: an EU sandbox and an archived one stay as they are', async () => {
     await sandbox('platinum', 'active', { platinumRegion: 'eu-west' });
     await sandbox('daytona', 'archived');

@@ -22225,6 +22225,7 @@
     "rowConnectOff": "このワークスペースでは無効",
     "rowTyped": "一致するすべてのイベント",
     "rowNotSeen": "未検出",
+    "rowWhenListened": "トリガーが待ち受けると記録されます",
     "originApp": "アプリ",
     "originConnector": "コネクタ",
     "originKortix": "Kortix",

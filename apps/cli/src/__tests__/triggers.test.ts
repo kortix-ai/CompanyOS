@@ -586,7 +586,7 @@ describe('kortix triggers — events', () => {
 
   test('help documents the event type and its flags', async () => {
     const result = await runCli(['triggers', '--help']);
-    for (const fragment of ['connector events, App events, and merged change requests', '--connector <slug>', '--account <label>', '--source <adapter>', '--default-account', '--event <TYPE>', '--config <key=value>', '--config-json <json>', 'events --connector <slug>', 'event.data.<field>']) {
+    for (const fragment of ['a connector event, or any event of the workspace log', '--connector <slug>', '--account <label>', '--source <adapter>', '--default-account', '--event <TYPE>', '--config <key=value>', '--config-json <json>', 'events --connector <slug>', 'event.data.<field>']) {
       expect(result.stdout).toContain(fragment);
     }
   });
@@ -1441,7 +1441,7 @@ describe('kortix triggers — app triggers', () => {
   test('help documents the app type and --app', async () => {
     const result = await runCli(['triggers', '--help']);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('App options (--type app)');
+    expect(result.stdout).toContain('App events. An App POSTs events');
     expect(result.stdout).toContain('$KORTIX_APP_EVENTS_URL');
   });
 

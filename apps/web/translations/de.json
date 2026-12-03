@@ -22225,6 +22225,7 @@
     "rowConnectOff": "Für diesen Workspace aus",
     "rowTyped": "Jedes passende Ereignis",
     "rowNotSeen": "Noch nicht gesehen",
+    "rowWhenListened": "Wird erfasst, sobald ein Trigger zuhört",
     "originApp": "App",
     "originConnector": "Connector",
     "originKortix": "Kortix",

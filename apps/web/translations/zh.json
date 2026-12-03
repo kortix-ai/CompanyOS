@@ -22225,6 +22225,7 @@
     "rowConnectOff": "此工作区未开启",
     "rowTyped": "每个匹配的事件",
     "rowNotSeen": "尚未出现",
+    "rowWhenListened": "有触发器监听时才会记录",
     "originApp": "应用",
     "originConnector": "连接器",
     "originKortix": "Kortix",

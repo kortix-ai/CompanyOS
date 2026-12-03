@@ -341,7 +341,9 @@ export async function matchEvent(
     // Someone works on this subject (`work.claimed`): an agent handler does not start a second run of it.
     if (!run.skip && event.subject && startsAgent(spec) && !(CLAIM_TYPES as readonly string[]).includes(event.type)) {
       if (claim === undefined) claim = await openClaim(projectId, event.subject, now);
-      if (claim) run.skip = `${event.subject} is claimed by ${claim.by} until ${claim.until.toISOString()}${claim.note ? ` (${claim.note})` : ''}: release it with work.released`;
+      // The claimer's own wake-up is not a second run: a handler that prompts the claiming session still fires.
+      const claimersOwn = claim && spec.sessionMode === 'pinned' && spec.pinnedSessionId && claim.by === `session:${spec.pinnedSessionId}`;
+      if (claim && !claimersOwn) run.skip = `${event.subject} is claimed by ${claim.by} until ${claim.until.toISOString()}${claim.note ? ` (${claim.note})` : ''}: release it with work.released`;
     }
     runs.push(run);
   }

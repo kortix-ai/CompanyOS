@@ -22225,6 +22225,7 @@
     "rowConnectOff": "Désactivé pour cet espace de travail",
     "rowTyped": "Chaque événement correspondant",
     "rowNotSeen": "Pas encore vu",
+    "rowWhenListened": "Enregistré dès qu’un déclencheur l’écoute",
     "originApp": "App",
     "originConnector": "Connecteur",
     "originKortix": "Kortix",

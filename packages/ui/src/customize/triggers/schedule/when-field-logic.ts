@@ -9,7 +9,7 @@
  */
 
 import { LOG_TRIGGER_GLOB_RE, LOG_TRIGGER_MAX_PATTERNS } from '@kortix/manifest-schema';
-import type { ProjectTrigger, TriggerFilterValue, WorkspaceEventTypeCount } from '@kortix/sdk';
+import { KORTIX_EVENT_CATALOG, type ProjectTrigger, type TriggerFilterValue, type WorkspaceEventTypeCount } from '@kortix/sdk';
 
 import { type EventApp, groupEventApps } from './event-trigger-copy';
 import {
@@ -33,7 +33,14 @@ import {
 export type EventOrigin = 'app' | 'connector' | 'kortix' | 'clock' | 'webhook' | 'custom';
 
 /** The type prefixes Kortix emits itself (`apps/api/src/projects/events/producers.ts`). */
-const KORTIX_PREFIXES = ['change_request.', 'session.', 'channel.', 'handler.', 'work.', 'trigger.'];
+const KORTIX_PREFIXES = ['change_request.', 'session.', 'channel.', 'handler.', 'work.', 'trigger.', 'goal.'];
+/** The events Kortix records, by type: their origin, and whether they are recorded only while a trigger listens. */
+const CATALOG = new Map(KORTIX_EVENT_CATALOG.map((entry) => [entry.type, entry] as const));
+
+/** True when Kortix records this type only while a trigger names it (a session's own lifecycle). */
+export function recordedWhenListened(type: string): boolean {
+  return CATALOG.get(type.trim())?.recorded === 'when_listened';
+}
 
 export interface OriginOf {
   origin: EventOrigin;
@@ -46,6 +53,8 @@ export function eventOrigin(type: string): OriginOf {
   const value = type.trim();
   const second = value.split('.')[1] ?? '';
   const slug = second && !second.includes('*') ? second : null;
+  const known = CATALOG.get(value);
+  if (known) return { origin: known.origin, slug: null };
   if (value.startsWith('app.')) return { origin: 'app', slug };
   if (value.startsWith('connector.')) return { origin: 'connector', slug };
   if (KORTIX_PREFIXES.some((prefix) => value.startsWith(prefix))) return { origin: 'kortix', slug: null };
@@ -341,9 +350,19 @@ export function whenRows(input: WhenRowsInput): WhenRow[] {
   return [...rows, ...eventRows];
 }
 
-/** The types worth offering before the log has seen them: each App that sends events, and a merged change request. */
+/** Events a schedule or a webhook row creates already: not offered again as events to listen to. */
+const EMITTER_TYPES = new Set(['schedule.fired', 'webhook.received', 'trigger.fired_manually']);
+
+/**
+ * The types worth offering before the log has seen them: each App that sends
+ * events, then every event Kortix records (`KORTIX_EVENT_CATALOG`), so a
+ * trigger can name one before it ever happened.
+ */
 export function knownEventTypes(appSlugs: readonly string[]): string[] {
-  return [...appSlugs.map((slug) => `app.${slug}.*`), 'change_request.merged'];
+  return [
+    ...appSlugs.map((slug) => `app.${slug}.*`),
+    ...KORTIX_EVENT_CATALOG.map((entry) => entry.type).filter((type) => !EMITTER_TYPES.has(type)),
+  ];
 }
 
 /* ─── Pick ──────────────────────────────────────────────────────────────── */

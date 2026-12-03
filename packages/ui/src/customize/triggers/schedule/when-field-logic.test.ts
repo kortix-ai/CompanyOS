@@ -7,6 +7,7 @@ import {
   type WhenRow,
   eventOrigin,
   knownEventTypes,
+  recordedWhenListened,
   parseScheduleText,
   typesOrigin,
   whenPicked,
@@ -107,7 +108,21 @@ describe('whenRows: create rows first, then seen events, then the typed glob', (
       'event:connector.gmail.new_email',
       'event:app.orders.*',
       'event:change_request.merged',
+      'event:session.turn.completed',
+      'event:session.turn.failed',
+      'event:goal.verdict',
     ]);
+  });
+
+  test("Kortix's own events are offered before they ever happened, labeled Kortix; a session's lifecycle says it is recorded once a trigger listens", () => {
+    const rows = whenRows({ query: 'session', seen, known, connectorApps: [] });
+    expect(keys(rows)).toContain('event:session.turn.completed');
+    expect(rows.find((row) => row.key === 'event:session.turn.completed')).toMatchObject({ count: null });
+    expect(recordedWhenListened('session.turn.completed')).toBe(true);
+    expect(recordedWhenListened('change_request.merged')).toBe(false);
+    for (const type of ['slack.message.received', 'goal.verdict', 'handler.failed']) expect(eventOrigin(type).origin).toBe('kortix');
+    // A schedule or webhook row creates those events: they are not offered as events to listen to.
+    expect(known).not.toContain('schedule.fired');
   });
 
   test('a typed schedule shows only the schedule row, parsed', () => {

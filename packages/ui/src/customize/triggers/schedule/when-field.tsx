@@ -50,6 +50,7 @@ import {
   type WhenRowKind,
   eventOrigin,
   knownEventTypes,
+  recordedWhenListened,
   legacyBranch,
   typesOrigin,
   whenPicked,
@@ -275,7 +276,12 @@ function WhenRowItem({
     const of = row.typed ? typesOrigin(row.type.split(',').map((part) => part.trim())) : eventOrigin(row.type);
     title = <span className="font-mono text-xs">{row.type}</span>;
     // A typed glob names every event it matches; a typed or known type not in the log is not seen yet.
-    hint = row.typed && row.type.includes('*') ? t('rowTyped') : row.count === null ? t('rowNotSeen') : null;
+    // A session's own lifecycle is recorded only while a trigger listens: say so, not "not seen".
+    hint = row.typed && row.type.includes('*')
+      ? t('rowTyped')
+      : row.count === null
+        ? recordedWhenListened(row.type) ? t('rowWhenListened') : t('rowNotSeen')
+        : null;
     origin = originLabel(of.origin, of.slug);
     count = row.count;
   }

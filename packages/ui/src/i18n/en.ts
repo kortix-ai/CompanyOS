@@ -7077,6 +7077,7 @@ const catalog = {
     "rowConnectOff": "Off for this workspace",
     "rowTyped": "Every matching event",
     "rowNotSeen": "Not seen yet",
+    "rowWhenListened": "Recorded once a trigger listens",
     "originApp": "App",
     "originConnector": "Connector",
     "originKortix": "Kortix",

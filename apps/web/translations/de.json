@@ -22252,10 +22252,11 @@
   },
   "dataBoundary": {
     "label": "EU-Datengrenze",
-    "description": "Hält die Daten dieses Workspace in der EU. Funktionen, die Daten außerhalb der EU senden, sind ausgeschaltet.",
+    "description": "Hält die Daten dieses Workspace in der EU. Funktionen, die Daten außerhalb der EU senden, sind ausgeschaltet. Modelle bleiben an: wohin ihre Daten gehen, hängt von deiner Einrichtung ab.",
     "noPermissionDescription": "Hält die Daten dieses Workspace in der EU. Nur Workspace-Inhaber und Admins können das ändern.",
+    "modelsNoticeTitle": "Die EU-Datengrenze ist an",
     "enableTitle": "EU-Datengrenze einschalten?",
-    "enableDescription": "Kortix-Modelle, Claude- und ChatGPT-Anmeldungen, Composio- und Pipedream-Connectoren, Kanäle, Websuche und Push-Benachrichtigungen werden für alle in diesem Workspace ausgeschaltet. Modelle funktionieren nur mit deinen eigenen Schlüsseln für einen EU-Endpunkt.",
+    "enableDescription": "Composio- und Pipedream-Connectoren, Kanäle, Websuche, Diktat und Push-Benachrichtigungen werden für alle in diesem Workspace ausgeschaltet. Jedes Modell und jeder Anbieter funktioniert weiter: wohin ihre Daten gehen, hängt von deiner Einrichtung ab.",
     "enableConfirm": "Einschalten",
     "disableTitle": "EU-Datengrenze ausschalten?",
     "disableDescription": "Alle Funktionen arbeiten wieder, und neue Arbeit in diesem Workspace kann Daten außerhalb der EU senden.",
@@ -22271,7 +22272,8 @@
     "states": {
       "in_eu": "In der EU",
       "blocked": "Ausgeschaltet",
-      "open": "Außerhalb der EU"
+      "open": "Außerhalb der EU",
+      "depends": "Hängt von der Einrichtung ab"
     },
     "parts": {
       "hosting": {
@@ -22291,8 +22293,13 @@
       },
       "models": {
         "name": "KI-Modelle",
-        "blocked": "Nur deine eigenen Schlüssel für einen EU-Endpunkt funktionieren, etwa Amazon Bedrock in einer EU-Region.",
+        "depends": "Jedes Modell und jeder Anbieter funktioniert weiter. Wohin die Daten gehen, hängt vom Anbieter und deiner Einrichtung ab. Kortix-Modelle sowie Claude- und ChatGPT-Anmeldungen laufen in den USA. Amazon Bedrock hält Daten in der EU mit einer EU-Region und einer Modell-ID ohne Präfix oder mit eu.-Präfix.",
         "open": "Kortix-Modelle sowie Claude- und ChatGPT-Anmeldungen nutzen Anbieter in den USA."
+      },
+      "dictation": {
+        "name": "Diktat",
+        "blocked": "Spracheingabe ist aus: ihr Sprachdienst läuft in den USA.",
+        "open": "Läuft über einen Sprachdienst in den USA."
       },
       "connectors": {
         "name": "Composio- und Pipedream-Connectoren",

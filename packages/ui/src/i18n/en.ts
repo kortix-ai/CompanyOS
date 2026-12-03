@@ -1199,7 +1199,7 @@ const catalog = {
       "more": "More",
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
-      "appsEmpty": "No apps yet",
+      "appsEmpty": "No artifacts yet",
       "goalsEmpty": "No goals yet",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
@@ -1456,7 +1456,7 @@ const catalog = {
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Search apps",
+    "searchApps": "Search artifacts",
     "appsNoMatches": "No matches",
     "spaces": {
       "channels": "Channels",
@@ -6590,7 +6590,8 @@ const catalog = {
       "text35576b2f227e": "No event triggers yet",
       "text3eca5ea78f9c": "Create one to have an agent run when an event is recorded in this workspace.",
       "textPhoneChannel": "Phone",
-      "triggerOnCall": "On call"
+      "triggerOnCall": "On call",
+      "triggerDueNow": "Due now"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -7068,7 +7069,7 @@ const catalog = {
     "postToPrivate": "Private: triggers can't post here",
     "appLabel": "App",
     "appPlaceholder": "Choose an App",
-    "eventsOff": "Connector events are in beta and off for this workspace. Turn them on under Feature flags in Workspace admin.",
+    "eventsOff": "Composio event triggers are a beta and off for this workspace. Turn on “Composio event triggers” under Feature flags in Workspace settings.",
     "thenLabel": "What a fire does",
     "thenAgent": "Run an agent",
     "thenApp": "Call an App",
@@ -7094,9 +7095,9 @@ const catalog = {
     "rowScheduleHint": "Type when, such as every monday 9am",
     "rowWebhook": "New webhook URL",
     "rowConnect": "Connect {app}",
-    "rowConnectAny": "Connect an app",
+    "rowConnectAny": "Connect a Composio app",
     "rowConnectHint": "Pick one of its events next",
-    "rowConnectOff": "Off for this workspace",
+    "rowConnectOff": "Turn on Composio event triggers in Feature flags",
     "rowTyped": "Every matching event",
     "rowNotSeen": "Not seen yet",
     "rowWhenListened": "Recorded once a trigger listens",
@@ -7119,7 +7120,13 @@ const catalog = {
     "healthLastMatch": "Last matching event {when}",
     "healthNoMatch": "No matching event yet",
     "healthOpenEvent": "Open event",
-    "healthOpenEvents": "Open Events"
+    "healthOpenEvents": "Open Events",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe and more",
+    "composioOffTitle": "Composio event triggers are off",
+    "webhookAddressLabel": "Web address",
+    "webhookAddressHelp": "Give this to the other app. It starts working once you create the trigger.",
+    "webhookKeyHelp": "Both sides sign each request with this key, so nobody else can start your agent. We save it as a workspace secret.",
+    "signingSecretLabel": "Signing secret"
   },
   "gatewayAccess": {
     "heroTitle": "Use this workspace's models anywhere",
@@ -9137,7 +9144,7 @@ const catalog = {
     "folderActions": "Actions for {name}",
     "deleteFolder": "Delete folder",
     "deleteFolderTitle": "Delete “{name}”?",
-    "deleteFolderHint": "Its subfolders and artifacts move up one level. Their files and links stay available.",
+    "deleteFolderHint": "Its subfolders, artifacts and Apps move up one level. Their files and links stay available.",
     "folderDeleted": "Folder deleted",
     "folderDeleteFailed": "Could not delete the folder. Try again.",
     "folderNavigation": "Artifact folders",
@@ -9183,6 +9190,7 @@ const catalog = {
       "public": "Anyone with the link, without signing in."
     },
     "actions": "Actions",
+    "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -9416,6 +9424,7 @@ const catalog = {
     "callsLabel": "Calls to this number",
     "callsAgent": "The agent answers",
     "callsStream": "Stream to the agent's own server",
+    "callsSocket": "Give the agent a WebSocket URL to the call's audio",
     "callsForward": "Forward to another number",
     "callsVoicemail": "Take a voicemail",
     "callsReject": "Refuse the call",
@@ -9424,6 +9433,18 @@ const catalog = {
     "streamPortHelp": "The call's audio goes to a WebSocket server your agent runs in its session on this port (PCM16, 16 kHz).",
     "greeting": "Voicemail greeting",
     "greetingPlaceholder": "Hi, you reached us. Leave a message after the tone.",
+    "voiceSection": "Call voice",
+    "voiceSectionHint": "How the agent sounds when it answers or places a call. Empty fields keep the defaults.",
+    "voiceLanguage": "Language",
+    "voiceVoice": "Voice",
+    "voiceDefault": "Default",
+    "voiceName": "Name",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Greeting",
+    "voiceGreetingPlaceholder": "Thanks for calling. How can I help?",
+    "voiceGreetingHint": "Said right after the agent says it is an AI voice assistant.",
+    "voiceStyle": "Style",
+    "voiceStylePlaceholder": "Warm and brief. Ask for the caller's name first.",
     "outboundLabel": "First contact",
     "outboundReplies": "Replies only: the agent texts and calls only people who reached this number first",
     "outboundAny": "Any number: the agent may text and call anyone first",
@@ -10996,7 +11017,8 @@ const catalog = {
         "dangerZone": "Danger zone",
         "evalDatasets": "Datasets",
         "evalTasks": "Tasks",
-        "evalJobs": "Jobs"
+        "evalJobs": "Jobs",
+        "events": "Events"
       },
       "accessTitle": "Access",
       "accessDescription": "Who can open this workspace, and with which role.",
@@ -11672,6 +11694,7 @@ const catalog = {
     "search": "Search Apps",
     "noMatch": "No App matches",
     "create": "Create app",
+    "createMenu": "Create",
     "viewLabel": "View",
     "viewGrid": "Grid",
     "viewList": "List",
@@ -11694,9 +11717,37 @@ const catalog = {
       "sheet": "Sheet",
       "doc": "Doc",
       "pdf": "PDF",
-      "page": "Page"
+      "page": "Page",
+      "folder": "Folder"
     },
-    "columnKind": "Kind"
+    "empty": {
+      "doc": {
+        "title": "No docs yet",
+        "description": "Docs and PDFs you make show up here."
+      },
+      "slides": {
+        "title": "No slides yet",
+        "description": "Decks you make show up here."
+      },
+      "sheet": {
+        "title": "No sheets yet",
+        "description": "Sheets you make show up here."
+      },
+      "page": {
+        "title": "No pages yet",
+        "description": "Web pages agents publish show up here."
+      },
+      "app": {
+        "title": "No Apps yet",
+        "description": "Apps agents deploy show up here."
+      }
+    },
+    "columnKind": "Kind",
+    "filterBy": "Filter: {scope}",
+    "library": "Library",
+    "createMore": "More ways to create",
+    "sortSection": "Sort by",
+    "showSection": "Show"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",
@@ -11735,9 +11786,7 @@ const catalog = {
     "notShown": "Not shown"
   },
   "workspaceEvents": {
-    "tabTriggers": "Triggers",
     "tabEvents": "Events",
-    "viewLabel": "Triggers or events",
     "stateAll": "All",
     "stateFailed": "Failed",
     "statePending": "Pending",
@@ -11806,7 +11855,10 @@ const catalog = {
     "claimFailed": "Could not claim the subject",
     "releaseFailed": "Could not release the subject",
     "startedBy": "Started by <code>{type}</code>",
-    "startedByEvent": "Started by an event"
+    "startedByEvent": "Started by an event",
+    "pageTitle": "Events",
+    "pageDescription": "What happened in this workspace, and what reacted to it.",
+    "setUpTrigger": "Set up a trigger"
   },
   "botPage": {
     "title": "Bots",

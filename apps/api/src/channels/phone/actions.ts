@@ -2,7 +2,7 @@ export { PHONE_ACTION_ORIGIN, isPhoneActionUrl } from '../../connectors/phone-ho
 import { signChannelState, verifyChannelState } from '../core/signed-state';
 import { featureDisabledBody } from '../../feature-flags/gate';
 import { assertPhoneSpendAllowed } from './billing';
-import { outboundRefusal, PhoneCallRefusal, placePhoneCall } from './calls';
+import { outboundRefusal, PhoneCallRefusal, phoneAudioUrl, placePhoneCall } from './calls';
 import { codesIn } from './format';
 import { loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxAccountFor } from './numbers';
 import { phoneChannelOnForProject } from './session';
@@ -18,6 +18,7 @@ import {
   type PhoneMessageRow,
   storePhoneMessage,
 } from './store';
+import { mergePhoneCallVoice, parsePhoneCallVoice, type PhoneCallVoice } from './voice';
 import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError } from './telnyx-api';
 
 /**
@@ -141,7 +142,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
   if (head === 'calls') {
     if (method === 'POST' && !id) {
       const mode = str(args, 'mode') ?? 'agent';
-      if (mode !== 'agent' && mode !== 'stream' && mode !== 'plain') throw new ActionError(400, '`mode` is agent, stream or plain');
+      if (mode !== 'agent' && mode !== 'stream' && mode !== 'plain' && mode !== 'socket') throw new ActionError(400, '`mode` is agent, stream, socket or plain');
       const row = await placePhoneCall({
         account,
         to: e164(args, 'to'),
@@ -151,8 +152,9 @@ async function route(method: string, parts: string[], args: Record<string, unkno
         streamPath: str(args, 'stream_path'),
         detectMachine: args.detect_machine === true || args.detect_machine === 'true',
         timeoutSecs: int(args, 'timeout_secs', 30, 120),
+        voice: callVoice(args, mode),
       });
-      return { ...callView(row), note: callNote(row.mode) };
+      return { ...callView(row), ...liveAudio(row), note: callNote(row.mode) };
     }
     if (method === 'GET' && !id) {
       const counterpart = str(args, 'counterpart');
@@ -169,7 +171,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
     }
     const call = id ? await loadPhoneCall(account.projectId, id) : null;
     if (!call || call.number !== account.phoneNumber) throw new ActionError(404, 'no such call on this number');
-    if (method === 'GET') return { ...callView(call), transcript: call.transcript, recordings: call.recordings };
+    if (method === 'GET') return { ...callView(call), ...liveAudio(call), transcript: call.transcript, recordings: call.recordings };
     if (call.status === 'ended') throw new ActionError(409, 'the call has ended');
     return callCommand(call, sub ?? '', args, account);
   }
@@ -293,6 +295,23 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
   }
 }
 
+/** `place_call`'s `voice`: this call's voice settings over the number's (agent calls only). A JSON string is read too. */
+function callVoice(args: Record<string, unknown>, mode: string): PhoneCallVoice | null {
+  let raw = args.voice;
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (mode !== 'agent') throw new ActionError(400, '`voice` sets how your call voice sounds: it applies to agent calls only');
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      throw new ActionError(400, '`voice` is an object: language, voice, name, style, greeting, model');
+    }
+  }
+  const parsed = parsePhoneCallVoice(raw);
+  if ('error' in parsed) throw new ActionError(400, parsed.error);
+  return mergePhoneCallVoice(null, parsed.voice);
+}
+
 function callNote(mode: string): string {
   if (mode === 'agent') {
     return 'Your call voice talks on this call once they answer; its lines appear in this session. Text you write is not spoken: to say exact words, use voice_say. Your turn goes on after the call ends.';
@@ -300,7 +319,20 @@ function callNote(mode: string): string {
   if (mode === 'stream') {
     return 'Kortix connects the call audio to your WebSocket server in this sandbox once they answer (PCM16LE, 16 kHz). Speech without installing models: POST http://127.0.0.1:6902/speech {"speak":{"text":"…","format":"wav"}} saves your voice as a 24 kHz WAV and returns its path; {"transcribe":{"file":"/path/to.wav"}} returns the words of an audio file.';
   }
+  if (mode === 'socket') {
+    return (
+      'Connect a WebSocket client to audio_url now: once they answer, it gets {"type":"start",…}, then the caller\'s audio as binary PCM16LE mono 16 kHz, {"type":"dtmf","digit"} and {"type":"stop"}; ' +
+      'binary it sends is played to the caller, and it may send {"type":"clear"}, {"type":"hangup"}, {"type":"dtmf","digits"} and {"type":"transcript","who","text"}. ' +
+      'Audio before a client connects is dropped. One client at a time; a client may reconnect while the call lives. The URL is a credential: give it only to the client that takes the call. get_call returns a new one while the call lives (each admits a client for 5 minutes). ' +
+      'Send a User-Agent header on the handshake: the Kortix API refuses a request without one (403), and Bun\'s WebSocket sends none.'
+    );
+  }
   return 'Drive the call with say, play, send_dtmf, transfer and hangup. get_call shows its status.';
+}
+
+/** A live socket call's `audio_url`: where a client connects to its audio. */
+function liveAudio(call: PhoneCallRow): { audio_url?: string } {
+  return call.mode === 'socket' && call.status !== 'ended' ? { audio_url: phoneAudioUrl(call) } : {};
 }
 
 function numberView(a: PhoneNumberAccount) {
@@ -318,6 +350,7 @@ function numberView(a: PhoneNumberAccount) {
     ...(a.inboundCalls === 'stream' ? { stream_port: a.streamPort, stream_path: a.streamPath } : {}),
     outbound: a.outbound,
     sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
+    voice: a.voice,
   };
 }
 

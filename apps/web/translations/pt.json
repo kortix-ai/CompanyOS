@@ -1731,7 +1731,7 @@
       "more": "Mais",
       "pinTab": "Mostrar aba",
       "unpinTab": "Ocultar aba",
-      "appsEmpty": "Ainda não há apps",
+      "appsEmpty": "Ainda não há artefatos",
       "goalsEmpty": "Ainda não há metas",
       "searchGoals": "Buscar metas",
       "noMatches": "Nenhum resultado",
@@ -1988,7 +1988,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Pesquisar apps",
+    "searchApps": "Pesquisar artefatos",
     "appsNoMatches": "Nenhum resultado",
     "spaces": {
       "channels": "Canais",
@@ -21705,7 +21705,8 @@
       "text35576b2f227e": "Ainda não há gatilhos de eventos",
       "text3eca5ea78f9c": "Crie um para que um agente rode quando um evento for registrado neste espaço de trabalho.",
       "textPhoneChannel": "Telefone",
-      "triggerOnCall": "Ao ser chamado"
+      "triggerOnCall": "Ao ser chamado",
+      "triggerDueNow": "Pendente agora"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -22218,7 +22219,7 @@
     "postToPrivate": "Privado: gatilhos não podem publicar aqui",
     "appLabel": "App",
     "appPlaceholder": "Escolha uma App",
-    "eventsOff": "Os eventos de conectores estão em beta e desativados neste espaço de trabalho. Ative-os em Feature flags, na administração do espaço de trabalho.",
+    "eventsOff": "Composio event triggers está em beta e desativado neste espaço de trabalho. Ative “Composio event triggers” em Feature flags, nas configurações do espaço de trabalho.",
     "thenLabel": "O que um disparo faz",
     "thenAgent": "Executar um agente",
     "thenApp": "Chamar um app",
@@ -22244,9 +22245,9 @@
     "rowScheduleHint": "Digite quando, como every monday 9am",
     "rowWebhook": "Nova URL de webhook",
     "rowConnect": "Conectar {app}",
-    "rowConnectAny": "Conectar um app",
+    "rowConnectAny": "Conectar um app do Composio",
     "rowConnectHint": "Depois escolha um dos eventos dele",
-    "rowConnectOff": "Desativado neste espaço de trabalho",
+    "rowConnectOff": "Ative Composio event triggers em Feature flags",
     "rowTyped": "Todo evento correspondente",
     "rowNotSeen": "Ainda não visto",
     "rowWhenListened": "Registrado quando um gatilho o escuta",
@@ -22269,7 +22270,13 @@
     "healthLastMatch": "Último evento correspondente {when}",
     "healthNoMatch": "Nenhum evento correspondente ainda",
     "healthOpenEvent": "Abrir evento",
-    "healthOpenEvents": "Abrir Eventos"
+    "healthOpenEvents": "Abrir Eventos",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe e mais",
+    "composioOffTitle": "Composio event triggers está desativado",
+    "webhookAddressLabel": "Endereço web",
+    "webhookAddressHelp": "Entregue ao outro app. Ele começa a funcionar quando você cria o trigger.",
+    "webhookKeyHelp": "Os dois lados assinam cada requisição com esta chave, assim ninguém mais pode iniciar seu agente. Nós a salvamos como segredo do espaço de trabalho.",
+    "signingSecretLabel": "Segredo de assinatura"
   },
   "gatewayAccess": {
     "heroTitle": "Use os modelos deste espaço de trabalho em qualquer lugar",
@@ -25831,7 +25838,7 @@
     "folderActions": "Ações para {name}",
     "deleteFolder": "Excluir pasta",
     "deleteFolderTitle": "Excluir “{name}”?",
-    "deleteFolderHint": "As subpastas e os artefatos sobem um nível. Os arquivos e links continuam disponíveis.",
+    "deleteFolderHint": "As subpastas, os artefatos e os aplicativos sobem um nível. Os arquivos e links continuam disponíveis.",
     "folderDeleted": "Pasta excluída",
     "folderDeleteFailed": "Não foi possível excluir a pasta. Tente novamente.",
     "folderNavigation": "Pastas de artefatos",
@@ -25873,6 +25880,7 @@
       "public": "Qualquer pessoa com o link, sem fazer login."
     },
     "actions": "Ações",
+    "actionsFor": "Ações para {name}",
     "openNewTab": "Abrir em nova guia",
     "pin": "Fixar",
     "unpin": "Desafixar",
@@ -26110,6 +26118,7 @@
     "callsLabel": "Chamadas para este número",
     "callsAgent": "O agente atende",
     "callsStream": "Transmitir para o servidor do agente",
+    "callsSocket": "Dar ao agente uma URL WebSocket com o áudio da chamada",
     "callsForward": "Encaminhar para outro número",
     "callsVoicemail": "Correio de voz",
     "callsReject": "Recusar a chamada",
@@ -26118,6 +26127,18 @@
     "streamPortHelp": "O áudio da chamada vai para um servidor WebSocket que seu agente executa na sessão nesta porta (PCM16, 16 kHz).",
     "greeting": "Saudação do correio de voz",
     "greetingPlaceholder": "Olá, você ligou para nós. Deixe uma mensagem após o sinal.",
+    "voiceSection": "Voz da chamada",
+    "voiceSectionHint": "Como o agente soa quando atende ou faz uma chamada. Campos vazios mantêm os padrões.",
+    "voiceLanguage": "Idioma",
+    "voiceVoice": "Voz",
+    "voiceDefault": "Padrão",
+    "voiceName": "Nome",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Saudação",
+    "voiceGreetingPlaceholder": "Obrigado por ligar. Como posso ajudar?",
+    "voiceGreetingHint": "Dita logo depois de o agente dizer que é um assistente de voz com IA.",
+    "voiceStyle": "Estilo",
+    "voiceStylePlaceholder": "Cordial e breve. Pergunte primeiro o nome de quem liga.",
     "outboundLabel": "Primeiro contato",
     "outboundReplies": "Só respostas: o agente envia mensagens e liga só para quem contatou este número primeiro",
     "outboundAny": "Qualquer número: o agente pode enviar mensagens e ligar para qualquer pessoa primeiro",
@@ -27709,7 +27730,8 @@
         "dangerZone": "Zona de perigo",
         "evalDatasets": "Conjuntos de dados",
         "evalTasks": "Tarefas",
-        "evalJobs": "Jobs"
+        "evalJobs": "Jobs",
+        "events": "Eventos"
       },
       "accessTitle": "Acesso",
       "accessDescription": "Quem pode abrir este espaço de trabalho e com qual função.",
@@ -28476,6 +28498,7 @@
     "search": "Buscar apps",
     "noMatch": "Nenhum app corresponde",
     "create": "Criar aplicativo",
+    "createMenu": "Criar",
     "viewLabel": "Exibição",
     "viewGrid": "Grade",
     "viewList": "Lista",
@@ -28498,9 +28521,37 @@
       "sheet": "Planilha",
       "doc": "Documento",
       "pdf": "PDF",
-      "page": "Página"
+      "page": "Página",
+      "folder": "Pasta"
     },
-    "columnKind": "Tipo"
+    "empty": {
+      "doc": {
+        "title": "Ainda não há documentos",
+        "description": "Seus documentos e PDFs aparecem aqui."
+      },
+      "slides": {
+        "title": "Ainda não há apresentações",
+        "description": "Suas apresentações aparecem aqui."
+      },
+      "sheet": {
+        "title": "Ainda não há planilhas",
+        "description": "Suas planilhas aparecem aqui."
+      },
+      "page": {
+        "title": "Ainda não há páginas",
+        "description": "As páginas web que os agentes publicam aparecem aqui."
+      },
+      "app": {
+        "title": "Ainda não há aplicativos",
+        "description": "Os aplicativos que os agentes implantam aparecem aqui."
+      }
+    },
+    "columnKind": "Tipo",
+    "filterBy": "Filtro: {scope}",
+    "library": "Biblioteca",
+    "createMore": "Mais opções de criação",
+    "sortSection": "Ordenar por",
+    "showSection": "Mostrar"
   },
   "helpMenu": {
     "trigger": "Ajuda",
@@ -28641,9 +28692,7 @@
     "notShown": "Não visível"
   },
   "workspaceEvents": {
-    "tabTriggers": "Gatilhos",
     "tabEvents": "Eventos",
-    "viewLabel": "Gatilhos ou eventos",
     "stateAll": "Todos",
     "stateFailed": "Falhou",
     "statePending": "Pendente",
@@ -28712,7 +28761,10 @@
     "claimFailed": "Não foi possível reivindicar o assunto",
     "releaseFailed": "Não foi possível liberar o assunto",
     "startedBy": "Iniciada por <code>{type}</code>",
-    "startedByEvent": "Iniciada por um evento"
+    "startedByEvent": "Iniciada por um evento",
+    "pageTitle": "Eventos",
+    "pageDescription": "O que aconteceu neste espaço de trabalho e o que reagiu a isso.",
+    "setUpTrigger": "Configurar um trigger"
   },
   "botPage": {
     "title": "Bots",

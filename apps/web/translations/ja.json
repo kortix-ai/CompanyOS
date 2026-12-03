@@ -1731,7 +1731,7 @@
       "more": "その他",
       "pinTab": "タブを表示",
       "unpinTab": "タブを非表示",
-      "appsEmpty": "まだアプリはありません",
+      "appsEmpty": "まだアーティファクトはありません",
       "goalsEmpty": "まだ目標はありません",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
@@ -1988,7 +1988,7 @@
     },
     "drive": "ドライブ",
     "repo": "Repo",
-    "searchApps": "アプリを検索",
+    "searchApps": "アーティファクトを検索",
     "appsNoMatches": "一致するものはありません",
     "spaces": {
       "channels": "チャンネル",
@@ -21705,7 +21705,8 @@
       "text35576b2f227e": "イベントトリガーはまだありません",
       "text3eca5ea78f9c": "作成すると、このワークスペースでイベントが記録されたときにエージェントが実行されます。",
       "textPhoneChannel": "電話",
-      "triggerOnCall": "呼び出し時"
+      "triggerOnCall": "呼び出し時",
+      "triggerDueNow": "実行待ち"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22218,7 +22219,7 @@
     "postToPrivate": "非公開: トリガーはここに投稿できません",
     "appLabel": "アプリ",
     "appPlaceholder": "アプリを選択",
-    "eventsOff": "コネクタイベントはベータ版で、このワークスペースではオフです。ワークスペース管理の機能フラグでオンにしてください。",
+    "eventsOff": "Composio event triggers はベータ版で、このワークスペースではオフです。ワークスペース設定の Feature flags で「Composio event triggers」をオンにしてください。",
     "thenLabel": "実行時の動作",
     "thenAgent": "エージェントを実行",
     "thenApp": "アプリを呼び出す",
@@ -22244,9 +22245,9 @@
     "rowScheduleHint": "日時を入力 (例: every monday 9am)",
     "rowWebhook": "新しい Webhook URL",
     "rowConnect": "{app} を接続",
-    "rowConnectAny": "アプリを接続",
+    "rowConnectAny": "Composio アプリを接続",
     "rowConnectHint": "次にそのイベントを選択",
-    "rowConnectOff": "このワークスペースでは無効",
+    "rowConnectOff": "Feature flags で Composio event triggers をオンにする",
     "rowTyped": "一致するすべてのイベント",
     "rowNotSeen": "未検出",
     "rowWhenListened": "トリガーが待ち受けると記録されます",
@@ -22269,7 +22270,13 @@
     "healthLastMatch": "最後に一致したイベント {when}",
     "healthNoMatch": "一致するイベントなし",
     "healthOpenEvent": "イベントを開く",
-    "healthOpenEvents": "イベントを開く"
+    "healthOpenEvents": "イベントを開く",
+    "rowConnectAnyHint": "Gmail、Slack、GitHub、Stripe など",
+    "composioOffTitle": "Composio event triggers はオフです",
+    "webhookAddressLabel": "Web アドレス",
+    "webhookAddressHelp": "相手のアプリに渡してください。トリガーを作成すると動作します。",
+    "webhookKeyHelp": "双方がこのキーで各リクエストに署名するため、他の人はエージェントを起動できません。ワークスペースのシークレットとして保存します。",
+    "signingSecretLabel": "署名シークレット"
   },
   "gatewayAccess": {
     "heroTitle": "このワークスペースのモデルをどこでも使う",
@@ -25831,7 +25838,7 @@
     "folderActions": "{name}の操作",
     "deleteFolder": "フォルダーを削除",
     "deleteFolderTitle": "「{name}」を削除しますか？",
-    "deleteFolderHint": "サブフォルダとアーティファクトは 1 つ上の階層に移動します。ファイルとリンクは引き続き利用できます。",
+    "deleteFolderHint": "サブフォルダ、アーティファクト、アプリは 1 つ上の階層に移動します。ファイルとリンクは引き続き利用できます。",
     "folderDeleted": "フォルダーを削除しました",
     "folderDeleteFailed": "フォルダーを削除できませんでした。もう一度お試しください。",
     "folderNavigation": "アーティファクトのフォルダー",
@@ -25873,6 +25880,7 @@
       "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
     },
     "actions": "アクション",
+    "actionsFor": "{name} の操作",
     "openNewTab": "新しいタブで開く",
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
@@ -26110,6 +26118,7 @@
     "callsLabel": "この番号への着信",
     "callsAgent": "エージェントが応答",
     "callsStream": "エージェント自身のサーバーにストリーム",
+    "callsSocket": "通話音声の WebSocket URL をエージェントに渡す",
     "callsForward": "別の番号に転送",
     "callsVoicemail": "留守番電話",
     "callsReject": "着信を拒否",
@@ -26118,6 +26127,18 @@
     "streamPortHelp": "通話の音声は、エージェントがセッション内のこのポートで動かす WebSocket サーバーに送られます (PCM16、16 kHz)。",
     "greeting": "留守番電話の応答メッセージ",
     "greetingPlaceholder": "お電話ありがとうございます。発信音のあとにメッセージをどうぞ。",
+    "voiceSection": "通話の音声",
+    "voiceSectionHint": "エージェントが電話に出るときや発信するときの話し方です。空欄の項目は既定値のままです。",
+    "voiceLanguage": "言語",
+    "voiceVoice": "音声",
+    "voiceDefault": "既定",
+    "voiceName": "名前",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "あいさつ",
+    "voiceGreetingPlaceholder": "お電話ありがとうございます。ご用件をどうぞ。",
+    "voiceGreetingHint": "エージェントが AI 音声アシスタントであると伝えた直後に話します。",
+    "voiceStyle": "スタイル",
+    "voiceStylePlaceholder": "温かく簡潔に。最初に相手の名前を尋ねる。",
     "outboundLabel": "最初の連絡",
     "outboundReplies": "返信のみ: エージェントは先にこの番号へ連絡した人にだけ SMS と電話をします",
     "outboundAny": "すべての番号: エージェントは誰にでも先に SMS と電話ができます",
@@ -27709,7 +27730,8 @@
         "dangerZone": "危険な操作",
         "evalDatasets": "データセット",
         "evalTasks": "タスク",
-        "evalJobs": "ジョブ"
+        "evalJobs": "ジョブ",
+        "events": "イベント"
       },
       "accessTitle": "アクセス",
       "accessDescription": "このワークスペースを開ける人と、そのロール。",
@@ -28476,6 +28498,7 @@
     "search": "アプリを検索",
     "noMatch": "一致するアプリはありません",
     "create": "アプリを作成",
+    "createMenu": "作成",
     "viewLabel": "表示",
     "viewGrid": "グリッド",
     "viewList": "リスト",
@@ -28498,9 +28521,37 @@
       "sheet": "シート",
       "doc": "ドキュメント",
       "pdf": "PDF",
-      "page": "ページ"
+      "page": "ページ",
+      "folder": "フォルダ"
     },
-    "columnKind": "種類"
+    "empty": {
+      "doc": {
+        "title": "まだドキュメントはありません",
+        "description": "作成したドキュメントと PDF がここに表示されます。"
+      },
+      "slides": {
+        "title": "まだスライドはありません",
+        "description": "作成したスライドがここに表示されます。"
+      },
+      "sheet": {
+        "title": "まだシートはありません",
+        "description": "作成したシートがここに表示されます。"
+      },
+      "page": {
+        "title": "まだページはありません",
+        "description": "エージェントが公開した Web ページがここに表示されます。"
+      },
+      "app": {
+        "title": "まだアプリはありません",
+        "description": "エージェントがデプロイしたアプリがここに表示されます。"
+      }
+    },
+    "columnKind": "種類",
+    "filterBy": "フィルター: {scope}",
+    "library": "ライブラリ",
+    "createMore": "その他の作成オプション",
+    "sortSection": "並べ替え",
+    "showSection": "表示"
   },
   "helpMenu": {
     "trigger": "ヘルプ",
@@ -28641,9 +28692,7 @@
     "notShown": "非表示"
   },
   "workspaceEvents": {
-    "tabTriggers": "トリガー",
     "tabEvents": "イベント",
-    "viewLabel": "トリガーまたはイベント",
     "stateAll": "すべて",
     "stateFailed": "失敗",
     "statePending": "保留中",
@@ -28712,7 +28761,10 @@
     "claimFailed": "対象を担当できませんでした",
     "releaseFailed": "対象を解放できませんでした",
     "startedBy": "<code>{type}</code> によって開始",
-    "startedByEvent": "イベントによって開始"
+    "startedByEvent": "イベントによって開始",
+    "pageTitle": "イベント",
+    "pageDescription": "このワークスペースで起きたことと、それに反応したもの。",
+    "setUpTrigger": "トリガーを設定"
   },
   "botPage": {
     "title": "ボット",

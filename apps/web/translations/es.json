@@ -1731,7 +1731,7 @@
       "more": "Más",
       "pinTab": "Mostrar pestaña",
       "unpinTab": "Ocultar pestaña",
-      "appsEmpty": "Aún no hay apps",
+      "appsEmpty": "Aún no hay artefactos",
       "goalsEmpty": "Aún no hay objetivos",
       "searchGoals": "Buscar objetivos",
       "noMatches": "Sin coincidencias",
@@ -1988,7 +1988,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Buscar apps",
+    "searchApps": "Buscar artefactos",
     "appsNoMatches": "Sin resultados",
     "spaces": {
       "channels": "Canales",
@@ -21705,7 +21705,8 @@
       "text35576b2f227e": "Aún no hay disparadores de eventos",
       "text3eca5ea78f9c": "Crea uno para que un agente se ejecute cuando se registre un evento en este espacio de trabajo.",
       "textPhoneChannel": "Teléfono",
-      "triggerOnCall": "Al llamarse"
+      "triggerOnCall": "Al llamarse",
+      "triggerDueNow": "Pendiente ahora"
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -22218,7 +22219,7 @@
     "postToPrivate": "Privado: los disparadores no pueden publicar aquí",
     "appLabel": "App",
     "appPlaceholder": "Elige una App",
-    "eventsOff": "Los eventos de conectores están en beta y desactivados en este espacio de trabajo. Actívalos en Indicadores de funcionalidad, en la administración del espacio de trabajo.",
+    "eventsOff": "Composio event triggers está en beta y desactivado en este espacio de trabajo. Activa «Composio event triggers» en Feature flags, en la configuración del espacio de trabajo.",
     "thenLabel": "Qué hace cada ejecución",
     "thenAgent": "Ejecutar un agente",
     "thenApp": "Llamar a una app",
@@ -22244,9 +22245,9 @@
     "rowScheduleHint": "Escribe cuándo, como every monday 9am",
     "rowWebhook": "Nueva URL de webhook",
     "rowConnect": "Conectar {app}",
-    "rowConnectAny": "Conectar una app",
+    "rowConnectAny": "Conectar una app de Composio",
     "rowConnectHint": "Después elige uno de sus eventos",
-    "rowConnectOff": "Desactivado en este espacio de trabajo",
+    "rowConnectOff": "Activa Composio event triggers en Feature flags",
     "rowTyped": "Cada evento que coincida",
     "rowNotSeen": "Aún no visto",
     "rowWhenListened": "Se registra cuando un disparador lo escucha",
@@ -22269,7 +22270,13 @@
     "healthLastMatch": "Último evento coincidente {when}",
     "healthNoMatch": "Aún sin eventos coincidentes",
     "healthOpenEvent": "Abrir evento",
-    "healthOpenEvents": "Abrir Eventos"
+    "healthOpenEvents": "Abrir Eventos",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe y más",
+    "composioOffTitle": "Composio event triggers está desactivado",
+    "webhookAddressLabel": "Dirección web",
+    "webhookAddressHelp": "Dásela a la otra app. Empieza a funcionar cuando creas el trigger.",
+    "webhookKeyHelp": "Ambos lados firman cada solicitud con esta clave, así nadie más puede iniciar tu agente. La guardamos como secreto del espacio de trabajo.",
+    "signingSecretLabel": "Secreto de firma"
   },
   "gatewayAccess": {
     "heroTitle": "Use los modelos de este espacio de trabajo en cualquier lugar",
@@ -25831,7 +25838,7 @@
     "folderActions": "Acciones para {name}",
     "deleteFolder": "Eliminar carpeta",
     "deleteFolderTitle": "¿Eliminar «{name}»?",
-    "deleteFolderHint": "Sus subcarpetas y artefactos suben un nivel. Los archivos y enlaces siguen disponibles.",
+    "deleteFolderHint": "Sus subcarpetas, artefactos y aplicaciones suben un nivel. Los archivos y enlaces siguen disponibles.",
     "folderDeleted": "Carpeta eliminada",
     "folderDeleteFailed": "No se pudo eliminar la carpeta. Inténtalo de nuevo.",
     "folderNavigation": "Carpetas de artefactos",
@@ -25873,6 +25880,7 @@
       "public": "Cualquiera con el enlace, sin iniciar sesión."
     },
     "actions": "Acciones",
+    "actionsFor": "Acciones para {name}",
     "openNewTab": "Abrir en una pestaña nueva",
     "pin": "Fijar",
     "unpin": "Dejar de fijar",
@@ -26110,6 +26118,7 @@
     "callsLabel": "Llamadas a este número",
     "callsAgent": "Contesta el agente",
     "callsStream": "Transmitir al servidor propio del agente",
+    "callsSocket": "Dar al agente una URL WebSocket con el audio de la llamada",
     "callsForward": "Desviar a otro número",
     "callsVoicemail": "Buzón de voz",
     "callsReject": "Rechazar la llamada",
@@ -26118,6 +26127,18 @@
     "streamPortHelp": "El audio de la llamada va a un servidor WebSocket que tu agente ejecuta en su sesión en este puerto (PCM16, 16 kHz).",
     "greeting": "Saludo del buzón de voz",
     "greetingPlaceholder": "Hola, has llamado a nuestro número. Deja un mensaje después del tono.",
+    "voiceSection": "Voz de llamada",
+    "voiceSectionHint": "Cómo suena el agente cuando contesta o hace una llamada. Los campos vacíos mantienen los valores predeterminados.",
+    "voiceLanguage": "Idioma",
+    "voiceVoice": "Voz",
+    "voiceDefault": "Predeterminado",
+    "voiceName": "Nombre",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Saludo",
+    "voiceGreetingPlaceholder": "Gracias por llamar. ¿En qué puedo ayudarte?",
+    "voiceGreetingHint": "Se dice justo después de que el agente diga que es un asistente de voz con IA.",
+    "voiceStyle": "Estilo",
+    "voiceStylePlaceholder": "Cercano y breve. Pregunta primero el nombre de quien llama.",
     "outboundLabel": "Primer contacto",
     "outboundReplies": "Solo respuestas: el agente escribe y llama solo a quien contactó primero este número",
     "outboundAny": "Cualquier número: el agente puede escribir y llamar primero a cualquiera",
@@ -27709,7 +27730,8 @@
         "dangerZone": "Zona de peligro",
         "evalDatasets": "Conjuntos de datos",
         "evalTasks": "Tareas",
-        "evalJobs": "Trabajos"
+        "evalJobs": "Trabajos",
+        "events": "Eventos"
       },
       "accessTitle": "Acceso",
       "accessDescription": "Quién puede abrir este espacio de trabajo y con qué rol.",
@@ -28476,6 +28498,7 @@
     "search": "Buscar apps",
     "noMatch": "Ninguna app coincide",
     "create": "Crear aplicación",
+    "createMenu": "Crear",
     "viewLabel": "Vista",
     "viewGrid": "Cuadrícula",
     "viewList": "Lista",
@@ -28498,9 +28521,37 @@
       "sheet": "Hoja",
       "doc": "Documento",
       "pdf": "PDF",
-      "page": "Página"
+      "page": "Página",
+      "folder": "Carpeta"
     },
-    "columnKind": "Tipo"
+    "empty": {
+      "doc": {
+        "title": "Aún no hay documentos",
+        "description": "Tus documentos y PDF aparecen aquí."
+      },
+      "slides": {
+        "title": "Aún no hay presentaciones",
+        "description": "Tus presentaciones aparecen aquí."
+      },
+      "sheet": {
+        "title": "Aún no hay hojas",
+        "description": "Tus hojas aparecen aquí."
+      },
+      "page": {
+        "title": "Aún no hay páginas",
+        "description": "Las páginas web que publican los agentes aparecen aquí."
+      },
+      "app": {
+        "title": "Aún no hay aplicaciones",
+        "description": "Las aplicaciones que despliegan los agentes aparecen aquí."
+      }
+    },
+    "columnKind": "Tipo",
+    "filterBy": "Filtro: {scope}",
+    "library": "Biblioteca",
+    "createMore": "Más opciones de creación",
+    "sortSection": "Ordenar por",
+    "showSection": "Mostrar"
   },
   "helpMenu": {
     "trigger": "Ayuda",
@@ -28641,9 +28692,7 @@
     "notShown": "No visible"
   },
   "workspaceEvents": {
-    "tabTriggers": "Disparadores",
     "tabEvents": "Eventos",
-    "viewLabel": "Disparadores o eventos",
     "stateAll": "Todos",
     "stateFailed": "Fallido",
     "statePending": "Pendiente",
@@ -28712,7 +28761,10 @@
     "claimFailed": "No se pudo reclamar el asunto",
     "releaseFailed": "No se pudo liberar el asunto",
     "startedBy": "Iniciada por <code>{type}</code>",
-    "startedByEvent": "Iniciada por un evento"
+    "startedByEvent": "Iniciada por un evento",
+    "pageTitle": "Eventos",
+    "pageDescription": "Lo que pasó en este espacio de trabajo y qué reaccionó.",
+    "setUpTrigger": "Configurar un trigger"
   },
   "botPage": {
     "title": "Bots",

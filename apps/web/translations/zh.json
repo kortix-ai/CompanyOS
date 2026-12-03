@@ -1731,7 +1731,7 @@
       "more": "更多",
       "pinTab": "显示标签页",
       "unpinTab": "隐藏标签页",
-      "appsEmpty": "还没有应用",
+      "appsEmpty": "还没有工件",
       "goalsEmpty": "还没有目标",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
@@ -1988,7 +1988,7 @@
     },
     "drive": "云盘",
     "repo": "Repo",
-    "searchApps": "搜索应用",
+    "searchApps": "搜索工件",
     "appsNoMatches": "无匹配项",
     "spaces": {
       "channels": "频道",
@@ -21705,7 +21705,8 @@
       "text35576b2f227e": "还没有事件触发器",
       "text3eca5ea78f9c": "创建一个，在此工作区记录到事件时运行智能体。",
       "textPhoneChannel": "电话",
-      "triggerOnCall": "调用时"
+      "triggerOnCall": "调用时",
+      "triggerDueNow": "即将运行"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -22218,7 +22219,7 @@
     "postToPrivate": "私有：触发器无法发布到这里",
     "appLabel": "应用",
     "appPlaceholder": "选择应用",
-    "eventsOff": "连接器事件处于 Beta 阶段，此工作区中已关闭。请在工作区管理的功能开关中开启。",
+    "eventsOff": "Composio event triggers 处于测试阶段，此工作区未开启。请在工作区设置的 Feature flags 中开启“Composio event triggers”。",
     "thenLabel": "触发时执行",
     "thenAgent": "运行智能体",
     "thenApp": "调用应用",
@@ -22244,9 +22245,9 @@
     "rowScheduleHint": "输入时间，例如 every monday 9am",
     "rowWebhook": "新建 Webhook URL",
     "rowConnect": "连接 {app}",
-    "rowConnectAny": "连接应用",
+    "rowConnectAny": "连接 Composio 应用",
     "rowConnectHint": "接下来选择它的一个事件",
-    "rowConnectOff": "此工作区未开启",
+    "rowConnectOff": "在 Feature flags 中开启 Composio event triggers",
     "rowTyped": "每个匹配的事件",
     "rowNotSeen": "尚未出现",
     "rowWhenListened": "有触发器监听时才会记录",
@@ -22269,7 +22270,13 @@
     "healthLastMatch": "上次匹配的事件 {when}",
     "healthNoMatch": "暂无匹配的事件",
     "healthOpenEvent": "打开事件",
-    "healthOpenEvents": "打开事件"
+    "healthOpenEvents": "打开事件",
+    "rowConnectAnyHint": "Gmail、Slack、GitHub、Stripe 等",
+    "composioOffTitle": "Composio event triggers 已关闭",
+    "webhookAddressLabel": "网址",
+    "webhookAddressHelp": "把它交给另一个应用。创建触发器后即可使用。",
+    "webhookKeyHelp": "双方用此密钥签署每个请求，其他人无法启动你的智能体。我们将它保存为工作区密钥。",
+    "signingSecretLabel": "签名密钥"
   },
   "gatewayAccess": {
     "heroTitle": "在任何地方使用此工作区的模型",
@@ -25831,7 +25838,7 @@
     "folderActions": "{name}的操作",
     "deleteFolder": "删除文件夹",
     "deleteFolderTitle": "删除“{name}”？",
-    "deleteFolderHint": "其子文件夹和作品将上移一级。文件和链接仍可使用。",
+    "deleteFolderHint": "其子文件夹、工件和应用将上移一级。文件和链接仍可使用。",
     "folderDeleted": "文件夹已删除",
     "folderDeleteFailed": "无法删除文件夹，请重试。",
     "folderNavigation": "作品文件夹",
@@ -25873,6 +25880,7 @@
       "public": "任何拥有链接的人，无需登录。"
     },
     "actions": "操作",
+    "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
     "pin": "置顶",
     "unpin": "取消置顶",
@@ -26110,6 +26118,7 @@
     "callsLabel": "打到这个号码的电话",
     "callsAgent": "由智能体接听",
     "callsStream": "串流到智能体自己的服务器",
+    "callsSocket": "给智能体一个通话音频的 WebSocket URL",
     "callsForward": "转接到其他号码",
     "callsVoicemail": "语音信箱",
     "callsReject": "拒接来电",
@@ -26118,6 +26127,18 @@
     "streamPortHelp": "通话音频会发送到智能体在其会话中于此端口运行的 WebSocket 服务器（PCM16，16 kHz）。",
     "greeting": "语音信箱问候语",
     "greetingPlaceholder": "你好，请在提示音后留言。",
+    "voiceSection": "通话语音",
+    "voiceSectionHint": "智能体接听或拨打电话时的声音。留空的字段保持默认值。",
+    "voiceLanguage": "语言",
+    "voiceVoice": "语音",
+    "voiceDefault": "默认",
+    "voiceName": "名称",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "问候语",
+    "voiceGreetingPlaceholder": "感谢来电。有什么可以帮您？",
+    "voiceGreetingHint": "在智能体说明自己是 AI 语音助手之后立即说出。",
+    "voiceStyle": "风格",
+    "voiceStylePlaceholder": "热情简洁。先询问来电者的姓名。",
     "outboundLabel": "首次联系",
     "outboundReplies": "仅回复：智能体只给先联系过这个号码的人发短信和打电话",
     "outboundAny": "任何号码：智能体可以主动给任何人发短信和打电话",
@@ -27709,7 +27730,8 @@
         "dangerZone": "危险区域",
         "evalDatasets": "数据集",
         "evalTasks": "任务",
-        "evalJobs": "作业"
+        "evalJobs": "作业",
+        "events": "事件"
       },
       "accessTitle": "访问权限",
       "accessDescription": "谁可以打开此工作区，以及使用哪个角色。",
@@ -28476,6 +28498,7 @@
     "search": "搜索应用",
     "noMatch": "没有匹配的应用",
     "create": "创建应用",
+    "createMenu": "创建",
     "viewLabel": "视图",
     "viewGrid": "网格",
     "viewList": "列表",
@@ -28498,9 +28521,37 @@
       "sheet": "表格",
       "doc": "文档",
       "pdf": "PDF",
-      "page": "页面"
+      "page": "页面",
+      "folder": "文件夹"
     },
-    "columnKind": "类型"
+    "empty": {
+      "doc": {
+        "title": "还没有文档",
+        "description": "你创建的文档和 PDF 会显示在这里。"
+      },
+      "slides": {
+        "title": "还没有幻灯片",
+        "description": "你创建的幻灯片会显示在这里。"
+      },
+      "sheet": {
+        "title": "还没有表格",
+        "description": "你创建的表格会显示在这里。"
+      },
+      "page": {
+        "title": "还没有页面",
+        "description": "智能体发布的网页会显示在这里。"
+      },
+      "app": {
+        "title": "还没有应用",
+        "description": "智能体部署的应用会显示在这里。"
+      }
+    },
+    "columnKind": "类型",
+    "filterBy": "筛选：{scope}",
+    "library": "资料库",
+    "createMore": "更多创建选项",
+    "sortSection": "排序方式",
+    "showSection": "显示"
   },
   "helpMenu": {
     "trigger": "帮助",
@@ -28641,9 +28692,7 @@
     "notShown": "未显示"
   },
   "workspaceEvents": {
-    "tabTriggers": "触发器",
     "tabEvents": "事件",
-    "viewLabel": "触发器或事件",
     "stateAll": "全部",
     "stateFailed": "失败",
     "statePending": "待处理",
@@ -28712,7 +28761,10 @@
     "claimFailed": "无法认领主题",
     "releaseFailed": "无法释放主题",
     "startedBy": "由 <code>{type}</code> 启动",
-    "startedByEvent": "由事件启动"
+    "startedByEvent": "由事件启动",
+    "pageTitle": "事件",
+    "pageDescription": "此工作区中发生了什么，以及什么对此作出了反应。",
+    "setUpTrigger": "设置触发器"
   },
   "botPage": {
     "title": "机器人",

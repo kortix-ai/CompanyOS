@@ -1731,7 +1731,7 @@
       "more": "Mehr",
       "pinTab": "Tab anzeigen",
       "unpinTab": "Tab ausblenden",
-      "appsEmpty": "Noch keine Apps",
+      "appsEmpty": "Noch keine Artefakte",
       "goalsEmpty": "Noch keine Ziele",
       "searchGoals": "Ziele suchen",
       "noMatches": "Keine Treffer",
@@ -1988,7 +1988,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Apps durchsuchen",
+    "searchApps": "Artefakte durchsuchen",
     "appsNoMatches": "Keine Treffer",
     "spaces": {
       "channels": "Kanäle",
@@ -21705,7 +21705,8 @@
       "text35576b2f227e": "Noch keine Ereignis-Trigger",
       "text3eca5ea78f9c": "Erstelle einen, damit ein Agent läuft, wenn in diesem Workspace ein Ereignis aufgezeichnet wird.",
       "textPhoneChannel": "Telefon",
-      "triggerOnCall": "Bei Aufruf"
+      "triggerOnCall": "Bei Aufruf",
+      "triggerDueNow": "Jetzt fällig"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22218,7 +22219,7 @@
     "postToPrivate": "Privat: Trigger können hier nicht posten",
     "appLabel": "App",
     "appPlaceholder": "App wählen",
-    "eventsOff": "Connector-Ereignisse sind in der Beta und für diesen Workspace aus. Schalte sie unter Feature-Flags in der Workspace-Verwaltung ein.",
+    "eventsOff": "Composio event triggers sind eine Beta und in diesem Workspace aus. Schalte „Composio event triggers“ unter Feature-Flags in den Workspace-Einstellungen ein.",
     "thenLabel": "Was ein Auslösen tut",
     "thenAgent": "Agent ausführen",
     "thenApp": "App aufrufen",
@@ -22244,9 +22245,9 @@
     "rowScheduleHint": "Gib einen Zeitpunkt ein, z. B. every monday 9am",
     "rowWebhook": "Neue Webhook-URL",
     "rowConnect": "{app} verbinden",
-    "rowConnectAny": "Eine App verbinden",
+    "rowConnectAny": "Eine Composio-App verbinden",
     "rowConnectHint": "Danach eines ihrer Ereignisse wählen",
-    "rowConnectOff": "Für diesen Workspace aus",
+    "rowConnectOff": "Composio event triggers unter Feature-Flags einschalten",
     "rowTyped": "Jedes passende Ereignis",
     "rowNotSeen": "Noch nicht gesehen",
     "rowWhenListened": "Wird erfasst, sobald ein Trigger zuhört",
@@ -22269,7 +22270,13 @@
     "healthLastMatch": "Letztes passendes Ereignis {when}",
     "healthNoMatch": "Noch kein passendes Ereignis",
     "healthOpenEvent": "Ereignis öffnen",
-    "healthOpenEvents": "Ereignisse öffnen"
+    "healthOpenEvents": "Ereignisse öffnen",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe und mehr",
+    "composioOffTitle": "Composio event triggers sind aus",
+    "webhookAddressLabel": "Webadresse",
+    "webhookAddressHelp": "Gib sie der anderen App. Sie funktioniert, sobald du den Trigger erstellst.",
+    "webhookKeyHelp": "Beide Seiten signieren jede Anfrage mit diesem Schlüssel, damit niemand sonst deinen Agenten starten kann. Wir speichern ihn als Workspace-Secret.",
+    "signingSecretLabel": "Signatur-Secret"
   },
   "gatewayAccess": {
     "heroTitle": "Die Modelle dieses Workspace überall nutzen",
@@ -25831,7 +25838,7 @@
     "folderActions": "Aktionen für {name}",
     "deleteFolder": "Ordner löschen",
     "deleteFolderTitle": "„{name}“ löschen?",
-    "deleteFolderHint": "Unterordner und Artefakte rücken eine Ebene nach oben. Dateien und Links bleiben verfügbar.",
+    "deleteFolderHint": "Unterordner, Artefakte und Apps rücken eine Ebene nach oben. Dateien und Links bleiben verfügbar.",
     "folderDeleted": "Ordner gelöscht",
     "folderDeleteFailed": "Ordner konnte nicht gelöscht werden. Erneut versuchen.",
     "folderNavigation": "Artefaktordner",
@@ -25873,6 +25880,7 @@
       "public": "Alle mit dem Link, ohne Anmeldung."
     },
     "actions": "Aktionen",
+    "actionsFor": "Aktionen für {name}",
     "openNewTab": "In neuem Tab öffnen",
     "pin": "Anheften",
     "unpin": "Lösen",
@@ -26110,6 +26118,7 @@
     "callsLabel": "Anrufe an diese Nummer",
     "callsAgent": "Der Agent nimmt ab",
     "callsStream": "An den eigenen Server des Agenten streamen",
+    "callsSocket": "Dem Agenten eine WebSocket-URL zum Audio des Anrufs geben",
     "callsForward": "An eine andere Nummer weiterleiten",
     "callsVoicemail": "Mailbox",
     "callsReject": "Anruf ablehnen",
@@ -26118,6 +26127,18 @@
     "streamPortHelp": "Der Ton des Anrufs geht an einen WebSocket-Server, den dein Agent in seiner Sitzung auf diesem Port betreibt (PCM16, 16 kHz).",
     "greeting": "Mailbox-Ansage",
     "greetingPlaceholder": "Hallo, Sie haben uns erreicht. Hinterlassen Sie nach dem Ton eine Nachricht.",
+    "voiceSection": "Anrufstimme",
+    "voiceSectionHint": "Wie der Agent klingt, wenn er einen Anruf annimmt oder tätigt. Leere Felder behalten die Standardwerte.",
+    "voiceLanguage": "Sprache",
+    "voiceVoice": "Stimme",
+    "voiceDefault": "Standard",
+    "voiceName": "Name",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Begrüßung",
+    "voiceGreetingPlaceholder": "Danke für Ihren Anruf. Wie kann ich helfen?",
+    "voiceGreetingHint": "Wird direkt gesagt, nachdem der Agent sagt, dass er ein KI-Sprachassistent ist.",
+    "voiceStyle": "Stil",
+    "voiceStylePlaceholder": "Freundlich und knapp. Fragen Sie zuerst nach dem Namen.",
     "outboundLabel": "Erstkontakt",
     "outboundReplies": "Nur Antworten: Der Agent schreibt und ruft nur Menschen an, die diese Nummer zuerst kontaktiert haben",
     "outboundAny": "Jede Nummer: Der Agent darf jeden zuerst anschreiben und anrufen",
@@ -27709,7 +27730,8 @@
         "dangerZone": "Gefahrenzone",
         "evalDatasets": "Datensätze",
         "evalTasks": "Aufgaben",
-        "evalJobs": "Jobs"
+        "evalJobs": "Jobs",
+        "events": "Ereignisse"
       },
       "accessTitle": "Zugriff",
       "accessDescription": "Wer diesen Workspace öffnen kann, und mit welcher Rolle.",
@@ -28476,6 +28498,7 @@
     "search": "Apps suchen",
     "noMatch": "Keine App gefunden",
     "create": "App erstellen",
+    "createMenu": "Erstellen",
     "viewLabel": "Ansicht",
     "viewGrid": "Raster",
     "viewList": "Liste",
@@ -28498,9 +28521,37 @@
       "sheet": "Tabelle",
       "doc": "Dokument",
       "pdf": "PDF",
-      "page": "Seite"
+      "page": "Seite",
+      "folder": "Ordner"
     },
-    "columnKind": "Art"
+    "empty": {
+      "doc": {
+        "title": "Noch keine Dokumente",
+        "description": "Deine Dokumente und PDFs erscheinen hier."
+      },
+      "slides": {
+        "title": "Noch keine Folien",
+        "description": "Deine Präsentationen erscheinen hier."
+      },
+      "sheet": {
+        "title": "Noch keine Tabellen",
+        "description": "Deine Tabellen erscheinen hier."
+      },
+      "page": {
+        "title": "Noch keine Seiten",
+        "description": "Webseiten, die Agenten veröffentlichen, erscheinen hier."
+      },
+      "app": {
+        "title": "Noch keine Apps",
+        "description": "Apps, die Agenten bereitstellen, erscheinen hier."
+      }
+    },
+    "columnKind": "Art",
+    "filterBy": "Filter: {scope}",
+    "library": "Bibliothek",
+    "createMore": "Weitere Optionen zum Erstellen",
+    "sortSection": "Sortieren nach",
+    "showSection": "Anzeigen"
   },
   "helpMenu": {
     "trigger": "Hilfe",
@@ -28641,9 +28692,7 @@
     "notShown": "Nicht angezeigt"
   },
   "workspaceEvents": {
-    "tabTriggers": "Trigger",
     "tabEvents": "Ereignisse",
-    "viewLabel": "Trigger oder Ereignisse",
     "stateAll": "Alle",
     "stateFailed": "Fehlgeschlagen",
     "statePending": "Ausstehend",
@@ -28712,7 +28761,10 @@
     "claimFailed": "Betreff konnte nicht beansprucht werden",
     "releaseFailed": "Betreff konnte nicht freigegeben werden",
     "startedBy": "Gestartet durch <code>{type}</code>",
-    "startedByEvent": "Durch ein Ereignis gestartet"
+    "startedByEvent": "Durch ein Ereignis gestartet",
+    "pageTitle": "Ereignisse",
+    "pageDescription": "Was in diesem Workspace passiert ist und was darauf reagiert hat.",
+    "setUpTrigger": "Trigger einrichten"
   },
   "botPage": {
     "title": "Bots",

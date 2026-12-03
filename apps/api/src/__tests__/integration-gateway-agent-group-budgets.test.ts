@@ -33,6 +33,8 @@ import { removeSeeded, seedProject, seedSession, type SeededProject } from './he
 const OWNER = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
+// Manages the project, but as a plain account member holds no `group.read`.
+const MANAGER = crypto.randomUUID();
 // Spends in the project, in no group and in no agent session.
 const OUTSIDER = crypto.randomUUID();
 const SUFFIX = crypto.randomUUID().slice(0, 8);
@@ -51,6 +53,7 @@ let researcherByOther = '';
 let writerByMember = '';
 let ownerSecret = '';
 let memberSecret = '';
+let managerSecret = '';
 const minted: string[] = [];
 
 interface WireBudget {
@@ -79,15 +82,18 @@ beforeAll(async () => {
     { userId: OWNER, accountId: project.account_id, accountRole: 'owner', isSuperAdmin: false },
     { userId: MEMBER, accountId: project.account_id, accountRole: 'member', isSuperAdmin: false },
     { userId: OTHER, accountId: project.account_id, accountRole: 'member', isSuperAdmin: false },
+    { userId: MANAGER, accountId: project.account_id, accountRole: 'member', isSuperAdmin: false },
   ]);
   await insertIntoView(db, projectMembers, [
     { accountId: project.account_id, projectId: project.project_id, userId: MEMBER, projectRole: 'member' },
+    { accountId: project.account_id, projectId: project.project_id, userId: MANAGER, projectRole: 'manager' },
   ]);
-  for (const [userId, name] of [[OWNER, 'owner'], [MEMBER, 'member']] as const) {
+  for (const [userId, name] of [[OWNER, 'owner'], [MEMBER, 'member'], [MANAGER, 'manager']] as const) {
     const token = await createAccountToken({ accountId: project.account_id, userId, name: `agent-group-budgets-${name}` });
     minted.push(token.tokenId);
     if (userId === OWNER) ownerSecret = token.secretKey;
-    else memberSecret = token.secretKey;
+    else if (userId === MEMBER) memberSecret = token.secretKey;
+    else managerSecret = token.secretKey;
   }
 
   design = await seedGroup(project.account_id, `design-${SUFFIX}`);
@@ -97,6 +103,7 @@ beforeAll(async () => {
     { groupId: design, userId: MEMBER },
     { groupId: design, userId: OTHER },
     { groupId: sales, userId: OTHER },
+    { groupId: design, userId: MANAGER },
   ]);
 
   researcherByMember = await seedSession(project, MEMBER);
@@ -174,10 +181,10 @@ async function readBudgets(secret: string): Promise<{ budgets: WireBudget[]; gro
   return (await res.json()) as { budgets: WireBudget[]; groups: Array<{ group_id: string; name: string }> };
 }
 
-async function putBudget(body: Record<string, unknown>): Promise<Response> {
+async function putBudget(body: Record<string, unknown>, secret = ownerSecret): Promise<Response> {
   return app.request(`/v1/projects/${project.project_id}/gateway/budgets`, {
     method: 'PUT',
-    headers: { Authorization: `Bearer ${ownerSecret}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 }
@@ -307,6 +314,19 @@ describe('GET and PUT /gateway/budgets: agent and group budgets', () => {
     expect(budgets.filter((b) => b.scope === 'group').map((b) => b.subject_group_id)).toEqual([design]);
     expect(budgets.filter((b) => b.scope === 'agent').map((b) => b.subject_agent_name).sort()).toEqual(['researcher', 'writer']);
     expect(groups).toEqual([]);
+  });
+
+  test("a project manager without the account's group.read sees and caps only their own groups", async () => {
+    const { budgets, groups } = await readBudgets(managerSecret);
+    expect(groups.map((g) => g.group_id)).toEqual([design]);
+    expect(budgets.filter((b) => b.scope === 'group').map((b) => b.subject_group_id)).toEqual([design]);
+    const hidden = await putBudget({ scope: 'group', subject_group_id: sales, limit_usd: 5, action: 'block' }, managerSecret);
+    expect(hidden.status).toBe(400);
+    expect(((await hidden.json()) as { error: string }).error).toBe("subject_group_id is not a group of this project's account");
+    const [row] = await db.execute<{ count: number }>(
+      sql`select count(*)::int as count from kortix.gateway_budgets where project_id = ${project.project_id} and subject_group_id = ${sales} and action = 'block'`,
+    );
+    expect(row?.count).toBe(0);
   });
 
   test('PUT sets an agent and a group budget, and a second PUT updates the same row', async () => {

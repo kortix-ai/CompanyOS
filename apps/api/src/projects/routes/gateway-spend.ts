@@ -4,7 +4,9 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { gatewayBudgets, gatewayRequestLogs } from '@kortix/db';
 import { db } from '../../shared/db';
 import { budgetSpends, monthToDateGatewaySpend } from '../../llm-gateway/budgets';
-import { groupRow, groupRows, groupsForMemberRows } from '../../iam/group-read';
+import { groupRows, groupsForMemberRows } from '../../iam/group-read';
+import { actorOf, type Actor } from '../../iam/actor';
+import { visibleDirectory } from '../../iam/directory-visibility';
 import { auth, errors, json } from '../../openapi';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import {
@@ -29,6 +31,15 @@ import {
   totalSpendSql,
 } from '../../shared/llm-spend';
 import { workspaceIdParam } from '../../shared/route-params';
+
+/**
+ * The account groups a budget manager may see and cap: every group with the
+ * account's `group.read`, else only their own (iam/directory-visibility.ts).
+ */
+async function cappableGroups(actor: Actor, userId: string) {
+  const { groupIds } = await visibleDirectory(actor);
+  return groupIds === null ? groupRows({ accountId: actor.accountId }) : groupsForMemberRows(actor.accountId, userId);
+}
 
 export function registerGatewaySpendRoutes(): void {
   projectsApp.openapi(
@@ -367,7 +378,7 @@ export function registerGatewaySpendRoutes(): void {
       // row, never another member's id, email or spend, nor another group.
       const { full } = await projectReadView(c, loaded);
       const groups = full
-        ? await groupRows({ accountId: loaded.row.accountId })
+        ? await cappableGroups(await actorOf(c, loaded.row.accountId), loaded.userId)
         : await groupsForMemberRows(loaded.row.accountId, loaded.userId);
       const groupNames = new Map(groups.map((g) => [g.groupId, g.name]));
       const rows = await db
@@ -488,8 +499,8 @@ export function registerGatewaySpendRoutes(): void {
       }
       if (scope === 'group') {
         if (!subjectGroupId) return c.json({ error: 'subject_group_id is required for a group budget' }, 400);
-        const [group] = await groupRow(loaded.row.accountId, subjectGroupId);
-        if (!group) return c.json({ error: "subject_group_id is not a group of this project's account" }, 400);
+        const groups = await cappableGroups(await actorOf(c, loaded.row.accountId), loaded.userId);
+        if (!groups.some((g) => g.groupId === subjectGroupId)) return c.json({ error: "subject_group_id is not a group of this project's account" }, 400);
       }
       const period = body.period ?? 'month';
       const action = body.action ?? 'block';

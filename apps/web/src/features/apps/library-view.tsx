@@ -637,14 +637,25 @@ function CreateMenu({
   const label = (
     <>
       {pending ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" aria-hidden />}
-      {tApps('createMenu')}
+      {/* Roobert's caps sit below the middle of their line box; trimmed to cap height, the word
+          centres on the button's middle, level with the plus. */}
+      <span className="[text-box:trim-both_cap_alphabetic]">{tApps('createMenu')}</span>
     </>
   );
   return (
     <DropdownMenu>
       {primary ? (
         <ButtonGroup type="attached">
-          <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} disabled={pending} onClick={primary} data-testid="library-create">
+          {/* The plus glyph carries its own side bearing, so the icon side takes a quarter step less
+              padding than the text side; the two read equal. */}
+          <Button
+            size="sm"
+            className="gap-1.5 has-[>svg]:pl-2.25"
+            aria-busy={pending || undefined}
+            disabled={pending}
+            onClick={primary}
+            data-testid="library-create"
+          >
             {label}
           </Button>
           <DropdownMenuTrigger asChild>

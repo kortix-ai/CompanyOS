@@ -934,7 +934,6 @@ const catalog = {
       },
       "wip": "Work in progress",
       "wipNote": "Not recommended yet: it can change or break.",
-      "ready": "Ready to use",
       "onCount": "{on} of {total} on"
     },
     "credits": {

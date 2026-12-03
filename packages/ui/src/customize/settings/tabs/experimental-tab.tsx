@@ -110,12 +110,10 @@ export interface ExperimentalCopy {
   emptyTitle: string;
   emptyDescription: string;
   permission: string;
-  /** The work-in-progress section's title, and what it means. */
+  /** Every flag is work in progress: the one line above the list says what that means. */
   wip: string;
   wipNote: string;
-  /** The section of flags that are ready to use. */
-  ready: string;
-  /** A section's count: how many of its flags are on. */
+  /** How many of the flags are on. */
   onCount: (on: number, total: number) => string;
 }
 
@@ -134,7 +132,6 @@ export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
   permission: "You need the workspace's settings permission to change a feature flag.",
   wip: 'Work in progress',
   wipNote: 'Not recommended yet: it can change or break.',
-  ready: 'Ready to use',
   onCount: (on, total) => `${on} of ${total} on`,
 };
 
@@ -164,15 +161,12 @@ function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string |
 }
 
 /**
- * The list in two sections, each in name order: flags ready to use, then
- * work in progress. Sections go by readiness, never by on/off, so a row stays
- * where it is when its switch flips. An empty section is left out.
+ * The list in name order. Every flag is experimental, so none is set apart,
+ * and the order never goes by on/off: a row stays where it is when its
+ * switch flips.
  */
-export function groupFeatures<T extends FeatureFlagView>(features: T[]): Array<{ wip: boolean; features: T[] }> {
-  const byName = (a: T, b: T) => a.name.localeCompare(b.name);
-  return [false, true]
-    .map((wip) => ({ wip, features: features.filter((f) => !!f.wip === wip).sort(byName) }))
-    .filter((section) => section.features.length > 0);
+export function sortFeatures<T extends FeatureFlagView>(features: T[]): T[] {
+  return [...features].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The translator surface {@link localizeFeatureFlag} reads. */
@@ -374,7 +368,7 @@ export function ExperimentalTabView({
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="feature-flags" />
 
-      <div className="space-y-6">
+      <div className="space-y-4">
         {!isLoading && !isError && showSearch ? (
           <InputGroupSearch>
             <InputGroupSearchIcon>
@@ -428,31 +422,26 @@ export function ExperimentalTabView({
           )
         ) : (
           <>
-            {groupFeatures(features).map((section) => (
-              <section key={section.wip ? 'wip' : 'ready'} className="space-y-2">
-                <div className="flex items-baseline justify-between gap-4 px-1">
-                  <div className="min-w-0">
-                    <h3 className="text-foreground text-sm font-medium">{section.wip ? copy.wip : copy.ready}</h3>
-                    {section.wip ? <p className="text-muted-foreground text-xs">{copy.wipNote}</p> : null}
-                  </div>
-                  <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                    {copy.onCount(section.features.filter((f) => f.enabled).length, section.features.length)}
-                  </span>
-                </div>
-                <SettingsRowGroup>
-                  {section.features.map((feature) => (
-                    <ExperimentalFeatureRow
-                      key={feature.key}
-                      feature={feature}
-                      pending={pendingKeySet.has(feature.key)}
-                      canManage={canManage && (feature.operator_only !== true || canManageOperatorOnly)}
-                      onToggle={onToggle}
-                      copy={copy}
-                    />
-                  ))}
-                </SettingsRowGroup>
-              </section>
-            ))}
+            <section className="space-y-2">
+              <div className="text-muted-foreground flex items-baseline justify-between gap-4 px-1 text-xs">
+                <p className="min-w-0">{copy.wipNote}</p>
+                <span className="shrink-0 tabular-nums">
+                  {copy.onCount(features.filter((f) => f.enabled).length, features.length)}
+                </span>
+              </div>
+              <SettingsRowGroup>
+                {sortFeatures(features).map((feature) => (
+                  <ExperimentalFeatureRow
+                    key={feature.key}
+                    feature={feature}
+                    pending={pendingKeySet.has(feature.key)}
+                    canManage={canManage && (feature.operator_only !== true || canManageOperatorOnly)}
+                    onToggle={onToggle}
+                    copy={copy}
+                  />
+                ))}
+              </SettingsRowGroup>
+            </section>
             {showPermissionNotice ? (
               <p className="text-muted-foreground text-xs">{copy.permission}</p>
             ) : null}
@@ -619,7 +608,6 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
           permission: t('permission'),
           wip: t('wip'),
           wipNote: t('wipNote'),
-          ready: t('ready'),
           onCount: (on, total) => t('onCount', { on, total }),
         }}
       />

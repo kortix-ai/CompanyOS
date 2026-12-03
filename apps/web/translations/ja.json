@@ -1434,7 +1434,6 @@
       },
       "wip": "Work in progress",
       "wipNote": "まだ推奨しません。変更されたり動作しなくなったりする可能性があります。",
-      "ready": "利用可能",
       "onCount": "{total} 件中 {on} 件がオン"
     },
     "plan": {

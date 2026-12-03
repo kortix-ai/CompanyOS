@@ -1434,7 +1434,6 @@
       },
       "wip": "Work in progress",
       "wipNote": "Ainda não recomendado: pode mudar ou parar de funcionar.",
-      "ready": "Prontas para uso",
       "onCount": "{on} de {total} ativadas"
     },
     "plan": {

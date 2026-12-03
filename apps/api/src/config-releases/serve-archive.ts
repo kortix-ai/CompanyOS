@@ -23,12 +23,14 @@
  */
 
 import { config } from '../config';
+import { logger } from '../lib/logger';
 import { ensureStoreObjects, runGitCapture } from '../projects/git/mirror';
 import type { GitBackedProject } from '../projects/git/types';
 import { rewriteStorageOrigin } from '../shared/storage-url';
 import { classifyIpHost, sanitizeUrlForLog } from '../snapshots/providers/upload-url-guard';
 import {
   agentArchiveBuilder,
+  volumeArchiveFor,
   ConfigArchiveTooLargeError,
   isTreeObject,
   MAX_CONFIG_ARCHIVE_BYTES,
@@ -38,6 +40,7 @@ import {
   TreeJobTimeoutError,
 } from './builder';
 import { variantAgent, type ConfigReleaseVariant } from './release-tree';
+import { VolumeReleaseTooLargeError } from './volume-release';
 import type { TreeOp, TreeOpArgs } from './tree-protocol';
 import {
   CONFIG_ARCHIVE_URL_TTL_SECONDS,
@@ -93,7 +96,7 @@ export interface ServeConfigArchiveDeps {
   archiveLimit?: number;
 }
 
-function gzipResponse(bytes: Uint8Array, treeId: string, source: 'store' | 'mirror'): Response {
+function gzipResponse(bytes: Uint8Array, treeId: string, source: 'store' | 'mirror' | 'volume'): Response {
   return new Response(bytes as unknown as BodyInit, {
     status: 200,
     headers: {
@@ -277,4 +280,43 @@ async function composedArchiveBuilder(
   const probe = await tree('readComposed', { ...at, archive: false });
   if (probe.treeId !== treeId) return null;
   return async () => (await tree('readComposed', { ...at, archive: true })).archive!;
+}
+
+/**
+ * Answer one archive request for a release built from config volume
+ * `version` (Config Volume Plan P3.6). The store serves the tree when it
+ * holds it, as for a git tree. On a miss the archive is rebuilt from
+ * `version` of THIS project's volume, and its tree id is recomputed from the
+ * bytes read: only when it equals `treeId` is the archive stored and served.
+ * A version the volume does not hold (also another workspace's) and a
+ * version whose tree differs answer 404 and store nothing. No git call.
+ */
+export async function serveVolumeArchive(
+  project: GitBackedProject,
+  treeId: string,
+  version: string,
+  variant: ConfigReleaseVariant | null,
+  deps: ServeConfigArchiveDeps = {},
+): Promise<Response> {
+  const store = deps.store ?? getConfigArchiveStore();
+  const key = configArchiveKey(project.projectId, treeId);
+  const publicOverride =
+    deps.publicOverride === undefined ? config.KORTIX_CONFIG_ARCHIVE_PUBLIC_URL : deps.publicOverride;
+  const fetchImpl = deps.fetch ?? ((input: string) => fetch(input));
+  try {
+    const served = await tryServeFromStore(store, key, treeId, publicOverride, fetchImpl);
+    if (served) return served;
+  } catch (error) {
+    logger.warn('[config-releases] store read failed; rebuilding from the config volume', { key, error: (error as Error).message });
+  }
+  let archive: Buffer | null;
+  try {
+    archive = await volumeArchiveFor(project, version, variant ?? 'project', treeId);
+  } catch (error) {
+    if (error instanceof VolumeReleaseTooLargeError) return json(413, { error: error.message });
+    throw error;
+  }
+  if (!archive) return json(404, { error: 'Not found' });
+  void storeConfigArchive(store, project.projectId, key, archive);
+  return gzipResponse(new Uint8Array(archive), treeId, 'volume');
 }

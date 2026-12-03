@@ -154,7 +154,7 @@ export function registerSessionConfigRoutes(): void {
         defaultBranch: loaded.row.defaultBranch,
         manifestPath: loaded.row.manifestPath ?? 'kortix.yaml',
         gitAuthToken: null,
-        // The config store decides the `config_volume` flag from it with no query.
+        // The `config_volume` flag resolves from it with no query (`servedVolumeHead`, the config store).
         metadata: loaded.row.metadata,
       };
       const [running, latest] = await Promise.all([

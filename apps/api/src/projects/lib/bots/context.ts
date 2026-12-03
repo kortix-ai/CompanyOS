@@ -12,7 +12,7 @@ import { findProjectDrive, listFolderGrants, personalFolderFor } from '../../../
 import { db } from '../../../shared/db';
 import { logger } from '../../../lib/logger';
 import { AGENT_INSTRUCTIONS_CONTEXT_KEY } from '../inline-colleague';
-import { BOT_ALL_SKILLS, BOT_CONTEXT_KEYS, botMemoryFolder, botPersonalMemoryFolder } from './keys';
+import { BOT_ALL_SKILLS, BOT_CONTEXT_KEYS, BOT_MEMORY_MOUNT_PATH, botMemoryFolder, botPersonalMemoryFolder } from './keys';
 import { botOwnerOfSession } from './runs';
 import { botPrompt, botPromptVersion } from './prompt';
 
@@ -45,8 +45,9 @@ export async function botSessionRuntimeContext(botId: string, userId: string): P
     name: bot.name,
     description: bot.description,
     instructions: bot.instructions,
-    memory,
-    memoryMine,
+    // The path the box sees: the Bot's folder at /drives/bot. A Bot chat never mounts a person's
+    // own folder (drives/service.ts `isPersonalSession`), so the prompt names no personal path.
+    memory: BOT_MEMORY_MOUNT_PATH,
   });
   return {
     [BOT_CONTEXT_KEYS.id]: bot.botId,

@@ -103,9 +103,9 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { AGENT_CHAT_CONTEXT_KEY, startsAgentChat } from './agent-directory';
 import { FRONT_THREAD_CONTEXT_KEY, FRONT_THREAD_METADATA_KEY, sessionIsFrontThread, sessionSpaceAgents, spaceRosterAllows, startsFrontThread } from './front-thread';
 import { SPACE_WATCHER_SOURCE, WATCHER_CONTEXT_KEY } from './space-watch/keys';
-import { BOT_CONTEXT_KEYS, BOT_SESSION_METADATA_KEY, BOT_SESSION_SOURCE } from './bots/keys';
+import { botSessionCreateMarks, withoutBotContextKeys } from './bots/keys';
 import { botChildRuntimeContext, botSessionRuntimeContext } from './bots/context';
-import { recordBotChildRun } from './bots/runs';
+import { recordBotChatRun, recordBotChildRun } from './bots/runs';
 import { resolveMyKortixSandbox } from './my-kortix-agent';
 import { spaceAccessFor } from '../../shared/space-access';
 import { FIRST_PROMPT_MAX_CHARS, SPACE_NOT_FOUND, ensureDefaultSpace, findForkSourceSpace, forkSourceVisibility, findLiveChannel, findSessionSpace, inheritedPrivateSpace, spaceSessionVisibility } from './project-spaces';
@@ -1883,7 +1883,7 @@ function createEventSource(analyticsSource: AnalyticsSource | undefined, invocat
   return typeof invocationSource === 'string' ? invocationSource : null;
 }
 
-export async function createProjectSession(input: {
+export async function createProjectSession(rawInput: {
   attachmentSourceCommandId?: string;
   /** The `create_session` command to link the new session to, atomically. */
   createCommandId?: string;
@@ -1923,11 +1923,17 @@ export async function createProjectSession(input: {
   mayManageSystemConnections?: boolean;
   /** The client that asked, for the product events (`CreateSessionCommand.analyticsSource`). */
   analyticsSource?: AnalyticsSource;
+  /** `CreateSessionCommand.botChatId`: set only by `ensureBotChat`. Never read from a request body. */
+  botChatId?: string | null;
 }): Promise<{
   row?: ProjectSessionRow;
   error?: SessionCreateError;
   pendingPromptIdempotencyKey?: string | null;
 }> {
+  // Only the platform names a Bot chat (`kortix_bot`): a caller's `bot_id` and `source: bot` are dropped
+  // here, before any step reads the metadata or the body.
+  const marks = botSessionCreateMarks(rawInput);
+  let input = { ...rawInput, body: marks.body, metadata: marks.metadata };
   const { project, userId, body } = input;
   const projectId = project.projectId;
   const accountId = project.accountId;
@@ -2188,28 +2194,24 @@ export async function createProjectSession(input: {
         parentSessionId: typeof body.parent_session_id === 'string' ? body.parent_session_id : null,
       })
     : false;
-  // A person's chat with a Bot (`kortix_bot`): only the Bot service's own create sets this source and key.
-  const botMetadata = input.metadata as Record<string, unknown> | undefined;
-  const botContext = !front && !watcher && botMetadata?.source === BOT_SESSION_SOURCE && typeof botMetadata[BOT_SESSION_METADATA_KEY] === 'string'
-    ? await botSessionRuntimeContext(botMetadata[BOT_SESSION_METADATA_KEY] as string, input.userId)
-    : null;
+  // A person's chat with a Bot (`kortix_bot`): only `ensureBotChat` passes `botChatId`; metadata never counts.
+  const botContext = !front && !watcher && marks.botChatId ? await botSessionRuntimeContext(marks.botChatId, input.userId) : null;
+  // Only the platform names a session's Bot: every `kortix.bot.*` key a caller wrote is dropped,
+  // a box's own child included (a child naming another Bot would mount that Bot's folder).
+  const callerRuntimeContext = withoutBotContextKeys(parsedRuntimeContext.context);
   const ownRuntimeContext = front
-    ? { ...parsedRuntimeContext.context, [FRONT_THREAD_CONTEXT_KEY]: true }
+    ? { ...callerRuntimeContext, [FRONT_THREAD_CONTEXT_KEY]: true }
     : watcher
-      ? { ...parsedRuntimeContext.context, [WATCHER_CONTEXT_KEY]: true }
+      ? { ...callerRuntimeContext, [WATCHER_CONTEXT_KEY]: true }
       : botContext
-        ? { ...parsedRuntimeContext.context, ...botContext }
+        ? { ...callerRuntimeContext, ...botContext }
         : agentChat
-          ? { ...parsedRuntimeContext.context, [AGENT_CHAT_CONTEXT_KEY]: true }
-          : parsedRuntimeContext.context;
+          ? { ...callerRuntimeContext, [AGENT_CHAT_CONTEXT_KEY]: true }
+          : callerRuntimeContext;
   // A child a Bot session starts sees every workspace skill, like the Bot chat. Only a box's own create
   // names its parent here; any other create never carries the key, even when a box wrote it itself.
   const botChildContext = !botContext && !front && !watcher && parentSession ? await botChildRuntimeContext(parentSession.sessionId) : null;
-  const runtimeContext = botChildContext
-    ? { ...ownRuntimeContext, ...botChildContext }
-    : !botContext && ownRuntimeContext && BOT_CONTEXT_KEYS.skills in ownRuntimeContext
-      ? Object.fromEntries(Object.entries(ownRuntimeContext).filter(([key]) => key !== BOT_CONTEXT_KEYS.skills))
-      : ownRuntimeContext;
+  const runtimeContext = botChildContext ? { ...ownRuntimeContext, ...botChildContext } : ownRuntimeContext;
 
   let sessionRow: ProjectSessionRow | null = null;
   try {
@@ -2275,6 +2277,11 @@ export async function createProjectSession(input: {
   // A child the Bot started (the `agent` tool) is one of its runs (`kortix_bot`, lib/bots/runs.ts).
   if (sessionRow.parentSessionId) {
     await recordBotChildRun({ sessionId, parentSessionId: sessionRow.parentSessionId, title: titleSourceForCreate(body) ?? null });
+  }
+  // A Bot's chat session (`ensureBotChat` only): its run is recorded before the box boots, so the box mounts `/drives/bot`.
+  if (botContext && marks.botChatId) {
+    const name = (input.metadata as Record<string, unknown> | undefined)?.name;
+    await recordBotChatRun({ botId: marks.botChatId, sessionId, userId: input.userId, title: typeof name === 'string' ? `Chat with ${name}` : null });
   }
 
   // A person's session only: triggers, channels, API keys and agent spawns run

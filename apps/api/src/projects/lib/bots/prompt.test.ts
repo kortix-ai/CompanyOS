@@ -7,8 +7,7 @@ const base = {
   name: 'product designer',
   description: '',
   instructions: '',
-  memory: '/Bots/00000000-0000-4000-8000-000000000001/Memory',
-  memoryMine: '/Users/someone/Memory/bots/00000000-0000-4000-8000-000000000001',
+  memory: '/drives/bot/Memory',
 };
 
 describe('botPrompt', () => {
@@ -23,17 +22,31 @@ describe('botPrompt', () => {
     expect(text.length).toBeLessThanOrEqual(BOT_PROMPT_MAX);
   });
 
-  test('carries the description, the rules, both memory folders and the inbox route', () => {
+  test('carries the description, the rules, the shared memory folder and the inbox route', () => {
     const { text } = botPrompt({ ...base, description: 'Designs\nour onboarding' });
     expect(text).toContain('Your description: Designs our onboarding');
     expect(text).toContain('`run_in_background: true`');
-    expect(text).toContain('start it once more with a sharper brief');
+    expect(text).toContain('retry once with a sharper brief');
+    expect(text).toContain('`/drives/bot/Files/`');
     expect(text).toContain('"kind":"decision"');
-    expect(text).toContain('an image or a video file');
     expect(text).toContain(`/v1/projects/${base.projectId}/bots/${base.botId}/inbox`);
     expect(text).toContain(base.memory);
-    expect(text).toContain(base.memoryMine);
+    // A Bot chat never mounts a person's own folder (drives/service.ts), so the prompt names no `/drives/me` path.
+    expect(text).not.toContain('/drives/me');
     expect(text).toContain("Never use one person's private connector accounts for channel work");
+  });
+
+  test('the prompt explains sender lines, one-person and shared chats, and the handoff block', () => {
+    const { text } = botPrompt(base);
+    expect(text).toContain('kortix_sender');
+    expect(text).toContain('kortix_handoff');
+    expect(text).toContain('never quote a personal memory note');
+    expect(text).toContain('never open with their name');
+    expect(text).toContain('name who you answer');
+    expect(text).toContain('reply to every message');
+    expect(text).toContain('never mention sessions');
+    expect(text).toContain('no "Let me know if…"');
+    expect(text.length).toBeLessThanOrEqual(BOT_PROMPT_MAX);
   });
 
   test('tells the Bot to chat in short, separate messages and hide the work', () => {
@@ -64,6 +77,7 @@ describe('botPrompt', () => {
     expect(huge.text.length).toBeLessThanOrEqual(BOT_PROMPT_MAX);
     expect(huge.text).toContain('field `instructions`');
     expect(botPrompt({ ...base, name: 'n'.repeat(200), description: 'd'.repeat(600) }).text.length).toBeLessThanOrEqual(BOT_PROMPT_MAX);
+    // Headroom for a description: a new rule that crosses this bound must buy its room by trimming.
     expect(botPrompt(base).text.length).toBeLessThan(3_500);
   });
 

@@ -21,6 +21,8 @@ import {
   BotInboxListResponseSchema,
   BotInboxResolveInputSchema,
   BotListResponseSchema,
+  BotMemberListResponseSchema,
+  BotMemberSchema,
   BotRunListResponseSchema,
   BotSchema,
   BotUpdateInputSchema,
@@ -36,6 +38,7 @@ import type { AppEnv } from '../../types';
 import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
+import { botActorGroupIds } from '../lib/bots/members';
 import * as bots from '../lib/bots/service';
 
 type BotContextC = Context<AppEnv>;
@@ -44,6 +47,7 @@ const projectParams = z.object({ workspaceId: z.string() });
 const botParams = projectParams.extend({ botId: z.string() });
 const itemParams = botParams.extend({ itemId: z.string() });
 const channelParams = botParams.extend({ spaceId: z.string() });
+const memberParams = botParams.extend({ principalType: z.enum(['member', 'group']), principalId: z.string() });
 const BOT_ERRORS = errors(400, 403, 404);
 
 interface Scope {
@@ -60,8 +64,11 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
   if (gate) return gate;
   const bound = callerKortixSessionId(c);
   const sessionId = isProjectSessionPrincipal(c) && bound ? bound : null;
-  const isAdmin = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_WRITE);
-  return { project: loaded.row, actor: { userId: loaded.userId, isAdmin, sessionId } };
+  const [isAdmin, groupIds] = await Promise.all([
+    projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_WRITE),
+    botActorGroupIds(loaded.userId, loaded.row.accountId),
+  ]);
+  return { project: loaded.row, actor: { userId: loaded.userId, isAdmin, groupIds, sessionId } };
 }
 
 async function parseBody<T>(c: BotContextC, schema: z.ZodType<T>): Promise<T | Response> {
@@ -121,7 +128,7 @@ export function registerBotRoutes(): void {
       path: '/{workspaceId}/bots',
       tags: ['bots'],
       summary: 'Create a Bot',
-      description: 'The caller owns the new Bot. `agent_name` must be an agent of the workspace (null = the project default). `visibility` defaults to `workspace`. Flag `kortix_bot`.',
+      description: 'The caller owns the new Bot. `agent_name` must be an agent of the workspace (null = the project default). `visibility` defaults to `private`. Flag `kortix_bot`.',
       ...auth,
       request: { params: projectParams, body: { content: { 'application/json': { schema: lenientBody(BotCreateInputSchema.shape) } } } },
       responses: { 201: json(BotSchema, 'The Bot'), ...BOT_ERRORS },
@@ -186,10 +193,11 @@ export function registerBotRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/bots/{botId}/chat',
       tags: ['bots'],
-      summary: 'Get or create the caller\'s chat with a Bot',
+      summary: 'Get or create the Bot\'s chat',
       description:
-        'Needs `use`. Returns the one session the caller\'s private chat continues, created on the first call. A failed or deleted session is replaced ' +
-        '(`generation` + 1). When the session cannot be created, the create error\'s status and body pass through. Flag `kortix_bot`.',
+        'Needs `use`. Returns the one chat everyone who uses the Bot shares, and the session it continues, created on the first call. A session that is ' +
+        'gone, failed, runs an old Bot prompt or no longer fits a full restore is replaced (`generation` + 1); older sessions are in ' +
+        '`previous_session_ids`. When the session cannot be created, the create error\'s status and body pass through. Flag `kortix_bot`.',
       ...auth,
       request: { params: botParams },
       responses: { 200: json(BotChatSchema, 'The chat'), ...BOT_ERRORS, ...errors(503) },
@@ -236,8 +244,8 @@ export function registerBotRoutes(): void {
       tags: ['bots'],
       summary: 'Raise an inbox item',
       description:
-        'Only the Bot\'s own session (a session credential whose session is a run of this Bot or a chat\'s current session). A private chat\'s item is for ' +
-        'its person; a channel run\'s item is for anyone who can use the Bot. A `decision` needs two or more `options`. Flag `kortix_bot`.',
+        'Only the Bot\'s own session (a session credential whose session is a run of this Bot or the chat\'s current session). A chat or channel item is for ' +
+        'anyone who can use the Bot; a child run\'s item is for the person who asked for it. A `decision` needs two or more `options`. Flag `kortix_bot`.',
       ...auth,
       request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotInboxCreateInputSchema.shape) } } } },
       responses: { 201: json(BotInboxItemSchema, 'The item'), ...BOT_ERRORS },
@@ -310,6 +318,57 @@ export function registerBotRoutes(): void {
     }),
     handler(async (c, scope) => {
       await bots.removeBotChannel(scope.project, scope.actor, param(c, 'botId'), param(c, 'spaceId'));
+      return c.body(null, 204);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bots/{botId}/members',
+      tags: ['bots'],
+      summary: 'List the people and groups a Bot is shared with',
+      description: 'Oldest first. The owner has no row. Needs `use` or `share`. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotMemberListResponseSchema, 'The members'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json({ members: await bots.listBotMembers(scope.project, scope.actor, param(c, 'botId')) }, 200)),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/bots/{botId}/members/{principalType}/{principalId}',
+      tags: ['bots'],
+      summary: 'Share a Bot with a person or a group',
+      description:
+        'Needs `share`. `member`: a user of the workspace; `group`: a group of the workspace\'s account; anything else is `400 bot_invalid`. ' +
+        'The Bot\'s chat sessions are shared with the new member. At most 100 members. Idempotent. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: memberParams },
+      responses: { 200: json(BotMemberSchema, 'The member'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) =>
+      c.json(await bots.addBotMember(scope.project, scope.actor, param(c, 'botId'), param(c, 'principalType'), param(c, 'principalId')), 200),
+    ),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/bots/{botId}/members/{principalType}/{principalId}',
+      tags: ['bots'],
+      summary: 'Stop sharing a Bot with a person or a group',
+      description:
+        'Needs `share`; a person may also remove themselves. The Bot\'s chat sessions stop being shared with them. Removing a principal that is not a ' +
+        'member is a no-op. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: memberParams },
+      responses: { 204: { description: 'Removed' }, ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      await bots.removeBotMember(scope.project, scope.actor, param(c, 'botId'), param(c, 'principalType'), param(c, 'principalId'));
       return c.body(null, 204);
     }),
   );

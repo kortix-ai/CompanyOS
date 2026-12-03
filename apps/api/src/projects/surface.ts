@@ -61,8 +61,9 @@ export async function runEvalRunnerTick(now?: Date): Promise<number> {
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
-// Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts).
-export { botMemoryLayer, parseBotMemoryLayerKey } from './lib/bots/memory';
+// Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
+export { botFolderGrantsFor, botMemoryLayer, botSessionFolder, botTurnMemory, parseBotMemoryLayerKey } from './lib/bots/memory';
+export { sweepStaleBotRuns } from './lib/bots/runs';
 
 // Session helpers (consumed by channels and provisioning).
 export {

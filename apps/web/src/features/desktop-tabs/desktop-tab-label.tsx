@@ -547,7 +547,7 @@ function staticLabel(
       return { icon: GearSixIcon, title: t('settings') };
     case 'page': {
       const icons: Record<typeof route.page, Icon> = {
-        apps: AppWindowIcon,
+        apps: CardsThreeIcon,
         calendar: CalendarBlankIcon,
         chat: ChatsCircleIcon,
         drive: HardDrivesIcon,
@@ -559,7 +559,8 @@ function staticLabel(
         review: GitDiffIcon,
         setup: CheckCircleIcon,
       };
-      return { icon: icons[route.page], title: t(`pages.${route.page}`) };
+      // `/apps` is the library, titled Artifacts like the sidebar row.
+      return { icon: icons[route.page], title: route.page === 'apps' ? t('artifacts') : t(`pages.${route.page}`) };
     }
     case 'section':
       return { icon: BrowserIcon, title: t('page') };

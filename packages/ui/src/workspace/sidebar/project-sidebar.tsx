@@ -113,8 +113,8 @@ export function ProjectSidebar({
    */
   menu?: ReactNode;
 }) {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sidebar');
+  const tArtifacts = useTranslations('artifacts');
   const tCommon = useTranslations('common');
   const { state, setOpenMobile, toggleSidebar, peek } = useSidebar();
   const isExpanded = state === 'expanded';
@@ -156,7 +156,7 @@ export function ProjectSidebar({
         : railPanelPageOf(projectId, pathname)
       : null;
   const pageLabel =
-    showingPage === 'apps' ? tI18nComplete.raw('text89dd748442c1') : showingPage === 'goals' ? t('goals') : '';
+    showingPage === 'apps' ? tArtifacts('title') : showingPage === 'goals' ? t('goals') : '';
   // New space, from the Spaces title row (rail only).
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   // Chat on, rail: the panel shows the chats or the sessions.

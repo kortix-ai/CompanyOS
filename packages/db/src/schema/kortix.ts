@@ -1385,6 +1385,12 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   /** The provider's words for `invalid`, or why the check had no answer. */
   verifyMessage: varchar('verify_message', { length: 500 }),
+  /** A person paused this account: the gateway skips it until someone resumes it. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  pausedBy: uuid('paused_by'),
+  /** A subscription login stops serving while any open plan window is at or above
+   *  this share (1–99) and serves again when that window resets. NULL: no limit. */
+  usageLimitPercent: integer('usage_limit_percent'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1396,6 +1402,8 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   // project delete cascades here by project_id, and that lookup otherwise seq-scans
   // the table (Supabase advisor: unindexed_foreign_keys).
   index('idx_account_secret_resources_project_id').on(table.projectId),
+  check('account_secret_resources_usage_limit_percent_check',
+    sql`${table.usageLimitPercent} IS NULL OR ${table.usageLimitPercent} BETWEEN 1 AND 99`),
 ]);
 
 /** A member's permission to use one account secret resource. */
@@ -6773,12 +6781,10 @@ export const retentionErasures = kortixSchema.table(
 );
 
 /**
- * One Data Processing Addendum an account started to sign in Documenso
- * (`apps/api/src/legal/dpa.ts`). Optional: an account without a row never
- * signed one, and nothing in the product waits for it. The signed PDF stays
- * in Kortix's Documenso team; this row is the account's pointer to it. The
- * signer's name and email are personal data, so the row goes with the account
- * (FK cascade on the account delete).
+ * Unused since 2026-12-03: the DPA is signed through a Documenso link and the
+ * in-app signing that wrote these rows is gone. A later migration drops the
+ * table, once no deployed API version reads it. The rows held personal data
+ * (signer name and email), so they went with the account (FK cascade).
  */
 export const dpaAgreements = kortixSchema.table(
   'dpa_agreements',
@@ -9815,7 +9821,66 @@ export const configVolumes = kortixSchema.table('config_volumes', {
   headVersionId: text('head_version_id'),
   region: text('region'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * The last valid version: what a head read serves while the head does not
+   * compile. It moves only to a version that is the head and whose compile
+   * record (`config_compiled.source`) derives valid: when a compile stores
+   * that version, when the head moves to it (the same UPDATE), and on a head
+   * read. A hint written with the code that ran then; a read derives it again.
+   * Null until a version is valid.
+   */
+  lastValidVersionId: text('last_valid_version_id'),
 }).enableRLS();
+
+/**
+ * The compile record of one config volume version (Config Volume Plan P3.3,
+ * apps/api/src/projects/config-volume/compiled.ts): every file and listing
+ * one compile read from the volume at that version. A version never changes,
+ * so its bytes never go stale; the compiled config is derived from `source`
+ * by the running code when a replica loads the row. `json`, not `jsonb`: it
+ * keeps the text as sent (key order, U+0000, lone surrogates); no query reads
+ * inside it. `created_at`: when the record was last stored; rows older than
+ * 7 days that are neither the head nor the last valid version are pruned.
+ * The R2a workspace twin is SQL-managed: config_compiled_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configCompiled = kortixSchema.table('config_compiled', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  source: json('source').$type<Record<string, unknown>>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId] }),
+]).enableRLS();
+
+/**
+ * Which paths each config volume version changed, who made it and why
+ * (Config Volume Plan P3.3, apps/api/src/projects/config-volume/paths.ts).
+ * Postgres holds it because Platinum stores no author and no message in
+ * production yet. `author_*` is the save's `ConfigAuthor`, cleaned as the
+ * save cleans it: `author_id` is null for a `system` author. `created_at` is
+ * the version's time, given by the caller; every row of one version carries
+ * it. A version that changed no path has no row. Kept for the lifetime of
+ * the workspace; rows go with the project. The R2a workspace twin is
+ * SQL-managed: config_version_paths_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const configVersionPaths = kortixSchema.table('config_version_paths', {
+  projectId: uuid('project_id').notNull().references(() => projects.projectId, { onDelete: 'cascade' }),
+  versionId: text('version_id').notNull(),
+  path: text('path').notNull(),
+  authorKind: text('author_kind').notNull(),
+  authorId: text('author_id'),
+  authorLabel: text('author_label').notNull(),
+  message: text('message').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.projectId, table.versionId, table.path] }),
+  // "The versions that changed this path", newest first: a backward scan of this plain index.
+  index('idx_config_version_paths_path').on(table.projectId, table.path, table.createdAt, table.versionId),
+  check('config_version_paths_author_kind_check', sql`${table.authorKind} IN ('person', 'agent', 'system')`),
+  check('config_version_paths_path_bytes_check', sql`octet_length(${table.path}) <= 1024`),
+]).enableRLS();
 
 // Session sandboxes whose folder access narrowed but whose mounts could not be
 // brought in line yet (a hot detach the provider refused or never answered).

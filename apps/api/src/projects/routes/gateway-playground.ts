@@ -285,10 +285,10 @@ export function registerGatewayPlaygroundRoutes(): void {
             return { model, ok: false, error: playgroundModelError(err, model) };
           }
         }),
-      );
-
-      // A run where no model settled still frees its entry now, not at the TTL.
-      if (budgetReservationId) releaseBudgetReservation(projectId, principal.userId, null, budgetReservationId);
+      ).finally(() => {
+        // A run where no model settled, or one that threw, still frees its entry now, not at the TTL.
+        if (budgetReservationId) releaseBudgetReservation(projectId, principal.userId, null, budgetReservationId);
+      });
 
       return c.json({ results, gateway_url: publicGatewayBaseUrl(config.LLM_GATEWAY_BASE_URL) });
     },

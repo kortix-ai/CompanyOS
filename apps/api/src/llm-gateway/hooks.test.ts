@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { tierGrantsAllModels } from '../billing/services/tiers';
 let accountTier = 'credits';
+// A test sets it to make the account's tier read fail.
+let tierFails = false;
 let billingCalls = 0;
 let budgetCalls = 0;
 let budgetActions: Array<string | undefined> = [];
@@ -40,7 +42,10 @@ const boundaryCore = await import('../accounts/data-boundary-core');
 mock.module('../accounts/data-boundary-core', () => ({ ...boundaryCore, accountDataBoundary: async () => null }));
 mock.module('../billing/services/entitlements', () => ({
   accountHasEntitlement: async () => false,
-  getCachedAccountTier: async () => accountTier,
+  getCachedAccountTier: async () => {
+    if (tierFails) throw new Error('tier read failed');
+    return accountTier;
+  },
   // Mirrors the real resolver's tier-derived default (no operator override in
   // these fixtures). Uses the REAL tiers helper so 'none' vs managed-model
   // tier semantics can't drift from production.
@@ -274,6 +279,19 @@ describe('authorizeRequest — budgets and the credit gate both bind (KRTX-1843)
     await recordGatewayUsage(event);
     expect(lastRelease).toEqual(['proj-1', 'user-1', 'session-1', 'entry-2']);
     expect(calls.filter((call) => call.startsWith('usage row'))).toEqual([]);
+  });
+
+  test('a new gateway whose tier read fails releases the budget entry its parallel check took', async () => {
+    budgetVerdict = { exceeded: false, reservationId: 'entry-3' };
+    lastRelease = [];
+    tierFails = true;
+    try {
+      await expect(authorizeRequest('good', { deferBilling: true })).rejects.toThrow('tier read failed');
+    } finally {
+      tierFails = false;
+    }
+    await Promise.resolve();
+    expect(lastRelease).toEqual(['proj-1', 'user-1', undefined, 'entry-3']);
   });
 
   test('a new gateway refuses an exhausted budget before the deferred credit hold', async () => {

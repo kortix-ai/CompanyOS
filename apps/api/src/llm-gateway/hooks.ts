@@ -310,9 +310,19 @@ export async function authorizeRequest(
     : null;
   earlyBudget?.catch(() => {});
   const t1 = performance.now();
-  let principal = resolved.principal
-    ? await withResolvedTier(resolved.principal, options.timing, { skipDefault: options.skipDefault })
-    : null;
+  let principal: AuthedPrincipal | null;
+  try {
+    principal = resolved.principal
+      ? await withResolvedTier(resolved.principal, options.timing, { skipDefault: options.skipDefault })
+      : null;
+  } catch (err) {
+    // No request follows this failure: free the entry the parallel budget check took.
+    const { projectId, userId, sessionId } = resolved.principal ?? {};
+    void earlyBudget?.then(({ reservationId }) => {
+      if (reservationId) releaseBudgetReservation(projectId, userId, sessionId, reservationId);
+    }, () => {});
+    throw err;
+  }
   if (options.timing) options.timing.tier = Math.round(performance.now() - t1);
   if (!principal) {
     // Name the SANDBOX refusal when that is what happened. "Invalid token" for

@@ -30,6 +30,7 @@ describe('decideKortixOperation', () => {
       action: 'always_run',
       source: 'default',
     });
+    expect(decideKortixOperation({ operation: sessionsStart, grant: grant('all'), projectPolicies: [] }).action).toBe('always_run');
     expect(decideKortixOperation({ operation: secretsSet, grant: grant('all'), projectPolicies: [] }).action).toBe('always_run');
   });
 
@@ -174,5 +175,37 @@ describe('decideListOnly (KORTIX_AGENT_RULES off: the checks from before the rul
   test('an operation for people only, and an action only a person may take, are blocked, never asked', () => {
     expect(decideListOnly(op('billing.checkout.create', 'billing.write', 'human'), grant('all'))).toEqual({ action: 'block', source: 'exposure' });
     expect(decideListOnly(op('tokens.create', 'project.credentials.issue'), grant('all'))).toEqual({ action: 'block', source: 'exposure' });
+  });
+});
+
+describe('the default when no rule decides (reads allow, administration writes ask)', () => {
+  const noRules = (operation: Operation) => decideKortixOperation({ operation, grant: grant('all'), projectPolicies: [] });
+
+  test('a read runs, an ordinary write runs', () => {
+    expect(noRules(op('secrets.list', 'project.secret.read', 'agent', 'GET'))).toEqual({ action: 'always_run', source: 'default' });
+    expect(noRules(op('sessions.start', 'project.session.start'))).toEqual({ action: 'always_run', source: 'default' });
+    expect(noRules(op('files.write', 'project.file.write', 'agent', 'PUT'))).toEqual({ action: 'always_run', source: 'default' });
+    // An agent's own work under a broad action: secrets, channel threads, automations.
+    expect(noRules(secretsSet)).toEqual({ action: 'always_run', source: 'default' });
+    expect(noRules(op('channels.slack.bind_thread', 'project.connector.write'))).toEqual({ action: 'always_run', source: 'default' });
+    expect(noRules(op('automations.update', 'account.write', 'agent', 'PATCH'))).toEqual({ action: 'always_run', source: 'default' });
+  });
+
+  test('a write that administers the workspace asks a person', () => {
+    for (const [id, action] of [
+      ['access.members.invite', 'member.invite'],
+      ['workspaces.update', 'project.settings.write'],
+      ['iam.sso.update', 'account.write'],
+      ['connections.share.set', 'project.connector.connections.manage'],
+    ] as const) {
+      expect(noRules(op(id, action))).toEqual({ action: 'require_approval', source: 'default' });
+    }
+  });
+
+  test('the same administration read runs; a rule or an agent list still decides first', () => {
+    expect(noRules(op('access.members.list', 'project.members.manage', 'agent', 'GET')).action).toBe('always_run');
+    const invite = op('access.members.invite', 'member.invite');
+    expect(decideKortixOperation({ operation: invite, grant: grant('all'), projectPolicies: [{ match: 'kortix.access.members.invite', action: 'always_run' }] }).action).toBe('always_run');
+    expect(decideKortixOperation({ operation: invite, grant: grant(['member.invite']), projectPolicies: [] }).action).toBe('always_run');
   });
 });

@@ -1392,6 +1392,10 @@
         "agent_authenticator": {
           "name": "Autentifikator za agente",
           "description": "Agenti dobijaju sopstvenu aplikaciju za autentifikaciju: konektor Kortix Agent Authenticator čuva ključeve za dvofaktorsku prijavu i kodove za oporavak, šifrovane u Kortixu, i daje agentu po jedan kod za prijavu na svaki sajt koji podržava aplikaciju za autentifikaciju."
+        },
+        "agent_rail": {
+          "name": "Трака агената",
+          "description": "На десктопу трака приказује пројекат и његове примарне агенте (прво My Kortix). Агент отвара своју бочну траку: Нова сесија, одељак Прилагоди са његовим страницама и његове сесије. Пројекат отвара заједничке странице (Преглед, Све сесије, Drive, Апликације, Циљеви) и сваку страницу у Прилагоди."
         }
       },
       "channelsSwitch": {
@@ -1986,6 +1990,26 @@
       "noMessages": "Још нема порука",
       "newAgent": "Нови агент",
       "newAgentPrompt": "Желим новог агента. Питај ме за шта треба да буде задужен и како ћемо знати да је готов. Затим га предложи, а кад кажем да, додај га у kortix.yaml као агента са свим апликацијама радног простора (connectors: all). Подеси primary: true, да се појави у бочној траци."
+    },
+    "agentRail": {
+      "navigation": "Пројекат и агенти",
+      "project": "Пројекат",
+      "projectHint": "{name}: заједничке странице и Прилагоди",
+      "reviewCount": "Преглед, {count} чека",
+      "shared": "Заједничко",
+      "allSessions": "Све сесије",
+      "agentRows": {
+        "instructions": "Упутства",
+        "triggers": "Окидачи",
+        "connectors": "Конектори",
+        "skills": "Вештине",
+        "files": "Фајлови",
+        "apps": "Апликације",
+        "subagents": "Подагенти",
+        "people": "Људи",
+        "runtime": "Модел и сандбокс",
+        "advanced": "Напредно"
+      }
     }
   },
   "dashboard": {

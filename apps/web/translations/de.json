@@ -1392,6 +1392,10 @@
         "agent_authenticator": {
           "name": "Agent-Authenticator",
           "description": "Agenten bekommen eine eigene Authenticator-App: Der Connector Kortix Agent Authenticator speichert Zwei-Faktor-Schlüssel und Wiederherstellungscodes verschlüsselt in Kortix und gibt dem Agenten jeweils einen Code, um sich bei jeder Website anzumelden, die eine Authenticator-App unterstützt."
+        },
+        "agent_rail": {
+          "name": "Agenten-Leiste",
+          "description": "Auf dem Desktop zeigt die Leiste das Projekt und seine primären Agenten (My Kortix zuerst). Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, einen Bereich Anpassen mit seinen Seiten und seine Sitzungen. Das Projekt öffnet die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und jede Seite von Anpassen."
         }
       },
       "channelsSwitch": {
@@ -1986,6 +1990,26 @@
       "noMessages": "Noch keine Nachrichten",
       "newAgent": "Neuer Agent",
       "newAgentPrompt": "Ich möchte einen neuen Agenten. Frag mich, wofür er zuständig sein soll und woran wir erkennen, dass er fertig ist. Schlag ihn dann vor, und wenn ich zustimme, füge ihn in kortix.yaml als Agent mit jeder Workspace-App hinzu (connectors: all). Setze primary: true, damit er in der Seitenleiste erscheint."
+    },
+    "agentRail": {
+      "navigation": "Projekt und Agenten",
+      "project": "Projekt",
+      "projectHint": "{name}: gemeinsame Seiten und Anpassen",
+      "reviewCount": "Prüfen, {count} warten",
+      "shared": "Gemeinsam",
+      "allSessions": "Alle Sitzungen",
+      "agentRows": {
+        "instructions": "Anweisungen",
+        "triggers": "Trigger",
+        "connectors": "Konnektoren",
+        "skills": "Skills",
+        "files": "Dateien",
+        "apps": "Apps",
+        "subagents": "Subagenten",
+        "people": "Personen",
+        "runtime": "Modell und Sandbox",
+        "advanced": "Erweitert"
+      }
     }
   },
   "dashboard": {

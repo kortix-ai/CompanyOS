@@ -1392,6 +1392,10 @@
         "agent_authenticator": {
           "name": "エージェント認証アプリ",
           "description": "エージェント専用の認証アプリ。Kortix Agent Authenticator コネクタが二要素認証の鍵とリカバリーコードを Kortix 内で暗号化して保存し、認証アプリに対応したサイトにサインインするためのコードを 1 回に 1 つずつエージェントに渡します。"
+        },
+        "agent_rail": {
+          "name": "エージェントレール",
+          "description": "デスクトップでは、レールにプロジェクトと主要エージェント（My Kortix が先頭）が並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、そのページをまとめたカスタマイズ、そのセッション。プロジェクトを選ぶと共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）とすべてのカスタマイズページが開きます。"
         }
       },
       "channelsSwitch": {
@@ -1986,6 +1990,26 @@
       "noMessages": "まだメッセージはありません",
       "newAgent": "新しいエージェント",
       "newAgentPrompt": "新しいエージェントがほしいです。何を担当させるか、どうなれば完了と判断するかを私に聞いてください。それから提案し、私が承認したら、ワークスペースのすべてのアプリ（connectors: all）を持つエージェントとして kortix.yaml に追加してください。サイドバーに表示されるよう、primary: true にしてください。"
+    },
+    "agentRail": {
+      "navigation": "プロジェクトとエージェント",
+      "project": "プロジェクト",
+      "projectHint": "{name}: 共有ページとカスタマイズ",
+      "reviewCount": "レビュー、{count} 件待ち",
+      "shared": "共有",
+      "allSessions": "すべてのセッション",
+      "agentRows": {
+        "instructions": "指示",
+        "triggers": "トリガー",
+        "connectors": "コネクター",
+        "skills": "スキル",
+        "files": "ファイル",
+        "apps": "アプリ",
+        "subagents": "サブエージェント",
+        "people": "メンバー",
+        "runtime": "モデルとサンドボックス",
+        "advanced": "詳細"
+      }
     }
   },
   "dashboard": {

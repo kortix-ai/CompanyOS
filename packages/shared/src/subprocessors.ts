@@ -229,13 +229,6 @@ export const SUBPROCESSORS_OPTIONAL: readonly Subprocessor[] = [
     addedOn: "2026-12-03",
   },
   {
-    name: "Documenso, Inc.",
-    purpose:
-      "Electronic signature of the DPA, when you sign it in Settings (company name, signer name and email)",
-    location: "United States",
-    addedOn: "2026-12-02",
-  },
-  {
     name: "Composio",
     purpose: "Managed connectors to third-party apps, when you connect one",
     location: "United States",

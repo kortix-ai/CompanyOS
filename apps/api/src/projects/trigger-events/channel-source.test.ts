@@ -53,9 +53,13 @@ describe('slackMessageDeliveries', () => {
     expect(slackMessageDeliveries(PROJECT, message({ text: `<@${BOT}> look` }), null)[0]?.data).toMatchObject({ mentions_bot: false });
   });
 
-  test('a broadcast reply and a file share are new messages', () => {
+  test('a broadcast reply, a file share and a /me message are new messages', () => {
     expect(slackMessageDeliveries(PROJECT, message({ subtype: 'thread_broadcast' }), BOT)).toHaveLength(1);
     expect(slackMessageDeliveries(PROJECT, message({ subtype: 'file_share' }), BOT)).toHaveLength(1);
+    expect(slackMessageDeliveries(PROJECT, message({ subtype: 'me_message', text: 'waves hello' }), BOT)[0]?.data).toMatchObject({
+      subtype: 'me_message',
+      text: 'waves hello',
+    });
   });
 
   test('bot posts, edits, deletions, joins, private channels, direct messages and other event types never deliver', () => {

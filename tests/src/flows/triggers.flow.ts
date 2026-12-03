@@ -3863,5 +3863,16 @@ flow(
       const top = await runOf(`${channel}:${topTs}`);
       if (!top || top.session_id === rootSession) throw new Error(`a new top-level message must not reuse ${rootSession}: ${JSON.stringify(top)}`);
     });
+
+    await ctx.step('a /me message (subtype me_message) from a person → one run with subtype me_message', async () => {
+      await liftModelPause(ctx, p.id, 'slack-triage'); // the top-level message's failed fire paused it
+      const meTs = `${Math.floor(Date.now() / 1000)}.000600`;
+      await post({ channel, user: 'UKE2EPERSON', subtype: 'me_message', text: 'waves hello', ts: meTs });
+      const me = (await waitFor(() => runs(), { until: (list) => list.some((r) => r.payload.event?.id === `${channel}:${meTs}`), timeoutMs: 30_000, intervalMs: 1_000, description: 'the /me run' }))
+        .find((r) => r.payload.event?.id === `${channel}:${meTs}`);
+      if (me?.payload.event?.data?.subtype !== 'me_message' || me.payload.event.data.text !== 'waves hello') {
+        throw new Error(`the /me run is wrong: ${JSON.stringify(me)}`);
+      }
+    });
   },
 );

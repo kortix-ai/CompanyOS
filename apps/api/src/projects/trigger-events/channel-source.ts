@@ -43,7 +43,7 @@ const SLACK_MESSAGE: EventTypeInfo = {
       thread_ts: { type: 'string', description: "The thread's root ts. Equals ts for a top-level message, so a session_key of it groups a thread." },
       user: { type: 'string', description: 'Slack user id of the author.' },
       text: { type: 'string' },
-      subtype: { type: ['string', 'null'], description: 'Null for a plain message; thread_broadcast or file_share otherwise.' },
+      subtype: { type: ['string', 'null'], description: 'Null for a plain message; thread_broadcast, file_share or me_message (a /me post) otherwise.' },
       mentions_bot: { type: 'boolean', description: 'The text @-mentions the Kortix bot, whose chat path already answers it.' },
       permalink: { type: 'string' },
     },
@@ -51,7 +51,7 @@ const SLACK_MESSAGE: EventTypeInfo = {
 };
 
 /** Message subtypes a person's new post carries. Edits, deletions, joins and bot posts are not new messages. */
-const NEW_MESSAGE_SUBTYPES = new Set([undefined, 'thread_broadcast', 'file_share']);
+const NEW_MESSAGE_SUBTYPES = new Set([undefined, 'thread_broadcast', 'file_share', 'me_message']);
 
 const instanceId = (projectId: string) => `slack:${projectId}`;
 

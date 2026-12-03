@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1881,
-  "aliases": 736,
+  "count": 1877,
+  "aliases": 734,
   "routes": [
     {
       "method": "GET",
@@ -546,6 +546,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/accounts/:workspaceId/data-boundary",
+      "aliasOf": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/accounts/:workspaceId/data-boundary",
+      "aliasOf": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "GET",
       "path": "/v1/accounts/:workspaceId/iam/actions",
       "aliasOf": "/v1/workspaces/:workspaceId/iam/actions"
     },
@@ -951,6 +961,11 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
+      "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
       "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
@@ -3697,31 +3712,6 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/evals/tasks/:taskId/results",
       "aliasOf": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/projects/:workspaceId/events",
-      "aliasOf": "/v1/workspaces/:workspaceId/events"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/projects/:workspaceId/events",
-      "aliasOf": "/v1/workspaces/:workspaceId/events"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/projects/:workspaceId/events/:eventId",
-      "aliasOf": "/v1/workspaces/:workspaceId/events/:eventId"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/projects/:workspaceId/events/stream",
-      "aliasOf": "/v1/workspaces/:workspaceId/events/stream"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/projects/:workspaceId/events/types",
-      "aliasOf": "/v1/workspaces/:workspaceId/events/types"
     },
     {
       "method": "PATCH",
@@ -6588,6 +6578,14 @@
       "path": "/v1/workspaces/:workspaceId/custom-providers/:providerId"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/default-agent"
     },
@@ -6682,26 +6680,6 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/events"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/workspaces/:workspaceId/events"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/events/:eventId"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/events/stream"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/events/types"
     },
     {
       "method": "PATCH",
@@ -7489,6 +7467,10 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
     {

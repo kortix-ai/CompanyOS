@@ -38,7 +38,7 @@ reaction is a handler run of one of its events. Always on: there is no flag
 | `kortix.workspace_event_heads` | The last position per workspace; the append's lock. |
 | `kortix.workspace_event_keys` | A source's own id → its event, 30 days. A replay inside the window returns the stored event. |
 
-Migration `20261202171302000_workspace_events.sql`; maintenance job
+Migration `20261203023617000_workspace_events.sql`; maintenance job
 `worker/jobs/event-log-maintenance.ts` (partitions, key prune).
 
 ## Dispatch

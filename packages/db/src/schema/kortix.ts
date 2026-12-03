@@ -245,10 +245,17 @@ export const accounts = kortixSchema.table(
    *  API owns every URL here (uploads go through
    *  `POST /accounts/:id/branding/assets/:kind`); clients never write one. */
   branding: jsonb('branding').default({}).notNull().$type<AccountBrandingRecord>(),
+  /** Data boundary: `'eu'` keeps the account's work inside the EU. Every
+   *  feature that would send its data to a service outside the EU is refused
+   *  (`apps/api/src/accounts/data-boundary.ts`). NULL = no boundary.
+   *  `PATCH /accounts/:id/data-boundary`. Not mirrored in `kortix.workspaces`
+   *  until Release 2. */
+  dataBoundary: text('data_boundary').$type<'eu'>(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    check('accounts_data_boundary_check', sql`${table.dataBoundary} IS NULL OR ${table.dataBoundary} = 'eu'`),
     // Serves GET /v1/admin/api/accounts (the admin console's default,
     // unfiltered accounts list): `ORDER BY created_at DESC LIMIT $page_size`.
     // Without this index `accounts` had only its primary key, so Postgres
@@ -1378,6 +1385,12 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   verifiedAt: timestamp('verified_at', { withTimezone: true }),
   /** The provider's words for `invalid`, or why the check had no answer. */
   verifyMessage: varchar('verify_message', { length: 500 }),
+  /** A person paused this account: the gateway skips it until someone resumes it. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  pausedBy: uuid('paused_by'),
+  /** A subscription login stops serving while any open plan window is at or above
+   *  this share (1–99) and serves again when that window resets. NULL: no limit. */
+  usageLimitPercent: integer('usage_limit_percent'),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1389,6 +1402,8 @@ export const accountSecretResources = kortixSchema.table('account_secret_resourc
   // project delete cascades here by project_id, and that lookup otherwise seq-scans
   // the table (Supabase advisor: unindexed_foreign_keys).
   index('idx_account_secret_resources_project_id').on(table.projectId),
+  check('account_secret_resources_usage_limit_percent_check',
+    sql`${table.usageLimitPercent} IS NULL OR ${table.usageLimitPercent} BETWEEN 1 AND 99`),
 ]);
 
 /** A member's permission to use one account secret resource. */
@@ -2902,7 +2917,7 @@ export const projectMonitorEvents = kortixSchema.table(
  * and every handler reacts to a row. Append-only: a trigger refuses UPDATE.
  *
  * RANGE-partitioned by `recorded_at`, one partition per week, plus a DEFAULT
- * partition (migration 20261202171302000_workspace_events). drizzle-kit has no
+ * partition (migration 20261203023617000_workspace_events). drizzle-kit has no
  * syntax for that: this declares the parent's columns and indexes. A unique
  * index on a partitioned table must contain the partition key, so the primary
  * key carries `recorded_at`. `position` comes from one sequence: unique,
@@ -6873,6 +6888,49 @@ export const retentionErasures = kortixSchema.table(
     check(
       'retention_erasures_outcome_check',
       sql`${table.outcome} IN ('would_erase', 'erased', 'failed', 'skipped_live')`,
+    ),
+  ],
+);
+
+/**
+ * Unused since 2026-12-03: the DPA is signed through a Documenso link and the
+ * in-app signing that wrote these rows is gone. A later migration drops the
+ * table, once no deployed API version reads it. The rows held personal data
+ * (signer name and email), so they went with the account (FK cascade).
+ */
+export const dpaAgreements = kortixSchema.table(
+  'dpa_agreements',
+  {
+    agreementId: uuid('agreement_id').defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.accountId, { onDelete: 'cascade' }),
+    /** The Documenso document (`envelope_…`) made from the template. */
+    envelopeId: text('envelope_id').notNull(),
+    /** The Documenso template (`envelope_…`) it was made from: the DPA version. */
+    templateId: text('template_id').notNull(),
+    status: text('status').default('pending').notNull(),
+    companyName: text('company_name').notNull(),
+    /** The member who started it. Null once that person is deleted. */
+    signerUserId: uuid('signer_user_id'),
+    signerName: text('signer_name').notNull(),
+    signerEmail: text('signer_email').notNull(),
+    /** The customer signed; the document completes when every signer has. */
+    customerSignedAt: timestamp('customer_signed_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('dpa_agreements_envelope_id_key').on(table.envelopeId),
+    // One open document per account: a second start replaces the first.
+    uniqueIndex('dpa_agreements_one_pending_key')
+      .on(table.accountId)
+      .where(sql`${table.status} = 'pending'`),
+    index('dpa_agreements_account_created_idx').on(table.accountId, table.createdAt),
+    check(
+      'dpa_agreements_status_check',
+      sql`${table.status} IN ('pending', 'signed', 'declined', 'cancelled')`,
     ),
   ],
 );

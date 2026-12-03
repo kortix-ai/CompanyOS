@@ -191,7 +191,23 @@
     "claudeDeleteAccountConfirmTitle": "要为所有人删除此 Claude 账号吗？",
     "sharedOnlyYouDescription": "添加 API 密钥、ChatGPT 账户和 Claude 账户。你添加的只有你能使用。工作区管理员可以共享其中一个。选择每个会话使用哪些。",
     "oauthOnlyYouDescription": "在此工作区使用你的 ChatGPT Plus 或 Pro 套餐。你添加的账户只有你能使用。",
-    "claudeOauthOnlyYouDescription": "在此工作区为 Claude 模型使用你的 Claude Pro 或 Max 套餐。你添加的账户只有你能使用。"
+    "claudeOauthOnlyYouDescription": "在此工作区为 Claude 模型使用你的 Claude Pro 或 Max 套餐。你添加的账户只有你能使用。",
+    "pause": "暂停",
+    "resume": "恢复",
+    "pausedLine": "已暂停 · 恢复前 Kortix 不会使用它",
+    "usageLimit": "用量上限",
+    "noUsageLimit": "无上限",
+    "stopAtPercent": "达到 {percent}% 时停止",
+    "usageLimitLine": "套餐时间窗口达到 {percent}% 时停止",
+    "usageLimitHeld": "已达 {percent}% 上限 · {time} 恢复",
+    "usageLimitHeldUnknown": "已达 {percent}% 上限",
+    "pausedToast": "已暂停 {label}",
+    "resumedToast": "已恢复 {label}",
+    "usageLimitSetToast": "{label} 将在 {percent}% 时停止",
+    "usageLimitClearedToast": "{label} 已无用量上限",
+    "controlsError": "无法更改该账户",
+    "pausedStatus": "已暂停",
+    "usageLimitStatus": "已达上限"
   },
   "secrets": {
     "undecryptable": {
@@ -1392,6 +1408,10 @@
         "agent_authenticator": {
           "name": "智能体身份验证器",
           "description": "智能体拥有自己的身份验证器应用：Kortix Agent Authenticator 连接器将双重验证密钥和恢复码加密保存在 Kortix 中，每次只向智能体提供一个验证码，用于登录任何支持身份验证器应用的网站。"
+        },
+        "agent_rail": {
+          "name": "智能体栏",
+          "description": "在桌面端，侧栏列出项目及其主要智能体（My Kortix 在最前）。点击智能体会打开它自己的侧边栏：新建会话、包含其页面的自定义折叠区，以及它的会话。点击项目会打开共享页面（审阅、所有会话、Drive、应用、目标）和所有自定义页面。"
         }
       },
       "channelsSwitch": {
@@ -1986,6 +2006,26 @@
       "noMessages": "暂无消息",
       "newAgent": "新建智能体",
       "newAgentPrompt": "我想要一个新的智能体。先问我它应该负责什么，以及我们如何判断它已完成。然后提出方案，在我同意后，把它作为拥有工作区所有应用（connectors: all）的智能体添加到 kortix.yaml。请设为 primary: true，使它出现在侧边栏中。"
+    },
+    "agentRail": {
+      "navigation": "项目和智能体",
+      "project": "项目",
+      "projectHint": "{name}：共享页面和自定义",
+      "reviewCount": "审阅，{count} 项待处理",
+      "shared": "共享",
+      "allSessions": "所有会话",
+      "agentRows": {
+        "instructions": "指令",
+        "triggers": "触发器",
+        "connectors": "连接器",
+        "skills": "技能",
+        "files": "文件",
+        "apps": "应用",
+        "subagents": "子智能体",
+        "people": "成员",
+        "runtime": "模型和沙盒",
+        "advanced": "高级"
+      }
     }
   },
   "dashboard": {
@@ -2364,7 +2404,7 @@
         "title": "智能体",
         "description": "此智能体可通过 agent 工具交付工作的其他智能体。",
         "all": "此工作区中的所有子代理，包括之后添加的。",
-        "empty": "此项目中还没有其他智能体。"
+        "empty": "此工作区中还没有其他智能体。"
       },
       "commands": {
         "title": "命令",
@@ -2928,7 +2968,7 @@
           "f3": "高级 RBAC + 审计日志",
           "f4": "云端、VPC 或本地部署",
           "f5": "BYOK、ChatGPT 订阅及托管模型管控",
-          "f6": "SLA、DPA 与专属支持"
+          "f6": "SLA 与专属支持"
         }
       },
       "faq": {
@@ -2970,7 +3010,11 @@
         },
         "enterprise": {
           "question": "企业版呢？",
-          "answer": "包含积分版的全部功能，另有 SAML SSO、SCIM 目录同步（Okta、Microsoft Entra、JumpCloud）、高级 RBAC、审计日志、SLA 与 DPA，以及云端 / VPC / 本地部署。批量定价请联系我们。"
+          "answer": "包含积分版的全部功能，另有 SAML SSO、SCIM 目录同步（Okta、Microsoft Entra、JumpCloud）、高级 RBAC、审计日志、SLA，以及云端 / VPC / 本地部署。批量定价请联系我们。"
+        },
+        "dpa": {
+          "question": "我可以签署数据处理协议（DPA）吗？",
+          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 法律”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
         },
         "computer": {
           "question": "云计算机何时消耗积分？",
@@ -21624,6 +21668,10 @@
       "textb448661eefae": "此人将可以打开此控制台并管理此服务器。",
       "text87e058c3675b": "此邮箱未经验证。它由账户 {value0}（id {value1}）的 SSO 提供方声明，因此此登录可能属于其他人。只有在你知道谁通过该提供方登录时，才将其设为管理员。",
       "text7085530253b0": "此邮箱未经验证：此服务器不通过邮件确认注册，因此该地址属于最先注册的人。只有在你知道是谁注册的情况下，才将其设为管理员。",
+      "text56b85b1967c1": "工作区 · 法律",
+      "text0d26fd7a76f6": "dpa 数据处理协议 数据处理附录 data processing addendum gdpr 法律 合同 签署 签名 隐私",
+      "textb63ea0e1cfef": "DPA 规定了 Kortix 为此工作区处理个人数据的条件。签署是可选的。",
+      "text077a293d1263": "空间",
       "text8c9a5554b30d": "发生 {event} 时",
       "textc6a4816e72a9": "当 {subject} 发生“{event}”时，{agent} 会执行你的指令。",
       "texte2c7b0f84e5b": "当此工作区发生“{event}”时，{agent} 会执行你的指令。",
@@ -22266,6 +22314,79 @@
     "disabledToast": "私密会话已恢复为仅所有者可见",
     "failedToast": "无法更新此设置",
     "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。"
+  },
+  "dataBoundary": {
+    "label": "欧盟数据边界",
+    "description": "将此工作区的数据保留在欧盟内。会把数据发送到欧盟以外的功能将被关闭。 模型仍可使用：其数据发往何处取决于你的设置方式。",
+    "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
+    "modelsNoticeTitle": "欧盟数据边界已开启",
+    "enableTitle": "开启欧盟数据边界？",
+    "enableDescription": "此工作区中所有人的 Composio 和 Pipedream 连接器、频道、网页搜索、语音输入和推送通知都将关闭。所有模型和提供商仍可使用：其数据发往何处取决于你的设置方式。",
+    "enableConfirm": "开启",
+    "disableTitle": "关闭欧盟数据边界？",
+    "disableDescription": "所有功能恢复可用，此工作区中的新工作可能会把数据发送到欧盟以外。",
+    "disableConfirm": "关闭",
+    "enabledToast": "欧盟数据边界已开启",
+    "disabledToast": "欧盟数据边界已关闭",
+    "failedToast": "无法更改欧盟数据边界",
+    "loadErrorTitle": "无法加载欧盟数据边界",
+    "retry": "重试",
+    "partsTitle": "数据位置",
+    "incomplete": "{count, plural, other {仍有 # 项在欧盟以外。}}",
+    "blockersTitle": "请先移除这些",
+    "states": {
+      "in_eu": "在欧盟内",
+      "blocked": "已关闭",
+      "open": "在欧盟以外",
+      "depends": "取决于你的设置"
+    },
+    "parts": {
+      "hosting": {
+        "name": "Kortix 服务器和存储",
+        "in_eu": "在欧盟内运行。",
+        "open": "在此部署中于欧盟以外运行。"
+      },
+      "workspace_config": {
+        "name": "工作区配置",
+        "in_eu": "存储在欧盟内。",
+        "open": "存储在美国的 GitHub 仓库中。"
+      },
+      "sandboxes": {
+        "name": "沙箱和文件",
+        "in_eu": "每个沙箱都在欧盟内运行。",
+        "open": "沙箱可能在美国运行。"
+      },
+      "models": {
+        "name": "AI 模型",
+        "depends": "所有模型和提供商仍可使用。数据发往何处取决于提供商以及你的设置方式。Kortix 模型以及 Claude 和 ChatGPT 登录在美国运行。使用欧盟区域以及不带前缀或带 eu. 前缀的模型 ID 时，Amazon Bedrock 会将数据保留在欧盟内。",
+        "open": "Kortix 模型以及 Claude 和 ChatGPT 登录使用美国的提供商。"
+      },
+      "dictation": {
+        "name": "语音输入",
+        "blocked": "语音输入已关闭：其语音服务在美国运行。",
+        "open": "在美国的语音服务上运行。"
+      },
+      "connectors": {
+        "name": "Composio 和 Pipedream 连接器",
+        "blocked": "Google 连接器仍可使用。",
+        "open": "在美国运行。"
+      },
+      "channels": {
+        "name": "频道",
+        "blocked": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件。",
+        "open": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件在美国运行。"
+      },
+      "web_search": {
+        "name": "网页搜索",
+        "blocked": "智能体无法使用内置的网页搜索和网页读取。",
+        "open": "通过美国的服务运行。"
+      },
+      "push_notifications": {
+        "name": "推送通知",
+        "blocked": "电子邮件和应用内通知仍会送达。",
+        "open": "通过美国的服务发送。"
+      }
+    }
   },
   "agentPrincipals": {
     "title": "此智能体可以做什么",
@@ -27118,6 +27239,13 @@
     "description": "在开启设备代码登录之前，ChatGPT 会拒绝此代码。请在 ChatGPT 中打开 Settings → Security and login，并开启“Enable device code sign-in for Codex”。只需设置一次。",
     "openSettings": "打开 ChatGPT 设置"
   },
+  "accountDpa": {
+    "rowLabel": "数据处理协议（DPA）",
+    "rowDescription": "将打开 Documenso。你在那里填写公司信息，Documenso 会通过邮件发送已签署的副本。",
+    "sign": "签署 DPA",
+    "unavailableTitle": "此处未设置 DPA 签署",
+    "unavailableDescription": "如需已签署的 DPA，请发送邮件至 legal@kortix.com。"
+  },
   "contextReset": {
     "pill": "新上下文 · 完整历史已保留",
     "pillRunning": "正在腾出上下文…",
@@ -27296,6 +27424,7 @@
         "help": "帮助",
         "plan": "套餐",
         "usage": "用量",
+        "legal": "法律",
         "agents": "智能体",
         "connectors": "连接器",
         "skills": "技能",

@@ -151,3 +151,21 @@ test('a website login names its username for the manager and keeps the password 
   // `new-password`: the browser never offers the Kortix sign-in password here.
   expect(root.findByProps({ id: 'login-CRM_LOGIN-password' }).props.autoComplete).toBe('new-password');
 });
+
+test('Enter in any field of several website logins never saves half of them', async () => {
+  globalThis.fetch = Object.assign(async () => Response.json({
+    project_name: 'Synthetic project', scope: 'browser', requester: null,
+    fields: [
+      { name: 'CRM_LOGIN', label: null, description: null, sites: ['app.example.test'] },
+      { name: 'MAIL_LOGIN', label: null, description: null, sites: ['mail.example.test'] },
+    ],
+    expires_at: '2099-01-01T00:00:00Z',
+  }), { preconnect: originalFetch.preconnect });
+  await act(async () => { renderer = create(<SecretIntakeForm token="synthetic-token" compact />); });
+  const root = renderer!.root;
+  for (const id of ['login-CRM_LOGIN-username', 'login-CRM_LOGIN-password', 'login-MAIL_LOGIN-username', 'login-MAIL_LOGIN-password']) {
+    let prevented = false;
+    root.findByProps({ id }).props.onKeyDown({ key: 'Enter', preventDefault: () => { prevented = true; } });
+    expect({ id, prevented }).toEqual({ id, prevented: true });
+  }
+});

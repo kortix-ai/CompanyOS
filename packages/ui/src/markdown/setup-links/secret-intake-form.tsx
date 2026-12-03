@@ -24,7 +24,7 @@ import {
   WarningCircleIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { Fragment, useEffect, useRef, useState, type ReactElement } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import {
   classifySetupLinkError,
   describeLinkExpiry,
@@ -324,6 +324,11 @@ export function SecretIntakeForm({
       const previous: SecretSetupLinkLogin = current[name] ?? { username: '', password: '' };
       return { ...current, [name]: { ...previous, ...patch } };
     });
+  // Enter submits the form natively. With several fields it waits for the Save
+  // button: a save retires the link, so half a form must never go.
+  const holdEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && fields.length > 1) e.preventDefault();
+  };
   const footnote = [
     compact
       ? null
@@ -397,6 +402,7 @@ export function SecretIntakeForm({
                   value={logins[f.name]?.username ?? ''}
                   disabled={submitting}
                   onChange={(e) => setLogin(f.name, { username: e.target.value })}
+                  onKeyDown={holdEnter}
                 />
               </div>
               <div className="space-y-2">
@@ -416,9 +422,7 @@ export function SecretIntakeForm({
                   value={logins[f.name]?.password ?? ''}
                   disabled={submitting}
                   onChange={(e) => setLogin(f.name, { password: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && fields.length > 1) e.preventDefault();
-                  }}
+                  onKeyDown={holdEnter}
                 />
               </div>
             </Field>
@@ -447,9 +451,7 @@ export function SecretIntakeForm({
               value={values[f.name] ?? ''}
               disabled={submitting}
               onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && fields.length > 1) e.preventDefault();
-              }}
+              onKeyDown={holdEnter}
             />
           </Field>
         ))}

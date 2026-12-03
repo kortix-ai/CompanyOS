@@ -19,7 +19,7 @@ import { cn } from '../../../lib/utils';
 import { NavHoverCardContent, NavHoverCardList, useNavHoverCard } from '../../../internal/layout/nav-hover-card';
 import { useArtifacts, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import type { App, Artifact, ArtifactType } from '@kortix/sdk';
-import { BrowserIcon, CardsThreeIcon, FileTextIcon, MagnifyingGlassIcon, type Icon } from '@phosphor-icons/react';
+import { BooksIcon, BrowserIcon, FileTextIcon, MagnifyingGlassIcon, type Icon } from '@phosphor-icons/react';
 import { useUiPathname } from '../../../providers/ui-provider';
 import { useRef, useState } from 'react';
 import { desktopTabsMounted, railPanelPageOf } from '../rail-page-panel';
@@ -117,7 +117,7 @@ export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
         {/* shrink-0 so the glyph keeps its box when the label is long or the
                 sidebar is narrow — the sibling rows wrap their icons the same way. */}
         <span className="shrink-0">
-          <CardsThreeIcon />
+          <BooksIcon />
         </span>
         {label}
       </ProjectNavRow>

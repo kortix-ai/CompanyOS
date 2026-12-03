@@ -15,7 +15,7 @@ import { sessionDisplayStatus, sessionSource, type SessionDisplayStatus } from '
 import { SessionStatusMark } from '@kortix/ui/session/list/session-status-mark';
 import { SpaceIconBare } from '@kortix/ui/workspace/session-spaces/space-icon';
 import { SessionBriefContent } from '@kortix/ui/workspace/sidebar/session-brief-hover-card';
-import { AppWindowIcon, BrainIcon, BrowserIcon, CalendarBlankIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
+import { AppWindowIcon, BooksIcon, BrainIcon, BrowserIcon, CalendarBlankIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { createContext, useContext, type ReactNode } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
@@ -523,7 +523,7 @@ function staticLabel(
     case 'sessions':
       return { icon: ListBulletsIcon, title: t('sessions') };
     case 'artifacts':
-      return { icon: CardsThreeIcon, title: t('artifacts') };
+      return { icon: BooksIcon, title: t('artifacts') };
     case 'admin':
     case 'customize': {
       const section = route.section;
@@ -549,7 +549,7 @@ function staticLabel(
       return { icon: GearSixIcon, title: t('settings') };
     case 'page': {
       const icons: Record<typeof route.page, Icon> = {
-        apps: CardsThreeIcon,
+        apps: BooksIcon,
         calendar: CalendarBlankIcon,
         chat: ChatsCircleIcon,
         drive: HardDrivesIcon,

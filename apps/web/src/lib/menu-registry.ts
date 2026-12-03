@@ -45,7 +45,7 @@ import {
   FolderOpenIcon as FolderOpen,
   GitDiffIcon as GitCompareArrows,
   GlobeIcon as Globe,
-  CardsThreeIcon as CardsThree,
+  BooksIcon as Books,
   HardDrivesIcon as HardDrives,
   KeyIcon as KeyRound,
   StackIcon as Layers,
@@ -834,7 +834,7 @@ export const menuRegistry: MenuItemDef[] = [
     // sidebar has one; it shows where the sidebar row shows (`appsRow`).
     id: 'proj-apps',
     label: 'Library',
-    icon: CardsThree,
+    icon: Books,
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',

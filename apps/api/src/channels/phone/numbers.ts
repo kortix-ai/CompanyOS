@@ -5,7 +5,8 @@ import { logger } from '../../lib/logger';
 import { revokeConnections } from '../../connectors/connection-status';
 import { decryptChannelSecret, encryptChannelSecret } from '../core/install-secrets';
 import { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy } from './format';
-import { managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
+import { mergePhoneCallVoice, type PhoneCallVoice, type PhoneCallVoicePatch, readPhoneCallVoice } from './voice';
+import { assignTelnyxNumberToCampaign, managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
 
 export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy };
 
@@ -58,6 +59,8 @@ export interface PhoneNumberAccount {
   outbound: PhoneOutbound;
   /** What a voicemail greeting says; null uses the default. */
   greeting: string | null;
+  /** How the agent sounds on this number's `agent` calls (`voice.ts`); null keeps the voice relay's defaults. */
+  voice: PhoneCallVoice | null;
   /** On Kortix's Telnyx account (billed to the workspace's credits); false: the workspace's own account. */
   managed: boolean;
   /** Kortix bought the number: removing it releases it. Attached (BYOK): only unrouted. */
@@ -98,6 +101,7 @@ function toAccount(row: ConnectionRow): PhoneNumberAccount | null {
     streamPath: str(meta.stream_path) ?? '/',
     outbound: meta.outbound === 'any' ? 'any' : 'replies_only',
     greeting: str(meta.greeting),
+    voice: readPhoneCallVoice(meta.voice),
     managed: meta.managed !== false,
     createdByKortix: meta.created_by_kortix !== false,
     createdAt: row.createdAt.toISOString(),
@@ -301,6 +305,8 @@ export interface PhoneNumberPatch {
   streamPath?: string;
   outbound?: PhoneOutbound;
   greeting?: string | null;
+  /** Changes to the call voice; null clears every field. */
+  voice?: PhoneCallVoicePatch | null;
   label?: string;
 }
 
@@ -315,6 +321,7 @@ export async function updatePhoneNumberAccount(account: PhoneNumberAccount, patc
   if (patch.streamPath !== undefined) metadata.stream_path = patch.streamPath;
   if (patch.outbound) metadata.outbound = patch.outbound;
   if (patch.greeting !== undefined) metadata.greeting = patch.greeting;
+  if (patch.voice !== undefined) metadata.voice = mergePhoneCallVoice(patch.voice === null ? null : account.voice, patch.voice);
   await db
     .update(connectorConnections)
     .set({
@@ -425,6 +432,35 @@ export async function telnyxAccountFor(account: Pick<PhoneNumberAccount, 'manage
     .limit(1);
   if (!row) throw new TelnyxApiError({ message: "the number's Telnyx key is missing: add the number again with the key", status: 409, code: null, path: '' });
   return JSON.parse(decryptChannelSecret(account.projectId, row.valueEnc)) as TelnyxAccount;
+}
+
+/**
+ * Put every US local number Kortix bought on the account's 10DLC campaign,
+ * which US carriers require before they deliver its texts. A number bought
+ * while the campaign was still in review joins on a later pass; the first
+ * refusal ends the pass (a campaign in review refuses every number). Each
+ * number's `campaign_id` records where it joined. Returns how many joined.
+ */
+export async function joinTextingCampaign(campaignId: string): Promise<number> {
+  const managed = managedTelnyxAccount();
+  if (!managed) return 0;
+  let joined = 0;
+  for (const row of await listAllPhoneNumberRows()) {
+    const meta = row.metadata;
+    if (meta.managed === false || meta.campaign_id === campaignId || (meta.country ?? 'US') !== 'US' || meta.number_type === 'toll_free') continue;
+    try {
+      await assignTelnyxNumberToCampaign(managed, String(meta.phone_number), campaignId);
+    } catch (err) {
+      logger.info('[phone] texting campaign not joined yet', { error: err instanceof Error ? err.message : String(err) });
+      break;
+    }
+    await db
+      .update(connectorConnections)
+      .set({ metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ campaign_id: campaignId })}::jsonb` })
+      .where(eq(connectorConnections.connectionId, row.connectionId));
+    joined++;
+  }
+  return joined;
 }
 
 /**

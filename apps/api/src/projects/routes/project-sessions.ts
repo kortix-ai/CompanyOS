@@ -295,17 +295,8 @@ export function registerProjectSessionsRoutes(): void {
         delete body.agentName;
       }
       if (space?.kind === 'channel') {
+        // A channel has no agents of its own: no agent named runs the project default.
         channelSpaceId = space.spaceId;
-        // No agent named: the channel's default (its first agent), for every
-        // client (CLI, SDK, integrations), not only the web composer.
-        // A fork keeps its source's agent.
-        if (
-          typeof body.space_id === 'string' &&
-          !normalizeString(body.agent_name ?? body.agentName) &&
-          space.agents.length > 0
-        ) {
-          body.agent_name = space.agents[0];
-        }
       }
     }
     const launchAgent = normalizeString(body.agent_name ?? body.agentName);

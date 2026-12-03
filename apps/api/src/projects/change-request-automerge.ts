@@ -13,9 +13,17 @@
  *        person who started it): its grant holds the action AND that person's
  *        role does. The person asked for the change in chat.
  *
- * Only a request the session's own credential opened while the flag was on
- * (`metadata.auto_merge_origin`, written by the create route): a person who
- * names a session as a request's origin never gets it merged as the agent.
+ * Only a request the session's own credential opened from the session's own
+ * branch while the flag was on (`metadata.auto_merge_origin`, written by the
+ * create route): a person who names a session as a request's origin never
+ * gets it merged as the agent.
+ *
+ * Who decides a check: right before each check the run reads the session token
+ * by id. The person it acts as at that moment (a turn rebinds it to the person
+ * who prompted, `bindSessionTurnIdentity`) and its grant decide that check. A
+ * token that is revoked, expired, idle-revoked or gone, or whose sandbox lease
+ * is gone, stops the run with no write; so does a token whose account is not
+ * the project's or whose session is not the request's origin session.
  *
  * The merge runs `mergeChangeRequest` (`change-request-merge.ts`), the same
  * service as a person's merge: per-section permissions, the grant ceiling,
@@ -26,14 +34,20 @@
  * a person (`retryable: false`), or a transient failure that the next push
  * checks again (`retryable: true`).
  *
+ * A check merges only when the branch tip is exactly the head it was started
+ * for: the pushed commit, a head a push noted for the holder, or at create the
+ * head the create route resolved. Any other tip holds the request
+ * (retryable): the push that wrote that tip has its own run. A push to the
+ * session's branch by anyone else marks the session (`lib/session-foreign-push.ts`,
+ * written by the git proxy before it forwards the push): from then on no
+ * request from that branch merges by itself (`CR_AUTOMERGE_FOREIGN_PUSH`).
+ *
  * One automatic run per request at a time (a lease in `metadata`; the request
- * serves `auto_merge.status: "checking"` while it is held). A run checks the
- * commit it was started for, or a newer branch tip that contains it. A push
- * that arrives during a run leaves its head for the holder, which checks that
- * head next. Checks, adopted heads and retries together: at most `MAX_RUNS`
- * per holder. A holder never gives up the lease without learning the head
- * noted in it: the release returns that head, and a head the holder did not
- * check gets one more holder.
+ * serves `auto_merge.status: "checking"` while it is held). A push that
+ * arrives during a run leaves its head for the holder, which checks that head
+ * next. Checks, adopted heads and retries together: at most `MAX_RUNS` per
+ * holder. A holder learns the head noted in the lease when it releases it,
+ * and a head the holder did not check gets one more holder.
  *
  * A person outside a session never auto-merges. With the flag off nothing here
  * runs and nothing is recorded.
@@ -48,6 +62,7 @@ import { logger } from '../lib/logger';
 import { validateAccountTokenById } from '../repositories/account-tokens';
 import { grantHolds } from './agents/automerge-grant';
 import { mergeChangeRequest } from './change-request-merge';
+import { sessionHasForeignPush } from './lib/session-foreign-push';
 import {
   AUTO_MERGE_ORIGIN_KEY,
   countAutoMergesSince,
@@ -75,6 +90,8 @@ export const CR_AUTOMERGE_AGENT_UNGOVERNED = 'CR_AUTOMERGE_AGENT_UNGOVERNED';
 export const CR_AUTOMERGE_FAILED = 'CR_AUTOMERGE_FAILED';
 /** The project reached `AUTOMERGE_DAILY_LIMIT` automatic merges in 24 hours. */
 export const CR_AUTOMERGE_DAILY_LIMIT = 'CR_AUTOMERGE_DAILY_LIMIT';
+/** Someone other than the session pushed to its branch: a person decides. */
+export const CR_AUTOMERGE_FOREIGN_PUSH = 'CR_AUTOMERGE_FOREIGN_PUSH';
 
 /**
  * At most this many automatic merges per project in a rolling 24 hours. A
@@ -134,13 +151,69 @@ export function setAutoMergeRenewForTests(fn: typeof renewAutoMergeLease | null)
   renewLease = fn ?? renewAutoMergeLease;
 }
 
-/** The session that pushed or opened the request, as the request authenticated it. */
+/** The session that pushed or opened the request. */
 export interface AutoMergeSession {
-  actor: Actor;
-  /** The grant the session's token carries; null for an ungoverned session. */
-  agentGrant: AgentGrant | null;
   sessionId: string;
-  authType?: string;
+  /**
+   * The token the push or the create request authenticated with: read again
+   * right before each check (`readCheckIdentity`).
+   */
+  tokenId: string;
+}
+
+/** Who the session token acts as for one check, read right before it. */
+interface CheckIdentity {
+  actor: Actor;
+  /** The grant the token carries at that moment; null for an ungoverned session. */
+  agentGrant: AgentGrant | null;
+}
+
+/**
+ * Reads the session token by id, right before a check. Null stops the run
+ * with no write: the token is revoked, expired, idle-revoked or gone, its
+ * sandbox lease is gone, it is not the request's origin session's token, or
+ * its account is not the project's. Never throws.
+ */
+async function readCheckIdentity(project: ProjectRow, cr: ChangeRequestRow, session: AutoMergeSession): Promise<CheckIdentity | null> {
+  const context = { projectId: project.projectId, cr: cr.number };
+  try {
+    const token = await validateAccountTokenById(session.tokenId);
+    if (!token.isValid) {
+      // A dead credential is an expected end (the session stopped, a person
+      // revoked it). Anything else is a failure to read it: logged by class,
+      // never with the token or its id.
+      if (!token.credentialDead) {
+        logger.warn('[cr-automerge] could not read the session token; the run stops', {
+          ...context,
+          failure: token.error === 'Invalid token id' ? 'invalid_token_id' : 'validation_error',
+        });
+      }
+      return null;
+    }
+    if (!token.userId || token.accountId !== project.accountId || !token.sessionId || token.sessionId !== cr.originSessionId) {
+      logger.warn('[cr-automerge] the session token does not act for this request; the run stops', context);
+      return null;
+    }
+    const actor = await actorForToken(token.userId, project.accountId, session.tokenId, {
+      sessionId: token.sessionId,
+      // This read, not the 15 s token memo: the grant it carries decides.
+      known: {
+        projectId: token.projectId ?? null,
+        agentGrant: token.agentGrant ?? null,
+        serviceAccountId: token.serviceAccountId ?? null,
+        sessionId: token.sessionId,
+        onBehalfOfUserId: token.onBehalfOfUserId ?? null,
+        scopes: token.scopes ?? null,
+      },
+    });
+    return { actor, agentGrant: token.agentGrant ?? null };
+  } catch (error) {
+    logger.warn('[cr-automerge] could not read the session token; the run stops', {
+      ...context,
+      failure: error instanceof Error ? error.name : typeof error,
+    });
+    return null;
+  }
 }
 
 type Gate =
@@ -148,8 +221,8 @@ type Gate =
   | { ok: false; code: string; reason: string; agent: string | null };
 
 /** May this session's agent merge its own change request without review? */
-async function automergeGate(project: ProjectRow, session: AutoMergeSession): Promise<Gate> {
-  const { actor, agentGrant } = session;
+async function automergeGate(project: ProjectRow, identity: CheckIdentity): Promise<Gate> {
+  const { actor, agentGrant } = identity;
   const agent = agentGrant?.agent ?? null;
   const ceiling = async () => (await authorize(actor, AUTOMERGE, { type: 'project', id: project.projectId })).allowed;
   const credential = actor.credential;
@@ -219,9 +292,12 @@ interface RunInput {
   project: ProjectRow;
   cr: ChangeRequestRow;
   session: AutoMergeSession;
+  /** Who the session token acts as, read right before this check. */
+  identity: CheckIdentity;
   /** The lease this run holds: every record it writes requires it. */
   token: string;
-  expectedHeadSha: string | null;
+  /** The head this check is for: it merges only when the branch tip is exactly this commit. */
+  expectedHeadSha: string;
   notifyOriginSession?: () => boolean;
 }
 
@@ -231,8 +307,8 @@ type RunResult =
 
 /** One check-and-merge of a request this run holds the lease of. Never throws. */
 async function runOnce(input: RunInput): Promise<RunResult> {
-  const { project, cr, session, expectedHeadSha, token } = input;
-  const agentName = session.agentGrant?.agent ?? null;
+  const { project, cr, session, identity, expectedHeadSha, token } = input;
+  const agentName = identity.agentGrant?.agent ?? null;
   const hold = async (code: string, reason: string, agent: string | null, headSha: string | null): Promise<RunResult> => {
     const retryable = RETRYABLE_CODES.has(code);
     // A pushed commit not on the branch says nothing about the change: a hold
@@ -244,11 +320,21 @@ async function runOnce(input: RunInput): Promise<RunResult> {
     return { kind: 'held', row, retryable };
   };
   try {
-    const gate = await automergeGate(project, session);
+    const gate = await automergeGate(project, identity);
     if (!gate.ok) return await hold(gate.code, gate.reason, gate.agent, null);
     // The row the caller read may be seconds old: a person may have closed it.
     const fresh = await getCrById(cr.crId, project.projectId);
     if (!fresh || fresh.status !== 'open') return { kind: 'done', row: fresh };
+    // Someone else pushed to the session's branch: the branch no longer holds
+    // only the session's work, so the agent's grant cannot vouch for it.
+    if (await sessionHasForeignPush(session.sessionId)) {
+      return await hold(
+        CR_AUTOMERGE_FOREIGN_PUSH,
+        `Someone other than this session pushed to branch "${cr.headRef}": a person must review and merge this request.`,
+        gate.agent,
+        null,
+      );
+    }
     // Counted only past the gate, so a project without the action pays nothing.
     if ((await countAutoMergesSince(project.projectId, new Date(Date.now() - 24 * 60 * 60 * 1000))) >= AUTOMERGE_DAILY_LIMIT) {
       return await hold(
@@ -259,13 +345,14 @@ async function runOnce(input: RunInput): Promise<RunResult> {
       );
     }
     const merged = await mergeChangeRequest({
-      caller: { actor: session.actor, authType: session.authType, isSessionPrincipal: true, agentGrant: session.agentGrant },
+      caller: { actor: identity.actor, isSessionPrincipal: true, agentGrant: identity.agentGrant },
       project,
       cr: fresh,
       mode: 'auto',
       mergedBy: gate.mergedBy,
       expectedHeadSha,
       notifyOriginSession: input.notifyOriginSession,
+      // `checked_at` is stamped here, before the merge runs.
       metadataPatch: {
         auto_merge: record('merged', { code: null, reason: null, agent: gate.agent, head_commit_sha: null, retryable: false }),
       },
@@ -299,20 +386,24 @@ async function runOnce(input: RunInput): Promise<RunResult> {
  *
  * `retries: 'push'` (after a push, in the background) makes up to 2 more
  * attempts of a transient hold, 1 s and 3 s apart; `'none'` (the create
- * route) makes one. The durable retry and a run lost to a process stop belong
- * to the worker job of plan task P1.5.
+ * route) makes one. A head handed to a later holder came from a push: that
+ * holder gets the push budget. The durable retry and a run lost to a process
+ * stop belong to the worker job of plan task P1.5.
  *
- * A holder never gives up the lease without learning the head a push noted
- * in it: the release returns that head. A head the holder did not check gets
- * one more holder, with a fresh budget. Each extra holder consumes one noted
- * push, so their number is bounded by the number of pushes.
+ * The release returns the head a push noted in the lease. A head the holder
+ * did not check gets one more holder, with a fresh budget. Each extra holder
+ * consumes one noted push, so their number is bounded by the number of
+ * pushes. Two exits leave a noted head unchecked: a release that fails (the
+ * lease expires within `LEASE_TTL_MS`, and a later push runs again), and a
+ * session token that no longer acts for the request (nothing more runs for
+ * it).
  */
 export async function autoMergeChangeRequest(input: {
   project: ProjectRow;
   cr: ChangeRequestRow;
   session: AutoMergeSession;
-  /** After a push: the commit the push wrote. The checks must read it, or a newer tip that contains it. */
-  expectedHeadSha?: string | null;
+  /** The head the first check is for: the commit a push wrote, or the head the create route resolved. */
+  expectedHeadSha: string;
   retries?: 'none' | 'push';
   /** Read when a merge lands: false skips the origin session's merge notice. */
   notifyOriginSession?: () => boolean;
@@ -323,9 +414,13 @@ export async function autoMergeChangeRequest(input: {
   if (!resolveFeatureFlag(project.metadata, 'change_request_automerge')) return null;
   if (!cr.originSessionId || cr.originSessionId !== session.sessionId) return null;
   if ((cr.metadata as Record<string, unknown> | null)?.[AUTO_MERGE_ORIGIN_KEY] !== session.sessionId) return null;
-  let headSha = input.expectedHeadSha ?? null;
+  let headSha = input.expectedHeadSha;
   let row: ChangeRequestRow | null = null;
   for (let holders = 1; ; holders += 1) {
+    // Read before the lease: a token that no longer acts for the request
+    // takes no lease and writes nothing.
+    const identity = await readCheckIdentity(project, cr, session);
+    if (!identity) return holders === 1 ? null : row;
     const token = await takeLeaseFor(cr.crId, headSha).catch(() => null);
     if (!token) {
       // Another run holds the request, or it is no longer open. A later
@@ -333,7 +428,7 @@ export async function autoMergeChangeRequest(input: {
       return holders === 1 ? null : ((await getCrById(cr.crId, project.projectId).catch(() => null)) ?? row);
     }
     if (holders === 1) input.onLeaseTaken?.();
-    const holder = await runHoldingLease(input, token, headSha);
+    const holder = await runHoldingLease(input, { token, headSha, identity, retries: holders === 1 ? input.retries : 'push' });
     const released = await releaseAutoMergeLease(cr.crId, token).catch(() => null);
     // The row as the caller should serve it: without this run's lease.
     row = released?.row ?? holder.row ?? row;
@@ -355,10 +450,9 @@ export async function autoMergeChangeRequest(input: {
  * for that run, record nothing. When the holder released meanwhile, nobody
  * would check this head: take the lease and run, once.
  */
-async function takeLeaseFor(crId: string, headSha: string | null): Promise<string | null> {
+async function takeLeaseFor(crId: string, headSha: string): Promise<string | null> {
   const token = crypto.randomUUID();
   if (await takeAutoMergeLease(crId, token, LEASE_TTL_MS)) return token;
-  if (!headSha) return null;
   if (await noteAutoMergePendingHead(crId, headSha)) return null;
   return (await takeAutoMergeLease(crId, token, LEASE_TTL_MS)) ? token : null;
 }
@@ -367,20 +461,24 @@ async function takeLeaseFor(crId: string, headSha: string | null): Promise<strin
 interface HolderRuns {
   /** The row its last check left. */
   row: ChangeRequestRow | null;
-  /** The commit its last check was started for; null for a create (no pushed commit). */
-  checkedHead: string | null;
+  /** The commit its last check was started for. */
+  checkedHead: string;
   /** The commit its next check would read: a noted head it adopted, or `checkedHead`. */
-  nextHead: string | null;
+  nextHead: string;
 }
 
-/** The checks of one lease holder, at most `MAX_RUNS`. Never throws. */
+/**
+ * The checks of one lease holder, at most `MAX_RUNS`. The first check runs as
+ * `first.identity`; each later one reads the token again right before it.
+ * Never throws.
+ */
 async function runHoldingLease(
   input: Parameters<typeof autoMergeChangeRequest>[0],
-  token: string,
-  headSha: string | null,
+  first: { token: string; headSha: string; identity: CheckIdentity; retries: 'none' | 'push' | undefined },
 ): Promise<HolderRuns> {
   const { project, cr, session } = input;
-  const holder: HolderRuns = { row: null, checkedHead: headSha, nextHead: headSha };
+  const { token } = first;
+  const holder: HolderRuns = { row: null, checkedHead: first.headSha, nextHead: first.headSha };
   /** Reads the head a push noted meanwhile. True when it is another commit: the next check reads it. */
   const adoptNotedHead = async (): Promise<boolean> => {
     const noted = await takeAutoMergePendingHead(cr.crId, token);
@@ -389,10 +487,11 @@ async function runHoldingLease(
     return true;
   };
   try {
-    const delays = input.retries === 'push' ? [...PUSH_RETRY_DELAYS_MS] : [];
+    const delays = first.retries === 'push' ? [...PUSH_RETRY_DELAYS_MS] : [];
+    let identity: CheckIdentity | null = first.identity;
     for (let runs = 1; ; runs += 1) {
       const expectedHeadSha = holder.nextHead;
-      const result = await runOnce({ project, cr, session, token, expectedHeadSha, notifyOriginSession: input.notifyOriginSession });
+      const result = await runOnce({ project, cr, session, identity, token, expectedHeadSha, notifyOriginSession: input.notifyOriginSession });
       holder.row = result.row;
       holder.checkedHead = expectedHeadSha;
       if (result.kind === 'done' || runs >= MAX_RUNS) return holder;
@@ -405,6 +504,10 @@ async function runHoldingLease(
       }
       if (!(await renewLease(cr.crId, token, LEASE_TTL_MS))) return holder;
       if (!adopted) await adoptNotedHead();
+      // Who the token acts as now decides the next check. A token that no
+      // longer acts for the request: no more checks, nothing written.
+      identity = await readCheckIdentity(project, cr, session);
+      if (!identity) return holder;
     }
   } catch (error) {
     // A lease or record write failed between checks: the request stays as the
@@ -429,10 +532,9 @@ export interface PushedBranch {
  * every open change request the pushing session opened from a branch it
  * pushed. Fire-and-forget from the proxy; never throws.
  *
- * Who the token acts as, and its grant, are read here, after the push: the
- * proxy authorizes from a memo up to 30 s old, and a turn rebinds the token
- * to the person who prompted (`bindSessionTurnIdentity`). A token that is
- * revoked, expired or gone merges nothing.
+ * Only the token id comes from the push: the proxy authorizes from a memo up
+ * to 30 s old. Each check reads the token again right before it
+ * (`readCheckIdentity`).
  */
 export async function autoMergeAfterPush(input: {
   project: ProjectRow;
@@ -447,11 +549,8 @@ export async function autoMergeAfterPush(input: {
     .filter((u) => u.ref.startsWith('refs/heads/') && !/^0+$/.test(u.newSha))
     .map((u) => ({ branch: u.ref.slice('refs/heads/'.length), newSha: u.newSha }));
   if (branches.length === 0 || !input.tokenId) return [];
+  const session: AutoMergeSession = { sessionId: input.sessionId, tokenId: input.tokenId };
   try {
-    const current = await validateAccountTokenById(input.tokenId);
-    if (!current.isValid || !current.userId) return [];
-    const actor = await actorForToken(current.userId, project.accountId, input.tokenId, { sessionId: input.sessionId });
-    const session: AutoMergeSession = { actor, agentGrant: current.agentGrant ?? null, sessionId: input.sessionId };
     const out: ChangeRequestRow[] = [];
     for (const { branch, newSha } of branches) {
       for (const cr of await openChangeRequestsOfSessionBranch(project.projectId, branch, input.sessionId)) {

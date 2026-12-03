@@ -116,6 +116,10 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   // the config volume version its box compiles at. A client value would pick
   // the governance the box runs under.
   'config_version',
+  // Someone else pushed to the session's branch (`SESSION_FOREIGN_PUSH_KEY`,
+  // session-foreign-push.ts): its requests no longer merge by themselves. A
+  // client that could remove it would turn auto-merge back on.
+  'auto_merge_foreign_push',
 ] as const;
 
 /**

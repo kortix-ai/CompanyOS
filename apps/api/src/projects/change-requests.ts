@@ -47,14 +47,24 @@ export interface ChangeRequestRef {
  */
 export interface AutoMergeRecord {
   status: 'merged' | 'held';
-  /** A stable code: `CR_AUTOMERGE_NOT_PERMITTED`, or the merge's own refusal code. Null when merged. */
+  /**
+   * A stable code: `CR_AUTOMERGE_NOT_PERMITTED`, `CR_AUTOMERGE_AGENT_UNGOVERNED`,
+   * `CR_AUTOMERGE_FOREIGN_PUSH`, `CR_AUTOMERGE_DAILY_LIMIT`,
+   * `CR_AUTOMERGE_FAILED`, or the merge's own refusal code. Null when merged.
+   */
   code: string | null;
   /** The cause, in one sentence. Null when merged. */
   reason: string | null;
   /** The agent that opened the request; null when it could not be named. */
   agent: string | null;
-  /** The head commit a held check read. Null when merged: the row's own head commit landed. */
+  /**
+   * The head commit a held check read. Null when merged (the row's own head
+   * commit landed), and when the hold came before any head was checked: the
+   * gate, a push by someone else, the daily limit, a branch tip past the head
+   * the check was for.
+   */
   head_commit_sha: string | null;
+  /** When the check ran. For `merged`, stamped right before the merge runs. */
   checked_at: string;
   /**
    * True when the hold is transient (the change could not be read, the head
@@ -504,6 +514,10 @@ const LANDED_CHECK_LIMIT = 200;
  * `open` forever. `resolveLanded` maps each head ref that landed to its tip.
  * The update is guarded on `status = 'open'`, so a request closed or merged
  * meanwhile keeps its own outcome.
+ *
+ * A carried request keeps its own metadata, its auto-merge record included:
+ * no check decided it, so it never serves `merge_mode: "auto"`. Only an
+ * auto-merge lease a run held on it goes.
  */
 export async function markChangeRequestsLanded(input: {
   projectId: string;
@@ -511,8 +525,6 @@ export async function markChangeRequestsLanded(input: {
   exceptCrId: string;
   mergedBy: string;
   merge: { merge_commit_sha: string; base_sha_before: string };
-  /** An automatic merge's record: a request it carried merged the same way. */
-  metadataPatch?: Record<string, unknown>;
   resolveLanded: (headRefs: string[]) => Promise<Map<string, string>>;
 }): Promise<ChangeRequestRef[]> {
   const open = await db
@@ -543,7 +555,7 @@ export async function markChangeRequestsLanded(input: {
         mergeCommitSha: input.merge.merge_commit_sha,
         headCommitSha: tip,
         baseCommitSha: input.merge.base_sha_before,
-        metadata: mergedMetadata(input.metadataPatch),
+        metadata: sql`coalesce(${changeRequests.metadata}, '{}'::jsonb) - ${AUTO_MERGE_LEASE_KEY}::text`,
         updatedAt: new Date(),
       })
       .where(and(eq(changeRequests.crId, row.crId), eq(changeRequests.status, 'open')))

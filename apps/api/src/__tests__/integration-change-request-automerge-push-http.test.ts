@@ -1,5 +1,6 @@
 /**
- * Auto-merge after a push (fix rounds 1 and 2 of the auto-merge pull request):
+ * Auto-merge after a push (fix rounds 1, 2 and 4 of the auto-merge pull
+ * request):
  *
  *   - a refused push leaves a hold that needs a person as it is; over a
  *     transient hold it records CR_HEAD_NOT_PUSHED; 2 more attempts 1 s and
@@ -8,7 +9,8 @@
  *     its head for the holder and records nothing;
  *   - only a request the session's own credential opened: a person who names
  *     the session as origin never gets it merged as the agent;
- *   - a request an automatic merge carried is `merge_mode: auto` too.
+ *   - a request an automatic merge carried keeps its own record: no check
+ *     decided it, so it never serves `merge_mode: auto`.
  *
  * Real HTTP routes, real PostgreSQL, a real local git upstream, and session
  * tokens minted by the production mint.
@@ -115,7 +117,7 @@ describe('the run checks the pushed commit', () => {
 });
 
 describe('only a request the session opened', () => {
-  test('a person opens a request naming the session: the session push does not check it; the session opens its own, which merges and carries the person one as auto', async () => {
+  test('a person opens a request naming the session: the session push does not check it; the session opens its own, which merges and carries the person one, not as auto', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const head = world.pushBranch(builder.branch, { 'notes/carried.md': 'carried\n' });
     const person = await open(await world.personToken(world.MANAGER), { head_ref: builder.branch, session_id: builder.sessionId });
@@ -133,7 +135,33 @@ describe('only a request the session opened', () => {
     const own = await open(builder.secret, { head_ref: builder.branch });
     expect(own.status).toBe('merged');
     expect(own.merge_mode).toBe('auto');
-    const carried = await world.get(`${crs()}/${person.cr_id}`, await world.personToken(world.MANAGER));
-    expect(carried, JSON.stringify(carried)).toMatchObject({ change_request: { status: 'merged', merge_mode: 'auto', auto_merge: { status: 'merged' } } });
+    // The merge carried the person's request: merged, and no check decided it.
+    const carried = ((await world.get(`${crs()}/${person.cr_id}`, await world.personToken(world.MANAGER))) as { change_request: CrBody }).change_request;
+    expect(carried.status).toBe('merged');
+    expect(carried.merge_mode).toBeUndefined();
+    expect(carried.auto_merge).toBeUndefined();
+  });
+});
+
+describe('a request an automatic merge carried', () => {
+  test('keeps its own hold and does not serve merge_mode auto', async () => {
+    const builder = await world.session('builder', world.MANAGER);
+    world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
+    const held = await open(builder.secret, { head_ref: builder.branch });
+    expect(held.auto_merge).toMatchObject({ status: 'held', code: 'MANIFEST_INVALID', retryable: false });
+    const hold = ((await world.row(held.number)).metadata as { auto_merge: Record<string, unknown> }).auto_merge;
+    // The fix, straight to the upstream: no run starts for it.
+    world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
+
+    const own = await open(builder.secret, { head_ref: builder.branch });
+    expect(own.status).toBe('merged');
+    expect(own.merge_mode).toBe('auto');
+    const row = await world.row(held.number);
+    expect(row.status).toBe('merged');
+    expect((row.metadata as { auto_merge: unknown }).auto_merge).toEqual(hold);
+    const served = ((await world.get(`${crs()}/${held.cr_id}`, await world.personToken(world.MANAGER))) as { change_request: CrBody }).change_request;
+    expect(served.status).toBe('merged');
+    expect(served.merge_mode).toBeUndefined();
+    expect(served.auto_merge).toBeUndefined();
   });
 });

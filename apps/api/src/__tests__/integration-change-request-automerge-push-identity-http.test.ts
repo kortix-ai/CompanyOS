@@ -12,9 +12,8 @@
  * a push starts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { commitAndPushThroughProxy, serveApi, serveBareRepository, type BareRepositoryServer } from './helpers/git-http-upstream';
 
 let upstreamUrl = '';
 const realProjects = { ...(await import('../projects')) };
@@ -45,14 +44,8 @@ const { createAutomergeWorld, MANIFEST } = await import('./helpers/automerge-wor
 type World = Awaited<ReturnType<typeof createAutomergeWorld>>;
 type Session = Awaited<ReturnType<World['session']>>;
 let world: World;
-let upstream: ReturnType<typeof Bun.serve>;
+let upstream: BareRepositoryServer;
 let proxy: ReturnType<typeof Bun.serve>;
-/**
- * Runs once, when the upstream receives the next push: after the proxy
- * authorized it, before the upstream answers. A merge pushes too, so it is
- * cleared after one call.
- */
-let onPushReceived: (() => Promise<void>) | null = null;
 const workDirs: string[] = [];
 const crs = () => `/v1/projects/${world.project.project_id}/change-requests`;
 const BROKEN = MANIFEST.replace('  reviewer:\n', '  reviewer:\n    model: 42\n');
@@ -64,90 +57,17 @@ interface CrBody {
   auto_merge?: { status: string; code: string | null; reason: string | null; retryable?: boolean };
 }
 
-/** The bare repository over smart HTTP, as a git host serves it. */
-function serveBareRepository(repo: string): ReturnType<typeof Bun.serve> {
-  return Bun.serve({
-    port: 0,
-    async fetch(req) {
-      const url = new URL(req.url);
-      const body = req.method === 'POST' ? new Uint8Array(await req.arrayBuffer()) : null;
-      if (body && url.pathname.endsWith('/git-receive-pack')) {
-        const hook = onPushReceived;
-        onPushReceived = null;
-        await hook?.();
-      }
-      const child = Bun.spawn(['git', 'http-backend'], {
-        env: {
-          ...process.env,
-          GIT_PROJECT_ROOT: dirname(repo),
-          GIT_HTTP_EXPORT_ALL: '1',
-          PATH_INFO: url.pathname,
-          QUERY_STRING: url.search.slice(1),
-          REQUEST_METHOD: req.method,
-          CONTENT_TYPE: req.headers.get('content-type') ?? '',
-          ...(body ? { CONTENT_LENGTH: String(body.length) } : {}),
-          REMOTE_USER: 'automerge-test',
-          REMOTE_ADDR: '127.0.0.1',
-        },
-        stdin: body ?? 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
-      const [out, err] = await Promise.all([
-        new Response(child.stdout).arrayBuffer(),
-        new Response(child.stderr).text(),
-        child.exited,
-      ]);
-      const bytes = Buffer.from(out);
-      const split = bytes.indexOf('\r\n\r\n');
-      if (split < 0) return new Response(`git http-backend answered no headers: ${err}`, { status: 502 });
-      const headers = new Headers();
-      let status = 200;
-      for (const line of bytes.subarray(0, split).toString().split('\r\n')) {
-        const colon = line.indexOf(':');
-        if (colon < 0) continue;
-        const name = line.slice(0, colon);
-        const value = line.slice(colon + 1).trim();
-        if (name.toLowerCase() === 'status') status = Number(value.split(' ')[0]);
-        else headers.set(name, value);
-      }
-      return new Response(bytes.subarray(split + 4), { status, headers });
-    },
-  });
-}
-
-async function git(cwd: string, args: string[]): Promise<string> {
-  const child = Bun.spawn(['git', '-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', ...args], {
-    cwd,
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`git ${args[0]} exited ${code}: ${stderr || stdout}`);
-  return stdout;
-}
-
 /** Commit `files` on top of `from` and push them to the session's branch through the git proxy, as the session. Returns the new tip. */
-async function pushThroughProxy(session: Session, files: Record<string, string>, from = 'main'): Promise<string> {
-  const work = mkdtempSync(join(tmpdir(), 'kortix-automerge-identity-'));
-  workDirs.push(work);
-  await git(work, ['clone', '-q', world.upstream.repoUrl, '.']);
-  await git(work, ['checkout', '-q', '-B', session.branch, `origin/${from}`]);
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(work, path)), { recursive: true });
-    writeFileSync(join(work, path), content);
-  }
-  await git(work, ['add', '-A']);
-  await git(work, ['commit', '-q', '-m', `change on ${session.branch}`]);
-  const basic = Buffer.from(`x-access-token:${session.secret}`).toString('base64');
-  const remote = `http://127.0.0.1:${proxy.port}/v1/git/${world.project.project_id}.git`;
-  await git(work, ['-c', `http.extraHeader=Authorization: Basic ${basic}`, 'push', '-q', remote, `HEAD:refs/heads/${session.branch}`]);
-  return (await git(work, ['rev-parse', 'HEAD'])).trim();
+function pushThroughProxy(session: Session, files: Record<string, string>, from = 'main'): Promise<string> {
+  return commitAndPushThroughProxy({
+    repo: world.upstream.repoUrl,
+    remote: `http://127.0.0.1:${proxy.port}/v1/git/${world.project.project_id}.git`,
+    secret: session.secret,
+    branch: session.branch,
+    files,
+    from,
+    workDirs,
+  });
 }
 
 /** Awaits the after-push runs the proxy started since the last call: the rows each returned, in order. */
@@ -178,30 +98,20 @@ beforeAll(async () => {
   world = await createAutomergeWorld('cr-automerge-identity');
   await world.setFlag(true);
   upstream = serveBareRepository(world.upstream.repoUrl);
-  upstreamUrl = `http://127.0.0.1:${upstream.port}/${basename(world.upstream.repoUrl)}`;
-  proxy = Bun.serve({
-    port: 0,
-    async fetch(req, server) {
-      const res = await app.fetch(req, server);
-      if (!new URL(req.url).pathname.endsWith('/git-receive-pack')) return res;
-      // Read the push answer whole before git gets it: its end starts the
-      // after-push run, so the run is scheduled when the push returns.
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      return new Response(bytes, { status: res.status, headers: res.headers });
-    },
-  });
+  upstreamUrl = upstream.url;
+  proxy = serveApi((req, server) => app.fetch(req, server));
   setAutoMergeSleepForTests(async () => {});
 });
 
 afterEach(() => {
-  onPushReceived = null;
+  upstream.onNextPush(null);
   runs.splice(0);
 });
 
 afterAll(async () => {
   setAutoMergeSleepForTests(null);
   proxy?.stop(true);
-  upstream?.stop(true);
+  upstream?.server.stop(true);
   await world.remove();
   for (const dir of workDirs) rmSync(dir, { recursive: true, force: true });
 });
@@ -266,9 +176,9 @@ describe('after a push, auto-merge reads who the session token acts as now', () 
     const mainBefore = world.tip('main');
 
     let revoked = false;
-    onPushReceived = async () => {
+    upstream.onNextPush(async () => {
       revoked = await revokeAccountToken(mine.tokenId, world.project.account_id);
-    };
+    });
     await pushThroughProxy(mine, { 'kortix.yaml': MANIFEST, 'notes/revoked.md': 'after the revoke\n' }, mine.branch);
     expect(revoked).toBe(true);
     expect(await afterPushRuns()).toEqual([[]]);

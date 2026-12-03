@@ -1,9 +1,7 @@
 /**
  * A lease holder stops, and what happens to a head a push noted in its lease
- * (fix round 3 of the auto-merge pull request):
+ * (fix rounds 3 and 4 of the auto-merge pull request):
  *
- *   - the release of the lease is one statement that removes the lease and
- *     returns the head a push noted in it;
  *   - the holder stops after its last read of the noted head (a hold that
  *     needs a person): a head noted after that read gets its own run;
  *   - another run takes the lease between the release and the next take: the
@@ -104,33 +102,6 @@ afterAll(async () => {
 });
 
 describe('a head noted in the lease when the holder stops', () => {
-  test('the release removes the lease and returns the head noted after the holder last read it', async () => {
-    const builder = await world.session('builder', world.MANAGER);
-    const cr = await openBroken(builder);
-    const noted = 'b'.repeat(40);
-    expect(await realStore.takeAutoMergeLease(cr.cr_id, 'holder', 60_000)).toBe(true);
-    expect(await realStore.takeAutoMergePendingHead(cr.cr_id, 'holder')).toBeNull();
-    // A push finds the lease taken and leaves its head for the holder.
-    expect(await realStore.takeAutoMergeLease(cr.cr_id, 'pusher', 60_000)).toBe(false);
-    expect(await realStore.noteAutoMergePendingHead(cr.cr_id, noted)).toBe(true);
-
-    // Not the holder: nothing is released and nothing is returned.
-    expect(await realStore.releaseAutoMergeLease(cr.cr_id, 'pusher')).toBeNull();
-    expect((await metadataOf(cr.number)).auto_merge_lease).toMatchObject({ token: 'holder', pending_head: noted });
-
-    const released = await realStore.releaseAutoMergeLease(cr.cr_id, 'holder');
-    expect(released?.pendingHead).toBe(noted);
-    expect(released?.row).toMatchObject({ crId: cr.cr_id, number: cr.number, status: 'open' });
-    expect(released?.row.createdAt).toBeInstanceOf(Date);
-    expect((released?.row.metadata as Record<string, unknown>).auto_merge_lease).toBeUndefined();
-    expect((await metadataOf(cr.number)).auto_merge_lease).toBeUndefined();
-
-    // A lease nobody noted a head in releases with none.
-    expect(await realStore.takeAutoMergeLease(cr.cr_id, 'next', 60_000)).toBe(true);
-    expect((await realStore.releaseAutoMergeLease(cr.cr_id, 'next'))?.pendingHead).toBeNull();
-    expect(await realStore.releaseAutoMergeLease(cr.cr_id, 'next')).toBeNull();
-  });
-
   test('noted after the last read of a holder whose hold needs a person: it gets its own run and the request merges', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);

@@ -1,11 +1,11 @@
 /**
- * A git failure during an automatic merge (fix rounds 1 and 3 of the
+ * A git failure during an automatic merge (fix rounds 1, 3 and 4 of the
  * auto-merge pull request): the request stays open with a retryable record
  * whose reason is our own sentence, never git's message (it can name the
  * remote URL). The create route makes one attempt; a push makes 2 more, 1 s
- * and 3 s apart. A git failure while the run asks whether the branch tip holds
- * the pushed commit is a failure to read, not "the commit is not on the
- * branch".
+ * and 3 s apart, and so does a head a push noted that a later holder checks.
+ * A git failure while the run asks whether the branch tip holds the pushed
+ * commit is a failure to read, not "the commit is not on the branch".
  *
  * Real HTTP routes and PostgreSQL; `mergeBranches` fails while `failing` is
  * on, and `git merge-base --is-ancestor` times out while `ancestryFails` is on.
@@ -51,7 +51,7 @@ const { and, eq } = await import('drizzle-orm');
 const { db } = await import('../shared/db');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { autoMergeAfterPush, setAutoMergeRenewForTests, setAutoMergeSleepForTests } = await import('../projects/change-request-automerge');
-const { noteAutoMergePendingHead } = await import('../projects/change-requests');
+const { noteAutoMergePendingHead, renewAutoMergeLease } = await import('../projects/change-requests');
 const { createAutomergeWorld } = await import('./helpers/automerge-world');
 
 let world: Awaited<ReturnType<typeof createAutomergeWorld>>;
@@ -116,27 +116,34 @@ test('a git failure: held, retryable, no URL in the stored record; create tries 
   expect(world.fileOnMain('notes/git-failure.md')).toBe('retry me\n');
 });
 
-test('a database error in the lease renewal: the holder stops, the head it adopted gets its own run, and the create route answers 201', async () => {
+test('a database error in the lease renewal: the holder stops, the head it adopted gets its own run on the push budget, and the create route answers 201', async () => {
   const builder = await world.session('builder', world.MANAGER);
   world.pushBranch(builder.branch, { 'notes/renewal.md': 'a\n' });
   failing = true;
   // A push lands during the create's run: the run adopts it, and its lease
-  // renewal fails in the database.
+  // renewal fails in the database. Later renewals reach the database.
   let next = '';
   duringMerge = async () => {
     const [open] = await db.select().from(changeRequests).where(and(eq(changeRequests.projectId, world.project.project_id), eq(changeRequests.headRef, builder.branch)));
     next = world.pushBranch(builder.branch, { 'notes/renewal-2.md': 'b\n' }, builder.branch);
     expect(await noteAutoMergePendingHead(open!.crId, next)).toBe(true);
   };
-  setAutoMergeRenewForTests(async () => {
-    throw new Error('connection terminated');
+  let renewals = 0;
+  setAutoMergeRenewForTests(async (...args: Parameters<typeof renewAutoMergeLease>) => {
+    renewals += 1;
+    if (renewals === 1) throw new Error('connection terminated');
+    return renewAutoMergeLease(...args);
   });
+  const waits: number[] = [];
+  setAutoMergeSleepForTests(async (ms) => void waits.push(ms));
   mergeCalls = 0;
   const res = await world.post(`/v1/projects/${world.project.project_id}/change-requests`, builder.secret, { title: 'Renewal fails', head_ref: builder.branch });
   const body = (await res.json()) as { number: number; status: string; auto_merge?: Record<string, unknown> };
   expect(res.status, JSON.stringify(body)).toBe(201);
-  // One check by the holder that stopped, one by the holder the adopted head got.
-  expect(mergeCalls).toBe(2);
+  // One check by the holder that stopped. The adopted head came from a push:
+  // its holder has the push budget, 3 checks 1 s and 3 s apart.
+  expect(mergeCalls).toBe(4);
+  expect(waits).toEqual([1_000, 3_000]);
   expect(body.status).toBe('open');
   expect(body.auto_merge).toMatchObject({ status: 'held', code: 'CR_MERGE_FAILED', retryable: true, head_commit_sha: next });
   // The last holder released its lease on the way out.

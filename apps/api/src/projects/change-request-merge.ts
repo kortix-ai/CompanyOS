@@ -94,11 +94,13 @@ export interface MergeChangeRequestInput {
   /** Merged into the row's metadata with the merge (auto-merge's record). */
   metadataPatch?: Record<string, unknown>;
   /**
-   * Auto-merge after a push: the commit the push wrote. The checks must read
-   * that head; when the mirror shows another, it is refreshed once, and a head
-   * still different and not containing it refuses with `CR_HEAD_NOT_PUSHED`.
-   * When git cannot say whether the head contains it, the change counts as
-   * unread: `CR_GOVERNANCE_UNVERIFIED`.
+   * Auto-merge: the head this check is for. It merges only when the branch tip
+   * is exactly this commit. When the mirror shows another tip, it is refreshed
+   * once; a tip still different refuses: `CR_HEAD_MOVED` when it contains the
+   * commit (a later push wrote it, and that push has its own run),
+   * `CR_HEAD_NOT_PUSHED` when it does not. When git cannot say whether the tip
+   * contains it, the change counts as unread: `CR_GOVERNANCE_UNVERIFIED`.
+   * Absent for a person's merge, which checks the tip as it is.
    */
   expectedHeadSha?: string | null;
   /**
@@ -210,18 +212,24 @@ async function checkAttempt(
   const { cr, caller } = input;
   const projectId = input.project.projectId;
   let change: MergeClassification;
-  let holdsPushedCommit = true;
+  /** Auto-merge: the tip is not the head this check is for. */
+  let otherTip = false;
+  /** Auto-merge: that other tip contains the head (a later push wrote it). */
+  let tipContainsHead = false;
   try {
     change = await classifyMerge(projectForGit, cr);
-    // After a push, the checks must read the pushed commit: a mirror that has
-    // not seen it yet is refreshed once.
+    // Auto-merge checks the head it was started for: a mirror that has not
+    // seen it yet is refreshed once.
     if (input.expectedHeadSha && change.headSha !== input.expectedHeadSha) {
       invalidateProjectMirror(projectId);
       change = await classifyMerge(projectForGit, cr);
     }
     // Inside this try: git failing to answer is a failure to read the change,
     // not "the commit is not on the branch".
-    if (input.expectedHeadSha) holdsPushedCommit = await tipContains(projectForGit, input.expectedHeadSha, change.headSha);
+    if (input.expectedHeadSha && change.headSha !== input.expectedHeadSha) {
+      otherTip = true;
+      tipContainsHead = await tipContains(projectForGit, input.expectedHeadSha, change.headSha);
+    }
   } catch (err) {
     // The error's name and code only: a manifest parse error quotes the line
     // it failed on, and that line can hold a key.
@@ -239,10 +247,15 @@ async function checkAttempt(
       headers: { 'Retry-After': '5' },
     };
   }
-  // A newer tip that holds the pushed commit is checked as it is: a later push
-  // landed on top. Anything else (the commit is not there yet, or a force-push
-  // dropped it) is refused, and auto-merge waits for the next head.
-  if (input.expectedHeadSha && !holdsPushedCommit) {
+  // Auto-merge merges only the head it was started for. A later tip that
+  // contains it was written by a later push, which has its own run: refused,
+  // and the reason names no commit, since none of the tip's commits was
+  // checked.
+  if (input.expectedHeadSha && otherTip && tipContainsHead) {
+    return refuse(409, 'CR_HEAD_MOVED', { error: `Branch "${cr.headRef}" moved past the commit this check is for.`, code: 'CR_HEAD_MOVED' });
+  }
+  // The commit is not on the branch: not there yet, or a force-push dropped it.
+  if (input.expectedHeadSha && otherTip) {
     return {
       ...refuse(409, 'CR_HEAD_NOT_PUSHED', {
         error: `The pushed commit ${input.expectedHeadSha.slice(0, 12)} is not on branch "${cr.headRef}" yet.`,
@@ -541,14 +554,14 @@ export async function mergeChangeRequest(input: MergeChangeRequestInput): Promis
 
   // The merge can carry other open requests' commits (the requests below it in
   // a stack, or a second request on the same branch): they landed too
-  // (KRTX-3371). The merge is durable, so a failure here only logs.
+  // (KRTX-3371). Each keeps its own auto-merge record: no check decided it.
+  // The merge is durable, so a failure here only logs.
   const alsoMerged = await markChangeRequestsLanded({
     projectId,
     baseRef: cr.baseRef,
     exceptCrId: cr.crId,
     mergedBy: input.mergedBy,
     merge: result,
-    ...(input.mode === 'auto' && input.metadataPatch ? { metadataPatch: input.metadataPatch } : {}),
     resolveLanded: (headRefs) => headRefsLandedIn(projectForGit, result.base_sha_after, headRefs),
   }).catch((error: unknown) => {
     logger.warn('[cr-merge] could not mark the requests the merge carried', {

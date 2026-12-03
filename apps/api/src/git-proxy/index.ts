@@ -59,6 +59,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import {
   MAX_CHECKED_PUSH_BYTES,
   autoMergeAfterPush,
+  markForeignSessionBranchPush,
   pushedChangedPaths,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
@@ -66,6 +67,7 @@ import {
   volumeServedWriteRule,
 } from '../projects/surface';
 import { refreshMirror, runGit } from '../projects/git/mirror';
+import { logger } from '../lib/logger';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -577,6 +579,12 @@ async function gateReceivePack(
       }
     }
   }
+  // Last, once the push is allowed: a push to a session's branch by anyone
+  // else marks that session before the upstream sees the push, and a mark
+  // that cannot be written refuses it.
+  if (denials.length === 0 && !(await markedForeignSessionBranches(auth, parsed.updates))) {
+    for (const u of parsed.updates) denials.push({ ref: u.ref, reason: FOREIGN_PUSH_UNRECORDED_REASON });
+  }
   if (denials.length > 0) {
     // Refuse before a single pack byte is uploaded. The client is mid-send;
     // git handles an early response and prints our per-ref reasons, so there is
@@ -624,6 +632,45 @@ async function gateReceivePack(
       },
     }),
   };
+}
+
+/** The reason git prints for a push whose mark on a session could not be written. */
+const FOREIGN_PUSH_UNRECORDED_REASON =
+  'not pushed: the push to a session branch could not be recorded on that session; retry the push';
+
+/**
+ * A push to a session's own branch by anyone but that session (a person, or
+ * another session that may push any ref) marks that session: its change
+ * requests stop merging by themselves (projects/change-request-automerge.ts).
+ * Written in every project, whatever the auto-merge flag says, so a flag
+ * turned on later still sees the push. One indexed UPDATE, only for a push
+ * that names a branch other than the pusher's own and the default branch
+ * (no session's branch is the default branch). False when the write failed.
+ */
+async function markedForeignSessionBranches(
+  auth: Extract<GitProxyAuth, { ok: true }>,
+  updates: readonly RefUpdate[],
+): Promise<boolean> {
+  const principal = auth.principal;
+  const skip = new Set([`refs/heads/${auth.project.defaultBranch}`, ...(principal.kind === 'session' ? [`refs/heads/${principal.branch}`] : [])]);
+  const branches = updates
+    .filter((u) => u.ref.startsWith('refs/heads/') && !skip.has(u.ref))
+    .map((u) => u.ref.slice('refs/heads/'.length));
+  if (branches.length === 0) return true;
+  try {
+    await markForeignSessionBranchPush({
+      projectId: auth.project.projectId,
+      branches: [...new Set(branches)],
+      pusherSessionId: principal.kind === 'session' ? principal.sessionId : null,
+    });
+    return true;
+  } catch (error) {
+    logger.warn('[git-proxy] could not mark a push to a session branch; refusing the push', {
+      projectId: auth.project.projectId,
+      error: error instanceof Error ? error.name : typeof error,
+    });
+    return false;
+  }
 }
 
 /** The reason git prints for a push refused on a workspace served from its config volume. */

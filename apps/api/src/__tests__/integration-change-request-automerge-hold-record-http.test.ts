@@ -1,11 +1,12 @@
 /**
- * What an automatic run stores when it holds a request (fix round 3 of the
- * auto-merge pull request):
+ * What an automatic run stores when it holds a request (fix rounds 3 and 4 of
+ * the auto-merge pull request):
  *
  *   - a refused push on a request with no stored record stores its own
  *     retryable record;
- *   - a branch tip newer than the pushed commit, which no push noted, is the
- *     commit the checks read, and no stored reason names the older commit;
+ *   - a branch tip newer than the pushed commit, which no push noted, merges
+ *     nothing: the check is for the pushed commit only, the hold is retryable,
+ *     and no stored reason names either commit;
  *   - a run that lost its lease right before its hold write writes nothing,
  *     and reads no head from the new holder's lease.
  *
@@ -102,26 +103,26 @@ describe('what a run stores when it holds', () => {
     expect((await read(cr.cr_id)).auto_merge).toMatchObject(refused);
   });
 
-  test('a tip newer than the pushed commit that no push noted: the tip is checked, and no stored reason names the older commit', async () => {
+  test('a tip newer than the pushed commit that no push noted: nothing merges, the hold is retryable, and no stored reason names either commit', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
-    // A transient hold stored before (synthetic), which a refusal would replace.
-    await db
-      .update(changeRequests)
-      .set({ metadata: sql`jsonb_set(${changeRequests.metadata}, '{auto_merge,retryable}', 'true'::jsonb)` })
-      .where(eq(changeRequests.crId, cr.cr_id));
-    const older = world.pushBranch(builder.branch, { 'notes/older.md': 'older\n' }, builder.branch);
+    // The pushed commit fixes kortix.yaml: a check of the tip would merge it.
+    const older = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/older.md': 'older\n' }, builder.branch);
     // Straight to the upstream, not through the proxy: no run starts for it and nothing notes it.
     const tip = world.pushBranch(builder.branch, { 'notes/newer.md': 'newer\n' }, builder.branch);
+    const mainBefore = world.tip('main');
     const waits: number[] = [];
     setAutoMergeSleepForTests(async (ms) => void waits.push(ms));
 
     const rows = await afterPush(builder, older);
+    // Each check is for the pushed commit and finds the tip past it: a transient hold, on the push budget.
     expect(rows.map((r) => r.status)).toEqual(['open']);
-    expect(waits).toEqual([]);
+    expect(waits).toEqual([1_000, 3_000]);
+    expect(world.tip('main')).toBe(mainBefore);
     const stored = await metadataOf(cr.number);
-    expect(stored.auto_merge).toMatchObject({ status: 'held', code: 'MANIFEST_INVALID', retryable: false, head_commit_sha: tip });
+    expect(stored.auto_merge).toMatchObject({ status: 'held', code: 'CR_HEAD_MOVED', retryable: true, head_commit_sha: null });
     expect(JSON.stringify(stored)).not.toContain(older.slice(0, 12));
+    expect(JSON.stringify(stored)).not.toContain(tip.slice(0, 12));
   });
 
   test('the lease is lost right before the hold write: nothing is written, and a head noted for the new holder stays', async () => {

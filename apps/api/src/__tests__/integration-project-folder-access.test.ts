@@ -18,6 +18,7 @@
  *   without a grant, which may only push its own branch;
  * - not mounted: no repository access, a revoked token, a launcher who left
  *   the account, an actor without `project.file.read`;
+ * - a session with several live credentials (one per box) mounts at the lowest;
  * - one slot, right after the person's own folder, before the agent's folders.
  * A session-bound credential reaches `/Project` through the Drive API at its
  * session's level, never by its person's rights, an owner's included.
@@ -77,12 +78,19 @@ const NO_REPO = crypto.randomUUID();
 const REVOKED = crypto.randomUUID();
 const LEFT = crypto.randomUUID();
 const OWNER_OWN = crypto.randomUUID();
+/** The maintainer's sessions with a second live credential, a colleague's: minted after the maintainer's, and before it. */
+const SHARED = crypto.randomUUID();
+const SHARED_LATE = crypto.randomUUID();
+/** The key of the colleague's credential of `SHARED`. */
+const SHARED_COLLEAGUE = `${SHARED}:colleague`;
 
 const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const GUIDE = '# Guide\n';
 const grant = (permissions: string[]): AgentGrant => ({ agent: 'helper', permissions, connectors: [] });
 /** Self-merges its change request: lands on the default branch without a person. */
 const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']);
+/** Pushes the default branch, folded with a launcher who may (no service account: launcher ∩ grant). */
+const DEFAULT_PUSH_GRANT = grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
 
 let driveId = '';
 let volumeName = '';
@@ -144,6 +152,25 @@ async function session(sessionId: string, createdBy: string, opts: { grant?: Age
   });
   keys[sessionId] = token.secretKey;
   tokenIds[sessionId] = token.tokenId;
+}
+
+/**
+ * A colleague's box for `sessionId`: `mintSessionToken` mints a token for
+ * whoever asked for the box, and an older token of the session stays live.
+ */
+async function colleagueCredential(sessionId: string) {
+  const token = await createAccountToken({
+    accountId: ACCOUNT,
+    userId: READER,
+    projectId: PROJECT,
+    sessionId,
+    name: `Session ${sessionId.slice(0, 8)}`,
+    agentGrant: DEFAULT_PUSH_GRANT,
+    serviceAccountId: null,
+    onBehalfOfUserId: READER,
+  });
+  keys[`${sessionId}:colleague`] = token.secretKey;
+  tokenIds[`${sessionId}:colleague`] = token.tokenId;
 }
 
 const plan = (sessionId: string, bootingUserId: string, slots = 16) =>
@@ -214,10 +241,11 @@ beforeAll(async () => {
   putFakeFile(volumeName, '/Project/Memory/notes.md', Buffer.from('# Notes\n'));
   await setFolderGrant({ drive, path: '/Shared/Reports', principal: { type: 'agent', id: HELPER }, level: 'write', grantedBy: OWNER });
   await session(MERGES, WRITER, { grant: MERGE_GRANT });
-  await session(PUSHES_MAIN, MAINTAINER, {
-    grant: grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]),
-    folded: true,
-  });
+  await session(PUSHES_MAIN, MAINTAINER, { grant: DEFAULT_PUSH_GRANT, folded: true });
+  await session(SHARED, MAINTAINER, { grant: DEFAULT_PUSH_GRANT, folded: true });
+  await colleagueCredential(SHARED);
+  await colleagueCredential(SHARED_LATE);
+  await session(SHARED_LATE, MAINTAINER, { grant: DEFAULT_PUSH_GRANT, folded: true });
   await session(GOVERNED_READS, WRITER, { grant: grant(['project.gitops.read', 'project.file.read']) });
   await session(PUSHES, WRITER);
   await session(READS, READER);
@@ -227,7 +255,9 @@ beforeAll(async () => {
   await session(LEFT, GONE, { grant: MERGE_GRANT });
   await session(OWNER_OWN, OWNER);
   // A session credential authenticates only while its box is provisioning or active.
-  await db.insert(sessionSandboxes).values({ sandboxId: OWNER_OWN, sessionId: OWNER_OWN, accountId: ACCOUNT, projectId: PROJECT, provider: 'platinum', status: 'provisioning' });
+  for (const sessionId of [OWNER_OWN, SHARED]) {
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: ACCOUNT, projectId: PROJECT, provider: 'platinum', status: 'provisioning' });
+  }
 });
 
 afterAll(async () => {
@@ -316,6 +346,23 @@ describe('a session mounts /Project at the level its credential has today', () =
     expect((await listed(res)).access).toBe('read');
     expect((await upload(OWNER_OWN, '/Project/docs/session.md', 'from a session\n')).status).toBe(403);
     expect(headOf(platinum.volumes.get(volumeName)!).files.has('/Project/docs/session.md')).toBe(false);
+  });
+
+  test("two live credentials, minted in either order: the lower one decides, so a colleague's token never lifts another's", async () => {
+    // Alone, the maintainer's credential pushes the default branch (as PUSHES_MAIN); the colleague's only reads.
+    expect(await level(SHARED, MAINTAINER)).toBe('read');
+    expect(await level(SHARED_LATE, MAINTAINER)).toBe('read');
+    for (const who of [SHARED, SHARED_COLLEAGUE]) {
+      const res = await list(who, '/Project');
+      expect(res.status).toBe(200);
+      expect((await listed(res)).access).toBe('read');
+      expect((await upload(who, '/Project/docs/shared.md', 'from a shared session\n')).status).toBe(403);
+    }
+    expect(headOf(platinum.volumes.get(volumeName)!).files.has('/Project/docs/shared.md')).toBe(false);
+    // The colleague's token revoked: the maintainer's credential alone decides.
+    expect(await revokeAccountToken(tokenIds[SHARED_COLLEAGUE]!, ACCOUNT)).toBe(true);
+    clearAuthorizeCaches();
+    expect(await level(SHARED, MAINTAINER)).toBe('write');
   });
 });
 

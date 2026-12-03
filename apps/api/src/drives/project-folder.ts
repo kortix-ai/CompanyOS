@@ -8,7 +8,8 @@
 //
 // - A session mounts it (one mount slot, right after its person's own folder)
 //   while the flag `config_volume` resolves on and the import made the folder
-//   (project metadata `project_folder`), at `sessionProjectFolderLevel`:
+//   (project metadata `project_folder`), at `sessionProjectFolderLevel`: the
+//   lowest level of the session's live credentials (each provisioning mints one):
 //     write: it may push its own branch, and its change lands on the default
 //       branch without a person: its agent grant names `project.gitops.merge`
 //       (the self-merge rule of the change request merge route), or the ref
@@ -130,7 +131,7 @@ export interface SessionFolderFacts {
   metadata: unknown;
 }
 
-/** The session's active, unrevoked token: the credential its box holds, read as the Git proxy reads it for a sandbox token. */
+/** One active, unrevoked token of the session, read as the Git proxy reads a sandbox token's row. */
 interface SessionToken {
   userId: string;
   tokenId: string;
@@ -138,14 +139,24 @@ interface SessionToken {
   agentGrant: AgentGrant | null;
 }
 
-async function activeSessionToken(accountId: string, sessionId: string): Promise<SessionToken | null> {
-  const [row] = await db
-    .select({ userId: accountTokens.userId, tokenId: accountTokens.tokenId, agentGrant: accountTokens.agentGrant })
+/**
+ * Every credential that acts as the session today: each provisioning mints a
+ * token and the older ones stay live until the session is deleted
+ * (`revokeSessionConnectorTokens`), and the Git proxy authorizes a sandbox
+ * key by whichever row it reads first. One token per credential: tokens with
+ * the same person, service account and grant authorize alike.
+ */
+async function activeSessionTokens(accountId: string, sessionId: string): Promise<SessionToken[]> {
+  const rows = await db
+    .select({ userId: accountTokens.userId, tokenId: accountTokens.tokenId, agentGrant: accountTokens.agentGrant, serviceAccountId: accountTokens.serviceAccountId })
     .from(accountTokens)
-    .where(and(eq(accountTokens.sessionId, sessionId), eq(accountTokens.accountId, accountId), eq(accountTokens.status, 'active'), isNull(accountTokens.revokedAt)))
-    .limit(1);
-  if (!row?.userId) return null;
-  return { userId: row.userId, tokenId: row.tokenId, agentGrant: readStoredAgentGrant(row.agentGrant) };
+    .where(and(eq(accountTokens.sessionId, sessionId), eq(accountTokens.accountId, accountId), eq(accountTokens.status, 'active'), isNull(accountTokens.revokedAt)));
+  const credentials = new Map<string, SessionToken>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.userId, row.serviceAccountId, row.agentGrant]);
+    if (!credentials.has(key)) credentials.set(key, { userId: row.userId, tokenId: row.tokenId, agentGrant: readStoredAgentGrant(row.agentGrant) });
+  }
+  return [...credentials.values()];
 }
 
 /** A session a person started (`origin` `user`) keeps nothing once that person left the account. */
@@ -162,9 +173,10 @@ const SOME_COMMIT = '1'.repeat(40);
 type SessionRef = { accountId: string; projectId: string; sessionId: string };
 /** A governed session's token: rule 1 needs a grant that is not null. */
 type GrantedToken = SessionToken & { agentGrant: AgentGrant };
+type SessionBranches = { branch: string; defaultBranch: string };
 
 /** The session's branch and the project's default branch, in one statement; null without either. */
-async function sessionBranches(input: SessionRef): Promise<{ branch: string; defaultBranch: string } | null> {
+async function sessionBranches(input: SessionRef): Promise<SessionBranches | null> {
   const [row] = await db
     .select({ branch: projectSessions.branchName, defaultBranch: projectsView.defaultBranch })
     .from(projectSessions)
@@ -224,19 +236,31 @@ async function defaultBranchPushLands(input: SessionRef, branches: { branch: str
  * reads `change_request_automerge` on this base, so the auto-merge of a
  * change request is no path yet.
  */
-async function sessionWritesDefaultBranch(input: SessionRef, token: GrantedToken, actor: Actor): Promise<boolean> {
-  const branches = await sessionBranches(input);
+async function sessionWritesDefaultBranch(input: SessionRef, token: GrantedToken, actor: Actor, branches: SessionBranches | null): Promise<boolean> {
   if (!branches || !(await sessionMayPushOwnBranch(branches, actor, input.projectId))) return false;
   return (await selfMergeLands(input, token, actor)) || (await defaultBranchPushLands(input, branches, token));
 }
 
+/** Rules 1 and 2 for one credential of the session; null is rule 3. */
+async function credentialLevel(input: SessionRef, token: SessionToken, branches: () => Promise<SessionBranches | null>): Promise<'write' | 'read' | null> {
+  const actor = await actorForToken(token.userId, input.accountId, token.tokenId);
+  const { agentGrant } = token;
+  // Rule 1: write.
+  if (agentGrant && (await sessionWritesDefaultBranch(input, { ...token, agentGrant }, actor, await branches()))) return 'write';
+  // Rule 2: read, by the file routes' live check.
+  return (await allowed(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, input.projectId)) ? 'read' : null;
+}
+
 /**
  * The level a session mounts the project folder at, or null: not mounted
- * (the module comment holds the rule). The caller checked
- * {@link projectFolderLive}. `session.metadata` holds the stored repository
- * access, decided by the rule of projects/lib/session-repository-access.ts
- * and decided again at that rule's points (a refusing gate, a config-release
- * request, a new box), each of which re-plans the box (`followRepositoryAccess`).
+ * (the module comment holds the rule). Every credential that acts as the
+ * session must reach it, so the lowest one decides: a colleague's token never
+ * lifts another's, and the Git proxy takes the push whichever token it reads.
+ * The caller checked {@link projectFolderLive}. `session.metadata` holds the
+ * stored repository access, decided by the rule of
+ * projects/lib/session-repository-access.ts and decided again at that rule's
+ * points (a refusing gate, a config-release request, a new box), each of which
+ * re-plans the box (`followRepositoryAccess`).
  */
 export async function sessionProjectFolderLevel(input: {
   accountId: string;
@@ -247,14 +271,13 @@ export async function sessionProjectFolderLevel(input: {
   // Loaded here: the projects surface must not load with the drive service.
   const { repositoryAccessFromSessionMetadata } = await import('../projects/surface');
   if (!repositoryAccessFromSessionMetadata(input.session.metadata)) return null;
-  const [token, launcherIn] = await Promise.all([activeSessionToken(input.accountId, input.sessionId), launcherStillInAccount(input.accountId, input.session)]);
-  if (!token || !launcherIn) return null;
-  const actor = await actorForToken(token.userId, input.accountId, token.tokenId);
-  const { agentGrant } = token;
-  // Rule 1: write.
-  if (agentGrant && (await sessionWritesDefaultBranch(input, { ...token, agentGrant }, actor))) return 'write';
-  // Rule 2: read, by the file routes' live check; rule 3: nothing.
-  return (await allowed(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, input.projectId)) ? 'read' : null;
+  const [tokens, launcherIn] = await Promise.all([activeSessionTokens(input.accountId, input.sessionId), launcherStillInAccount(input.accountId, input.session)]);
+  if (!tokens.length || !launcherIn) return null;
+  let branches: Promise<SessionBranches | null> | undefined;
+  const branchesOnce = () => (branches ??= sessionBranches(input));
+  const levels = await Promise.all(tokens.map((token) => credentialLevel(input, token, branchesOnce)));
+  if (levels.includes(null)) return null;
+  return levels.includes('read') ? 'read' : 'write';
 }
 
 /** The project actions a person's project folder grant follows (`PUT files/content` asks the last two). */

@@ -22642,6 +22642,7 @@
     "connectAccount": "Connetti",
     "notSignedIn": "Accesso non effettuato",
     "perAgentVaults": "Ogni agente ha la propria cassaforte",
+    "perAgentWallets": "Ogni agente ha il proprio portafoglio",
     "credentialRejected": "Credenziale rifiutata: sostituiscila",
     "deliveryEmailFailed": "{count, plural, one {Un’email non è riuscita {time}} other {# email non riuscite, l’ultima {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un messaggio non è riuscito {time}} other {# messaggi non riusciti, l’ultimo {time}}}",

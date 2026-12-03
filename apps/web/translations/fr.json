@@ -22642,6 +22642,7 @@
     "connectAccount": "Connecter",
     "notSignedIn": "Non connecté",
     "perAgentVaults": "Chaque agent a son propre coffre",
+    "perAgentWallets": "Chaque agent a son propre portefeuille",
     "credentialRejected": "Identifiant refusé : remplacez-le",
     "deliveryEmailFailed": "{count, plural, one {Un e-mail a échoué {time}} other {# e-mails ont échoué, le dernier {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un message a échoué {time}} other {# messages ont échoué, le dernier {time}}}",

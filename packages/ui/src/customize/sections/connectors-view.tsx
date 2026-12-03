@@ -787,8 +787,8 @@ export function ConnectionsList({
               ) : null,
             ]
           : connector.credentialSource === 'platform'
-            ? // The audience says who may call; the keys are never shared (Kortix Vault).
-              <span>{tConnectorPages('perAgentVaults')}</span>
+            ? // The audience says who may call; each agent keeps its own vault or wallet.
+              <span>{tConnectorPages(isKortixPayments(connector.slug) ? 'perAgentWallets' : 'perAgentVaults')}</span>
             : undefined
       }
       menuItems={

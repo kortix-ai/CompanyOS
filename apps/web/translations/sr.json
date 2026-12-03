@@ -22642,6 +22642,7 @@
     "connectAccount": "Poveži",
     "notSignedIn": "Nije prijavljeno",
     "perAgentVaults": "Svaki agent ima sopstveni sef",
+    "perAgentWallets": "Svaki agent ima sopstveni novčanik",
     "credentialRejected": "Akreditiv je odbijen: zamenite ga",
     "deliveryEmailFailed": "{count, plural, one {# имејл није успео, последњи {time}} few {# имејла нису успела, последњи {time}} other {# имејлова није успело, последњи {time}}}",
     "deliveryMessageFailed": "{count, plural, one {# порука није успела, последња {time}} few {# поруке нису успеле, последња {time}} other {# порука није успело, последња {time}}}",

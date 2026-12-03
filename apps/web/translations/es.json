@@ -22642,6 +22642,7 @@
     "connectAccount": "Conectar",
     "notSignedIn": "Sin iniciar sesión",
     "perAgentVaults": "Cada agente tiene su propia bóveda",
+    "perAgentWallets": "Cada agente tiene su propia cartera",
     "credentialRejected": "Credencial rechazada: reemplázala",
     "deliveryEmailFailed": "{count, plural, one {Un correo falló {time}} other {# correos fallaron, el último {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un mensaje falló {time}} other {# mensajes fallaron, el último {time}}}",

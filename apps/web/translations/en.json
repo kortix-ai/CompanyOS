@@ -22642,6 +22642,7 @@
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
     "perAgentVaults": "Each agent keeps its own vault",
+    "perAgentWallets": "Each agent keeps its own wallet",
     "credentialRejected": "Credential rejected: replace it",
     "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
     "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",

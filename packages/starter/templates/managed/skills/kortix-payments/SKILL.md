@@ -13,9 +13,13 @@ way they would send a card to a coworker: the card details and a note in
 their words (what it is for, how much you may spend, whom to ask). Kortix
 enforces nothing on the card. The note is your instruction: follow it.
 
-Your wallet is your own: no other agent sees your cards. Only a person adds,
-changes or removes a card. When you have no card, or the note does not cover
-what the task needs, ask a person.
+Each wallet is one account of the Kortix Agentic Payments connector. A person
+makes a wallet, adds its card and shares the wallet with the agents that may
+pay with it; you reach only the wallets shared with you. With one wallet,
+every call uses it. With several, pass `--account "<wallet label>"` on every
+call; `kortix connectors accounts kortix-payments` names them. When no wallet
+is shared with you, or the note does not cover what the task needs, ask a
+person.
 
 It is work in progress. The workspace's rules for this connector decide
 whether reading a card needs a person's approval (Allow, Ask, Block). When a
@@ -47,7 +51,8 @@ missing: `kortix connectors catalog install kortix:kortix_payments`.
   file you keep, a commit, memory or a log. Type them only into the checkout
   form.
 - Do not split a payment to fit a limit in the note.
-- `add_card`, `update_card` and `remove_card` are for people; they refuse you.
+- Do not add, change or remove cards: that is the person's job (`add_card`,
+  `update_card`, `remove_card` usually need their approval).
 </rules>
 
 </skill>

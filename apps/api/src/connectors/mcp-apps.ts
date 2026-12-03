@@ -156,7 +156,7 @@ export const MCP_APPS: readonly McpApp[] = [
   },
   {
     slug: 'kortix_payments', name: 'Kortix Agentic Payments', description: 'Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress.', domain: 'payments.kortix', categories: ['finance'], url: kortixAgentMcpUrl('payments'), icon: 'payments', auth: NONE,
-    access: 'Read the cards people give the agent (number, expiry, CVC, billing address) and their notes, to pay at checkouts. Each agent has its own wallet, encrypted in Kortix; the agent reads a card number only when it pays.',
+    access: 'Read the cards in the wallets people share with the agent (number, expiry, CVC, billing address) and their notes, to pay at checkouts. Each wallet is an account, encrypted in Kortix and shared like any account; the agent reads a card number only when it pays.',
   },
   { slug: 'cloudflare', name: 'Cloudflare', description: 'Accounts, Workers and DNS.', domain: 'cloudflare.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.cloudflare.com/mcp', icon: true, auth: DCR },
   // Kortix's own Google MCP servers (./google): Composio-compatible tools over

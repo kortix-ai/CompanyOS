@@ -5,11 +5,12 @@
  * own words (what it is for, how much the agent may spend, whom to ask).
  * Kortix enforces nothing on it; the note is the instruction.
  *
- * Per agent, like Kortix Vault (./vault.ts): the account holds one wallet per
- * caller (./caller.ts), and an agent reaches only its own. Only a person adds,
- * changes or removes a card, and only a person with connector administration
- * reaches an agent's wallet (`agent`). The agent reads a card with `get_card`;
- * the connector's audit log records every read.
+ * One account is one wallet, like a Kortix Vault account (./vault.ts): a
+ * person adds the account (private to them), adds the card, and shares the
+ * account with the agents that may pay with it. Sharing decides who reaches
+ * it; the workspace's tool rules (Allow / Ask / Block per agent) decide who
+ * may change a card. The agent reads a card with `get_card`; the connector's
+ * audit log records every read.
  *
  * WORK IN PROGRESS, and said so to the person who adds a card
  * ({@link WIP_NOTICE}, `acknowledge_risk`): the card is stored whole, CVC
@@ -22,8 +23,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { CALLER_ONLY_KEY } from '../args-preview';
-import { agentRingFor, type CallerRing, UnknownCaller } from './caller';
-import { type AgentTool, type AgentToolContext, b, DESTRUCTIVE, optStr, READ, s, schema, ToolInputError, WRITE } from './tool';
+import { type AgentTool, b, DESTRUCTIVE, optStr, READ, s, schema, ToolInputError, WRITE } from './tool';
 
 /** At most this many cards per wallet. */
 export const CARDS_MAX = 20;
@@ -63,25 +63,19 @@ export interface PaymentCard {
   phone?: string | null;
   /** The person's instructions to the agent: what the card is for, how much it may spend. */
   note?: string | null;
-  /** The person who added it. */
-  addedBy: string;
   addedAt: string;
   updatedAt?: string;
 }
 
+/** One account is one wallet: its cards. */
 export interface PaymentsData {
-  rings?: Record<string, { cards?: PaymentCard[] }>;
+  cards?: PaymentCard[];
 }
 
-type PaymentsContext = AgentToolContext<PaymentsData>;
+/** The wallet's cards. Pure. */
+export const cardsOf = (data: PaymentsData): PaymentCard[] => data.cards ?? [];
 
-/** One wallet's cards. Pure. */
-export const cardsOf = (data: PaymentsData, ring: string): PaymentCard[] => data.rings?.[ring]?.cards ?? [];
-
-const withCards = (data: PaymentsData, ring: string, cards: PaymentCard[]): PaymentsData => ({
-  ...data,
-  rings: { ...data.rings, [ring]: { cards } },
-});
+const withCards = (data: PaymentsData, cards: PaymentCard[]): PaymentsData => ({ ...data, cards });
 
 const newId = () => `card_${randomBytes(5).toString('hex')}`;
 const callerOnly = (secrets: Record<string, unknown>) => ({ [CALLER_ONLY_KEY]: secrets });
@@ -184,33 +178,11 @@ function cardView(card: PaymentCard) {
   };
 }
 
-// ── Callers ──────────────────────────────────────────────────────────────────
-
-const AGENT = {
-  agent: s('People with connector administration only, outside a session: the agent whose wallet this is (its name in kortix.yaml; "mykortix" is your My Kortix). An agent leaves it out: it always works in its own wallet.', { maxLength: 100 }),
-};
-
-/** The wallet a call works in: the caller's own, or the named agent's for a person with connector administration. */
-async function walletRing(args: Record<string, unknown>, ctx: PaymentsContext): Promise<CallerRing> {
-  const agent = optStr(args, 'agent');
-  if (!agent) return ctx.ring;
-  try {
-    return await agentRingFor(ctx.ring, agent, ctx.state.projectId);
-  } catch (error) {
-    if (error instanceof UnknownCaller) throw new ToolInputError(error.message.replace(/vault/g, 'wallet'));
-    throw error;
-  }
-}
-
-/** Only a person changes cards: an agent never adds a card or rewrites its note. */
-function assertPerson(ctx: PaymentsContext): string {
-  if (!ctx.ring.personId) throw new ToolInputError('only a person adds or changes cards. Ask a person to do it on the Kortix Agentic Payments page of this connector.');
-  return ctx.ring.personId;
-}
+// ── Cards in a wallet ────────────────────────────────────────────────────────
 
 /** The one card `ref` names (id, label, or last four digits); the only card when `ref` is empty. */
 function findCard(cards: readonly PaymentCard[], ref: string | undefined): PaymentCard {
-  if (cards.length === 0) throw new ToolInputError('this wallet has no card. Ask a person to add one on the Kortix Agentic Payments page of this connector.');
+  if (cards.length === 0) throw new ToolInputError('this wallet has no card. Ask a person to add a card to a wallet and share it with you.');
   if (!ref) {
     if (cards.length === 1) return cards[0]!;
     throw new ToolInputError(`this wallet has ${cards.length} cards (${cards.map((c) => `${c.id} ${c.label} •••• ${last4(c)}`).join(', ')}); give card`);
@@ -255,12 +227,11 @@ export const PAYMENTS_TOOLS: readonly AgentTool<PaymentsData>[] = [
     name: 'list_cards',
     title: 'List payment cards',
     description:
-      'The cards a person gave you (owner names whose wallet it is): id, label, brand, last four digits, expiry, cardholder, and the note with the person\'s instructions (what the card is for, how much you may spend). Never the card number. Read a card with get_card when you pay.',
-    inputSchema: schema({ ...AGENT }),
+      'The cards in this wallet: id, label, brand, last four digits, expiry, cardholder, and the note with the person\'s instructions (what the card is for, how much you may spend). Never the card number. Read a card with get_card when you pay.',
+    inputSchema: schema({}),
     annotations: READ,
-    async run(args, ctx) {
-      const wallet = await walletRing(args, ctx);
-      return { owner: wallet.owner, cards: cardsOf(ctx.state.data, wallet.key).map(cardView), work_in_progress: WIP_NOTICE };
+    async run(_args, ctx) {
+      return { cards: cardsOf(ctx.state.data).map(cardView), work_in_progress: WIP_NOTICE };
     },
   },
   {
@@ -271,7 +242,7 @@ export const PAYMENTS_TOOLS: readonly AgentTool<PaymentsData>[] = [
     inputSchema: schema({ card: s('The card: its id, label or last four digits. Leave it out when you have one card.') }),
     annotations: READ,
     async run(args, ctx) {
-      const card = findCard(cardsOf(ctx.state.data, ctx.ring.key), optStr(args, 'card'));
+      const card = findCard(cardsOf(ctx.state.data), optStr(args, 'card'));
       return {
         card: cardView(card),
         ...callerOnly({
@@ -291,16 +262,14 @@ export const PAYMENTS_TOOLS: readonly AgentTool<PaymentsData>[] = [
   {
     name: 'add_card',
     title: 'Add a payment card',
-    description: `People only, outside a session: give a card to an agent (agent) or keep it in your own wallet, with a note for the agent. ${WIP_NOTICE} Pass acknowledge_risk: true to accept this.`,
+    description: `Add a card to this wallet, with a note for the agents it is shared with. ${WIP_NOTICE} Pass acknowledge_risk: true to accept this.`,
     inputSchema: schema(
-      { ...CARD_ARGS, acknowledge_risk: b("true: you read the work-in-progress notice in this tool's description and accept it."), ...AGENT },
+      { ...CARD_ARGS, acknowledge_risk: b("true: you read the work-in-progress notice in this tool's description and accept it.") },
       ['card_number', 'exp_month', 'exp_year', 'cvc', 'name', 'acknowledge_risk'],
     ),
     annotations: WRITE,
     async run(args, ctx) {
-      const personId = assertPerson(ctx);
       if (args.acknowledge_risk !== true) throw new ToolInputError(`${WIP_NOTICE} Call again with acknowledge_risk: true to accept this.`);
-      const wallet = await walletRing(args, ctx);
       const number = parseCardNumber(optStr(args, 'card_number') ?? '');
       const name = capped(optStr(args, 'name'), 'name');
       if (!name) throw new ToolInputError('name is the cardholder name as printed on the card');
@@ -315,31 +284,28 @@ export const PAYMENTS_TOOLS: readonly AgentTool<PaymentsData>[] = [
         email: textArg(args, 'email') ?? null,
         phone: textArg(args, 'phone', 40) ?? null,
         note: textArg(args, 'note', NOTE_MAX_CHARS) ?? null,
-        addedBy: personId,
         addedAt: new Date(ctx.now()).toISOString(),
       };
       await ctx.update((data) => {
-        const cards = cardsOf(data, wallet.key);
+        const cards = cardsOf(data);
         if (cards.length >= CARDS_MAX) throw new ToolInputError(`a wallet holds at most ${CARDS_MAX} cards; remove one first`);
-        if (cards.some((c) => c.number === number)) throw new ToolInputError(`this card is already in ${wallet.owner}'s wallet; change it with update_card`);
-        return withCards(data, wallet.key, [...cards, card]);
+        if (cards.some((c) => c.number === number)) throw new ToolInputError('this card is already in this wallet; change it with update_card');
+        return withCards(data, [...cards, card]);
       });
-      return { owner: wallet.owner, result: 'added', card: cardView(card) };
+      return { result: 'added', card: cardView(card) };
     },
   },
   {
     name: 'update_card',
     title: 'Change a payment card',
     description:
-      "People only, outside a session: change a card in an agent's wallet (agent) or your own. Only the fields you give change: the note, label, billing details, or a reissued card (a new card_number with its expiry and cvc).",
-    inputSchema: schema({ card: s('The card: its id, label or last four digits.'), ...CARD_ARGS, ...AGENT }, ['card']),
+      'Change a card in this wallet. Only the fields you give change: the note, label, billing details, or a reissued card (a new card_number with its expiry and cvc).',
+    inputSchema: schema({ card: s('The card: its id, label or last four digits.'), ...CARD_ARGS }, ['card']),
     annotations: WRITE,
     async run(args, ctx) {
-      assertPerson(ctx);
-      const wallet = await walletRing(args, ctx);
       let saved: PaymentCard | undefined;
       await ctx.update((data) => {
-        const cards = cardsOf(data, wallet.key);
+        const cards = cardsOf(data);
         const card = findCard(cards, optStr(args, 'card') ?? '');
         const number = args.card_number !== undefined ? parseCardNumber(String(args.card_number)) : card.number;
         if (number !== card.number && cards.some((c) => c.id !== card.id && c.number === number)) throw new ToolInputError('that card number is already another card in this wallet');
@@ -367,27 +333,25 @@ export const PAYMENTS_TOOLS: readonly AgentTool<PaymentsData>[] = [
           ...(args.billing_address !== undefined ? { billing: parseBilling(args.billing_address) } : {}),
           updatedAt: new Date(ctx.now()).toISOString(),
         };
-        return withCards(data, wallet.key, cards.map((c) => (c.id === card.id ? saved! : c)));
+        return withCards(data, cards.map((c) => (c.id === card.id ? saved! : c)));
       });
-      return { owner: wallet.owner, result: 'updated', card: cardView(saved!) };
+      return { result: 'updated', card: cardView(saved!) };
     },
   },
   {
     name: 'remove_card',
     title: 'Remove a payment card',
-    description: "People only, outside a session: delete a card and its stored number, expiry and CVC from an agent's wallet (agent) or your own. The agent can no longer read it.",
-    inputSchema: schema({ card: s('The card: its id, label or last four digits.'), ...AGENT }, ['card']),
+    description: 'Delete a card and its stored number, expiry and CVC from this wallet. No agent can read it after this.',
+    inputSchema: schema({ card: s('The card: its id, label or last four digits.') }, ['card']),
     annotations: DESTRUCTIVE,
     async run(args, ctx) {
-      assertPerson(ctx);
-      const wallet = await walletRing(args, ctx);
       let removed: PaymentCard | undefined;
       await ctx.update((data) => {
-        const cards = cardsOf(data, wallet.key);
+        const cards = cardsOf(data);
         removed = findCard(cards, optStr(args, 'card') ?? '');
-        return withCards(data, wallet.key, cards.filter((c) => c.id !== removed!.id));
+        return withCards(data, cards.filter((c) => c.id !== removed!.id));
       });
-      return { owner: wallet.owner, removed: cardView(removed!) };
+      return { removed: cardView(removed!) };
     },
   },
 ];

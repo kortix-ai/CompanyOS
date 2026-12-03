@@ -24,9 +24,12 @@ phone number (Kortix Phone).
 agent-identity MCP server (`apps/api/src/connectors/kortix-agent/payments.ts`),
 flag `agent_payments`, off by default, marked work in progress.
 
-- A person gives one agent a card: number, expiry, CVC, cardholder, billing
-  address, email, phone, and a free-text note (what it is for, how much the
-  agent may spend, whom to ask). Agents never add or change cards.
+- One account is one wallet, like a Kortix Vault account since #13626: a
+  person adds a wallet (private to them), adds the card (number, expiry, CVC,
+  cardholder, billing address, email, phone) and a free-text note (what it is
+  for, how much the agent may spend, whom to ask), then shares the wallet
+  with the agents that may pay with it. The install creates no wallet and no
+  account shared with everyone, so a card reaches only agents someone chose.
 - The agent reads its cards with `list_cards` (last four digits and the note)
   and the whole card with `get_card` (in `caller_only`) at checkout.
 - Kortix enforces no limit and keeps no ledger (Marko, 2026-12-03: "keep it

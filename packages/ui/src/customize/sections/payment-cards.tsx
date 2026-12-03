@@ -1,8 +1,7 @@
 'use client';
 
 import { CreditCardIcon as CreditCard, InfoIcon, PencilSimpleIcon as Pencil, PlusIcon as Plus, TrashIcon as Trash } from '@phosphor-icons/react';
-import { ApiError, ConnectorApprovalPendingError, listConnectorAgents, runConnector } from '@kortix/sdk';
-import { isMyKortixAgentName } from '@kortix/shared';
+import { ConnectorApprovalPendingError, runConnector, type Connection } from '@kortix/sdk';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -41,31 +40,38 @@ export interface PaymentCardView {
 const brandName = (brand: string) => (brand === 'amex' ? 'American Express' : brand === 'card' ? '' : brand.charAt(0).toUpperCase() + brand.slice(1));
 
 /**
- * The agents' wallets of Kortix Agentic Payments, for a person with connector
- * administration: pick an agent, see the cards it was given (last four digits
- * and the note), give it a card, change the note, take a card away. The calls
- * go through the connector gateway as the person (`agent` names the wallet);
- * no call reads a card number back.
+ * The cards of a Kortix Agentic Payments wallet, for a person who may use it.
+ * One account is one wallet, shared like any connector account: a person adds
+ * a wallet (private to them), adds the card with a note, and shares the
+ * wallet with the agents that may pay with it. Pick one of the wallets you
+ * can use, see its cards (last four digits and the note), add or change a
+ * card, or remove one. Calls name the account, so they run in that wallet
+ * only; no call reads a card number back.
  */
-export function PaymentCardsSection({ projectId, slug, disabled }: { projectId: string; slug: string; disabled?: boolean }) {
+export function PaymentCardsSection({
+  projectId,
+  slug,
+  wallets,
+  disabled,
+}: {
+  projectId: string;
+  slug: string;
+  /** The wallet accounts this person may use. */
+  wallets: readonly Connection[];
+  disabled?: boolean;
+}) {
   const t = useTranslations('connectorPages');
   const queryClient = useQueryClient();
-  const agentsQuery = useQuery({
-    queryKey: ['payment-agents', projectId, slug],
-    queryFn: () => listConnectorAgents(projectId, slug),
-    retry: (count, error) => !(error instanceof ApiError && error.status === 403) && count < 2,
-  });
-  const forbidden = agentsQuery.error instanceof ApiError && agentsQuery.error.status === 403;
-  const agents = agentsQuery.data?.agents ?? [];
-  const [picked, setAgent] = useState<string | null>(null);
-  const agent = picked ?? agents[0]?.agent ?? null;
-  const agentName = agent && isMyKortixAgentName(agent) ? t('vaultMyKortix') : (agent ?? '');
+  const [picked, setPicked] = useState<string | null>(null);
+  // The picked wallet while it is still usable; otherwise the first one.
+  const wallet = wallets.find((w) => w.connection_id === picked) ?? wallets[0] ?? null;
+  const account = wallet?.connection_id ?? null;
 
-  const cardsKey = ['payment-cards', projectId, slug, agent];
+  const cardsKey = ['payment-cards', projectId, slug, account];
   const cardsQuery = useQuery({
     queryKey: cardsKey,
-    enabled: !!agent,
-    queryFn: () => runConnector<{ owner: string; cards: PaymentCardView[] }>(projectId, slug, 'list_cards', { agent }),
+    enabled: !!account,
+    queryFn: () => runConnector<{ cards: PaymentCardView[] }>(projectId, slug, 'list_cards', {}, { account: account! }),
   });
   const cards = cardsQuery.data?.cards ?? [];
   const refresh = () => void queryClient.invalidateQueries({ queryKey: cardsKey });
@@ -73,7 +79,7 @@ export function PaymentCardsSection({ projectId, slug, disabled }: { projectId: 
   const [dialog, setDialog] = useState<{ card: PaymentCardView | null } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<PaymentCardView | null>(null);
   const remove = useMutation({
-    mutationFn: (card: PaymentCardView) => runConnector(projectId, slug, 'remove_card', { agent, card: card.id }),
+    mutationFn: (card: PaymentCardView) => runConnector(projectId, slug, 'remove_card', { card: card.id }, { account: account! }),
     onSuccess: (_output, card) => {
       successToast(t('paymentsRemoved', { label: card.label }));
       setRemoveTarget(null);
@@ -96,12 +102,12 @@ export function PaymentCardsSection({ projectId, slug, disabled }: { projectId: 
             </Button>
           </Hint>
         </div>
-        {forbidden ? null : (
-          <Button size="sm" variant="outline" onClick={() => setDialog({ card: null })} disabled={disabled || !agent}>
+        {wallet ? (
+          <Button size="sm" variant="outline" onClick={() => setDialog({ card: null })} disabled={disabled}>
             <Plus className="size-4" />
             {t('paymentsAddCard')}
           </Button>
-        )}
+        ) : null}
       </div>
 
       <Alert variant="warning" data-testid="payments-wip">
@@ -109,84 +115,77 @@ export function PaymentCardsSection({ projectId, slug, disabled }: { projectId: 
         <AlertDescription className="text-sm">{t('paymentsWipNotice')}</AlertDescription>
       </Alert>
 
-      {agentsQuery.isLoading ? (
-        <Skeleton className="h-9 w-56 rounded-md" />
-      ) : forbidden ? (
-        <EmptyState size="sm" icon={CreditCard} title={t('paymentsNeedsAdmin')} />
-      ) : agentsQuery.isError ? (
-        <ErrorState
-          size="sm"
-          title={t('paymentsLoadFailed')}
-          description={agentsQuery.error instanceof Error ? agentsQuery.error.message : String(agentsQuery.error)}
-          action={<Button variant="outline" size="sm" onClick={() => void agentsQuery.refetch()}>{t('vaultRetry')}</Button>}
-        />
-      ) : agents.length === 0 ? (
-        <EmptyState size="sm" icon={CreditCard} title={t('vaultNoAgents')} />
+      {!wallet ? (
+        <EmptyState size="sm" icon={CreditCard} title={t('paymentsNoWallet')} description={t('paymentsNoWalletHint')} />
       ) : (
-        <Select value={agent ?? undefined} onValueChange={setAgent}>
-          <SelectTrigger className="w-56" aria-label={t('vaultAgent')}>
-            <SelectValue placeholder={t('vaultAgent')} />
-          </SelectTrigger>
-          <SelectContent>
-            {agents.map((a) => (
-              <SelectItem key={a.agent} value={a.agent}>
-                {isMyKortixAgentName(a.agent) ? t('vaultMyKortix') : a.agent}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <>
+          {wallets.length > 1 ? (
+            <Select value={account ?? undefined} onValueChange={setPicked}>
+              <SelectTrigger className="w-64" aria-label={t('paymentsPickWallet')}>
+                <SelectValue placeholder={t('paymentsPickWallet')} />
+              </SelectTrigger>
+              <SelectContent>
+                {wallets.map((w) => (
+                  <SelectItem key={w.connection_id} value={w.connection_id}>
+                    {w.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+
+          {cardsQuery.isLoading ? (
+            <Skeleton className="h-14 rounded-md" />
+          ) : cardsQuery.isError ? (
+            <ErrorState
+              size="sm"
+              title={t('paymentsLoadFailed')}
+              description={cardsQuery.error instanceof Error ? cardsQuery.error.message : String(cardsQuery.error)}
+              action={<Button variant="outline" size="sm" onClick={() => void cardsQuery.refetch()}>{t('vaultRetry')}</Button>}
+            />
+          ) : cards.length === 0 ? (
+            <EmptyState size="sm" icon={CreditCard} title={t('paymentsEmpty', { wallet: wallet.label })} />
+          ) : (
+            <ul className="bg-popover divide-border divide-y rounded-md border">
+              {cards.map((card) => (
+                <li key={card.id} className="flex items-start gap-3 px-4 py-3" data-testid="payment-card-row">
+                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+                    <CreditCard className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <span className="block truncate text-sm font-medium">{card.label}</span>
+                    <InlineMeta>
+                      <span>{[brandName(card.brand), `•••• ${card.last4}`].filter(Boolean).join(' ')}</span>
+                      <span>{t('paymentsExpires', { date: card.expires })}</span>
+                      <span className="truncate">{card.name}</span>
+                    </InlineMeta>
+                    {card.note ? <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">{card.note}</p> : null}
+                  </div>
+                  <Button size="icon-sm" variant="ghost" aria-label={t('paymentsEdit', { label: card.label })} onClick={() => setDialog({ card })} disabled={disabled}>
+                    <Pencil className="size-4" />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={t('paymentsRemoveCard', { label: card.label })}
+                    onClick={() => setRemoveTarget(card)}
+                    disabled={disabled || remove.isPending}
+                  >
+                    <Trash className="size-4" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
 
-      {!agent || forbidden ? null : cardsQuery.isLoading ? (
-        <Skeleton className="h-14 rounded-md" />
-      ) : cardsQuery.isError ? (
-        <ErrorState
-          size="sm"
-          title={t('paymentsLoadFailed')}
-          description={cardsQuery.error instanceof Error ? cardsQuery.error.message : String(cardsQuery.error)}
-          action={<Button variant="outline" size="sm" onClick={() => void cardsQuery.refetch()}>{t('vaultRetry')}</Button>}
-        />
-      ) : cards.length === 0 ? (
-        <EmptyState size="sm" icon={CreditCard} title={t('paymentsEmpty', { agent: agentName })} />
-      ) : (
-        <ul className="bg-popover divide-border divide-y rounded-md border">
-          {cards.map((card) => (
-            <li key={card.id} className="flex items-start gap-3 px-4 py-3" data-testid="payment-card-row">
-              <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
-                <CreditCard className="size-4" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <span className="block truncate text-sm font-medium">{card.label}</span>
-                <InlineMeta>
-                  <span>{[brandName(card.brand), `•••• ${card.last4}`].filter(Boolean).join(' ')}</span>
-                  <span>{t('paymentsExpires', { date: card.expires })}</span>
-                  <span className="truncate">{card.name}</span>
-                </InlineMeta>
-                {card.note ? <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line">{card.note}</p> : null}
-              </div>
-              <Button size="icon-sm" variant="ghost" aria-label={t('paymentsEdit', { label: card.label })} onClick={() => setDialog({ card })} disabled={disabled}>
-                <Pencil className="size-4" />
-              </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label={t('paymentsRemoveCard', { label: card.label })}
-                onClick={() => setRemoveTarget(card)}
-                disabled={disabled || remove.isPending}
-              >
-                <Trash className="size-4" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {agent && dialog ? (
+      {wallet && dialog ? (
         <PaymentCardDialog
           projectId={projectId}
           slug={slug}
-          agent={agent}
-          agentName={agentName}
+          account={wallet.connection_id}
+          walletName={wallet.label}
           card={dialog.card}
           onOpenChange={(open) => !open && setDialog(null)}
           onSaved={refresh}
@@ -197,7 +196,7 @@ export function PaymentCardsSection({ projectId, slug, disabled }: { projectId: 
         open={removeTarget !== null}
         onOpenChange={(open) => !open && setRemoveTarget(null)}
         title={t('paymentsRemoveTitle', { label: removeTarget?.label ?? '' })}
-        description={t('paymentsRemoveDescription', { agent: agentName })}
+        description={t('paymentsRemoveDescription', { wallet: wallet?.label ?? '' })}
         confirmLabel={t('vaultRemove')}
         confirmVariant="destructive"
         onConfirm={() => removeTarget && remove.mutate(removeTarget)}
@@ -253,16 +252,17 @@ export function parseExpiryText(text: string): { exp_month: string; exp_year: st
 function PaymentCardDialog({
   projectId,
   slug,
-  agent,
-  agentName,
+  account,
+  walletName,
   card,
   onOpenChange,
   onSaved,
 }: {
   projectId: string;
   slug: string;
-  agent: string;
-  agentName: string;
+  /** The wallet account the card lives in. */
+  account: string;
+  walletName: string;
   card: PaymentCardView | null;
   onOpenChange: (open: boolean) => void;
   onSaved: () => void;
@@ -285,7 +285,7 @@ function PaymentCardDialog({
   const save = async () => {
     setPending(true);
     try {
-      const args: Record<string, unknown> = { agent, label: draft.label.trim() || undefined, name: draft.name.trim() || undefined, note: draft.note.trim() };
+      const args: Record<string, unknown> = { label: draft.label.trim() || undefined, name: draft.name.trim() || undefined, note: draft.note.trim() };
       if (replacing) Object.assign(args, { card_number: draft.number, cvc: draft.cvc.trim(), ...expiry });
       else if (editing && draft.cvc.trim()) args.cvc = draft.cvc.trim();
       if (editing && !replacing && expiry) Object.assign(args, expiry);
@@ -293,11 +293,11 @@ function PaymentCardDialog({
         args.billing_address = { line1: draft.line1, line2: draft.line2, city: draft.city, state: draft.state, postal_code: draft.postal, country: draft.country };
       }
       if (editing) {
-        await runConnector(projectId, slug, 'update_card', { ...args, card: card.id });
+        await runConnector(projectId, slug, 'update_card', { ...args, card: card.id }, { account });
         successToast(t('paymentsSaved', { label: draft.label.trim() || card.label }));
       } else {
-        await runConnector(projectId, slug, 'add_card', { ...args, acknowledge_risk: true });
-        successToast(t('paymentsAdded', { agent: agentName }));
+        await runConnector(projectId, slug, 'add_card', { ...args, acknowledge_risk: true }, { account });
+        successToast(t('paymentsAdded', { wallet: walletName }));
       }
       onSaved();
       onOpenChange(false);
@@ -317,7 +317,7 @@ function PaymentCardDialog({
     <Modal open onOpenChange={(next) => !pending && onOpenChange(next)}>
       <ModalContent className="lg:max-w-lg">
         <ModalHeader>
-          <ModalTitle>{editing ? t('paymentsEditTitle', { label: card.label }) : t('paymentsAddTitle', { agent: agentName })}</ModalTitle>
+          <ModalTitle>{editing ? t('paymentsEditTitle', { label: card.label }) : t('paymentsAddTitle', { wallet: walletName })}</ModalTitle>
           <ModalDescription>{editing ? t('paymentsEditDescription') : t('paymentsAddDescription')}</ModalDescription>
         </ModalHeader>
         <form

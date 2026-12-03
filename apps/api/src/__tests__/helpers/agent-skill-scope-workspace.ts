@@ -55,9 +55,18 @@ export const SECRET_IDENTIFIER = 'SCOPE_TEST_TOKEN';
 
 export type Who = 'OWNER' | 'IN' | 'OUT';
 
-export interface ScopedWorkspace {
+/** A synthetic account and project, and a request as each of its three members. */
+export interface ScopedProject {
   accountId: string;
   projectId: string;
+  as: (who: Who, path: string) => Promise<Response> | Response;
+  jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
+  send: (who: Who, method: string, path: string, body: unknown) => Promise<{ status: number; body: any }>;
+  /** Deletes the account, the project and their tokens. */
+  remove: () => Promise<void>;
+}
+
+export interface ScopedWorkspace extends ScopedProject {
   oldSha: string;
   headSha: string;
   /** On branch `swap`: the commit that deletes the file `skills` and adds `skills/notes/SKILL.md`. */
@@ -68,10 +77,6 @@ export interface ScopedWorkspace {
    * `drafts/<byte 0xFF>.md`, and changes `docs/guide.md`.
    */
   oddSha: string;
-  as: (who: Who, path: string) => Promise<Response> | Response;
-  jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
-  send: (who: Who, method: string, path: string, body: unknown) => Promise<{ status: number; body: any }>;
-  remove: () => Promise<void>;
 }
 
 export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
@@ -129,11 +134,37 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   git('update-ref', 'refs/heads/odd', oddSha);
   git('push', '-q', 'origin', 'main', 'old', 'swap', 'odd');
 
+  const project = await scopedProject(label, upstream.repoUrl, [['agent', 'writer'], ['skill', 'notes']]);
+  await db.insert(projectSecrets).values({ projectId: project.projectId, identifier: SECRET_IDENTIFIER, name: SECRET_IDENTIFIER, valueEnc: encryptProjectSecret(project.projectId, 'synthetic-value') });
+  return {
+    ...project,
+    oldSha,
+    headSha,
+    swapSha,
+    oddSha,
+    remove: async () => {
+      await project.remove();
+      upstream.remove();
+    },
+  };
+}
+
+/**
+ * A synthetic account and project on the git upstream `repoUrl` (default
+ * branch `main`, manifest `kortix.yaml`), with three project managers: the
+ * account owner (OWNER), a member granted each resource in `granted` (IN),
+ * and a member granted none of them (OUT), so OUT is scoped out of each.
+ */
+export async function scopedProject(
+  label: string,
+  repoUrl: string,
+  granted: ReadonlyArray<readonly ['agent' | 'skill', string]>,
+): Promise<ScopedProject> {
   const accountId = crypto.randomUUID();
   const projectId = crypto.randomUUID();
   const users: Record<Who, string> = { OWNER: crypto.randomUUID(), IN: crypto.randomUUID(), OUT: crypto.randomUUID() };
   await db.insert(accounts).values({ accountId, name: label });
-  await db.insert(projects).values({ projectId, accountId, name: label, repoUrl: upstream.repoUrl, defaultBranch: 'main', manifestPath: 'kortix.yaml', metadata: {} });
+  await db.insert(projects).values({ projectId, accountId, name: label, repoUrl, defaultBranch: 'main', manifestPath: 'kortix.yaml', metadata: {} });
   await insertIntoView(db, accountMembers, [
     { userId: users.OWNER, accountId, accountRole: 'owner', isSuperAdmin: false },
     { userId: users.IN, accountId, accountRole: 'member', isSuperAdmin: false },
@@ -144,8 +175,7 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   for (const who of Object.keys(users) as Who[]) {
     secrets[who] = (await createAccountToken({ accountId, userId: users[who], projectId, name: `${label}-${who}`, agentGrant: null as any })).secretKey;
   }
-  await db.insert(projectSecrets).values({ projectId, identifier: SECRET_IDENTIFIER, name: SECRET_IDENTIFIER, valueEnc: encryptProjectSecret(projectId, 'synthetic-value') });
-  for (const [resourceType, resourceId] of [['agent', 'writer'], ['skill', 'notes']] as const) {
+  for (const [resourceType, resourceId] of granted) {
     await upsertResourceGrant({ accountId, projectId, resourceType, resourceId, principalType: 'member', principalId: users.IN, grantedBy: users.OWNER });
   }
 
@@ -153,10 +183,6 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   return {
     accountId,
     projectId,
-    oldSha,
-    headSha,
-    swapSha,
-    oddSha,
     as,
     send: async (who, method, path, body) => {
       const res = await app.request(`/v1/projects/${projectId}${path}`, {
@@ -174,7 +200,6 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
       await db.execute(sql`delete from kortix.account_tokens where account_id = ${accountId}`);
       await db.delete(projects).where(eq(projects.accountId, accountId));
       await db.delete(accounts).where(eq(accounts.accountId, accountId));
-      upstream.remove();
     },
   };
 }

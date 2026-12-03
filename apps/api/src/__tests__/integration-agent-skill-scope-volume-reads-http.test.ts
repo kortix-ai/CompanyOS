@@ -10,6 +10,10 @@
  * (IN) is granted both; another (OUT) is scoped out of both.
  * - `files/content`, `files/raw`, `files` and `files/search` at V1 leave out,
  *   or answer as missing, the V1 paths.
+ * - V4 and V5 hold V1's files, and their manifest also imports a file: V4
+ *   does not hold it, V5 holds it as text that is not YAML. `files/content`
+ *   at either still answers the V1 paths as missing: the root names them, as
+ *   the head config reads a root whose imports fail.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
  * - A read with no `ref` serves the volume head (V3, where `writer`'s prompt
@@ -62,6 +66,12 @@ const V3_FILES = {
 };
 /** The files of V1 that only the V1 manifest names as `writer`'s and `notes`'s. */
 const OLD_PATHS = ['lib/skills/notes/SKILL.md', 'prompts/writer.md'];
+/** V1's files, with a manifest that also imports a file this version does not hold. */
+const V4 = V(4);
+const V4_FILES = { ...V1_FILES, 'kortix.yaml': `${V1_FILES['kortix.yaml']}imports:\n  - shared/team.yaml\n` };
+/** V4's files, with the imported file present and not YAML. */
+const V5 = V(5);
+const V5_FILES = { ...V4_FILES, 'shared/team.yaml': 'agents: [unclosed\n' };
 
 type Who = 'OWNER' | 'IN' | 'OUT';
 const fake = fakePlatinum();
@@ -72,7 +82,8 @@ const secrets = {} as Record<Who, string>;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-volume-reads-http');
   fake.install();
-  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V3]: V3_FILES });
+  // The head is the last version: V3.
+  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V4]: V4_FILES, [V5]: V5_FILES, [V3]: V3_FILES });
   projectId = w.projectId;
   await db
     .update(projects)
@@ -121,6 +132,19 @@ describe('reads at a config volume version', () => {
     for (const who of ['IN', 'OWNER'] as const) {
       expect((await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${V1}`)).body.content).toBe(OLD_PROMPT);
       expect(await (await as(who, `/files/raw?path=lib/skills/notes/SKILL.md&ref=${V1}`)).text()).toBe(NOTES);
+    }
+  });
+
+  test('at a version whose import is missing or not YAML, files/content hides the paths its root names', async () => {
+    for (const version of [V4, V5]) {
+      for (const path of OLD_PATHS) {
+        expect([version, path, await jsonAs('OUT', `/files/content?path=${path}&ref=${version}`)]).toEqual([version, path, { status: 404, body: { error: 'File not found' } }]);
+      }
+      expect([version, (await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${version}`)).status]).toEqual([version, 200]);
+      for (const who of ['IN', 'OWNER'] as const) {
+        expect([version, who, (await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${version}`)).body.content]).toEqual([version, who, OLD_PROMPT]);
+        expect([version, who, (await jsonAs(who, `/files/content?path=lib/skills/notes/SKILL.md&ref=${version}`)).body.content]).toEqual([version, who, NOTES]);
+      }
     }
   });
 

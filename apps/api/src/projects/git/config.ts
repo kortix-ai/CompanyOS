@@ -510,13 +510,17 @@ export function withKortixSkills(config: ProjectConfigSummary): ProjectConfigSum
 }
 
 function withKortixSkillList(skills: ProjectConfigSummary['skills']): ProjectConfigSummary['skills'] {
+  return [...skills, ...kortixSkillsBesides(skills)].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The Kortix skills that `skills` does not name, each at `skills/<name>/SKILL.md`: what {@link withKortixSkills} adds. */
+export function kortixSkillsBesides(skills: ReadonlyArray<{ name: string }>): ProjectConfigSummary['skills'] {
   const names = new Set(skills.map((skill) => skill.name));
-  const kortixSkills = listManagedSkills()
+  return listManagedSkills()
     .filter((skill) => !names.has(skill.name))
     .map((skill) => ({
       name: skill.name,
       path: `${SKILLS_DIR}/${skill.name}/SKILL.md`,
       description: skill.description || null,
     }));
-  return [...skills, ...kortixSkills].sort((a, b) => a.name.localeCompare(b.name));
 }

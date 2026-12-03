@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "エージェントレール",
-          "description": "デスクトップでは、レールに My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、その設定（指示、トリガー、コネクター、スキル、ファイル、アプリ、その他）、そのセッション。"
+          "description": "デスクトップでは、レールにワークスペース、My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、そのすぐ下に設定（指示、トリガー、コネクター、スキル、その他）、そのセッション。"
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2017,7 +2017,6 @@
         "triggers": "トリガー",
         "connectors": "コネクター",
         "skills": "スキル",
-        "files": "ファイル",
         "apps": "アプリ",
         "subagents": "サブエージェント",
         "people": "メンバー"
@@ -3344,6 +3343,22 @@
       "repo": "エージェント、スキル、メモリを、自社のリポジトリひとつに。",
       "approve": "作業はエージェントが。公開の判断はあなたが。",
       "worksWith": "チームが使っているツールとそのまま連携"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Kortix にサインイン",
+        "signup": "メールアドレスを確認",
+        "recovery": "パスワードをリセット",
+        "invite": "招待を承認",
+        "emailChange": "新しいメールアドレスを確認"
+      },
+      "description": "続行して完了してください。この手順により、メールのセキュリティスキャナーがあなたより先にリンクを使うことを防ぎます。",
+      "continue": "続行",
+      "continuing": "続行中…",
+      "invalid": {
+        "title": "このリンクは不完全です",
+        "description": "サインインページから新しいメールをリクエストしてください。"
+      }
     }
   },
   "onboarding": {
@@ -22840,6 +22855,7 @@
     "vaultAddTitle": "{agent} のログインを追加",
     "vaultAddDescription": "エージェントがサインインに使うサイト、ログイン、パスワード。セキュアノートだけでも構いません。",
     "vaultSite": "サイト",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "ログイン",
     "vaultLoginPlaceholder": "メールアドレスまたはユーザー名",
     "vaultPassword": "パスワード",
@@ -25931,6 +25947,7 @@
     "sourceOwn": "自分の Telnyx アカウントを使う",
     "sourceOwnHint": "Kortix があなたの Telnyx アカウントの番号をここにつなぐか、そこで番号を購入します。料金は Telnyx から直接請求されます。",
     "apiKeyLabel": "Telnyx API キー",
+    "apiKeyPlaceholder": "KEY…",
     "ownNumberLabel": "Telnyx アカウントにある番号",
     "ownNumberHint": "空欄にすると、Telnyx アカウントで新しい番号を購入します。",
     "country": "国",

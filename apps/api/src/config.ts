@@ -731,6 +731,11 @@ const envSchema = z.object({
   // its new Files and sessions in KORTIX_PLATINUM_US_REGION. Off by default;
   // dev sets it (deploy-dev.yml). Inert while KORTIX_PLATINUM_US_REGION is unset.
   KORTIX_PLATINUM_US_REGION_DEFAULT: optBoolFalse,
+  // True once this deployment's API servers, database and file storage all run
+  // inside the EU. Read only by the EU data boundary status
+  // (accounts/data-boundary.ts): false shows "Kortix hosting" as an open part.
+  // Kortix cloud sets it after the Frankfurt move; an EU self-host may set it.
+  KORTIX_HOSTING_IN_EU: optBoolFalse,
   // The fresh-session Git fast path: KORTIX_SESSION_FRESH and the base-tip +
   // scaffold-delta hint (inline or remote bundle). Default ON;
   // `false` restores the pre-2026-08-27 create-time contract. The daemon side
@@ -1055,6 +1060,8 @@ const envSchema = z.object({
   KORTIX_TRIGGER_MAX_PROVISIONING_SESSIONS_PER_PROJECT: optInt(3),
   KORTIX_TRIGGER_SCHEDULER_ENABLED: optBoolTrue,
   KORTIX_TRIGGER_SCHEDULER_INTERVAL_MS: optInt(1_000),
+  // Days the workspace event log keeps; older weekly partitions are dropped (events/log.ts).
+  KORTIX_EVENT_LOG_RETENTION_DAYS: optInt(365),
   // Kill switch of Kortix-polled app events (source `mcp`). Off: no check runs; streams and
   // triggers stay, and checks resume when it is on again.
   KORTIX_EVENT_POLLS_ENABLED: optBoolTrue,
@@ -1705,6 +1712,7 @@ export const config = {
   KORTIX_WORKSPACE_VOLUMES: env.KORTIX_WORKSPACE_VOLUMES,
   KORTIX_CONFIG_VOLUMES: env.KORTIX_CONFIG_VOLUMES,
   KORTIX_PLATINUM_US_REGION_DEFAULT: env.KORTIX_PLATINUM_US_REGION_DEFAULT,
+  KORTIX_HOSTING_IN_EU: env.KORTIX_HOSTING_IN_EU,
   KORTIX_PROJECT_SNAPSHOT_MODE: env.KORTIX_PROJECT_SNAPSHOT_MODE,
   KORTIX_GIT_OBJECT_STORE: env.KORTIX_GIT_OBJECT_STORE,
   KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_S3_BUCKET,
@@ -1862,6 +1870,7 @@ export const config = {
     env.KORTIX_TRIGGER_MAX_PROVISIONING_SESSIONS_PER_PROJECT,
   KORTIX_TRIGGER_SCHEDULER_ENABLED: env.KORTIX_TRIGGER_SCHEDULER_ENABLED,
   KORTIX_TRIGGER_SCHEDULER_INTERVAL_MS: env.KORTIX_TRIGGER_SCHEDULER_INTERVAL_MS,
+  KORTIX_EVENT_LOG_RETENTION_DAYS: env.KORTIX_EVENT_LOG_RETENTION_DAYS,
   KORTIX_EVENT_POLLS_ENABLED: env.KORTIX_EVENT_POLLS_ENABLED,
 
   // ─── Version / GitHub ──────────────────────────────────────────────────────

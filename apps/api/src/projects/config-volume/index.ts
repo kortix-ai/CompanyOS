@@ -63,11 +63,11 @@ import {
   type VolumeWriteCommit,
 } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
-import { resolveSessionSandboxRegion } from '../../platform/services/sandbox-region';
+import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { projectsView } from '../../workspaces/rows';
-import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigWrite, type ConfigWriteResult } from '../config-source';
+import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
 import { normalizeTreePath } from '../git/mirror';
 import type { ProjectFileEntry } from '../git/types';
@@ -196,7 +196,8 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   if (existing) return existing;
   const [project] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   if (!project) throw new Error(`project ${projectId} not found`);
-  const region = resolveSessionSandboxRegion(project.metadata ?? null) ?? null;
+  // A data-boundary project's config stays in the home (EU) region whatever us_region says.
+  const region = (await resolveProjectSandboxRegion(projectId, project.metadata ?? null)) ?? null;
   const { volume, head } = await openBlockVolume(configVolumeName(projectId), region);
   let created: ConfigVolumeRow | null;
   try {
@@ -267,7 +268,16 @@ function isUnknownVersion(err: unknown): boolean {
   return err instanceof DriveStorageError && (err.code === 'commit_not_found' || err.code === 'read_point_gone');
 }
 
-/** One file's exact bytes at `at` (default: the head). Throws `RepoFileNotFoundError` for a missing file, `ConfigVersionInvalidError` for an unknown version. */
+/**
+ * Platinum's answer for a path that is not in the version: `404 path_not_found`.
+ * Every other 404 (`volume_not_found`, `not_found` for a route or an org that
+ * is switched off, a code a gateway passes through) is a failure, never "absent".
+ */
+function isMissingPath(err: unknown): boolean {
+  return err instanceof DriveStorageError && err.status === 404 && err.code === 'path_not_found';
+}
+
+/** One file's exact bytes at `at` (default: the head). Throws `RepoFileNotFoundError` only for Platinum's `path_not_found`, `ConfigVersionInvalidError` for an unknown version. */
 export async function readConfigFileBytes(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<Uint8Array> {
   const at = opts.at ?? cv.head ?? undefined;
   const target = volumePath(path);
@@ -275,9 +285,7 @@ export async function readConfigFileBytes(cv: ConfigVolume, path: string, opts: 
     return new Uint8Array(await whileIndexPending(async () => (await readVolumeFile(cv.volume, target, undefined, at)).arrayBuffer()));
   } catch (err) {
     if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(at ?? 'head', 'the config volume has no such version');
-    if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') {
-      throw new RepoFileNotFoundError(path, at ?? 'head', err);
-    }
+    if (isMissingPath(err)) throw new RepoFileNotFoundError(path, at ?? 'head', err);
     throw err;
   }
 }
@@ -297,10 +305,11 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
 /**
  * Every file at `at` (default: the head), as config-relative paths. `prefix`
  * names a folder: `agents` and `agents/` list everything under it; a partial
- * name matches nothing. Empty when the folder is not there. Throws
- * `ConfigVersionInvalidError` for an unknown version.
+ * name matches nothing. `recursive: false` lists only the folder's own files.
+ * Empty when the folder is not there (Platinum's `path_not_found`; any other
+ * 404 throws). Throws `ConfigVersionInvalidError` for an unknown version.
  */
-export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; prefix?: string } = {}): Promise<ProjectFileEntry[]> {
+export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; prefix?: string; recursive?: boolean } = {}): Promise<ProjectFileEntry[]> {
   const at = opts.at ?? cv.head ?? undefined;
   const prefix = opts.prefix?.replace(/\/+$/, '');
   const root = prefix ? volumePath(prefix) : '/';
@@ -309,14 +318,14 @@ export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; pref
   try {
     do {
       const page = await whileIndexPending(() =>
-        listVolumeFilesPage(cv.volume, root, { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }),
+        listVolumeFilesPage(cv.volume, root, { recursive: opts.recursive ?? true, cursor, at, signal: AbortSignal.timeout(60_000) }),
       );
       for (const e of page.entries) if (e.type === 'file') files.push({ path: e.path.replace(/^\/+/, ''), type: 'file', size: Number(e.size) });
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
   } catch (err) {
     if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(at ?? 'head', 'the config volume has no such version');
-    if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return [];
+    if (isMissingPath(err)) return [];
     throw err;
   }
   return files.sort((a, b) => a.path.localeCompare(b.path));

@@ -191,7 +191,23 @@
     "claudeDeleteAccountConfirmTitle": "Eliminare questo account Claude per tutti?",
     "sharedOnlyYouDescription": "Aggiungi chiavi API, account ChatGPT e account Claude. Solo tu puoi usare quelli che aggiungi. Un responsabile del workspace può condividerne uno. Scegli quali usa ogni sessione.",
     "oauthOnlyYouDescription": "Usa il tuo piano ChatGPT Plus o Pro in questo workspace. Solo tu puoi usare gli account che aggiungi.",
-    "claudeOauthOnlyYouDescription": "Usa il tuo piano Claude Pro o Max per i modelli Claude in questo workspace. Solo tu puoi usare gli account che aggiungi."
+    "claudeOauthOnlyYouDescription": "Usa il tuo piano Claude Pro o Max per i modelli Claude in questo workspace. Solo tu puoi usare gli account che aggiungi.",
+    "pause": "Metti in pausa",
+    "resume": "Riprendi",
+    "pausedLine": "In pausa · Kortix lo salta finché non viene ripreso",
+    "usageLimit": "Limite di utilizzo",
+    "noUsageLimit": "Nessun limite",
+    "stopAtPercent": "Ferma al {percent}%",
+    "usageLimitLine": "Si ferma al {percent}% di una finestra del piano",
+    "usageLimitHeld": "Al suo limite del {percent}% · torna {time}",
+    "usageLimitHeldUnknown": "Al suo limite del {percent}%",
+    "pausedToast": "{label} in pausa",
+    "resumedToast": "{label} ripreso",
+    "usageLimitSetToast": "{label} si ferma al {percent}%",
+    "usageLimitClearedToast": "{label} non ha limiti di utilizzo",
+    "controlsError": "Impossibile modificare l’account",
+    "pausedStatus": "In pausa",
+    "usageLimitStatus": "Al limite"
   },
   "secrets": {
     "undecryptable": {
@@ -1389,6 +1405,10 @@
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
         },
+        "agent_rail": {
+          "name": "Barra degli agenti",
+          "description": "Su desktop, la barra elenca il progetto e i suoi agenti principali (prima My Kortix). Un agente apre la propria barra laterale: Nuova sessione, una sezione Personalizza con le sue pagine e le sue sessioni. Il progetto apre le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e ogni pagina di Personalizza."
+        },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "Un gestore di password per gli agenti, come 1Password: ogni agente ha la propria cassaforte di accessi, password, chiavi a due fattori, codici di recupero e note sicure, cifrata in Kortix, e la usa per accedere ai siti."
@@ -1986,6 +2006,26 @@
       "noMessages": "Ancora nessun messaggio",
       "newAgent": "Nuovo agente",
       "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Imposta primary: true, così compare nella barra laterale."
+    },
+    "agentRail": {
+      "navigation": "Progetto e agenti",
+      "project": "Progetto",
+      "projectHint": "{name}: pagine condivise e Personalizza",
+      "reviewCount": "Revisione, {count} in attesa",
+      "shared": "Condiviso",
+      "allSessions": "Tutte le sessioni",
+      "agentRows": {
+        "instructions": "Istruzioni",
+        "triggers": "Trigger",
+        "connectors": "Connettori",
+        "skills": "Skill",
+        "files": "File",
+        "apps": "App",
+        "subagents": "Subagenti",
+        "people": "Persone",
+        "runtime": "Modello e sandbox",
+        "advanced": "Avanzate"
+      }
     }
   },
   "dashboard": {
@@ -2364,7 +2404,7 @@
         "title": "Agenti",
         "description": "Altri agenti a cui questo può passare lavoro con lo strumento agent.",
         "all": "Ogni subagente di questo workspace, compresi quelli aggiunti in seguito.",
-        "empty": "Ancora nessun altro agente in questo progetto."
+        "empty": "Ancora nessun altro agente in questo spazio di lavoro."
       },
       "commands": {
         "title": "Comandi",
@@ -2928,7 +2968,7 @@
           "f3": "RBAC avanzato + log di audit",
           "f4": "Cloud, VPC o on-prem",
           "f5": "BYOK, abbonamento ChatGPT e controlli sui modelli gestiti",
-          "f6": "SLA, DPA e supporto dedicato"
+          "f6": "SLA e supporto dedicato"
         }
       },
       "faq": {
@@ -2970,7 +3010,11 @@
         },
         "enterprise": {
           "question": "E per Enterprise?",
-          "answer": "Tutto ciò che è in Crediti più SAML SSO, sincronizzazione directory SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avanzato, log di audit, SLA e DPA, e deployment Cloud / VPC / on-prem. Contattaci per i prezzi a volume."
+          "answer": "Tutto ciò che è in Crediti più SAML SSO, sincronizzazione directory SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avanzato, log di audit, SLA, e deployment Cloud / VPC / on-prem. Contattaci per i prezzi a volume."
+        },
+        "dpa": {
+          "question": "Posso firmare un accordo sul trattamento dei dati (DPA)?",
+          "answer": "Sì, con ogni piano, ed è facoltativo. Un owner o un amministratore lo apre da Impostazioni → Legale e lo firma su Documenso, che invia la copia firmata via email."
         },
         "computer": {
           "question": "Quando un computer cloud consuma crediti?",
@@ -21623,7 +21667,25 @@
       "text1bf7b3dade91": "Rendere {value0} amministratore?",
       "textb448661eefae": "Potrà aprire questa console e gestire questo server.",
       "text87e058c3675b": "Questa email non è verificata. L’ha dichiarata il provider SSO dell’account {value0} (id {value1}), quindi questo accesso può appartenere a un’altra persona. Rendilo amministratore solo se sai chi accede tramite quel provider.",
-      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato."
+      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato.",
+      "text56b85b1967c1": "Workspace · Note legali",
+      "text0d26fd7a76f6": "dpa accordo sul trattamento dei dati responsabile del trattamento data processing addendum gdpr legale contratto firmare firma privacy",
+      "textb63ea0e1cfef": "Il DPA stabilisce come Kortix tratta i dati personali per questo workspace. La firma è facoltativa.",
+      "text077a293d1263": "Spazi",
+      "text8c9a5554b30d": "Su {event}",
+      "textc6a4816e72a9": "Quando “{event}” accade per {subject}, {agent} esegue la tua istruzione.",
+      "texte2c7b0f84e5b": "Quando “{event}” accade in questo workspace, {agent} esegue la tua istruzione.",
+      "text341ea6f7fc97": "Indica almeno un tipo di evento, come lead.created o lead.*.",
+      "textbeeadac2aa49": "Indica al massimo {max} tipi di evento.",
+      "text7ec6853aec2e": "“{value}” non è un tipo di evento né un pattern. Usa lettere, cifre, * e . _ : / @ -",
+      "textf3c58711718e": "Trigger di evento creato",
+      "text3bb133dd541f": "Trigger di eventi",
+      "text28a2fed9af03": "Fai partire un agente quando in questo workspace viene registrato un evento.",
+      "textbb9de7e63b10": "trigger di evento",
+      "text00142d9144be": "Nuovo trigger di evento",
+      "text090d928adff1": "Cerca trigger di eventi",
+      "text35576b2f227e": "Ancora nessun trigger di evento",
+      "text3eca5ea78f9c": "Creane uno per far partire un agente quando in questo workspace viene registrato un evento."
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22149,7 +22211,18 @@
     "targetHelp": "Ogni attivazione riattiva l’app e invia il payload a questo percorso. Nessun agente viene eseguito.",
     "intervalLabel": "Si ripete ogni",
     "intervalHelp": "Un periodo fisso come 15m, 1h o 1d.",
-    "useCalendar": "Usa una pianificazione a calendario"
+    "useCalendar": "Usa una pianificazione a calendario",
+    "logTypeLabel": "Tipo di evento",
+    "logTypePlaceholder": "lead.created, lead.*",
+    "logTypeHelp": "Un tipo o un pattern, come <code>lead.*</code>. Separane più di uno con virgole.",
+    "logSeenLabel": "Tipi visti in questo workspace",
+    "logSubjectLabel": "Soggetto",
+    "logSubjectPlaceholder": "Qualsiasi soggetto",
+    "logSourceLabel": "Origine",
+    "logSourcePlaceholder": "Qualsiasi origine",
+    "logPreviewTitle": "Ultimi eventi corrispondenti",
+    "logPreviewEmpty": "Ancora nessun evento corrispondente. Il trigger si attiva al prossimo.",
+    "logPreviewError": "Impossibile caricare gli eventi corrispondenti."
   },
   "gatewayAccess": {
     "heroTitle": "Usa i modelli di questo workspace ovunque",
@@ -22241,6 +22314,79 @@
     "disabledToast": "Le sessioni private sono di nuovo solo del proprietario",
     "failedToast": "Impossibile aggiornare questa impostazione",
     "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui."
+  },
+  "dataBoundary": {
+    "label": "Confine dati UE",
+    "description": "Mantiene i dati di questo workspace nell'UE. Le funzioni che inviano dati fuori dall'UE sono disattivate. I modelli restano attivi: dove vanno i loro dati dipende da come li configuri.",
+    "noPermissionDescription": "Mantiene i dati di questo workspace nell'UE. Solo i proprietari e gli admin del workspace possono modificarlo.",
+    "modelsNoticeTitle": "Il confine dei dati UE è attivo",
+    "enableTitle": "Attivare il confine dati UE?",
+    "enableDescription": "I connettori Composio e Pipedream, i canali, la ricerca web, la dettatura e le notifiche push si disattivano per tutti in questo workspace. Ogni modello e provider continua a funzionare: dove vanno i loro dati dipende da come li configuri.",
+    "enableConfirm": "Attiva",
+    "disableTitle": "Disattivare il confine dati UE?",
+    "disableDescription": "Tutte le funzioni tornano a funzionare, e il nuovo lavoro in questo workspace può inviare dati fuori dall'UE.",
+    "disableConfirm": "Disattiva",
+    "enabledToast": "Confine dati UE attivo",
+    "disabledToast": "Confine dati UE disattivato",
+    "failedToast": "Impossibile modificare il confine dati UE",
+    "loadErrorTitle": "Impossibile caricare il confine dati UE",
+    "retry": "Riprova",
+    "partsTitle": "Posizione dei dati",
+    "incomplete": "{count, plural, one {# parte è} other {# parti sono}} ancora fuori dall'UE.",
+    "blockersTitle": "Rimuovi prima questi",
+    "states": {
+      "in_eu": "Nell'UE",
+      "blocked": "Disattivato",
+      "open": "Fuori dall'UE",
+      "depends": "Dipende dalla configurazione"
+    },
+    "parts": {
+      "hosting": {
+        "name": "Server e archiviazione Kortix",
+        "in_eu": "Funzionano nell'UE.",
+        "open": "Funzionano fuori dall'UE su questa installazione."
+      },
+      "workspace_config": {
+        "name": "Configurazione del workspace",
+        "in_eu": "Salvata nell'UE.",
+        "open": "Salvata in un repository GitHub negli Stati Uniti."
+      },
+      "sandboxes": {
+        "name": "Sandbox e file",
+        "in_eu": "Ogni sandbox funziona nell'UE.",
+        "open": "Le sandbox possono funzionare negli Stati Uniti."
+      },
+      "models": {
+        "name": "Modelli di IA",
+        "depends": "Ogni modello e provider continua a funzionare. Dove vanno i dati dipende dal provider e da come lo configuri. I modelli Kortix e gli accessi Claude e ChatGPT girano negli Stati Uniti. Amazon Bedrock mantiene i dati nell'UE con una regione UE e un ID modello senza prefisso o con il prefisso eu.",
+        "open": "I modelli Kortix e gli accessi Claude e ChatGPT usano fornitori negli Stati Uniti."
+      },
+      "dictation": {
+        "name": "Dettatura",
+        "blocked": "L'input vocale è disattivato: il suo servizio vocale gira negli Stati Uniti.",
+        "open": "Gira su un servizio vocale negli Stati Uniti."
+      },
+      "connectors": {
+        "name": "Connettori Composio e Pipedream",
+        "blocked": "I connettori Google funzionano ancora.",
+        "open": "Funzionano negli Stati Uniti."
+      },
+      "channels": {
+        "name": "Canali",
+        "blocked": "Slack, Microsoft Teams, Telegram, Discord ed email.",
+        "open": "Slack, Microsoft Teams, Telegram, Discord e l'email funzionano negli Stati Uniti."
+      },
+      "web_search": {
+        "name": "Ricerca web",
+        "blocked": "Gli agenti non possono usare la ricerca web e il lettore di pagine integrati.",
+        "open": "Passa per servizi negli Stati Uniti."
+      },
+      "push_notifications": {
+        "name": "Notifiche push",
+        "blocked": "Le notifiche via email e in app arrivano ancora.",
+        "open": "Inviate tramite servizi negli Stati Uniti."
+      }
+    }
   },
   "agentPrincipals": {
     "title": "Cosa può fare questo agente",
@@ -27134,6 +27280,13 @@
     "description": "ChatGPT rifiuta questo codice finché l’accesso con codice dispositivo non è attivo. In ChatGPT apri Settings → Security and login e attiva «Enable device code sign-in for Codex». Basta farlo una volta.",
     "openSettings": "Apri le impostazioni di ChatGPT"
   },
+  "accountDpa": {
+    "rowLabel": "Accordo sul trattamento dei dati (DPA)",
+    "rowDescription": "Apre Documenso. Lì inserisci i dati dell’azienda e Documenso ti invia via email la copia firmata.",
+    "sign": "Firma il DPA",
+    "unavailableTitle": "La firma del DPA non è configurata qui",
+    "unavailableDescription": "Scrivi a legal@kortix.com per un DPA firmato."
+  },
   "contextReset": {
     "pill": "Nuovo contesto · cronologia completa conservata",
     "pillRunning": "Liberazione del contesto…",
@@ -27312,6 +27465,7 @@
         "help": "Aiuto",
         "plan": "Piano",
         "usage": "Utilizzo",
+        "legal": "Legale",
         "agents": "Agenti",
         "connectors": "Connettori",
         "skills": "Competenze",
@@ -28253,5 +28407,79 @@
     "showInSidebarHelp": "Lo mette nella barra laterale e nel compositore di tutti. Persone, trigger, canali e altri agenti possono avviarlo in ogni caso.",
     "shown": "Visibile",
     "notShown": "Non visibile"
+  },
+  "workspaceEvents": {
+    "tabTriggers": "Trigger",
+    "tabEvents": "Eventi",
+    "viewLabel": "Trigger o eventi",
+    "stateAll": "Tutti",
+    "stateFailed": "Non riuscito",
+    "statePending": "In attesa",
+    "stateIgnored": "Ignorato",
+    "stateHandled": "Gestito",
+    "stateSkipped": "Saltato",
+    "stateFilterLabel": "Filtra per stato",
+    "typeFilterPlaceholder": "Tipo, es. lead.*",
+    "typeFilterLabel": "Filtra per tipo",
+    "subjectFilterPlaceholder": "Soggetto",
+    "subjectFilterLabel": "Filtra per soggetto",
+    "emptyTitle": "Ancora nessun evento",
+    "emptyBody": "Ogni evento registrato dal workspace compare qui.",
+    "noMatchTitle": "Nessun evento corrispondente",
+    "noMatchBody": "Prova un altro stato, tipo o soggetto.",
+    "loadError": "Impossibile caricare gli eventi",
+    "tryAgain": "Riprova",
+    "loadOlder": "Carica eventi precedenti",
+    "runs": "{count, plural, one {# esecuzione} other {# esecuzioni}}",
+    "you": "Tu",
+    "member": "Un membro",
+    "openEvent": "Apri evento",
+    "detailTitle": "Evento",
+    "detailError": "Impossibile caricare questo evento",
+    "detailNotFound": "Questo evento non esiste più, oppure non puoi leggerlo.",
+    "close": "Chiudi",
+    "factSubject": "Soggetto",
+    "factSource": "Origine",
+    "factActor": "Autore",
+    "factTime": "Ora",
+    "factSession": "Sessione",
+    "factId": "ID evento",
+    "none": "Nessuno",
+    "copyId": "Copia ID evento",
+    "copied": "ID evento copiato",
+    "copyFailed": "Impossibile copiare l'ID evento",
+    "stateHandledLine": "Un trigger ha reagito.",
+    "statePendingLine": "Un’esecuzione del trigger è in attesa o in corso.",
+    "stateFailedLine": "Un’esecuzione del trigger non è riuscita e nessuna è andata a buon fine.",
+    "stateSkippedLine": "Ogni esecuzione è stata trattenuta: un filtro, una pausa, un limite di esecuzioni o la protezione dai cicli.",
+    "stateIgnoredLine": "Nessun trigger reagisce a questo tipo.",
+    "runsTitle": "Esecuzioni dei trigger",
+    "noRuns": "Nessun trigger è stato eseguito per questo evento.",
+    "runQueued": "In coda",
+    "runRunning": "In corso",
+    "runFired": "Avviata",
+    "runSkipped": "Saltata",
+    "runFailed": "Non riuscita",
+    "attempts": "{count, plural, one {# tentativo} other {# tentativi}}",
+    "retryRun": "Riprova esecuzione",
+    "retried": "Esecuzione riprovata",
+    "retryFailed": "Impossibile riprovare l'esecuzione",
+    "openSession": "Apri sessione",
+    "sessionsTitle": "Sessioni avviate",
+    "causesTitle": "Causato da",
+    "effectsTitle": "Ha causato",
+    "dataTitle": "Dati",
+    "claimTitle": "Presa in carico",
+    "claimedByYou": "Hai in carico <code>{subject}</code>. I trigger degli agenti aspettano finché non lo rilasci.",
+    "claimedBy": "{who} ha in carico <code>{subject}</code>. I trigger degli agenti aspettano finché non viene rilasciato.",
+    "unclaimed": "Nessuno ha in carico <code>{subject}</code>. Prendilo in carico per tenere lontani i trigger degli agenti mentre ci lavori.",
+    "claimSubject": "Prendi in carico il soggetto",
+    "releaseSubject": "Rilascia il soggetto",
+    "claimed": "Soggetto preso in carico",
+    "released": "Soggetto rilasciato",
+    "claimFailed": "Impossibile prendere in carico il soggetto",
+    "releaseFailed": "Impossibile rilasciare il soggetto",
+    "startedBy": "Avviata da <code>{type}</code>",
+    "startedByEvent": "Avviata da un evento"
   }
 }

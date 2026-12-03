@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1871,
-  "aliases": 731,
+  "count": 1877,
+  "aliases": 734,
   "routes": [
     {
       "method": "GET",
@@ -546,6 +546,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/accounts/:workspaceId/data-boundary",
+      "aliasOf": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/accounts/:workspaceId/data-boundary",
+      "aliasOf": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "GET",
       "path": "/v1/accounts/:workspaceId/iam/actions",
       "aliasOf": "/v1/workspaces/:workspaceId/iam/actions"
     },
@@ -951,6 +961,11 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
+      "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
       "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
@@ -6563,6 +6578,14 @@
       "path": "/v1/workspaces/:workspaceId/custom-providers/:providerId"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/data-boundary"
+    },
+    {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/default-agent"
     },
@@ -7444,6 +7467,10 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
     {

@@ -191,7 +191,23 @@
     "claudeDeleteAccountConfirmTitle": "Excluir esta conta do Claude para todos?",
     "sharedOnlyYouDescription": "Adicione chaves de API, contas do ChatGPT e contas do Claude. Só você pode usar as que adicionar. Um gestor do workspace pode compartilhar uma. Escolha quais cada sessão usa.",
     "oauthOnlyYouDescription": "Use seu plano ChatGPT Plus ou Pro neste workspace. Só você pode usar as contas que adicionar.",
-    "claudeOauthOnlyYouDescription": "Use seu plano Claude Pro ou Max para modelos Claude neste workspace. Só você pode usar as contas que adicionar."
+    "claudeOauthOnlyYouDescription": "Use seu plano Claude Pro ou Max para modelos Claude neste workspace. Só você pode usar as contas que adicionar.",
+    "pause": "Pausar",
+    "resume": "Retomar",
+    "pausedLine": "Pausada · o Kortix a ignora até ser retomada",
+    "usageLimit": "Limite de uso",
+    "noUsageLimit": "Sem limite",
+    "stopAtPercent": "Parar em {percent}%",
+    "usageLimitLine": "Para em {percent}% de uma janela do plano",
+    "usageLimitHeld": "No limite de {percent}% · volta {time}",
+    "usageLimitHeldUnknown": "No limite de {percent}%",
+    "pausedToast": "{label} pausada",
+    "resumedToast": "{label} retomada",
+    "usageLimitSetToast": "{label} para em {percent}%",
+    "usageLimitClearedToast": "{label} não tem limite de uso",
+    "controlsError": "Não foi possível alterar a conta",
+    "pausedStatus": "Pausada",
+    "usageLimitStatus": "No limite"
   },
   "secrets": {
     "undecryptable": {
@@ -1389,6 +1405,10 @@
           "name": "Mesclagem automática de solicitações de alteração",
           "description": "Uma solicitação de alteração de um agente com a permissão `project.config.automerge` é mesclada sozinha em vez de esperar uma revisão. A Kortix ativa, um espaço de trabalho por vez."
         },
+        "agent_rail": {
+          "name": "Barra de agentes",
+          "description": "No desktop, a barra lista o projeto e seus agentes principais (My Kortix primeiro). Um agente abre sua própria barra lateral: Nova sessão, uma seção Personalizar com suas páginas e suas sessões. O projeto abre as páginas compartilhadas (Revisão, Todas as sessões, Drive, Apps, Metas) e todas as páginas de Personalizar."
+        },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "Um gerenciador de senhas para agentes, como o 1Password: cada agente tem o próprio cofre de logins, senhas, chaves de dois fatores, códigos de recuperação e notas seguras, criptografado no Kortix, e o usa para entrar em sites."
@@ -1986,6 +2006,26 @@
       "noMessages": "Nenhuma mensagem ainda",
       "newAgent": "Novo agente",
       "newAgentPrompt": "Quero um novo agente. Pergunte-me pelo que ele deve ser responsável e como saberemos que terminou. Depois proponha-o e, quando eu disser sim, adicione-o ao kortix.yaml como agente com todos os apps do workspace (connectors: all). Defina primary: true para que apareça na barra lateral."
+    },
+    "agentRail": {
+      "navigation": "Projeto e agentes",
+      "project": "Projeto",
+      "projectHint": "{name}: páginas compartilhadas e Personalizar",
+      "reviewCount": "Revisão, {count} aguardando",
+      "shared": "Compartilhado",
+      "allSessions": "Todas as sessões",
+      "agentRows": {
+        "instructions": "Instruções",
+        "triggers": "Gatilhos",
+        "connectors": "Conectores",
+        "skills": "Habilidades",
+        "files": "Arquivos",
+        "apps": "Apps",
+        "subagents": "Subagentes",
+        "people": "Pessoas",
+        "runtime": "Modelo e sandbox",
+        "advanced": "Avançado"
+      }
     }
   },
   "dashboard": {
@@ -2364,7 +2404,7 @@
         "title": "Agentes",
         "description": "Outros agentes a quem este pode passar trabalho com a ferramenta agent.",
         "all": "Todos os subagentes deste espaço de trabalho, incluindo os adicionados depois.",
-        "empty": "Ainda não há outro agente neste projeto."
+        "empty": "Ainda não há outro agente neste espaço de trabalho."
       },
       "commands": {
         "title": "Comandos",
@@ -2928,7 +2968,7 @@
           "f3": "RBAC avançado + logs de auditoria",
           "f4": "Nuvem, VPC ou local",
           "f5": "BYOK, assinatura do ChatGPT e controles de modelos gerenciados",
-          "f6": "SLA, DPA e suporte dedicado"
+          "f6": "SLA e suporte dedicado"
         }
       },
       "faq": {
@@ -2970,7 +3010,11 @@
         },
         "enterprise": {
           "question": "E o Enterprise?",
-          "answer": "Tudo do Créditos mais SAML SSO, sincronização de diretório SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avançado, logs de auditoria, SLA e DPA, e implantação em nuvem / VPC / local. Fale conosco sobre preços por volume."
+          "answer": "Tudo do Créditos mais SAML SSO, sincronização de diretório SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avançado, logs de auditoria, SLA, e implantação em nuvem / VPC / local. Fale conosco sobre preços por volume."
+        },
+        "dpa": {
+          "question": "Posso assinar um acordo de tratamento de dados (DPA)?",
+          "answer": "Sim, em todos os planos, e é opcional. Um proprietário ou administrador abre em Configurações → Jurídico e assina no Documenso, que envia a cópia assinada por e-mail."
         },
         "computer": {
           "question": "Quando um computador na nuvem consome créditos?",
@@ -21623,7 +21667,25 @@
       "text1bf7b3dade91": "Tornar {value0} administrador?",
       "textb448661eefae": "A pessoa poderá abrir este console e gerenciar este servidor.",
       "text87e058c3675b": "Este e-mail não está verificado. O provedor SSO da conta {value0} (id {value1}) o informou, então este login pode pertencer a outra pessoa. Torne-o administrador só se souber quem entra por esse provedor.",
-      "text7085530253b0": "Este e-mail não está verificado: este servidor confirma cadastros sem e-mail, então o endereço é de quem se cadastrou primeiro. Torne-o administrador só se souber quem se cadastrou."
+      "text7085530253b0": "Este e-mail não está verificado: este servidor confirma cadastros sem e-mail, então o endereço é de quem se cadastrou primeiro. Torne-o administrador só se souber quem se cadastrou.",
+      "text56b85b1967c1": "Espaço de trabalho · Legal",
+      "text0d26fd7a76f6": "dpa acordo de tratamento de dados operador data processing addendum lgpd gdpr rgpd jurídico contrato assinar assinatura privacidade",
+      "textb63ea0e1cfef": "O DPA define as condições em que a Kortix trata dados pessoais para este espaço de trabalho. Assinar é opcional.",
+      "text077a293d1263": "Espaços",
+      "text8c9a5554b30d": "Em {event}",
+      "textc6a4816e72a9": "Quando “{event}” acontece para {subject}, {agent} executa sua instrução.",
+      "texte2c7b0f84e5b": "Quando “{event}” acontece neste espaço de trabalho, {agent} executa sua instrução.",
+      "text341ea6f7fc97": "Informe pelo menos um tipo de evento, como lead.created ou lead.*.",
+      "textbeeadac2aa49": "Informe no máximo {max} tipos de evento.",
+      "text7ec6853aec2e": "“{value}” não é um tipo de evento nem um padrão. Use letras, dígitos, * e . _ : / @ -",
+      "textf3c58711718e": "Gatilho de evento criado",
+      "text3bb133dd541f": "Gatilhos de eventos",
+      "text28a2fed9af03": "Faça um agente rodar quando um evento for registrado neste espaço de trabalho.",
+      "textbb9de7e63b10": "gatilho de evento",
+      "text00142d9144be": "Novo gatilho de evento",
+      "text090d928adff1": "Buscar gatilhos de eventos",
+      "text35576b2f227e": "Ainda não há gatilhos de eventos",
+      "text3eca5ea78f9c": "Crie um para que um agente rode quando um evento for registrado neste espaço de trabalho."
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -22149,7 +22211,18 @@
     "targetHelp": "Cada disparo ativa o app e envia o payload para este caminho. Nenhum agente é executado.",
     "intervalLabel": "Repete a cada",
     "intervalHelp": "Um período fixo como 15m, 1h ou 1d.",
-    "useCalendar": "Usar um agendamento de calendário"
+    "useCalendar": "Usar um agendamento de calendário",
+    "logTypeLabel": "Tipo de evento",
+    "logTypePlaceholder": "lead.created, lead.*",
+    "logTypeHelp": "Um tipo ou um padrão, como <code>lead.*</code>. Separe vários com vírgulas.",
+    "logSeenLabel": "Tipos vistos neste espaço de trabalho",
+    "logSubjectLabel": "Assunto",
+    "logSubjectPlaceholder": "Qualquer assunto",
+    "logSourceLabel": "Origem",
+    "logSourcePlaceholder": "Qualquer origem",
+    "logPreviewTitle": "Últimos eventos correspondentes",
+    "logPreviewEmpty": "Ainda não há evento correspondente. O gatilho roda no próximo.",
+    "logPreviewError": "Não foi possível carregar os eventos correspondentes."
   },
   "gatewayAccess": {
     "heroTitle": "Use os modelos deste espaço de trabalho em qualquer lugar",
@@ -22241,6 +22314,79 @@
     "disabledToast": "As sessões privadas voltaram a ser apenas do proprietário",
     "failedToast": "Não foi possível atualizar esta configuração",
     "shareDisclosure": "Proprietários e admins do espaço de trabalho podem abrir todas as sessões deste espaço de trabalho, seja qual for a sua escolha aqui."
+  },
+  "dataBoundary": {
+    "label": "Fronteira de dados da UE",
+    "description": "Mantém os dados deste workspace na UE. Os recursos que enviam dados para fora da UE ficam desativados. Os modelos continuam ativos: para onde vão os dados deles depende de como você os configura.",
+    "noPermissionDescription": "Mantém os dados deste workspace na UE. Só os proprietários e admins do workspace podem mudar isso.",
+    "modelsNoticeTitle": "A fronteira de dados da UE está ativada",
+    "enableTitle": "Ativar a fronteira de dados da UE?",
+    "enableDescription": "Os conectores do Composio e do Pipedream, os canais, a busca na web, o ditado e as notificações push são desativados para todos neste workspace. Todos os modelos e provedores continuam funcionando: para onde vão os dados deles depende de como você os configura.",
+    "enableConfirm": "Ativar",
+    "disableTitle": "Desativar a fronteira de dados da UE?",
+    "disableDescription": "Todos os recursos voltam a funcionar, e o novo trabalho neste workspace pode enviar dados para fora da UE.",
+    "disableConfirm": "Desativar",
+    "enabledToast": "Fronteira de dados da UE ativada",
+    "disabledToast": "Fronteira de dados da UE desativada",
+    "failedToast": "Não foi possível alterar a fronteira de dados da UE",
+    "loadErrorTitle": "Não foi possível carregar a fronteira de dados da UE",
+    "retry": "Tentar novamente",
+    "partsTitle": "Local dos dados",
+    "incomplete": "{count, plural, one {# parte ainda está} other {# partes ainda estão}} fora da UE.",
+    "blockersTitle": "Remova isto primeiro",
+    "states": {
+      "in_eu": "Na UE",
+      "blocked": "Desativado",
+      "open": "Fora da UE",
+      "depends": "Depende da sua configuração"
+    },
+    "parts": {
+      "hosting": {
+        "name": "Servidores e armazenamento da Kortix",
+        "in_eu": "Funcionam na UE.",
+        "open": "Funcionam fora da UE nesta instalação."
+      },
+      "workspace_config": {
+        "name": "Configuração do workspace",
+        "in_eu": "Armazenada na UE.",
+        "open": "Armazenada em um repositório do GitHub nos Estados Unidos."
+      },
+      "sandboxes": {
+        "name": "Sandboxes e arquivos",
+        "in_eu": "Cada sandbox funciona na UE.",
+        "open": "Os sandboxes podem funcionar nos Estados Unidos."
+      },
+      "models": {
+        "name": "Modelos de IA",
+        "depends": "Todos os modelos e provedores continuam funcionando. Para onde vão os dados depende do provedor e de como você o configura. Os modelos Kortix e os logins do Claude e do ChatGPT rodam nos Estados Unidos. O Amazon Bedrock mantém os dados na UE com uma região da UE e um ID de modelo sem prefixo ou com o prefixo eu.",
+        "open": "Os modelos Kortix e os logins do Claude e do ChatGPT usam provedores nos Estados Unidos."
+      },
+      "dictation": {
+        "name": "Ditado",
+        "blocked": "A entrada de voz está desativada: o serviço de voz dela roda nos Estados Unidos.",
+        "open": "Roda em um serviço de voz nos Estados Unidos."
+      },
+      "connectors": {
+        "name": "Conectores do Composio e do Pipedream",
+        "blocked": "Os conectores do Google continuam funcionando.",
+        "open": "Funcionam nos Estados Unidos."
+      },
+      "channels": {
+        "name": "Canais",
+        "blocked": "Slack, Microsoft Teams, Telegram, Discord e e-mail.",
+        "open": "Slack, Microsoft Teams, Telegram, Discord e o e-mail funcionam nos Estados Unidos."
+      },
+      "web_search": {
+        "name": "Busca na web",
+        "blocked": "Os agentes não podem usar a busca na web nem o leitor de páginas integrados.",
+        "open": "Funciona por meio de serviços nos Estados Unidos."
+      },
+      "push_notifications": {
+        "name": "Notificações push",
+        "blocked": "As notificações por e-mail e no app continuam chegando.",
+        "open": "Enviadas por meio de serviços nos Estados Unidos."
+      }
+    }
   },
   "agentPrincipals": {
     "title": "O que este agente pode fazer",
@@ -27134,6 +27280,13 @@
     "description": "O ChatGPT recusa este código até que o login por código de dispositivo esteja ativado. No ChatGPT, abra Settings → Security and login e ative “Enable device code sign-in for Codex”. Basta fazer isso uma vez.",
     "openSettings": "Abrir configurações do ChatGPT"
   },
+  "accountDpa": {
+    "rowLabel": "Acordo de tratamento de dados (DPA)",
+    "rowDescription": "Abre o Documenso. Lá você informa os dados da empresa, e o Documenso envia a cópia assinada por e-mail.",
+    "sign": "Assinar o DPA",
+    "unavailableTitle": "A assinatura do DPA não está configurada aqui",
+    "unavailableDescription": "Escreva para legal@kortix.com para receber um DPA assinado."
+  },
   "contextReset": {
     "pill": "Contexto novo · histórico completo mantido",
     "pillRunning": "Liberando contexto…",
@@ -27312,6 +27465,7 @@
         "help": "Ajuda",
         "plan": "Plano",
         "usage": "Uso",
+        "legal": "Jurídico",
         "agents": "Agentes",
         "connectors": "Conectores",
         "skills": "Habilidades",
@@ -28253,5 +28407,79 @@
     "showInSidebarHelp": "Coloca-o na barra lateral e no compositor de todos. Pessoas, gatilhos, canais e outros agentes podem iniciá-lo de qualquer forma.",
     "shown": "Visível",
     "notShown": "Não visível"
+  },
+  "workspaceEvents": {
+    "tabTriggers": "Gatilhos",
+    "tabEvents": "Eventos",
+    "viewLabel": "Gatilhos ou eventos",
+    "stateAll": "Todos",
+    "stateFailed": "Falhou",
+    "statePending": "Pendente",
+    "stateIgnored": "Ignorado",
+    "stateHandled": "Tratado",
+    "stateSkipped": "Ignorado por regra",
+    "stateFilterLabel": "Filtrar por estado",
+    "typeFilterPlaceholder": "Tipo, ex.: lead.*",
+    "typeFilterLabel": "Filtrar por tipo",
+    "subjectFilterPlaceholder": "Assunto",
+    "subjectFilterLabel": "Filtrar por assunto",
+    "emptyTitle": "Ainda não há eventos",
+    "emptyBody": "Cada evento que seu espaço de trabalho registra aparece aqui.",
+    "noMatchTitle": "Nenhum evento correspondente",
+    "noMatchBody": "Tente outro estado, tipo ou assunto.",
+    "loadError": "Não foi possível carregar os eventos",
+    "tryAgain": "Tentar novamente",
+    "loadOlder": "Carregar eventos anteriores",
+    "runs": "{count, plural, one {# execução} other {# execuções}}",
+    "you": "Você",
+    "member": "Um membro",
+    "openEvent": "Abrir evento",
+    "detailTitle": "Evento",
+    "detailError": "Não foi possível carregar este evento",
+    "detailNotFound": "Este evento não existe mais ou você não pode lê-lo.",
+    "close": "Fechar",
+    "factSubject": "Assunto",
+    "factSource": "Origem",
+    "factActor": "Autor",
+    "factTime": "Hora",
+    "factSession": "Sessão",
+    "factId": "ID do evento",
+    "none": "Nenhum",
+    "copyId": "Copiar ID do evento",
+    "copied": "ID do evento copiado",
+    "copyFailed": "Não foi possível copiar o ID do evento",
+    "stateHandledLine": "Um gatilho reagiu a ele.",
+    "statePendingLine": "Uma execução de gatilho aguarda ou está em andamento.",
+    "stateFailedLine": "Uma execução de gatilho falhou e nenhuma teve sucesso.",
+    "stateSkippedLine": "Todas as execuções foram retidas: um filtro, uma pausa, um limite de execuções ou a proteção contra loops.",
+    "stateIgnoredLine": "Nenhum gatilho reage a este tipo.",
+    "runsTitle": "Execuções de gatilhos",
+    "noRuns": "Nenhum gatilho rodou para este evento.",
+    "runQueued": "Na fila",
+    "runRunning": "Em execução",
+    "runFired": "Iniciada",
+    "runSkipped": "Ignorada",
+    "runFailed": "Falhou",
+    "attempts": "{count, plural, one {# tentativa} other {# tentativas}}",
+    "retryRun": "Repetir execução",
+    "retried": "Execução repetida",
+    "retryFailed": "Não foi possível repetir a execução",
+    "openSession": "Abrir sessão",
+    "sessionsTitle": "Sessões iniciadas",
+    "causesTitle": "Causado por",
+    "effectsTitle": "Causou",
+    "dataTitle": "Dados",
+    "claimTitle": "Reivindicação",
+    "claimedByYou": "Você detém <code>{subject}</code>. Os gatilhos de agentes esperam até você liberá-lo.",
+    "claimedBy": "{who} detém <code>{subject}</code>. Os gatilhos de agentes esperam até ele ser liberado.",
+    "unclaimed": "Ninguém detém <code>{subject}</code>. Reivindique-o para manter os gatilhos de agentes longe enquanto você trabalha nele.",
+    "claimSubject": "Reivindicar assunto",
+    "releaseSubject": "Liberar assunto",
+    "claimed": "Assunto reivindicado",
+    "released": "Assunto liberado",
+    "claimFailed": "Não foi possível reivindicar o assunto",
+    "releaseFailed": "Não foi possível liberar o assunto",
+    "startedBy": "Iniciada por <code>{type}</code>",
+    "startedByEvent": "Iniciada por um evento"
   }
 }

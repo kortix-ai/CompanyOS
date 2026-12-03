@@ -184,7 +184,23 @@ const catalog = {
     "claudeDeleteAccountConfirmTitle": "Delete this Claude account for everyone?",
     "sharedOnlyYouDescription": "Add API keys, ChatGPT accounts and Claude accounts. Only you can use the ones you add. A workspace manager can share one. Choose which ones each session uses.",
     "oauthOnlyYouDescription": "Use your ChatGPT Plus or Pro plan in this workspace. Only you can use the accounts you add.",
-    "claudeOauthOnlyYouDescription": "Use your Claude Pro or Max plan for Claude models in this workspace. Only you can use the accounts you add."
+    "claudeOauthOnlyYouDescription": "Use your Claude Pro or Max plan for Claude models in this workspace. Only you can use the accounts you add.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedLine": "Paused · Kortix skips it until it is resumed",
+    "usageLimit": "Usage limit",
+    "noUsageLimit": "No limit",
+    "stopAtPercent": "Stop at {percent}%",
+    "usageLimitLine": "Stops at {percent}% of a plan window",
+    "usageLimitHeld": "At its {percent}% limit · back {time}",
+    "usageLimitHeldUnknown": "At its {percent}% limit",
+    "pausedToast": "{label} paused",
+    "resumedToast": "{label} resumed",
+    "usageLimitSetToast": "{label} stops at {percent}%",
+    "usageLimitClearedToast": "{label} has no usage limit",
+    "controlsError": "The account could not be changed",
+    "pausedStatus": "Paused",
+    "usageLimitStatus": "At limit"
   },
   "secrets": {
     "undecryptable": {
@@ -889,6 +905,10 @@ const catalog = {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
         },
+        "agent_rail": {
+          "name": "Agent rail",
+          "description": "On desktop, the rail lists the project and its primary agents (My Kortix first). An agent opens its own sidebar: New session, a Customize fold with its pages, and its sessions. The project opens the shared pages (Review, All sessions, Drive, Apps, Goals) and every Customize page."
+        },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them."
@@ -1454,6 +1474,26 @@ const catalog = {
       "noMessages": "No messages yet",
       "newAgent": "New agent",
       "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all). Set primary: true, so it shows in the sidebar."
+    },
+    "agentRail": {
+      "navigation": "Project and agents",
+      "project": "Project",
+      "projectHint": "{name}: shared pages and Customize",
+      "reviewCount": "Review, {count} waiting",
+      "shared": "Shared",
+      "allSessions": "All sessions",
+      "agentRows": {
+        "instructions": "Instructions",
+        "triggers": "Triggers",
+        "connectors": "Connectors",
+        "skills": "Skills",
+        "files": "Files",
+        "apps": "Apps",
+        "subagents": "Subagents",
+        "people": "People",
+        "runtime": "Model and sandbox",
+        "advanced": "Advanced"
+      }
     }
   },
   "thread": {
@@ -1766,7 +1806,7 @@ const catalog = {
         "title": "Agents",
         "description": "Other agents this one can hand work to, with the agent tool.",
         "all": "Every subagent in this workspace, including ones added later.",
-        "empty": "No other agent in this project yet."
+        "empty": "No other agent in this workspace yet."
       },
       "commands": {
         "title": "Commands",
@@ -3836,6 +3876,7 @@ const catalog = {
       "text472590ae974d": "Provider",
       "text476b90bdc143": "@Kortix",
       "text477d50f7ddbf": "One-click OAuth 2.1 available",
+      "text4787eaf7c938": "Legal",
       "text47bd29075f8b": "Content",
       "text47c3d9d2f5c7": "Loading connectors…",
       "text47d2a515ef2f": "Loading...",
@@ -6516,7 +6557,22 @@ const catalog = {
       "textccf59f978ef6": "No connector events here yet",
       "text82cbc4a4def0": "Connector events are not set up on this deployment, so no connector can send them yet.",
       "text458ceb31019b": "Connector event triggers",
-      "text27ca9df9dbaa": "Connector event triggers are off"
+      "text27ca9df9dbaa": "Connector event triggers are off",
+      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional.",
+      "text8c9a5554b30d": "On {event}",
+      "textc6a4816e72a9": "When “{event}” happens for {subject}, {agent} runs your instruction.",
+      "texte2c7b0f84e5b": "When “{event}” happens in this workspace, {agent} runs your instruction.",
+      "text341ea6f7fc97": "Name at least one event type, such as lead.created or lead.*.",
+      "textbeeadac2aa49": "List at most {max} event types.",
+      "text7ec6853aec2e": "“{value}” is not an event type or a glob. Use letters, digits, *, and . _ : / @ -",
+      "textf3c58711718e": "Event trigger created",
+      "text3bb133dd541f": "Event triggers",
+      "text28a2fed9af03": "Have an agent run when an event is recorded in this workspace.",
+      "textbb9de7e63b10": "event trigger",
+      "text00142d9144be": "New event trigger",
+      "text090d928adff1": "Search event triggers",
+      "text35576b2f227e": "No event triggers yet",
+      "text3eca5ea78f9c": "Create one to have an agent run when an event is recorded in this workspace."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -7007,7 +7063,18 @@ const catalog = {
     "targetHelp": "Each fire wakes the App and sends the payload to this path. No agent runs.",
     "intervalLabel": "Repeats every",
     "intervalHelp": "A fixed period such as 15m, 1h or 1d.",
-    "useCalendar": "Use a calendar schedule"
+    "useCalendar": "Use a calendar schedule",
+    "logTypeLabel": "Event type",
+    "logTypePlaceholder": "lead.created, lead.*",
+    "logTypeHelp": "One type or a glob, such as <code>lead.*</code>. Separate several with commas.",
+    "logSeenLabel": "Types seen in this workspace",
+    "logSubjectLabel": "Subject",
+    "logSubjectPlaceholder": "Any subject",
+    "logSourceLabel": "Source",
+    "logSourcePlaceholder": "Any source",
+    "logPreviewTitle": "Last matching events",
+    "logPreviewEmpty": "No matching event yet. The trigger runs on the next one.",
+    "logPreviewError": "Could not load matching events."
   },
   "gatewayAccess": {
     "heroTitle": "Use this workspace's models anywhere",
@@ -7099,6 +7166,79 @@ const catalog = {
     "disabledToast": "Private sessions are owner-only again",
     "failedToast": "Could not update this setting",
     "shareDisclosure": "Workspace owners and admins can open every session in this workspace, whatever you choose here."
+  },
+  "dataBoundary": {
+    "label": "EU data boundary",
+    "description": "Keeps this workspace's data in the EU. Features that send data outside the EU are turned off. Models stay on: where their data goes depends on how you set them up.",
+    "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
+    "modelsNoticeTitle": "The EU data boundary is on",
+    "enableTitle": "Turn on the EU data boundary?",
+    "enableDescription": "Composio and Pipedream connectors, channels, web search, dictation, and push notifications turn off for everyone in this workspace. Every model and provider still works: where their data goes depends on how you set them up.",
+    "enableConfirm": "Turn on",
+    "disableTitle": "Turn off the EU data boundary?",
+    "disableDescription": "Every feature works again, and new work in this workspace can send data outside the EU.",
+    "disableConfirm": "Turn off",
+    "enabledToast": "EU data boundary on",
+    "disabledToast": "EU data boundary off",
+    "failedToast": "Could not change the EU data boundary",
+    "loadErrorTitle": "Could not load the EU data boundary",
+    "retry": "Try again",
+    "partsTitle": "Data locations",
+    "incomplete": "{count, plural, one {# part is} other {# parts are}} still outside the EU.",
+    "blockersTitle": "Remove these first",
+    "states": {
+      "in_eu": "In the EU",
+      "blocked": "Turned off",
+      "open": "Outside the EU",
+      "depends": "Depends on your setup"
+    },
+    "parts": {
+      "hosting": {
+        "name": "Kortix servers and storage",
+        "in_eu": "Run in the EU.",
+        "open": "Run outside the EU on this deployment."
+      },
+      "workspace_config": {
+        "name": "Workspace config",
+        "in_eu": "Stored in the EU.",
+        "open": "Stored in a GitHub repository in the United States."
+      },
+      "sandboxes": {
+        "name": "Sandboxes and files",
+        "in_eu": "Every sandbox runs in the EU.",
+        "open": "Sandboxes can run in the United States."
+      },
+      "models": {
+        "name": "AI models",
+        "depends": "Every model and provider still works. Where their data goes depends on the provider and how you set it up. Kortix models and Claude and ChatGPT logins run in the United States. Amazon Bedrock keeps data in the EU with an EU region and a bare or eu. model id.",
+        "open": "Kortix models and Claude and ChatGPT logins use providers in the United States."
+      },
+      "dictation": {
+        "name": "Dictation",
+        "blocked": "Voice input is off: its speech service runs in the United States.",
+        "open": "Runs on a speech service in the United States."
+      },
+      "connectors": {
+        "name": "Composio and Pipedream connectors",
+        "blocked": "Google connectors still work.",
+        "open": "Run in the United States."
+      },
+      "channels": {
+        "name": "Channels",
+        "blocked": "Slack, Microsoft Teams, Telegram, Discord, and email.",
+        "open": "Slack, Microsoft Teams, Telegram, Discord, and email run in the United States."
+      },
+      "web_search": {
+        "name": "Web search",
+        "blocked": "Agents cannot use the built-in web search or page reader.",
+        "open": "Runs through services in the United States."
+      },
+      "push_notifications": {
+        "name": "Push notifications",
+        "blocked": "Email and in-app notifications still arrive.",
+        "open": "Sent through services in the United States."
+      }
+    }
   },
   "agentPrincipals": {
     "title": "What this agent can do",
@@ -10614,6 +10754,7 @@ const catalog = {
         "help": "Help",
         "plan": "Plan",
         "usage": "Usage",
+        "legal": "Legal",
         "agents": "Agents",
         "connectors": "Connectors",
         "skills": "Skills",
@@ -11362,6 +11503,80 @@ const catalog = {
     "showInSidebarHelp": "Puts it in everyone’s sidebar and composer. People, triggers, channels and other agents can start it either way.",
     "shown": "Shown",
     "notShown": "Not shown"
+  },
+  "workspaceEvents": {
+    "tabTriggers": "Triggers",
+    "tabEvents": "Events",
+    "viewLabel": "Triggers or events",
+    "stateAll": "All",
+    "stateFailed": "Failed",
+    "statePending": "Pending",
+    "stateIgnored": "Ignored",
+    "stateHandled": "Handled",
+    "stateSkipped": "Skipped",
+    "stateFilterLabel": "Filter by state",
+    "typeFilterPlaceholder": "Type, e.g. lead.*",
+    "typeFilterLabel": "Filter by type",
+    "subjectFilterPlaceholder": "Subject",
+    "subjectFilterLabel": "Filter by subject",
+    "emptyTitle": "No events yet",
+    "emptyBody": "Every event your workspace records shows up here.",
+    "noMatchTitle": "No matching events",
+    "noMatchBody": "Try another state, type or subject.",
+    "loadError": "Could not load events",
+    "tryAgain": "Try again",
+    "loadOlder": "Load older events",
+    "runs": "{count, plural, one {# run} other {# runs}}",
+    "you": "You",
+    "member": "A member",
+    "openEvent": "Open event",
+    "detailTitle": "Event",
+    "detailError": "Could not load this event",
+    "detailNotFound": "This event is gone, or you cannot read it.",
+    "close": "Close",
+    "factSubject": "Subject",
+    "factSource": "Source",
+    "factActor": "Actor",
+    "factTime": "Time",
+    "factSession": "Session",
+    "factId": "Event ID",
+    "none": "None",
+    "copyId": "Copy event ID",
+    "copied": "Event ID copied",
+    "copyFailed": "Could not copy the event ID",
+    "stateHandledLine": "A trigger reacted to it.",
+    "statePendingLine": "A trigger run waits or runs.",
+    "stateFailedLine": "A trigger run failed, and none succeeded.",
+    "stateSkippedLine": "Every trigger run was held: a filter, a pause, a run limit or the loop guard.",
+    "stateIgnoredLine": "No trigger reacts to this type.",
+    "runsTitle": "Trigger runs",
+    "noRuns": "No trigger ran for this event.",
+    "runQueued": "Queued",
+    "runRunning": "Running",
+    "runFired": "Started",
+    "runSkipped": "Skipped",
+    "runFailed": "Failed",
+    "attempts": "{count, plural, one {# attempt} other {# attempts}}",
+    "retryRun": "Retry run",
+    "retried": "Run retried",
+    "retryFailed": "Could not retry the run",
+    "openSession": "Open session",
+    "sessionsTitle": "Sessions started",
+    "causesTitle": "Caused by",
+    "effectsTitle": "Caused",
+    "dataTitle": "Data",
+    "claimTitle": "Claim",
+    "claimedByYou": "You hold <code>{subject}</code>. Agent triggers wait until you release it.",
+    "claimedBy": "{who} holds <code>{subject}</code>. Agent triggers wait until it is released.",
+    "unclaimed": "No one holds <code>{subject}</code>. Claim it to keep agent triggers off it while you work on it.",
+    "claimSubject": "Claim subject",
+    "releaseSubject": "Release subject",
+    "claimed": "Subject claimed",
+    "released": "Subject released",
+    "claimFailed": "Could not claim the subject",
+    "releaseFailed": "Could not release the subject",
+    "startedBy": "Started by <code>{type}</code>",
+    "startedByEvent": "Started by an event"
   }
 };
 

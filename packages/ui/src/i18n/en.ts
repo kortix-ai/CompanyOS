@@ -184,7 +184,23 @@ const catalog = {
     "claudeDeleteAccountConfirmTitle": "Delete this Claude account for everyone?",
     "sharedOnlyYouDescription": "Add API keys, ChatGPT accounts and Claude accounts. Only you can use the ones you add. A workspace manager can share one. Choose which ones each session uses.",
     "oauthOnlyYouDescription": "Use your ChatGPT Plus or Pro plan in this workspace. Only you can use the accounts you add.",
-    "claudeOauthOnlyYouDescription": "Use your Claude Pro or Max plan for Claude models in this workspace. Only you can use the accounts you add."
+    "claudeOauthOnlyYouDescription": "Use your Claude Pro or Max plan for Claude models in this workspace. Only you can use the accounts you add.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedLine": "Paused · Kortix skips it until it is resumed",
+    "usageLimit": "Usage limit",
+    "noUsageLimit": "No limit",
+    "stopAtPercent": "Stop at {percent}%",
+    "usageLimitLine": "Stops at {percent}% of a plan window",
+    "usageLimitHeld": "At its {percent}% limit · back {time}",
+    "usageLimitHeldUnknown": "At its {percent}% limit",
+    "pausedToast": "{label} paused",
+    "resumedToast": "{label} resumed",
+    "usageLimitSetToast": "{label} stops at {percent}%",
+    "usageLimitClearedToast": "{label} has no usage limit",
+    "controlsError": "The account could not be changed",
+    "pausedStatus": "Paused",
+    "usageLimitStatus": "At limit"
   },
   "secrets": {
     "undecryptable": {
@@ -7133,10 +7149,11 @@ const catalog = {
   },
   "dataBoundary": {
     "label": "EU data boundary",
-    "description": "Keeps this workspace's data in the EU. Features that send data outside the EU are turned off.",
+    "description": "Keeps this workspace's data in the EU. Features that send data outside the EU are turned off. Models stay on: where their data goes depends on how you set them up.",
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
+    "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Kortix models, Claude and ChatGPT logins, Composio and Pipedream connectors, channels, web search, and push notifications turn off for everyone in this workspace. Models work only with your own keys for an EU endpoint.",
+    "enableDescription": "Composio and Pipedream connectors, channels, web search, dictation, and push notifications turn off for everyone in this workspace. Every model and provider still works: where their data goes depends on how you set them up.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
     "disableDescription": "Every feature works again, and new work in this workspace can send data outside the EU.",
@@ -7152,7 +7169,8 @@ const catalog = {
     "states": {
       "in_eu": "In the EU",
       "blocked": "Turned off",
-      "open": "Outside the EU"
+      "open": "Outside the EU",
+      "depends": "Depends on your setup"
     },
     "parts": {
       "hosting": {
@@ -7172,8 +7190,13 @@ const catalog = {
       },
       "models": {
         "name": "AI models",
-        "blocked": "Only your own keys for an EU endpoint work, such as Amazon Bedrock in an EU region.",
+        "depends": "Every model and provider still works. Where their data goes depends on the provider and how you set it up. Kortix models and Claude and ChatGPT logins run in the United States. Amazon Bedrock keeps data in the EU with an EU region and a bare or eu. model id.",
         "open": "Kortix models and Claude and ChatGPT logins use providers in the United States."
+      },
+      "dictation": {
+        "name": "Dictation",
+        "blocked": "Voice input is off: its speech service runs in the United States.",
+        "open": "Runs on a speech service in the United States."
       },
       "connectors": {
         "name": "Composio and Pipedream connectors",

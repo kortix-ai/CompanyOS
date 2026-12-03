@@ -1944,8 +1944,15 @@
     {
       "idx": 277,
       "version": "7",
-      "when": 1796249900345,
-      "tag": "20261202221820_gateway_budget_agent_group_scope",
+      "when": 1796261612552,
+      "tag": "20261203013332_account_secret_pause_and_usage_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 278,
+      "version": "7",
+      "when": 1796265500648,
+      "tag": "20261203023820_gateway_budget_agent_group_scope",
       "breakpoints": true
     }
   ]

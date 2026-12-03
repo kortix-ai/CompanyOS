@@ -19,7 +19,11 @@ The Data Processing Addendum (DPA) promises three things that code keeps:
 
 A new vendor that sees customer data is a subprocessor: a model provider for
 Kortix-managed models, a host, an email, log or analytics vendor. A model a
-customer reaches with their own key is not one.
+customer reaches with their own key is not one. Platinum Inference upstreams
+count, every kind: chat, image, speech-to-text (dictation) and text-to-speech
+(voice), and every fallback in a chain. On 2026-11-11 dictation moved to
+Inworld with a Google fallback and neither had a row until 2026-12-03 (the
+learnings ledger, entry of 2026-12-03).
 
 1. Sign or accept the vendor's DPA. For an inference vendor, confirm zero data
    retention for our account.

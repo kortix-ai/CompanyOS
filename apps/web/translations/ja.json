@@ -22276,10 +22276,11 @@
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "このワークスペースのデータをEU内に保ちます。EU外にデータを送る機能はオフになります。",
+    "description": "このワークスペースのデータをEU内に保ちます。EU外にデータを送る機能はオフになります。 モデルは使えます。データの送信先はモデルの設定によって決まります。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
+    "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "Kortixモデル、ClaudeとChatGPTのログイン、ComposioとPipedreamのコネクタ、チャンネル、ウェブ検索、プッシュ通知が、このワークスペースの全員に対してオフになります。モデルはEUのエンドポイント用の自分のキーでのみ使えます。",
+    "enableDescription": "ComposioとPipedreamのコネクタ、チャンネル、ウェブ検索、音声入力、プッシュ通知が、このワークスペースの全員に対してオフになります。すべてのモデルとプロバイダーは引き続き使えます。データの送信先は設定によって決まります。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
     "disableDescription": "すべての機能が再び使えるようになり、このワークスペースの新しい作業がEU外にデータを送る可能性があります。",
@@ -22295,7 +22296,8 @@
     "states": {
       "in_eu": "EU内",
       "blocked": "オフ",
-      "open": "EU外"
+      "open": "EU外",
+      "depends": "設定によって異なる"
     },
     "parts": {
       "hosting": {
@@ -22315,8 +22317,13 @@
       },
       "models": {
         "name": "AIモデル",
-        "blocked": "EUのエンドポイント用の自分のキーだけが使えます（EUリージョンのAmazon Bedrockなど）。",
+        "depends": "すべてのモデルとプロバイダーは引き続き使えます。データの送信先はプロバイダーとその設定によって決まります。KortixモデルとClaude・ChatGPTのログインは米国で動作します。Amazon BedrockはEUリージョンと、プレフィックスなしまたはeu.付きのモデルIDを使うと、データをEU内に保ちます。",
         "open": "KortixモデルとClaude・ChatGPTのログインは米国のプロバイダーを使います。"
+      },
+      "dictation": {
+        "name": "音声入力",
+        "blocked": "音声入力はオフです。音声サービスが米国で動作するためです。",
+        "open": "米国の音声サービスで動作します。"
       },
       "connectors": {
         "name": "ComposioとPipedreamのコネクタ",

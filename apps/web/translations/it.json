@@ -22276,10 +22276,11 @@
   },
   "dataBoundary": {
     "label": "Confine dati UE",
-    "description": "Mantiene i dati di questo workspace nell'UE. Le funzioni che inviano dati fuori dall'UE sono disattivate.",
+    "description": "Mantiene i dati di questo workspace nell'UE. Le funzioni che inviano dati fuori dall'UE sono disattivate. I modelli restano attivi: dove vanno i loro dati dipende da come li configuri.",
     "noPermissionDescription": "Mantiene i dati di questo workspace nell'UE. Solo i proprietari e gli admin del workspace possono modificarlo.",
+    "modelsNoticeTitle": "Il confine dei dati UE è attivo",
     "enableTitle": "Attivare il confine dati UE?",
-    "enableDescription": "I modelli Kortix, gli accessi Claude e ChatGPT, i connettori Composio e Pipedream, i canali, la ricerca web e le notifiche push si disattivano per tutti in questo workspace. I modelli funzionano solo con le tue chiavi per un endpoint nell'UE.",
+    "enableDescription": "I connettori Composio e Pipedream, i canali, la ricerca web, la dettatura e le notifiche push si disattivano per tutti in questo workspace. Ogni modello e provider continua a funzionare: dove vanno i loro dati dipende da come li configuri.",
     "enableConfirm": "Attiva",
     "disableTitle": "Disattivare il confine dati UE?",
     "disableDescription": "Tutte le funzioni tornano a funzionare, e il nuovo lavoro in questo workspace può inviare dati fuori dall'UE.",
@@ -22295,7 +22296,8 @@
     "states": {
       "in_eu": "Nell'UE",
       "blocked": "Disattivato",
-      "open": "Fuori dall'UE"
+      "open": "Fuori dall'UE",
+      "depends": "Dipende dalla configurazione"
     },
     "parts": {
       "hosting": {
@@ -22315,8 +22317,13 @@
       },
       "models": {
         "name": "Modelli di IA",
-        "blocked": "Funzionano solo le tue chiavi per un endpoint nell'UE, come Amazon Bedrock in una regione UE.",
+        "depends": "Ogni modello e provider continua a funzionare. Dove vanno i dati dipende dal provider e da come lo configuri. I modelli Kortix e gli accessi Claude e ChatGPT girano negli Stati Uniti. Amazon Bedrock mantiene i dati nell'UE con una regione UE e un ID modello senza prefisso o con il prefisso eu.",
         "open": "I modelli Kortix e gli accessi Claude e ChatGPT usano fornitori negli Stati Uniti."
+      },
+      "dictation": {
+        "name": "Dettatura",
+        "blocked": "L'input vocale è disattivato: il suo servizio vocale gira negli Stati Uniti.",
+        "open": "Gira su un servizio vocale negli Stati Uniti."
       },
       "connectors": {
         "name": "Connettori Composio e Pipedream",

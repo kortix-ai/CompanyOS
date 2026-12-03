@@ -1392,6 +1392,10 @@
         "agent_authenticator": {
           "name": "Authentificateur d'agent",
           "description": "Les agents ont leur propre application d'authentification : le connecteur Kortix Agent Authenticator conserve les clés à deux facteurs et les codes de récupération, chiffrés dans Kortix, et donne à l'agent un code à la fois pour se connecter à tout site qui accepte une application d'authentification."
+        },
+        "agent_rail": {
+          "name": "Barre des agents",
+          "description": "Sur ordinateur, la barre liste le projet et ses agents principaux (My Kortix en premier). Un agent ouvre sa propre barre latérale : Nouvelle session, une section Personnaliser avec ses pages, et ses sessions. Le projet ouvre les pages partagées (Révision, Toutes les sessions, Drive, Apps, Objectifs) et chaque page de Personnaliser."
         }
       },
       "channelsSwitch": {
@@ -1986,6 +1990,26 @@
       "noMessages": "Aucun message pour l’instant",
       "newAgent": "Nouvel agent",
       "newAgentPrompt": "Je veux un nouvel agent. Demande-moi ce dont il doit s’occuper et comment nous saurons qu’il a terminé. Propose-le ensuite et, quand je dis oui, ajoute-le à kortix.yaml comme agent avec toutes les apps de l’espace de travail (connectors: all). Mets primary: true pour qu’il apparaisse dans la barre latérale."
+    },
+    "agentRail": {
+      "navigation": "Projet et agents",
+      "project": "Projet",
+      "projectHint": "{name} : pages partagées et Personnaliser",
+      "reviewCount": "Révision, {count} en attente",
+      "shared": "Partagé",
+      "allSessions": "Toutes les sessions",
+      "agentRows": {
+        "instructions": "Instructions",
+        "triggers": "Déclencheurs",
+        "connectors": "Connecteurs",
+        "skills": "Compétences",
+        "files": "Fichiers",
+        "apps": "Apps",
+        "subagents": "Sous-agents",
+        "people": "Personnes",
+        "runtime": "Modèle et sandbox",
+        "advanced": "Avancé"
+      }
     }
   },
   "dashboard": {

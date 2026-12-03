@@ -1141,6 +1141,8 @@ export function registerProjectSessionsRoutes(): void {
   // `session_not_deleted`: nothing to restore. 409
   // `session_sandbox_removal_pending`: the old sandbox is still being removed;
   // retry. 410 `session_purged`: past `restore_until`, the content is gone.
+  // 403 `data_boundary`: the EU data boundary is on and the session's
+  // /workspace volume is outside the EU.
 
   projectsApp.openapi(
     createRoute({
@@ -1176,7 +1178,10 @@ export function registerProjectSessionsRoutes(): void {
     if (gate.kind === 'error') return gate.response;
 
     const result = await restoreSession({ projectId, sessionId, accountId: loaded.row.accountId });
-    if ('error' in result) return c.json({ error: result.error, code: result.code }, result.status);
+    if ('error' in result) {
+      const { status, ...body } = result;
+      return c.json(body, status);
+    }
     return c.json(result);
   },
   );

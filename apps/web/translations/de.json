@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "Agenten-Leiste",
-          "description": "Auf dem Desktop zeigt die Leiste My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Dateien, Apps, Mehr) und seine Sitzungen."
+          "description": "Auf dem Desktop zeigt die Leiste den Workspace, My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, direkt darunter seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Mehr) und seine Sitzungen."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2017,7 +2017,6 @@
         "triggers": "Trigger",
         "connectors": "Konnektoren",
         "skills": "Skills",
-        "files": "Dateien",
         "apps": "Apps",
         "subagents": "Subagenten",
         "people": "Personen"

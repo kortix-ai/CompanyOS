@@ -907,7 +907,7 @@ const catalog = {
         },
         "agent_rail": {
           "name": "Agent rail",
-          "description": "On desktop, the rail lists My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings (Instructions, Triggers, Connectors, Skills, Files, Apps, More) and its sessions."
+          "description": "On desktop, the rail lists the workspace, My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings right under it (Instructions, Triggers, Connectors, Skills, More) and its sessions."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -1485,7 +1485,6 @@ const catalog = {
         "triggers": "Triggers",
         "connectors": "Connectors",
         "skills": "Skills",
-        "files": "Files",
         "apps": "Apps",
         "subagents": "Subagents",
         "people": "People"

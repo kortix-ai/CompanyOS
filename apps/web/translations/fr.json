@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "Barre des agents",
-          "description": "Sur ordinateur, la barre liste My Kortix et les agents principaux, les pages partagées (Révision, Toutes les sessions, Drive, Apps, Objectifs) et Personnaliser. Un agent ouvre sa propre barre latérale : Nouvelle session, ses réglages (Instructions, Déclencheurs, Connecteurs, Compétences, Fichiers, Apps, Plus) et ses sessions."
+          "description": "Sur ordinateur, la barre liste l'espace de travail, My Kortix et les agents principaux, les pages partagées (Révision, Toutes les sessions, Drive, Apps, Objectifs) et Personnaliser. Un agent ouvre sa propre barre latérale : Nouvelle session, juste dessous ses réglages (Instructions, Déclencheurs, Connecteurs, Compétences, Plus) et ses sessions."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2017,7 +2017,6 @@
         "triggers": "Déclencheurs",
         "connectors": "Connecteurs",
         "skills": "Compétences",
-        "files": "Fichiers",
         "apps": "Apps",
         "subagents": "Sous-agents",
         "people": "Personnes"

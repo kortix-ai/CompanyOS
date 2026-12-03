@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "Barra de agentes",
-          "description": "No desktop, a barra lista My Kortix e os agentes principais, as páginas compartilhadas (Revisão, Todas as sessões, Drive, Apps, Metas) e Personalizar. Um agente abre sua própria barra lateral: Nova sessão, suas configurações (Instruções, Gatilhos, Conectores, Habilidades, Arquivos, Apps, Mais) e suas sessões."
+          "description": "No desktop, a barra lista o espaço de trabalho, My Kortix e os agentes principais, as páginas compartilhadas (Revisão, Todas as sessões, Drive, Apps, Metas) e Personalizar. Um agente abre sua própria barra lateral: Nova sessão, logo abaixo suas configurações (Instruções, Gatilhos, Conectores, Habilidades, Mais) e suas sessões."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2017,7 +2017,6 @@
         "triggers": "Gatilhos",
         "connectors": "Conectores",
         "skills": "Habilidades",
-        "files": "Arquivos",
         "apps": "Apps",
         "subagents": "Subagentes",
         "people": "Pessoas"

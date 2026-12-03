@@ -8,6 +8,7 @@ import { loadPhoneNumberAccount, normalizeE164, type PhoneNumberAccount, telnyxA
 import { phoneChannelOnForProject } from './session';
 import {
   getPhoneMessage,
+  hasTextedBefore,
   listPhoneCalls,
   listPhoneConversations,
   listPhoneMessages,
@@ -17,6 +18,7 @@ import {
   type PhoneMessageRow,
   storePhoneMessage,
 } from './store';
+import { mergePhoneCallVoice, parsePhoneCallVoice, type PhoneCallVoice } from './voice';
 import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError } from './telnyx-api';
 
 /**
@@ -35,6 +37,9 @@ import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError
  */
 
 const TOKEN_TTL_MS = 10 * 60 * 1000;
+
+/** Appended to a Kortix number's first text to a person: the opt-in confirmation US carriers expect. */
+export const OPT_IN_CONFIRMATION = '\n\nKortix: msg frequency varies, msg & data rates may apply. Reply HELP for help, STOP to opt out.';
 
 interface ActionClaims {
   p: string;
@@ -147,6 +152,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
         streamPath: str(args, 'stream_path'),
         detectMachine: args.detect_machine === true || args.detect_machine === 'true',
         timeoutSecs: int(args, 'timeout_secs', 30, 120),
+        voice: callVoice(args, mode),
       });
       return { ...callView(row), note: callNote(row.mode) };
     }
@@ -192,7 +198,11 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
   if (text.length > 1600) throw new ActionError(400, `a text holds up to 1,600 characters; this one has ${text.length}`);
   const refusal = await outboundRefusal(account, to, 'text');
   if (refusal) throw new ActionError(refusal.status, refusal.message);
-  const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text, mediaUrls });
+  // US carriers expect the first text to a person on Kortix's texting registration to confirm the opt-in. A
+  // workspace's own Telnyx account texts under its own registration and adds its own.
+  const confirm = account.managed && text && !(await hasTextedBefore(account.projectId, account.phoneNumber, to));
+  const body = confirm ? `${text.slice(0, 1600 - OPT_IN_CONFIRMATION.length)}${OPT_IN_CONFIRMATION}` : text;
+  const sent = await sendTelnyxMessage(await telnyxAccountFor(account), { from: account.phoneNumber, to, text: body, mediaUrls });
   const { row } = await storePhoneMessage({
     projectId: account.projectId,
     connectionId: account.connectionId,
@@ -200,7 +210,7 @@ async function sendMessage(account: PhoneNumberAccount, args: Record<string, unk
     counterpart: to,
     direction: 'outbound',
     providerMessageId: sent.id,
-    text,
+    text: body,
     media: mediaUrls.map((url) => ({ url, content_type: null, size: null })),
     status: sent.status ?? 'queued',
     parts: sent.parts,
@@ -285,6 +295,23 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
   }
 }
 
+/** `place_call`'s `voice`: this call's voice settings over the number's (agent calls only). A JSON string is read too. */
+function callVoice(args: Record<string, unknown>, mode: string): PhoneCallVoice | null {
+  let raw = args.voice;
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (mode !== 'agent') throw new ActionError(400, '`voice` sets how your call voice sounds: it applies to agent calls only');
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      throw new ActionError(400, '`voice` is an object: language, voice, name, style, greeting, model');
+    }
+  }
+  const parsed = parsePhoneCallVoice(raw);
+  if ('error' in parsed) throw new ActionError(400, parsed.error);
+  return mergePhoneCallVoice(null, parsed.voice);
+}
+
 function callNote(mode: string): string {
   if (mode === 'agent') {
     return 'Your call voice talks on this call once they answer; its lines appear in this session. Text you write is not spoken: to say exact words, use voice_say. Your turn goes on after the call ends.';
@@ -310,6 +337,7 @@ function numberView(a: PhoneNumberAccount) {
     ...(a.inboundCalls === 'stream' ? { stream_port: a.streamPort, stream_path: a.streamPath } : {}),
     outbound: a.outbound,
     sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
+    voice: a.voice,
   };
 }
 

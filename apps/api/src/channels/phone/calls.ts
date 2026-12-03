@@ -10,6 +10,7 @@ import { phoneEvent, PHONE_VOICEMAIL_EVENT } from './session';
 import { recordChannelFailure } from '../core/delivery-health';
 import { destinationRefusal } from './format';
 import { appendToPhoneCall, counterpartReachedNumber, countOutbound, insertPhoneCall, type PhoneCallRow, updatePhoneCall } from './store';
+import type { PhoneCallVoice } from './voice';
 import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxStreamParams } from './telnyx-api';
 
 /**
@@ -46,6 +47,8 @@ export interface PhoneClientState {
   sh?: string;
   /** voicemail: the greeting finished, recording started. */
   r?: 1;
+  /** agent: this call's own voice settings, over the number's. Only in the media token, never in `client_state`. */
+  v?: PhoneCallVoice;
 }
 
 export function encodeClientState(state: PhoneClientState): string {
@@ -136,6 +139,8 @@ export async function placePhoneCall(input: {
   streamPath?: string;
   detectMachine?: boolean;
   timeoutSecs?: number;
+  /** agent: this call's voice settings, over the number's. */
+  voice?: PhoneCallVoice | null;
 }): Promise<PhoneCallRow> {
   const to = normalizeE164(input.to);
   if (!to) throw new PhoneCallRefusal('`to` is not a phone number: use E.164, like +14155550123');
@@ -156,7 +161,7 @@ export async function placePhoneCall(input: {
     from: account.phoneNumber,
     to,
     clientState: encodeClientState(state),
-    ...(input.mode === 'plain' ? {} : { streamUrl: phoneMediaUrl(state) }),
+    ...(input.mode === 'plain' ? {} : { streamUrl: phoneMediaUrl(input.mode === 'agent' && input.voice ? { ...state, v: input.voice } : state) }),
     detectMachine: input.detectMachine,
     timeoutSecs: input.timeoutSecs,
   });

@@ -21,6 +21,8 @@ import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../__tests__/helpers/integration-fixtures';
 import { actorForUser } from '../iam/actor';
+import { isRetiredSandboxRow } from '../platform/services/retired-sandbox-row';
+import { restoreSession } from '../projects/session-lifecycle/restore-session';
 import {
   finalizeComposioConnect,
   finalizePipedreamConnect,
@@ -304,20 +306,23 @@ describe('the hosted-connect services', () => {
 describe('Delete sessions: the sessions that keep a sandbox outside the EU', () => {
   const admin = crypto.randomUUID();
   const member = crypto.randomUUID();
-  /** A session of `createdBy` with a stopped Daytona sandbox: one `sandbox` blocker item. */
-  const foreignSession = async (createdBy: string) => {
+  /** A session of `createdBy` with a stopped sandbox outside the EU (Daytona by default): one `sandbox` blocker item. */
+  const foreignSession = async (createdBy: string, provider: 'daytona' | 'platinum' = 'daytona', metadata: Record<string, unknown> = {}) => {
     const sessionId = await seedSession(team, createdBy);
     await db.insert(sessionSandboxes).values({
       sandboxId: crypto.randomUUID(),
       sessionId,
       accountId: team.account_id,
       projectId: team.project_id,
-      provider: 'daytona',
+      provider,
       status: 'stopped',
-      metadata: {},
+      metadata,
     });
     return sessionId;
   };
+  const sandboxOf = async (sessionId: string) =>
+    (await db.select().from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)))[0] ?? null;
+  const restore = (sessionId: string) => restoreSession({ projectId: team.project_id, sessionId, accountId: team.account_id });
   const tombstoned = async (sessionId: string) => {
     const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
     return typeof (row?.metadata as { deletedAt?: unknown } | null)?.deletedAt === 'string';
@@ -360,6 +365,35 @@ describe('Delete sessions: the sessions that keep a sandbox outside the EU', () 
 
     const byAdmin = await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id);
     expect(byAdmin).toEqual({ deleted: [session], notAllowed: 0, failed: 0 });
+  });
+
+  test('after the switch is on, a deleted session restores, and its next box cannot start outside the EU', async () => {
+    const onDaytona = await foreignSession(admin);
+    const inUsEast = await foreignSession(admin, 'platinum', { platinumRegion: 'us-east' });
+    const byAdmin = await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id);
+    expect(byAdmin.deleted.sort()).toEqual([onDaytona, inUsEast].sort());
+    expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+
+    expect(await restore(onDaytona)).toEqual({ ok: true });
+    expect(await restore(inUsEast)).toEqual({ ok: true });
+    expect([await tombstoned(onDaytona), await tombstoned(inUsEast)]).toEqual([false, false]);
+    // Both are retired Platinum rows in the home region: the next open claims
+    // the row and boots a fresh box on Platinum in the EU.
+    for (const sessionId of [onDaytona, inUsEast]) {
+      const retired = await sandboxOf(sessionId);
+      expect(retired !== null && isRetiredSandboxRow(retired)).toBe(true);
+      expect(retired?.provider).toBe('platinum');
+      expect((retired?.metadata as Record<string, unknown>).platinumRegion).toBeUndefined();
+    }
+    expect(await accountDataBoundary(team.account_id)).toBe('eu');
+  });
+
+  test('a session restored before the turn-on holds no box, so it does not block the switch', async () => {
+    const session = await foreignSession(admin, 'platinum', { platinumRegion: 'us-east' });
+    expect((await deleteDataBoundarySessions(actorForUser(admin, team.account_id), team.account_id)).deleted).toEqual([session]);
+    expect(await restore(session)).toEqual({ ok: true });
+    expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+    expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
   test('nothing to delete: an EU sandbox and an archived one stay as they are', async () => {

@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "Agenten-Leiste",
-          "description": "Auf dem Desktop zeigt die Leiste den Workspace und seine primären Agenten (My Kortix zuerst). Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, einen Bereich Anpassen mit seinen Seiten und seine Sitzungen. Der Workspace öffnet die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und jede Seite von Anpassen."
+          "description": "Auf dem Desktop zeigt die Leiste My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Dateien, Apps, Mehr) und seine Sitzungen."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2008,11 +2008,8 @@
       "newAgentPrompt": "Ich möchte einen neuen Agenten. Frag mich, wofür er zuständig sein soll und woran wir erkennen, dass er fertig ist. Schlag ihn dann vor, und wenn ich zustimme, füge ihn in kortix.yaml als Agent mit jeder Workspace-App hinzu (connectors: all). Setze primary: true, damit er in der Seitenleiste erscheint."
     },
     "agentRail": {
-      "navigation": "Workspace und Agenten",
-      "project": "Workspace",
-      "projectHint": "{name}: gemeinsame Seiten und Anpassen",
+      "navigation": "Agenten und gemeinsame Seiten",
       "reviewCount": "Prüfen, {count} warten",
-      "shared": "Gemeinsam",
       "allSessions": "Alle Sitzungen",
       "agentRows": {
         "instructions": "Anweisungen",
@@ -2022,9 +2019,7 @@
         "files": "Dateien",
         "apps": "Apps",
         "subagents": "Subagenten",
-        "people": "Personen",
-        "runtime": "Modell und Sandbox",
-        "advanced": "Erweitert"
+        "people": "Personen"
       }
     }
   },

@@ -1407,7 +1407,7 @@
         },
         "agent_rail": {
           "name": "Barra degli agenti",
-          "description": "Su desktop, la barra elenca il workspace e i suoi agenti principali (prima My Kortix). Un agente apre la propria barra laterale: Nuova sessione, una sezione Personalizza con le sue pagine e le sue sessioni. Il workspace apre le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e ogni pagina di Personalizza."
+          "description": "Su desktop, la barra elenca My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, File, App, Altro) e le sue sessioni."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -2008,11 +2008,8 @@
       "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Imposta primary: true, così compare nella barra laterale."
     },
     "agentRail": {
-      "navigation": "Workspace e agenti",
-      "project": "Workspace",
-      "projectHint": "{name}: pagine condivise e Personalizza",
+      "navigation": "Agenti e pagine condivise",
       "reviewCount": "Revisione, {count} in attesa",
-      "shared": "Condiviso",
       "allSessions": "Tutte le sessioni",
       "agentRows": {
         "instructions": "Istruzioni",
@@ -2022,9 +2019,7 @@
         "files": "File",
         "apps": "App",
         "subagents": "Subagenti",
-        "people": "Persone",
-        "runtime": "Modello e sandbox",
-        "advanced": "Avanzate"
+        "people": "Persone"
       }
     }
   },

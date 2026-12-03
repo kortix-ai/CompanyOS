@@ -907,7 +907,7 @@ const catalog = {
         },
         "agent_rail": {
           "name": "Agent rail",
-          "description": "On desktop, the rail lists the workspace and its primary agents (My Kortix first). An agent opens its own sidebar: New session, a Customize fold with its pages, and its sessions. The workspace opens the shared pages (Review, All sessions, Drive, Apps, Goals) and every Customize page."
+          "description": "On desktop, the rail lists My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings (Instructions, Triggers, Connectors, Skills, Files, Apps, More) and its sessions."
         },
         "agent_vault": {
           "name": "Kortix Vault",
@@ -1476,11 +1476,8 @@ const catalog = {
       "newAgentPrompt": "I want a new agent. Ask me what it should own and how we'll know it's done. Then propose it, and when I say yes, add it to kortix.yaml as an agent with every workspace app (connectors: all). Set primary: true, so it shows in the sidebar."
     },
     "agentRail": {
-      "navigation": "Workspace and agents",
-      "project": "Workspace",
-      "projectHint": "{name}: shared pages and Customize",
+      "navigation": "Agents and shared pages",
       "reviewCount": "Review, {count} waiting",
-      "shared": "Shared",
       "allSessions": "All sessions",
       "agentRows": {
         "instructions": "Instructions",
@@ -1490,9 +1487,7 @@ const catalog = {
         "files": "Files",
         "apps": "Apps",
         "subagents": "Subagents",
-        "people": "People",
-        "runtime": "Model and sandbox",
-        "advanced": "Advanced"
+        "people": "People"
       }
     }
   },

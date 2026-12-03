@@ -919,6 +919,12 @@ describe('P3.6 follow-up: a volume build reads only what it ships', () => {
       await expect(serve(w.project, treeId, V(2))).rejects.toThrow();
       expect(volumeOutcomeOf(w.projectId, V(2), 'project')).toBeUndefined();
       expect((await serve(w.project, treeId, V(2))).status).toBe(200);
+      // A read point the provider no longer keeps is no answer about the version either: 404 now, not remembered.
+      store = new MemoryConfigArchiveStore();
+      __clearVolumeTreesForTests();
+      fake.inject(/^list /, 410, 'read_point_gone', 1);
+      expect((await serve(w.project, treeId, V(2))).status).toBe(404);
+      expect((await serve(w.project, treeId, V(2))).status).toBe(200);
     } finally {
       sleep.mockRestore();
     }

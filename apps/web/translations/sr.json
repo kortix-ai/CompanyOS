@@ -3348,6 +3348,22 @@
       "repo": "Твоји агенти, вештине и меморија у једном репозиторијуму који је твој.",
       "approve": "Агенти раде посао. Ти одобраваш шта излази.",
       "worksWith": "Ради са алатима које твој тим већ користи"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Prijavite se na Kortix",
+        "signup": "Potvrdite svoj imejl",
+        "recovery": "Resetujte lozinku",
+        "invite": "Prihvatite pozivnicu",
+        "emailChange": "Potvrdite novi imejl"
+      },
+      "description": "Nastavite da biste završili. Ovaj korak sprečava bezbednosne skenere imejla da iskoriste vaš link pre vas.",
+      "continue": "Nastavi",
+      "continuing": "Nastavlja se…",
+      "invalid": {
+        "title": "Ovaj link je nepotpun",
+        "description": "Zatražite novi imejl sa stranice za prijavu."
+      }
     }
   },
   "onboarding": {

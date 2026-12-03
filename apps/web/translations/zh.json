@@ -3348,6 +3348,22 @@
       "repo": "你的智能体、技能和记忆，都在你拥有的一个仓库里。",
       "approve": "智能体完成工作，由你批准上线内容。",
       "worksWith": "与团队已在使用的工具协同工作"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "登录 Kortix",
+        "signup": "确认你的邮箱",
+        "recovery": "重置密码",
+        "invite": "接受邀请",
+        "emailChange": "确认新邮箱"
+      },
+      "description": "继续以完成操作。此步骤可防止邮件安全扫描程序在你之前使用你的链接。",
+      "continue": "继续",
+      "continuing": "正在继续…",
+      "invalid": {
+        "title": "此链接不完整",
+        "description": "请在登录页面重新请求一封邮件。"
+      }
     }
   },
   "onboarding": {

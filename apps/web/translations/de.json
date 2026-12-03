@@ -3348,6 +3348,22 @@
       "repo": "Deine Agenten, Skills und dein Wissen in einem Repo, das dir gehört.",
       "approve": "Agenten erledigen die Arbeit. Du gibst frei, was live geht.",
       "worksWith": "Funktioniert mit den Tools, die dein Team schon nutzt"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Bei Kortix anmelden",
+        "signup": "E-Mail-Adresse bestätigen",
+        "recovery": "Passwort zurücksetzen",
+        "invite": "Einladung annehmen",
+        "emailChange": "Neue E-Mail-Adresse bestätigen"
+      },
+      "description": "Klicke auf Weiter, um fortzufahren. Dieser Schritt verhindert, dass E-Mail-Sicherheitsscanner deinen Link vor dir verwenden.",
+      "continue": "Weiter",
+      "continuing": "Wird fortgesetzt…",
+      "invalid": {
+        "title": "Dieser Link ist unvollständig",
+        "description": "Fordere auf der Anmeldeseite eine neue E-Mail an."
+      }
     }
   },
   "onboarding": {

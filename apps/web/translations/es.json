@@ -3348,6 +3348,22 @@
       "repo": "Tus agentes, skills y memoria en un repositorio que es tuyo.",
       "approve": "Los agentes hacen el trabajo. Tú apruebas lo que se publica.",
       "worksWith": "Funciona con las herramientas que tu equipo ya usa"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Inicia sesión en Kortix",
+        "signup": "Confirma tu correo",
+        "recovery": "Restablece tu contraseña",
+        "invite": "Acepta tu invitación",
+        "emailChange": "Confirma tu nuevo correo"
+      },
+      "description": "Continúa para terminar. Este paso evita que los escáneres de seguridad del correo usen tu enlace antes que tú.",
+      "continue": "Continuar",
+      "continuing": "Continuando…",
+      "invalid": {
+        "title": "Este enlace está incompleto",
+        "description": "Solicita un nuevo correo desde la página de inicio de sesión."
+      }
     }
   },
   "onboarding": {

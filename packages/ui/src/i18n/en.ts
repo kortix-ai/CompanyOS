@@ -2112,6 +2112,22 @@ const catalog = {
       "repo": "Your agents, skills, and memory in one repo you own.",
       "approve": "Agents do the work. You approve what ships.",
       "worksWith": "Works with the tools your team already uses"
+    },
+    "emailLink": {
+      "title": {
+        "signIn": "Sign in to Kortix",
+        "signup": "Confirm your email",
+        "recovery": "Reset your password",
+        "invite": "Accept your invitation",
+        "emailChange": "Confirm your new email"
+      },
+      "description": "Continue to finish. This step keeps email security scanners from using your link before you do.",
+      "continue": "Continue",
+      "continuing": "Continuing…",
+      "invalid": {
+        "title": "This link is incomplete",
+        "description": "Request a new email from the sign-in page."
+      }
     }
   },
   "tools": {

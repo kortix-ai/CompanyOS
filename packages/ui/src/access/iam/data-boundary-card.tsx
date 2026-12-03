@@ -33,7 +33,7 @@ import { Switch } from '../../primitives/switch';
 import { successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
-import { WORKSPACE_DATA_BOUNDARY_QUERY } from '../../customize/sections/llm-provider/data-boundary-notice';
+import { WORKSPACE_DATA_BOUNDARY_QUERY } from './data-boundary-query';
 
 export const dataBoundaryQueryKey = (accountId: string) => ['account-data-boundary', accountId] as const;
 

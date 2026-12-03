@@ -9,7 +9,8 @@
  * - Flag on: `files` (one level, paged, and recursive), `files/content`,
  *   `files/raw`, `files/search`, `files/history`, `commits`, `commits/:sha`,
  *   `commits/:sha/diff` and `version-diff` answer git's shapes from the
- *   volume, with version ids where git has commit shas.
+ *   volume, with version ids where git has commit shas. A `files` entry
+ *   carries git's fields only: no `mode`, no size the listing does not name.
  * - A git sha `ref` still reads git; a branch name means the volume head.
  * - A path that is not on the volume answers as a missing path.
  * - `PUT files/content` answers 409 `served_from_config_volume`.
@@ -210,6 +211,33 @@ describe('file routes on a workspace served from its config volume', () => {
       })),
     );
     expect((await getJson(`/files?path=agents&ref=${V1}`)).body.map((e: { path: string }) => e.path)).toEqual(['agents/writer.md']);
+  });
+
+  test('the files answers carry the fields git answers carry: no mode, and no size a listing does not name', async () => {
+    /** The field names of each entry type, as `type: name name`. */
+    const fields = (entries: Array<Record<string, unknown>>) => [...new Set(entries.map((e) => `${e.type}: ${Object.keys(e).sort().join(' ')}`))].sort();
+    // The listing names permission bits for two files, as Platinum's does; git's answers carry none.
+    fake.modes.set('kortix.yaml', 0o644);
+    fake.modes.set('agents/writer.md', 0o755);
+    try {
+      const gitAll = await getJson(`/files?ref=${gitSha}`);
+      const volumeAll = await getJson('/files');
+      expect(fields(gitAll.body)).toEqual(['file: path size type']);
+      expect(fields(volumeAll.body)).toEqual(fields(gitAll.body));
+      expect(paths(volumeAll.body)).toContain('agents/writer.md');
+      const gitLevel = await getJson(`/files?depth=1&ref=${gitSha}`);
+      const volumeLevel = await getJson('/files?depth=1');
+      expect(fields(gitLevel.body.entries)).toEqual(['directory: path type', 'file: path size type']);
+      expect(fields(volumeLevel.body.entries)).toEqual(fields(gitLevel.body.entries));
+      expect(fields((await getJson('/files?depth=1&path=agents')).body.entries)).toEqual(['file: path size type']);
+    } finally {
+      fake.modes.delete('kortix.yaml');
+      fake.modes.delete('agents/writer.md');
+    }
+    // git leaves out the size of a blob its store does not hold; the volume leaves out a size its listing does not name.
+    const unsized = await asOther('/files?depth=1&path=zz');
+    expect(paths(unsized.body.entries)).toEqual(['zz/unsized.txt']);
+    expect(fields(unsized.body.entries)).toEqual(['file: path type']);
   });
 
   test('content and raw: a file read at version 1 and version 2 differs as saved; a branch name reads the head', async () => {

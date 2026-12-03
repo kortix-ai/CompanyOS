@@ -113,7 +113,8 @@ export async function listVolumeDirectory(
     const [name, ...rest] = entry.path.slice(base.length).split('/');
     const child = `${base}${name}`;
     if (rest.length) level.set(`${child}/`, { path: child, type: 'directory' });
-    else level.set(child, { path: child, type: 'file', ...(entry.size !== null ? { size: entry.size } : {}) });
+    // A size the listing does not name is left out, as git leaves out the size of a blob its store does not hold.
+    else level.set(child, { path: child, type: 'file', ...(entry.size !== null && Number.isFinite(entry.size) ? { size: entry.size } : {}) });
   }
   let all = [...level.values()].sort((a, b) => byteOrder(entryKey(a), entryKey(b)));
   if (opts.visible) all = all.filter((entry) => opts.visible!(entry.path));
@@ -123,10 +124,15 @@ export async function listVolumeDirectory(
   return { entries, truncated, commit: files.at, nextKey: truncated ? entryKey(entries.at(-1)!) : null };
 }
 
-/** Every file under `path` (all files without one) at the request's version, as `listRepoFiles` answers it, with sizes. */
+/**
+ * Every file under `path` (all files without one) at the request's version, as
+ * `listRepoFiles` answers it, with sizes. Only git's fields: the `mode` a
+ * volume listing names is left out.
+ */
 export async function listVolumeFiles(files: VolumeFiles, path: string | null | undefined): Promise<ProjectFileEntry[]> {
   const prefix = normalizeTreePath(path ?? null);
-  return files.source.readTree({ at: files.at, ...(prefix ? { prefix } : {}) });
+  const tree = await files.source.readTree({ at: files.at, ...(prefix ? { prefix } : {}) });
+  return tree.map((entry) => ({ path: entry.path, type: entry.type, size: entry.size }));
 }
 
 // ─── search ──────────────────────────────────────────────────────────────────

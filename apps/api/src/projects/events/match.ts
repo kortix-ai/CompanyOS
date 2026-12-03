@@ -36,6 +36,8 @@ import { changeRequestFireKey, changeRequestMatches, type MergedChangeRequest } 
 import { triggerFilterMatches } from '../lib/trigger-payload';
 import type { GitTriggerSpec } from '../trigger-types';
 import type { HandlerRun } from './handler-runs';
+import { typeSegment } from './producers';
+import { listenedApp } from '../lib/app-event-types';
 
 /** Trigger types the router matches against events. Every other type is bound by its source. */
 export const MATCHED_TRIGGER_TYPES = ['log', 'app', 'change_request'] as const;
@@ -71,17 +73,30 @@ export async function loadMatchedHandlers(projectId: string): Promise<Handler[]>
 
 // ── `type: log` ─────────────────────────────────────────────────────────────
 
-/** True when the event is one the trigger names: a type glob, then the source and subject globs. */
-export function logTriggerMatches(spec: Pick<GitTriggerSpec, 'log'>, event: Pick<WorkspaceEvent, 'type' | 'source' | 'subject'>): boolean {
+/**
+ * True when the event is one the trigger names: a type glob, then the source
+ * and subject globs. Kortix's own report about an App (`app.<slug>.crashed`,
+ * data `platform: true`) reaches only a trigger that names that exact type:
+ * `app.<slug>.*` hears the App, not what Kortix says about it.
+ */
+export function logTriggerMatches(spec: Pick<GitTriggerSpec, 'log'>, event: Pick<WorkspaceEvent, 'type' | 'source' | 'subject'> & { data?: unknown }): boolean {
   const log = spec.log;
   if (!log || !anyGlobMatches(log.types, event.type)) return false;
+  if ((event.data as { platform?: unknown } | undefined)?.platform === true && !log.types.includes(event.type)) return false;
   if (log.source && !globMatches(log.source, event.source)) return false;
   if (log.subject && !globMatches(log.subject, event.subject ?? '')) return false;
   return true;
 }
 
-/** The fire payload of a log trigger: the whole event under `event`. */
+/**
+ * The fire payload of a log trigger: the whole event under `event`. An App's
+ * event reads as the App sent it: `event.name` is its name, `event.data` what
+ * it posted, `app.slug` the App. A merge's data is under `change_request` too.
+ * So a prompt reads `{{ event.data.<field> }}` and `{{ change_request.number }}`
+ * whether it was written for an App or merge trigger or for an Event trigger.
+ */
 export function logEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent, firedAt: Date): Record<string, unknown> {
+  const app = appEventData(event);
   return {
     event: {
       id: event.id,
@@ -90,13 +105,17 @@ export function logEventPayload(spec: GitTriggerSpec, event: WorkspaceEvent, fir
       source: event.source,
       subject: event.subject,
       time: event.time,
-      data: event.data,
+      ...(app
+        ? { name: app.name, data: app.payload ?? {}, emitted_at: event.time, ...(app.test ? { test: true } : {}), ...(app.platform ? { platform: true } : {}) }
+        : { data: event.data }),
       actor: event.actor,
       session_id: event.session_id,
       caused_by: event.caused_by,
       root_id: event.root_id,
       depth: event.depth,
     },
+    ...(app ? { app: { slug: app.app } } : {}),
+    ...(event.type === 'change_request.merged' ? { change_request: event.data } : {}),
     trigger: { slug: spec.slug, type: 'log', kind: 'git' },
     fired_at: firedAt.toISOString(),
   };
@@ -312,7 +331,8 @@ export async function matchEvent(
     run.payload = withheldEventPayload(spec, event);
     if (event.depth >= EVENT_MAX_DEPTH) {
       run.skip = `event ${event.id} is ${event.depth} hops from its root (limit ${EVENT_MAX_DEPTH}): a loop guard held it`;
-    } else if (spec.type === 'app' && !app?.test) {
+    } else if (app && !app.test && (spec.type === 'app' || listenedApp(spec) === typeSegment(app.app))) {
+      // The App's event rate, whichever shape of trigger hears it.
       run.skip = await appRateSkip(projectId, handler, now);
     }
     // The emitter may not start, through a handler, an agent it may not run itself.

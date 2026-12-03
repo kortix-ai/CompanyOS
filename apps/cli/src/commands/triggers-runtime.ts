@@ -17,6 +17,7 @@ import {
   takeFlagBool,
   takeFlagValue,
 } from '../command-helpers.ts';
+import { appEventType } from './triggers-manifest.ts';
 import { C, formatUtcInstant, pad, status } from '../style.ts';
 
 export const RUNTIME_HELP = `Runtime triggers (no kortix.yaml commit):
@@ -164,8 +165,9 @@ function sourceOf(flags: Record<string, string | undefined>): CreateRuntimeTrigg
     return { type: 'event', connector: flags.connector, event: flags.event, ...(config ? { config } : {}) };
   }
   if (on === 'app') {
+    // An Event source on the App's events, the same as --on log --event "app.<slug>.*".
     if (!flags.app) return '--app <slug> for --on app';
-    return { type: 'app', app: flags.app, ...(flags.expectEventWithin ? { expect_event_within: flags.expectEventWithin } : {}) };
+    return { type: 'log', event: appEventType(flags.app, flags.event), ...(flags.expectEventWithin ? { expect_event_within: flags.expectEventWithin } : {}) };
   }
   if (on === 'log') {
     if (!flags.event) return '--event <type> for --on log, e.g. --event "sales.*"';
@@ -178,7 +180,16 @@ function sourceOf(flags: Record<string, string | undefined>): CreateRuntimeTrigg
     };
   }
   if (on === 'cr-merged' || on === 'change_request') {
-    return { type: 'change_request', ...(flags.cr ? { cr_id: flags.cr } : {}), ...(flags.base ? { base: flags.base } : {}) };
+    // An Event source on change_request.merged, narrowed to one request (its number is the
+    // event's subject, `cr:<n>`; an id is in its data) or to one base branch.
+    const cr = flags.cr?.trim().replace(/^#/, '');
+    const byNumber = cr !== undefined && /^[0-9]+$/.test(cr);
+    const filter = { ...(cr && !byNumber ? { 'event.data.cr_id': cr } : {}), ...(flags.base ? { 'event.data.base_ref': flags.base } : {}) };
+    return {
+      type: 'log', event: 'change_request.merged',
+      ...(byNumber ? { subject: `cr:${cr}` } : {}),
+      ...(Object.keys(filter).length > 0 ? { filter } : {}),
+    };
   }
   return `--on schedule, webhook, event, app, cr-merged or log (got "${on}")`;
 }

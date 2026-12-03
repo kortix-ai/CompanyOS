@@ -397,13 +397,11 @@ function wakeFlags(args: Record<string, any>): { flags: string[]; condition: str
   if (on === 'app_event') {
     const app = word(args, 'app', 'the App slug')
     if (isError(app)) return app
-    // The CLI wakes on every event the App emits (`--on app` has no event filter): the text names the one that matters.
+    // `--on app` is an Event source on the App's events (`app.<slug>.<event>`, or every one of them).
     const event = args.event === undefined || args.event === '' ? null : word(args, 'event', 'the App event name')
     if (isError(event)) return event
-    const flags = ['--on=app', `--app=${app}`, ...within]
-    return event
-      ? { flags, condition: `App ${app} sends ${event}`, extra: ` (This wakes on every event from App ${app}; act only on "${event}" and end the turn on any other.)` }
-      : { flags, condition: `App ${app} sends an event` }
+    const flags = ['--on=app', `--app=${app}`, ...(event ? [`--event=${event}`] : []), ...within]
+    return { flags, condition: event ? `App ${app} sends ${event}` : `App ${app} sends an event` }
   }
   return { error: `\`on\` must be one of: ${WAKE_ON.join(', ')}.` }
 }

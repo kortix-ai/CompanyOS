@@ -32,10 +32,20 @@ Everything is an event. Events differ only in their emitter:
    origin as a small label, never as a group or a kind.
 2. **No Sources tab.** A trigger's detail shows its emitter's health (clock:
    next run; webhook: last call; connector: last event, login state).
-3. **`app` and `change_request` trigger types are removed** from the composer,
-   the CLI, the docs and the skills. Old kortix.yaml entries and runtime rows
-   keep working: they parse as an Event trigger on the same events, and their
-   prompts keep their variables (`{{ change_request.number }}`, `{{ app.* }}`).
+3. **`app` and `change_request` trigger kinds are removed** from the composer,
+   the CLI, the docs and the skills. Nothing is migrated: stored rows and
+   kortix.yaml entries of those types keep running as they are. The App-only
+   features move onto Event triggers on `app.<slug>.…` instead
+   (`apps/api/src/projects/lib/app-trigger-rows.ts`): the silence alert
+   (`expect_event_within`), the crash alert, test events and the App event
+   rate. A `*` never hears Kortix's own report about an App
+   (`app.<slug>.crashed|silent|recovered`); a trigger naming the exact type
+   does. The CLI writes the Event form for `--type app`, `--on app` and
+   `--on cr-merged`.
+   Payload rule: on an Event trigger an App's event reads as the App sent it
+   (`event.data` = what it posted, `event.name`, `event.emitted_at`,
+   `app.slug`), and a merge's data is also under `change_request`, so prompts
+   written for the old kinds work unchanged.
 4. **Do** stays: run an agent (new session, a keyed session or a pinned one) or
    call an App. `call` to any URL and `person` are phase 4 of
    `architecture.md`, not this branch.
@@ -43,9 +53,9 @@ Everything is an event. Events differ only in their emitter:
 
 ## Scope
 
-- API: fold `app`/`change_request` into `log` at parse (manifest + runtime
-  rows), keep their payload keys, the App rate window and the per-request fire
-  key. `@kortix/sdk` keeps the old union members `@deprecated` (no break).
+- API: generalize the App features to Event triggers (above); runtime log
+  sources take `filter` and `expect_event_within`. `@kortix/sdk` keeps the old
+  union members `@deprecated` (no break) and adds `UpdateProjectTriggerInput.type`.
 - UI: the composer (one When, emitter rows, origin labels, preview), the
   trigger list and tile (`<event or schedule> → <do>`), the detail sheet
   (emitter health), edit of every existing trigger.

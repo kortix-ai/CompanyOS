@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1886,
-  "aliases": 738,
+  "count": 1898,
+  "aliases": 744,
   "routes": [
     {
       "method": "GET",
@@ -961,6 +961,11 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
+      "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
       "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
@@ -3732,6 +3737,31 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/evals/tasks/:taskId/results",
       "aliasOf": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events",
+      "aliasOf": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/events",
+      "aliasOf": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/:eventId",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/stream",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/types",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/types"
     },
     {
       "method": "PATCH",
@@ -6726,6 +6756,26 @@
       "path": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/types"
+    },
+    {
       "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/experimental"
     },
@@ -7511,6 +7561,10 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
     {

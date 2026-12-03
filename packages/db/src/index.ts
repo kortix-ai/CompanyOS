@@ -172,7 +172,6 @@ export {
   accountDeletionRequests,
   freeCreditClaims,
   retentionErasures,
-  dpaAgreements,
   creditPurchases,
   // Mobile push notification device tokens
   pushDeviceTokens,

@@ -113,6 +113,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const isSingle = questions.length === 1 && !questions[0].multiple;
 
     const [tab, setTab] = useState(0);
+    // The question and its options share one scroll region: each question
+    // starts at its top, never at the last one's offset.
+    const panelRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      panelRef.current?.scrollTo?.({ top: 0 });
+    }, [tab]);
     const [answers, setAnswers] = useState<QuestionAnswer[]>(() => questions.map(() => []));
     const [replying, setReplying] = useState(false);
     const submitting = useRef(false);
@@ -466,6 +472,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             never gets a scroll box of its own inside the card. Minimized, it
             stays mounted (hidden) so `aria-controls` resolves. */}
         <div
+          ref={panelRef}
           id={`${request.id}-panel`}
           hidden={collapsed}
           aria-label={isSingle ? undefined : tI18nComplete.raw('text9a72221a2747')}

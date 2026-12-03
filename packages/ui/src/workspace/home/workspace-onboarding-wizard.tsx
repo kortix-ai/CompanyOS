@@ -123,7 +123,10 @@ function WorkspaceOnboardingWizardState({
   // Inviting is offered to a person who may invite members, unless `/signup`
   // heard they work alone.
   const solo = useSyncExternalStore(noSubscription, readSignupSolo, notSolo);
-  const canInvite = useCan({ accountId: project.account_id }, "member.invite").allowed === true;
+  // While the probe answers, the step counts: Apps never offers "Open
+  // workspace" to a person the invite step is about to appear for.
+  const invitePermission = useCan({ accountId: project.account_id }, "member.invite");
+  const canInvite = invitePermission.allowed === true || invitePermission.isLoading;
 
   const models = useWorkspaceModels(projectId);
   const apps = useWorkspaceApps(projectId);

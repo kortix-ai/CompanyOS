@@ -347,6 +347,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'GET …/email/installation answers null and …/email/mode `enabled: false`; the Resend webhook ignores the project\'s inboxes; ' +
       'channel materialize and sync drop the email connector; the catalog hides native:email.',
   },
+  {
+    key: 'phone_channel',
+    name: 'Phone channel',
+    description:
+      'Give the agent a phone number on Telnyx: texts and calls to it start and continue sessions, and the agent texts, calls, presses keys, transfers and talks live from the number. Buy one through Kortix, or bring your own Telnyx API key. Off, the workspace keeps its numbers: texts and calls to them are ignored, and a number can still be removed.',
+    stability: 'experimental',
+    // Experimental (Marko, 2026-12-02): Settings marks the row "Not recommended
+    // yet" until US texting (10DLC) and per-workspace carrier accounts land.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: …/channels/phone/* answer 403 `feature_disabled` except listing and removing a number; the Telnyx webhook ignores the ' +
+      'project\'s numbers and rejects their incoming calls; the agent\'s phone actions answer 403; a call\'s audio stream is refused; ' +
+      'channel materialize and sync drop the phone connector; the catalog hides native:phone.',
+  },
   // `session_log` graduated (2026-10-22, P8.2): the session log is every session's
   // saved history and the v1 transcript mirror is no longer read. No flag and no
   // operator lever. A stored `experimental.session_log` override is inert.
@@ -709,10 +726,17 @@ const FLAGS: readonly FeatureFlagDef[] = [
     catalogHidden: true,
     enforcement: 'behavioral',
     enforcementNote:
-      'BEHAVIORAL, but NO FEATURE CODE READS THE FLAG YET. ' + GENERIC_SURFACES_NOTE + ' The reader that ' +
-      'moves a workspace\'s config to the volume is plan task P3.4. KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      'BEHAVIORAL: on, with a config volume head, the workspace\'s config reads come from its config volume ' +
+      '(`configSourceFor`, projects/config-source/index.ts). A session created then records the volume version its ' +
+      'agent roster was read at (`project_sessions.metadata.config_version`); only the create compile reads it. ' +
+      'Restart, open and reload compile at the session\'s `base_ref`: the current head, or git when the flag is off. ' +
+      'Until plan task P4 writes to the volume, a workspace served from its volume refuses every config write to its ' +
+      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges, git pushes); to make ' +
+      'an urgent change an operator turns the flag off, and reads return to git, which equals the volume because no ' +
+      'write landed after the import. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
-      'for every project, whatever is stored), unset leaves it to each project (default off).',
+      'for every project, whatever is stored), unset leaves it to each project (default off). With the switch off, ' +
+      'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
   },
   {
     key: 'change_request_automerge',
@@ -881,7 +905,9 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * KORTIX_CONFIG_VOLUMES: `on` (or 1/true/yes) makes `config_volume` the
  * default for a project without its own choice; `off` (or 0/false/no) is the
  * kill switch: the flag resolves off for every project; unset or anything else
- * leaves it to each project (default off).
+ * leaves it to each project (default off). With `off`, a read at a config
+ * volume version id (`vc_…`, a session or release pinned to one) still reaches
+ * Platinum, because git cannot serve that version (`configSourceFor`).
  */
 export function configVolumesSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_CONFIG_VOLUMES ?? '').trim().toLowerCase();

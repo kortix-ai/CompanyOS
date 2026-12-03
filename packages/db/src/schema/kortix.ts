@@ -2155,6 +2155,9 @@ export const projectSessions = kortixSchema.table(
     connectorBindingsInheritUnbound: boolean('connector_bindings_inherit_unbound')
       .default(false)
       .notNull(),
+    // `config_version`: the config volume version id (`vc_…`) a session created
+    // on a workspace served from its config volume reads its config at; absent
+    // for a session git serves (apps/api `SESSION_CONFIG_VERSION_KEY`).
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -3375,6 +3378,94 @@ export const chatThreads = kortixSchema.table(
     index('idx_chat_threads_project').on(table.projectId),
     index('idx_chat_threads_session').on(table.sessionId),
   ],
+);
+
+// The phone channel (`kortix_phone`): every text message and call of a
+// workspace's numbers. A number is an account of the connector
+// (`connector_connections`, metadata `phone_number`). Rows are the
+// conversation history the agent reads and the source of the 1:1 usage
+// charge: `cost_usd` is what Telnyx billed, `charged_at` when the wallet took it.
+export const phoneMessages = kortixSchema.table(
+  'phone_messages',
+  {
+    messageId: uuid('message_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull(),
+    /** Our number, E.164. */
+    number: varchar('number', { length: 20 }).notNull(),
+    /** The other party, E.164. */
+    counterpart: varchar('counterpart', { length: 20 }).notNull(),
+    direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
+    providerMessageId: text('provider_message_id').notNull(),
+    text: text('text').notNull().default(''),
+    media: jsonb('media').notNull().default([]).$type<Array<{ url: string; content_type: string | null; size: number | null }>>(),
+    status: varchar('status', { length: 32 }).notNull(),
+    error: text('error'),
+    parts: integer('parts'),
+    sessionId: text('session_id'),
+    costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+    chargedAt: timestamp('charged_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_phone_messages_provider').on(table.providerMessageId),
+    index('idx_phone_messages_conversation').on(table.projectId, table.number, table.counterpart, table.createdAt),
+  ],
+);
+
+export const phoneCalls = kortixSchema.table(
+  'phone_calls',
+  {
+    callId: uuid('call_id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    connectionId: uuid('connection_id').notNull(),
+    number: varchar('number', { length: 20 }).notNull(),
+    counterpart: varchar('counterpart', { length: 20 }).notNull(),
+    direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
+    /** agent: the session's voice talks; stream: audio to a client WebSocket; forward; voicemail. */
+    mode: varchar('mode', { length: 16 }).notNull(),
+    status: varchar('status', { length: 16 }).notNull(),
+    callControlId: text('call_control_id').notNull(),
+    callSessionId: text('call_session_id'),
+    callLegId: text('call_leg_id'),
+    sessionId: text('session_id'),
+    hangupCause: varchar('hangup_cause', { length: 64 }),
+    /** human, machine or not_sure, when answering-machine detection ran. */
+    answeredBy: varchar('answered_by', { length: 16 }),
+    recordings: jsonb('recordings').notNull().default([]).$type<Array<{ id: string; duration_ms: number | null; at: string }>>(),
+    transcript: jsonb('transcript').notNull().default([]).$type<Array<{ who: 'caller' | 'agent' | 'recording'; text: string; at: string }>>(),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    costUsd: numeric('cost_usd', { precision: 14, scale: 6 }),
+    chargedAt: timestamp('charged_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_phone_calls_call_control').on(table.callControlId),
+    index('idx_phone_calls_project').on(table.projectId, table.number, table.createdAt),
+  ],
+);
+
+// One row per Telnyx detail record charged to a workspace: the 1:1 audit
+// trail of phone usage (`channels/phone/billing.ts`). The record id is the
+// wallet's idempotency key, so a record is charged once.
+export const phoneUsageCharges = kortixSchema.table(
+  'phone_usage_charges',
+  {
+    recordId: text('record_id').primaryKey(),
+    recordType: varchar('record_type', { length: 32 }).notNull(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    amountUsd: numeric('amount_usd', { precision: 14, scale: 6 }).notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    chargedAt: timestamp('charged_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_phone_usage_charges_project').on(table.projectId, table.occurredAt)],
 );
 
 // Short-lived chat messages parked server-side until the sender acts: Slack
@@ -5531,9 +5622,17 @@ export const gatewayApiKeys = kortixSchema.table(
   ],
 );
 
+/**
+ * Who a gateway budget caps (KRTX-1843): the whole project, one member, every
+ * session of one agent (`subject_agent_name`), or the shared spend of one
+ * account group's members (`subject_group_id`). Every applicable budget binds;
+ * the gate checks them narrowest first (`apps/api/src/llm-gateway/budgets.ts`).
+ */
 export const gatewayBudgetScopeEnum = kortixSchema.enum('gateway_budget_scope', [
   'project',
   'member',
+  'agent',
+  'group',
 ]);
 export const gatewayBudgetPeriodEnum = kortixSchema.enum('gateway_budget_period', [
   'day',
@@ -5554,6 +5653,10 @@ export const gatewayBudgets = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     scope: gatewayBudgetScopeEnum('scope').notNull(),
     subjectUserId: uuid('subject_user_id'),
+    /** scope 'agent': the agent whose sessions (`project_sessions.agent_name`) this budget caps. */
+    subjectAgentName: text('subject_agent_name'),
+    /** scope 'group': the account group whose members' summed spend this budget caps. */
+    subjectGroupId: uuid('subject_group_id').references(() => accountGroups.groupId, { onDelete: 'cascade' }),
     limitUsd: numeric('limit_usd', { precision: 12, scale: 4 }).notNull(),
     period: gatewayBudgetPeriodEnum('period').default('month').notNull(),
     action: gatewayBudgetActionEnum('action').default('block').notNull(),

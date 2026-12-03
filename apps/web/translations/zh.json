@@ -1407,11 +1407,15 @@
         },
         "agent_rail": {
           "name": "智能体栏",
-          "description": "在桌面端，侧栏列出工作区及其主要智能体（My Kortix 在最前）。点击智能体会打开它自己的侧边栏：新建会话、包含其页面的自定义折叠区，以及它的会话。点击工作区会打开共享页面（审阅、所有会话、Drive、应用、目标）和所有自定义页面。"
+          "description": "在桌面端，侧栏列出工作区、My Kortix 和主要智能体、共享页面（审阅、所有会话、Drive、应用、目标）以及自定义。点击智能体会打开它自己的侧边栏：新建会话，紧接其下是它的设置（指令、触发器、连接器、技能、更多），然后是它的会话。"
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "面向智能体的密码管理器，类似 1Password：每个智能体都有自己的保险库，存放登录信息、密码、双重验证密钥、恢复码和安全笔记，在 Kortix 中加密保存，并用它们登录网站。"
+        },
+        "phone_channel": {
+          "name": "电话渠道",
+          "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
         }
       },
       "channelsSwitch": {
@@ -1844,6 +1848,7 @@
         "discord": "Discord",
         "teams": "Teams",
         "email": "电子邮件",
+        "phone": "电话",
         "scheduled": "已计划",
         "webhook": "Webhook",
         "event": "连接器事件",
@@ -2008,23 +2013,17 @@
       "newAgentPrompt": "我想要一个新的智能体。先问我它应该负责什么，以及我们如何判断它已完成。然后提出方案，在我同意后，把它作为拥有工作区所有应用（connectors: all）的智能体添加到 kortix.yaml。请设为 primary: true，使它出现在侧边栏中。"
     },
     "agentRail": {
-      "navigation": "工作区和智能体",
-      "project": "工作区",
-      "projectHint": "{name}：共享页面和自定义",
+      "navigation": "智能体和共享页面",
       "reviewCount": "审阅，{count} 项待处理",
-      "shared": "共享",
       "allSessions": "所有会话",
       "agentRows": {
         "instructions": "指令",
         "triggers": "触发器",
         "connectors": "连接器",
         "skills": "技能",
-        "files": "文件",
         "apps": "应用",
         "subagents": "子智能体",
-        "people": "成员",
-        "runtime": "模型和沙盒",
-        "advanced": "高级"
+        "people": "成员"
       }
     }
   },
@@ -3014,7 +3013,7 @@
         },
         "dpa": {
           "question": "我可以签署数据处理协议（DPA）吗？",
-          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 法律”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
+          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 安全”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
         },
         "computer": {
           "question": "云计算机何时消耗积分？",
@@ -3342,12 +3341,21 @@
       "errorBody": "请先在浏览器标签页中登录 Kortix，然后重新打开此面板。",
       "signIn": "登录"
     },
-    "story": {
-      "label": "关于 Kortix CompanyOS",
-      "outcome": "交给它一个目标，AI 智能体全天候执行。",
-      "repo": "你的智能体、技能和记忆，都在你拥有的一个仓库里。",
-      "approve": "智能体完成工作，由你批准上线内容。",
-      "worksWith": "与团队已在使用的工具协同工作"
+    "emailLink": {
+      "title": {
+        "signIn": "登录 Kortix",
+        "signup": "确认你的邮箱",
+        "recovery": "重置密码",
+        "invite": "接受邀请",
+        "emailChange": "确认新邮箱"
+      },
+      "description": "继续以完成操作。此步骤可防止邮件安全扫描程序在你之前使用你的链接。",
+      "continue": "继续",
+      "continuing": "正在继续…",
+      "invalid": {
+        "title": "此链接不完整",
+        "description": "请在登录页面重新请求一封邮件。"
+      }
     }
   },
   "onboarding": {
@@ -21670,7 +21678,6 @@
       "text7085530253b0": "此邮箱未经验证：此服务器不通过邮件确认注册，因此该地址属于最先注册的人。只有在你知道是谁注册的情况下，才将其设为管理员。",
       "text56b85b1967c1": "工作区 · 法律",
       "text0d26fd7a76f6": "dpa 数据处理协议 数据处理附录 data processing addendum gdpr 法律 合同 签署 签名 隐私",
-      "textb63ea0e1cfef": "DPA 规定了 Kortix 为此工作区处理个人数据的条件。签署是可选的。",
       "text077a293d1263": "空间",
       "text8c9a5554b30d": "发生 {event} 时",
       "textc6a4816e72a9": "当 {subject} 发生“{event}”时，{agent} 会执行你的指令。",
@@ -21686,6 +21693,7 @@
       "text090d928adff1": "搜索事件触发器",
       "text35576b2f227e": "还没有事件触发器",
       "text3eca5ea78f9c": "创建一个，在此工作区记录到事件时运行智能体。",
+      "textPhoneChannel": "电话",
       "triggerOnCall": "调用时"
     },
     "publicShareConfirm": {
@@ -22161,7 +22169,12 @@
     "estimateInfoLabel": "关于此估算",
     "estimateDetail": "成功的模型调用按公开标价计价。失败的请求和没有已知价格的模型不计价。",
     "estimateRateVersion": "价格表:{version}",
-    "llmEstimateLabel": "LLM 估算:"
+    "llmEstimateLabel": "LLM 估算:",
+    "agentCaps": "智能体上限",
+    "agentCapsHint": "该智能体的所有会话（积分）",
+    "groupCaps": "群组上限",
+    "groupCapsHint": "群组全体成员合计（积分）",
+    "capsCompose": "适用于请求的每个上限都会生效。范围最窄的先检查：智能体、成员、群组，然后是工作区。"
   },
   "triggerComposer": {
     "programInputPlaceholder": "留空：程序以 JSON 读取触发器数据",
@@ -22357,6 +22370,14 @@
     "partsTitle": "数据位置",
     "incomplete": "{count, plural, other {仍有 # 项在欧盟以外。}}",
     "blockersTitle": "请先移除这些",
+    "blockedDescription": "请先移除下面的{count, plural, other {# 项}}。之后即可开启。",
+    "deleteAction": "删除会话",
+    "deleteTitle": "删除{count, plural, other {# 个会话}}？",
+    "deleteDescription": "这些会话的沙盒运行在欧盟以外。其中正在运行的工作会停止。你可以在 30 天内从“最近删除”中恢复每个会话。",
+    "deleteConfirm": "删除会话",
+    "deletedToast": "已删除{count, plural, other {# 个会话}}",
+    "notDeletedToast": "{count, plural, other {# 个会话}}未被删除。只有会话的所有者或工作区管理员可以删除会话。",
+    "deleteFailed": "无法删除会话",
     "states": {
       "in_eu": "在欧盟内",
       "blocked": "已关闭",
@@ -22859,8 +22880,9 @@
     "vaultRecoveryCodes": "{count, plural, other {# 个恢复码}}",
     "vaultRemove": "移除",
     "vaultAddTitle": "为 {agent} 添加登录信息",
-    "vaultAddDescription": "智能体用于登录的网站、账号和密码。只填一条安全笔记也可以。",
+    "vaultAddDescription": "智能体登录所用的登录信息：密码、双重验证密钥和恢复码，以及笔记或其他秘密。",
     "vaultSite": "网站",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "账号",
     "vaultLoginPlaceholder": "邮箱或用户名",
     "vaultPassword": "密码",
@@ -22887,7 +22909,53 @@
     "vaultName": "名称",
     "vaultNamePlaceholder": "办公室 Wi-Fi",
     "vaultKeepPassword": "留空即保留已保存的密码",
-    "vaultKeepNote": "留空即保留已保存的笔记"
+    "vaultKeepNote": "留空即保留已保存的笔记",
+    "phoneHeroTitle": "给智能体一个电话号码",
+    "phoneHeroLede": "人们给这个号码发短信、打电话。智能体会接听、回复、拨打电话、按键并转接通话。",
+    "phoneGateName": "电话",
+    "phoneGateDescription": "给智能体一个电话号码：短信和电话都能找到它，它也会用短信和电话回复。",
+    "mockPhoneContact": "Maya",
+    "mockPhoneAsk": "能把我下午 3 点的安排改到周五吗？",
+    "mockPhoneReply": "已完成。周五下午 3 点已预订，新的邀请已发到你的收件箱。",
+    "vaultSiteHint": "域名或登录页面。智能体凭此找到登录信息。",
+    "vaultTabLogin": "登录",
+    "vaultTabTwoFactor": "双重验证",
+    "vaultTabNoteFields": "笔记和字段",
+    "vaultQrTooLarge": "图片超过 5 MB。",
+    "vaultTwoFactorRemoving": "保存时将移除双重验证。",
+    "vaultTwoFactorOnCounter": "双重验证已开启：计数器验证码，{digits} 位。",
+    "vaultTwoFactorOnTime": "双重验证已开启：基于时间的验证码，{digits} 位。",
+    "vaultUndo": "撤销",
+    "vaultRemoveTwoFactor": "移除双重验证",
+    "vaultReplaceKey": "替换密钥",
+    "vaultSetupKey": "设置密钥或 otpauth 链接",
+    "vaultSetupKeyHint": "网站在“无法扫描二维码？”下显示的密钥，或 otpauth:// 链接。也可以上传二维码截图。",
+    "vaultSetupKeyPlaceholder": "粘贴密钥或链接",
+    "vaultClearQr": "移除二维码图片",
+    "vaultUploadQr": "上传二维码",
+    "vaultRecoveryCodesLabel": "恢复码",
+    "vaultRecoveryCodesPlaceholder": "每行一个恢复码",
+    "vaultRecoveryCodesReplace": "{count, plural, other {已保存 # 个未使用的恢复码。}}新的恢复码会替换整组。",
+    "vaultRecoveryCodesHint": "每行一个，与网站显示的完全一致。只有在验证码都无效时，智能体才会使用一个。",
+    "vaultSecretFields": "其他秘密",
+    "vaultFieldName": "字段名称",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "{name} 的值",
+    "vaultFieldRemoving": "保存时将移除",
+    "vaultKeepValue": "留空即保留已保存的值",
+    "vaultRemoveField": "移除 {name}",
+    "vaultAddField": "添加字段",
+    "vaultSecretFieldsHint": "API 密钥、PIN、安全问题答案。名称可见；值不会再显示。",
+    "vaultSetupCodeTitle": "完成开启双重验证",
+    "vaultSetupCodeDescription": "现在在网站上输入此验证码。只显示一次。",
+    "vaultCopyCode": "复制验证码",
+    "vaultSetupCodeCounter": "计数器验证码：只能使用一次。",
+    "vaultSetupCodeExpires": "还剩 {seconds, plural, other {# 秒}}有效",
+    "vaultSetupCodeExpired": "此验证码已过期。重新保存密钥可获取新验证码，或让智能体获取新的验证码。",
+    "vaultDone": "完成",
+    "vaultHas2faCounter": "2FA（计数器）",
+    "vaultSavedByAgent": "由 {agent} 保存",
+    "vaultMyKortix": "My Kortix（你的）"
   },
   "connectMcp": {
     "title": "通过 MCP 连接 Kortix",
@@ -25934,6 +26002,65 @@
     "removeKeeps": "从 Kortix 中移除该账户。{address} 仍保留在你的 Resend 账户中。",
     "removed": "收件箱已移除"
   },
+  "phoneNumbers": {
+    "defaultLabel": "电话",
+    "addTitle": "添加电话号码",
+    "addDescription": "为账户命名并选择谁可以使用，然后选择号码。",
+    "labelHint": "人和智能体看到的这个号码的名称。",
+    "nameFirst": "请先为账户命名。",
+    "sourceManaged": "通过 Kortix 购买号码",
+    "sourceManagedHint": "Kortix 在其运营商账户上购买。工作区积分支付开通费、每 30 天的月租以及短信和通话。",
+    "sourceOwn": "使用你自己的 Telnyx 账户",
+    "sourceOwnHint": "Kortix 将你 Telnyx 账户中的号码接入这里，或在那里购买新号码。Telnyx 直接向你收费。",
+    "apiKeyLabel": "Telnyx API 密钥",
+    "apiKeyPlaceholder": "KEY…",
+    "ownNumberLabel": "你 Telnyx 账户中的号码",
+    "ownNumberHint": "留空则在你的 Telnyx 账户中购买新号码。",
+    "country": "国家",
+    "typeLabel": "类型",
+    "typeLocal": "本地",
+    "typeTollFree": "免费电话",
+    "areaCode": "区号",
+    "search": "搜索",
+    "noMatches": "没有匹配的号码。请换一个区号。",
+    "pickNumber": "选择号码",
+    "addNumber": "添加号码",
+    "added": "{number} 已就绪。",
+    "homeManaged": "Kortix",
+    "homeOwn": "你的 Telnyx 账户",
+    "settingsMenu": "号码设置",
+    "settingsTitle": "{number} 的设置",
+    "settingsDescription": "来电如何处理、谁能联系到智能体，以及智能体可以主动联系谁。",
+    "callsLabel": "打到这个号码的电话",
+    "callsAgent": "由智能体接听",
+    "callsStream": "串流到智能体自己的服务器",
+    "callsForward": "转接到其他号码",
+    "callsVoicemail": "语音信箱",
+    "callsReject": "拒接来电",
+    "forwardTo": "转接到",
+    "streamPort": "服务器端口",
+    "streamPortHelp": "通话音频会发送到智能体在其会话中于此端口运行的 WebSocket 服务器（PCM16，16 kHz）。",
+    "greeting": "语音信箱问候语",
+    "greetingPlaceholder": "你好，请在提示音后留言。",
+    "outboundLabel": "首次联系",
+    "outboundReplies": "仅回复：智能体只给先联系过这个号码的人发短信和打电话",
+    "outboundAny": "任何号码：智能体可以主动给任何人发短信和打电话",
+    "restrictedLabel": "只有这些号码能联系到智能体",
+    "restrictedHint": "每行一个号码，例如 +14155550123。",
+    "saved": "已保存。",
+    "invalidNumber": "{value} 不是电话号码。请使用 +14155550123 格式。",
+    "invalidPort": "{value} 不是 1024 到 65535 之间的端口。",
+    "removeReleases": "{number} 将退还给运营商，无法恢复。",
+    "removeKeeps": "{number} 保留在你的 Telnyx 账户中。Kortix 不再接入它。",
+    "removed": "号码已移除。",
+    "heroCount": "{count, plural, other {# 个电话号码}}",
+    "heroManage": "管理号码",
+    "heroAdd": "添加电话号码",
+    "heroAddAnother": "再添加一个号码",
+    "heroStatus": "运行中",
+    "cancel": "取消",
+    "save": "保存"
+  },
   "connectorPolicySets": {
     "rulesFor": "规则适用于",
     "baseRules": "基础规则",
@@ -27305,10 +27432,10 @@
   },
   "accountDpa": {
     "rowLabel": "数据处理协议（DPA）",
-    "rowDescription": "将打开 Documenso。你在那里填写公司信息，Documenso 会通过邮件发送已签署的副本。",
+    "rowDescription": "可选。将打开 Documenso。你在那里填写公司信息，Documenso 会通过邮件发送已签署的副本。",
     "sign": "签署 DPA",
-    "unavailableTitle": "此处未设置 DPA 签署",
-    "unavailableDescription": "如需已签署的 DPA，请发送邮件至 legal@kortix.com。"
+    "emailDescription": "可选。如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
+    "email": "发邮件给 legal"
   },
   "contextReset": {
     "pill": "新上下文 · 完整历史已保留",
@@ -27488,7 +27615,6 @@
         "help": "帮助",
         "plan": "套餐",
         "usage": "用量",
-        "legal": "法律",
         "agents": "智能体",
         "connectors": "连接器",
         "skills": "技能",
@@ -27687,7 +27813,11 @@
   },
   "gatewayBudgets": {
     "capWorkspace": "为此工作区的网关支出设置上限。",
-    "capMember": "为 {who} 的网关支出设置上限。"
+    "capMember": "为 {who} 的网关支出设置上限。",
+    "agentCap": "智能体上限",
+    "groupCap": "群组上限",
+    "capAgent": "为智能体 {who} 的所有会话设置网关支出上限。",
+    "capGroup": "为群组 {who} 全体成员的网关支出总和设置上限。"
   },
   "connectSignIn": {
     "openSignIn": "打开 {app} 登录",

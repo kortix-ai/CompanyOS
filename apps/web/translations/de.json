@@ -1407,11 +1407,15 @@
         },
         "agent_rail": {
           "name": "Agenten-Leiste",
-          "description": "Auf dem Desktop zeigt die Leiste den Workspace und seine primären Agenten (My Kortix zuerst). Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, einen Bereich Anpassen mit seinen Seiten und seine Sitzungen. Der Workspace öffnet die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und jede Seite von Anpassen."
+          "description": "Auf dem Desktop zeigt die Leiste den Workspace, My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, direkt darunter seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Mehr) und seine Sitzungen."
         },
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "Ein Passwortmanager für Agenten wie 1Password: Jeder Agent hat einen eigenen Tresor mit Logins, Passwörtern, Zwei-Faktor-Schlüsseln, Wiederherstellungscodes und sicheren Notizen, verschlüsselt in Kortix, und meldet sich damit bei Websites an."
+        },
+        "phone_channel": {
+          "name": "Telefonkanal",
+          "description": "Agenten erhalten Telefonnummern bei Telnyx: Sie senden SMS, telefonieren und sprechen live, und Menschen erreichen sie per SMS oder Anruf. In Arbeit."
         }
       },
       "channelsSwitch": {
@@ -1844,6 +1848,7 @@
         "discord": "Discord",
         "teams": "Teams",
         "email": "E-Mail",
+        "phone": "Telefon",
         "scheduled": "Geplant",
         "webhook": "Webhook",
         "event": "Connector-Ereignis",
@@ -2008,23 +2013,17 @@
       "newAgentPrompt": "Ich möchte einen neuen Agenten. Frag mich, wofür er zuständig sein soll und woran wir erkennen, dass er fertig ist. Schlag ihn dann vor, und wenn ich zustimme, füge ihn in kortix.yaml als Agent mit jeder Workspace-App hinzu (connectors: all). Setze primary: true, damit er in der Seitenleiste erscheint."
     },
     "agentRail": {
-      "navigation": "Workspace und Agenten",
-      "project": "Workspace",
-      "projectHint": "{name}: gemeinsame Seiten und Anpassen",
+      "navigation": "Agenten und gemeinsame Seiten",
       "reviewCount": "Prüfen, {count} warten",
-      "shared": "Gemeinsam",
       "allSessions": "Alle Sitzungen",
       "agentRows": {
         "instructions": "Anweisungen",
         "triggers": "Trigger",
         "connectors": "Konnektoren",
         "skills": "Skills",
-        "files": "Dateien",
         "apps": "Apps",
         "subagents": "Subagenten",
-        "people": "Personen",
-        "runtime": "Modell und Sandbox",
-        "advanced": "Erweitert"
+        "people": "Personen"
       }
     }
   },
@@ -3014,7 +3013,7 @@
         },
         "dpa": {
           "question": "Kann ich einen Auftragsverarbeitungsvertrag (DPA) unterschreiben?",
-          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin öffnet ihn unter Einstellungen → Rechtliches und unterschreibt ihn auf Documenso, das die unterschriebene Kopie per E-Mail schickt."
+          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin öffnet ihn unter Einstellungen → Sicherheit und unterschreibt ihn auf Documenso, das die unterschriebene Kopie per E-Mail schickt."
         },
         "computer": {
           "question": "Wann verbraucht ein Cloud-Computer Credits?",
@@ -3342,12 +3341,21 @@
       "errorBody": "Melde dich in einem Browser-Tab bei Kortix an und öffne dieses Panel dann erneut.",
       "signIn": "Anmelden"
     },
-    "story": {
-      "label": "Über Kortix CompanyOS",
-      "outcome": "Gib ein Ergebnis vor. KI-Agenten arbeiten rund um die Uhr daran.",
-      "repo": "Deine Agenten, Skills und dein Wissen in einem Repo, das dir gehört.",
-      "approve": "Agenten erledigen die Arbeit. Du gibst frei, was live geht.",
-      "worksWith": "Funktioniert mit den Tools, die dein Team schon nutzt"
+    "emailLink": {
+      "title": {
+        "signIn": "Bei Kortix anmelden",
+        "signup": "E-Mail-Adresse bestätigen",
+        "recovery": "Passwort zurücksetzen",
+        "invite": "Einladung annehmen",
+        "emailChange": "Neue E-Mail-Adresse bestätigen"
+      },
+      "description": "Klicke auf Weiter, um fortzufahren. Dieser Schritt verhindert, dass E-Mail-Sicherheitsscanner deinen Link vor dir verwenden.",
+      "continue": "Weiter",
+      "continuing": "Wird fortgesetzt…",
+      "invalid": {
+        "title": "Dieser Link ist unvollständig",
+        "description": "Fordere auf der Anmeldeseite eine neue E-Mail an."
+      }
     }
   },
   "onboarding": {
@@ -21670,7 +21678,6 @@
       "text7085530253b0": "Diese E-Mail ist nicht verifiziert: Dieser Server bestätigt Registrierungen ohne E-Mail, daher gehört die Adresse dem, der sich zuerst registriert hat. Mach sie nur zum Admin, wenn du weißt, wer sich registriert hat.",
       "text56b85b1967c1": "Workspace · Rechtliches",
       "text0d26fd7a76f6": "dpa avv auftragsverarbeitung auftragsverarbeitungsvertrag data processing addendum dsgvo gdpr rechtliches vertrag unterschreiben signatur datenschutz",
-      "textb63ea0e1cfef": "Der DPA regelt, wie Kortix personenbezogene Daten für diesen Workspace verarbeitet. Die Unterschrift ist optional.",
       "text077a293d1263": "Spaces",
       "text8c9a5554b30d": "Bei {event}",
       "textc6a4816e72a9": "Wenn „{event}“ für {subject} eintritt, führt {agent} deine Anweisung aus.",
@@ -21686,6 +21693,7 @@
       "text090d928adff1": "Ereignis-Trigger durchsuchen",
       "text35576b2f227e": "Noch keine Ereignis-Trigger",
       "text3eca5ea78f9c": "Erstelle einen, damit ein Agent läuft, wenn in diesem Workspace ein Ereignis aufgezeichnet wird.",
+      "textPhoneChannel": "Telefon",
       "triggerOnCall": "Bei Aufruf"
     },
     "publicShareConfirm": {
@@ -22161,7 +22169,12 @@
     "estimateInfoLabel": "Über diese Schätzung",
     "estimateDetail": "Erfolgreiche Modellaufrufe zu öffentlichen Listenpreisen bewertet. Fehlgeschlagene Anfragen und Modelle ohne bekannten Preis werden nicht bepreist.",
     "estimateRateVersion": "Preistabelle: {version}",
-    "llmEstimateLabel": "LLM-Schätzung:"
+    "llmEstimateLabel": "LLM-Schätzung:",
+    "agentCaps": "Limits pro Agent",
+    "agentCapsHint": "Jede Sitzung des Agenten, in Credits",
+    "groupCaps": "Limits pro Gruppe",
+    "groupCapsHint": "Alle Mitglieder der Gruppe zusammen, in Credits",
+    "capsCompose": "Jedes Limit, das für eine Anfrage gilt, greift. Das engste wird zuerst geprüft: Agent, Mitglied, Gruppe, dann der Workspace."
   },
   "triggerComposer": {
     "programInputPlaceholder": "Leer: Das Programm liest die Trigger-Daten als JSON",
@@ -22357,6 +22370,14 @@
     "partsTitle": "Datenstandorte",
     "incomplete": "{count, plural, one {# Teil ist} other {# Teile sind}} noch außerhalb der EU.",
     "blockersTitle": "Zuerst entfernen",
+    "blockedDescription": "Entferne zuerst {count, plural, one {den Eintrag} other {die # Einträge}} unten. Dann kannst du sie einschalten.",
+    "deleteAction": "Sitzungen löschen",
+    "deleteTitle": "{count, plural, one {# Sitzung} other {# Sitzungen}} löschen?",
+    "deleteDescription": "Ihre Sandboxes laufen außerhalb der EU. Laufende Arbeit darin wird beendet. Du kannst jede 30 Tage lang unter „Zuletzt gelöscht“ wiederherstellen.",
+    "deleteConfirm": "Sitzungen löschen",
+    "deletedToast": "{count, plural, one {# Sitzung} other {# Sitzungen}} gelöscht",
+    "notDeletedToast": "{count, plural, one {# Sitzung wurde} other {# Sitzungen wurden}} nicht gelöscht. Nur der Eigentümer einer Sitzung oder ein Workspace-Manager kann sie löschen.",
+    "deleteFailed": "Die Sitzungen konnten nicht gelöscht werden",
     "states": {
       "in_eu": "In der EU",
       "blocked": "Ausgeschaltet",
@@ -22859,8 +22880,9 @@
     "vaultRecoveryCodes": "{count, plural, one {# Wiederherstellungscode} other {# Wiederherstellungscodes}}",
     "vaultRemove": "Entfernen",
     "vaultAddTitle": "Login für {agent} hinzufügen",
-    "vaultAddDescription": "Die Website, das Login und das Passwort, mit denen sich der Agent anmeldet. Eine sichere Notiz allein geht auch.",
+    "vaultAddDescription": "Das Login, mit dem sich der Agent anmeldet: Passwort, Zwei-Faktor-Schlüssel und Wiederherstellungscodes sowie Notizen und weitere Geheimnisse.",
     "vaultSite": "Website",
+    "vaultSitePlaceholder": "github.com",
     "vaultLogin": "Login",
     "vaultLoginPlaceholder": "E-Mail oder Benutzername",
     "vaultPassword": "Passwort",
@@ -22887,7 +22909,53 @@
     "vaultName": "Name",
     "vaultNamePlaceholder": "Büro-WLAN",
     "vaultKeepPassword": "Leer lassen, um das gespeicherte Passwort zu behalten",
-    "vaultKeepNote": "Leer lassen, um die gespeicherte Notiz zu behalten"
+    "vaultKeepNote": "Leer lassen, um die gespeicherte Notiz zu behalten",
+    "phoneHeroTitle": "Gib dem Agenten eine Telefonnummer",
+    "phoneHeroLede": "Menschen schreiben und rufen die Nummer an. Der Agent antwortet, schreibt zurück, ruft an, drückt Tasten und leitet Anrufe weiter.",
+    "phoneGateName": "Telefon",
+    "phoneGateDescription": "Gib dem Agenten eine Telefonnummer: SMS und Anrufe erreichen ihn, und er schreibt und ruft zurück.",
+    "mockPhoneContact": "Maya",
+    "mockPhoneAsk": "Kannst du meinen 15-Uhr-Termin auf Freitag legen?",
+    "mockPhoneReply": "Erledigt. Freitag 15 Uhr ist gebucht, die neue Einladung ist in deinem Postfach.",
+    "vaultSiteHint": "Eine Domain oder die Anmeldeseite. Der Agent findet das Login darüber.",
+    "vaultTabLogin": "Login",
+    "vaultTabTwoFactor": "Zwei-Faktor",
+    "vaultTabNoteFields": "Notiz & Felder",
+    "vaultQrTooLarge": "Das Bild ist größer als 5 MB.",
+    "vaultTwoFactorRemoving": "Zwei-Faktor wird beim Speichern entfernt.",
+    "vaultTwoFactorOnCounter": "Zwei-Faktor ist aktiv: zählerbasierte Codes, {digits} Ziffern.",
+    "vaultTwoFactorOnTime": "Zwei-Faktor ist aktiv: zeitbasierte Codes, {digits} Ziffern.",
+    "vaultUndo": "Rückgängig",
+    "vaultRemoveTwoFactor": "Zwei-Faktor entfernen",
+    "vaultReplaceKey": "Schlüssel ersetzen",
+    "vaultSetupKey": "Einrichtungsschlüssel oder otpauth-Link",
+    "vaultSetupKeyHint": "Der Schlüssel, den eine Website unter „Code kann nicht gescannt werden?“ zeigt, oder der otpauth://-Link. Oder lade einen Screenshot des QR-Codes hoch.",
+    "vaultSetupKeyPlaceholder": "Schlüssel oder Link einfügen",
+    "vaultClearQr": "QR-Bild entfernen",
+    "vaultUploadQr": "QR-Code hochladen",
+    "vaultRecoveryCodesLabel": "Wiederherstellungscodes",
+    "vaultRecoveryCodesPlaceholder": "Ein Code pro Zeile",
+    "vaultRecoveryCodesReplace": "{count, plural, one {# unbenutzter Code gespeichert.} other {# unbenutzte Codes gespeichert.}} Neue Codes ersetzen den ganzen Satz.",
+    "vaultRecoveryCodesHint": "Einer pro Zeile, genau wie die Website sie zeigt. Der Agent nutzt einen nur, wenn kein Code funktioniert.",
+    "vaultSecretFields": "Weitere Geheimnisse",
+    "vaultFieldName": "Feldname",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "Wert von {name}",
+    "vaultFieldRemoving": "Wird beim Speichern entfernt",
+    "vaultKeepValue": "Leer lassen, um den gespeicherten Wert zu behalten",
+    "vaultRemoveField": "{name} entfernen",
+    "vaultAddField": "Feld hinzufügen",
+    "vaultSecretFieldsHint": "API-Schlüssel, PINs, Sicherheitsantworten. Namen sind sichtbar; Werte werden nie wieder angezeigt.",
+    "vaultSetupCodeTitle": "Zwei-Faktor fertig einrichten",
+    "vaultSetupCodeDescription": "Gib diesen Code jetzt auf der Website ein. Er wird nur einmal angezeigt.",
+    "vaultCopyCode": "Code kopieren",
+    "vaultSetupCodeCounter": "Ein zählerbasierter Code: nur einmal verwenden.",
+    "vaultSetupCodeExpires": "Noch {seconds, plural, one {# Sekunde} other {# Sekunden}} gültig",
+    "vaultSetupCodeExpired": "Dieser Code ist abgelaufen. Speichere den Schlüssel erneut für einen neuen, oder frag den Agenten: Er kann einen frischen Code abrufen.",
+    "vaultDone": "Fertig",
+    "vaultHas2faCounter": "2FA (Zähler)",
+    "vaultSavedByAgent": "Gespeichert von {agent}",
+    "vaultMyKortix": "My Kortix (deins)"
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -25934,6 +26002,65 @@
     "removeKeeps": "Entfernt das Konto aus Kortix. {address} bleibt in deinem Resend-Konto.",
     "removed": "Postfach entfernt"
   },
+  "phoneNumbers": {
+    "defaultLabel": "Telefon",
+    "addTitle": "Telefonnummer hinzufügen",
+    "addDescription": "Benenne das Konto und wähle, wer es nutzen darf, dann wähle die Nummer.",
+    "labelHint": "Der Name, den Menschen und Agenten für diese Nummer sehen.",
+    "nameFirst": "Benenne zuerst das Konto.",
+    "sourceManaged": "Nummer über Kortix kaufen",
+    "sourceManagedHint": "Kortix kauft sie über sein Carrier-Konto. Workspace-Credits zahlen die Einrichtung, die Miete alle 30 Tage sowie SMS und Anrufe.",
+    "sourceOwn": "Eigenes Telnyx-Konto nutzen",
+    "sourceOwnHint": "Kortix leitet eine Nummer deines Telnyx-Kontos hierher oder kauft dort eine. Telnyx rechnet direkt mit dir ab.",
+    "apiKeyLabel": "Telnyx-API-Schlüssel",
+    "apiKeyPlaceholder": "KEY…",
+    "ownNumberLabel": "Eine Nummer deines Telnyx-Kontos",
+    "ownNumberHint": "Leer lassen, um in deinem Telnyx-Konto eine neue Nummer zu kaufen.",
+    "country": "Land",
+    "typeLabel": "Typ",
+    "typeLocal": "Lokal",
+    "typeTollFree": "Gebührenfrei",
+    "areaCode": "Vorwahl",
+    "search": "Suchen",
+    "noMatches": "Keine passenden Nummern. Versuche eine andere Vorwahl.",
+    "pickNumber": "Nummer wählen",
+    "addNumber": "Nummer hinzufügen",
+    "added": "{number} ist bereit.",
+    "homeManaged": "Kortix",
+    "homeOwn": "Dein Telnyx-Konto",
+    "settingsMenu": "Nummer-Einstellungen",
+    "settingsTitle": "Einstellungen von {number}",
+    "settingsDescription": "Was ein Anruf bei der Nummer bewirkt, wer den Agenten erreicht und wen der Agent zuerst kontaktieren darf.",
+    "callsLabel": "Anrufe an diese Nummer",
+    "callsAgent": "Der Agent nimmt ab",
+    "callsStream": "An den eigenen Server des Agenten streamen",
+    "callsForward": "An eine andere Nummer weiterleiten",
+    "callsVoicemail": "Mailbox",
+    "callsReject": "Anruf ablehnen",
+    "forwardTo": "Weiterleiten an",
+    "streamPort": "Server-Port",
+    "streamPortHelp": "Der Ton des Anrufs geht an einen WebSocket-Server, den dein Agent in seiner Sitzung auf diesem Port betreibt (PCM16, 16 kHz).",
+    "greeting": "Mailbox-Ansage",
+    "greetingPlaceholder": "Hallo, Sie haben uns erreicht. Hinterlassen Sie nach dem Ton eine Nachricht.",
+    "outboundLabel": "Erstkontakt",
+    "outboundReplies": "Nur Antworten: Der Agent schreibt und ruft nur Menschen an, die diese Nummer zuerst kontaktiert haben",
+    "outboundAny": "Jede Nummer: Der Agent darf jeden zuerst anschreiben und anrufen",
+    "restrictedLabel": "Nur diese Nummern erreichen den Agenten",
+    "restrictedHint": "Eine Nummer pro Zeile, z. B. +14155550123.",
+    "saved": "Gespeichert.",
+    "invalidNumber": "{value} ist keine Telefonnummer. Nutze das Format +14155550123.",
+    "invalidPort": "{value} ist kein Port von 1024 bis 65535.",
+    "removeReleases": "{number} geht an den Carrier zurück und kann nicht wiederhergestellt werden.",
+    "removeKeeps": "{number} bleibt in deinem Telnyx-Konto. Kortix leitet sie nicht mehr weiter.",
+    "removed": "Die Nummer ist entfernt.",
+    "heroCount": "{count, plural, one {# Telefonnummer} other {# Telefonnummern}}",
+    "heroManage": "Nummern verwalten",
+    "heroAdd": "Telefonnummer hinzufügen",
+    "heroAddAnother": "Weitere Nummer hinzufügen",
+    "heroStatus": "Aktiv",
+    "cancel": "Abbrechen",
+    "save": "Speichern"
+  },
   "connectorPolicySets": {
     "rulesFor": "Regeln für",
     "baseRules": "Basisregeln",
@@ -27305,10 +27432,10 @@
   },
   "accountDpa": {
     "rowLabel": "Auftragsverarbeitungsvertrag (DPA)",
-    "rowDescription": "Öffnet Documenso. Dort gibst du die Firmendaten ein, und Documenso schickt dir die unterschriebene Kopie per E-Mail.",
+    "rowDescription": "Optional. Öffnet Documenso. Dort gibst du die Firmendaten ein, und Documenso schickt dir die unterschriebene Kopie per E-Mail.",
     "sign": "DPA unterschreiben",
-    "unavailableTitle": "DPA-Unterschrift ist hier nicht eingerichtet",
-    "unavailableDescription": "Schreib an legal@kortix.com für einen unterschriebenen DPA."
+    "emailDescription": "Optional. Schreib an legal@kortix.com für einen unterschriebenen DPA.",
+    "email": "E-Mail schreiben"
   },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",
@@ -27488,7 +27615,6 @@
         "help": "Hilfe",
         "plan": "Plan",
         "usage": "Nutzung",
-        "legal": "Rechtliches",
         "agents": "Agenten",
         "connectors": "Konnektoren",
         "skills": "Fähigkeiten",
@@ -27687,7 +27813,11 @@
   },
   "gatewayBudgets": {
     "capWorkspace": "Begrenze die Gateway-Ausgaben für diesen Workspace.",
-    "capMember": "Begrenze die Gateway-Ausgaben für {who}."
+    "capMember": "Begrenze die Gateway-Ausgaben für {who}.",
+    "agentCap": "Agent-Limit",
+    "groupCap": "Gruppenlimit",
+    "capAgent": "Begrenze die Gateway-Ausgaben aller Sitzungen des Agenten {who}.",
+    "capGroup": "Begrenze die gemeinsamen Gateway-Ausgaben der Mitglieder der Gruppe {who}."
   },
   "connectSignIn": {
     "openSignIn": "{app}-Anmeldung öffnen",

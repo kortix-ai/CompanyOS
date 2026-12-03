@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Configure os apps selecionados",
-      "description": "Conecte os apps escolhidos. Volte para alterar a seleção ou conecte-os mais tarde."
-    },
     "progress": "Passo {current} de {total}",
     "back": "Voltar",
     "continue": "Continuar",
@@ -4110,7 +4106,6 @@
     "connected": "Conectado",
     "profile": {
       "title": "Para que você vai usar o Kortix?",
-      "description": "O Kortix salva sua escolha no workspace.",
       "saveFailed": "Suas respostas não foram salvas. {reason}"
     },
     "useCases": {
@@ -4133,15 +4128,15 @@
     },
     "chat": {
       "title": "Adicione o Kortix ao {channel}",
-      "description": "Depois convide o bot para um canal e mencione-o com uma tarefa.",
+      "description": "Mencione o Kortix em qualquer canal para passar uma tarefa.",
       "meta": "Mencione o Kortix em um canal com uma tarefa",
       "add": "Adicionar ao {channel}",
       "setUp": "Configurar {channel}",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Traga suas ferramentas",
-      "description": "Conecte os apps em que sua equipe trabalha. As credenciais dos conectores são intermediadas no servidor e nunca entram na máquina.",
+      "title": "Conecte suas ferramentas",
+      "description": "Os agentes trabalham nesses apps por você. Adicione mais quando quiser.",
       "slackMeta": "Mencione o Kortix em um canal com uma tarefa",
       "addSlack": "Adicionar ao Slack",
       "connect": "Conectar",
@@ -4153,11 +4148,8 @@
         "notion": "Documentos e wikis",
         "linear": "Issues e projetos"
       },
-      "more": "Mais de 3.000 apps com um clique.",
       "browse": "Ver todos os apps",
       "readFailed": "Não foi possível ler os apps do workspace.",
-      "search": "Procurar uma app para ligar",
-      "noResults": "Nenhuma app encontrada. Experimente outro nome.",
       "loading": "A carregar apps…",
       "loadMore": "Mostrar mais apps"
     },

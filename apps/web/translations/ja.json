@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "選択したアプリを設定",
-      "description": "選択したアプリを接続します。戻って選択を変更するか、後で接続できます。"
-    },
     "progress": "ステップ {current}/{total}",
     "back": "戻る",
     "continue": "続ける",
@@ -4110,7 +4106,6 @@
     "connected": "接続済み",
     "profile": {
       "title": "Kortix を何に使いますか？",
-      "description": "選択はワークスペースに保存されます。",
       "saveFailed": "回答は保存されませんでした。{reason}"
     },
     "useCases": {
@@ -4133,7 +4128,7 @@
     },
     "chat": {
       "title": "Kortix を {channel} に追加",
-      "description": "次に、ボットをチャンネルに招待し、タスクと一緒にメンションします。",
+      "description": "任意のチャンネルで Kortix をメンションしてタスクを任せます。",
       "meta": "チャンネルでタスクと一緒に Kortix をメンション",
       "add": "{channel} に追加",
       "setUp": "{channel} を設定",
@@ -4141,7 +4136,7 @@
     },
     "apps": {
       "title": "ツールを接続",
-      "description": "チームが使っているアプリを接続しましょう。コネクタの認証情報はサーバー側で仲介され、マシンには入りません。",
+      "description": "エージェントがこれらのアプリで作業します。いつでも追加できます。",
       "slackMeta": "チャンネルでタスクと一緒に Kortix をメンション",
       "addSlack": "Slack に追加",
       "connect": "接続",
@@ -4153,11 +4148,8 @@
         "notion": "ドキュメントと Wiki",
         "linear": "Issue とプロジェクト"
       },
-      "more": "3,000 以上のアプリをワンクリックで。",
       "browse": "すべてのアプリを見る",
       "readFailed": "ワークスペースのアプリを読み込めませんでした。",
-      "search": "接続するアプリを検索",
-      "noResults": "一致するアプリがありません。別の名前で検索してください。",
       "loading": "アプリを読み込み中…",
       "loadMore": "さらに表示"
     },

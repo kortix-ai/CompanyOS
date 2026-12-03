@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Configurez les apps sélectionnées",
-      "description": "Connectez les apps choisies. Revenez pour modifier votre sélection ou connectez-les plus tard."
-    },
     "progress": "Étape {current} sur {total}",
     "back": "Retour",
     "continue": "Continuer",
@@ -4110,7 +4106,6 @@
     "connected": "Connecté",
     "profile": {
       "title": "Pour quoi utiliserez-vous Kortix ?",
-      "description": "Kortix enregistre votre choix dans le workspace.",
       "saveFailed": "Vos réponses n'ont pas été enregistrées. {reason}"
     },
     "useCases": {
@@ -4133,15 +4128,15 @@
     },
     "chat": {
       "title": "Ajoutez Kortix à {channel}",
-      "description": "Invitez ensuite le bot dans un canal et mentionnez-le avec une tâche.",
+      "description": "Mentionnez Kortix dans n'importe quel canal pour lui confier une tâche.",
       "meta": "Mentionnez Kortix dans un canal avec une tâche",
       "add": "Ajouter à {channel}",
       "setUp": "Configurer {channel}",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Apportez vos outils",
-      "description": "Connectez les apps où travaille votre équipe. Les identifiants des connecteurs sont gérés côté serveur et n'entrent jamais dans la machine.",
+      "title": "Connectez vos outils",
+      "description": "Les agents travaillent dans ces apps pour vous. Ajoutez-en d'autres à tout moment.",
       "slackMeta": "Mentionnez Kortix dans un canal avec une tâche",
       "addSlack": "Ajouter à Slack",
       "connect": "Connecter",
@@ -4153,11 +4148,8 @@
         "notion": "Docs et wikis",
         "linear": "Issues et projets"
       },
-      "more": "Plus de 3 000 apps en un clic.",
       "browse": "Voir toutes les apps",
       "readFailed": "Les apps du workspace n'ont pas pu être lues.",
-      "search": "Rechercher une app à connecter",
-      "noResults": "Aucune app correspondante. Essayez un autre nom.",
       "loading": "Chargement des apps…",
       "loadMore": "Afficher plus d’apps"
     },

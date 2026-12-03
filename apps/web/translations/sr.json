@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Podesite izabrane aplikacije",
-      "description": "Povežite izabrane aplikacije. Vratite se da promenite izbor ili ih povežite kasnije."
-    },
     "progress": "Корак {current} од {total}",
     "back": "Назад",
     "continue": "Настави",
@@ -4110,7 +4106,6 @@
     "connected": "Повезано",
     "profile": {
       "title": "За шта ћеш користити Kortix?",
-      "description": "Kortix чува твој избор у радном простору.",
       "saveFailed": "Твоји одговори нису сачувани. {reason}"
     },
     "useCases": {
@@ -4133,15 +4128,15 @@
     },
     "chat": {
       "title": "Додај Kortix у {channel}",
-      "description": "Затим позови бота у канал и помени га уз задатак.",
+      "description": "Помени Kortix у било ком каналу да му предаш задатак.",
       "meta": "Помени Kortix у каналу уз задатак",
       "add": "Додај у {channel}",
       "setUp": "Подеси {channel}",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Донеси своје алате",
-      "description": "Повежи апликације у којима твој тим ради. Акредитиви конектора посредују се на серверу и никад не улазе у машину.",
+      "title": "Повежи своје алате",
+      "description": "Агенти раде у овим апликацијама уместо тебе. Додај још кад год желиш.",
       "slackMeta": "Помени Kortix у каналу уз задатак",
       "addSlack": "Додај у Slack",
       "connect": "Повежи",
@@ -4153,11 +4148,8 @@
         "notion": "Документи и викији",
         "linear": "Issue-и и пројекти"
       },
-      "more": "Преко 3.000 апликација једним кликом.",
       "browse": "Прегледај све апликације",
       "readFailed": "Апликације радног простора нису могле да се прочитају.",
-      "search": "Pronađite aplikaciju za povezivanje",
-      "noResults": "Nema odgovarajućih aplikacija. Pokušajte drugi naziv.",
       "loading": "Učitavanje aplikacija…",
       "loadMore": "Prikaži još aplikacija"
     },

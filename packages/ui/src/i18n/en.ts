@@ -2493,10 +2493,6 @@ const catalog = {
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Set up your selected apps",
-      "description": "Connect only the apps you chose. Go back to change your selection, or continue and connect later."
-    },
     "progress": "Step {current} of {total}",
     "back": "Back",
     "continue": "Continue",
@@ -2505,7 +2501,6 @@ const catalog = {
     "connected": "Connected",
     "profile": {
       "title": "What will you use Kortix for?",
-      "description": "Kortix saves your pick with the workspace.",
       "saveFailed": "Your answers were not saved. {reason}"
     },
     "useCases": {
@@ -2528,15 +2523,15 @@ const catalog = {
     },
     "chat": {
       "title": "Add Kortix to {channel}",
-      "description": "Then invite the bot to a channel and mention it with a task.",
+      "description": "Mention Kortix in any channel to hand it a task.",
       "meta": "Mention Kortix in a channel with a task",
       "add": "Add to {channel}",
       "setUp": "Set up {channel}",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Bring your tools",
-      "description": "Connect the apps your team works in. Connector credentials are brokered server-side and never enter the machine.",
+      "title": "Connect your tools",
+      "description": "Agents work in these apps for you. Add more at any time.",
       "slackMeta": "Mention Kortix in a channel with a task",
       "addSlack": "Add to Slack",
       "connect": "Connect",
@@ -2548,11 +2543,8 @@ const catalog = {
         "notion": "Docs and wikis",
         "linear": "Issues and projects"
       },
-      "more": "3,000+ apps in a click.",
       "browse": "Browse all apps",
       "readFailed": "The workspace's apps could not be read.",
-      "search": "Find an app to connect",
-      "noResults": "No matching apps here. Try another name.",
       "loading": "Loading apps…",
       "loadMore": "Show more apps"
     },

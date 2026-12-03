@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Ausgewählte Apps einrichten",
-      "description": "Verbinde die ausgewählten Apps. Gehe zurück, um deine Auswahl zu ändern, oder verbinde sie später."
-    },
     "progress": "Schritt {current} von {total}",
     "back": "Zurück",
     "continue": "Weiter",
@@ -4110,7 +4106,6 @@
     "connected": "Verbunden",
     "profile": {
       "title": "Wofür werden Sie Kortix nutzen?",
-      "description": "Kortix speichert Ihre Auswahl im Workspace.",
       "saveFailed": "Ihre Antworten wurden nicht gespeichert. {reason}"
     },
     "useCases": {
@@ -4133,15 +4128,15 @@
     },
     "chat": {
       "title": "Kortix zu {channel} hinzufügen",
-      "description": "Laden Sie den Bot danach in einen Channel ein und erwähnen Sie ihn mit einer Aufgabe.",
+      "description": "Erwähnen Sie Kortix in einem beliebigen Kanal, um eine Aufgabe zu übergeben.",
       "meta": "Kortix in einem Channel mit einer Aufgabe erwähnen",
       "add": "Zu {channel} hinzufügen",
       "setUp": "{channel} einrichten",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Bringen Sie Ihre Tools mit",
-      "description": "Verbinden Sie die Apps, in denen Ihr Team arbeitet. Connector-Zugangsdaten werden serverseitig vermittelt und gelangen nie auf die Maschine.",
+      "title": "Tools verbinden",
+      "description": "Agents arbeiten in diesen Apps für Sie. Weitere können Sie jederzeit hinzufügen.",
       "slackMeta": "Kortix in einem Channel mit einer Aufgabe erwähnen",
       "addSlack": "Zu Slack hinzufügen",
       "connect": "Verbinden",
@@ -4153,11 +4148,8 @@
         "notion": "Dokumente und Wikis",
         "linear": "Issues und Projekte"
       },
-      "more": "Über 3.000 Apps mit einem Klick.",
       "browse": "Alle Apps ansehen",
       "readFailed": "Die Apps des Workspace konnten nicht gelesen werden.",
-      "search": "App zum Verbinden suchen",
-      "noResults": "Keine passende App gefunden. Suchen Sie nach einem anderen Namen.",
       "loading": "Apps werden geladen…",
       "loadMore": "Weitere Apps anzeigen"
     },

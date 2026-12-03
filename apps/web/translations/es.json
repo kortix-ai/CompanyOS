@@ -4098,10 +4098,6 @@
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Configura tus apps seleccionadas",
-      "description": "Conecta las apps que elegiste. Vuelve para cambiar la selección o conéctalas más tarde."
-    },
     "progress": "Paso {current} de {total}",
     "back": "Atrás",
     "continue": "Continuar",
@@ -4110,7 +4106,6 @@
     "connected": "Conectado",
     "profile": {
       "title": "¿Para qué usarás Kortix?",
-      "description": "Kortix guarda tu elección en el workspace.",
       "saveFailed": "Tus respuestas no se guardaron. {reason}"
     },
     "useCases": {
@@ -4133,15 +4128,15 @@
     },
     "chat": {
       "title": "Añade Kortix a {channel}",
-      "description": "Después invita al bot a un canal y menciónalo con una tarea.",
+      "description": "Menciona a Kortix en cualquier canal para darle una tarea.",
       "meta": "Menciona a Kortix en un canal con una tarea",
       "add": "Añadir a {channel}",
       "setUp": "Configurar {channel}",
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Trae tus herramientas",
-      "description": "Conecta las apps en las que trabaja tu equipo. Las credenciales de los conectores se gestionan en el servidor y nunca entran en la máquina.",
+      "title": "Conecta tus herramientas",
+      "description": "Los agentes trabajan en estas apps por ti. Añade más cuando quieras.",
       "slackMeta": "Menciona a Kortix en un canal con una tarea",
       "addSlack": "Añadir a Slack",
       "connect": "Conectar",
@@ -4153,11 +4148,8 @@
         "notion": "Documentos y wikis",
         "linear": "Issues y proyectos"
       },
-      "more": "Más de 3.000 apps con un clic.",
       "browse": "Ver todas las apps",
       "readFailed": "No se pudieron leer las apps del workspace.",
-      "search": "Buscar una app para conectar",
-      "noResults": "No hay apps coincidentes. Prueba con otro nombre.",
       "loading": "Cargando apps…",
       "loadMore": "Mostrar más apps"
     },

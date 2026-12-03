@@ -2,36 +2,52 @@
  * Integration test (real Postgres, the real Drive routes, Platinum faked at
  * `fetch`): who reaches the project folder `/Project` (Config Volume Plan
  * P6.1, drives/project-folder.ts). The project's import made the folder.
+ * Nobody gains access through it.
  *
- * Sessions (`planSessionDrives`, the plan a box mounts):
+ * Sessions of the agent `helper` (`planSessionDrives`, the plan a box mounts),
+ * each with its session credential minted as `mintSessionToken` mints it:
  * - flag `config_volume` off: no `/Project`, and the plan equals the plan of
  *   the same project before the import made the folder;
- * - on, with repository access: mounted at /drives/project, read-write when
- *   the Git proxy would take the session's push to its own branch (its token's
- *   actor holds `project.gitops.read`), read-only when it would not (in a
- *   1:1 workspace every member holds it; here the account is a legacy
- *   multi-project one, where a custom role can leave it out);
- * - on, without repository access: not mounted;
+ * - read-write only when the session's change lands on the default branch
+ *   without a person: its agent grant names `project.gitops.merge` (the
+ *   self-merge rule of the merge route), or the Git proxy takes its push of
+ *   the default branch (`project.gitops.ref.any` and every kortix.yaml write
+ *   permission);
+ * - read-only when the file routes serve its reads (its token's actor holds
+ *   `project.file.read`): a governed grant without merge, and a session
+ *   without a grant, which may only push its own branch;
+ * - not mounted: no repository access, a revoked token, a launcher who left
+ *   the account, an actor without `project.file.read`;
  * - one slot, right after the person's own folder, before the agent's folders.
+ * A session-bound credential reaches `/Project` through the Drive API at its
+ * session's level, never by its person's rights, an owner's included.
  * People (`GET /v1/drives/:id/files`, `GET …/files/content`, by their own token):
  * - `project.file.read`: sees the folder and reads its bytes, at `read`;
  * - `project.file.write` with `project.gitops.push`: `write`; without push: `read`;
- * - without `project.file.read`: never sees it; with the flag off nobody
- *   does, an account owner aside (the admin rule).
- * Sharing (`PUT /v1/drives/:id/access`): 400 `project_folder_not_shareable`
- * for the folder and every path in it; a folder outside it is shared.
+ * - without `project.file.read`: never sees it, a project admin included;
+ *   with the flag off nobody does, an account owner included.
+ * `/Project`, `/Project/Memory` and `/Project/Apps` are never deleted, moved or
+ * renamed (400); what is in them follows the rules above.
+ * Sharing: `PUT /v1/drives/:id/access` answers 400 `project_folder_not_shareable`
+ * for the folder and every path in it, `GET` answers `grantable: false` there,
+ * and a shared folder never moves into it (409 `project_folder_not_shareable`).
+ * Restore: a project admin who cannot write `/Project` gets 403
+ * `restore_crosses_project_folder`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
+import type { AgentGrant } from '@kortix/db';
 
-const { accountMembers, accounts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts } = await import('@kortix/db');
+const { accountMembers, accounts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
-const { createAccountToken } = await import('../repositories/account-tokens');
+const { createAccountToken, revokeAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { tokenCredential } = await import('../iam/actor');
+const { MANIFEST_WRITE_ACTIONS } = await import('../projects/change-request-policy');
 const { ensureProjectDrive, openVolumeFor, planSessionDrives, setFolderGrant } = await import('../drives/service');
-const { insertIntoView } = await import('./helpers/compat-views');
-const { installFakePlatinum, putFakeFile, removeFakePlatinum } = await import('./helpers/config-import');
+const { deleteFromView, insertIntoView } = await import('./helpers/compat-views');
+const { headOf, installFakePlatinum, platinum, putFakeFile, removeFakePlatinum } = await import('./helpers/config-import');
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
@@ -42,16 +58,36 @@ const READER = crypto.randomUUID();
 const WRITER = crypto.randomUUID();
 const HALF = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
+/** A project admin (`project.write`) without file rights. */
+const ADMIN = crypto.randomUUID();
+/** May push the default branch: `project.gitops.ref.any` and every kortix.yaml write permission. */
+const MAINTAINER = crypto.randomUUID();
+/** Starts a session, then leaves the account. */
+const GONE = crypto.randomUUID();
 const HELPER = crypto.randomUUID();
-/** Sessions of the agent `helper`: pushes its branch; repository access but no push; no repository access. */
+
+/** Sessions of `helper`, by what their credential may do. */
+const MERGES = crypto.randomUUID();
+const PUSHES_MAIN = crypto.randomUUID();
+const GOVERNED_READS = crypto.randomUUID();
 const PUSHES = crypto.randomUUID();
 const READS = crypto.randomUUID();
+const BLIND = crypto.randomUUID();
 const NO_REPO = crypto.randomUUID();
+const REVOKED = crypto.randomUUID();
+const LEFT = crypto.randomUUID();
+const OWNER_OWN = crypto.randomUUID();
+
 const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const GUIDE = '# Guide\n';
+const grant = (permissions: string[]): AgentGrant => ({ agent: 'helper', permissions, connectors: [] });
+/** Self-merges its change request: lands on the default branch without a person. */
+const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']);
 
 let driveId = '';
+let volumeName = '';
 const keys: Record<string, string> = {};
+const tokenIds: Record<string, string> = {};
 
 /** The project's flags and folder record, as the import and an operator leave them. */
 async function setProject(state: { configVolume: boolean; made: boolean }) {
@@ -61,7 +97,7 @@ async function setProject(state: { configVolume: boolean; made: boolean }) {
     .where(eq(projects.projectId, PROJECT));
 }
 
-async function customRole(name: string, actions: string[]): Promise<string> {
+async function customRole(name: string, actions: readonly string[]): Promise<string> {
   const roleId = crypto.randomUUID();
   await db.insert(iamRoles).values({ roleId, accountId: ACCOUNT, key: `${name}-${roleId.slice(0, 8)}`, name, scopeType: 'project' });
   await db.insert(iamRoleActions).values(actions.map((action) => ({ roleId, action })));
@@ -79,8 +115,12 @@ async function person(userId: string, label: string, accountRole: 'owner' | 'mem
   keys[userId] = (await createAccountToken({ accountId: ACCOUNT, userId, name: `project-folder-${label}` })).secretKey;
 }
 
-/** A private session of `helper` started by `createdBy`, with its session token. */
-async function session(sessionId: string, createdBy: string, metadata: Record<string, unknown>) {
+/**
+ * A private session of `helper` started by `createdBy`, and its credential as
+ * `mintSessionToken` mints it: a governed grant names the agent's service
+ * account; `folded` mints a grant without one (authorized as its launcher ∩ the grant).
+ */
+async function session(sessionId: string, createdBy: string, opts: { grant?: AgentGrant; folded?: boolean; metadata?: Record<string, unknown> } = {}) {
   await db.insert(projectSessions).values({
     sessionId,
     accountId: ACCOUNT,
@@ -90,20 +130,45 @@ async function session(sessionId: string, createdBy: string, metadata: Record<st
     visibility: 'private',
     origin: 'user',
     agentName: 'helper',
-    metadata,
+    metadata: opts.metadata ?? {},
   });
-  await createAccountToken({ accountId: ACCOUNT, userId: createdBy, projectId: PROJECT, sessionId, name: `project-folder-session-${sessionId.slice(0, 8)}` });
+  const token = await createAccountToken({
+    accountId: ACCOUNT,
+    userId: createdBy,
+    projectId: PROJECT,
+    sessionId,
+    name: `Session ${sessionId.slice(0, 8)}`,
+    agentGrant: opts.grant ?? null,
+    serviceAccountId: opts.grant && !opts.folded ? HELPER : null,
+    onBehalfOfUserId: createdBy,
+  });
+  keys[sessionId] = token.secretKey;
+  tokenIds[sessionId] = token.tokenId;
 }
 
 const plan = (sessionId: string, bootingUserId: string, slots = 16) =>
   planSessionDrives({ accountId: ACCOUNT, projectId: PROJECT, sessionId, bootingUserId, agentName: 'helper', slots });
 const projectMount = async (sessionId: string, bootingUserId: string) => (await plan(sessionId, bootingUserId)).mounts.find((m) => m.path === '/Project') ?? null;
-const as = (userId: string, path: string, init: RequestInit = {}) =>
-  app.request(path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${keys[userId]}`, 'content-type': 'application/json' } });
-const list = (userId: string, path: string) => as(userId, `/v1/drives/${driveId}/files?path=${encodeURIComponent(path)}`);
-const read = (userId: string, path: string) => as(userId, `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
-const share = (userId: string, path: string) =>
-  as(userId, `/v1/drives/${driveId}/access`, { method: 'PUT', body: JSON.stringify({ path, principalType: 'agent', principalId: 'helper', level: 'read' }) });
+/** `write`, `read` or null: how the session's box mounts `/Project`. */
+const level = async (sessionId: string, bootingUserId: string) => {
+  const mount = await projectMount(sessionId, bootingUserId);
+  return mount ? (mount.readOnly ? 'read' : 'write') : null;
+};
+const as = (who: string, path: string, init: RequestInit = {}) =>
+  app.request(path, { ...init, headers: { 'content-type': 'application/json', ...(init.headers as Record<string, string>), Authorization: `Bearer ${keys[who]}` } });
+const list = (who: string, path: string) => as(who, `/v1/drives/${driveId}/files?path=${encodeURIComponent(path)}`);
+const read = (who: string, path: string) => as(who, `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`);
+const upload = (who: string, path: string, text: string) =>
+  as(who, `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`, { method: 'PUT', body: text, headers: { 'content-type': 'application/octet-stream' } });
+const remove = (who: string, path: string, recursive = false) =>
+  as(who, `/v1/drives/${driveId}/files?path=${encodeURIComponent(path)}${recursive ? '&recursive=true' : ''}`, { method: 'DELETE' });
+const move = (who: string, from: string, to: string) => as(who, `/v1/drives/${driveId}/files/move`, { method: 'POST', body: JSON.stringify({ from, to }) });
+const share = (who: string, path: string) =>
+  as(who, `/v1/drives/${driveId}/access`, { method: 'PUT', body: JSON.stringify({ path, principalType: 'agent', principalId: 'helper', level: 'read' }) });
+const accessOf = (who: string, path: string) => as(who, `/v1/drives/${driveId}/access?path=${encodeURIComponent(path)}`);
+const restore = (who: string, versionId: string) => as(who, `/v1/drives/${driveId}/restore`, { method: 'POST', body: JSON.stringify({ versionId }) });
+const codeOf = async (res: Response) => ((await res.json()) as { code?: string }).code;
+const listed = async (res: Response) => (await res.json()) as { access: string; entries: Array<{ path: string; type: string }> };
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only project-folder-access');
@@ -120,12 +185,17 @@ beforeAll(async () => {
   const reads = await customRole('files-reader', ['project.read', 'project.file.read']);
   const writes = await customRole('files-writer', ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push']);
   const half = await customRole('files-editor', ['project.read', 'project.file.read', 'project.file.write']);
+  const admin = await customRole('project-admin', ['project.read', 'project.write']);
+  const maintains = await customRole('maintainer', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
   await person(OWNER, 'owner', 'owner');
   await person(READER, 'reader', 'member', reads);
   await person(WRITER, 'writer', 'member', writes);
   await person(HALF, 'editor', 'member', half);
   await person(MEMBER, 'member', 'member');
   await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId: MEMBER, projectRole: 'member' });
+  await person(ADMIN, 'admin', 'member', admin);
+  await person(MAINTAINER, 'maintainer', 'member', maintains);
+  await person(GONE, 'gone', 'member', writes);
   await db.insert(serviceAccounts).values({
     serviceAccountId: HELPER,
     accountId: ACCOUNT,
@@ -138,55 +208,114 @@ beforeAll(async () => {
   clearAuthorizeCaches();
   const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
   driveId = drive.driveId;
+  volumeName = drive.platinumVolumeName;
   await openVolumeFor(drive);
-  putFakeFile(drive.platinumVolumeName, '/Project/docs/guide.md', Buffer.from(GUIDE));
-  putFakeFile(drive.platinumVolumeName, '/Project/Memory/notes.md', Buffer.from('# Notes\n'));
+  putFakeFile(volumeName, '/Project/docs/guide.md', Buffer.from(GUIDE));
+  putFakeFile(volumeName, '/Project/Memory/notes.md', Buffer.from('# Notes\n'));
   await setFolderGrant({ drive, path: '/Shared/Reports', principal: { type: 'agent', id: HELPER }, level: 'write', grantedBy: OWNER });
-  await session(PUSHES, WRITER, {});
-  await session(READS, READER, {});
-  await session(NO_REPO, WRITER, { repository_access: false });
+  await session(MERGES, WRITER, { grant: MERGE_GRANT });
+  await session(PUSHES_MAIN, MAINTAINER, {
+    grant: grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]),
+    folded: true,
+  });
+  await session(GOVERNED_READS, WRITER, { grant: grant(['project.gitops.read', 'project.file.read']) });
+  await session(PUSHES, WRITER);
+  await session(READS, READER);
+  await session(BLIND, WRITER, { grant: grant(['project.gitops.read']) });
+  await session(NO_REPO, WRITER, { grant: MERGE_GRANT, metadata: { repository_access: false } });
+  await session(REVOKED, WRITER, { grant: MERGE_GRANT });
+  await session(LEFT, GONE, { grant: MERGE_GRANT });
+  await session(OWNER_OWN, OWNER);
+  // A session credential authenticates only while its box is provisioning or active.
+  await db.insert(sessionSandboxes).values({ sandboxId: OWNER_OWN, sessionId: OWNER_OWN, accountId: ACCOUNT, projectId: PROJECT, provider: 'platinum', status: 'provisioning' });
 });
 
 afterAll(async () => {
   removeFakePlatinum();
   await db.execute(sql`delete from kortix.account_tokens where account_id = ${ACCOUNT}`);
+  await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, ACCOUNT));
   await db.delete(projects).where(eq(projects.accountId, ACCOUNT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
-  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
+  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER, ADMIN, MAINTAINER, GONE]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
 });
 
-describe('a session mounts /Project by its repository access', () => {
+describe('a session mounts /Project at the level its credential has today', () => {
+  test('the credentials are minted like production: a governed grant acts as the agent, a folded one as its launcher', async () => {
+    expect(await tokenCredential(tokenIds[MERGES]!, ACCOUNT, MERGES)).toMatchObject({ kind: 'agent_session', serviceAccountId: HELPER, agentPrincipal: true });
+    expect(await tokenCredential(tokenIds[PUSHES_MAIN]!, ACCOUNT, PUSHES_MAIN)).toMatchObject({ kind: 'pat' });
+    expect(await tokenCredential(tokenIds[PUSHES]!, ACCOUNT, PUSHES)).toMatchObject({ kind: 'pat' });
+  });
+
   test('flag off: no /Project, and the plan is the plan before the import made the folder', async () => {
     await setProject({ configVolume: false, made: false });
-    const before = await plan(PUSHES, WRITER);
+    const before = await plan(MERGES, WRITER);
     await setProject({ configVolume: false, made: true });
-    const after = await plan(PUSHES, WRITER);
+    const after = await plan(MERGES, WRITER);
     expect(after.mounts.map((m) => m.path)).not.toContain('/Project');
-    expect(after).toEqual(before);
+    expect(after).toEqual({ ...before, projectFolderMade: true });
     await setProject({ configVolume: true, made: true });
   });
 
-  test('flag on: read-write when the session may push its own branch, read-only when not, absent without repository access', async () => {
-    expect(await projectMount(PUSHES, WRITER)).toMatchObject({ path: '/Project', mountPath: '/drives/project', readOnly: false });
-    expect(await projectMount(READS, READER)).toMatchObject({ path: '/Project', mountPath: '/drives/project', readOnly: true });
-    expect(await projectMount(NO_REPO, WRITER)).toBeNull();
+  test('read-write: an explicit project.gitops.merge grant, or the right to push the default branch', async () => {
+    expect(await projectMount(MERGES, WRITER)).toMatchObject({ path: '/Project', mountPath: '/drives/project', readOnly: false });
+    expect(await level(PUSHES_MAIN, MAINTAINER)).toBe('write');
+  });
+
+  test('read-only: no merge grant and no default-branch push, whatever the launcher may push', async () => {
+    expect(await projectMount(GOVERNED_READS, WRITER)).toMatchObject({ path: '/Project', mountPath: '/drives/project', readOnly: true });
+    // No grant: the session pushes only its own branch, and a person merges its change.
+    expect(await level(PUSHES, WRITER)).toBe('read');
+    expect(await level(READS, READER)).toBe('read');
+  });
+
+  test('not mounted: no repository access, an actor without project.file.read', async () => {
+    expect(await level(NO_REPO, WRITER)).toBeNull();
+    expect(await level(BLIND, WRITER)).toBeNull();
+  });
+
+  test('not mounted: its token revoked', async () => {
+    expect(await level(REVOKED, WRITER)).toBe('write');
+    expect(await revokeAccountToken(tokenIds[REVOKED]!, ACCOUNT)).toBe(true);
+    clearAuthorizeCaches();
+    expect(await level(REVOKED, WRITER)).toBeNull();
+  });
+
+  test('not mounted: its launcher left the account', async () => {
+    expect(await level(LEFT, GONE)).toBe('write');
+    // Their membership and roles go; their session's credential stays active.
+    await deleteFromView(db, accountMembers, sql`user_id = ${GONE}::uuid`);
+    await db.delete(roleAssignments).where(eq(roleAssignments.principalId, GONE));
+    clearAuthorizeCaches();
+    // Their own folder and /Project leave the plan; the folder granted to the agent stays.
+    expect((await plan(LEFT, GONE)).mounts.map((m) => m.path)).toEqual(['/Shared/Reports']);
   });
 
   test('flag on but no folder made yet: not mounted', async () => {
     await setProject({ configVolume: true, made: false });
-    expect(await projectMount(PUSHES, WRITER)).toBeNull();
+    expect(await projectMount(MERGES, WRITER)).toBeNull();
     await setProject({ configVolume: true, made: true });
   });
 
   test("one slot, right after the person's own folder and before the agent's folders", async () => {
-    const two = await plan(PUSHES, WRITER, 2);
+    const two = await plan(MERGES, WRITER, 2);
     expect(two.mounts.map((m) => [m.path.startsWith('/Users/') ? 'own' : m.path, m.mountPath])).toEqual([
       ['own', '/drives/me'],
       ['/Project', '/drives/project'],
     ]);
     expect(two.skipped).toEqual(['/Shared/Reports']);
-    const three = await plan(PUSHES, WRITER, 3);
+    const three = await plan(MERGES, WRITER, 3);
     expect(three.mounts.map((m) => (m.path.startsWith('/Users/') ? 'own' : m.path))).toEqual(['own', '/Project', '/Shared/Reports']);
+  });
+
+  test("a session-bound credential gets its session's level through the Drive API, never its person's rights", async () => {
+    // The owner as a person writes /Project; their session without a grant mounts it read-only.
+    expect((await listed(await list(OWNER, '/Project'))).access).toBe('write');
+    expect(await level(OWNER_OWN, OWNER)).toBe('read');
+    const res = await list(OWNER_OWN, '/Project');
+    expect(res.status).toBe(200);
+    expect((await listed(res)).access).toBe('read');
+    expect((await upload(OWNER_OWN, '/Project/docs/session.md', 'from a session\n')).status).toBe(403);
+    expect(headOf(platinum.volumes.get(volumeName)!).files.has('/Project/docs/session.md')).toBe(false);
   });
 });
 
@@ -194,34 +323,61 @@ describe('a person sees /Project by their project rights', () => {
   test('project.file.read: sees the folder at read and reads its bytes', async () => {
     const res = await list(READER, '/Project');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { access: string; entries: Array<{ path: string; type: string }> };
+    const body = await listed(res);
     expect(body.access).toBe('read');
     expect(body.entries.map((e) => `${e.type} ${e.path}`).sort()).toEqual(['dir /Project/Memory', 'dir /Project/docs']);
     const file = await read(READER, '/Project/docs/guide.md');
     expect(file.status).toBe(200);
     expect(await file.text()).toBe(GUIDE);
-    const root = (await (await list(READER, '/')).json()) as { entries: Array<{ path: string }> };
+    const root = await listed(await list(READER, '/'));
     expect(root.entries.map((e) => e.path)).toContain('/Project');
   });
 
   test('file write with git push: write; file write without git push: read', async () => {
-    expect(((await (await list(WRITER, '/Project')).json()) as { access: string }).access).toBe('write');
-    expect(((await (await list(HALF, '/Project')).json()) as { access: string }).access).toBe('read');
+    expect((await listed(await list(WRITER, '/Project'))).access).toBe('write');
+    expect((await listed(await list(HALF, '/Project'))).access).toBe('read');
   });
 
-  test('without project.file.read: never sees it', async () => {
-    expect((await list(MEMBER, '/Project')).status).toBe(404);
-    expect((await read(MEMBER, '/Project/docs/guide.md')).status).toBe(404);
-    const root = (await (await list(MEMBER, '/')).json()) as { entries: Array<{ path: string }> };
-    expect(root.entries.map((e) => e.path)).not.toContain('/Project');
+  test('without project.file.read: never sees it, a project admin included', async () => {
+    for (const who of [MEMBER, ADMIN]) {
+      expect((await list(who, '/Project')).status).toBe(404);
+      expect((await read(who, '/Project/docs/guide.md')).status).toBe(404);
+      const root = await listed(await list(who, '/'));
+      expect(root.entries.map((e) => e.path)).not.toContain('/Project');
+    }
+    // The admin rule still reaches every other folder.
+    expect(((await (await accessOf(ADMIN, '/Shared/Reports')).json()) as { access: string }).access).toBe('manage');
   });
 
-  test('flag off: nobody sees it, an account owner aside (the admin rule)', async () => {
+  test('flag off: nobody sees it, an account owner included', async () => {
     await setProject({ configVolume: false, made: true });
-    expect((await list(READER, '/Project')).status).toBe(404);
-    expect((await read(READER, '/Project/docs/guide.md')).status).toBe(404);
-    expect((await list(OWNER, '/Project')).status).toBe(200);
+    for (const who of [READER, OWNER]) {
+      expect((await list(who, '/Project')).status).toBe(404);
+      expect((await read(who, '/Project/docs/guide.md')).status).toBe(404);
+    }
     await setProject({ configVolume: true, made: true });
+  });
+});
+
+describe('the folder itself stays; its content follows its access', () => {
+  test('/Project, /Project/Memory and /Project/Apps are never deleted, moved or renamed', async () => {
+    for (const path of ['/Project', '/Project/Memory', '/Project/Apps']) {
+      expect((await remove(WRITER, path, true)).status).toBe(400);
+      expect((await move(WRITER, path, `${path}-renamed`)).status).toBe(400);
+    }
+    expect((await move(OWNER, '/Project', '/Elsewhere')).status).toBe(400);
+    const files = headOf(platinum.volumes.get(volumeName)!).files;
+    expect([...files.keys()].filter((p) => p.startsWith('/Project/')).sort()).toEqual(['/Project/Memory/notes.md', '/Project/docs/guide.md']);
+  });
+
+  test('what is in them is written, renamed and deleted by a person who may write it', async () => {
+    expect((await upload(WRITER, '/Project/Memory/drafts/today.md', 'today\n')).status).toBe(200);
+    expect((await move(WRITER, '/Project/Memory/drafts', '/Project/Memory/notes-2026')).status).toBe(200);
+    expect((await read(WRITER, '/Project/Memory/notes-2026/today.md')).status).toBe(200);
+    expect((await remove(WRITER, '/Project/Memory/notes-2026', true)).status).toBe(204);
+    // Read-only people do none of it.
+    expect((await upload(HALF, '/Project/Memory/drafts/today.md', 'today\n')).status).toBe(403);
+    expect((await remove(READER, '/Project/Memory/notes.md')).status).toBe(403);
   });
 });
 
@@ -230,8 +386,38 @@ describe('nobody shares /Project', () => {
     for (const path of ['/Project', '/Project/docs']) {
       const res = await share(OWNER, path);
       expect(res.status).toBe(400);
-      expect(((await res.json()) as { code?: string }).code).toBe('project_folder_not_shareable');
+      expect(await codeOf(res)).toBe('project_folder_not_shareable');
     }
     expect((await share(OWNER, '/Shared/Notes')).status).toBe(200);
+  });
+
+  test('GET /access answers grantable: false for the folder and paths in it', async () => {
+    for (const [path, grantable] of [
+      ['/Project', false],
+      ['/Project/docs', false],
+      ['/Shared/Reports', true],
+    ] as const) {
+      const res = await accessOf(OWNER, path);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { grantable: boolean }).grantable).toBe(grantable);
+    }
+  });
+
+  test('a shared folder never moves into it (409 project_folder_not_shareable); an unshared one does', async () => {
+    const res = await move(OWNER, '/Shared/Reports', '/Project/Reports');
+    expect(res.status).toBe(409);
+    expect(await codeOf(res)).toBe('project_folder_not_shareable');
+    expect((await upload(OWNER, '/Shared/Plain/a.md', 'a\n')).status).toBe(200);
+    expect((await move(OWNER, '/Shared/Plain', '/Project/Plain')).status).toBe(200);
+  });
+});
+
+describe('a restore rewrites /Project', () => {
+  test('a project admin who cannot write /Project gets 403 restore_crosses_project_folder; one who can restores', async () => {
+    const head = headOf(platinum.volumes.get(volumeName)!).id;
+    const refused = await restore(ADMIN, head);
+    expect(refused.status).toBe(403);
+    expect(await codeOf(refused)).toBe('restore_crosses_project_folder');
+    expect((await restore(OWNER, head)).status).toBe(204);
   });
 });

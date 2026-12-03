@@ -21,7 +21,7 @@ import { loadProjectFolderImport } from '../projects/surface';
 export const projectFolderImportApp = makeOpenApiApp<AppEnv>();
 
 const Count = z.object({ files: z.number().int(), bytes: z.number().int() });
-const UncopyableReason = z.enum(['symlink', 'submodule', 'file_too_large', 'path_rejected', 'collision']);
+const UncopyableReason = z.enum(['symlink', 'submodule', 'file_too_large', 'path_rejected', 'path_too_long', 'name_too_long', 'collision']);
 
 const ProjectFolderImportAnswer = z
   .object({
@@ -45,18 +45,27 @@ const ProjectFolderImportAnswer = z
     uncopyable: Count.extend({
       reasons: z.record(UncopyableReason, z.number().int()),
       paths: z.array(z.object({ path: z.string(), reason: UncopyableReason })),
-    }).openapi({ description: "Paths not copied: a symlink, a submodule, a file over the Drive's file limit, a path the Drive refuses, a collision (dry run). At most 200 paths." }),
+    }).openapi({
+      description:
+        "Paths not copied: a symlink, a submodule, a file over the Drive's file limit, a path the Drive's path rule refuses, a path storage refuses (over 4,096 bytes, or a name over 255), a collision (dry run). At most 200 paths.",
+    }),
     executables: z.number().int().openapi({ description: 'Files of `copied` written with mode 0o755.' }),
     proof: z
       .object({
+        volume_version_id: z.string(),
         git_paths: z.number().int(),
         volume: z.number().int(),
         drive: z.number().int(),
-        uncopyable: z.number().int(),
         both: z.number().int(),
         neither: z.number().int(),
+        neither_paths: z.array(z.object({ path: z.string(), why: z.enum(['uncopyable', 'skipped', 'absent']) })),
       })
-      .openapi({ description: 'Every path of the commit once: on the config volume, on the Drive, or uncopyable. `both` and `neither` are 0 when that holds.' }),
+      .openapi({
+        description:
+          "Where every path of the commit is, from listings taken after the writes: the config volume at its head (`volume_version_id`) and the Drive's `/Project`. " +
+          "Each path counts once: `volume`, `drive`, `both` or `neither` (a file at its path with git's size). An uncopyable or a skipped path is `neither`; `neither_paths` lists each with why (at most 200). " +
+          'A run put every path in one place when `both` is 0 and no `neither` path is `absent`. In a dry run, what a real run would copy is `absent`.',
+      }),
     timings_ms: z.object({ git: z.number(), volume_read: z.number(), drive_read: z.number(), write: z.number() }),
   })
   .openapi('ProjectFolderImport');

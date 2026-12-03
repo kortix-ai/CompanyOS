@@ -8,13 +8,15 @@
  * - 409 `config_import_stale`: the tip's config files differ from the config volume head;
  * - 409 `project_folder_collision`: paths that would merge on the Drive (a
  *   case variant of `memory/`, a root `Apps`); a dry run lists them as uncopyable;
- * - 409 `project_folder_taken`: `/Project` holds files Kortix did not make;
+ * - 409 `project_folder_taken`: `/Project` holds files or folder grants Kortix did not make;
  * - 413 `project_folder_import_use_script`: over 500 files for the Drive.
+ * A refusal leaves the project metadata without its `project_folder` record.
  */
 import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 
-const { ensureProjectDrive, findProjectDrive, openVolumeFor } = await import('../drives/service');
+const { ensureProjectDrive, findProjectDrive, listFolderGrants, openVolumeFor, setFolderGrant } = await import('../drives/service');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { platinum, putFakeFile, tipSha } = await import('./helpers/config-import');
 const { CONFIG, commitIndexOnly, driveFiles, importedWorkspace, installProjectFolderImportSuite, postImport, projectMetadata } = await import('./helpers/project-folder-import');
 
@@ -41,15 +43,31 @@ describe('POST /v1/admin/api/projects/:id/project-folder/import refuses before a
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'project_folder_collision', paths: ['Apps/x.md', 'Memory/a.md', 'memory/a.md'], total: 3 });
     expect(platinum.writes()).toEqual([]);
+    expect(await projectMetadata(projectId)).not.toHaveProperty('project_folder');
 
     const dry = await postImport(projectId, operator, true);
     expect(dry.status).toBe(200);
-    expect(await dry.json()).toMatchObject({
+    const body = await dry.json();
+    expect(body).toMatchObject({
       status: 'would_copy',
       copied: { files: 1, paths: ['docs/ok.md'] },
       uncopyable: { files: 3, reasons: { collision: 3 } },
-      proof: { git_paths: 6, volume: 2, drive: 1, uncopyable: 3, both: 0, neither: 0 },
     });
+    expect(body.proof).toEqual({
+      volume_version_id: body.config_version_id,
+      git_paths: 6,
+      volume: 2,
+      drive: 0,
+      both: 0,
+      neither: 4,
+      neither_paths: [
+        { path: 'Apps/x.md', why: 'uncopyable' },
+        { path: 'Memory/a.md', why: 'uncopyable' },
+        { path: 'docs/ok.md', why: 'absent' },
+        { path: 'memory/a.md', why: 'uncopyable' },
+      ],
+    });
+    expect(await projectMetadata(projectId)).not.toHaveProperty('project_folder');
   });
 
   test('a /Project that holds files Kortix did not make: 409 project_folder_taken, and they stay', async () => {
@@ -63,6 +81,23 @@ describe('POST /v1/admin/api/projects/:id/project-folder/import refuses before a
     expect(await res.json()).toMatchObject({ code: 'project_folder_taken', paths: ['/Project/plan.md'], total: 1 });
     expect(platinum.writes()).toEqual([]);
     expect([...(await driveFiles(projectId)).keys()]).toEqual(['/Project/plan.md']);
+    expect(await projectMetadata(projectId)).not.toHaveProperty('project_folder');
+  });
+
+  test('a /Project that holds only a folder grant Kortix did not make: 409 project_folder_taken, and the grant stays', async () => {
+    const { projectId, accountId, operator } = await importedWorkspace('project-folder-taken-grant');
+    const drive = await ensureProjectDrive(accountId, projectId);
+    await openVolumeFor(drive);
+    // A folder shared with an agent: a grant that reaches someone (listFolderGrants), on a folder with no file yet.
+    const helper = await ensureAgentServiceAccount({ accountId, projectId, agentName: 'helper' });
+    await setFolderGrant({ drive, path: '/Project/shared', principal: { type: 'agent', id: helper }, level: 'read', grantedBy: null });
+    platinum.reset();
+    const res = await postImport(projectId, operator);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'project_folder_taken', paths: ['/Project/shared'], total: 1 });
+    expect(platinum.writes()).toEqual([]);
+    expect([...(await driveFiles(projectId)).keys()]).toEqual([]);
+    expect((await listFolderGrants(drive)).map((g) => g.path)).toContain('/Project/shared');
     expect(await projectMetadata(projectId)).not.toHaveProperty('project_folder');
   });
 

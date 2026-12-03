@@ -506,11 +506,13 @@ export async function driveSubjectFor(
     grants = [...grants, { path: folder, level: 'write', principalType: 'user', principalId: userId, source: 'system' }];
   }
   // The project folder follows repository access the same way (drives/project-folder.ts):
-  // a person by their project rights, a session-bound credential at its session's mount level.
+  // a session-bound credential at its session's mount level, never its person's
+  // rights; a person by their project rights. The admin rule stops there (`projectFolderMade`).
   if (projectFolderLive(state)) {
     const level = bound ? await boundProjectFolderLevel(drive, bound) : projectRights ? await personProjectFolderLevel(projectRights) : null;
     if (level) grants = [...grants, projectFolderGrant(userId, level)];
   }
+  const { projectFolderMade } = state;
   const privateChannelFolders = folders.all;
   // A private channel's thread writes only its channel's folder (the twin of
   // `sessionMountCandidates`): its person's write elsewhere, admin included, is read here.
@@ -520,14 +522,14 @@ export async function driveSubjectFor(
       userId,
       grants: readOnlyOutside(grants, channelFolder),
       personalFolder,
-      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders },
+      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade },
     };
   }
   return {
     userId,
     grants,
     personalFolder,
-    subject: { userId, groupIds, agentIds, admin, adminPeople: admin && human && bound === null, privateChannelFolders },
+    subject: { userId, groupIds, agentIds, admin, adminPeople: admin && human && bound === null, privateChannelFolders, projectFolderMade },
   };
 }
 
@@ -535,7 +537,7 @@ export async function driveSubjectFor(
 async function boundProjectFolderLevel(drive: DriveRow, sessionId: string): Promise<FolderLevel | null> {
   const session = await sessionFacts(sessionId);
   if (!session || session.projectId !== drive.projectId) return null;
-  return sessionProjectFolderLevel({ accountId: drive.accountId, projectId: drive.projectId, sessionId, metadata: session.metadata });
+  return sessionProjectFolderLevel({ accountId: drive.accountId, projectId: drive.projectId, sessionId, session });
 }
 
 /** Every grant outside `channelFolder` at most `read`: what a private channel's thread may do with its person's access. */
@@ -997,6 +999,8 @@ export interface SessionFolderPlan {
   drive: DriveRow;
   mounts: PlannedFolderMount[];
   skipped: string[];
+  /** The import made the project folder (drives/project-folder.ts): its structure is fixed, whatever the session mounts. */
+  projectFolderMade: boolean;
 }
 
 /**
@@ -1039,8 +1043,7 @@ export async function planSessionDrives(input: {
   const spaceFolder = channelSpaceFolder ?? groupFolder;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
-  const projectLevel =
-    session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, metadata: session.metadata }) : null;
+  const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
   const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
   // A private channel's folder mounts only in that channel's threads (and
   // their subagents, which inherit the channel), never through a member's grant.
@@ -1050,7 +1053,7 @@ export async function planSessionDrives(input: {
   // their children the same way.
   const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, spaceFolder, projectFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
-  return { drive, mounts: plan.mounts, skipped: plan.skipped };
+  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade: state.projectFolderMade };
 }
 
 const OPEN_TIMEOUT_MS = 8_000;
@@ -1520,12 +1523,12 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
 /**
  * A session's stored repository access changed (projects/lib/session-repository-access.ts,
  * at each point that decides it again): while the project folder is live, the
- * session's box gains, loses or re-levels it now, running or stopped. Never
- * throws: `enforceDriveMounts` records a failure for the drive worker to retry.
+ * session's box gains, loses or re-levels it now, running or stopped. With the
+ * flag off, one read of the project row and nothing else. Never throws:
+ * `enforceDriveMounts` records a failure for the drive worker to retry.
  */
-export async function followRepositoryAccess(sessionId: string): Promise<void> {
-  const session = await sessionFacts(sessionId);
-  if (!session || !projectFolderLive(await projectDriveState(session.projectId))) return;
+export async function followRepositoryAccess(sessionId: string, projectId: string): Promise<void> {
+  if (!projectFolderLive(await projectDriveState(projectId))) return;
   // One box row per session (`session_sandboxes.session_id` is unique); none yet: its create plans the mounts.
   const box = await sessionSandboxRow(sessionId);
   if (box) await enforceDriveMounts({ sandboxIds: [box.sandboxId] });

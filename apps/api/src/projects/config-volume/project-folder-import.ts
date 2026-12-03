@@ -47,7 +47,20 @@
  *
  * Not copied, and listed with the reason (`uncopyable`): a symlink, a
  * submodule, a file over the Drive's file limit (`driveLimitsFor`), a path the
- * Drive's path rule refuses (`normalizeDrivePath`), and in a dry run a collision.
+ * Drive's path rule refuses (`normalizeDrivePath`), a path storage refuses to
+ * write (`drivePathOverLimit`: over 4,096 bytes, or a name over 255), and in a
+ * dry run a collision. So no path of the commit fails every run.
+ *
+ * `proof` reads listings taken after the writes: the config volume at its
+ * head and the Drive's `/Project`. Each path of the commit counts once:
+ * `volume`, `drive`, `both` or `neither`. An uncopyable or a skipped path
+ * counts as `neither`, and `neither_paths` lists each with why. A dry run
+ * writes nothing, so what a real run would copy counts as `neither` (`absent`).
+ *
+ * Memory: at most one write batch of git's bytes in flight (500 files, 64
+ * MiB, or one larger file alone), in the writes and in the byte comparison.
+ * The comparison takes one such group at a time, 8 files at once, and hashes
+ * git's copy of a file before it reads the Drive's.
  *
  * A dry run reads git, the config volume and the Drive and writes nothing: no
  * drive row, no project metadata, no Platinum write, no audit event. A real
@@ -57,7 +70,7 @@
  */
 import { createHash } from 'node:crypto';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
-import { normalizeDrivePath } from '../../drives/access';
+import { drivePathOverLimit, normalizeDrivePath } from '../../drives/access';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { FOLDER_MARKER, pathWithinFolder } from '../../drives/folders';
 import { assertDriveWriteFits, driveLimitsFor, forgetDriveUsage } from '../../drives/limits';
@@ -130,7 +143,7 @@ export const PROJECT_FOLDER_IMPORT_SCRIPT_LIMITS: ProjectFolderImportLimits = {
  */
 const WRITE_BATCH = { files: 500, bytes: 64 * 1024 * 1024 };
 
-/** Git blob and Drive file reads in flight. */
+/** Git blob and Drive file reads in flight, inside one write batch. */
 const READ_CONCURRENCY = 8;
 
 /** The tree listing of one commit at most: the config import's bound for the same `ls-tree`. */
@@ -188,8 +201,26 @@ export class ProjectFolderVerifyError extends Error {
 }
 
 /** Why a git path is not copied. */
-export type UncopyableReason = 'symlink' | 'submodule' | 'file_too_large' | 'path_rejected' | 'collision';
-const UNCOPYABLE_REASONS: readonly UncopyableReason[] = ['symlink', 'submodule', 'file_too_large', 'path_rejected', 'collision'];
+export type UncopyableReason = 'symlink' | 'submodule' | 'file_too_large' | 'path_rejected' | 'path_too_long' | 'name_too_long' | 'collision';
+const UNCOPYABLE_REASONS: readonly UncopyableReason[] = ['symlink', 'submodule', 'file_too_large', 'path_rejected', 'path_too_long', 'name_too_long', 'collision'];
+
+/** Why a path of the commit is in neither place after a run: not copied by rule, kept apart from other bytes, or not there. */
+export type NeitherReason = 'uncopyable' | 'skipped' | 'absent';
+
+/** Where every path of the commit is, from listings taken after the writes. */
+export interface ProjectFolderProof {
+  /** The config volume version listed: its head after the writes. */
+  volume_version_id: string;
+  git_paths: number;
+  /** A file at the path on the config volume, with git's size. */
+  volume: number;
+  /** A file at the path's Drive path in `/Project`, with git's size. */
+  drive: number;
+  both: number;
+  neither: number;
+  /** The paths of `neither`, sorted, at most {@link PROJECT_FOLDER_ANSWER_PATHS}. */
+  neither_paths: Array<{ path: string; why: NeitherReason }>;
+}
 
 /** The three parts of the project folder. */
 export type ProjectFolderArea = 'memory' | 'apps' | 'other';
@@ -225,13 +256,16 @@ export interface ProjectFolderImportResult {
   /** Files of `copied` with mode 0o755. */
   executables: number;
   /**
-   * Every path of the commit, once: on the config volume, on the Drive
-   * (copied, unchanged or skipped), or uncopyable. `both` and `neither`
-   * count the paths in more than one place and in none: 0 when it holds.
+   * Every path of the commit, once, from listings taken after the writes
+   * (the module comment holds the rule): `both` is 0, and every `neither`
+   * path is uncopyable or skipped, when the run put each path in one place.
    */
-  proof: { git_paths: number; volume: number; drive: number; uncopyable: number; both: number; neither: number };
+  proof: ProjectFolderProof;
   timings_ms: { git: number; volume_read: number; drive_read: number; write: number };
 }
+
+/** A run's answer before its proof: what the audit event of a failed run records. */
+type ProjectFolderImportSummary = Omit<ProjectFolderImportResult, 'proof'>;
 
 /** Who asked for a run: an operator through the route, or the batch script. */
 export interface ProjectFolderImportActor {
@@ -394,6 +428,44 @@ async function projectFolderEntries(drive: DriveRow | null): Promise<Map<string,
   );
 }
 
+/**
+ * {@link ProjectFolderProof} from the listings after the writes: the config
+ * volume at its head (read again here) and the Drive's `/Project` (`drive`,
+ * the caller's listing after its writes). An uncopyable or a skipped path is
+ * `neither`, whatever the listings hold.
+ */
+async function proofAfterWrites(input: {
+  projectId: string;
+  tree: readonly GitTreePath[];
+  gitSizes: ReadonlyMap<string, number>;
+  drive: ReadonlyMap<string, DriveEntry>;
+  uncopyable: ReadonlySet<string>;
+  skipped: ReadonlySet<string>;
+}): Promise<ProjectFolderProof> {
+  const cv = await findConfigVolume(input.projectId);
+  if (!cv?.head) throw new Error(`project ${input.projectId} has no config volume version to prove the import against`);
+  const volume = new Map((await configVolumeFiles(cv, cv.head)).map((f) => [f.path, f.size]));
+  const proof: ProjectFolderProof = { volume_version_id: cv.head, git_paths: input.tree.length, volume: 0, drive: 0, both: 0, neither: 0, neither_paths: [] };
+  const neither: Array<{ path: string; why: NeitherReason }> = [];
+  for (const { path } of input.tree) {
+    if (input.uncopyable.has(path) || input.skipped.has(path)) {
+      neither.push({ path, why: input.uncopyable.has(path) ? 'uncopyable' : 'skipped' });
+      continue;
+    }
+    const size = input.gitSizes.get(path);
+    const onDrive = input.drive.get(projectFolderPath(path).drivePath);
+    const inVolume = size !== undefined && volume.get(path) === size;
+    const inDrive = size !== undefined && onDrive?.type === 'file' && onDrive.size === size;
+    if (inVolume && inDrive) proof.both++;
+    else if (inVolume) proof.volume++;
+    else if (inDrive) proof.drive++;
+    else neither.push({ path, why: 'absent' });
+  }
+  proof.neither = neither.length;
+  proof.neither_paths = capped(neither.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)));
+  return proof;
+}
+
 /** The Drive file's exact bytes. */
 async function driveBytes(volume: DriveVolume, path: string): Promise<Uint8Array> {
   return new Uint8Array(await whileIndexPending(async () => (await readVolumeFile(volume, path)).arrayBuffer()));
@@ -492,7 +564,9 @@ export async function importProjectFolderFromGit(
     else if (entry.mode === '120000') uncopyable.set(entry.path, { reason: 'symlink', bytes: 0 });
     else {
       const place = projectFolderPath(entry.path);
-      if (normalizeDrivePath(place.drivePath) !== place.drivePath) uncopyable.set(entry.path, { reason: 'path_rejected', bytes: 0 });
+      // Before any batch: a path storage refuses would fail its whole batch, on every run.
+      const refusal = normalizeDrivePath(place.drivePath) !== place.drivePath ? 'path_rejected' : drivePathOverLimit(place.drivePath);
+      if (refusal) uncopyable.set(entry.path, { reason: refusal, bytes: 0 });
       else candidates.push({ ...entry, ...place });
     }
   }
@@ -562,20 +636,24 @@ export async function importProjectFolderFromGit(
   }
   if (compare.length && drive) {
     const current = drive;
-    // Same bytes: unchanged. Other bytes: kept as they are, and listed.
+    const sameBytes = async (volume: DriveVolume, p: Placed) => {
+      const git = sha256(await gitBlob(repoPath, p.oid, sizeOf(p)));
+      try {
+        return git === sha256(await driveBytes(volume, p.drivePath));
+      } catch (err) {
+        // Deleted since the listing: left out of this run and listed; the next run copies it.
+        if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return false;
+        throw err;
+      }
+    };
+    // Same bytes: unchanged. Other bytes: kept as they are, and listed. One write batch at a time.
     const same = await readDriveVolume(
       current,
-      (volume) =>
-        mapWithConcurrency(compare, READ_CONCURRENCY, async (p) => {
-          const git = sha256(await gitBlob(repoPath, p.oid, sizeOf(p)));
-          try {
-            return git === sha256(await driveBytes(volume, p.drivePath));
-          } catch (err) {
-            // Deleted since the listing: left out of this run and listed; the next run copies it.
-            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return false;
-            throw err;
-          }
-        }),
+      async (volume) => {
+        const out: boolean[] = [];
+        for (const group of batches(compare, sizeOf)) out.push(...(await mapWithConcurrency(group, READ_CONCURRENCY, (p) => sameBytes(volume, p))));
+        return out;
+      },
       () => compare.map(() => false),
     );
     compare.forEach((p, i) => (same[i] ? unchanged : skipped).push(p));
@@ -591,7 +669,7 @@ export async function importProjectFolderFromGit(
 
   const copied: Placed[] = [];
   const exec = (p: Placed) => p.mode === '100755';
-  const result = (): ProjectFolderImportResult => {
+  const summary = (): ProjectFolderImportSummary => {
     const byArea = (area: ProjectFolderArea) => {
       const files = planned.filter((p) => p.area === area);
       return { files: files.length, bytes: files.reduce((n, p) => n + sizeOf(p), 0) };
@@ -599,14 +677,6 @@ export async function importProjectFolderFromGit(
     const count = (list: Placed[]) => ({ files: list.length, bytes: list.reduce((n, p) => n + sizeOf(p), 0) });
     const unc = [...uncopyable].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     const reasons = Object.fromEntries(UNCOPYABLE_REASONS.map((r) => [r, unc.filter(([, u]) => u.reason === r).length])) as Record<UncopyableReason, number>;
-    const onDrivePaths = new Set([...copied, ...unchanged, ...skipped].map((p) => p.path));
-    let both = 0;
-    let neither = 0;
-    for (const { path } of tree) {
-      const places = (onVolume.has(path) ? 1 : 0) + (onDrivePaths.has(path) ? 1 : 0) + (uncopyable.has(path) ? 1 : 0);
-      if (places === 0) neither++;
-      else if (places > 1) both++;
-    }
     return {
       project_id: projectId,
       git_sha: tip.sha,
@@ -626,17 +696,22 @@ export async function importProjectFolderFromGit(
         paths: capped(unc.map(([path, u]) => ({ path, reason: u.reason }))),
       },
       executables: copied.filter(exec).length,
-      proof: { git_paths: tree.length, volume: onVolume.size, drive: onDrivePaths.size, uncopyable: uncopyable.size, both, neither },
       timings_ms: timings,
     };
   };
+  // Git's size of each path the proof can find in one place: the config files and the files for the Drive.
+  const gitSizes = new Map<string, number>([...tip.files.map((f): [string, number] => [f.path, f.size]), ...planned.map((p): [string, number] => [p.path, sizeOf(p)])]);
+  const proofFrom = (drive: ReadonlyMap<string, DriveEntry>) =>
+    proofAfterWrites({ projectId, tree, gitSizes, drive, uncopyable: new Set(uncopyable.keys()), skipped: new Set(skipped.map((p) => p.path)) });
 
   if (dryRun) {
     copied.push(...absent);
-    return result();
+    return { ...summary(), proof: await proofFrom(onDrive) };
   }
   start = performance.now();
+  let proof: ProjectFolderProof;
   try {
+    let after = onDrive;
     if (absent.length) {
       // Before the first file: from here the folder is Kortix's (sessions mount it, nobody shares it).
       await markProjectFolderMade(projectId, tip.sha);
@@ -652,18 +727,21 @@ export async function importProjectFolderFromGit(
       }
       noteDriveWrite(target.driveId);
       forgetDriveUsage(target.platinumVolumeName);
-      const after = await projectFolderEntries(target);
-      const wrong = copied.filter((p) => after.get(p.drivePath)?.type !== 'file' || after.get(p.drivePath)!.size !== sizeOf(p)).map((p) => p.path);
+      after = await projectFolderEntries(target);
+      const listed = after;
+      const wrong = copied.filter((p) => listed.get(p.drivePath)?.type !== 'file' || listed.get(p.drivePath)!.size !== sizeOf(p)).map((p) => p.path);
       if (wrong.length) throw new ProjectFolderVerifyError(sortedPaths(wrong));
     }
+    // A run that wrote nothing proves from the listing it started with.
+    proof = await proofFrom(after);
   } catch (err) {
     timings.write = since(start);
     // What moved before the failure is recorded too.
-    if (copied.length) await recordRun(row, result(), opts.actor, 'failure');
+    if (copied.length) await recordRun(row, summary(), opts.actor, 'failure');
     throw err;
   }
   timings.write = since(start);
-  const done = result();
+  const done = { ...summary(), proof };
   await recordRun(row, done, opts.actor, 'success');
   logger.info(`[project-folder-import] project ${projectId}: ${done.status} at git ${tip.sha} (${done.copied.files} copied, ${done.unchanged.files} unchanged, ${done.skipped.files} skipped, ${done.uncopyable.files} uncopyable)`);
   return done;
@@ -672,7 +750,7 @@ export async function importProjectFolderFromGit(
 /** One audit event per real run: the commit, the counts, and the skipped and uncopyable paths (capped). */
 async function recordRun(
   row: { accountId: string; projectId: string },
-  result: ProjectFolderImportResult,
+  result: ProjectFolderImportSummary,
   actor: ProjectFolderImportActor = { via: 'script', userId: null },
   outcome: 'success' | 'failure',
 ): Promise<void> {

@@ -51,6 +51,9 @@ export { refreshSessionRepositoryAccess } from './lib/session-repository-access'
 // A session's stored repository access, as the Git proxy reads it (consumed by drives/project-folder).
 export { repositoryAccessFromSessionMetadata } from './lib/session-sandbox-metadata';
 
+// The change request merge route's self-merge rule (consumed by drives/project-folder).
+export { refusesSelfMerge } from './change-request-policy';
+
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
 

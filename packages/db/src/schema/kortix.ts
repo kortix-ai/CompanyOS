@@ -9816,9 +9816,12 @@ export const configVolumes = kortixSchema.table('config_volumes', {
   region: text('region'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   /**
-   * The newest version known to compile (`config_compiled.valid`): what a
-   * head read serves while the head does not compile. Moves only to the
-   * version that is the head when it compiles valid. Null until one does.
+   * The last valid version: what a head read serves while the head does not
+   * compile. It moves only to a version that is the head and whose compile
+   * record (`config_compiled.source`) derives valid: when a compile stores
+   * that version, when the head moves to it (the same UPDATE), and on a head
+   * read. A hint written with the code that ran then; a read derives it again.
+   * Null until a version is valid.
    */
   lastValidVersionId: text('last_valid_version_id'),
 }).enableRLS();

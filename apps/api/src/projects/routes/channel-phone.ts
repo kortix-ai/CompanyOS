@@ -104,7 +104,8 @@ export function registerChannelPhoneRoutes(): void {
           limit: Math.min(Number(q.limit) || 10, 50),
         });
         return c.json({
-          numbers: numbers.map((n) => ({ phone_number: n.phone_number, region: n.region, features: n.features })),
+          // The carrier's price, which credits pay 1:1 (USD): shown before a person buys.
+          numbers: numbers.map((n) => ({ phone_number: n.phone_number, region: n.region, features: n.features, monthly_cost: n.monthly_cost, upfront_cost: n.upfront_cost })),
         });
       } catch (err) {
         rethrowDatabaseError(err);
@@ -307,9 +308,11 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
         type: numberType,
         areaCode: typeof body.area_code === 'string' ? body.area_code.replace(/\D/g, '') || undefined : undefined,
         contains: requested ? requested.slice(-7) : undefined,
-        limit: requested ? 20 : 1,
+        limit: requested ? 20 : 10,
       });
-      const pick = requested ? found.find((n) => n.phone_number === requested) : found[0];
+      // No number named: the cheapest available one (monthly plus setup).
+      const price = (n: (typeof found)[number]) => (n.monthly_cost ?? Number.POSITIVE_INFINITY) + (n.upfront_cost ?? 0);
+      const pick = requested ? found.find((n) => n.phone_number === requested) : [...found].sort((a, b) => price(a) - price(b))[0];
       if (!pick) {
         return {
           response: c.json(

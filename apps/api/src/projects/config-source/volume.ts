@@ -16,6 +16,9 @@
  *   read (plus up to ~7.75 s of `index_pending` retries). No memo.
  * - `readTree`: one query and one Platinum listing call per page. No memo. A
  *   `prefix` that names a file adds one listing call of its folder.
+ * - `readFile`, `readFileBytes` and `readTree` stop at
+ *   {@link CONFIG_READ_DEADLINE_MS}, as a manifest read does
+ *   (`ConfigReadDeadlineError`).
  * - `readManifest`: on a memo hit one query (the pointers), no Platinum call;
  *   a replica that has not loaded the version adds one query. A miss compiles
  *   (see `compileConfigVersion`).
@@ -91,6 +94,20 @@ function startDeadline(projectId: string) {
       });
     },
   };
+}
+
+/**
+ * `work` within {@link CONFIG_READ_DEADLINE_MS}, as a manifest read: a
+ * provider file read alone waits up to 5 min (`FILE_TIMEOUT_MS`,
+ * `drives/volumes.ts`). Past it: `ConfigReadDeadlineError`.
+ */
+async function withinReadDeadline<T>(projectId: string, versionId: string | null, work: Promise<T>): Promise<T> {
+  const deadline = startDeadline(projectId);
+  try {
+    return await deadline.within(work, versionId);
+  } finally {
+    deadline.cancel();
+  }
 }
 
 /** `at` names a version of a config volume: refused before any read when it cannot. */
@@ -234,21 +251,24 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
       const cv = await volumeAtHead();
       if (!cv) return NO_VOLUME_HEAD;
       if (opts?.at !== undefined) assertVolumeVersion(opts.at);
-      return readConfigFile(cv, path, { at: opts?.at ?? cv.head! });
+      const at = opts?.at ?? cv.head!;
+      return withinReadDeadline(projectId, at, readConfigFile(cv, path, { at }));
     },
 
     async readFileBytes(path, opts) {
       const cv = await volumeAtHead();
       if (!cv) return NO_VOLUME_HEAD;
       if (opts?.at !== undefined) assertVolumeVersion(opts.at);
-      return readConfigFileBytes(cv, path, { at: opts?.at ?? cv.head! });
+      const at = opts?.at ?? cv.head!;
+      return withinReadDeadline(projectId, at, readConfigFileBytes(cv, path, { at }));
     },
 
     async readTree(opts) {
       const cv = await volumeAtHead();
       if (!cv) return NO_VOLUME_HEAD;
       if (opts?.at !== undefined) assertVolumeVersion(opts.at);
-      return treeAsGit(cv, opts?.at ?? cv.head!, opts?.prefix);
+      const at = opts?.at ?? cv.head!;
+      return withinReadDeadline(projectId, at, treeAsGit(cv, at, opts?.prefix));
     },
 
     async readManifest(opts) {

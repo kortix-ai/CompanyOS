@@ -11,6 +11,11 @@
  *   volume (flag on and a volume head), and git otherwise.
  * - An unknown version id, a workspace with no config volume, and a failed
  *   Platinum read throw. None of them compiles as a project with no manifest.
+ * - A short sha is a commit pin: git, with no flag lookup.
+ * - One compile reads one version: the head once, every prompt at it.
+ * - On the volume, at most 8 prompt reads run at once; a read that never
+ *   settles stops at the read deadline and the compile fails closed.
+ * - The flag costs no query for a row with `metadata`, one for a bare project.
  *
  * Every workspace has both stores, with different agents and prompts, so each
  * compile names the store it read.
@@ -30,6 +35,9 @@ const gitApi = await import('../projects/git');
 const gitFiles = await import('../projects/git/files');
 const mirror = await import('../projects/git/mirror');
 const { DriveStorageError } = await import('../drives/volumes');
+const configVolume = await import('../projects/config-volume');
+const forProject = await import('../feature-flags/for-project');
+const { ConfigReadDeadlineError, setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
 const {
   __resetCompiledAtCommitForTests,
   resolveCompiledAgentConfigForSession,
@@ -206,5 +214,109 @@ describe('a version the volume cannot serve throws, never a blank config', () =>
     fake.inject(/^content \/agents\/from-volume\.md$/, 503, 'unavailable', 10);
     const err = await resolveCompiledAgentConfigForSession(w.project, V(1)).then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(DriveStorageError);
+  });
+});
+
+describe('a commit pin, one version per compile, and the read bounds', () => {
+  test('a short sha (7 characters), flag on and a volume head: git, no Platinum call, no flag lookup', async () => {
+    const w = await bothStores('cacv-short-sha', true);
+    const flagLookups = spyOn(forProject, 'projectFeatureFlagEnabled');
+    try {
+      const short = await counted(() => resolveCompiledAgentConfigForSession(w.project, w.sha.slice(0, 7)));
+      expect(agentsOf(short.value).agent['from-git']?.prompt).toBe('You read git.\n');
+      expect([short.platinum, flagLookups.mock.calls.length]).toEqual([0, 0]);
+      expect(short.git).toBeGreaterThan(0);
+    } finally {
+      flagLookups.mockRestore();
+    }
+  });
+
+  test('the head moves after the manifest read: every prompt file still comes from the first head, read once', async () => {
+    const w = await workspaceWithVolume(fake, 'cacv-one-version', {
+      [V(1)]: VOLUME,
+      [V(2)]: HEAD,
+      [V(3)]: { ...VOLUME, 'agents/from-volume.md': 'You read the version after the head.\n' },
+    });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl, metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    // The first head read answers V(2); any later one sees the head moved to V(3).
+    let heads = 0;
+    const head = spyOn(configVolume, 'readConfigHead').mockImplementation(async () => (++heads === 1 ? V(2) : V(3)));
+    const from = fake.reads.length;
+    try {
+      const compiled = await resolveCompiledAgentConfigForSession(project, 'main');
+      expect(agentsOf(compiled).agent['from-volume']?.prompt).toBe('You read the config volume head.\n');
+      expect(head.mock.calls.length).toBe(1);
+      const contentReads = fake.reads.slice(from).filter((read) => read.route === 'content');
+      expect(contentReads.length).toBeGreaterThan(0);
+      expect(contentReads.every((read) => read.at === V(2))).toBe(true);
+    } finally {
+      head.mockRestore();
+    }
+  });
+
+  test('20 prompt files on the volume: at most 8 reads in flight, also with no char bound', async () => {
+    const names = Array.from({ length: 20 }, (_, i) => `agent${i}`);
+    const many = {
+      'kortix.yaml': `default_agent: agent0\nagents:\n${names.map((n) => `  ${n}:\n    primary: ${n === 'agent0'}\n    description: ${n}\n    prompt_file: agents/${n}.md\n`).join('')}`,
+      ...Object.fromEntries(names.map((n) => [`agents/${n}.md`, `You are ${n}.\n`])),
+    };
+    const w = await workspaceWithVolume(fake, 'cacv-lanes', { [V(1)]: many });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, w.projectId));
+    const project = gitProject(await rowOf(w.projectId));
+    // The manifest compiles first, so the measured reads are the prompt reads only.
+    await resolveCompiledAgentConfigForSession(project, V(1));
+    __resetCompiledAtCommitForTests();
+    fake.slow = true;
+    fake.resetInFlight();
+    try {
+      const compiled = await resolveCompiledAgentConfigForSession(project, V(1));
+      expect(Object.keys(agentsOf(compiled).agent).filter((n) => n.startsWith('agent'))).toHaveLength(20);
+      expect(fake.maxInFlight).toBeGreaterThan(1);
+      expect(fake.maxInFlight).toBeLessThanOrEqual(8);
+    } finally {
+      fake.slow = false;
+    }
+  });
+
+  test('a prompt read that never settles stops at the read deadline: the compile throws', async () => {
+    const w = await bothStores('cacv-deadline', true);
+    // The manifest compiles first; the next compile reads only the prompt from Platinum.
+    await resolveCompiledAgentConfigForSession(w.project, V(1));
+    __resetCompiledAtCommitForTests();
+    const expiries: Array<() => void> = [];
+    setConfigReadDeadlineTimer(() => {
+      let expire!: () => void;
+      const expired = new Promise<void>((resolve) => (expire = resolve));
+      expiries.push(expire);
+      return { expired, cancel: () => {} };
+    });
+    const held = fake.gate();
+    try {
+      const outcome = resolveCompiledAgentConfigForSession(w.project, V(1)).then(() => null, (e: unknown) => e);
+      for (let i = 0; i < 200 && held.pending() === 0; i++) await new Promise((r) => setTimeout(r, 0));
+      expect(held.pending()).toBe(1);
+      for (const expire of expiries) expire();
+      expect(await outcome).toBeInstanceOf(ConfigReadDeadlineError);
+    } finally {
+      held.release();
+      setConfigReadDeadlineTimer();
+    }
+  });
+
+  test('the flag: no query for a row with metadata, one for a bare project', async () => {
+    const w = await bothStores('cacv-flag-cost', false);
+    const row = await rowOf(w.project.projectId);
+    const flagLookups = spyOn(forProject, 'projectFeatureFlagEnabled');
+    try {
+      const withMetadata = { ...w.project, metadata: row.metadata };
+      await resolveCompiledAgentConfigForSession(withMetadata, 'main');
+      expect(flagLookups.mock.calls.length).toBe(0);
+      __resetCompiledAtCommitForTests();
+      await resolveCompiledAgentConfigForSession(w.project, 'main');
+      expect(flagLookups.mock.calls.length).toBe(1);
+    } finally {
+      flagLookups.mockRestore();
+    }
   });
 });

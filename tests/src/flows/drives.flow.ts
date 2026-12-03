@@ -286,8 +286,20 @@ flow(
       }
     });
 
-    await ctx.step('restoring an unknown version → 404 (503 without drive storage)', async () => {
-      (await owner.post('/v1/drives/:driveId/restore', { versionId: 'no-such-version' }, { params: { driveId } })).status([404, 503]);
+    await ctx.step("a restore would rewrite the member's own folder: OWNER (admin) gets 403 restore_crosses_people_folders; with oversight on an unknown version → 404 (503 without drive storage)", async () => {
+      const restore = () => owner.post('/v1/drives/:driveId/restore', { versionId: 'no-such-version' }, { params: { driveId } });
+      (await restore()).status(403).body().has('$.code', 'restore_crosses_people_folders');
+      const oversight = (enabled: boolean) =>
+        owner.patch('/v1/accounts/:workspaceId/iam/session-oversight', { enabled }, { params: { workspaceId: team.id } });
+      (await oversight(true)).status(200);
+      try {
+        await waitForStatus(async () => {
+          const r = await restore();
+          return { statusCode: r.statusCode === 503 ? 404 : r.statusCode };
+        }, 404);
+      } finally {
+        (await oversight(false)).status(200);
+      }
     });
 
     await ctx.step('a `..` path → 400; conflicts start empty; dismissing an unknown one → 404', async () => {

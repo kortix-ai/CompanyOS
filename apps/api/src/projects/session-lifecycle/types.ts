@@ -156,6 +156,13 @@ export interface CreateSessionCommand {
   inSession?: boolean | null;
   callerSessionId?: string | null;
   parentActor?: Actor;
+  /**
+   * The Bot whose chat this create makes (flag `kortix_bot`). Set only by
+   * `ensureBotChat`, never from a request body: session create gives the
+   * session the Bot's context and `metadata.bot_id` only with it, and drops a
+   * caller's `bot_id` and `source: bot` without it (`botSessionCreateMarks`).
+   */
+  botChatId?: string | null;
 }
 
 export interface QueuedCreateSessionPayload {
@@ -176,6 +183,8 @@ export interface QueuedCreateSessionPayload {
   callerSessionId?: string | null;
   parentActor?: Actor;
   analyticsSource?: AnalyticsSource;
+  /** `CreateSessionCommand.botChatId`, so a reclaimed Bot chat create stays a Bot chat. */
+  botChatId?: string | null;
 }
 
 export interface ContinueSessionCommand {

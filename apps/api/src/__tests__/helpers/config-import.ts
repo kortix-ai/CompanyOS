@@ -2,6 +2,11 @@
  * Shared fixtures of the config import tests (Config Volume Plan P3.2): a
  * fake Platinum at `fetch` (block volumes, one commit per upload, modes kept),
  * and workspaces backed by a local partial-store git repository.
+ *
+ * Knobs of the fake (`platinum.reset()` sets each back): `listModes` false
+ * lists files without `mode` (an older host); `pendingAfterCommit` reads
+ * answer `409 index_pending` right after each commit; `extraOnCommit` adds a
+ * file to each commit (a store that holds more than the upload sent).
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -44,10 +49,24 @@ export const platinum = {
   plans: [] as FakePlan[],
   /** When set, a content read of this path answers other bytes (a store that changed a file). */
   tamper: null as string | null,
+  /** False: a listing names no `mode` (a host older than the mode field). */
+  listModes: true,
+  /** The reads (listing or content) that answer `409 index_pending` after each commit. */
+  pendingAfterCommit: 0,
+  pending: 0,
+  /** When set, each commit also holds this file (a volume path), which no upload sent. */
+  extraOnCommit: null as string | null,
+  /** Every listing: the version it asked for (`at`) and its status. */
+  listings: [] as Array<{ at: string | null; status: number }>,
   reset() {
     this.requests = [];
     this.plans = [];
     this.tamper = null;
+    this.listModes = true;
+    this.pendingAfterCommit = 0;
+    this.pending = 0;
+    this.extraOnCommit = null;
+    this.listings = [];
   },
   writes() {
     return this.requests.filter((r) => /^(POST|PUT|DELETE) /.test(r));
@@ -92,20 +111,27 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     uploads.delete(parts[3]!);
     const files = new Map(headOf(vol).files);
     for (const f of upload.plan.files) files.set(f.path, { bytes: new Uint8Array(Buffer.concat(f.blocks.map((b) => blocks.get(b)!))), mode: f.mode ?? 0o644 });
+    if (platinum.extraOnCommit) files.set(platinum.extraOnCommit, { bytes: new TextEncoder().encode('Not from the upload.\n'), mode: 0o644 });
     // Production Platinum makes a new commit also for bytes equal to the head.
     const c: FakeCommit = { id: `vc_${++seq}`, files, on_behalf_of: upload.plan.on_behalf_of ?? null, message: upload.plan.message ?? null };
     vol.commits.push(c);
+    platinum.pending = platinum.pendingAfterCommit;
     return answer({ commit_id: c.id, outcome: 'fast', head_commit_id: c.id });
   }
   if (!version) return refuse(404, 'commit_not_found');
+  const pending = method === 'GET' && (rest === 'files' || rest === 'files/content') && platinum.pending > 0;
+  if (pending) platinum.pending -= 1;
   if (method === 'GET' && rest === 'files/content') {
+    if (pending) return refuse(409, 'index_pending');
     const path = url.searchParams.get('path')!;
     const file = version.files.get(path);
     if (!file) return refuse(404, 'path_not_found');
     return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes));
   }
   if (method === 'GET' && rest === 'files') {
-    const entries = [...version.files].map(([path, f]) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: 0, mode: f.mode, uid: 0, gid: 0 }));
+    platinum.listings.push({ at, status: pending ? 409 : 200 });
+    if (pending) return refuse(409, 'index_pending');
+    const entries = [...version.files].map(([path, f]) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}) }));
     return answer({ entries, next_cursor: null });
   }
   return refuse(400, 'unhandled');

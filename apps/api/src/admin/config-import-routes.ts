@@ -34,7 +34,12 @@ const ConfigImportAnswer = z
     manifest_path: z.string().nullable().openapi({ description: 'The manifest file read at `git_sha`; null when the workspace has none.' }),
     classes: ClassCounts.openapi({ description: 'Config files per class: manifest, convention (fixed folder or root file), reference (named by the manifest or a template row), closure (needed by an agent release).' }),
     links: z.number().int().openapi({ description: 'Config symlinks saved as the bytes of the file they lead to.' }),
+    content_links: z.number().int().openapi({ description: 'Config symlinks whose file lies under memory/ or apps/<slug>/: workspace content saved as config.' }),
     executables: z.number().int().openapi({ description: 'Files saved with mode 0o755.' }),
+    modes_unconfirmed: z
+      .number()
+      .int()
+      .openapi({ description: 'Files whose mode the volume listing did not name (an older Platinum host): compared by size and bytes alone. The save sends git\'s mode.' }),
     timings_ms: z.object({ git: z.number(), volume_read: z.number(), save: z.number(), verify: z.number() }),
   })
   .openapi('ConfigImport');
@@ -51,7 +56,8 @@ export function registerConfigImportRoutes(): void {
         'Copies the config paths at the default-branch tip into the config volume as one version (author Import, message `Import from git <sha>`). ' +
         'Idempotent: a tree equal to the volume head writes nothing and answers `already_imported`. ' +
         'Refuses before any write, with a stable `code` and the `paths` it is about: 409 when the flag `config_volume` is on or stored on, ' +
-        'when the manifest does not parse or its imports do not resolve (with `git_sha` and `last_good_commit`), when a path a reader needs lies under memory/ or apps/<slug>/, ' +
+        'when the manifest does not parse (with `git_sha`, `last_good_commit` and `parse_error`: format, kind, line, column; never the file text) or its imports do not resolve, ' +
+        'when a path a reader needs lies under memory/ or apps/<slug>/, when a path a reader opens by name is a symlink or lies under one, ' +
         'when a config symlink does not lead to a file, when a path is not one the volume accepts, when a volume file is no config path in git any more, or when another write moved the head; ' +
         '413 when a file is over 5 MB, the tree over 100 MB, or the tree over the route bound of 500 files and 25 MB (`config_import_use_script`: run the batch script).',
       ...auth,

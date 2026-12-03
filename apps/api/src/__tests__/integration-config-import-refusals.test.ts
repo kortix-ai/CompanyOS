@@ -6,6 +6,8 @@
  *   with Platinum task P2.3);
  * - the flag `config_volume` stored on, also under the kill switch
  *   `KORTIX_CONFIG_VOLUMES=off`, where the flag resolves off;
+ * - the flag resolved on by the platform switch `KORTIX_CONFIG_VOLUMES=on`,
+ *   with no value stored;
  * - a tree over the caller's limits (the route's bound), naming the script;
  * - an unknown project;
  * - a direct save of a file over 5 MB (`ConfigFileTooLargeError`), before any Platinum call.
@@ -51,6 +53,20 @@ describe('config import refusals', () => {
         config.KORTIX_CONFIG_VOLUMES = value;
         expect(await refusalOf(importWorkspaceConfigFromGit(projectId))).toMatchObject({ code: 'config_volume_on', status: 409 });
       }
+    } finally {
+      config.KORTIX_CONFIG_VOLUMES = switchBefore;
+    }
+    expect(platinum.requests).toEqual([]);
+    expect(await findConfigVolume(projectId)).toBeNull();
+  });
+
+  test('the flag resolved on by the platform switch, with no value stored, is refused with 409 before any Platinum call', async () => {
+    const { projectId } = await workspace('config-import-flag-default', { ...CONFIG_FILES });
+    const switchBefore = config.KORTIX_CONFIG_VOLUMES;
+    platinum.reset();
+    try {
+      config.KORTIX_CONFIG_VOLUMES = 'on';
+      expect(await refusalOf(importWorkspaceConfigFromGit(projectId))).toMatchObject({ code: 'config_volume_on', status: 409 });
     } finally {
       config.KORTIX_CONFIG_VOLUMES = switchBefore;
     }

@@ -7,7 +7,10 @@
  * - mode 100755 is kept as 0o755;
  * - a path the git store rejects (`..` in a name) is refused naming it;
  * - a failed fetch of the config blobs is refused with a code;
- * - a file over the per-file cap is refused with no content read.
+ * - a file over the per-file cap is refused with no content read;
+ * - a tree over the tree cap is refused, also when the store holds every
+ *   blob already (no fetch to stop).
+ * The symlinks a reader opens by name are `integration-config-import-links.test.ts`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
@@ -29,13 +32,13 @@ const tipOf = async (projectId: string) => gitConfigImportReader((await loadProj
 
 describe('config import: the tree at the tip', () => {
   test('a symlink to a folder and a dangling symlink are refused; a symlink to a file is read as the file', async () => {
-    const { projectId, repo } = await workspace('config-paths-links', { 'agents/a.md': 'A.\n', 'docs/agents.md': 'The agents.\n', 'docs/more/x.md': 'X.\n' });
-    pushRaw(repo, [['ln', '-s', 'docs/agents.md', 'AGENTS.md']]);
+    const { projectId, repo } = await workspace('config-paths-links', { 'agents/a.md': 'A.\n', 'guides/agents.md': 'The agents.\n', 'guides/more/x.md': 'X.\n' });
+    pushRaw(repo, [['ln', '-s', 'guides/agents.md', 'AGENTS.md']]);
     const linked = await tipOf(projectId);
     expect(linked.files.find((f) => f.path === 'AGENTS.md')).toMatchObject({ link: true, size: 'The agents.\n'.length, class: 'convention' });
     expect(linked.links).toBe(1);
 
-    pushRaw(repo, [['ln', '-s', '../docs/more', 'agents/more']]);
+    pushRaw(repo, [['ln', '-s', '../guides/more', 'agents/more']]);
     expect(await refusalOf(tipOf(projectId))).toMatchObject({ code: 'config_import_symlink_unsupported', detail: { paths: ['agents/more'] } });
 
     pushRaw(repo, [['rm', 'agents/more'], ['ln', '-s', 'gone.md', 'agents/dangling.md']]);
@@ -78,5 +81,16 @@ describe('config import: the tree at the tip', () => {
     expect(refused).toMatchObject({ code: 'config_import_file_too_large', status: 413, detail: { paths: ['skills/big/data.bin'], limit_bytes: CONFIG_IMPORT_FILE_MAX_BYTES } });
     expect(reads).toBe(0);
     expect(platinum.requests).toEqual([]);
+  });
+
+  test('a tree over the tree cap is refused, also when the store already holds every blob', async () => {
+    const { projectId } = await workspace('config-paths-tree-cap', { 'agents/a.md': 'A'.repeat(600), 'agents/b.md': 'B'.repeat(600) });
+    const row = (await loadProjectRow(projectId))!;
+    // The first listing fetches the config blobs; after it no fetch runs, so only the sum of the sizes can refuse.
+    expect((await gitConfigImportReader(row).tip()).bytes).toBe(1200);
+    expect((await gitConfigImportReader(row, { treeMaxBytes: 1200 }).tip()).bytes).toBe(1200);
+    const refused = await refusalOf(gitConfigImportReader(row, { treeMaxBytes: 1199 }).tip());
+    expect(refused).toMatchObject({ code: 'config_import_tree_too_large', status: 413, detail: { limit_bytes: 1199 } });
+    expect(refused!.message).toContain('hold 1200 bytes, over the 1199-byte limit');
   });
 });

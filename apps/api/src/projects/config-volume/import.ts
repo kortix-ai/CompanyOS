@@ -26,18 +26,25 @@
  * - different: ONE version with only the new and changed files (bytes or
  *   mode), saved with the head it compared against as its `base`.
  *
- * After a save, the import lists and reads every file back at the new version
- * and compares the tree hash (modes included, when Platinum lists them) with
- * git's. It records one audit event per version it writes. It writes nothing
+ * A mode is compared only where the volume listing names one. An older
+ * Platinum host lists no mode: such a file is compared by size and bytes
+ * alone, the save still sends git's mode, and `modes_unconfirmed` counts the
+ * files whose mode no listing confirmed.
+ *
+ * After a save, the import lists the new version once (under the
+ * `index_pending` wait of every read), reads every file back and compares
+ * each with git's: path, size, bytes, and the mode where the listing names
+ * one. It records one audit event per version it writes. It writes nothing
  * else in Postgres beyond what `ensureConfigVolume` and
  * `saveConfigVersionBytes` write, and it never changes the `config_volume` flag.
  */
 import { createHash } from 'node:crypto';
-import { listVolumeFilesPage } from '../../drives/volumes';
+import { DriveStorageError, listVolumeFilesPage, type VolumeEntry } from '../../drives/volumes';
 import { explicitOverride, resolveFeatureFlag } from '../../feature-flags/registry';
 import { logger } from '../../lib/logger';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { recordAuditEvent } from '../../shared/audit';
+import { errorSqlstate } from '../../shared/error-cause';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import {
   ConfigImportRefusedError,
@@ -46,23 +53,17 @@ import {
   type GitConfigImportReader,
   type GitConfigTip,
 } from '../config-source';
+import { isGitOperationError } from '../git/mirror';
 import { loadProjectRow } from '../lib/project-access';
-import {
-  ensureConfigVolume,
-  findConfigVolume,
-  readConfigFileBytes,
-  readConfigTree,
-  reconcileConfigHead,
-  saveConfigVersionBytes,
-  type ConfigVolume,
-} from './index';
+import { ensureConfigVolume, readConfigFileBytes, reconcileConfigHead, saveConfigVersionBytes, whileIndexPending, type ConfigVolume } from './index';
 
 export { CONFIG_SAVE_MAY_HAVE_LANDED, ConfigFileTooLargeError } from './index';
-export { DriveStorageError } from '../../drives/volumes';
+export { DriveStorageError };
 export {
   CONFIG_IMPORT_FILE_MAX_BYTES,
   CONFIG_IMPORT_TREE_MAX_BYTES,
   ConfigImportRefusedError,
+  type ConfigImportParseError,
   type ConfigImportRefusal,
   type ConfigImportRefusalDetail,
 } from '../config-source';
@@ -83,11 +84,12 @@ export interface ConfigImportLimits {
 /**
  * The bound of the synchronous route: 500 files and 25 MB in one request.
  * `/v1/admin` is exempt from the 25 s request deadline
- * (`middleware/request-deadline.ts`); what bounds the route is the memory of
- * one web server (every file is held twice: git's bytes and the upload's)
- * and the load balancer's 300 s idle timeout. On a synthetic test volume a
- * first import of 300 new files took about 12 s and of 600 files about 23 s.
- * A larger tree goes through the batch script.
+ * (`middleware/request-deadline.ts`). What bounds the route first is
+ * Cloudflare's 100 s proxy timeout (the same file names it for its 95 s
+ * routes), before the load balancer's 300 s idle timeout; then the memory of
+ * one web server (every file is held twice: git's bytes and the upload's).
+ * On a synthetic test volume a first import of 300 new files took about 12 s
+ * and of 600 files about 23 s. A larger tree goes through the batch script.
  */
 export const CONFIG_IMPORT_ROUTE_LIMITS: ConfigImportLimits = { files: 500, bytes: 25 * 1024 * 1024 };
 
@@ -134,8 +136,12 @@ export interface ConfigImportResult {
   classes: ConfigClassCounts;
   /** Config symlinks saved as the bytes of the file they lead to. */
   links: number;
+  /** Config symlinks whose file lies under `memory/` or `apps/<slug>/`: workspace content saved as config. */
+  content_links: number;
   /** Files saved with mode 0o755. */
   executables: number;
+  /** Files whose mode the volume listing did not name (an older Platinum host), so the import compared them by size and bytes alone; 0 in a dry run. */
+  modes_unconfirmed: number;
   timings_ms: { git: number; volume_read: number; save: number; verify: number };
 }
 
@@ -150,18 +156,22 @@ export function configTreeHash(entries: readonly ConfigTreeEntry[]): string {
   return hash.digest('hex');
 }
 
-/** The permission bits of every file at `at`, as the volume listing names them; a file it lists without a mode maps to null. Every error throws. */
-async function volumeModes(cv: ConfigVolume, at: string): Promise<Map<string, number | null>> {
-  const modes = new Map<string, number | null>();
+/**
+ * Every file at `at`, with its size and the permission bits the listing
+ * names (null when it names none): ONE listing, page by page, each page under
+ * the `index_pending` wait of every config volume read. Every error throws.
+ */
+async function volumeListing(cv: ConfigVolume, at: string): Promise<Array<Omit<ConfigTreeEntry, 'sha256'>>> {
+  const files: Array<Omit<ConfigTreeEntry, 'sha256'>> = [];
   let cursor: string | undefined;
   do {
-    const page = await listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) });
-    for (const e of page.entries as Array<{ path: string; type: string; mode?: unknown }>) {
-      if (e.type === 'file') modes.set(e.path.replace(/^\/+/, ''), Number.isInteger(e.mode) ? (e.mode as number) & 0o777 : null);
+    const page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
+    for (const e of page.entries as Array<VolumeEntry & { mode?: unknown }>) {
+      if (e.type === 'file') files.push({ path: e.path.replace(/^\/+/, ''), size: Number(e.size ?? 0), mode: Number.isInteger(e.mode) ? (e.mode as number) & 0o777 : null });
     }
     cursor = page.next_cursor ?? undefined;
   } while (cursor);
-  return modes;
+  return files;
 }
 
 /**
@@ -171,19 +181,18 @@ async function volumeModes(cv: ConfigVolume, at: string): Promise<Map<string, nu
  */
 async function volumeTree(cv: ConfigVolume, at: string | null, want: Map<string, ConfigTreeEntry>): Promise<ConfigTreeEntry[]> {
   if (!at) return [];
-  const listed = await readConfigTree(cv, { at });
-  const modes = await volumeModes(cv, at);
-  return mapWithConcurrency(listed, READ_CONCURRENCY, async (entry) => {
-    const size = Number(entry.size ?? 0);
-    const mode = modes.get(entry.path) ?? null;
-    if (want.get(entry.path)?.size !== size) return { path: entry.path, size, mode, sha256: '' };
-    return { path: entry.path, size, mode, sha256: sha256(await readConfigFileBytes(cv, entry.path, { at })) };
+  return mapWithConcurrency(await volumeListing(cv, at), READ_CONCURRENCY, async (entry) => {
+    if (want.get(entry.path)?.size !== entry.size) return { ...entry, sha256: '' };
+    return { ...entry, sha256: sha256(await readConfigFileBytes(cv, entry.path, { at })) };
   });
 }
 
-/** Equal when the volume names no mode: Platinum writes 0o644 without one, and an older listing may not report it. */
+/** Same size and bytes, and the same mode where the volume listing names one: an older host lists none, and the save still sent git's mode. */
 const sameFile = (git: ConfigTreeEntry, held: ConfigTreeEntry | undefined) =>
-  !!held && held.sha256 === git.sha256 && held.size === git.size && (held.mode === null ? git.mode === 0o644 : held.mode === git.mode);
+  !!held && held.sha256 === git.sha256 && held.size === git.size && (held.mode === null || held.mode === git.mode);
+
+/** Git's files whose mode `held` (the volume at one version) does not name. */
+const unconfirmedModes = (git: Map<string, ConfigTreeEntry>, held: Map<string, ConfigTreeEntry>) => [...git.keys()].filter((path) => held.get(path)?.mode === null).length;
 
 const since = (start: number) => Math.round(performance.now() - start);
 
@@ -193,6 +202,7 @@ const tipCounts = (tip: GitConfigTip) => ({
   manifest_path: tip.manifestPath,
   classes: tip.classes,
   links: tip.links,
+  content_links: tip.contentLinks,
   executables: tip.executables,
 });
 
@@ -236,7 +246,7 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
   };
   if (!changed.length) {
     logger.info(`[config-import] ${cv.volume.name}: already imported at ${head} (git ${tip.sha}, ${gitFiles.length} files)`);
-    return { ...result, status: 'already_imported', version_id: head, timings_ms: timings };
+    return { ...result, status: 'already_imported', version_id: head, modes_unconfirmed: unconfirmedModes(git, held), timings_ms: timings };
   }
 
   start = performance.now();
@@ -255,12 +265,12 @@ export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfig
   start = performance.now();
   const after = await volumeTree(cv, version, git);
   timings.verify = since(start);
-  // A mode the listing does not name is compared as Platinum's default (`sameFile`).
+  // A file git lacks differs; a mode the listing does not name is not compared (`sameFile`).
   const got = new Map(after.map((e) => [e.path, e]));
   const differ = [...new Set([...git.keys(), ...got.keys()])].filter((p) => !git.has(p) || !sameFile(git.get(p)!, got.get(p))).sort();
   if (differ.length) throw new ConfigImportVerifyError(version, differ);
   logger.info(`[config-import] ${cv.volume.name}: imported git ${tip.sha} as ${version} (${changed.length} of ${gitFiles.length} files)`);
-  return { ...result, status: 'imported', version_id: version, timings_ms: timings };
+  return { ...result, status: 'imported', version_id: version, modes_unconfirmed: unconfirmedModes(git, got), timings_ms: timings };
 }
 
 /** Who asked for an import: an operator through the route, or the batch script. */
@@ -313,6 +323,7 @@ export async function importWorkspaceConfigFromGit(
       changed_files: 0,
       changed_bytes: 0,
       tree_sha256: '',
+      modes_unconfirmed: 0,
       timings_ms: { git: listed, volume_read: 0, save: 0, verify: 0 },
     };
   }
@@ -342,7 +353,9 @@ async function recordImport(row: { accountId: string; projectId: string }, resul
       changed_bytes: result.changed_bytes,
       classes: result.classes,
       links: result.links,
+      content_links: result.content_links,
       executables: result.executables,
+      modes_unconfirmed: result.modes_unconfirmed,
     },
     metadata: { via: actor.via },
   }).catch((err) => {
@@ -351,7 +364,22 @@ async function recordImport(row: { accountId: string; projectId: string }, resul
   });
 }
 
-/** True when the project has a config volume row (the dry run's only volume question; no Platinum call). */
-export async function hasConfigVolume(projectId: string): Promise<boolean> {
-  return (await findConfigVolume(projectId)) !== null;
+/**
+ * A failure of the import that is no refusal, as the batch script records
+ * it: the error's class and a stable code an operator acts on. Never a path,
+ * a repository URL or the error's message.
+ * - `config_import_verify_failed`: the read-back differs (the version saved);
+ * - Platinum's own code, or `platinum_<status>`;
+ * - `git_timeout`, `git_failed`, `git_busy`: a git command of the import;
+ * - the first `code` along the error's cause chain when it is a plain token
+ *   (a Postgres SQLSTATE such as `57014`, a system code such as `ENOENT`);
+ * - else `unexpected`.
+ */
+export function configImportFailure(err: unknown): { error: string; code: string } {
+  const error = err instanceof Error ? err.name : typeof err;
+  if (err instanceof ConfigImportVerifyError) return { error, code: 'config_import_verify_failed' };
+  if (err instanceof DriveStorageError) return { error, code: err.code ?? `platinum_${err.status}` };
+  if (isGitOperationError(err)) return { error, code: `git_${err.kind}` };
+  const code = errorSqlstate(err);
+  return { error, code: code && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? code : 'unexpected' };
 }

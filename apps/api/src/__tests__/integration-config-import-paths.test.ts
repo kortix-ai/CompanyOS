@@ -50,7 +50,7 @@ imports:
   - config/team.yaml
 agents:
   writer:
-    prompt_file: docs/prompts/writer.md
+    prompt_file: guides/prompts/writer.md
     tools: "*"
     skills: "*"
     extensions: "*"
@@ -75,12 +75,12 @@ evals:
 
 const READERS: Record<string, string> = {
   'kortix.yaml': MANIFEST,
-  'config/team.yaml': 'agents:\n  helper:\n    prompt_file: docs/prompts/helper.md\n',
-  'docs/prompts/writer.md': 'You write.\n',
-  'docs/prompts/helper.md': 'You help.\n',
+  'config/team.yaml': 'agents:\n  helper:\n    prompt_file: guides/prompts/helper.md\n',
+  'guides/prompts/writer.md': 'You write.\n',
+  'guides/prompts/helper.md': 'You help.\n',
   'AGENTS.md': '# Agents\n',
-  'library/review/SKILL.md': '---\nname: review\ndescription: Review.\n---\nRead [the guide](../../docs/guide.md).\n',
-  'docs/guide.md': 'The guide.\n',
+  'library/review/SKILL.md': '---\nname: review\ndescription: Review.\n---\nRead [the guide](../../guides/guide.md).\n',
+  'guides/guide.md': 'The guide.\n',
   'src/tools/lookup.ts': "import { get } from '../lib/http';\nexport default { get };\n",
   'src/tools/util.ts': 'export const util = 1;\n',
   'src/lib/http.ts': 'export const get = () => 1;\n',
@@ -115,9 +115,9 @@ describe('config import: what the readers need', () => {
       'AGENTS.md': 'convention',
       'config/team.yaml': 'reference',
       'docker/gpu.dockerfile': 'reference',
-      'docs/guide.md': 'closure',
-      'docs/prompts/helper.md': 'reference',
-      'docs/prompts/writer.md': 'reference',
+      'guides/guide.md': 'closure',
+      'guides/prompts/helper.md': 'reference',
+      'guides/prompts/writer.md': 'reference',
       'ext/audit/index.ts': 'closure',
       'ext/audit/package.json': 'closure',
       'infra/sandbox.Dockerfile': 'reference',
@@ -192,8 +192,8 @@ describe('config import: refusals before any content read', () => {
   test('a manifest whose import is missing is refused with the git sha', async () => {
     const { projectId, repo } = await workspace('config-paths-missing-import', {
       'kortix.yaml': 'kortix_version: 3\nimports:\n  - config/agents.yaml\n  - config/missing.yaml\n',
-      'config/agents.yaml': 'agents:\n  helper:\n    prompt_file: docs/helper.md\n',
-      'docs/helper.md': 'You help.\n',
+      'config/agents.yaml': 'agents:\n  helper:\n    prompt_file: guides/helper.md\n',
+      'guides/helper.md': 'You help.\n',
     });
     const sha = tipSha(repo);
     const refused = await refusalOf(importWorkspaceConfigFromGit(projectId, { dryRun: true }));
@@ -201,9 +201,9 @@ describe('config import: refusals before any content read', () => {
   });
 
   test('a manifest that is not YAML is refused with the last commit whose manifest parses', async () => {
-    const { projectId, repo } = await workspace('config-paths-syntax', { 'kortix.yaml': 'kortix_version: 3\nagents:\n  writer:\n    prompt_file: docs/w.md\n', 'docs/w.md': 'W.\n' });
+    const { projectId, repo } = await workspace('config-paths-syntax', { 'kortix.yaml': 'kortix_version: 3\nagents:\n  writer:\n    prompt_file: guides/w.md\n', 'guides/w.md': 'W.\n' });
     const good = tipSha(repo);
-    const bad = await repo.push({ 'kortix.yaml': 'kortix_version: 3\nagents:\n  writer:\n    prompt_file: docs/w.md\n  writer:\n    prompt_file: docs/x.md\n' });
+    const bad = await repo.push({ 'kortix.yaml': 'kortix_version: 3\nagents:\n  writer:\n    prompt_file: guides/w.md\n  writer:\n    prompt_file: guides/x.md\n' });
     const refused = await refusalOf(importWorkspaceConfigFromGit(projectId, { dryRun: true }));
     expect(refused).toMatchObject({ code: 'config_import_manifest_invalid', status: 409, detail: { git_sha: bad, last_good_commit: good, paths: ['kortix.yaml'] } });
   });

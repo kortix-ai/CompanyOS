@@ -48,6 +48,7 @@ export {
   ConfigImportRefusedError,
   gitConfigImportReader,
   type ConfigClassCounts,
+  type ConfigImportParseError,
   type ConfigImportRefusal,
   type ConfigImportRefusalDetail,
   type GitConfigFile,

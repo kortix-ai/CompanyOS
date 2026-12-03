@@ -270,7 +270,7 @@ function volumePath(path: string): string {
 }
 
 /** Run a read, again while Platinum answers `409 index_pending` (right after a commit). */
-async function whileIndexPending<T>(read: () => Promise<T>): Promise<T> {
+export async function whileIndexPending<T>(read: () => Promise<T>): Promise<T> {
   for (const wait of INDEX_PENDING_WAITS_MS) {
     try {
       return await read();

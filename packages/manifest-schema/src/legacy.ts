@@ -258,7 +258,6 @@ function tree(repo: LegacyRepo) {
   return { exists, list, read };
 }
 
-/** v1 `[[agents]]` (and the agents its OpenCode folder defines) in the v2 shape the conversion reads. */
 /**
  * The OpenCode folder a legacy manifest names (`opencode.config_dir`), as a
  * repository path; null when it names none or the value is not a safe path.
@@ -268,6 +267,7 @@ export function legacyOpencodeConfigDir(raw: unknown): string | null {
   return safeRepoPath(table(table(raw)?.opencode)?.config_dir) ?? null;
 }
 
+/** v1 `[[agents]]` (and the agents its OpenCode folder defines) in the v2 shape the conversion reads. */
 function v1AsV2(raw: Table, repo: ReturnType<typeof tree>): Table {
   const dir = legacyOpencodeConfigDir(raw) ?? LEGACY_OPENCODE_CONFIG_DIR;
   const agents: Record<string, Table> = {};

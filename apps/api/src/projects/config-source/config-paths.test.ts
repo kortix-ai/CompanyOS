@@ -59,7 +59,7 @@ describe('configPathClass', () => {
         'services/api/Dockerfile',
         'docker/base.Dockerfile',
         'README.md',
-        'docs/agents/a.md',
+        'guides/agents/a.md',
         'src/index.ts',
         'package.json',
         '.kortix/settings.json',
@@ -97,11 +97,11 @@ describe('configPathClass', () => {
 
   test('a reference and a closure file have their class; the manifest and a fixed folder win over both', () => {
     const rules: ConfigPathRules = {
-      references: { files: new Set(['docs/prompts/writer.md', 'agents/x.md']), folders: ['library/research'] },
-      closure: new Set(['src/lib/http.ts', 'package.json', 'docs/prompts/writer.md', 'kortix.yaml']),
+      references: { files: new Set(['guides/prompts/writer.md', 'agents/x.md']), folders: ['library/research'] },
+      closure: new Set(['src/lib/http.ts', 'package.json', 'guides/prompts/writer.md', 'kortix.yaml']),
     };
-    expect(classes(['docs/prompts/writer.md', 'library/research/SKILL.md', 'library/researcher/SKILL.md', 'library/research', 'src/lib/http.ts', 'package.json', 'agents/x.md', 'kortix.yaml'], rules)).toEqual({
-      'docs/prompts/writer.md': 'reference',
+    expect(classes(['guides/prompts/writer.md', 'library/research/SKILL.md', 'library/researcher/SKILL.md', 'library/research', 'src/lib/http.ts', 'package.json', 'agents/x.md', 'kortix.yaml'], rules)).toEqual({
+      'guides/prompts/writer.md': 'reference',
       'library/research/SKILL.md': 'reference',
       'library/researcher/SKILL.md': null,
       'library/research': null,
@@ -116,7 +116,7 @@ describe('configPathClass', () => {
 describe('isContentPath', () => {
   test('memory/ and apps/<slug>/ at any depth are content; a file directly in apps/ is not', () => {
     expect(['memory/notes.md', 'memory/kortix.yaml', 'apps/site/kortix.yaml', 'apps/site/prompts/helper.md', 'apps/site/src/lib/http.ts', '/memory/a.md'].filter((p) => !isContentPath(p))).toEqual([]);
-    expect(['apps/readme.yaml', 'Memory/notes.md', 'docs/memory/a.md', 'kortix.yaml'].filter((p) => isContentPath(p))).toEqual([]);
+    expect(['apps/readme.yaml', 'Memory/notes.md', 'guides/memory/a.md', 'kortix.yaml'].filter((p) => isContentPath(p))).toEqual([]);
   });
 
   test('a path a reader needs under memory/ or apps/<slug>/ keeps its class but is no config path', () => {
@@ -140,12 +140,12 @@ describe('isContentPath', () => {
 describe('configReferences', () => {
   const raw = {
     agents: {
-      writer: { prompt_file: 'docs/prompts/writer.md' },
+      writer: { prompt_file: 'guides/prompts/writer.md' },
       noter: { prompt_file: 'memory/prompt.md' },
       bad: { prompt_file: '../outside.md' },
       inline: { prompt: 'Write.' },
     },
-    commands: { ship: { prompt_file: './docs/commands/ship.md' } },
+    commands: { ship: { prompt_file: './guides/commands/ship.md' } },
     skills: { research: 'library/research', escape: '/etc/skills' },
     tools: { lookup: 'lib/lookup.ts' },
     environments: { base: { dockerfile: 'docker/base.containerfile' }, plain: { image: 'ubuntu:24.04' } },
@@ -160,8 +160,8 @@ describe('configReferences', () => {
   test('collects the files and folders the merged manifest names; a URL, an absolute path and a path that climbs name nothing', () => {
     expect([...refs.files].sort()).toEqual([
       'docker/base.containerfile',
-      'docs/commands/ship.md',
-      'docs/prompts/writer.md',
+      'guides/commands/ship.md',
+      'guides/prompts/writer.md',
       'lib/lookup.ts',
       'memory/prompt.md',
       'setup/team.yaml',

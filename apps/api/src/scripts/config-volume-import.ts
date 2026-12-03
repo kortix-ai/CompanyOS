@@ -16,15 +16,23 @@
  *                         would (`would_import` or the refusal code). No volume, no Platinum call,
  *                         no write. The census: totals per code and per class.
  *   --out <path>          append one JSON line per workspace: id, state, code, git sha, version id,
- *                         counts per class, bytes, duration, and the paths of a refusal. A re-run
- *                         with the same file skips the workspaces it records as done
- *                         (`imported` / `already_imported`; in a dry run, `would_import`).
+ *                         counts (per class, links, content links, executables, modes the volume
+ *                         listing did not confirm), bytes, duration; a refusal's paths and parse
+ *                         error; a failure's error class and code (a read-back that differs also
+ *                         names its version and paths). No record holds file text, a repository
+ *                         URL or an error message. A re-run with the same file skips the
+ *                         workspaces it records as done (`imported` / `already_imported`; in a dry
+ *                         run, `would_import`). A line that is not a whole record (a run stopped
+ *                         while writing it) is skipped with a warning on standard error: that
+ *                         workspace runs again.
  *   --max-failures <n>    stop starting workspaces once n were refused or failed
  *   --concurrency <n>     workspaces in flight (default 2)
  *
  * Standard output: one line per workspace with only its id, state, code and
  * counts (no repository URL, no file path, no error text), then the totals
- * per state, per code and per class. Log lines go to standard error
+ * per state, per code and per class, and of content links and unconfirmed
+ * modes. A failure's code is stable (`configImportFailure`): a git, Platinum
+ * or database code, never a message. Log lines go to standard error
  * (`LOG_LEVEL` defaults to `warn` here). Exit code 0: every workspace done;
  * 1: any refusal or failure; 2: usage.
  */
@@ -70,24 +78,34 @@ async function parseArgs(argv: string[]): Promise<Args | null> {
   return args.ids.length ? args : null;
 }
 
-/** The ids the result file records as done for this mode. */
-async function doneIds(out: string | null, dryRun: boolean): Promise<Set<string>> {
+/**
+ * The ids the result file records as done for this mode, and whether the
+ * file ends inside a line (a run stopped while writing it). A line that is not
+ * a whole JSON record is skipped with a warning on standard error.
+ */
+async function doneIds(out: string | null, dryRun: boolean): Promise<{ done: Set<string>; openLine: boolean }> {
   const done = new Set<string>();
-  if (!out) return done;
+  if (!out) return { done, openLine: false };
   let text = '';
   try {
     text = await readFile(out, 'utf8');
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return done;
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { done, openLine: false };
     throw err;
   }
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    const record = JSON.parse(line) as { project_id?: string; state?: State; dry_run?: boolean };
+  text.split('\n').forEach((line, index) => {
+    if (!line.trim()) return;
+    let record: { project_id?: string; state?: State; dry_run?: boolean };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      console.error(`${out}: line ${index + 1} is not a whole record (a run stopped while writing it); skipped, its workspace runs again`);
+      return;
+    }
     const finished = dryRun ? record.dry_run === true && record.state === 'would_import' : record.dry_run !== true && (record.state === 'imported' || record.state === 'already_imported');
     if (record.project_id && finished) done.add(record.project_id);
-  }
-  return done;
+  });
+  return { done, openLine: text.length > 0 && !text.endsWith('\n') };
 }
 
 async function main(): Promise<number> {
@@ -101,11 +119,14 @@ async function main(): Promise<number> {
   const { loadConfigImport } = await import('../projects/surface');
   const { mapWithConcurrency } = await import('../shared/map-with-concurrency');
   const m = await loadConfigImport();
-  const done = await doneIds(args.out, args.dryRun);
+  const { done, openLine } = await doneIds(args.out, args.dryRun);
+  // The next record starts on a line of its own.
+  if (args.out && openLine) await appendFile(args.out, '\n');
 
   const states = new Map<State, number>();
   const codes = new Map<string, number>();
   const classes = { manifest: 0, convention: 0, reference: 0, closure: 0 };
+  const totals = { content_links: 0, modes_unconfirmed: 0 };
   let failures = 0;
   const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
 
@@ -120,6 +141,8 @@ async function main(): Promise<number> {
     try {
       const r = await m.importWorkspaceConfigFromGit(id, { dryRun: args.dryRun, actor: { via: 'script', userId: null } });
       for (const key of Object.keys(classes) as Array<keyof typeof classes>) classes[key] += r.classes[key];
+      totals.content_links += r.content_links;
+      totals.modes_unconfirmed += r.modes_unconfirmed;
       record = {
         state: r.status,
         code: null,
@@ -130,27 +153,30 @@ async function main(): Promise<number> {
         changed_files: r.changed_files,
         classes: r.classes,
         links: r.links,
+        content_links: r.content_links,
         executables: r.executables,
+        modes_unconfirmed: r.modes_unconfirmed,
       };
     } catch (err) {
       failures++;
       if (err instanceof m.ConfigImportRefusedError) {
-        record = { state: 'refused', code: err.code, git_sha: err.detail.git_sha ?? null, last_good_commit: err.detail.last_good_commit ?? null, paths: err.detail.paths ?? [], limit_bytes: err.detail.limit_bytes ?? null };
-      } else if (err instanceof m.ConfigImportVerifyError) {
-        record = { state: 'failed', code: 'config_import_verify_failed', version_id: err.versionId, paths: err.paths.slice(0, 200) };
+        const { git_sha, last_good_commit, paths, limit_bytes, parse_error } = err.detail;
+        record = { state: 'refused', code: err.code, git_sha: git_sha ?? null, last_good_commit: last_good_commit ?? null, paths: paths ?? [], limit_bytes: limit_bytes ?? null, parse_error: parse_error ?? null };
       } else if (err instanceof m.ConfigFileTooLargeError) {
         record = { state: 'refused', code: 'config_import_file_too_large', paths: err.paths, limit_bytes: err.limitBytes };
-      } else if (err instanceof m.DriveStorageError) {
-        record = { state: 'failed', code: err.code ?? `platinum_${err.status}` };
       } else {
-        record = { state: 'failed', code: err instanceof Error ? err.name : 'error' };
+        // The class and a stable code; the verify failure also names its version and paths.
+        record = { state: 'failed', ...m.configImportFailure(err), ...(err instanceof m.ConfigImportVerifyError ? { version_id: err.versionId, paths: err.paths.slice(0, 200) } : {}) };
       }
     }
     const state = record.state as State;
     const duration_ms = Math.round(performance.now() - start);
     bump(states as Map<string, number>, state);
     if (record.code) bump(codes, String(record.code));
-    const counts = record.files === undefined ? '' : `  files ${record.files}  bytes ${record.bytes}  changed ${record.changed_files}  ${Object.entries(record.classes as object).map(([k, v]) => `${k} ${v}`).join('  ')}`;
+    const counts =
+      record.files === undefined
+        ? ''
+        : `  files ${record.files}  bytes ${record.bytes}  changed ${record.changed_files}  ${Object.entries(record.classes as object).map(([k, v]) => `${k} ${v}`).join('  ')}  content_links ${record.content_links}  modes_unconfirmed ${record.modes_unconfirmed}`;
     console.log(`${id}  ${state}${record.code ? `  ${record.code}` : ''}${counts}  ${duration_ms} ms`);
     if (args.out) await appendFile(args.out, `${JSON.stringify({ project_id: id, dry_run: args.dryRun, ...record, duration_ms, at: new Date().toISOString() })}\n`);
   });
@@ -159,6 +185,7 @@ async function main(): Promise<number> {
   console.log(`total ${args.ids.length}${args.dryRun ? ' (dry run)' : ''}: ${line(states as Map<string, number>)}`);
   console.log(`codes: ${line(codes)}`);
   console.log(`classes: ${Object.entries(classes).map(([k, v]) => `${k} ${v}`).join(', ')}`);
+  console.log(`content links: ${totals.content_links}, modes unconfirmed: ${totals.modes_unconfirmed}`);
   if (!args.dryRun) {
     const { shutdownAuditEvents } = await import('../shared/audit');
     await shutdownAuditEvents();

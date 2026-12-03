@@ -87,6 +87,16 @@ function manifestNames(manifestPath: string | null | undefined): string[] {
 }
 
 /**
+ * The paths a reader opens by name whatever the manifest says: the manifest
+ * names and the fixed folders (no trailing slash). With the files and folders
+ * the manifest references, these are the paths a symlink must not stand in
+ * for (`git-import.ts`).
+ */
+export function fixedConfigPaths(manifestPath: string | null | undefined): string[] {
+  return [...new Set([...manifestNames(manifestPath), ...CONFIG_FOLDERS.map((folder) => folder.slice(0, -1))])];
+}
+
+/**
  * True for workspace content that a config reader must never need: anything
  * under `memory/`, and anything under `apps/<slug>/` (a file directly in
  * `apps/` is no app's).

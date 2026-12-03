@@ -6,10 +6,13 @@
  * - A project member who is no platform operator gets 403 and nothing is written.
  * - An operator gets 200 with the import's answer, then `already_imported`.
  * - A refusal answers its status, its `code` and the paths it names.
+ * - A manifest that does not parse answers its parse error (kind, line,
+ *   column) and the last commit where it parses; neither the answer nor any
+ *   log line of the request holds text of the file.
  * - A tree over the route's bound (500 files) answers 413
  *   `config_import_use_script` before any Platinum call.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
 const { accountMembers, platformUserRoles } = await import('@kortix/db');
@@ -18,7 +21,8 @@ const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { findConfigVolume } = await import('../projects/config-volume');
-const { cleanupFixtures, installFakePlatinum, platinum, removeFakePlatinum, workspace } = await import('./helpers/config-import');
+const { logger } = await import('../lib/logger');
+const { cleanupFixtures, installFakePlatinum, platinum, removeFakePlatinum, tipSha, workspace } = await import('./helpers/config-import');
 
 const MEMBER = crypto.randomUUID();
 const OPERATOR = crypto.randomUUID();
@@ -87,6 +91,36 @@ describe('POST /v1/admin/api/projects/:id/config-volume/import', () => {
     const res = await post(projectId, operator);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'config_import_content_conflict', paths: ['apps/site/helper.md'] });
+  });
+
+  test('a manifest that does not parse answers its parse error and no text of the file; no log line holds it', async () => {
+    const TOKEN = 'SYNTHETIC_TOKEN_5d81e0c4';
+    const { projectId, operator, repo } = await workspaceWithTokens('config-import-http-invalid', { 'kortix.yaml': 'kortix_version: 3\nagents:\n  writer:\n    prompt: Write.\n' });
+    const good = tipSha(repo);
+    // A bare `*` makes the manifest reader quote the line back in its message.
+    const bad = await repo.push({ 'kortix.yaml': `kortix_version: 3\nagents:\n  writer:\n    prompt: Write.\n    tools: * ${TOKEN}\n` });
+    const logged: unknown[] = [];
+    const spies = (['debug', 'info', 'warn', 'error'] as const).map((level) => spyOn(logger, level).mockImplementation((...args: unknown[]) => void logged.push([level, ...args])));
+    let text = '';
+    let status = 0;
+    try {
+      const res = await post(projectId, operator);
+      status = res.status;
+      text = await res.text();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(status).toBe(409);
+    expect(JSON.parse(text)).toMatchObject({
+      code: 'config_import_manifest_invalid',
+      git_sha: bad,
+      last_good_commit: good,
+      paths: ['kortix.yaml'],
+      parse_error: { format: 'yaml', kind: 'BAD_ALIAS', line: 5, column: 12 },
+    });
+    expect(text).not.toContain(TOKEN);
+    expect(logged).toContainEqual(['info', `[config-import] operator ${OPERATOR}: project ${projectId} refused config_import_manifest_invalid`]);
+    expect(JSON.stringify(logged)).not.toContain(TOKEN);
   });
 
   test('a tree over 500 files answers 413 config_import_use_script before any Platinum call', async () => {

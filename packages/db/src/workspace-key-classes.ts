@@ -181,6 +181,10 @@ export const WORKSPACE_KEY_CLASSES = {
     'eval_trials',
     // A goal's event log carries project_id only (dev, 2026-11-06).
     'project_goal_events',
+    // The workspace event log (2026-11-30) carries project_id only.
+    'workspace_event_usage',
+    'workspace_event_keys',
+    'workspace_events',
     // The legacy credential move's run record (2026-11-12).
     'legacy_credential_backfill',
     'artifact_comment_screenshot_objects',

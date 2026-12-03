@@ -190,7 +190,7 @@ triggers:
 | `every` | Each fixed period: `5m`, `2h`; at least `60s`. |
 | `at` | Once, at an ISO-8601 instant. |
 | `webhook: { secret: <NAME> }` | On a signed `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same). |
-| `event: <type or glob>` (+ `subject`, `source` globs) | When a workspace event of that type is recorded: an App's (`app.<slug>.<name>`; `event.data` is what the App sent, `event.name` its name), a merge (`change_request.merged`; also under `change_request`), a channel message, a custom one (`kortix events emit`). `expect_event_within: 1h` on one App's events: the silence alert (`../scheduling.md` → Watch 24/7). |
+| `event: <type, glob or list>` (+ `subject`, `source` globs) | When a workspace event of that type is recorded: an App's (`app.<slug>.<name>`), a merge (`change_request.merged`), a channel message, a goal, `handler.failed`, a custom one (`kortix events emit`). Every type: the `kortix-events` skill. `expect_event_within: 1h` on one App's events: the silence alert (`../scheduling.md` → Watch 24/7). |
 | `event: <TYPE>`, `connector: <slug>` | When the connected app reports that event (flag `event_triggers`; types: `kortix triggers events --connector <slug>`). |
 
 | `run:` | Does |
@@ -205,9 +205,8 @@ triggers:
   long-lived session), `keyed` (with `session_key`), `pinned` (with
   `session_id`).
 - `run:` takes `prompt` or `app`, never both.
-- Older forms still parse and run: `on: { event, app }` (an App's events)
-  and `type: change_request` with `filter.base` (merges). Write the Event
-  forms above in new triggers.
+- Older App and merge trigger forms still run. Write new ones as Event
+  triggers, as above.
 - Webhook auth: `X-Kortix-Signature: sha256=<hex>` (or `X-Hub-Signature-256`)
   = HMAC-SHA256 of `<timestamp>.<body>` with the secret, plus the
   **required** `X-Kortix-Timestamp` (epoch seconds, within 5 minutes), so a
@@ -228,10 +227,11 @@ adds fixed values under the fire's own keys; `kortix triggers fire <slug>
 | Fire | Variables |
 | --- | --- |
 | Every fire | `trigger.slug`, `trigger.type` |
+| Event (`on: { event }`) | `fired_at`, `event.id`, `.type`, `.source`, `.subject`, `.time`, `.data.*`, `.actor`, `.caused_by`, `.root_id`, `.depth` |
 | Schedule | `cron.schedule`, `cron.timezone`, `cron.scheduled_for`, `cron.last_scheduled_for` (empty on the first fire). No `fired_at`. |
 | Webhook | `fired_at`, `body.*`, `headers.content_type`, `headers.user_agent`, `headers.forwarded_for` |
-| App event | `event.name`, `event.data.*`, `event.id`, `event.emitted_at`, `app.slug` |
-| Change request merged | `fired_at`, `change_request.cr_id`, `.number`, `.title`, `.base_ref`, `.head_ref`, `.merge_commit_sha` |
+| An App's event | also `event.name`, `event.emitted_at`, `app.slug`; `event.data.*` is what the App posted |
+| A merge (`change_request.merged`) | also `change_request.cr_id`, `.number`, `.title`, `.base_ref`, `.head_ref`, `.merge_commit_sha` |
 | Manual fire (`kortix triggers fire`) | `source`, `actor`, `message`; `--payload` deep-merges over them |
 
 ## Problems

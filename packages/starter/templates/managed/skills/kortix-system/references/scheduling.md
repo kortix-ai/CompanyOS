@@ -12,7 +12,8 @@ opened, a deploy or a job started, a question put to a person, a page, a
 vendor or a status to watch. A turn that ends on "I'll let you know" with no
 wake-up is a promise nobody keeps: the session sleeps until someone types.
 
-1. **Pick the signal.** An event that wakes this session, when one exists:
+1. **Pick the signal.** An event that wakes this session, when one exists.
+   Every wait is a handler on an event (`kortix-events`):
    - a CR: `kortix triggers add "<text>" --on cr-merged --cr <number>` (an
      Event trigger on `change_request.merged`, subject `cr:<number>`);
    - a new email or message, when that app is connected and the workspace has
@@ -28,8 +29,10 @@ wake-up is a promise nobody keeps: the session sleeps until someone types.
      it changes"): a watcher App that posts App events ("Watch 24/7" below),
      then `--on app --app <slug> [--event <name>]` (an Event trigger on
      `app.<slug>.<name>`);
+   - another session's turn ending: `--on log --event session.turn.completed
+     --subject <session id>`;
    - any other workspace event (a custom one an agent or App emits, a channel
-     message, a goal): `--on log --event "<type or glob>"`.
+     message, a goal moving): `--on log --event "<type or glob>"`.
 2. **Add a fallback loop** whenever the event might not come: a reply may
    never arrive, a webhook may never be called. With no event, the loop is
    the signal.
@@ -102,9 +105,11 @@ job the same way.
 
    On every wake: read the state, advance it, update `out/status.md`, then
    re-arm or remove the wake-ups.
-5. **Set Kortix up when the work repeats.** A check that outlives this job
-   becomes a workspace trigger (`kortix triggers add <slug> --cron … --apply`,
-   or a webhook) or a watcher App ("Watch 24/7"). A recurring role becomes its
+5. **Set Kortix up when the work repeats.** Work that follows from an event
+   becomes an Event trigger whose agent emits the next event (`kortix-events`
+   → `<chains>`). A check that outlives this job becomes a workspace trigger
+   (`kortix triggers add <slug> --cron … --apply`, or a webhook) or a watcher
+   App ("Watch 24/7"). A recurring role becomes its
    own agent or skill, landed through a CR. Ask the person once first for
    anything that runs unattended for weeks, spends credits on every run, or
    widens an agent's access. This session's own loops need no question:
@@ -121,26 +126,19 @@ In `kortix.yaml` `triggers:`, or in a file the root's `imports:` brings in
 layout first and put a new trigger next to its siblings. A slug is unique
 across every file: a duplicate fails the whole manifest.
 
-A **trigger** is a source (what fires it) plus a target (what a fire
-does). A `kortix.yaml` trigger is `on:` plus `run:`. A fire starts a session
-and prompts its agent as a teammate would, or calls one of the workspace's Apps
-(`run: { app, path }`: no session, no model). A **loop** is a trigger that
-wakes the session that created it: a runtime trigger, stored in the database.
-`kortix triggers ls` lists both.
+A **trigger** is `when <event> → do`. A `kortix.yaml` trigger is `on:` (a
+schedule slot, a webhook call, or any workspace event) plus `run:`. A fire
+starts a session and prompts its agent as a teammate would, or calls one of
+the workspace's Apps (`run: { app, path }`: no session, no model). A **loop**
+is a trigger that wakes the session that created it: a runtime trigger,
+stored in the database. `kortix triggers ls` lists both.
 
-## React to an outside system: the first that fits
+## React to an outside system
 
-1. **A webhook.** The system can call a URL (Stripe, a CI job, your own
-   backend): `on: { webhook: { secret: <NAME> } }`. One secret, no code.
-2. **A connector event.** A connected app reports it (a new email, an issue,
-   an order): `on: { event: <TYPE>, connector: <slug> }`, flag
-   `event_triggers`.
-3. **A schedule.** Checking on a cadence is enough ("every hour, look for new
-   orders"). Nothing runs between checks.
-4. **An App that posts App events.** The source sends nothing and the watch
-   must run around the clock, code must decide what deserves an agent, or
-   the watch needs a connection that stays open. The App runs apart from any
-   session and posts the moment it sees the change ("Watch 24/7" below).
+Pick the event source by the ladder in `kortix-events` → `<sources>`: a
+connector event, a webhook, a watcher App ("Watch 24/7" below), an emit. A
+schedule fits when checking on a cadence is enough ("every hour, look for new
+orders"); nothing runs between checks.
 
 ## Automations: each event starts the right work, and nothing else
 
@@ -162,6 +160,9 @@ kortix triggers add issue-triage --type event --connector github --event GITHUB_
 kortix triggers fire issue-triage --dry-run --payload '{"event":{"data":{"action":"opened","number":7}}}'
 kortix triggers runs issue-triage
 ```
+
+Any other workspace event works the same with `--type log --event "<glob>"`
+(`kortix-events`).
 
 1. **Filter at the source** (`--filter`): only the actions that matter; skip
    bots and Kortix itself. A filtered event starts nothing.
@@ -204,7 +205,7 @@ day-of-week`. A 5-field expression works too (seconds = 0). Day-of-week
 `run: { session: … }` decides what each fire runs in:
 
 - `fresh` (default): a new session with no memory of this chat, so the
-  prompt holds all it needs. Right for digests, monitors and posts: judge
+  prompt holds all it needs. Right for digests, checks and posts: judge
   "what is new" from the data.
 - `reuse`: the same long-lived session every fire. Use it only when a run
   needs what earlier runs saw.

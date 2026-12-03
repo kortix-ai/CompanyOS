@@ -938,6 +938,26 @@ export interface PhoneSenderPolicy {
   allowed_numbers: string[];
 }
 
+/**
+ * How the agent sounds on the number's `agent` calls, inbound and placed: the options of the session's voice relay.
+ * A field left out keeps the relay's default. On `UpdatePhoneNumberInput`, a string sets a field, `null` or `''`
+ * clears it, a missing key keeps it, and `voice: null` clears every field.
+ */
+export interface PhoneCallVoice {
+  /** The language the call starts in, e.g. `en`, `de`, `pt-BR`. */
+  language?: string | null;
+  /** A voice id of the speech catalog, e.g. `Ashley`. */
+  voice?: string | null;
+  /** What the assistant calls itself, up to 32 characters. */
+  name?: string | null;
+  /** How it talks: persona and instructions, up to 600 characters. */
+  style?: string | null;
+  /** Its first line, said right after it says it is an AI voice assistant. Up to 300 characters. */
+  greeting?: string | null;
+  /** The agent model of the call, e.g. `kortix/anthropic/claude-haiku-5.5`. */
+  model?: string | null;
+}
+
 /** One phone number of the workspace: an account of the phone connector. */
 export interface PhoneNumber {
   connection_id: string;
@@ -958,6 +978,8 @@ export interface PhoneNumber {
   stream_path?: string;
   outbound: PhoneOutbound;
   greeting: string | null;
+  /** How the agent sounds on the number's agent calls; null: the voice relay's defaults. Absent on older servers. */
+  voice?: PhoneCallVoice | null;
   /** `kortix`: on Kortix's carrier account, paid from credits; `own`: the workspace's own Telnyx account. Absent on older servers. */
   carrier_account?: 'kortix' | 'own';
   created_at: string;
@@ -1020,6 +1042,8 @@ export interface UpdatePhoneNumberInput {
   stream_path?: string;
   outbound?: PhoneOutbound;
   greeting?: string | null;
+  /** How the agent sounds on the number's agent calls. Only the fields you pass change; `null` clears every field. */
+  voice?: PhoneCallVoice | null;
   label?: string;
 }
 

@@ -18,6 +18,7 @@ import {
   type PhoneMessageRow,
   storePhoneMessage,
 } from './store';
+import { mergePhoneCallVoice, parsePhoneCallVoice, type PhoneCallVoice } from './voice';
 import { getTelnyxRecording, sendTelnyxMessage, telnyxCallAction, TelnyxApiError } from './telnyx-api';
 
 /**
@@ -151,6 +152,7 @@ async function route(method: string, parts: string[], args: Record<string, unkno
         streamPath: str(args, 'stream_path'),
         detectMachine: args.detect_machine === true || args.detect_machine === 'true',
         timeoutSecs: int(args, 'timeout_secs', 30, 120),
+        voice: callVoice(args, mode),
       });
       return { ...callView(row), note: callNote(row.mode) };
     }
@@ -293,6 +295,23 @@ async function callCommand(call: PhoneCallRow, command: string, args: Record<str
   }
 }
 
+/** `place_call`'s `voice`: this call's voice settings over the number's (agent calls only). A JSON string is read too. */
+function callVoice(args: Record<string, unknown>, mode: string): PhoneCallVoice | null {
+  let raw = args.voice;
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (mode !== 'agent') throw new ActionError(400, '`voice` sets how your call voice sounds: it applies to agent calls only');
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      throw new ActionError(400, '`voice` is an object: language, voice, name, style, greeting, model');
+    }
+  }
+  const parsed = parsePhoneCallVoice(raw);
+  if ('error' in parsed) throw new ActionError(400, parsed.error);
+  return mergePhoneCallVoice(null, parsed.voice);
+}
+
 function callNote(mode: string): string {
   if (mode === 'agent') {
     return 'Your call voice talks on this call once they answer; its lines appear in this session. Text you write is not spoken: to say exact words, use voice_say. Your turn goes on after the call ends.';
@@ -318,6 +337,7 @@ function numberView(a: PhoneNumberAccount) {
     ...(a.inboundCalls === 'stream' ? { stream_port: a.streamPort, stream_path: a.streamPath } : {}),
     outbound: a.outbound,
     sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
+    voice: a.voice,
   };
 }
 

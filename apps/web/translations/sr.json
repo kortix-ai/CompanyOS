@@ -1727,7 +1727,7 @@
       "more": "Још",
       "pinTab": "Прикажи картицу",
       "unpinTab": "Сакриј картицу",
-      "appsEmpty": "Još nema aplikacija",
+      "appsEmpty": "Još nema artefakata",
       "goalsEmpty": "Još nema ciljeva",
       "searchGoals": "Pretraži ciljeve",
       "noMatches": "Nema rezultata",
@@ -1984,7 +1984,7 @@
     },
     "drive": "Диск",
     "repo": "Repo",
-    "searchApps": "Pretraži aplikacije",
+    "searchApps": "Pretraži artefakte",
     "appsNoMatches": "Nema rezultata",
     "spaces": {
       "channels": "Канали",
@@ -21701,7 +21701,8 @@
       "text35576b2f227e": "Још нема окидача догађаја",
       "text3eca5ea78f9c": "Направите један да се агент покрене када се у овом радном простору забележи догађај.",
       "textPhoneChannel": "Telefon",
-      "triggerOnCall": "Na poziv"
+      "triggerOnCall": "Na poziv",
+      "triggerDueNow": "Na redu sada"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22214,7 +22215,7 @@
     "postToPrivate": "Приватно: окидачи не могу да објављују овде",
     "appLabel": "Апликација",
     "appPlaceholder": "Изаберите апликацију",
-    "eventsOff": "Догађаји конектора су у бета фази и искључени за овај радни простор. Укључите их под Заставице функција у администрацији радног простора.",
+    "eventsOff": "Composio event triggers je beta i isključen je za ovaj radni prostor. Uključite „Composio event triggers“ u Feature flags, u podešavanjima radnog prostora.",
     "thenLabel": "Šta radi pokretanje",
     "thenAgent": "Pokreni agenta",
     "thenApp": "Pozovi aplikaciju",
@@ -22240,9 +22241,9 @@
     "rowScheduleHint": "Unesite kada, na primer every monday 9am",
     "rowWebhook": "Novi URL webhooka",
     "rowConnect": "Poveži {app}",
-    "rowConnectAny": "Poveži aplikaciju",
+    "rowConnectAny": "Poveži Composio aplikaciju",
     "rowConnectHint": "Zatim izaberite jedan od njenih događaja",
-    "rowConnectOff": "Isključeno za ovaj radni prostor",
+    "rowConnectOff": "Uključite Composio event triggers u Feature flags",
     "rowTyped": "Svaki odgovarajući događaj",
     "rowNotSeen": "Još nije viđen",
     "rowWhenListened": "Beleži se kada ga okidač sluša",
@@ -22265,7 +22266,13 @@
     "healthLastMatch": "Poslednji odgovarajući događaj {when}",
     "healthNoMatch": "Još nema odgovarajućeg događaja",
     "healthOpenEvent": "Otvori događaj",
-    "healthOpenEvents": "Otvori Događaje"
+    "healthOpenEvents": "Otvori Događaje",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe i druge",
+    "composioOffTitle": "Composio event triggers je isključen",
+    "webhookAddressLabel": "Veb adresa",
+    "webhookAddressHelp": "Dajte je drugoj aplikaciji. Radi čim napravite okidač.",
+    "webhookKeyHelp": "Obe strane potpisuju svaki zahtev ovim ključem, pa niko drugi ne može da pokrene vašeg agenta. Čuvamo ga kao tajnu radnog prostora.",
+    "signingSecretLabel": "Tajna za potpis"
   },
   "gatewayAccess": {
     "heroTitle": "Користите моделе овог радног простора било где",
@@ -25763,7 +25770,7 @@
     "folderActions": "Радње за {name}",
     "deleteFolder": "Избриши фасциклу",
     "deleteFolderTitle": "Избрисати „{name}“?",
-    "deleteFolderHint": "Подфасцикле и артефакти прелазе један ниво више. Датотеке и везе остају доступне.",
+    "deleteFolderHint": "Подфасцикле, артефакти и апликације прелазе један ниво више. Датотеке и везе остају доступне.",
     "folderDeleted": "Фасцикла је избрисана",
     "folderDeleteFailed": "Није могуће избрисати фасциклу. Покушајте поново.",
     "folderNavigation": "Фасцикле артефаката",
@@ -25805,6 +25812,7 @@
       "public": "Свако са линком, без пријављивања."
     },
     "actions": "Радње",
+    "actionsFor": "Радње за {name}",
     "openNewTab": "Отвори у новом језичку",
     "pin": "Закачи",
     "unpin": "Откачи",
@@ -26042,6 +26050,7 @@
     "callsLabel": "Pozivi na ovaj broj",
     "callsAgent": "Agent se javlja",
     "callsStream": "Strimuj na agentov server",
+    "callsSocket": "Daj agentu WebSocket URL sa zvukom poziva",
     "callsForward": "Preusmeri na drugi broj",
     "callsVoicemail": "Govorna pošta",
     "callsReject": "Odbij poziv",
@@ -27653,7 +27662,8 @@
         "dangerZone": "Опасна зона",
         "evalDatasets": "Скупови података",
         "evalTasks": "Задаци",
-        "evalJobs": "Послови"
+        "evalJobs": "Послови",
+        "events": "Događaji"
       },
       "accessTitle": "Приступ",
       "accessDescription": "Ко може да отвори овај радни простор и са којом улогом.",
@@ -28420,6 +28430,7 @@
     "search": "Pretraži aplikacije",
     "noMatch": "Nijedna aplikacija se ne poklapa",
     "create": "Napravi aplikaciju",
+    "createMenu": "Kreiraj",
     "viewLabel": "Prikaz",
     "viewGrid": "Mreža",
     "viewList": "Lista",
@@ -28442,9 +28453,37 @@
       "sheet": "Tabela",
       "doc": "Dokument",
       "pdf": "PDF",
-      "page": "Stranica"
+      "page": "Stranica",
+      "folder": "Fascikla"
     },
-    "columnKind": "Vrsta"
+    "empty": {
+      "doc": {
+        "title": "Još nema dokumenata",
+        "description": "Tvoji dokumenti i PDF-ovi se pojavljuju ovde."
+      },
+      "slides": {
+        "title": "Još nema prezentacija",
+        "description": "Tvoje prezentacije se pojavljuju ovde."
+      },
+      "sheet": {
+        "title": "Još nema tabela",
+        "description": "Tvoje tabele se pojavljuju ovde."
+      },
+      "page": {
+        "title": "Još nema stranica",
+        "description": "Veb stranice koje agenti objave pojavljuju se ovde."
+      },
+      "app": {
+        "title": "Još nema aplikacija",
+        "description": "Aplikacije koje agenti postave pojavljuju se ovde."
+      }
+    },
+    "columnKind": "Vrsta",
+    "filterBy": "Filter: {scope}",
+    "library": "Biblioteka",
+    "createMore": "Još opcija za kreiranje",
+    "sortSection": "Sortiraj po",
+    "showSection": "Prikaži"
   },
   "helpMenu": {
     "trigger": "Pomoć",
@@ -28585,9 +28624,7 @@
     "notShown": "Није приказан"
   },
   "workspaceEvents": {
-    "tabTriggers": "Окидачи",
     "tabEvents": "Догађаји",
-    "viewLabel": "Окидачи или догађаји",
     "stateAll": "Сви",
     "stateFailed": "Неуспело",
     "statePending": "На чекању",
@@ -28656,7 +28693,10 @@
     "claimFailed": "Није могуће преузети предмет",
     "releaseFailed": "Није могуће ослободити предмет",
     "startedBy": "Покренуо <code>{type}</code>",
-    "startedByEvent": "Покренуо догађај"
+    "startedByEvent": "Покренуо догађај",
+    "pageTitle": "Događaji",
+    "pageDescription": "Šta se desilo u ovom radnom prostoru i šta je na to reagovalo.",
+    "setUpTrigger": "Podesite okidač"
   },
   "botPage": {
     "title": "Ботови",

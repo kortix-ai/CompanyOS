@@ -365,9 +365,9 @@ export function AddPhoneNumberDialog({
   );
 }
 
-const CALL_MODES = ['agent', 'stream', 'forward', 'voicemail', 'reject'] as const;
+const CALL_MODES = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'] as const;
 type CallMode = (typeof CALL_MODES)[number];
-const CALL_MODE_KEY = { agent: 'callsAgent', stream: 'callsStream', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
+const CALL_MODE_KEY = { agent: 'callsAgent', stream: 'callsStream', socket: 'callsSocket', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
 
 /** The languages a call can start in: the voice relay's written disclosures first, then common ones it translates. */
 const CALL_LANGUAGES = ['en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'sr', 'hr', 'tr', 'ja', 'zh', 'ko', 'hi', 'ar'] as const;

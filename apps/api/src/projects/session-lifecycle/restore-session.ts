@@ -26,15 +26,26 @@
  *    its provider, so a retired Platinum row with the same id takes its
  *    place. Either way the next open claims a retired row in the home region
  *    and boots on Platinum in the EU (`allocateRuntimeOnOpen`). This is the
- *    restore that "Delete sessions" on the boundary's blocker promises.
+ *    restore that "Delete sessions" on the boundary's blocker promises. A
+ *    session whose /workspace volume is outside the EU is refused with 403
+ *    `data_boundary`: every box of the session starts in the volume's region
+ *    (`applyWorkspaceVolume`), so it could not start. It restores while the
+ *    switch is off.
  *
  * Public links and connector tokens the delete revoked stay revoked.
  */
 import { projectSessions, sessionContentPurges, sessionSandboxes } from '@kortix/db';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import { accountDataBoundary, sandboxOutsideEu } from '../../accounts/data-boundary';
+import {
+  accountDataBoundary,
+  type DataBoundaryRefusalBody,
+  dataBoundaryRefusal,
+  sandboxOutsideEu,
+  workspaceVolumeOutsideEu,
+} from '../../accounts/data-boundary';
 import { RETIRED_EXTERNAL_ID_KEY } from '../../platform/services/retired-sandbox-row';
+import { recordedWorkspaceVolume } from '../../platform/services/workspace-volume';
 import { db } from '../../shared/db';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import {
@@ -58,7 +69,8 @@ export const RESTORED_AT_KEY = 'restoredAt';
 
 export type RestoreSessionResult =
   | { ok: true }
-  | { status: 404 | 409 | 410; error: string; code?: string };
+  | { status: 404 | 409 | 410; error: string; code?: string }
+  | ({ status: 403 } & DataBoundaryRefusalBody);
 
 const TOMBSTONE_KEYS = ['deletedAt', 'deletedBy'] as const;
 const REMOVAL_KEYS = [
@@ -145,6 +157,12 @@ export async function restoreSession(input: {
   const restoreUntil = sessionRestoreUntil(deletedAt);
   if (session.purgedAt || (restoreUntil && now >= restoreUntil)) return PURGED;
 
+  const boundary = await accountDataBoundary(accountId);
+  const volume = recordedWorkspaceVolume(sessionId, session.metadata);
+  if (boundary && volume && workspaceVolumeOutsideEu(volume.location)) {
+    return { status: 403, ...dataBoundaryRefusal('sandbox_region') };
+  }
+
   const [sandbox] = await db
     .select()
     .from(sessionSandboxes)
@@ -158,7 +176,7 @@ export async function restoreSession(input: {
     ? and(eq(sessionSandboxes.externalId, archived.externalId), sql`${sessionSandboxes.metadata} ? ${PROVIDER_REMOVED_KEY}`)
     : isNull(sessionSandboxes.externalId);
   // Inside the EU data boundary the row keeps no place outside the EU (header).
-  const leavesEu = archived !== null && sandboxOutsideEu(archived) && (await accountDataBoundary(accountId)) !== null;
+  const leavesEu = archived !== null && sandboxOutsideEu(archived) && boundary !== null;
   const replaceRow = leavesEu && archived.provider !== EU_BOUNDARY_SANDBOX_PROVIDER;
 
   try {

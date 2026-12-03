@@ -14,11 +14,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
-import { accountMembers, accounts, projectMembers, projects } from '@kortix/db';
+import { accountMembers, accounts, projectMembers, projectSecrets, projects } from '@kortix/db';
 import { db } from '../../shared/db';
 import { app } from '../../index';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { upsertResourceGrant } from '../../iam/resource-grants';
+import { encryptProjectSecret } from '../../projects/secrets';
 import { insertIntoView } from './compat-views';
 import { createLocalGitUpstream } from './local-git-upstream';
 
@@ -45,7 +46,12 @@ export const NOTES_DESCRIPTION = 'Keep private notes.';
 export const PDF_DESCRIPTION = 'Make PDF files.';
 /** The `writer` prompt at the head commit. */
 export const WRITER_PROMPT = 'You write. Old private prompt.\nNew private line.\n';
+/** The text of the file with the non-UTF-8 name in `oddSha`. */
+export const ODD_TEXT = 'Private text under an odd name.\n';
 const skillFile = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\nBody.\n`;
+
+/** A shared project secret that no agent is granted yet. */
+export const SECRET_IDENTIFIER = 'SCOPE_TEST_TOKEN';
 
 export type Who = 'OWNER' | 'IN' | 'OUT';
 
@@ -54,6 +60,8 @@ export interface ScopedWorkspace {
   headSha: string;
   /** On branch `swap`: the commit that deletes the file `skills` and adds `skills/notes/SKILL.md`. */
   swapSha: string;
+  /** On branch `odd`, after the head commit: adds `skills/notes/<byte 0xFF>.md` (a name that is not UTF-8) and changes `docs/guide.md`. */
+  oddSha: string;
   as: (who: Who, path: string) => Promise<Response> | Response;
   jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
   send: (who: Who, method: string, path: string, body: unknown) => Promise<{ status: number; body: any }>;
@@ -96,7 +104,20 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   git('add', '-A');
   git('commit', '-q', '-m', 'skills becomes a folder');
   const swapSha = git('rev-parse', 'HEAD');
-  git('push', '-q', 'origin', 'main', 'old', 'swap');
+  // Branch `odd`, built with plumbing: a name that is not UTF-8 cannot pass
+  // through a command-line argument here, or be a file on every disk.
+  const plumb = (args: string[], input?: string | Buffer) => execFileSync('git', args, { cwd: work, input, stdio: 'pipe', env: { ...process.env, GIT_INDEX_FILE: join(work, '.git/odd-index') } }).toString().trim();
+  plumb(['read-tree', headSha]);
+  const oddBlob = plumb(['hash-object', '-w', '--stdin'], ODD_TEXT);
+  const guideBlob = plumb(['hash-object', '-w', '--stdin'], 'A guide.\nA new line.\n');
+  plumb(['update-index', '--index-info'], Buffer.concat([
+    Buffer.from(`100644 ${oddBlob}\tskills/notes/`),
+    Buffer.from([0xff]),
+    Buffer.from(`.md\n100644 ${guideBlob}\tdocs/guide.md\n`),
+  ]));
+  const oddSha = git('commit-tree', plumb(['write-tree']), '-p', headSha, '-m', 'an odd name');
+  git('update-ref', 'refs/heads/odd', oddSha);
+  git('push', '-q', 'origin', 'main', 'old', 'swap', 'odd');
 
   const accountId = crypto.randomUUID();
   const projectId = crypto.randomUUID();
@@ -113,6 +134,7 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   for (const who of Object.keys(users) as Who[]) {
     secrets[who] = (await createAccountToken({ accountId, userId: users[who], projectId, name: `${label}-${who}`, agentGrant: null as any })).secretKey;
   }
+  await db.insert(projectSecrets).values({ projectId, identifier: SECRET_IDENTIFIER, name: SECRET_IDENTIFIER, valueEnc: encryptProjectSecret(projectId, 'synthetic-value') });
   for (const [resourceType, resourceId] of [['agent', 'writer'], ['skill', 'notes']] as const) {
     await upsertResourceGrant({ accountId, projectId, resourceType, resourceId, principalType: 'member', principalId: users.IN, grantedBy: users.OWNER });
   }
@@ -122,6 +144,7 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
     oldSha,
     headSha,
     swapSha,
+    oddSha,
     as,
     send: async (who, method, path, body) => {
       const res = await app.request(`/v1/projects/${projectId}${path}`, {

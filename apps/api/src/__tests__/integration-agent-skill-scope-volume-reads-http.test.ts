@@ -1,0 +1,140 @@
+/**
+ * Integration test (the app over HTTP, real Postgres, a real local git
+ * upstream, Platinum faked at `fetch`): on a workspace served from its config
+ * volume, a read at a version (`vc_…`) hides an agent's or a skill's files at
+ * the paths the manifest of that version names, as a git read at a commit does.
+ *
+ * Version V1 holds the `writer` agent's prompt at `prompts/writer.md` and the
+ * `notes` skill at `lib/skills/notes/`; V2 moves them to `agents/writer.md`
+ * and `skills/notes/`. The head config names the V2 paths only. One member
+ * (IN) is granted both; another (OUT) is scoped out of both.
+ * - `files/content`, `files/raw`, `files` and `files/search` at V1 leave out,
+ *   or answer as missing, the V1 paths.
+ * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
+ *   leave out the V1 paths, which V2 deletes.
+ * - The in-scope member and the owner see every file.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, projectMembers, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { app } = await import('../index');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { upsertResourceGrant } = await import('../iam/resource-grants');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
+
+const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
+const V1 = V(1);
+const V2 = V(2);
+const skillFile = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\nBody.\n`;
+const OLD_PROMPT = 'You write. Old private prompt.\n';
+const NOTES = skillFile('notes', 'Keep private notes.');
+const V1_FILES = {
+  'kortix.yaml': 'default_agent: editor\nagents:\n  writer:\n    prompt_file: prompts/writer.md\n  editor:\n    prompt_file: agents/editor.md\nskills:\n  notes: lib/skills/notes\n',
+  'prompts/writer.md': OLD_PROMPT,
+  'agents/editor.md': 'You edit.\n',
+  'lib/skills/notes/SKILL.md': NOTES,
+  'docs/guide.md': 'A guide.\n',
+};
+const V2_FILES = {
+  'kortix.yaml': 'default_agent: editor\nagents:\n  writer:\n    prompt_file: agents/writer.md\n  editor:\n    prompt_file: agents/editor.md\nskills:\n  notes: skills/notes\n',
+  'agents/writer.md': 'You write. New private prompt.\n',
+  'agents/editor.md': 'You edit.\n',
+  'skills/notes/SKILL.md': NOTES,
+  'docs/guide.md': 'A guide.\nA new line.\n',
+};
+/** The files of V1 that only the V1 manifest names as `writer`'s and `notes`'s. */
+const OLD_PATHS = ['lib/skills/notes/SKILL.md', 'prompts/writer.md'];
+
+type Who = 'OWNER' | 'IN' | 'OUT';
+const fake = fakePlatinum();
+const upstream = createLocalGitUpstream('agent-skill-scope-volume-reads', V2_FILES);
+let projectId = '';
+const secrets = {} as Record<Who, string>;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-volume-reads-http');
+  fake.install();
+  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES });
+  projectId = w.projectId;
+  await db
+    .update(projects)
+    .set({ repoUrl: upstream.repoUrl, defaultBranch: 'main', manifestPath: 'kortix.yaml', metadata: { experimental: { config_volume: true } } })
+    .where(eq(projects.projectId, projectId));
+  const [row] = await db.select().from(projects).where(eq(projects.projectId, projectId));
+  const accountId = row!.accountId;
+  const users: Record<Who, string> = { OWNER: crypto.randomUUID(), IN: crypto.randomUUID(), OUT: crypto.randomUUID() };
+  await insertIntoView(db, accountMembers, [
+    { userId: users.OWNER, accountId, accountRole: 'owner', isSuperAdmin: false },
+    { userId: users.IN, accountId, accountRole: 'member', isSuperAdmin: false },
+    { userId: users.OUT, accountId, accountRole: 'member', isSuperAdmin: false },
+  ]);
+  await insertIntoView(db, projectMembers, Object.values(users).map((userId) => ({ accountId, projectId, userId, projectRole: 'manager' })));
+  for (const who of Object.keys(users) as Who[]) {
+    secrets[who] = (await createAccountToken({ accountId, userId: users[who], projectId, name: `agent-skill-scope-volume-reads-${who}`, agentGrant: null as any })).secretKey;
+  }
+  for (const [resourceType, resourceId] of [['agent', 'writer'], ['skill', 'notes']] as const) {
+    await upsertResourceGrant({ accountId, projectId, resourceType, resourceId, principalType: 'member', principalId: users.IN, grantedBy: users.OWNER });
+  }
+});
+
+afterAll(async () => {
+  fake.uninstall();
+  if (projectId) {
+    await db.execute(sql`delete from kortix.account_tokens where project_id = ${projectId}`);
+    await db.delete(projects).where(eq(projects.projectId, projectId));
+  }
+  upstream.remove();
+});
+
+const as = (who: Who, path: string) => app.request(`/v1/projects/${projectId}${path}`, { headers: { Authorization: `Bearer ${secrets[who]}` } });
+const jsonAs = async (who: Who, path: string) => {
+  const res = await as(who, path);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const paths = (entries: Array<{ path: string }>) => entries.map((e) => e.path).sort();
+
+describe('reads at a config volume version', () => {
+  test('files/content and files/raw at V1 answer the V1 paths of a hidden agent or skill as missing files', async () => {
+    for (const path of OLD_PATHS) {
+      expect([path, await jsonAs('OUT', `/files/content?path=${path}&ref=${V1}`)]).toEqual([path, { status: 404, body: { error: 'File not found' } }]);
+      expect([path, (await as('OUT', `/files/raw?path=${path}&ref=${V1}`)).status]).toEqual([path, 404]);
+    }
+    expect((await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${V1}`)).status).toBe(200);
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect((await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${V1}`)).body.content).toBe(OLD_PROMPT);
+      expect(await (await as(who, `/files/raw?path=lib/skills/notes/SKILL.md&ref=${V1}`)).text()).toBe(NOTES);
+    }
+  });
+
+  test('files and files/search at V1 leave out the V1 paths of a hidden agent or skill', async () => {
+    const out = paths((await jsonAs('OUT', `/files?ref=${V1}`)).body);
+    expect(out).toEqual(['agents/editor.md', 'docs/guide.md', 'kortix.yaml']);
+    expect((await jsonAs('OUT', `/files/search?q=private&content=1&ref=${V1}`)).body.results).toEqual([]);
+    expect((await jsonAs('OUT', `/files/search?q=SKILL&ref=${V1}`)).body.results).toEqual([]);
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect(paths((await jsonAs(who, `/files?ref=${V1}`)).body)).toEqual([...out, ...OLD_PATHS].sort());
+      expect(paths((await jsonAs(who, `/files/search?q=private&content=1&ref=${V1}`)).body.results)).toEqual(OLD_PATHS);
+    }
+  });
+
+  test('a version\'s files and diff, and version-diff, leave out the files its parent version names as hidden', async () => {
+    const detail = await jsonAs('OUT', `/commits/${V2}`);
+    expect(detail.status).toBe(200);
+    expect(paths(detail.body.files)).toEqual(['docs/guide.md', 'kortix.yaml']);
+    const diff = await jsonAs('OUT', `/commits/${V2}/diff`);
+    expect(diff.status).toBe(200);
+    expect(diff.body.patch).toContain('+A new line.');
+    expect(diff.body.patch).not.toContain('private');
+    expect(await jsonAs('OUT', `/commits/${V2}/diff?path=prompts/writer.md`)).toEqual({ status: 404, body: { error: 'File not found' } });
+    expect((await jsonAs('OUT', `/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 2 });
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect(paths((await jsonAs(who, `/commits/${V2}`)).body.files)).toEqual(['agents/writer.md', 'docs/guide.md', 'kortix.yaml', 'lib/skills/notes/SKILL.md', 'prompts/writer.md', 'skills/notes/SKILL.md']);
+      expect((await jsonAs(who, `/commits/${V2}/diff`)).body.patch).toContain('-You write. Old private prompt.');
+      expect((await jsonAs(who, `/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 6 });
+    }
+  });
+});

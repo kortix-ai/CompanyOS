@@ -378,6 +378,17 @@ export async function loadProjectConfig(
   return withKortixSkills(await loadRepoConfigSummary(project, files, ref));
 }
 
+/** The prompt file kortix.yaml names for agent `name` (`prompt_file`), or null. */
+export function declaredPromptFile(manifest: Record<string, unknown>, name: string): string | null {
+  const block = manifestMap(manifestMap(manifest.agents)[name]);
+  return manifestText(block.prompt_file);
+}
+
+/** The skills kortix.yaml declares: each name and the SKILL.md in its folder. */
+export function declaredSkillFiles(manifest: Record<string, unknown>): Array<{ name: string; path: string }> {
+  return Object.entries(manifestMap(manifest.skills)).map(([name, folder]) => ({ name, path: `${String(folder)}/SKILL.md` }));
+}
+
 /**
  * The config summary of the repository alone, at `ref` (a commit pins every
  * read to it): `loadProjectConfig` without the Kortix skills, which change
@@ -441,7 +452,7 @@ export async function loadRepoConfigSummary(
     const block = map(blocks[spec.name]);
     return {
       name: spec.name,
-      path: text(block.prompt_file) ?? spec.path,
+      path: declaredPromptFile(manifest, spec.name) ?? spec.path,
       title: text(block.title)?.trim() ?? null,
       description: text(block.description),
       mode: text(block.mode),
@@ -450,9 +461,9 @@ export async function loadRepoConfigSummary(
       space: text(block.space),
     };
   });
-  const { agents } = resolveConfigAgents(natives, loadedAgents, (spec) => text(map(blocks[spec.name]).prompt_file) ?? undefined);
+  const { agents } = resolveConfigAgents(natives, loadedAgents, (spec) => declaredPromptFile(manifest, spec.name) ?? undefined);
 
-  const skillEntries = Object.entries(map(manifest.skills)).map(([name, folder]) => ({ name, path: `${String(folder)}/SKILL.md` }));
+  const skillEntries = declaredSkillFiles(manifest);
   // One fetch for every SKILL.md, not one per skill (`prefetchRepoFiles`).
   await prefetchRepoFiles(project, skillEntries.map(({ path }) => path).filter((path) => repoPaths.has(path)), ref);
   const projectSkills = await Promise.all(

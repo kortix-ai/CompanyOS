@@ -8,12 +8,13 @@
  *   list leaves it out.
  * - `GET capabilities`: a skill outside the caller's scope is not in the
  *   catalog, and its SKILL.md description is not served.
- * - `PUT agents/:name/config` and `PUT agents/:name/scope`: an agent outside
- *   the caller's scope answers as an undeclared one, and nothing is written.
+ * - `PUT agents/:name/config`, `PUT agents/:name/scope` and
+ *   `POST secrets/:identifier/grant`: an agent outside the caller's scope
+ *   answers as an undeclared one, and nothing is written.
  * - An in-scope member and the owner see every agent and skill.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { NOTES_DESCRIPTION, PDF_DESCRIPTION, WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+import { NOTES_DESCRIPTION, PDF_DESCRIPTION, SECRET_IDENTIFIER, WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 
 let w: ScopedWorkspace;
 
@@ -111,5 +112,17 @@ describe('agent writes', () => {
     const inScope = await put('IN', '/agents/writer/scope', { connectors: [], policy_sets: { gmail: 'strict' } });
     expect([inScope.status, inScope.body.code]).toEqual([400, expect.any(String)]);
     expect(inScope.body.code).not.toBe('agent_not_found');
+  });
+
+  test('POST secrets/:identifier/grant: an agent outside the caller\'s scope answers 404 agent_not_found, as PUT scope does, and is not written', async () => {
+    const grant = (who: Who, agent: string) => w.send(who, 'POST', `/secrets/${SECRET_IDENTIFIER}/grant`, { agent });
+    const hidden = await grant('OUT', 'writer');
+    expect(hidden.status).toBe(404);
+    // The body PUT agents/:name/scope gives for an undeclared agent.
+    expect(neutral(hidden.body, 'writer')).toEqual(neutral((await w.send('OUT', 'PUT', '/agents/ghost/scope', { connectors: 'all' })).body, 'ghost'));
+    expect(JSON.stringify(hidden.body)).not.toContain('private');
+    // An open agent passes the gate for the same member, and the in-scope member passes it for `writer`.
+    expect((await grant('OUT', 'editor')).body.code).not.toBe('agent_not_found');
+    expect((await grant('IN', 'writer')).body.code).not.toBe('agent_not_found');
   });
 });

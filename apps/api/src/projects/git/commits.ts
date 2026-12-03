@@ -513,25 +513,28 @@ export async function getCommitDiff(
     throw new CommitDiffTooLargeError(sha);
   }
 
-  // A changed file `visible` rejects, under its new or its old name, is left
-  // out: each of its names becomes an exclude pathspec. Never an include list
-  // of the kept files: a pathspec also selects every path below the one it
-  // names, so a kept `skills` would select a rejected `skills/notes/SKILL.md`.
-  // An exclude also drops what is below it, so it can only hide more.
+  // A changed file `hide` denies, under its new or its old name, is left out:
+  // each of its names becomes an exclude pathspec. Never an include list of
+  // the kept files: a pathspec also selects every path below the one it
+  // names, so a kept `skills` would select a denied `skills/notes/SKILL.md`.
+  // An exclude also drops what is below it, so it can only hide more. Each
+  // denied root is excluded too: git output is read as UTF-8, so a name that
+  // is not UTF-8 comes back changed and its own exclude would miss it.
   let args = ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...pathspec];
-  if (options.visible) {
-    const visible = options.visible;
+  if (options.hide) {
+    const { isDenied, denied } = options.hide;
     const nameStatus = await runGit(
       ['--literal-pathspecs', 'diff-tree', '-r', '--no-commit-id', '--name-status', '-z', '--root', '-M', sha, ...pathspec],
       repoPath,
       false,
     );
     const { files } = parseGitFileChanges(nameStatus.stdout, '');
-    const hidden = files.filter((f) => !visible(f.path) || (f.old_path !== null && !visible(f.old_path)));
+    const hidden = files.filter((f) => isDenied(f.path) || (f.old_path !== null && isDenied(f.old_path)));
     if (hidden.length > 0) {
       if (hidden.length === files.length) return { hash: sha, parent: ids[1] ?? null, patch: '' };
       // Without `--literal-pathspecs` the magic is read: each name is marked literal, so it is never a glob.
-      const excludes = hidden.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path])).map((path) => `:(exclude,literal)${path}`);
+      const names = [...hidden.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path])), ...denied.map((root) => root.replace(/\/+$/, ''))];
+      const excludes = [...new Set(names.filter(Boolean))].map((path) => `:(exclude,literal)${path}`);
       args = ['diff-tree', '-p', '--root', '-M', '--no-color', sha, '--', ...(treePath ? [`:(literal)${treePath}`] : []), ...excludes];
     }
   }

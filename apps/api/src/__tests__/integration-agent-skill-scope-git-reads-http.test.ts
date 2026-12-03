@@ -7,11 +7,12 @@
  *   `GET version-diff` leave out an agent's or a skill's files outside the
  *   caller's scope.
  * - A commit that replaces a kept file (`skills`) with a hidden skill folder
- *   below it keeps the hidden file out of the diff.
+ *   below it keeps the hidden file out of the diff, and so does a hidden file
+ *   whose name is not UTF-8.
  * - An in-scope member and the owner see every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+import { ODD_TEXT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 
 let w: ScopedWorkspace;
 
@@ -92,6 +93,18 @@ describe('git commit routes', () => {
     for (const who of ['IN', 'OWNER'] as const) {
       const res = await w.jsonAs(who, `/commits/${w.swapSha}/diff`);
       expect(res.body.patch).toContain('Keep private notes.');
+    }
+  });
+
+  test("a commit's diff keeps a hidden file out when its name is not UTF-8", async () => {
+    const out = await w.jsonAs('OUT', `/commits/${w.oddSha}/diff`);
+    expect(out.status).toBe(200);
+    expect(out.body.patch).toContain('+A new line.');
+    expect(out.body.patch).not.toContain('Private text under an odd name.');
+    expect(out.body.patch).not.toContain('skills/notes');
+    for (const who of ['IN', 'OWNER'] as const) {
+      const res = await w.jsonAs(who, `/commits/${w.oddSha}/diff`);
+      expect(res.body.patch).toContain(ODD_TEXT.trim());
     }
   });
 });

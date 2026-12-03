@@ -480,7 +480,7 @@ describe('workflows read credentials from AWS, not GitHub', () => {
     // aws-env read, configure-preview-edge.yml still read the us-west-2 dev/staging copies.
     // Each exception reads a whole blob in the region its blob_region row names.
     const allowed = new Set([
-      'deploy-dev.yml', // masks every value of kortix-dev-env (job AWS_REGION us-east-2)
+      'deploy-dev.yml', // masks every value of kortix-dev-env (job AWS_REGION eu-central-1)
       'deploy-staging.yml', // read-modify-write of kortix-staging-env in eu-central-1
     ]);
     const raw = files.filter(

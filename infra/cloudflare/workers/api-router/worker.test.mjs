@@ -150,7 +150,7 @@ describe('api-router worker', () => {
     expect(deployWorkflow).not.toContain('gateway-staging-ecs-fargate');
   });
 
-  test('routes dev only to its us-east-2 stack', () => {
+  test('routes dev to its eu-central-1 stack', () => {
     const wrangler = readFileSync(
       new URL('./wrangler.toml', import.meta.url),
       'utf8',
@@ -159,10 +159,10 @@ describe('api-router worker', () => {
       /\[env\.dev\.vars\]([\s\S]*?)(?=\n\[env\.|\s*$)/,
     )?.[1];
 
-    expect(devVars).toContain('ACTIVE_BACKEND = "us-east-2"');
-    expect(devVars).toContain('GATEWAY_ACTIVE_BACKEND = "us-east-2"');
-    expect(devVars).toContain('BACKEND_US_EAST_2 = "https://dev-api-use2.kortix.com"');
-    expect(devVars).toContain('GATEWAY_BACKEND_US_EAST_2 = "https://gateway-dev-use2.kortix.com"');
+    expect(devVars).toContain('ACTIVE_BACKEND = "eu-central-1"');
+    expect(devVars).toContain('GATEWAY_ACTIVE_BACKEND = "eu-central-1"');
+    expect(devVars).toContain('BACKEND_EU_CENTRAL_1 = "https://dev-api-euc1.kortix.com"');
+    expect(devVars).toContain('GATEWAY_BACKEND_EU_CENTRAL_1 = "https://gateway-dev-euc1.kortix.com"');
     // The us-west-2 origins were destroyed on 2026-10-12.
     expect(devVars).not.toContain('ECS_FARGATE');
   });

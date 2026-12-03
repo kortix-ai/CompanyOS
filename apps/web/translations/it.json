@@ -191,7 +191,23 @@
     "claudeDeleteAccountConfirmTitle": "Eliminare questo account Claude per tutti?",
     "sharedOnlyYouDescription": "Aggiungi chiavi API, account ChatGPT e account Claude. Solo tu puoi usare quelli che aggiungi. Un responsabile del workspace può condividerne uno. Scegli quali usa ogni sessione.",
     "oauthOnlyYouDescription": "Usa il tuo piano ChatGPT Plus o Pro in questo workspace. Solo tu puoi usare gli account che aggiungi.",
-    "claudeOauthOnlyYouDescription": "Usa il tuo piano Claude Pro o Max per i modelli Claude in questo workspace. Solo tu puoi usare gli account che aggiungi."
+    "claudeOauthOnlyYouDescription": "Usa il tuo piano Claude Pro o Max per i modelli Claude in questo workspace. Solo tu puoi usare gli account che aggiungi.",
+    "pause": "Metti in pausa",
+    "resume": "Riprendi",
+    "pausedLine": "In pausa · Kortix lo salta finché non viene ripreso",
+    "usageLimit": "Limite di utilizzo",
+    "noUsageLimit": "Nessun limite",
+    "stopAtPercent": "Ferma al {percent}%",
+    "usageLimitLine": "Si ferma al {percent}% di una finestra del piano",
+    "usageLimitHeld": "Al suo limite del {percent}% · torna {time}",
+    "usageLimitHeldUnknown": "Al suo limite del {percent}%",
+    "pausedToast": "{label} in pausa",
+    "resumedToast": "{label} ripreso",
+    "usageLimitSetToast": "{label} si ferma al {percent}%",
+    "usageLimitClearedToast": "{label} non ha limiti di utilizzo",
+    "controlsError": "Impossibile modificare l’account",
+    "pausedStatus": "In pausa",
+    "usageLimitStatus": "Al limite"
   },
   "secrets": {
     "undecryptable": {
@@ -1389,9 +1405,17 @@
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
         },
-        "agent_authenticator": {
-          "name": "Autenticatore per agenti",
-          "description": "Gli agenti hanno la propria app di autenticazione: il connettore Kortix Agent Authenticator conserva chiavi a due fattori e codici di recupero, cifrati in Kortix, e fornisce all'agente un codice alla volta per accedere a qualsiasi sito che supporti un'app di autenticazione."
+        "agent_rail": {
+          "name": "Barra degli agenti",
+          "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."
+        },
+        "agent_vault": {
+          "name": "Kortix Vault",
+          "description": "Un gestore di password per gli agenti, come 1Password: ogni agente ha la propria cassaforte di accessi, password, chiavi a due fattori, codici di recupero e note sicure, cifrata in Kortix, e la usa per accedere ai siti."
+        },
+        "phone_channel": {
+          "name": "Canale telefonico",
+          "description": "Gli agenti ottengono numeri di telefono su Telnyx: inviano SMS, fanno chiamate e parlano dal vivo, e le persone li raggiungono con un SMS o una chiamata. In sviluppo."
         }
       },
       "channelsSwitch": {
@@ -1824,6 +1848,7 @@
         "discord": "Discord",
         "teams": "Teams",
         "email": "E-mail",
+        "phone": "Telefono",
         "scheduled": "Programmato",
         "webhook": "Webhook",
         "event": "Evento del connettore",
@@ -1985,7 +2010,21 @@
       "off": "Disattivato",
       "noMessages": "Ancora nessun messaggio",
       "newAgent": "Nuovo agente",
-      "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all)."
+      "newAgentPrompt": "Voglio un nuovo agente. Chiedimi di cosa deve occuparsi e come sapremo che ha finito. Poi proponilo e, quando dico sì, aggiungilo a kortix.yaml come agente con tutte le app del workspace (connectors: all). Imposta primary: true, così compare nella barra laterale."
+    },
+    "agentRail": {
+      "navigation": "Agenti e pagine condivise",
+      "reviewCount": "Revisione, {count} in attesa",
+      "allSessions": "Tutte le sessioni",
+      "agentRows": {
+        "instructions": "Istruzioni",
+        "triggers": "Trigger",
+        "connectors": "Connettori",
+        "skills": "Skill",
+        "apps": "App",
+        "subagents": "Subagenti",
+        "people": "Persone"
+      }
     }
   },
   "dashboard": {
@@ -2364,7 +2403,7 @@
         "title": "Agenti",
         "description": "Altri agenti a cui questo può passare lavoro con lo strumento agent.",
         "all": "Ogni subagente di questo workspace, compresi quelli aggiunti in seguito.",
-        "empty": "Nessun altro agente può ancora essere chiamato. Imposta «Chi può avviarlo» di un agente su Subagente o Tutti per vederlo qui."
+        "empty": "Ancora nessun altro agente in questo spazio di lavoro."
       },
       "commands": {
         "title": "Comandi",
@@ -2928,7 +2967,7 @@
           "f3": "RBAC avanzato + log di audit",
           "f4": "Cloud, VPC o on-prem",
           "f5": "BYOK, abbonamento ChatGPT e controlli sui modelli gestiti",
-          "f6": "SLA, DPA e supporto dedicato"
+          "f6": "SLA e supporto dedicato"
         }
       },
       "faq": {
@@ -2970,7 +3009,11 @@
         },
         "enterprise": {
           "question": "E per Enterprise?",
-          "answer": "Tutto ciò che è in Crediti più SAML SSO, sincronizzazione directory SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avanzato, log di audit, SLA e DPA, e deployment Cloud / VPC / on-prem. Contattaci per i prezzi a volume."
+          "answer": "Tutto ciò che è in Crediti più SAML SSO, sincronizzazione directory SCIM (Okta, Microsoft Entra, JumpCloud), RBAC avanzato, log di audit, SLA, e deployment Cloud / VPC / on-prem. Contattaci per i prezzi a volume."
+        },
+        "dpa": {
+          "question": "Posso firmare un accordo sul trattamento dei dati (DPA)?",
+          "answer": "Sì, con ogni piano, ed è facoltativo. Un owner o un amministratore lo apre da Impostazioni → Sicurezza e lo firma su Documenso, che invia la copia firmata via email."
         },
         "computer": {
           "question": "Quando un computer cloud consuma crediti?",
@@ -3298,12 +3341,21 @@
       "errorBody": "Accedi a Kortix in una scheda del browser, poi riapri questo pannello.",
       "signIn": "Accedi"
     },
-    "story": {
-      "label": "Informazioni su Kortix CompanyOS",
-      "outcome": "Indica un risultato. Gli agenti IA ci lavorano 24/7.",
-      "repo": "I tuoi agenti, skill e memoria in un repository tutto tuo.",
-      "approve": "Gli agenti fanno il lavoro. Tu approvi cosa va online.",
-      "worksWith": "Funziona con gli strumenti che il tuo team usa già"
+    "emailLink": {
+      "title": {
+        "signIn": "Accedi a Kortix",
+        "signup": "Conferma la tua email",
+        "recovery": "Reimposta la password",
+        "invite": "Accetta l’invito",
+        "emailChange": "Conferma la nuova email"
+      },
+      "description": "Continua per completare. Questo passaggio impedisce agli scanner di sicurezza email di usare il tuo link prima di te.",
+      "continue": "Continua",
+      "continuing": "Continuazione…",
+      "invalid": {
+        "title": "Questo link è incompleto",
+        "description": "Richiedi una nuova email dalla pagina di accesso."
+      }
     }
   },
   "onboarding": {
@@ -11326,7 +11378,6 @@
       "text12cef29dfa4d": "Due modi per accedere",
       "text12dc6dbd8fc8": "Utilizza come fallback l'agente predefinito configurato per il workspace.",
       "text12e59d221a29": "href visualizza un link esteso sull'intera scheda, onClick un pulsante esteso; in entrambi i casi le azioni del piè di pagina restano cliccabili indipendentemente sopra di esso. external apre una nuova scheda.",
-      "text12f67f8539c4": "Disponibilità",
       "text12f89c97fe94": "La schermata Pianificazioni è un selettore: ogni pochi minuti, nei giorni feriali, ogni mese o una volta in un momento scelto da te. Il cron grezzo è l’opzione avanzata, non un requisito di accesso.",
       "text130011756125": "Attivo",
       "text131829d7a832": "Elenco Attributes & Claims con i claim configurati",
@@ -14749,7 +14800,6 @@
       "text77b330358055": "Niente pubblicato, niente dichiarato, senza una persona.",
       "text77d1cb4e55a5": "Configurazione dell'app SAML SaaS Cloudflare con i campi Entity ID e ACS URL",
       "text77d50891d3e8": "JSON delle impostazioni SAML2 Web App di Auth0 con i valori audience e NameID",
-      "text77e2bc11f6ab": "Obbligatorio. È il nome con cui gli altri agenti lo chiamano.",
       "text77f3d2bcb376": "enterpriseCtaPrimary",
       "text77fe4eba38d8": "Tutti i repository",
       "text77ff6343ff46": "Chiunque il cui ruolo di accesso includa l'autorizzazione project.trigger.update (Manager per impostazione predefinita) oltre ai proprietari e agli amministratori del workspace. L'agente del trigger può sempre farlo.",
@@ -17518,7 +17568,6 @@
       "textc7a1b38bba89": "Impossibile aggiungere la mappatura",
       "textc7a9aa43558f": "Nessun modello disponibile",
       "textc7affccb91f2": "così una credenziale non può finire nel record.",
-      "textc7bcb471c03d": "Mostra nei selettori",
       "textc7ce396fcd33": "Prompt in coda",
       "textc7d4ebcd952a": "# chi può usare la chiave Stripe?",
       "textc7d9554dd4da": "skill della piattaforma iniettate in ogni sessione all'avvio",
@@ -18311,7 +18360,6 @@
       "textdd422a57c3ed": "Nessuna funzionalità corrisponde alla ricerca.",
       "textdd430cfb3b0a": "Impossibile convalidare il codice referral",
       "textdd465809683b": "Riavvio di \"{value0}\"…",
-      "textdd4971af3f91": "Disattivato lo esclude dal selettore delle sessioni. Gli altri agenti possono comunque chiamarlo.",
       "textdd61d5ff27c4": "attivato",
       "textdd69a8f7d8d9": "Configurazione dei criteri Cloudflare Access con regole",
       "textdd6abe6fa86c": "Progettata per essere usa e getta",
@@ -20820,8 +20868,6 @@
       "textdae75dce541f": "Mette in pausa tutte le pianificazioni e i webhook di questo workspace.",
       "textced57bebd466": "Riattiva le pianificazioni e i webhook di questo workspace.",
       "agentsListSubagentsTitle": "Subagenti",
-      "agentsListSubagentsHint": "Altri agenti li chiamano durante una sessione. Nessuno avvia una chat con loro.",
-      "agentsListAlsoSubagent": "Anche subagente",
       "servedModelTurnRow": "{requested} non è riuscito ({reason}) — passaggio a {served}.",
       "servedModelTurnRowRepeated": "{requested} non è riuscito ({reason}) su {count, number} richieste — passaggio a {served}.",
       "servedModelReason": "{reason, select, provider_pool_rate_limited {limite raggiunto} rate_limit_exceeded {limite di richieste} model_busy {occupato} provider_reauth_required {riconnessione necessaria} authentication_error {accesso rifiutato} provider_not_connected {non connesso} model_unavailable {non disponibile} context_length_exceeded {contesto troppo lungo} upstream_timeout {tempo scaduto} upstream_inactivity_timeout {tempo scaduto} upstream_incomplete_stream {flusso interrotto} upstream_stream_error {flusso interrotto} other {errore}}",
@@ -21629,7 +21675,25 @@
       "text1bf7b3dade91": "Rendere {value0} amministratore?",
       "textb448661eefae": "Potrà aprire questa console e gestire questo server.",
       "text87e058c3675b": "Questa email non è verificata. L’ha dichiarata il provider SSO dell’account {value0} (id {value1}), quindi questo accesso può appartenere a un’altra persona. Rendilo amministratore solo se sai chi accede tramite quel provider.",
-      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato."
+      "text7085530253b0": "Questa email non è verificata: questo server conferma le registrazioni senza email, quindi l’indirizzo appartiene a chi si è registrato per primo. Rendilo amministratore solo se sai chi si è registrato.",
+      "text56b85b1967c1": "Workspace · Note legali",
+      "text0d26fd7a76f6": "dpa accordo sul trattamento dei dati responsabile del trattamento data processing addendum gdpr legale contratto firmare firma privacy",
+      "text077a293d1263": "Spazi",
+      "text8c9a5554b30d": "Su {event}",
+      "textc6a4816e72a9": "Quando “{event}” accade per {subject}, {agent} esegue la tua istruzione.",
+      "texte2c7b0f84e5b": "Quando “{event}” accade in questo workspace, {agent} esegue la tua istruzione.",
+      "text341ea6f7fc97": "Indica almeno un tipo di evento, come lead.created o lead.*.",
+      "textbeeadac2aa49": "Indica al massimo {max} tipi di evento.",
+      "text7ec6853aec2e": "“{value}” non è un tipo di evento né un pattern. Usa lettere, cifre, * e . _ : / @ -",
+      "textf3c58711718e": "Trigger di evento creato",
+      "text3bb133dd541f": "Trigger di eventi",
+      "text28a2fed9af03": "Fai partire un agente quando in questo workspace viene registrato un evento.",
+      "textbb9de7e63b10": "trigger di evento",
+      "text00142d9144be": "Nuovo trigger di evento",
+      "text090d928adff1": "Cerca trigger di eventi",
+      "text35576b2f227e": "Ancora nessun trigger di evento",
+      "text3eca5ea78f9c": "Creane uno per far partire un agente quando in questo workspace viene registrato un evento.",
+      "textPhoneChannel": "Telefono"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22104,7 +22168,12 @@
     "estimateInfoLabel": "Informazioni su questa stima",
     "estimateDetail": "Chiamate al modello riuscite valutate ai prezzi di listino pubblici. Le richieste non riuscite e i modelli senza un prezzo noto non hanno prezzo.",
     "estimateRateVersion": "Listino: {version}",
-    "llmEstimateLabel": "Stima LLM:"
+    "llmEstimateLabel": "Stima LLM:",
+    "agentCaps": "Limiti per agente",
+    "agentCapsHint": "Ogni sessione dell'agente, in crediti",
+    "groupCaps": "Limiti per gruppo",
+    "groupCapsHint": "Tutti i membri del gruppo insieme, in crediti",
+    "capsCompose": "Ogni limite che si applica a una richiesta è vincolante. Il più specifico viene controllato per primo: agente, membro, gruppo, poi il workspace."
   },
   "triggerComposer": {
     "programInputPlaceholder": "Vuoto: il programma legge i dati del trigger come JSON",
@@ -22155,7 +22224,18 @@
     "targetHelp": "Ogni attivazione riattiva l’app e invia il payload a questo percorso. Nessun agente viene eseguito.",
     "intervalLabel": "Si ripete ogni",
     "intervalHelp": "Un periodo fisso come 15m, 1h o 1d.",
-    "useCalendar": "Usa una pianificazione a calendario"
+    "useCalendar": "Usa una pianificazione a calendario",
+    "logTypeLabel": "Tipo di evento",
+    "logTypePlaceholder": "lead.created, lead.*",
+    "logTypeHelp": "Un tipo o un pattern, come <code>lead.*</code>. Separane più di uno con virgole.",
+    "logSeenLabel": "Tipi visti in questo workspace",
+    "logSubjectLabel": "Soggetto",
+    "logSubjectPlaceholder": "Qualsiasi soggetto",
+    "logSourceLabel": "Origine",
+    "logSourcePlaceholder": "Qualsiasi origine",
+    "logPreviewTitle": "Ultimi eventi corrispondenti",
+    "logPreviewEmpty": "Ancora nessun evento corrispondente. Il trigger si attiva al prossimo.",
+    "logPreviewError": "Impossibile caricare gli eventi corrispondenti."
   },
   "gatewayAccess": {
     "heroTitle": "Usa i modelli di questo workspace ovunque",
@@ -22247,6 +22327,87 @@
     "disabledToast": "Le sessioni private sono di nuovo solo del proprietario",
     "failedToast": "Impossibile aggiornare questa impostazione",
     "shareDisclosure": "Proprietari e admin del workspace possono aprire ogni sessione di questo workspace, qualunque sia la tua scelta qui."
+  },
+  "dataBoundary": {
+    "label": "Confine dati UE",
+    "description": "Mantiene i dati di questo workspace nell'UE. Le funzioni che inviano dati fuori dall'UE sono disattivate. I modelli restano attivi: dove vanno i loro dati dipende da come li configuri.",
+    "noPermissionDescription": "Mantiene i dati di questo workspace nell'UE. Solo i proprietari e gli admin del workspace possono modificarlo.",
+    "modelsNoticeTitle": "Il confine dei dati UE è attivo",
+    "enableTitle": "Attivare il confine dati UE?",
+    "enableDescription": "I connettori Composio e Pipedream, i canali, la ricerca web, la dettatura e le notifiche push si disattivano per tutti in questo workspace. Ogni modello e provider continua a funzionare: dove vanno i loro dati dipende da come li configuri.",
+    "enableConfirm": "Attiva",
+    "disableTitle": "Disattivare il confine dati UE?",
+    "disableDescription": "Tutte le funzioni tornano a funzionare, e il nuovo lavoro in questo workspace può inviare dati fuori dall'UE.",
+    "disableConfirm": "Disattiva",
+    "enabledToast": "Confine dati UE attivo",
+    "disabledToast": "Confine dati UE disattivato",
+    "failedToast": "Impossibile modificare il confine dati UE",
+    "loadErrorTitle": "Impossibile caricare il confine dati UE",
+    "retry": "Riprova",
+    "partsTitle": "Posizione dei dati",
+    "incomplete": "{count, plural, one {# parte è} other {# parti sono}} ancora fuori dall'UE.",
+    "blockersTitle": "Rimuovi prima questi",
+    "blockedDescription": "Rimuovi prima {count, plural, one {l'elemento} other {i # elementi}} qui sotto. Poi potrai attivarlo.",
+    "deleteAction": "Elimina sessioni",
+    "deleteTitle": "Eliminare {count, plural, one {# sessione} other {# sessioni}}?",
+    "deleteDescription": "Le loro sandbox girano fuori dall'UE. Il lavoro in corso al loro interno si interrompe. Puoi ripristinarle da Eliminate di recente per 30 giorni.",
+    "deleteConfirm": "Elimina sessioni",
+    "deletedToast": "{count, plural, one {# sessione eliminata} other {# sessioni eliminate}}",
+    "notDeletedToast": "{count, plural, one {# sessione non è stata eliminata} other {# sessioni non sono state eliminate}}. Solo il proprietario di una sessione o un manager del workspace può eliminarla.",
+    "deleteFailed": "Impossibile eliminare le sessioni",
+    "states": {
+      "in_eu": "Nell'UE",
+      "blocked": "Disattivato",
+      "open": "Fuori dall'UE",
+      "depends": "Dipende dalla configurazione"
+    },
+    "parts": {
+      "hosting": {
+        "name": "Server e archiviazione Kortix",
+        "in_eu": "Funzionano nell'UE.",
+        "open": "Funzionano fuori dall'UE su questa installazione."
+      },
+      "workspace_config": {
+        "name": "Configurazione del workspace",
+        "in_eu": "Salvata nell'UE.",
+        "open": "Salvata in un repository GitHub negli Stati Uniti."
+      },
+      "sandboxes": {
+        "name": "Sandbox e file",
+        "in_eu": "Ogni sandbox funziona nell'UE.",
+        "open": "Le sandbox possono funzionare negli Stati Uniti."
+      },
+      "models": {
+        "name": "Modelli di IA",
+        "depends": "Ogni modello e provider continua a funzionare. Dove vanno i dati dipende dal provider e da come lo configuri. I modelli Kortix e gli accessi Claude e ChatGPT girano negli Stati Uniti. Amazon Bedrock mantiene i dati nell'UE con una regione UE e un ID modello senza prefisso o con il prefisso eu.",
+        "open": "I modelli Kortix e gli accessi Claude e ChatGPT usano fornitori negli Stati Uniti."
+      },
+      "dictation": {
+        "name": "Dettatura",
+        "blocked": "L'input vocale è disattivato: il suo servizio vocale gira negli Stati Uniti.",
+        "open": "Gira su un servizio vocale negli Stati Uniti."
+      },
+      "connectors": {
+        "name": "Connettori Composio e Pipedream",
+        "blocked": "I connettori Google funzionano ancora.",
+        "open": "Funzionano negli Stati Uniti."
+      },
+      "channels": {
+        "name": "Canali",
+        "blocked": "Slack, Microsoft Teams, Telegram, Discord ed email.",
+        "open": "Slack, Microsoft Teams, Telegram, Discord e l'email funzionano negli Stati Uniti."
+      },
+      "web_search": {
+        "name": "Ricerca web",
+        "blocked": "Gli agenti non possono usare la ricerca web e il lettore di pagine integrati.",
+        "open": "Passa per servizi negli Stati Uniti."
+      },
+      "push_notifications": {
+        "name": "Notifiche push",
+        "blocked": "Le notifiche via email e in app arrivano ancora.",
+        "open": "Inviate tramite servizi negli Stati Uniti."
+      }
+    }
   },
   "agentPrincipals": {
     "title": "Cosa può fare questo agente",
@@ -22446,6 +22607,7 @@
     "statusNoTools": "Nessuno strumento",
     "connectAccount": "Connetti",
     "notSignedIn": "Accesso non effettuato",
+    "perAgentVaults": "Ogni agente ha la propria cassaforte",
     "credentialRejected": "Credenziale rifiutata: sostituiscila",
     "deliveryEmailFailed": "{count, plural, one {Un’email non è riuscita {time}} other {# email non riuscite, l’ultima {time}}}",
     "deliveryMessageFailed": "{count, plural, one {Un messaggio non è riuscito {time}} other {# messaggi non riusciti, l’ultimo {time}}}",
@@ -22682,7 +22844,95 @@
     "otherWaysLead": "Altri modi:",
     "typeFilterKortix": "Kortix",
     "scopeAll": "Tutti",
-    "scopeAdded": "Aggiunti"
+    "scopeAdded": "Aggiunti",
+    "vaultTitle": "Casseforti degli agenti",
+    "vaultDescription": "Ogni agente accede con i propri account. Affida qui un accesso a un agente: questa pagina non mostra più la password, e l'agente la legge solo quando accede. Ciò che ha affidato una persona può essere modificato dalle persone; gli accessi propri di un agente si possono solo rimuovere.",
+    "vaultAddLogin": "Aggiungi accesso",
+    "vaultNoAgents": "In kortix.yaml non è ancora dichiarato nessun agente.",
+    "vaultAgent": "Agente",
+    "vaultEmpty": "{agent} non ha ancora accessi",
+    "vaultHasPassword": "Password",
+    "vaultHas2fa": "2FA",
+    "vaultHasNote": "Nota",
+    "vaultRecoveryCodes": "{count, plural, one {# codice di recupero} other {# codici di recupero}}",
+    "vaultRemove": "Rimuovi",
+    "vaultAddTitle": "Aggiungi un accesso per {agent}",
+    "vaultAddDescription": "L'accesso con cui entra l'agente: la password, la chiave a due fattori e i codici di recupero, e note o altri segreti.",
+    "vaultSite": "Sito",
+    "vaultSitePlaceholder": "github.com",
+    "vaultLogin": "Utente",
+    "vaultLoginPlaceholder": "Email o nome utente",
+    "vaultPassword": "Password",
+    "vaultNote": "Nota sicura",
+    "vaultCancel": "Annulla",
+    "vaultSave": "Salva nella cassaforte",
+    "vaultSaved": "Salvato nella cassaforte di {agent}",
+    "vaultRemoveTitle": "Rimuovere {label}?",
+    "vaultRemoveDescription": "{agent} perde questo elemento e ogni segreto al suo interno: password, nota, chiave a due fattori e codici di recupero.",
+    "vaultPendingApproval": "Salvato quando una persona lo approva",
+    "vaultPointer": "Gli accessi con cui i tuoi agenti entrano nei siti web sono in",
+    "vaultPointerLink": "Kortix Vault",
+    "vaultUpdated": "Aggiornato nella cassaforte di {agent}",
+    "vaultRemoved": "{label} rimosso",
+    "vaultRemovePendingApproval": "Rimosso quando una persona lo approva",
+    "vaultNeedsAdmin": "Solo chi amministra i connettori può vedere e affidare gli accessi degli agenti.",
+    "vaultLoadFailed": "Impossibile caricare le casseforti",
+    "vaultRetry": "Riprova",
+    "vaultAddedByPerson": "Affidato",
+    "vaultEdit": "Modifica {label}",
+    "vaultEditTitle": "Modifica {label}",
+    "vaultEditDescription": "Lascia un campo vuoto per mantenere il valore salvato.",
+    "vaultRemoveItem": "Rimuovi {label}",
+    "vaultName": "Nome",
+    "vaultNamePlaceholder": "Wi-Fi dell'ufficio",
+    "vaultKeepPassword": "Lascia vuoto per mantenere la password salvata",
+    "vaultKeepNote": "Lascia vuoto per mantenere la nota salvata",
+    "phoneHeroTitle": "Dai all'agente un numero di telefono",
+    "phoneHeroLede": "Le persone scrivono e chiamano il numero. L'agente risponde, scrive, chiama, preme tasti e trasferisce le chiamate.",
+    "phoneGateName": "Telefono",
+    "phoneGateDescription": "Dai all'agente un numero di telefono: messaggi e chiamate lo raggiungono, e lui risponde e richiama.",
+    "mockPhoneContact": "Maya",
+    "mockPhoneAsk": "Puoi spostare il mio appuntamento delle 15 a venerdì?",
+    "mockPhoneReply": "Fatto. Venerdì alle 15 è prenotato e il nuovo invito è nella tua casella.",
+    "vaultSiteHint": "Un dominio o la pagina di accesso. L'agente trova l'accesso tramite essa.",
+    "vaultTabLogin": "Accesso",
+    "vaultTabTwoFactor": "Due fattori",
+    "vaultTabNoteFields": "Nota e campi",
+    "vaultQrTooLarge": "L'immagine supera i 5 MB.",
+    "vaultTwoFactorRemoving": "I due fattori verranno rimossi al salvataggio.",
+    "vaultTwoFactorOnCounter": "Due fattori attivi: codici a contatore, {digits} cifre.",
+    "vaultTwoFactorOnTime": "Due fattori attivi: codici a tempo, {digits} cifre.",
+    "vaultUndo": "Annulla",
+    "vaultRemoveTwoFactor": "Rimuovi due fattori",
+    "vaultReplaceKey": "Sostituisci la chiave",
+    "vaultSetupKey": "Chiave di configurazione o link otpauth",
+    "vaultSetupKeyHint": "La chiave che un sito mostra sotto «Non riesci a scansionare il codice?», o il link otpauth://. Oppure carica uno screenshot del codice QR.",
+    "vaultSetupKeyPlaceholder": "Incolla la chiave o il link",
+    "vaultClearQr": "Rimuovi l'immagine QR",
+    "vaultUploadQr": "Carica codice QR",
+    "vaultRecoveryCodesLabel": "Codici di recupero",
+    "vaultRecoveryCodesPlaceholder": "Un codice per riga",
+    "vaultRecoveryCodesReplace": "{count, plural, one {# codice non usato salvato.} other {# codici non usati salvati.}} I nuovi codici sostituiscono tutto il set.",
+    "vaultRecoveryCodesHint": "Uno per riga, esattamente come li mostra il sito. L'agente ne usa uno solo quando nessun codice funziona.",
+    "vaultSecretFields": "Altri segreti",
+    "vaultFieldName": "Nome del campo",
+    "vaultFieldNamePlaceholder": "api_key",
+    "vaultFieldValue": "Valore di {name}",
+    "vaultFieldRemoving": "Rimosso al salvataggio",
+    "vaultKeepValue": "Lascia vuoto per mantenere il valore salvato",
+    "vaultRemoveField": "Rimuovi {name}",
+    "vaultAddField": "Aggiungi campo",
+    "vaultSecretFieldsHint": "Chiavi API, PIN, risposte di sicurezza. I nomi sono visibili; i valori non vengono più mostrati.",
+    "vaultSetupCodeTitle": "Completa l'attivazione dei due fattori",
+    "vaultSetupCodeDescription": "Inserisci ora questo codice nel sito. Viene mostrato una sola volta.",
+    "vaultCopyCode": "Copia codice",
+    "vaultSetupCodeCounter": "Un codice a contatore: usalo una volta.",
+    "vaultSetupCodeExpires": "Valido per {seconds, plural, one {# altro secondo} other {# altri secondi}}",
+    "vaultSetupCodeExpired": "Questo codice è scaduto. Salva di nuovo la chiave per averne uno nuovo, o chiedi all'agente: può ottenere un codice nuovo.",
+    "vaultDone": "Fatto",
+    "vaultHas2faCounter": "2FA (contatore)",
+    "vaultSavedByAgent": "Salvato da {agent}",
+    "vaultMyKortix": "My Kortix (il tuo)"
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -25112,13 +25362,10 @@
       "description": "Description",
       "descriptionPlaceholder": "Cosa fa questo agente, in una riga",
       "descriptionHelp": "Una riga su cosa fa questo agente. Gli altri agenti la leggono quando scelgono un sottoagente.",
-      "descriptionHelpSubagent": "Obbligatorio. Gli altri agenti lo leggono per decidere quando chiamare questo agente.",
       "builtIn": "Built-in",
       "default": "Default",
       "disabled": "Disabled",
       "kindPrimary": "Agent",
-      "kindSubagent": "Subagent",
-      "kindBoth": "Agent and subagent",
       "instructions": "Instructions",
       "instructionsEdit": "Edit instructions",
       "instructionsWrite": "Write instructions",
@@ -25157,10 +25404,8 @@
       "projectWide": "In tutto il workspace",
       "spaceValue": "Canale: {space}",
       "startPrimary": "People start it",
-      "startSubagent": "Agents call it",
       "startBoth": "Persone e agenti possono avviarlo",
       "startDisabled": "Questo agente è disattivato.",
-      "startSubagentBlocked": "I sottoagenti sono chiamati da altri agenti, non avviati direttamente.",
       "defaultAgent": "Default agent",
       "actsAsYou": "Agisce come la persona che avvia la sessione",
       "askToEditAgent": "Chiedi a My Kortix di modificare",
@@ -25225,9 +25470,6 @@
       "needsSignInShort": "Needs sign-in",
       "availability": "Availability",
       "enabledHelp": "Off stops new sessions of {name}.",
-      "showInPickers": "Show in pickers",
-      "showInPickersHelp": "Le persone lo scelgono quando avviano una sessione.",
-      "whoStarts": "Chi può avviarlo",
       "modeDefault": "Default del workspace",
       "space": "Canale",
       "model": "Model",
@@ -25299,8 +25541,6 @@
       "statusEnabled": "Attivato",
       "statusDisabled": "Disattivato",
       "inPickers": "Nei selettori",
-      "pickerShown": "Visibile",
-      "pickerHidden": "Nascosto",
       "startedBy": "Avviato da",
       "inThePicker": "Nel selettore",
       "source": "Origine",
@@ -25738,6 +25978,65 @@
     "removeDeletes": "Rimuove l'account ed elimina {address} in Resend. Da quel momento le email a quell'indirizzo tornano indietro.",
     "removeKeeps": "Rimuove l'account da Kortix. {address} resta nel tuo account Resend.",
     "removed": "Casella rimossa"
+  },
+  "phoneNumbers": {
+    "defaultLabel": "Telefono",
+    "addTitle": "Aggiungi un numero di telefono",
+    "addDescription": "Dai un nome all'account e scegli chi può usarlo, poi scegli il numero.",
+    "labelHint": "Il nome che persone e agenti vedono per questo numero.",
+    "nameFirst": "Prima dai un nome all'account.",
+    "sourceManaged": "Compra un numero tramite Kortix",
+    "sourceManagedHint": "Kortix lo compra sul suo account operatore. I crediti dello spazio di lavoro pagano l'attivazione, il canone ogni 30 giorni, i messaggi e le chiamate.",
+    "sourceOwn": "Usa il tuo account Telnyx",
+    "sourceOwnHint": "Kortix instrada qui un numero del tuo account Telnyx o ne compra uno lì. Telnyx ti addebita direttamente.",
+    "apiKeyLabel": "Chiave API di Telnyx",
+    "apiKeyPlaceholder": "KEY…",
+    "ownNumberLabel": "Un numero del tuo account Telnyx",
+    "ownNumberHint": "Lascia vuoto per comprare un nuovo numero nel tuo account Telnyx.",
+    "country": "Paese",
+    "typeLabel": "Tipo",
+    "typeLocal": "Locale",
+    "typeTollFree": "Numero verde",
+    "areaCode": "Prefisso",
+    "search": "Cerca",
+    "noMatches": "Nessun numero corrisponde. Prova un altro prefisso.",
+    "pickNumber": "Scegli un numero",
+    "addNumber": "Aggiungi numero",
+    "added": "{number} è pronto.",
+    "homeManaged": "Kortix",
+    "homeOwn": "Il tuo account Telnyx",
+    "settingsMenu": "Impostazioni del numero",
+    "settingsTitle": "Impostazioni di {number}",
+    "settingsDescription": "Cosa fa una chiamata al numero, chi raggiunge l'agente e chi l'agente può contattare per primo.",
+    "callsLabel": "Chiamate a questo numero",
+    "callsAgent": "Risponde l'agente",
+    "callsStream": "Trasmetti al server dell'agente",
+    "callsForward": "Inoltra a un altro numero",
+    "callsVoicemail": "Segreteria",
+    "callsReject": "Rifiuta la chiamata",
+    "forwardTo": "Inoltra a",
+    "streamPort": "Porta del server",
+    "streamPortHelp": "L'audio della chiamata va a un server WebSocket che il tuo agente esegue nella sua sessione su questa porta (PCM16, 16 kHz).",
+    "greeting": "Messaggio della segreteria",
+    "greetingPlaceholder": "Ciao, hai raggiunto il nostro numero. Lascia un messaggio dopo il segnale.",
+    "outboundLabel": "Primo contatto",
+    "outboundReplies": "Solo risposte: l'agente scrive e chiama solo chi ha contattato prima questo numero",
+    "outboundAny": "Qualsiasi numero: l'agente può scrivere e chiamare chiunque per primo",
+    "restrictedLabel": "Solo questi numeri raggiungono l'agente",
+    "restrictedHint": "Un numero per riga, come +14155550123.",
+    "saved": "Salvato.",
+    "invalidNumber": "{value} non è un numero di telefono. Usa il formato +14155550123.",
+    "invalidPort": "{value} non è una porta da 1024 a 65535.",
+    "removeReleases": "{number} torna all'operatore e non si può recuperare.",
+    "removeKeeps": "{number} resta nel tuo account Telnyx. Kortix smette di instradarlo.",
+    "removed": "Il numero è rimosso.",
+    "heroCount": "{count, plural, one {# numero di telefono} other {# numeri di telefono}}",
+    "heroManage": "Gestisci numeri",
+    "heroAdd": "Aggiungi un numero di telefono",
+    "heroAddAnother": "Aggiungi un altro numero",
+    "heroStatus": "Attivo",
+    "cancel": "Annulla",
+    "save": "Salva"
   },
   "connectorPolicySets": {
     "rulesFor": "Regole per",
@@ -27084,7 +27383,13 @@
     "title": "Usa il tuo abbonamento Claude",
     "description": "I modelli Claude funzionano tramite Claude Code con il tuo piano Claude Pro o Max. Solo le tue sessioni usano il tuo piano.",
     "starting": "Apertura di Claude…",
-    "approveDescription": "Accedi con l'account Claude che ha il tuo piano, autorizza la richiesta e copia il codice che Claude ti mostra.",
+    "stepApproveTitle": "Approva su claude.com",
+    "stepApproveDescription": "Accedi con l’account Claude che ha il tuo piano Pro o Max, poi seleziona Authorize.",
+    "stepCopyTitle": "Copia il codice mostrato da claude.com",
+    "stepCopyDescription": "claude.com mostra il codice dopo che selezioni Authorize.",
+    "stepPasteTitle": "Incolla qui il codice",
+    "stepPasteDescription": "Claude si collega solo dopo che incolli il codice. Il codice vale 10 minuti.",
+    "codePlaceholder": "Incolla il codice",
     "codeLabel": "Codice da claude.com",
     "connect": "Connetti Claude",
     "connecting": "Connessione…",
@@ -27096,6 +27401,18 @@
     "codeError": "Impossibile connettere Claude con quel codice. Accedi di nuovo e incolla il nuovo codice.",
     "connectClaude": "Connetti Claude",
     "reconnectClaude": "Riconnetti Claude"
+  },
+  "chatgptDeviceCode": {
+    "title": "Prima consenti i codici dispositivo in ChatGPT",
+    "description": "ChatGPT rifiuta questo codice finché l’accesso con codice dispositivo non è attivo. In ChatGPT apri Settings → Security and login e attiva «Enable device code sign-in for Codex». Basta farlo una volta.",
+    "openSettings": "Apri le impostazioni di ChatGPT"
+  },
+  "accountDpa": {
+    "rowLabel": "Accordo sul trattamento dei dati (DPA)",
+    "rowDescription": "Facoltativo. Apre Documenso. Lì inserisci i dati dell’azienda e Documenso ti invia via email la copia firmata.",
+    "sign": "Firma il DPA",
+    "emailDescription": "Facoltativo. Scrivi a legal@kortix.com per un DPA firmato.",
+    "email": "Scrivi a legal"
   },
   "contextReset": {
     "pill": "Nuovo contesto · cronologia completa conservata",
@@ -27473,7 +27790,11 @@
   },
   "gatewayBudgets": {
     "capWorkspace": "Limita la spesa del gateway per questo workspace.",
-    "capMember": "Limita la spesa del gateway per {who}."
+    "capMember": "Limita la spesa del gateway per {who}.",
+    "agentCap": "Limite per agente",
+    "groupCap": "Limite per gruppo",
+    "capAgent": "Limita la spesa del gateway per ogni sessione dell'agente {who}.",
+    "capGroup": "Limita la spesa complessiva del gateway dei membri del gruppo {who}."
   },
   "connectSignIn": {
     "openSignIn": "Apri l'accesso a {app}",
@@ -28205,5 +28526,90 @@
   "configureComposer": {
     "title": "Nuova chat",
     "description": "Modifica la richiesta, poi inviala. Non viene inviato né modificato nulla finché non premi Invia."
+  },
+  "agentPrimary": {
+    "primaryTitle": "Nella barra laterale",
+    "primaryHint": "Nella barra laterale e nel compositore di tutti. Le persone parlano con loro.",
+    "primaryTooMany": "{count} agenti nella barra laterale. Funziona meglio con 7 o meno.",
+    "otherTitle": "Altri agenti",
+    "otherHint": "Non sono nella barra laterale. Funzionano allo stesso modo: persone, trigger, canali e altri agenti li avviano. Cerca nel compositore per avviarne uno.",
+    "showInSidebar": "Mostra nella barra laterale",
+    "showInSidebarHelp": "Lo mette nella barra laterale e nel compositore di tutti. Persone, trigger, canali e altri agenti possono avviarlo in ogni caso.",
+    "shown": "Visibile",
+    "notShown": "Non visibile"
+  },
+  "workspaceEvents": {
+    "tabTriggers": "Trigger",
+    "tabEvents": "Eventi",
+    "viewLabel": "Trigger o eventi",
+    "stateAll": "Tutti",
+    "stateFailed": "Non riuscito",
+    "statePending": "In attesa",
+    "stateIgnored": "Ignorato",
+    "stateHandled": "Gestito",
+    "stateSkipped": "Saltato",
+    "stateFilterLabel": "Filtra per stato",
+    "typeFilterPlaceholder": "Tipo, es. lead.*",
+    "typeFilterLabel": "Filtra per tipo",
+    "subjectFilterPlaceholder": "Soggetto",
+    "subjectFilterLabel": "Filtra per soggetto",
+    "emptyTitle": "Ancora nessun evento",
+    "emptyBody": "Ogni evento registrato dal workspace compare qui.",
+    "noMatchTitle": "Nessun evento corrispondente",
+    "noMatchBody": "Prova un altro stato, tipo o soggetto.",
+    "loadError": "Impossibile caricare gli eventi",
+    "tryAgain": "Riprova",
+    "loadOlder": "Carica eventi precedenti",
+    "runs": "{count, plural, one {# esecuzione} other {# esecuzioni}}",
+    "you": "Tu",
+    "member": "Un membro",
+    "openEvent": "Apri evento",
+    "detailTitle": "Evento",
+    "detailError": "Impossibile caricare questo evento",
+    "detailNotFound": "Questo evento non esiste più, oppure non puoi leggerlo.",
+    "close": "Chiudi",
+    "factSubject": "Soggetto",
+    "factSource": "Origine",
+    "factActor": "Autore",
+    "factTime": "Ora",
+    "factSession": "Sessione",
+    "factId": "ID evento",
+    "none": "Nessuno",
+    "copyId": "Copia ID evento",
+    "copied": "ID evento copiato",
+    "copyFailed": "Impossibile copiare l'ID evento",
+    "stateHandledLine": "Un trigger ha reagito.",
+    "statePendingLine": "Un’esecuzione del trigger è in attesa o in corso.",
+    "stateFailedLine": "Un’esecuzione del trigger non è riuscita e nessuna è andata a buon fine.",
+    "stateSkippedLine": "Ogni esecuzione è stata trattenuta: un filtro, una pausa, un limite di esecuzioni o la protezione dai cicli.",
+    "stateIgnoredLine": "Nessun trigger reagisce a questo tipo.",
+    "runsTitle": "Esecuzioni dei trigger",
+    "noRuns": "Nessun trigger è stato eseguito per questo evento.",
+    "runQueued": "In coda",
+    "runRunning": "In corso",
+    "runFired": "Avviata",
+    "runSkipped": "Saltata",
+    "runFailed": "Non riuscita",
+    "attempts": "{count, plural, one {# tentativo} other {# tentativi}}",
+    "retryRun": "Riprova esecuzione",
+    "retried": "Esecuzione riprovata",
+    "retryFailed": "Impossibile riprovare l'esecuzione",
+    "openSession": "Apri sessione",
+    "sessionsTitle": "Sessioni avviate",
+    "causesTitle": "Causato da",
+    "effectsTitle": "Ha causato",
+    "dataTitle": "Dati",
+    "claimTitle": "Presa in carico",
+    "claimedByYou": "Hai in carico <code>{subject}</code>. I trigger degli agenti aspettano finché non lo rilasci.",
+    "claimedBy": "{who} ha in carico <code>{subject}</code>. I trigger degli agenti aspettano finché non viene rilasciato.",
+    "unclaimed": "Nessuno ha in carico <code>{subject}</code>. Prendilo in carico per tenere lontani i trigger degli agenti mentre ci lavori.",
+    "claimSubject": "Prendi in carico il soggetto",
+    "releaseSubject": "Rilascia il soggetto",
+    "claimed": "Soggetto preso in carico",
+    "released": "Soggetto rilasciato",
+    "claimFailed": "Impossibile prendere in carico il soggetto",
+    "releaseFailed": "Impossibile rilasciare il soggetto",
+    "startedBy": "Avviata da <code>{type}</code>",
+    "startedByEvent": "Avviata da un evento"
   }
 }

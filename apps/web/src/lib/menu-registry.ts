@@ -59,6 +59,7 @@ import {
   QuestionIcon as QuestionMark,
   ArrowClockwiseIcon as RefreshCw,
   BellIcon as Bell,
+  ScalesIcon as Scales,
   ScrollIcon as ScrollText,
   MagnifyingGlassIcon as Search,
   ShieldCheckIcon as ShieldCheck,
@@ -649,7 +650,7 @@ export const menuRegistry: MenuItemDef[] = [
     // 'connections' stays off this bag — it names `proj-connectors`.
     href: '/workspaces/{projectId}/admin/connectors?scope=channels',
     requiresProject: true,
-    keywords: 'channels channel slack teams discord email telegram inbox inbound messaging',
+    keywords: 'channels channel slack teams discord email telegram phone sms text call number inbox inbound messaging',
   },
   {
     id: 'proj-connectors-policies',
@@ -1138,6 +1139,19 @@ export const menuRegistry: MenuItemDef[] = [
     accountTab: 'branding',
     keywords:
       'branding logo icon favicon product name app name white label whitelabel theme identity',
+  },
+  {
+    id: 'account-dpa',
+    label: 'Workspace · DPA',
+    icon: Scales,
+    group: 'account',
+    showIn: ['commandPalette'],
+    kind: 'account',
+    // The optional data processing addendum, signed on Documenso: the last
+    // row of Security, for owners and admins on the Kortix cloud.
+    accountTab: 'settings',
+    requiresBilling: true,
+    keywords: 'dpa data processing addendum agreement gdpr legal contract sign signature privacy',
   },
   {
     id: 'account-audit',

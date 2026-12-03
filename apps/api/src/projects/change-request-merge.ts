@@ -41,6 +41,7 @@ import {
   serializeChangeRequest,
   type ChangeRequestRef,
 } from './change-requests';
+import { ConfigServedFromVolumeError } from './manifest-io';
 import { resolveManifestPiPackageLists } from './lib/compile-agent-config';
 import { wakeGoalForMergedChangeRequest } from './lib/goal-wake';
 import { withProjectGitAuth } from './lib/git';
@@ -378,6 +379,13 @@ async function landMerge(
         }
         return { ...refuse(409, error.code, { error: error.message, code: error.code }), headSha: change.headSha };
       }
+      if (error instanceof ConfigServedFromVolumeError) {
+        // The first five refused paths, as the message names them.
+        return {
+          ...refuse(409, error.code, { error: error.message, code: error.code, paths: error.paths.slice(0, 5) }),
+          headSha: change.headSha,
+        };
+      }
       if (error instanceof MergeConflictError) {
         return { ...refuse(409, error.code, { error: error.message, code: error.code, conflicts: error.conflicts }), headSha: change.headSha };
       }
@@ -457,12 +465,12 @@ function afterMerge(
   // SEAM (Triggers, "change request merged" source): a merge wakes the goal
   // the CR's origin session works on (lib/goal-wake.ts).
   void wakeGoalForMergedChangeRequest({ project, changeRequest: cr }).catch(warn('goal wake'));
-  // The `change_request` trigger source: every trigger this merge matches
-  // fires, and the CR's origin session gets its one merge notice
+  // Each merged request is a `change_request.merged` event: every trigger it
+  // matches runs, and the CR's origin session gets its one merge notice
   // (lib/change-request-triggers.ts). Not awaited: the merge is durable.
   void import('./lib/change-request-triggers')
-    .then(({ fireChangeRequestMergedTriggers }) =>
-      fireChangeRequestMergedTriggers(
+    .then(({ emitChangeRequestsMerged }) =>
+      emitChangeRequestsMerged(
         project,
         [
           { cr_id: cr.crId, number: cr.number, title: cr.title, base_ref: cr.baseRef, head_ref: cr.headRef, merge_commit_sha: result.merge_commit_sha },

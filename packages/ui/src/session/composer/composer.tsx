@@ -23,7 +23,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useActiveSpace } from '../../internal/stores/active-space-store';
 import { MoonIcon, WarningIcon } from '@phosphor-icons/react';
-import { downloadDriveFile, SESSION_NOTICE, type SessionLogMessage } from '@kortix/sdk';
+import { downloadDriveFile, isSelectableAgent, SESSION_NOTICE, type SessionLogMessage } from '@kortix/sdk';
 import { agentDisplayName, MAX_PROMPT_ATTACHMENT_BYTES, newPastedContentId, type PastedContent, splitPastedContent, trimPastedText } from '@kortix/shared';
 import type { JSONContent } from '@tiptap/core';
 import type { RefObject } from 'react';
@@ -548,12 +548,15 @@ export const COMPOSER_SHELL_CLASS = 'relative z-10 mx-auto w-full max-w-210 shri
  * rediscovered by the next notice that gets added.
  */
 export const COMPOSER_INPUT_SLOT_CLASS =
-  'bg-sidebar border-border flex w-full flex-col items-center gap-2 rounded-t-xl border border-b-0 p-1 empty:hidden';
+  'bg-card border-border flex w-full flex-col items-center gap-2 rounded-t-xl border border-b-0 p-1 empty:hidden';
 
 /**
  * While an ask is docked (a question, an approval, an access request), one
  * muted tray holds the ask AND the composer card: the card sits inset at its
- * bottom, fully rounded. The tray has no border and the card no shadow. Concentric corners: the tray is
+ * bottom, fully rounded. The tray is `bg-card` with the global border around
+ * its outer edges, so the ask never blends into the transcript above it
+ * (KRTX-5394): `--card` sits apart from `--background` in every interface
+ * palette, where `--sidebar` equals it in most. The card has no shadow. Concentric corners: the tray is
  * `rounded-xl` with a `p-1` inset, so the card inside is `rounded-lg`.
  *
  * The session composer draws the tray in two parts, so the underbar (attach,
@@ -562,8 +565,9 @@ export const COMPOSER_INPUT_SLOT_CLASS =
  * only the card. A host that draws the ask and its card itself (the inbox
  * deck) uses the whole tray, `COMPOSER_DOCK_TRAY_CLASS`.
  */
-export const COMPOSER_DOCK_TRAY_CLASS = 'bg-sidebar flex w-full flex-col rounded-xl p-1';
-export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS = 'bg-sidebar w-full rounded-b-xl px-1 pb-1';
+export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-xl border p-1';
+export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
+  'bg-card w-full rounded-b-xl border border-t-0 px-1 pb-1';
 
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
@@ -941,7 +945,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const [activeSpace] = useActiveSpace(projectId ?? '');
   const scopeConfig = useProjectConfig(projectId);
   const primaryAgents = useMemo(() => {
-    const base = agents.filter((a) => !a.hidden && a.mode !== 'subagent');
+    const base = agents.filter(isSelectableAgent);
     if (!activeSpace || !scopeConfig) return base;
     const spaceByName = new Map(scopeConfig.agents.map((a) => [a.name, a.space ?? null]));
     return base.filter(

@@ -297,7 +297,7 @@ export function notifyBaseBranchMoved(projectId: string, ref: string, context: s
  *    (`commit` null), after it takes the time its row is ordered by
  *    (`resolvedAt`): a late call never writes an older version over a newer
  *    one, also across API processes. Not by version id: a restore may point
- *    the head at an older version. No git config summary.
+ *    the head at an older version.
  * 3. Converges every running session of the project (whatever its base ref),
  *    through the shared window, cap and queue. Each box fetches its descriptor
  *    and gets the release of the volume head. A box that cannot converge keeps
@@ -317,8 +317,8 @@ export function notifyConfigVersionSaved(projectId: string, versionId: string, c
  * `config_release_heads` row keeps the other kind until the next push or save
  * (up to `REPUBLISH_AFTER_MS`). The steps of {@link notifyConfigVersionSaved},
  * and the publish always runs: it reads the served tip (the volume head, or
- * the git tip again) after it takes its time. The git config summary is
- * scheduled only when git serves the workspace.
+ * the git tip again) after it takes its time. The publish rebuilds the git
+ * config summary when its tip is a git commit.
  */
 export function notifyConfigSourceSwitched(projectId: string, context: string): void {
   fanOutConfigChange(projectId, context, { publish: 'always' });
@@ -338,7 +338,7 @@ function fanOutConfigChange(projectId: string, context: string, opts: { publish:
       if (!project?.defaultBranch) return;
       const served = await servedConfigVolumeHead({ projectId, metadata: project.metadata });
       if (served || opts.publish === 'always') {
-        schedulePublish(projectId, project.defaultBranch, null, undefined, { configSummary: !served });
+        schedulePublish(projectId, project.defaultBranch);
       }
       const { scheduleProjectNetworkApply } = await import('./session-network-apply');
       scheduleProjectNetworkApply(projectId, project.defaultBranch, context);

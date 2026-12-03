@@ -277,18 +277,44 @@ const MAX_CACHED_ARCHIVE_SIZES = 5_000;
  * and for the next build: the tree id (null: no file), and an over-cap
  * outcome per archive limit. A version never changes, so an entry never goes
  * stale; a forgotten one costs one more read. About 300 bytes an entry.
+ *
+ * `busy`: the file list stopped on its wall time (`ConfigListTimeoutError`).
+ * Until `until`, a build answers busy (a deferred release, the route's 503)
+ * with no provider read: a list that needed more than its wall time needs it
+ * again, and each attempt lists and reads. The window starts at
+ * {@link VOLUME_BUSY_FIRST_MS} and doubles on each stop after it, up to
+ * {@link VOLUME_BUSY_MAX_MS}. A finished build clears it. It is never an
+ * over-cap outcome: a slow event loop is no fact of the version.
  */
 interface VolumeOutcome {
   treeId?: string | null;
   tooLarge?: { limit: number; error: VolumeReleaseTooLargeError };
+  busy?: { until: number; backoffMs: number };
 }
+const VOLUME_BUSY_FIRST_MS = 60_000;
+const VOLUME_BUSY_MAX_MS = 15 * 60_000;
 const MAX_VOLUME_OUTCOMES = 10_000;
 // replica-local: what this process's volume builds found; a version never changes, so a miss only reads it again.
 const volumeOutcomes = new Map<string, VolumeOutcome>();
 const volumeOutcomeKey = (projectId: string, version: string, variant: ConfigReleaseVariant) => `${projectId}\0${version}\0${variant}`;
 function noteVolumeOutcome(projectId: string, version: string, variant: ConfigReleaseVariant, outcome: VolumeOutcome): void {
   const key = volumeOutcomeKey(projectId, version, variant);
-  bumpBounded(volumeOutcomes, key, { ...volumeOutcomes.get(key), ...outcome }, MAX_VOLUME_OUTCOMES);
+  // A build that found its tree ran to its end: no busy window any more.
+  const finished = 'treeId' in outcome ? { busy: undefined } : {};
+  bumpBounded(volumeOutcomes, key, { ...volumeOutcomes.get(key), ...outcome, ...finished }, MAX_VOLUME_OUTCOMES);
+}
+
+/** The file list of `(project, version, variant)` stopped on its wall time: open its busy window, twice as long as the last one. */
+function noteVolumeBusy(projectId: string, version: string, variant: ConfigReleaseVariant): void {
+  const last = volumeOutcomes.get(volumeOutcomeKey(projectId, version, variant))?.busy;
+  const backoffMs = last ? Math.min(last.backoffMs * 2, VOLUME_BUSY_MAX_MS) : VOLUME_BUSY_FIRST_MS;
+  noteVolumeOutcome(projectId, version, variant, { busy: { until: Date.now() + backoffMs, backoffMs } });
+}
+
+/** True inside the busy window of `(project, version, variant)` ({@link VolumeOutcome}). */
+function volumeBusy(projectId: string, version: string, variant: ConfigReleaseVariant): boolean {
+  const busy = volumeOutcomes.get(volumeOutcomeKey(projectId, version, variant))?.busy;
+  return !!busy && busy.until > Date.now();
 }
 
 /** What an earlier build of this version and variant found in this process, or undefined. */
@@ -308,7 +334,7 @@ function asVolumeTooLarge(version: string, error: unknown): VolumeReleaseTooLarg
   return null;
 }
 
-/** A volume build that did not run to its end now (busy slots, or the file list's wall time): not cached, not remembered, asked again. */
+/** A volume build that did not run to its end now (busy slots, or the file list's wall time): not cached, asked again; a wall-time stop opens a busy window ({@link VolumeOutcome}). */
 function volumeBuildDeferred(error: unknown): error is TreeJobBusyError | ConfigListTimeoutError {
   return error instanceof TreeJobBusyError || error instanceof ConfigListTimeoutError;
 }
@@ -777,6 +803,7 @@ async function buildFromVolume(
   // An over-cap version stays over the cap: no second read.
   const known = knownVolumeOutcome(project.projectId, version, variant)?.tooLarge;
   if (known && known.limit === limit) return tooLargeRelease(known.error);
+  if (volumeBusy(project.projectId, version, variant)) return { ...withGovernance, reason: new ConfigListTimeoutError().message, deferred: true };
   try {
     return await withVolumeBuildSlot(project.projectId, async () => {
       const items = await volumeReleaseItems(project, version, variant, governance);
@@ -804,6 +831,7 @@ async function buildFromVolume(
     });
   } catch (error) {
     // No release id: nothing caches it, and the next convergence asks again (as a git build).
+    if (error instanceof ConfigListTimeoutError) noteVolumeBusy(project.projectId, version, variant);
     if (volumeBuildDeferred(error)) return { ...withGovernance, reason: error.message, deferred: true };
     const tooLarge = asVolumeTooLarge(version, error);
     if (tooLarge) {
@@ -850,7 +878,8 @@ function noFileReason(variant: ConfigReleaseVariant, version: string): string | 
  * the caller compares the tree id recomputed here from what was read, so a
  * request can never make the content-addressed store hold bytes under another
  * tree's id. Runs in a volume build slot: throws `TreeJobBusyError` past its
- * bounds, `ConfigListTimeoutError` past the file list's wall time, and
+ * bounds, `ConfigListTimeoutError` past the file list's wall time (and inside
+ * its busy window, with no read: {@link VolumeOutcome}), and
  * `VolumeReleaseTooLargeError` for an over-cap version.
  *
  * A one-agent variant compiles its governance first: an agent the version
@@ -865,6 +894,7 @@ export async function rebuildVolumeArchive(
   variant: ConfigReleaseVariant,
 ): Promise<{ treeId: string; archive: Buffer } | null> {
   if (!VOLUME_VERSION_ID.test(version)) return null;
+  if (volumeBusy(project.projectId, version, variant)) throw new ConfigListTimeoutError();
   const noTree = () => {
     noteVolumeOutcome(project.projectId, version, variant, { treeId: null });
     return null;
@@ -887,6 +917,7 @@ export async function rebuildVolumeArchive(
       return { treeId, archive: await buildVolumeArchive(version, items) };
     } catch (error) {
       if (error instanceof ConfigVersionInvalidError) return isVersionNotInVolume(error) ? noTree() : null;
+      if (error instanceof ConfigListTimeoutError) noteVolumeBusy(project.projectId, version, variant);
       const tooLarge = asVolumeTooLarge(version, error);
       if (tooLarge) noteVolumeOutcome(project.projectId, version, variant, { tooLarge: { limit: MAX_CONFIG_ARCHIVE_BYTES, error: tooLarge } });
       throw tooLarge ?? error;

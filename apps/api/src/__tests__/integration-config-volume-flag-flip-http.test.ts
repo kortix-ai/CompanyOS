@@ -32,6 +32,7 @@ const { MemoryConfigArchiveStore, MemoryConfigReleaseLedger } = await import('..
 const { toggleEffectsSettled } = await import('../feature-flags/toggle-effects');
 const convergence = await import('../projects/lib/session-config-convergence');
 const networkApply = await import('../projects/lib/session-network-apply');
+const { BASE_MOVE_WINDOW_MS } = await import('../projects/lib/config-convergence-triggers');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const manifest = (agent: string) => `default_agent: ${agent}\nagents:\n  ${agent}:\n    primary: true\n    description: ${agent} agent\n    prompt_file: agents/${agent}.md\n`;
@@ -138,10 +139,19 @@ describe('PUT /v1/admin/api/projects/:id/features config_volume republishes the 
     expect((await readReleaseHead(projectId, 'main'))?.sourceCommit).toBe(V(1));
     expect(on.converged).toEqual([...runningSessions].sort());
 
-    // A second fan-out inside the convergence window runs at the window's end (`BASE_MOVE_WINDOW_MS`): not awaited here.
-    const off = await flip(false);
-    expect(off.scheduled).toEqual([['main', null]]);
-    expect((await readReleaseHead(projectId, 'main'))?.sourceCommit).toBe(gitTip);
+    // A second fan-out inside the convergence window would wait for the window's end on a real
+    // timer (`BASE_MOVE_WINDOW_MS`). The triggers read `Date.now`: move it past the window, so the
+    // fan-out runs now and the test waits for it, and nothing of it runs after the test.
+    const later = Date.now() + BASE_MOVE_WINDOW_MS + 1_000;
+    const clock = spyOn(Date, 'now').mockImplementation(() => later);
+    try {
+      const off = await flip(false, runningSessions.length);
+      expect(off.scheduled).toEqual([['main', null]]);
+      expect((await readReleaseHead(projectId, 'main'))?.sourceCommit).toBe(gitTip);
+      expect(off.converged).toEqual([...runningSessions].sort());
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test('a write that leaves the effective state as it was triggers nothing', async () => {

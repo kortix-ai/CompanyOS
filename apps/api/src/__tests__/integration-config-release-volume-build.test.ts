@@ -21,9 +21,9 @@ const { logger } = await import('../lib/logger');
 const { buildConfigRelease, configReleaseId, __clearConfigReleaseCachesForTests } = await import('../config-releases/builder');
 const { knownVolumeOutcome: volumeOutcomeOf } = await import('../config-releases/builder');
 const releaseTree = await import('../config-releases/release-tree');
-const { ConfigArchiveTooLargeError, ConfigListTimeoutError, MAX_CONFIG_TAR_BYTES } = await import('../config-releases/release-tree');
+const { ConfigArchiveTooLargeError, ConfigListTimeoutError, ListBudget, MAX_CONFIG_TAR_BYTES } = await import('../config-releases/release-tree');
 const volumeRelease = await import('../config-releases/volume-release');
-const { __clearVolumeTreesForTests, __setVolumeTreeMemoBudgetForTests, VolumeReleaseTooLargeError, buildVolumeArchive, readVolumeTree, volumeBlobId, volumeReleaseId, volumeSourceCommit, volumeTreeId } = await import('../config-releases/volume-release');
+const { __clearVolumeTreesForTests, __setVolumeTreeMemoBudgetForTests, VolumeReleaseTooLargeError, buildVolumeArchive, readVolumeAgentFiles, readVolumeTree, volumeBlobId, volumeReleaseId, volumeSourceCommit, volumeTreeId } = await import('../config-releases/volume-release');
 const { serveVolumeArchive } = await import('../config-releases/serve-archive');
 const { configArchiveKey } = await import('../config-releases/store');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -295,23 +295,63 @@ describe('a volume build reads only what it ships', () => {
     }
   });
 
-  test('a wall-time stop is a busy build, not "too large": deferred, 503 at the route, and never remembered', async () => {
+  test('a wall-time stop is a busy build, not "too large": deferred, never remembered as over the cap, built after its busy window', async () => {
     const w = await workspace('crv-d2-time', true);
+    let now = Date.now();
+    const clock = spyOn(Date, 'now').mockImplementation(() => now);
     const slow = spyOn(releaseTree, 'agentReleaseFilesFrom').mockRejectedValueOnce(new ConfigListTimeoutError());
     try {
       const release = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
       expect([release.release_id, release.deferred]).toEqual([null, true]);
       expect(volumeOutcomeOf(w.projectId, V(2), 'agent:from-volume')?.tooLarge).toBeUndefined();
+      now += 61_000;
       const next = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
       expect(next.release_id).toMatch(HEX64);
-      slow.mockRejectedValueOnce(new ConfigListTimeoutError());
-      __clearConfigReleaseCachesForTests();
-      const busy = await serve(w.project, next.config_tree_id!, V(2), 'agent:from-volume');
-      expect([busy.status, await busy.json()]).toEqual([503, { error: new ConfigListTimeoutError().message }]);
-      expect((await serve(w.project, next.config_tree_id!, V(2), 'agent:from-volume')).status).toBe(200);
     } finally {
       slow.mockRestore();
+      clock.mockRestore();
     }
+  });
+
+  test('the wall time of an agent build counts only its own work: a slow provider listing and slow reads never stop it', async () => {
+    const w = await workspace('crv-f3-wall', true, { [V(1)]: {
+      ...VERSION_1,
+      'tools/lookup.ts': "import { x } from './lib/x'\nexport default { description: 'l', parameters: { type: 'object' }, execute: () => x }\n",
+      'tools/lib/x.ts': 'export const x = 1\n',
+    } });
+    // Each provider request takes 30 s on this clock: the listing and every content read.
+    const budget = new ListBudget(() => fake.calls.length * 30_000);
+    const input = { toolModules: ['tools/lookup.ts'], skillFolders: [], packageSources: [], rootFiles: [], scope: 'exact' as const };
+    const from = fake.calls.length;
+    const files = await readVolumeAgentFiles(w.project, V(1), input, budget);
+    expect(files.map(({ file }) => file[0])).toEqual(['tools/lib/x.ts', 'tools/lookup.ts']);
+    expect(fake.calls.length - from).toBeGreaterThan(2);
+    budget.spend('work', 1_000_000);
+    expect(await budget.pace().then(() => 'within the bound', (error: unknown) => error)).toBe('within the bound');
+  });
+
+  test('agent variants of one version share one listing of it', async () => {
+    const w = await workspace('crv-cr2-listing', true);
+    await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+    __clearConfigReleaseCachesForTests();
+    const from = fake.reads.length;
+    const second = await buildConfigRelease(w.project, V(2), 'repo-agent:from-volume', { store, noCache: true });
+    expect(second.release_id).toMatch(HEX64);
+    expect(fake.reads.slice(from).filter((read) => read.route === 'list').length).toBe(0);
+  });
+
+  test('a volume build keeps its parse and link memos out of the shared git memos', async () => {
+    const w = await workspace('crv-f6-memo', true, { [V(1)]: {
+      'kortix.yaml': ['default_agent: helper', 'tools:', '  lookup: tools/lookup.ts', 'skills:', '  demo: skills/demo', 'agents:', '  helper:', '    primary: true', '    description: helper', '    prompt: You help.', '    tools: all', '    skills: all', ''].join('\n'),
+      'tools/lookup.ts': "import { x } from './lib/x'\nexport default { description: 'l', parameters: { type: 'object' }, execute: () => x }\n",
+      'tools/lib/x.ts': 'export const x = 1\n',
+      'skills/demo/SKILL.md': '---\nname: demo\ndescription: Demo.\n---\nSee [ref](../../shared/ref.md).\n',
+      'shared/ref.md': 'More.\n',
+    } });
+    releaseTree.__clearReleaseTreeMemosForTests();
+    const release = await buildConfigRelease(w.project, V(1), 'agent:helper', { store, noCache: true });
+    expect(release.files!.map(([path]) => path)).toEqual(['shared/ref.md', 'skills/demo/SKILL.md', 'tools/lib/x.ts', 'tools/lookup.ts']);
+    expect(releaseTree.__releaseTreeMemoSizesForTests()).toEqual({ imports: 0, references: 0 });
   });
 
   test('an empty project variant does not answer "repository access withheld"', async () => {

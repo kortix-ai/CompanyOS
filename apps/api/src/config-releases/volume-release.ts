@@ -66,6 +66,7 @@ import {
   MAX_CONFIG_TAR_BYTES,
   type AgentFileListInput,
   type ConfigReleaseFile,
+  type ReleaseTreeMemo,
   type ReleaseTreeView,
 } from './release-tree';
 
@@ -237,25 +238,51 @@ export function __setVolumeTreeMemoBudgetForTests(bytes?: number): void {
 // replica-local: the trees of the last versions this process read; a version never changes, so a miss only reads it again.
 const trees = new Map<string, Promise<VolumeTree>>();
 
-/** For tests: forget every tree this process read. */
+/** For tests: forget every tree and listing this process read. */
 export function __clearVolumeTreesForTests(): void {
   trees.clear();
+  listings.clear();
 }
 
 /** The git mode of a listed file: `100755` when any execute bit is set. */
 const fileMode = (mode: number | undefined) => (mode !== undefined && (mode & 0o111) !== 0 ? '100755' : '100644');
 
+type ListedFile = Awaited<ReturnType<typeof readConfigTree>>[number];
+
+/** Versions whose listing a process keeps. */
+const MAX_MEMO_LISTINGS = 16;
+/** A listing of more files than this is listed again on its next build rather than kept (about 2 MB at ~100 bytes a file). */
+const MAX_MEMO_LISTING_FILES = 20_000;
+// replica-local: the listings of the last versions this process listed, per (project, version); a version never changes, so a miss only lists it again.
+const listings = new Map<string, Promise<ListedFile[]>>();
+
 /**
  * The files `version` lists in THIS project's volume, without the leftover
- * OpenCode configs: path, size and mode, in path byte order. One row read and
- * the listing; no content read.
+ * OpenCode configs: path, size and mode, in path byte order. One row read
+ * (the volume of this project, every call) and the listing, kept per
+ * `(project, version)`: the agent variants and archive rebuilds of one
+ * version share it. No content read.
  */
 async function listVersion(project: ConfigStoreProject, version: string) {
   const cv = await findConfigVolume(project.projectId);
   if (!cv) throw new ConfigVersionInvalidError(version, 'this workspace has no config volume');
-  const leftover = new Set(LEFTOVER_OPENCODE_CONFIGS);
-  const entries = (await readConfigTree(cv, { at: version })).filter((entry) => !leftover.has(entry.path));
-  return { cv, entries };
+  const key = `${project.projectId}\0${version}`;
+  let listed = listings.get(key);
+  if (!listed) {
+    const leftover = new Set(LEFTOVER_OPENCODE_CONFIGS);
+    listed = readConfigTree(cv, { at: version }).then((entries) => entries.filter((entry) => !leftover.has(entry.path)));
+    listings.set(key, listed);
+    while (listings.size > MAX_MEMO_LISTINGS) listings.delete(listings.keys().next().value!);
+    listed.then(
+      (entries) => {
+        if (entries.length > MAX_MEMO_LISTING_FILES && listings.get(key) === listed) listings.delete(key);
+      },
+      () => {
+        if (listings.get(key) === listed) listings.delete(key);
+      },
+    );
+  }
+  return { cv, entries: await listed };
 }
 
 /** {@link MAX_CONFIG_TAR_BYTES} over the listed sizes of what a build reads, checked before any content read. */
@@ -304,12 +331,17 @@ export function readVolumeTree(project: ConfigStoreProject, version: string): Pr
 /**
  * The key a listed file stands under while its bytes are unknown, in place of
  * its blob id: one per `(project, version, path)`. A version never changes, so
- * the key names one content, as a blob id does, and the file list's import
- * and link memos (`release-tree.ts`) stay right under it.
+ * the key names one content, as a blob id does. Platinum's listing carries no
+ * content digest, so the key never matches across versions: its import and
+ * link memos are this module's own ({@link volumeMemo}), never the shared git
+ * memos of `release-tree.ts`.
  */
 function listedFileKey(projectId: string, version: string, path: string): string {
   return sha256(`config-volume-file\0${projectId}\0${version}\0${path}`);
 }
+
+// replica-local: the import and link memos of volume file lists; bounded per map by `release-tree.ts` (bumpBounded); a miss only parses again.
+const volumeMemo: ReleaseTreeMemo = { imports: new Map(), references: new Map() };
 
 /**
  * The files of one agent's release at `version` (`agentReleaseFilesFrom` over
@@ -323,6 +355,8 @@ function listedFileKey(projectId: string, version: string, path: string): string
  * their read. Throws `ConfigVersionInvalidError` for a version this volume
  * does not hold, {@link VolumeReleaseTooLargeError}, and the budget's
  * `ConfigArchiveTooLargeError` (its `ConfigListTimeoutError` past the wall time).
+ * The wall time counts the selection's own work: the listing and the content
+ * reads run in `budget.outside`.
  */
 export async function readVolumeAgentFiles(
   project: ConfigStoreProject,
@@ -330,7 +364,7 @@ export async function readVolumeAgentFiles(
   input: AgentFileListInput,
   budget = new ListBudget(),
 ): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
-  const { cv, entries } = await listVersion(project, version);
+  const { cv, entries } = await budget.outside(() => listVersion(project, version));
   const byKey = new Map<string, (typeof entries)[number]>();
   const listed = new Map<string, ConfigReleaseFile>();
   for (const entry of entries) {
@@ -346,6 +380,7 @@ export async function readVolumeAgentFiles(
       async (path) => void bytesOf.set(path, Buffer.from(await readConfigFileBytes(cv, path, { at: version }))),
     );
   const view: ReleaseTreeView = {
+    memo: volumeMemo,
     files: async () => listed,
     read: async (keys, maxBlobBytes, readBudget) => {
       const wanted = [...new Set(keys)].flatMap((key) => {
@@ -354,7 +389,7 @@ export async function readVolumeAgentFiles(
       });
       // Charged at the listed size before the read: the budget stops a selection before it reads past it.
       for (const { entry } of wanted) if (!bytesOf.has(entry.path)) readBudget.spend('readBytes', entry.size ?? 0);
-      await read(wanted.map(({ entry }) => entry.path));
+      await readBudget.outside(() => read(wanted.map(({ entry }) => entry.path)));
       const out = new Map<string, Buffer>();
       for (const { key, entry } of wanted) {
         const bytes = bytesOf.get(entry.path)!;

@@ -1,23 +1,21 @@
 /**
  * Integration test (real Postgres, Platinum faked at `fetch`, git from a local
- * upstream): publishing and converging config releases built from config
- * volume versions (Config Volume Plan P3.6).
+ * upstream): publishing config releases built from config volume versions
+ * (Config Volume Plan P3.6).
  *
- * - Convergence on a volume release makes no git call; the ledger records the
- *   version id, and the fallback rebuilds from the volume.
- * - Publish: the `config_release_heads` row names the version; the box env
- *   carries the stand-in `source_commit`; a new box never boots the other
- *   config kind.
- * - The new-version function invalidates, publishes the served head,
- *   converges every running session of the project, and re-applies the network.
- * - A late publish never writes an older tip over a newer row.
- * - One rule decides "served from the volume" for writes and releases.
+ * - The `config_release_heads` row names the version; the box env carries the
+ *   stand-in `source_commit`; a new box never boots the other config kind,
+ *   and a re-provision publishes the served head.
+ * - One rule decides "served from the volume" for writes and releases; a
+ *   failing head read is that failure.
+ *
+ * The publish order is `integration-config-release-volume-publish-order.test.ts`.
  */
 import { describe, expect, spyOn, test } from 'bun:test';
 
-const { V, VERSION_1, VERSION_2, HEX64, fake, store, rowOf, gitProject, workspace, counted, desired, publishDeps, useVolumeReleaseFixture } = await import('./helpers/config-release-volume');
+const { V, VERSION_1, HEX64, store, rowOf, gitProject, workspace, counted, desired, publishDeps, useVolumeReleaseFixture } = await import('./helpers/config-release-volume');
 const { eq } = await import('drizzle-orm');
-const { projectSessions, sessionSandboxes, configVolumes } = await import('@kortix/db');
+const { configVolumes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const commits = await import('../projects/git/commits');
 const { buildConfigRelease, toDescriptor, CONFIG_RELEASE_FORMAT_V3 } = await import('../config-releases/builder');
@@ -29,88 +27,16 @@ const publishModule = await import('../config-releases/publish');
 const { loadAgentRosterAtCommit } = await import('../config-releases/agent-roster');
 const { MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
 const { agentConfigEtag } = await import('../projects/lib/compile-agent-config');
-const { convergeConfigIfBehind } = await import('../projects/lib/turn-start-convergence');
-const turnStart = await import('../projects/lib/turn-start-convergence');
-const convergence = await import('../projects/lib/session-config-convergence');
-const networkApply = await import('../projects/lib/session-network-apply');
-const { notifyConfigVersionSaved, listRunningSessionsOfProject } = await import('../projects/lib/config-convergence-triggers');
 const envBuild = await import('../projects/lib/session-sandbox-env-build');
 const { seedSession } = await import('./helpers/integration-fixtures');
-const { moveConfigVolumeHead } = await import('../projects/config-volume/rows');
 
 useVolumeReleaseFixture('integration-config-release-volume-publish');
-
-describe('convergence on a volume release', () => {
-  test('the turn-end gate finds a box on the git release behind, and converges with no git call', async () => {
-    const w = await workspace('crv-converge', true);
-    const gitRelease = await buildConfigRelease(w.project, w.sha, 'project', { store, noCache: true });
-    let converged = 0;
-    const run = await counted(() =>
-      convergeConfigIfBehind('session-1', {
-        loadTarget: async () => ({}) as never,
-        desiredReleaseId: async () => (await desired(w.project)).descriptor.release_id,
-        runningReleaseId: () => gitRelease.release_id,
-        probeRunningRelease: async () => undefined,
-        converge: async () => {
-          converged++;
-          return 'converged';
-        },
-        now: () => 0,
-      }),
-    );
-    expect(run.value.decision).toBe('converged');
-    expect([converged, run.git]).toEqual([1, 0]);
-    // The box on the volume release: current, nothing runs.
-    const volumeRelease = (await desired(w.project)).descriptor.release_id;
-    const again = await counted(() =>
-      convergeConfigIfBehind('session-1', {
-        loadTarget: async () => ({}) as never,
-        desiredReleaseId: async () => (await desired(w.project)).descriptor.release_id,
-        runningReleaseId: () => volumeRelease,
-        probeRunningRelease: async () => undefined,
-        converge: async () => 'converged',
-        now: () => 0,
-      }),
-    );
-    expect([again.value.decision, again.git]).toEqual(['current', 0]);
-  });
-
-  test('the ledger records the version id; a quarantined head falls back to the proven version, rebuilt from the volume', async () => {
-    const w = await workspace('crv-ledger', true, { [V(1)]: VERSION_1 });
-    const ledger = new MemoryConfigReleaseLedger();
-    const first = (await desired(w.project, ledger, { recordAssignment: true })).descriptor;
-    expect(ledger.assigned.map((row) => row.sourceCommit)).toEqual([V(1)]);
-    await ledger.recordProof({ projectId: w.projectId, releaseId: first.release_id!, sessionId: 's1' });
-    // A new head that fails in 3 sessions.
-    fake.volumes.get(w.cv.volume.name)!.set(V(2), new Map(Object.entries(VERSION_2)));
-    const { moveConfigVolumeHead } = await import('../projects/config-volume/rows');
-    await moveConfigVolumeHead(w.projectId, V(1), V(2));
-    const second = (await desired(w.project, ledger)).descriptor;
-    for (const sessionId of ['s1', 's2', 's3']) await ledger.recordFailure({ projectId: w.projectId, releaseId: second.release_id!, sessionId, reason: 'broken' });
-    const run = await counted(() => desired(w.project, ledger));
-    expect(run.git).toBe(0);
-    expect(run.value.quarantinedReleaseId).toBe(second.release_id);
-    expect(run.value.descriptor.release_id).toBe(first.release_id);
-    expect(run.value.descriptor.source_version).toBe(V(1));
-    expect(run.value.fallbackReason).toContain(`version ${V(1)}`);
-  });
-});
 
 describe('publish', () => {
   test('the head row names the version; the box env carries the stand-in, and the compile check passes', async () => {
     const w = await workspace('crv-publish', true);
     const ledger = new MemoryConfigReleaseLedger();
-    const deps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
-      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
-      roster: loadAgentRosterAtCommit,
-      resolveTip: async () => {
-        throw new Error('the tip is given');
-      },
-      store: () => store,
-      ledger,
-      now: () => new Date(),
-      schedule: () => {},
-    };
+    const deps = publishDeps({ ledger });
     const run = await counted(() => publishConfigRelease(w.project, 'main', V(2), deps));
     expect([run.value, run.git]).toEqual(['published', 0]);
     const head = (await readReleaseHead(w.projectId, 'main'))!;
@@ -131,74 +57,47 @@ describe('publish', () => {
     expect(decoded.source_commit).toBe(volumeSourceCommit(V(2)));
   });
 
-  test('after a flag flip a head row of the other kind is not handed to a new box, and a publish is scheduled', async () => {
-    // A volume tip publishes the served head (null), never the session's pin: the pin can be older than the head.
-    for (const [label, flag, published, tip, scheduledTip] of [
-      ['crv-flip-off', true, (w: { sha: string }) => V(2), (w: { sha: string }) => w.sha, (w: { sha: string }) => w.sha],
-      ['crv-flip-on', false, (w: { sha: string }) => w.sha, () => V(2), () => null],
-    ] as const) {
-      const w = await workspace(label, flag);
-      const scheduled: Array<string | null> = [];
-      const deps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
-        build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
-        roster: loadAgentRosterAtCommit,
-        resolveTip: async () => {
-          throw new Error('the tip is given');
+  test('a new box never boots the other config kind: the env gives no value, and the publish it starts moves the row to the served kind', async () => {
+    /** Deps whose background publish runs here, with the same deps, and is collected. */
+    const running = () => {
+      const publishes: Array<Promise<unknown>> = [];
+      const deps = publishDeps({
+        schedule: (projectId, ref, commit, stale) => {
+          publishes.push(rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit, deps, stale ? { staleReleaseId: stale } : {})));
         },
-        store: () => store,
-        ledger: new MemoryConfigReleaseLedger(),
-        now: () => new Date(),
-        schedule: (_projectId, _ref, commit) => {
-          scheduled.push(commit);
-        },
-      };
-      expect(await publishConfigRelease(w.project, 'main', published(w), deps)).toBe('published');
-      const env = await configReleaseEnvForSession({ projectId: w.projectId, ref: 'main', agentName: null, tip: tip(w) }, deps);
-      expect([label, env]).toEqual([label, null]);
-      expect(scheduled).toEqual([scheduledTip(w)]);
-    }
-  });
+      });
+      return { deps, publishes };
+    };
+    const asFlag = <T extends object>(project: T, flag: boolean) => ({ ...project, metadata: { experimental: { config_volume: flag } } });
 
-  test('a new box never boots the other config kind: the session pin or the served kind is checked against the head row', async () => {
-    const publishDeps = (scheduled: Array<string | null>): NonNullable<Parameters<typeof publishConfigRelease>[3]> => ({
-      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
-      roster: loadAgentRosterAtCommit,
-      resolveTip: async () => {
-        throw new Error('the tip is given');
-      },
-      store: () => store,
-      ledger: new MemoryConfigReleaseLedger(),
-      now: () => new Date(),
-      schedule: (_projectId, _ref, commit) => {
-        scheduled.push(commit);
-      },
-    });
-    // Flag on, the head row still names the git tip (published before the flip).
+    // Flag on, the head row still names the git tip (published while the flag was off).
     const on = await workspace('crv-kind-on', true);
-    const onScheduled: Array<string | null> = [];
-    expect(await publishConfigRelease(on.project, 'main', on.sha, publishDeps(onScheduled))).toBe('published');
-    // Session create: the pin is the tip. Re-provision: the served kind.
     for (const input of [{ tip: V(2) }, { tip: null, servedKind: 'volume' as const }]) {
-      onScheduled.length = 0;
-      expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, ...input }, publishDeps(onScheduled))).toBeNull();
-      expect(onScheduled).toEqual([null]);
+      const { deps, publishes } = running();
+      expect(await publishConfigRelease(asFlag(on.project, false), 'main', on.sha, deps)).toBe('published');
+      // Session create: the pin is the tip. Re-provision: the served kind.
+      expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, ...input }, deps)).toBeNull();
+      await Promise.all(publishes);
+      expect([input, publishes.length, (await readReleaseHead(on.projectId, 'main'))!.sourceCommit]).toEqual([input, 1, V(2)]);
     }
     // The same kind still serves the row (a control: the check above is the kind, not the store).
-    onScheduled.length = 0;
-    expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, tip: null, servedKind: 'git' }, publishDeps(onScheduled))).not.toBeNull();
+    const control = running();
+    expect(await publishConfigRelease(asFlag(on.project, false), 'main', on.sha, control.deps)).toBe('published');
+    expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, tip: null, servedKind: 'git' }, control.deps)).not.toBeNull();
 
-    // Flag off, the head row still names the volume version (published while it was on).
+    // Flag off, the head row still names the volume version (published while the flag was on).
     const off = await workspace('crv-kind-off', false);
-    const offScheduled: Array<string | null> = [];
-    expect(await publishConfigRelease(off.project, 'main', V(2), publishDeps(offScheduled))).toBe('published');
     for (const input of [{ tip: off.sha }, { tip: null, servedKind: 'git' as const }]) {
-      offScheduled.length = 0;
-      expect(await configReleaseEnvForSession({ projectId: off.projectId, ref: 'main', agentName: null, ...input }, publishDeps(offScheduled))).toBeNull();
-      expect(offScheduled).toEqual([input.tip]);
+      const { deps, publishes } = running();
+      expect(await publishConfigRelease(asFlag(off.project, true), 'main', null, deps)).toBe('published');
+      expect((await readReleaseHead(off.projectId, 'main'))!.sourceCommit).toBe(V(2));
+      expect(await configReleaseEnvForSession({ projectId: off.projectId, ref: 'main', agentName: null, ...input }, deps)).toBeNull();
+      await Promise.all(publishes);
+      expect([input, publishes.length, (await readReleaseHead(off.projectId, 'main'))!.sourceCommit]).toEqual([input, 1, off.sha]);
     }
   });
 
-  test('the env build passes the session pin at create, and the kind the workspace is served from on a re-provision', async () => {
+  test('the env build passes the session pin at create, and the served tip on a re-provision', async () => {
     const calls: Array<{ tip: string | null; servedKind?: string }> = [];
     const spy = spyOn(publishModule, 'configReleaseEnvForSession').mockImplementation(async (input) => {
       calls.push({ tip: input.tip, ...(input.servedKind ? { servedKind: input.servedKind } : {}) });
@@ -218,156 +117,41 @@ describe('publish', () => {
         calls.length = 0;
         if (flag) await build(V(1));
         await build(null);
-        expect([flag, calls]).toEqual([flag, flag ? [{ tip: V(1) }, { tip: null, servedKind: 'volume' }] : [{ tip: null, servedKind: 'git' }]]);
+        expect([flag, calls]).toEqual([flag, flag ? [{ tip: V(1) }, { tip: V(2) }] : [{ tip: null, servedKind: 'git' }]]);
       }
     } finally {
       spy.mockRestore();
     }
   });
-});
 
-describe('the new-version function', () => {
-  async function session(projectId: string, accountId: string, baseRef: string, status: 'running' | 'stopped', sandbox: 'active' | 'stopped') {
-    const sessionId = crypto.randomUUID();
-    await db.insert(projectSessions).values({ sessionId, accountId, projectId, branchName: `session/${sessionId}`, createdBy: crypto.randomUUID(), baseRef, status });
-    await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId, projectId, externalId: `ext-${sessionId}`, status: sandbox });
-    return sessionId;
-  }
-
-  test('invalidates, publishes the version, converges every running session of the project, and re-applies the network', async () => {
-    const w = await workspace('crv-notify', true);
-    const accountId = (await rowOf(w.projectId)).accountId;
-    const onMain = await session(w.projectId, accountId, 'main', 'running', 'active');
-    const onFeature = await session(w.projectId, accountId, 'feature', 'running', 'active');
-    const onRelease = await session(w.projectId, accountId, 'release', 'running', 'active');
-    await session(w.projectId, accountId, 'main', 'stopped', 'stopped');
-    expect((await listRunningSessionsOfProject(w.projectId, 50)).sort()).toEqual([onMain, onFeature, onRelease].sort());
-
-    const invalidate = spyOn(turnStart, 'invalidateDesiredRelease');
-    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation(() => {});
-    const converge = spyOn(convergence, 'convergeSessionConfig').mockImplementation(async () => 'current');
-    const network = spyOn(networkApply, 'scheduleProjectNetworkApply').mockImplementation(() => {});
+  test('a re-provision on a workspace served from its volume, with the row on an older version, publishes the head', async () => {
+    // The versions differ in a file only: the same compiled config, so the compile check alone would not republish.
+    const w = await workspace('crv-reprovision-older', true, { [V(1)]: VERSION_1, [V(2)]: { ...VERSION_1, 'notes/new.md': 'New.\n' } });
+    const deps = publishDeps();
+    // The row names V(1); the volume head is V(2).
+    expect(await publishConfigRelease(w.project, 'main', null, publishDeps({ resolveTip: async () => V(1) }))).toBe('published');
+    expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(1));
+    const publishes: Array<Promise<unknown>> = [];
+    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
+      publishes.push(rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, deps)));
+    });
     try {
-      const run = await counted(async () => {
-        notifyConfigVersionSaved(w.projectId, V(2), 'config-version');
-        for (let i = 0; i < 200 && (network.mock.calls.length === 0 || converge.mock.calls.length < 3); i++) await new Promise((r) => setTimeout(r, 0));
+      const row = await rowOf(w.projectId);
+      const sessionId = await seedSession({ project_id: w.projectId, account_id: row.accountId }, crypto.randomUUID());
+      await envBuild.buildSessionSandboxEnvVars({
+        accountId: row.accountId, projectId: w.projectId, sessionId, userId: crypto.randomUUID(),
+        repoUrl: row.repoUrl!, baseRef: row.defaultBranch, agentName: 'from-volume',
+        defaultBranch: row.defaultBranch, manifestPath: row.manifestPath ?? 'kortix.yaml', projectMetadata: row.metadata, configPin: null,
       });
-      expect(invalidate.mock.calls).toEqual([[w.projectId]]);
-      // The served head, read after the publish takes its time (`commit` null), and no git config summary.
-      expect(publish.mock.calls).toEqual([[w.projectId, 'main', null, undefined, { configSummary: false }]]);
-      expect(converge.mock.calls.map(([sessionId]) => sessionId).sort()).toEqual([onMain, onFeature, onRelease].sort());
-      expect(network.mock.calls).toEqual([[w.projectId, 'main', 'config-version']]);
-      expect(run.git).toBe(0);
-    } finally {
-      invalidate.mockRestore();
-      publish.mockRestore();
-      converge.mockRestore();
-      network.mockRestore();
-    }
-  });
-
-  test('publishes only the served head: flag off writes no row, and an older version after a newer one keeps the newer', async () => {
-    const publishDeps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
-      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
-      roster: loadAgentRosterAtCommit,
-      // The publish reads the served head itself (`commit` null).
-      resolveTip: (p, ref) => publishModule.resolvePublishTip(p, ref),
-      store: () => store,
-      ledger: new MemoryConfigReleaseLedger(),
-      now: () => new Date(),
-      schedule: () => {},
-    };
-    const publishes: Promise<unknown>[] = [];
-    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
-      publishes.push(rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, publishDeps)));
-    });
-    const converge = spyOn(convergence, 'convergeSessionConfig').mockImplementation(async () => 'current');
-    const network = spyOn(networkApply, 'scheduleProjectNetworkApply').mockImplementation(() => {});
-    const settle = async () => {
-      for (let i = 0; i < 200 && network.mock.calls.length < 1; i++) await new Promise((r) => setTimeout(r, 0));
       await Promise.all(publishes);
-    };
-    try {
-      const off = await workspace('crv-notify-off', false);
-      notifyConfigVersionSaved(off.projectId, V(2), 'config-version');
-      await settle();
-      expect(publish.mock.calls).toEqual([]);
-      expect(await readReleaseHead(off.projectId, 'main')).toBeNull();
-
-      network.mockClear();
-      const on = await workspace('crv-notify-order', true, { [V(1)]: VERSION_1, [V(2)]: VERSION_2, [V(3)]: VERSION_1 });
-      notifyConfigVersionSaved(on.projectId, V(3), 'config-version');
-      await settle();
-      network.mockClear();
-      notifyConfigVersionSaved(on.projectId, V(2), 'config-version');
-      await settle();
-      expect(publish.mock.calls.map(([, , commit]) => commit)).toEqual([null, null]);
-      expect((await readReleaseHead(on.projectId, 'main'))!.sourceCommit).toBe(V(3));
-    } finally {
-      publish.mockRestore();
-      converge.mockRestore();
-      network.mockRestore();
-    }
-  });
-
-  test('a project that does not exist: nothing published, no throw', async () => {
-    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation(() => {});
-    try {
-      expect(() => notifyConfigVersionSaved(crypto.randomUUID(), V(2), 'config-version')).not.toThrow();
-      for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-      expect(publish.mock.calls).toEqual([]);
+      expect([publishes.length, (await readReleaseHead(w.projectId, 'main'))!.sourceCommit]).toEqual([1, V(2)]);
     } finally {
       publish.mockRestore();
     }
   });
 });
 
-describe('P3.6 follow-up: the served head and the publish order', () => {
-  test('a late publish for an older version leaves the row on the newer one (an injected clock)', async () => {
-    const w = await workspace('crv-d4-late', true);
-    let clock = 0;
-    const deps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
-      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
-      roster: loadAgentRosterAtCommit,
-      resolveTip: (p, ref) => publishModule.resolvePublishTip(p, ref),
-      store: () => store,
-      ledger: new MemoryConfigReleaseLedger(),
-      now: () => new Date(clock),
-      schedule: () => {},
-    };
-    const held: Array<() => Promise<unknown>> = [];
-    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
-      held.push(() => rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, deps)));
-    });
-    const converge = spyOn(convergence, 'convergeSessionConfig').mockImplementation(async () => 'current');
-    const network = spyOn(networkApply, 'scheduleProjectNetworkApply').mockImplementation(() => {});
-    const settle = async (calls: number) => {
-      for (let i = 0; i < 200 && network.mock.calls.length < calls; i++) await new Promise((r) => setTimeout(r, 0));
-    };
-    try {
-      // A slow process checks that V(2) is the head, then waits.
-      notifyConfigVersionSaved(w.projectId, V(2), 'config-version');
-      await settle(1);
-      // V(3) is saved and published first.
-      fake.volumes.get(w.cv.volume.name)!.set(V(3), new Map(Object.entries(VERSION_1)));
-      await moveConfigVolumeHead(w.projectId, V(2), V(3));
-      notifyConfigVersionSaved(w.projectId, V(3), 'config-version');
-      await settle(2);
-      expect(held.length).toBe(2);
-      clock = 200;
-      await held[1]!();
-      expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(3));
-      // The slow process publishes last, at a later time.
-      clock = 300;
-      await held[0]!();
-      expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(3));
-    } finally {
-      publish.mockRestore();
-      converge.mockRestore();
-      network.mockRestore();
-    }
-  });
-
+describe('the served head', () => {
   test('a failing head read is that failure, not a 409 "base ref could not be resolved"', async () => {
     const w = await workspace('crv-c9', true);
     const failure = new Error('the database is down');

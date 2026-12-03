@@ -60,11 +60,10 @@ export interface PublishDeps {
   store: () => ConfigArchiveStore;
   ledger: Pick<ConfigReleaseLedger, 'recordAssigned' | 'quarantined'>;
   now: () => Date;
-  /**
-   * Start a background publish (`schedulePublish`). `staleReleaseId`: the head release a session refused.
-   * `options.configSummary: false`: no git config summary (the workspace is served from its config volume).
-   */
-  schedule: (projectId: string, ref: string, commit: string | null, staleReleaseId?: string, options?: SchedulePublishOptions) => void;
+  /** Start a background publish (`schedulePublish`). `staleReleaseId`: the head release a session refused. */
+  schedule: (projectId: string, ref: string, commit: string | null, staleReleaseId?: string) => void;
+  /** Rebuild the saved git config summary of `ref` at the git commit `tip` (/detail reads it). Absent: none. */
+  summary?: (projectId: string, ref: string, tip: string) => void;
 }
 
 /**
@@ -87,7 +86,12 @@ const defaultDeps: PublishDeps = {
   store: getConfigArchiveStore,
   ledger: dbConfigReleaseLedger,
   now: () => new Date(),
-  schedule: (projectId, ref, commit, staleReleaseId, options) => schedulePublish(projectId, ref, commit, staleReleaseId, options),
+  schedule: (projectId, ref, commit, staleReleaseId) => schedulePublish(projectId, ref, commit, staleReleaseId),
+  // Imported lazily: this module loads without the projects surface.
+  summary: (projectId, ref, tip) =>
+    void import('../projects/surface')
+      .then(({ scheduleConfigSummary }) => scheduleConfigSummary(projectId, ref, tip))
+      .catch(() => {}),
 };
 
 export async function readReleaseHead(projectId: string, ref: string): Promise<HeadRow | null> {
@@ -104,11 +108,22 @@ function fresh(head: HeadRow, now: Date): boolean {
 }
 
 /**
- * Publish the `project` release of `ref`'s tip (`commit`, or resolved here).
- * Returns what happened. Throws only on a git, store or database error.
+ * Publish the `project` release of `ref`'s tip. Returns what happened. Throws
+ * only on a git, store or database error.
+ *
+ * The tip: `commit` when it is a git commit and git serves the workspace;
+ * else the served tip (`deps.resolveTip`: the config volume head, or the git
+ * tip), read after the publish took its `resolvedAt`. A caller's commit was
+ * read before that time: a box poll that read v2 and lands after a save of v3
+ * published v3 would write v2 over it, and a git commit read just before the
+ * flag went on would replace the volume head row. A volume version given by a
+ * caller is never published as given.
+ *
+ * Every publish whose tip is a git commit also rebuilds the saved git config
+ * summary (`deps.summary`); a volume version has none.
  */
 export async function publishConfigRelease(
-  project: GitBackedProject,
+  project: GitBackedProject & { metadata?: unknown },
   ref: string,
   commit: string | null,
   deps: PublishDeps = defaultDeps,
@@ -118,7 +133,8 @@ export async function publishConfigRelease(
   } = {},
 ): Promise<'published' | 'current' | 'unpublishable'> {
   const resolvedAt = deps.now();
-  const tip = commit ?? (await deps.resolveTip(project, ref));
+  const tip = commit && HEX40.test(commit) && !(await servedConfigVolumeHead(project)) ? commit : await deps.resolveTip(project, ref);
+  if (HEX40.test(tip)) deps.summary?.(project.projectId, ref, tip);
   const head = await readReleaseHead(project.projectId, ref);
   const refused = !!opts.staleReleaseId && head?.releaseId === opts.staleReleaseId;
   if (head && head.sourceCommit === tip && fresh(head, resolvedAt) && !refused) return 'current';
@@ -174,34 +190,12 @@ export async function publishConfigRelease(
 // replica-local: one publish per (project, ref) at a time in this process; a trigger during it runs one more.
 const running = new Map<string, { again: string | null | undefined; stale?: string }>();
 
-export interface SchedulePublishOptions {
-  /**
-   * False: no git config summary. For a publish of a workspace served from
-   * its config volume with no given commit (`commit` null publishes the
-   * served head): the summary is built from git.
-   */
-  configSummary?: boolean;
-}
-
 /**
  * Publish in the background. Never throws, never waits. A trigger that arrives
- * while a publish of the same ref runs makes it run once more afterwards.
+ * while a publish of the same ref runs makes it run once more afterwards. The
+ * publish decides the tip and the config summary (`publishConfigRelease`).
  */
-export function schedulePublish(
-  projectId: string,
-  ref: string,
-  commit: string | null = null,
-  staleReleaseId?: string,
-  options: SchedulePublishOptions = {},
-): void {
-  // Every trigger of a release moves the saved config summary too (/detail
-  // reads it). Imported lazily: this module loads without the projects surface.
-  // A config volume version is no git commit: the summary (git) is not built from it.
-  if (options.configSummary !== false && (!commit || !VOLUME_VERSION_ID.test(commit))) {
-    void import('../projects/surface')
-      .then(({ scheduleConfigSummary }) => scheduleConfigSummary(projectId, ref, commit))
-      .catch(() => {});
-  }
+export function schedulePublish(projectId: string, ref: string, commit: string | null = null, staleReleaseId?: string): void {
   const key = `${projectId}\0${ref}`;
   const busy = running.get(key);
   if (busy) {
@@ -290,10 +284,8 @@ export interface PublishedReleaseEnv {
  * workspace served from its config volume, or the reverse): a head row whose
  * kind differs from the tip's, or from `servedKind` when there is no tip,
  * gives no env value (the box asks the descriptor route) and starts a
- * publish. A workspace served from its volume publishes its served head
- * (`commit` null, no git config summary), never the session's pin: the pin
- * can be older than the head (the last valid version), and a publish of it
- * would replace a newer row.
+ * publish. The publish reads the served tip itself: a volume pin, which can
+ * be older than the head (the last valid version), is never published.
  */
 export async function configReleaseEnvForSession(
   input: {
@@ -303,8 +295,9 @@ export async function configReleaseEnvForSession(
     tip: string | null;
     /**
      * The config kind the workspace is served from now, for a caller with no
-     * tip (a re-provision): `volume` (`servedConfigVolumeHead` answered a
-     * version) or `git`. Ignored when `tip` is set: its form names the kind.
+     * tip: `volume` or `git`. Ignored when `tip` is set: its form names the
+     * kind. A re-provision passes the served volume head as `tip`, and `git`
+     * here when git serves the workspace.
      */
     servedKind?: 'git' | 'volume';
     /**
@@ -320,11 +313,7 @@ export async function configReleaseEnvForSession(
   // A git commit, or a config volume version (a workspace served from its volume).
   const tip = input.tip && (HEX40.test(input.tip) || VOLUME_VERSION_ID.test(input.tip)) ? input.tip : null;
   const servedFromVolume = tip ? VOLUME_VERSION_ID.test(tip) : input.servedKind ? input.servedKind === 'volume' : null;
-  // A volume workspace publishes its served head, never the pin (see above).
-  const schedule = (staleReleaseId?: string) =>
-    servedFromVolume
-      ? deps.schedule(input.projectId, input.ref, null, staleReleaseId, { configSummary: false })
-      : deps.schedule(input.projectId, input.ref, tip, staleReleaseId);
+  const schedule = (staleReleaseId?: string) => deps.schedule(input.projectId, input.ref, tip, staleReleaseId);
   // The flag flipped since the head was published: a git release for a workspace now served from its
   // volume, or the reverse. The box asks the descriptor route at boot; the publish replaces the row.
   const otherKind = !!head && servedFromVolume !== null && servedFromVolume !== VOLUME_VERSION_ID.test(head.sourceCommit);

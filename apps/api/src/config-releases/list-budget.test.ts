@@ -26,3 +26,26 @@ describe('ListBudget wall time', () => {
     expect(crossed.message).toBe(new ConfigListTimeoutError().message);
   });
 });
+
+describe('ListBudget wall time counts only the selection own work', () => {
+  test('time awaited in `outside` does not count, overlapping waits count once, and time outside it stops the list', async () => {
+    let clock = 0;
+    const budget = new ListBudget(() => clock);
+    // A provider listing and 8 reads at once: 40 s of waiting in all.
+    await budget.outside(async () => {
+      clock += 30_000;
+    });
+    await Promise.all([
+      budget.outside(async () => {
+        clock += 10_000;
+      }),
+      budget.outside(async () => {}),
+    ]);
+    budget.spend('work', 1_000_000);
+    await budget.pace();
+    // 30 s of the selection's own work.
+    clock += 30_000;
+    budget.spend('work', 1_000_000);
+    expect(await budget.pace().then(() => null, (error: unknown) => error)).toBeInstanceOf(ConfigListTimeoutError);
+  });
+});

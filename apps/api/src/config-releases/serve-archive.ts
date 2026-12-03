@@ -304,8 +304,9 @@ const volumeRebuilds = new Map<string, Promise<{ treeId: string; archive: Buffer
  * - concurrent requests for one `(project, version, variant)` share one rebuild;
  * - a rebuild runs in a volume build slot (`withVolumeBuildSlot`): past its
  *   bounds, or past the file list's wall time (`ConfigListTimeoutError`),
- *   `503` as the git branch answers when its tree threads are busy. Neither
- *   is remembered.
+ *   `503` as the git branch answers when its tree threads are busy. A busy
+ *   slot is not remembered; a wall-time stop opens a busy window in which the
+ *   route answers `503` with no provider read (`rebuildVolumeArchive`).
  */
 export async function serveVolumeArchive(
   project: GitBackedProject,

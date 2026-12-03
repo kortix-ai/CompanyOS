@@ -19,7 +19,8 @@ const { V, VERSION_1, VERSION_2, someTree, fake, store, workspace, contentReads,
 const builder = await import('../config-releases/builder');
 const { buildConfigRelease, __clearConfigReleaseCachesForTests, TreeJobBusyError } = await import('../config-releases/builder');
 const { knownVolumeOutcome: volumeOutcomeOf } = await import('../config-releases/builder');
-const { ConfigArchiveTooLargeError } = await import('../config-releases/release-tree');
+const releaseTree = await import('../config-releases/release-tree');
+const { ConfigArchiveTooLargeError, ConfigListTimeoutError } = await import('../config-releases/release-tree');
 const volumeRelease = await import('../config-releases/volume-release');
 const { __clearVolumeTreesForTests, __setVolumeBuildBoundsForTests, __setVolumeTreeMemoBudgetForTests, VolumeReleaseTooLargeError, readVolumeTree, volumeTreeId } = await import('../config-releases/volume-release');
 const { serveVolumeArchive } = await import('../config-releases/serve-archive');
@@ -237,4 +238,40 @@ describe('what the route remembers about a version', () => {
     }
   });
 
+
+  test('a wall-time stop is remembered as busy: 503 with no provider read inside its window, a build after it, and a window twice as long after a second stop', async () => {
+    const w = await workspace('crv-f3-busy', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    __clearConfigReleaseCachesForTests();
+    __clearVolumeTreesForTests();
+    let now = Date.now();
+    const clock = spyOn(Date, 'now').mockImplementation(() => now);
+    const slow = spyOn(releaseTree, 'agentReleaseFilesFrom').mockRejectedValueOnce(new ConfigListTimeoutError());
+    /** The route's answer, whether a file list ran, and the provider requests it made. */
+    const ask = async () => {
+      const [lists, requests] = [slow.mock.calls.length, fake.calls.length];
+      const res = await serve(w.project, treeId, V(2), 'agent:from-volume');
+      return [res.status, slow.mock.calls.length > lists ? 'built' : 'not built', fake.calls.length - requests];
+    };
+    try {
+      expect((await ask()).slice(0, 2)).toEqual([503, 'built']);
+      // Inside the 1 min window: busy with no provider request; a release build is deferred with none either.
+      now += 30_000;
+      expect(await ask()).toEqual([503, 'not built', 0]);
+      const before = fake.calls.length;
+      const deferred = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+      expect([deferred.deferred, fake.calls.length - before]).toEqual([true, 0]);
+      // After it: a build, which stops again; the next window is 2 min.
+      now += 31_000;
+      slow.mockRejectedValueOnce(new ConfigListTimeoutError());
+      expect((await ask()).slice(0, 2)).toEqual([503, 'built']);
+      now += 61_000;
+      expect(await ask()).toEqual([503, 'not built', 0]);
+      now += 60_000;
+      expect((await ask()).slice(0, 2)).toEqual([200, 'built']);
+    } finally {
+      slow.mockRestore();
+      clock.mockRestore();
+    }
+  });
 });

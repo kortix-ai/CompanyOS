@@ -696,7 +696,8 @@ const FLAGS: readonly FeatureFlagDef[] = [
     name: 'Kortix Bot',
     description:
       'Bots: the point of contact you chat with. Each Bot has one chat, shared by everyone who uses it; the Bot runs on an agent, does the work in background ' +
-      'sessions, checks their results, asks you in its inbox when it needs a decision, and joins channels.',
+      'sessions, checks their results, asks you in its inbox when it needs a decision, and joins channels. ' +
+      'v0, not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
     stability: 'experimental',
     wip: true,
     available: () => true,

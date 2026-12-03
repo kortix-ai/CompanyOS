@@ -4,21 +4,25 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../core/http/api-client';
 import {
   addBotChannel,
+  addBotMember,
   archiveBot,
   createBot,
   getBot,
   listBotChannels,
   listBotInbox,
+  listBotMembers,
   listBotRuns,
   listBots,
   openBotChat,
   removeBotChannel,
+  removeBotMember,
   resolveBotInboxItem,
   unarchiveBot,
   updateBot,
   type Bot,
   type BotCreateInput,
   type BotInboxStatus,
+  type BotMemberPrincipalType,
   type BotUpdateInput,
 } from '../core/rest/projects-client';
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
@@ -62,8 +66,8 @@ export function useBot(projectId: Id, botId: Id, options?: ReadOptions) {
 }
 
 /**
- * The caller's private chat with a Bot: `POST …/bots/:botId/chat` on mount,
- * which gets or creates it. Pass `data.session_id` to `useSession`. Each new
+ * The Bot's one chat, shared by everyone who uses it: `POST …/bots/:botId/chat`
+ * on mount, which gets or creates it. Pass `data.session_id` to `useSession`. Each new
  * mount asks again, so a session the API replaced (`generation` + 1) is
  * picked up; a window refocus does not, so an open thread never switches
  * sessions under the reader.
@@ -111,14 +115,20 @@ export function useBotChannels(projectId: Id, botId: Id, options?: ReadOptions) 
   });
 }
 
-/** After a Bot write: the Bot the server returned into its entry, then the lists (and the Bot) read again. */
+/**
+ * After a Bot write: the Bot the server returned into its entry, then the
+ * lists (and the Bot) read again. `refetchChat`: the chat too, for a write
+ * that changes who is in it (`visibility` → `member_count`) or whether it
+ * opens (archive, unarchive).
+ */
 function useBotWritten(projectId: string) {
   const queryClient = useQueryClient();
-  return (bot: Bot, refetchBot: boolean) => {
+  return (bot: Bot, refetchBot: boolean, refetchChat = false) => {
     queryClient.setQueryData(qk.project.bot(projectId, bot.bot_id), bot);
     return Promise.all([
       queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) }),
       ...(refetchBot ? [queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) })] : []),
+      ...(refetchChat ? [queryClient.invalidateQueries({ queryKey: qk.project.botChat(projectId, bot.bot_id) })] : []),
     ]);
   };
 }
@@ -133,13 +143,13 @@ export function useCreateBot(projectId: string) {
   });
 }
 
-/** Change a Bot: `{ botId, input }`. `visibility` needs `access.share`. */
+/** Change a Bot: `{ botId, input }`. `visibility` needs `access.share`; a change to it also refreshes the chat (`member_count`). */
 export function useUpdateBot(projectId: string) {
   const written = useBotWritten(projectId);
   return useMutation({
     mutationFn: (args: { botId: string; input: BotUpdateInput }) => updateBot(projectId, args.botId, args.input),
     onError: callerShowsError,
-    onSuccess: (bot: Bot) => written(bot, true),
+    onSuccess: (bot: Bot, args: { botId: string; input: BotUpdateInput }) => written(bot, true, args.input.visibility !== undefined),
   });
 }
 
@@ -149,7 +159,7 @@ export function useArchiveBot(projectId: string) {
   return useMutation({
     mutationFn: (botId: string) => archiveBot(projectId, botId),
     onError: callerShowsError,
-    onSuccess: (bot: Bot) => written(bot, true),
+    onSuccess: (bot: Bot) => written(bot, true, true),
   });
 }
 
@@ -159,7 +169,7 @@ export function useUnarchiveBot(projectId: string) {
   return useMutation({
     mutationFn: (botId: string) => unarchiveBot(projectId, botId),
     onError: callerShowsError,
-    onSuccess: (bot: Bot) => written(bot, true),
+    onSuccess: (bot: Bot) => written(bot, true, true),
   });
 }
 
@@ -220,5 +230,52 @@ export function useRemoveBotChannel(projectId: string, botId: string) {
     mutationFn: (spaceId: string) => removeBotChannel(projectId, botId, spaceId),
     onError: callerShowsError,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: qk.project.botChannels(projectId, botId) }),
+  });
+}
+
+/** The people and groups one Bot is shared with (`access.use` or `access.share`). */
+export function useBotMembers(projectId: Id, botId: Id, options?: ReadOptions) {
+  return useQuery({
+    queryKey: qk.project.botMembers(projectId ?? '', botId ?? ''),
+    queryFn: () => listBotMembers(projectId as string, botId as string),
+    enabled: on(options, projectId, botId),
+    ...inventory,
+    retry: retryUnlessRefused,
+  });
+}
+
+/** After a member write: the Bot (its `access`), its members and its chat (`member_count`) read again. */
+function useBotMembersWritten(projectId: string, botId: string) {
+  const queryClient = useQueryClient();
+  return () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, botId) }),
+      queryClient.invalidateQueries({ queryKey: qk.project.botMembers(projectId, botId) }),
+      queryClient.invalidateQueries({ queryKey: qk.project.botChat(projectId, botId) }),
+    ]);
+}
+
+/**
+ * Share the Bot with a person or a group: `{ principalType, principalId }`.
+ * Needs `access.share`. The caller shows the refusal (400 `bot_invalid`, 403 `bot_forbidden`).
+ */
+export function useAddBotMember(projectId: string, botId: string) {
+  const written = useBotMembersWritten(projectId, botId);
+  return useMutation({
+    mutationFn: (args: { principalType: BotMemberPrincipalType; principalId: string }) =>
+      addBotMember(projectId, botId, args.principalType, args.principalId),
+    onError: callerShowsError,
+    onSuccess: () => written(),
+  });
+}
+
+/** Stop sharing the Bot with a person or a group: `{ principalType, principalId }`. A person may remove themselves. */
+export function useRemoveBotMember(projectId: string, botId: string) {
+  const written = useBotMembersWritten(projectId, botId);
+  return useMutation({
+    mutationFn: (args: { principalType: BotMemberPrincipalType; principalId: string }) =>
+      removeBotMember(projectId, botId, args.principalType, args.principalId),
+    onError: callerShowsError,
+    onSuccess: () => written(),
   });
 }

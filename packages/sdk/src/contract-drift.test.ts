@@ -90,6 +90,8 @@ import type {
   BotCreateInput,
   BotInboxItem,
   BotInboxResolveInput,
+  BotMember,
+  BotMemberPrincipalType,
   BotRun,
   BotUpdateInput,
 } from './core/rest/projects-client/bots';
@@ -204,6 +206,10 @@ export function contractDrift(): void {
   fits<BotChannel>(wire<C.BotChannel>());
   noPhantom<NoPhantom<BotChannel, C.BotChannel>>();
   noPhantom<NoPhantom<C.BotChannel, BotChannel>>();
+  fits<BotMember>(wire<C.BotMember>());
+  noPhantom<NoPhantom<BotMember, C.BotMember>>();
+  noPhantom<NoPhantom<C.BotMember, BotMember>>();
+  fits<C.BotMember['principal_type']>(wire<BotMemberPrincipalType>());
   fits<C.BotCreateInput>(wire<BotCreateInput>());
   noPhantom<NoPhantom<BotCreateInput, C.BotCreateInput>>();
   fits<C.BotUpdateInput>(wire<BotUpdateInput>());

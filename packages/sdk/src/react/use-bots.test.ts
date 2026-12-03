@@ -21,15 +21,18 @@ mock.module('@tanstack/react-query', () => ({
 const {
   useAddBotMemoryNote,
   useAddBotChannel,
+  useAddBotMember,
   useArchiveBot,
   useBot,
   useBotChannels,
   useBotChat,
   useBotInbox,
+  useBotMembers,
   useBotRuns,
   useBots,
   useCreateBot,
   useRemoveBotChannel,
+  useRemoveBotMember,
   useResolveBotInboxItem,
   useUnarchiveBot,
   useUpdateBot,
@@ -68,6 +71,7 @@ describe('bot query keys', () => {
       qk.project.botInbox('P1', 'B1'),
       qk.project.botInbox('P1', 'B1', 'open'),
       qk.project.botChannels('P1', 'B1'),
+      qk.project.botMembers('P1', 'B1'),
     ]) {
       expect(startsWith(key, prefix)).toBe(true);
     }
@@ -142,20 +146,33 @@ describe('bot mutations', () => {
   test('update, archive and unarchive store the Bot and refresh the lists and the Bot', async () => {
     response = BOT;
     const runs = [
-      [useUpdateBot('P1'), { botId: 'B1', input: { name: 'Ops' } }, { method: 'PATCH', url: `${base}/B1`, body: { name: 'Ops' } }],
-      [useArchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/archive`, body: {} }],
-      [useUnarchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/unarchive`, body: {} }],
+      [useUpdateBot('P1'), { botId: 'B1', input: { name: 'Ops' } }, { method: 'PATCH', url: `${base}/B1`, body: { name: 'Ops' } }, false],
+      [useArchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/archive`, body: {} }, true],
+      [useUnarchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/unarchive`, body: {} }, true],
     ] as const;
-    for (const [mutation, args, call] of runs) {
+    for (const [mutation, args, call, chat] of runs) {
       calls = [];
       cached = [];
       invalidated = [];
       const bot = await (mutation as any).mutationFn(args);
-      await (mutation as any).onSuccess(bot);
+      await (mutation as any).onSuccess(bot, args);
       expect(calls).toEqual([call]);
       expect(cached).toEqual([{ key: [...qk.project.bot('P1', 'B1')], data: BOT }]);
-      expect(invalidated).toEqual([[...qk.project.botLists('P1')], [...qk.project.bot('P1', 'B1')]]);
+      expect(invalidated).toEqual([
+        [...qk.project.botLists('P1')],
+        [...qk.project.bot('P1', 'B1')],
+        ...(chat ? [[...qk.project.botChat('P1', 'B1')]] : []),
+      ]);
     }
+  });
+
+  test('a visibility change also refreshes the chat (member_count)', async () => {
+    response = BOT;
+    const update = useUpdateBot('P1') as any;
+    const args = { botId: 'B1', input: { visibility: 'workspace' } };
+    const bot = await update.mutationFn(args);
+    await update.onSuccess(bot, args);
+    expect(invalidated).toEqual([[...qk.project.botLists('P1')], [...qk.project.bot('P1', 'B1')], [...qk.project.botChat('P1', 'B1')]]);
   });
 
   test('resolve POSTs the answer and refreshes the inbox, the Bot and the lists (open counts)', async () => {
@@ -206,5 +223,30 @@ describe('bot apps and memory', () => {
     const remember = useAddBotMemoryNote('P1', null) as any;
     await expect(remember.mutationFn({ scope: 'bot', text: 'x' })).rejects.toThrow();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('bot members', () => {
+  test('useBotMembers reads the members list under its own key and waits for both ids', async () => {
+    response = { members: [{ principal_type: 'member', principal_id: 'U2' }] };
+    const query = useBotMembers('P1', 'B1') as any;
+    expect(query.queryKey).toEqual([...qk.project.botMembers('P1', 'B1')]);
+    expect(query.enabled).toBe(true);
+    expect((await query.queryFn()).map((m: { principal_id: string }) => m.principal_id)).toEqual(['U2']);
+    expect(calls).toEqual([{ method: 'GET', url: `${base}/B1/members`, body: undefined }]);
+    expect((useBotMembers('P1', null) as any).enabled).toBe(false);
+  });
+
+  test('adding and removing a member refresh the Bot, its members and its chat', async () => {
+    response = { principal_type: 'group', principal_id: 'G1' };
+    const add = useAddBotMember('P1', 'B1') as any;
+    await add.mutationFn({ principalType: 'group', principalId: 'G1' });
+    await add.onSuccess();
+    const remove = useRemoveBotMember('P1', 'B1') as any;
+    await remove.mutationFn({ principalType: 'member', principalId: 'U2' });
+    await remove.onSuccess();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`PUT ${base}/B1/members/group/G1`, `DELETE ${base}/B1/members/member/U2`]);
+    const each = [[...qk.project.bot('P1', 'B1')], [...qk.project.botMembers('P1', 'B1')], [...qk.project.botChat('P1', 'B1')]];
+    expect(invalidated).toEqual([...each, ...each]);
   });
 });

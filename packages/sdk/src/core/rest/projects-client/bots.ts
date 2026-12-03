@@ -3,9 +3,12 @@
  * Bot; a Bot runs on an Agent, keeps memory, and does work in child sessions
  * that report back to it.
  *
- * - Each person has one private chat with a Bot (`openBotChat`): open its
- *   `session_id` with `useSession`. The API replaces the session when it can
- *   no longer continue (`generation` + 1).
+ * - A Bot has one chat, shared by everyone who uses it (`openBotChat`): open
+ *   its `session_id` with `useSession`. The API replaces the session when it
+ *   can no longer continue (`generation` + 1); the older sessions are in
+ *   `previous_session_ids`.
+ * - A `private` Bot is used by its owner and the people and groups it is
+ *   shared with (`addBotMember`); a `workspace` Bot by every workspace member.
  * - Shared work happens in Channels (spaces) the Bot joins (`addBotChannel`).
  * - `Bot.access` says what the caller may do: `use`, `configure` (edit,
  *   channels, archive), `share` (change `visibility`).
@@ -20,7 +23,7 @@
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 
-/** `private`: only the owner can use the Bot. `workspace`: every workspace member can. */
+/** `private` (default): the owner and the Bot's members can use the Bot. `workspace`: every workspace member can. */
 export type BotVisibility = 'private' | 'workspace';
 
 /** `idle`: nothing runs or waits. `working`: a run is in progress. `waiting`: an inbox item waits for a person. */
@@ -83,15 +86,28 @@ export type BotUpdateInput = Partial<BotCreateInput> & {
   blocked_connectors?: string[];
 };
 
-/** The caller's private chat with a Bot: the session to open. */
+/** The Bot's one chat, shared by everyone who uses the Bot: the session to open. */
 export interface BotChat {
   bot_id: string;
-  user_id: string;
+  /** The current session. */
   session_id: string;
   /** Starts at 1; +1 each time the API replaces a session that can no longer continue. */
   generation: number;
+  /** The chat's older sessions, newest first, at most 20; read-only history. */
+  previous_session_ids: string[];
+  /** People in the chat: 1 (the owner) + the member grants (a group counts once); for a `workspace` Bot, the workspace's member count. */
+  member_count: number;
+}
+
+/** `member`: a person (a user id). `group`: an IAM group of the workspace's account (a group id). */
+export type BotMemberPrincipalType = 'member' | 'group';
+
+/** One grant to use a private Bot. The owner has none. */
+export interface BotMember {
+  principal_type: BotMemberPrincipalType;
+  principal_id: string;
+  added_by_user_id: string;
   created_at: string;
-  updated_at: string;
 }
 
 export type BotRunTrigger = 'chat' | 'channel' | 'child' | 'schedule';
@@ -195,9 +211,9 @@ export async function unarchiveBot(projectId: string, botId: string): Promise<Bo
 }
 
 /**
- * Get or create the caller's private chat with a Bot (`access.use`). Open
- * `session_id` with `useSession`. Safe to call on every mount: the same chat
- * comes back until the API replaces its session.
+ * Get or create the Bot's one chat (`access.use`). Open `session_id` with
+ * `useSession`. Safe to call on every mount: the same session comes back
+ * until the API replaces it.
  */
 export async function openBotChat(projectId: string, botId: string): Promise<BotChat> {
   return unwrap(await backendApi.post<BotChat>(`${botPath(projectId, botId)}/chat`, {}), 'Bot chat request failed');
@@ -238,4 +254,26 @@ export async function addBotChannel(projectId: string, botId: string, spaceId: s
 /** Remove the Bot from a Channel (`access.configure`). */
 export async function removeBotChannel(projectId: string, botId: string, spaceId: string): Promise<void> {
   unwrap(await backendApi.delete<unknown>(`${botPath(projectId, botId)}/channels/${segment(spaceId, 'space id')}`, { showErrors: false }), 'Bot channel remove failed');
+}
+
+const memberPath = (projectId: string, botId: string, principalType: BotMemberPrincipalType, principalId: string) =>
+  `${botPath(projectId, botId)}/members/${segment(principalType, 'principal type')}/${segment(principalId, 'principal id')}`;
+
+/** The people and groups the Bot is shared with, oldest first (`access.use` or `access.share`). */
+export async function listBotMembers(projectId: string, botId: string): Promise<BotMember[]> {
+  return unwrap(await backendApi.get<{ members: BotMember[] }>(`${botPath(projectId, botId)}/members`), 'Bot members request failed').members;
+}
+
+/**
+ * Share the Bot with a workspace person (`member`) or a group of the
+ * workspace's account (`group`). Needs `access.share`. Idempotent. The Bot's
+ * chat is shared with them too. Anyone else rejects with 400 `bot_invalid`.
+ */
+export async function addBotMember(projectId: string, botId: string, principalType: BotMemberPrincipalType, principalId: string): Promise<BotMember> {
+  return unwrap(await backendApi.put<BotMember>(memberPath(projectId, botId, principalType, principalId), {}, { showErrors: false }), 'Bot member add failed');
+}
+
+/** Stop sharing the Bot with a person or a group (`access.share`; a person may remove themselves). A non-member is a no-op. */
+export async function removeBotMember(projectId: string, botId: string, principalType: BotMemberPrincipalType, principalId: string): Promise<void> {
+  unwrap(await backendApi.delete<unknown>(memberPath(projectId, botId, principalType, principalId), { showErrors: false }), 'Bot member remove failed');
 }

@@ -77,7 +77,7 @@ export function bindProjectOperationsReview(projectId: string) {
 
     /**
      * Bots (`kortix_bot` flag): the point of contact people chat with. `chat(botId)`
-     * gets or creates the caller's private chat; open its `session_id` as a session.
+     * gets or creates the Bot's one shared chat; open its `session_id` as a session.
      */
     bots: {
       /** The Bots the caller can use; `{ archived: true }` adds archived ones the caller can configure. */
@@ -87,7 +87,7 @@ export function bindProjectOperationsReview(projectId: string) {
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
       archive: (botId: string) => P.archiveBot(projectId, botId),
       unarchive: (botId: string) => P.unarchiveBot(projectId, botId),
-      /** The caller's private chat: `{ session_id, generation }`. */
+      /** The Bot's one chat: `{ session_id, generation, previous_session_ids, member_count }`. */
       chat: (botId: string) => P.openBotChat(projectId, botId),
       runs: (botId: string) => P.listBotRuns(projectId, botId),
       /** What the Bot asks a person to do. */
@@ -101,6 +101,13 @@ export function bindProjectOperationsReview(projectId: string) {
         list: (botId: string) => P.listBotChannels(projectId, botId),
         add: (botId: string, spaceId: string) => P.addBotChannel(projectId, botId, spaceId),
         remove: (botId: string, spaceId: string) => P.removeBotChannel(projectId, botId, spaceId),
+      },
+      /** The people and groups a private Bot is shared with (`share` adds and removes). */
+      members: {
+        list: (botId: string) => P.listBotMembers(projectId, botId),
+        add: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) => P.addBotMember(projectId, botId, principalType, principalId),
+        remove: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) =>
+          P.removeBotMember(projectId, botId, principalType, principalId),
       },
     },
 

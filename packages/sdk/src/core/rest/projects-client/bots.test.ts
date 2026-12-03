@@ -8,11 +8,14 @@ import {
   createBot,
   getBot,
   listBotChannels,
+  addBotMember,
   listBotInbox,
+  listBotMembers,
   listBotRuns,
   listBots,
   openBotChat,
   removeBotChannel,
+  removeBotMember,
   resolveBotInboxItem,
   unarchiveBot,
   updateBot,
@@ -20,6 +23,7 @@ import {
   type BotChannel,
   type BotChat,
   type BotInboxItem,
+  type BotMember,
   type BotRun,
 } from './bots';
 
@@ -60,7 +64,8 @@ const BOT: Bot = {
   updated_at: '2026-11-28T00:00:00Z',
   archived_at: null,
 };
-const CHAT: BotChat = { bot_id: 'b1', user_id: 'u1', session_id: 's1', generation: 1, created_at: BOT.created_at, updated_at: BOT.updated_at };
+const CHAT: BotChat = { bot_id: 'b1', session_id: 's1', generation: 2, previous_session_ids: ['s0'], member_count: 2 };
+const MEMBER: BotMember = { principal_type: 'member', principal_id: 'u2', added_by_user_id: 'u1', created_at: BOT.created_at };
 const RUN: BotRun = {
   run_id: 'r1', bot_id: 'b1', session_id: 's2', parent_session_id: 's1', trigger: 'child', requested_by_user_id: 'u1',
   space_id: null, title: 'Draft notes', status: 'running', created_at: BOT.created_at, finished_at: null,
@@ -113,7 +118,7 @@ describe('bots client', () => {
   test('chat POSTs the chat route and returns the session to open', async () => {
     routes['POST /workspaces/p1/bots/b1/chat'] = { status: 200, body: CHAT };
     const chat = await openBotChat('p1', 'b1');
-    expect([chat.session_id, chat.generation]).toEqual(['s1', 1]);
+    expect([chat.session_id, chat.generation, chat.previous_session_ids, chat.member_count]).toEqual(['s1', 2, ['s0'], 2]);
     expect(calls).toEqual([{ key: 'POST /workspaces/p1/bots/b1/chat', body: {} }]);
   });
 
@@ -153,6 +158,34 @@ describe('bots client', () => {
       ['PUT /workspaces/p1/bots/b1/channels/sp1', {}],
       ['DELETE /workspaces/p1/bots/b1/channels/sp1', null],
     ]);
+  });
+
+  test('members are listed, added with PUT and removed with DELETE (204) at /members/:type/:id', async () => {
+    routes['GET /workspaces/p1/bots/b1/members'] = { status: 200, body: { members: [MEMBER] } };
+    routes['PUT /workspaces/p1/bots/b1/members/member/u2'] = { status: 200, body: MEMBER };
+    routes['PUT /workspaces/p1/bots/b1/members/group/g1'] = { status: 200, body: { ...MEMBER, principal_type: 'group', principal_id: 'g1' } };
+    routes['DELETE /workspaces/p1/bots/b1/members/member/u2'] = { status: 204, body: null };
+    expect((await listBotMembers('p1', 'b1')).map((m) => m.principal_id)).toEqual(['u2']);
+    expect((await addBotMember('p1', 'b1', 'member', 'u2')).added_by_user_id).toBe('u1');
+    expect((await addBotMember('p1', 'b1', 'group', 'g1')).principal_type).toBe('group');
+    expect(await removeBotMember('p1', 'b1', 'member', 'u2')).toBeUndefined();
+    expect(calls.map((c) => [c.key, c.body])).toEqual([
+      ['GET /workspaces/p1/bots/b1/members', null],
+      ['PUT /workspaces/p1/bots/b1/members/member/u2', {}],
+      ['PUT /workspaces/p1/bots/b1/members/group/g1', {}],
+      ['DELETE /workspaces/p1/bots/b1/members/member/u2', null],
+    ]);
+  });
+
+  test('a member refusal rejects with the ApiError: 400 bot_invalid, 403 bot_forbidden', async () => {
+    routes['PUT /workspaces/p1/bots/b1/members/member/x'] = { status: 400, body: { error: 'No such person in this workspace.', code: 'bot_invalid' } };
+    routes['DELETE /workspaces/p1/bots/b1/members/member/u2'] = { status: 403, body: { error: 'Needs share.', code: 'bot_forbidden' } };
+    const added = await addBotMember('p1', 'b1', 'member', 'x').catch((e: unknown) => e);
+    expect(added).toBeInstanceOf(ApiError);
+    expect((added as ApiError).status).toBe(400);
+    const removed = await removeBotMember('p1', 'b1', 'member', 'u2').catch((e: unknown) => e);
+    expect((removed as ApiError).status).toBe(403);
+    await expect(addBotMember('p1', 'b1', 'member', '..')).rejects.toThrow(/principal id/);
   });
 
   test('ids are path-encoded, and a "." or ".." id is refused before any request', async () => {
@@ -195,6 +228,9 @@ describe('project(id).bots', () => {
     routes['GET /workspaces/P1/bots/b1/channels'] = { status: 200, body: { channels: [] } };
     routes['PUT /workspaces/P1/bots/b1/channels/sp1'] = { status: 200, body: CHANNEL };
     routes['DELETE /workspaces/P1/bots/b1/channels/sp1'] = { status: 204, body: null };
+    routes['GET /workspaces/P1/bots/b1/members'] = { status: 200, body: { members: [] } };
+    routes['PUT /workspaces/P1/bots/b1/members/group/g1'] = { status: 200, body: MEMBER };
+    routes['DELETE /workspaces/P1/bots/b1/members/group/g1'] = { status: 204, body: null };
     const bots = kortix.project('P1').bots;
     await bots.list();
     await bots.create({ name: 'Ops' });
@@ -209,6 +245,9 @@ describe('project(id).bots', () => {
     await bots.channels.list('b1');
     await bots.channels.add('b1', 'sp1');
     await bots.channels.remove('b1', 'sp1');
+    await bots.members.list('b1');
+    await bots.members.add('b1', 'group', 'g1');
+    await bots.members.remove('b1', 'group', 'g1');
     expect(kortix.workspace('P1').bots.list).toBeFunction();
     expect(calls.map((c) => c.key)).toEqual([
       'GET /workspaces/P1/bots',
@@ -224,6 +263,9 @@ describe('project(id).bots', () => {
       'GET /workspaces/P1/bots/b1/channels',
       'PUT /workspaces/P1/bots/b1/channels/sp1',
       'DELETE /workspaces/P1/bots/b1/channels/sp1',
+      'GET /workspaces/P1/bots/b1/members',
+      'PUT /workspaces/P1/bots/b1/members/group/g1',
+      'DELETE /workspaces/P1/bots/b1/members/group/g1',
     ]);
   });
 });

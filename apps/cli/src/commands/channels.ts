@@ -92,7 +92,8 @@ Phone (Telnyx, experimental — kortix workspaces features enable phone_channel)
                                   without a terminal or with --json.
   phone set <number> [options]    Change a number (only the fields you pass):
                                   --agent <name> | --no-agent,
-                                  --inbound-calls agent|forward|voicemail|reject,
+                                  --inbound-calls agent|stream|forward|voicemail|reject,
+                                  --stream-port <port>, --stream-path </path>,
                                   --forward-to <+number> | --no-forward-to,
                                   --outbound replies_only|any,
                                   --greeting <text> | --no-greeting,
@@ -156,8 +157,11 @@ Email options:
 
 Phone options:
   --inbound-calls <mode>  What a call to the number does: agent (the agent
-                          answers), forward (rings --forward-to), voicemail,
-                          or reject.
+                          answers), stream (its audio goes to the agent's own
+                          WebSocket server, --stream-port, default 8090),
+                          forward (rings --forward-to), voicemail, or reject.
+  --stream-port <port>    stream: the server's port in the sandbox (1024–65535).
+  --stream-path </path>   stream: the server's path (default /).
   --forward-to <+number>  Where forward rings. --no-forward-to clears it.
   --outbound <mode>       replies_only: the agent texts and calls only numbers
                           that contacted it first. any: every number.
@@ -226,6 +230,8 @@ export interface ExtraFlags {
   inboundCalls?: string;
   forwardTo?: string;
   noForwardTo: boolean;
+  streamPort?: string;
+  streamPath?: string;
   outbound?: string;
   greeting?: string;
   noGreeting: boolean;
@@ -285,6 +291,8 @@ export async function runChannels(argv: string[]): Promise<number> {
       limit: takeFlagValue(rest, ['--limit']),
       inboundCalls: takeFlagValue(rest, ['--inbound-calls']),
       forwardTo: takeFlagValue(rest, ['--forward-to']),
+      streamPort: takeFlagValue(rest, ['--stream-port']),
+      streamPath: takeFlagValue(rest, ['--stream-path']),
       outbound: takeFlagValue(rest, ['--outbound']),
       greeting: takeFlagValue(rest, ['--greeting']),
     };

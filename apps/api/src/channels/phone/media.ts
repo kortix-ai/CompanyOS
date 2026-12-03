@@ -206,11 +206,13 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
   const agent = ws.data.state.m !== 'stream';
   const port = agent ? VOICE_RELAY_PORT : (ws.data.state.sp ?? 8090);
   const path = agent ? '/stream' : (ws.data.state.sh ?? '/');
-  // The box may still be starting (an inbound call's new session): retry until it answers.
+  // The box may still be starting (an inbound call's new session), and a stream's server may not run yet (the
+  // session hears of the call and starts it): resolve and open again every 2 s until a socket opens.
   const deadline = Date.now() + SESSION_WAIT_MS;
-  let upstream: Awaited<ReturnType<typeof resolvePreviewWsUpstream>> | null = null;
-  while (Date.now() < deadline && !ws.data.closed) {
-    upstream = await resolvePreviewWsUpstream({
+  let socket: WebSocket | null = null;
+  let failure = 'the call ended';
+  while (!socket && Date.now() < deadline && !ws.data.closed) {
+    const upstream = await resolvePreviewWsUpstream({
       sandboxId: sessionId,
       upstreamPort: port,
       userId: session.createdBy ?? '',
@@ -221,21 +223,22 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
       boundCredentialSessionId: sessionId,
       wakeRequested: true,
     });
-    if (upstream.ok || upstream.status !== 503) break;
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    if (upstream.ok) {
+      socket = await openSocket(upstream.url, upstream.headers).catch((err: Error) => ((failure = err.message), null));
+    } else {
+      failure = `${upstream.status} ${upstream.message}`;
+      // 404/502/503: the box is not up yet. The call's own message is what wakes it (an inbound call's session).
+      if (![404, 502, 503].includes(upstream.status)) break;
+    }
+    if (!socket) await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  if (!upstream?.ok) throw new Error(upstream ? `${upstream.status} ${upstream.message}` : 'the call ended');
-  logger.info('[phone-media] upstream resolved', { cc, sessionId, port });
-  if (ws.data.closed) return;
-
-  const socket = new WebSocket(upstream.url, { headers: upstream.headers } as unknown as string[]);
-  socket.binaryType = 'arraybuffer';
+  if (!socket) throw new Error(failure);
+  if (ws.data.closed) return void socket.close(1000, 'call ended');
+  logger.info('[phone-media] upstream open', { cc, sessionId, port });
   ws.data.upstream = socket;
   const call = await loadPhoneCallByControlId(cc);
-
-  socket.onopen = () => {
-    logger.info('[phone-media] upstream open', { cc });
-    if (agent) return; // The relay speaks first: `ready`.
+  // The relay speaks first (`ready`); a stream's server hears `start`.
+  if (!agent) {
     ws.data.upstreamReady = true;
     socket.send(
       JSON.stringify({
@@ -248,7 +251,7 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
         encoding: 'pcm_s16le',
       }),
     );
-  };
+  }
   socket.onmessage = (msg) => {
     if (typeof msg.data !== 'string') {
       const pcm = new Int16Array(msg.data as ArrayBuffer);
@@ -294,6 +297,17 @@ async function connectUpstream(ws: PhoneMediaSocket): Promise<void> {
     logger.info('[phone-media] upstream closed', { cc, code: e.code, reason: e.reason });
     if (!ws.data.closed) void command(ws, 'hangup').catch(() => undefined);
   };
+}
+
+/** A WebSocket to `url` once it is open; refused, or no answer in 10 s, rejects. */
+function openSocket(url: string, headers: Record<string, string>): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url, { headers } as unknown as string[]);
+    socket.binaryType = 'arraybuffer';
+    const timer = setTimeout(() => (socket.close(), reject(new Error('the server did not answer in 10 s'))), 10_000);
+    socket.onopen = () => (clearTimeout(timer), resolve(socket));
+    socket.onerror = () => (clearTimeout(timer), reject(new Error('the server refused the connection')));
+  });
 }
 
 /** A Call Control command on the call of this socket, through its number's Telnyx account. */

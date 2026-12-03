@@ -67,7 +67,7 @@ import { AnyObject, projectsApp } from '../lib/app';
 
 type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
 const RENT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function registerChannelPhoneRoutes(): void {
@@ -398,7 +398,7 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
   }
   if (body.inbound_calls !== undefined) {
     if (!INBOUND_CALLS.includes(body.inbound_calls as PhoneInboundCalls)) {
-      return { error: 'inbound_calls is agent, forward, voicemail or reject', code: 'invalid_inbound_calls' };
+      return { error: 'inbound_calls is agent, stream, forward, voicemail or reject', code: 'invalid_inbound_calls' };
     }
     patch.inboundCalls = body.inbound_calls as PhoneInboundCalls;
   }
@@ -411,6 +411,16 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
       if (never) return { error: never, code: 'invalid_forward_to' };
       patch.forwardTo = to;
     }
+  }
+  if (body.stream_port !== undefined) {
+    const port = Number(body.stream_port);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return { error: 'stream_port is a port from 1024 to 65535', code: 'invalid_stream_port' };
+    patch.streamPort = port;
+  }
+  if (body.stream_path !== undefined) {
+    const path = typeof body.stream_path === 'string' ? body.stream_path.trim() : '';
+    if (!/^\/[\w./-]{0,200}$/.test(path)) return { error: 'stream_path is a path starting with /, like /call', code: 'invalid_stream_path' };
+    patch.streamPath = path;
   }
   if (body.outbound !== undefined) {
     if (body.outbound !== 'replies_only' && body.outbound !== 'any') return { error: 'outbound is replies_only or any', code: 'invalid_outbound' };
@@ -482,6 +492,8 @@ function numberView(a: PhoneNumberAccount, delivery?: ChannelDeliveryHealth) {
     sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
     inbound_calls: a.inboundCalls,
     forward_to: a.forwardTo,
+    stream_port: a.streamPort,
+    stream_path: a.streamPath,
     outbound: a.outbound,
     greeting: a.greeting,
     carrier_account: a.managed ? 'kortix' : 'own',

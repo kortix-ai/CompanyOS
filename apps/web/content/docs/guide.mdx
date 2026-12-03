@@ -1265,7 +1265,7 @@ Open **Customize** → **Connectors**, select the **Channels** scope, and select
 - **Use your own Telnyx account.** Paste a Telnyx API key. Kortix routes a number your account holds to the workspace, or buys one there. Telnyx bills you directly, and Kortix charges no credits for it.
 </Step>
 <Step title="Text or call the number">
-A text starts a session, and every later text from the same person continues it. A call goes where the number's settings say: the agent answers and talks live, it rings another number, or it takes a voicemail whose transcript starts a session.
+A text starts a session, and every later text from the same person continues it. A call goes where the number's settings say: the agent answers and talks live, its audio streams to a WebSocket server the agent runs in its session (**Stream to the agent's own server**, port 8090 by default), it rings another number, or it takes a voicemail whose transcript starts a session.
 </Step>
 <Step title="Choose who it talks to">
 Open the number's **⋯** → **Number settings**. **First contact** is **Replies only** by default: the agent texts and calls only people who reached the number first. **Only these numbers reach the agent** limits who can text and call it. Which agents may use the number is the account's **Share** list, like any connector account.

@@ -924,8 +924,11 @@ export async function removeEmailInbox(projectId: string, connectionId: string):
 
 // ── Phone numbers: the accounts of the phone connector (`kortix_phone`) ───────
 
-/** What a call to the number does: the agent answers, it rings another number, it takes a voicemail, or it is refused. */
-export type PhoneInboundCalls = 'agent' | 'forward' | 'voicemail' | 'reject';
+/**
+ * What a call to the number does: the agent answers, its audio streams to a WebSocket server the agent runs in its
+ * sandbox (`stream`), it rings another number, it takes a voicemail, or it is refused.
+ */
+export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
 /** Who the agent may text and call first. `replies_only`: only numbers that texted or called the number. */
 export type PhoneOutbound = 'replies_only' | 'any';
 
@@ -950,6 +953,9 @@ export interface PhoneNumber {
   sender_policy: PhoneSenderPolicy;
   inbound_calls: PhoneInboundCalls;
   forward_to: string | null;
+  /** `stream`: the port and path of the agent's WebSocket server in its sandbox. Absent on older servers. */
+  stream_port?: number;
+  stream_path?: string;
   outbound: PhoneOutbound;
   greeting: string | null;
   /** `kortix`: on Kortix's carrier account, paid from credits; `own`: the workspace's own Telnyx account. Absent on older servers. */
@@ -1005,6 +1011,9 @@ export interface UpdatePhoneNumberInput {
   sender_policy?: PhoneSenderPolicy;
   inbound_calls?: PhoneInboundCalls;
   forward_to?: string | null;
+  /** `stream`: the port (1024–65535, default 8090) and path (default `/`) of the agent's WebSocket server. */
+  stream_port?: number;
+  stream_path?: string;
   outbound?: PhoneOutbound;
   greeting?: string | null;
   label?: string;

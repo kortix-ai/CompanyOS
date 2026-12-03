@@ -19,7 +19,8 @@ import { dialTelnyx, phoneWebhookUrl, telnyxCallAction, TelnyxApiError, telnyxSt
  *   agent      the session's own agent talks: the call's audio is bridged to
  *              the voice relay in the session's sandbox (`@kortix/voice`)
  *   stream     the agent's own code takes the call: its audio is relayed to a
- *              WebSocket server the agent runs in its sandbox (`media.ts`)
+ *              WebSocket server the agent runs in its sandbox (`media.ts`),
+ *              placed by the agent or, on a number set to `stream`, a caller's
  *   forward    an inbound call is transferred to another number
  *   voicemail  an inbound call hears a greeting and leaves a recording, whose
  *              transcript reaches the agent as a message
@@ -303,15 +304,17 @@ async function answerIncomingCall(account: PhoneNumberAccount, payload: Record<s
     callLegId: typeof payload.call_leg_id === 'string' ? payload.call_leg_id : null,
     sessionId: null,
   });
-  const state = callState(call);
+  const live = mode === 'agent' || mode === 'stream';
+  const state: PhoneClientState = { ...callState(call), ...(mode === 'stream' ? { sp: account.streamPort, sh: account.streamPath } : {}) };
   const answer = {
     client_state: encodeClientState(state),
     ...(phoneWebhookUrl() ? { webhook_url: phoneWebhookUrl(), webhook_url_method: 'POST' } : {}),
-    ...(mode === 'agent' ? telnyxStreamParams(phoneMediaUrl(state)) : {}),
+    ...(live ? telnyxStreamParams(phoneMediaUrl(state)) : {}),
   };
-  if (mode === 'agent') {
+  if (live) {
     // The conversation's session hears that a call started; the media bridge
-    // waits for that session and connects the call to its voice.
+    // waits for that session and connects the call to its voice, or to its
+    // own server, retrying while that server starts.
     await emitIntegrationEvent(
       phoneEvent(projectId, 'phone.call.incoming', {
         number,
@@ -319,7 +322,10 @@ async function answerIncomingCall(account: PhoneNumberAccount, payload: Record<s
         message_id: `call-${cc}`,
         text: `Incoming phone call from ${from}.`,
         media: [],
-        call: { call_control_id: cc },
+        call:
+          mode === 'stream'
+            ? { call_control_id: cc, call_id: call.callId, mode, port: account.streamPort, path: account.streamPath }
+            : { call_control_id: cc, call_id: call.callId, mode },
       }),
     );
   }

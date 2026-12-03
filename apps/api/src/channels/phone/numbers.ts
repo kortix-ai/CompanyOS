@@ -23,8 +23,11 @@ export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type P
  */
 export const PHONE_CONNECTOR_SLUG = 'kortix_phone';
 
-/** What an inbound call does. */
-export type PhoneInboundCalls = 'agent' | 'forward' | 'voicemail' | 'reject';
+/**
+ * What an inbound call does. `stream`: the call's audio goes to a WebSocket
+ * server the agent runs in the caller's session (`streamPort`, `streamPath`).
+ */
+export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
 /** Who the agent may text and call first. `replies_only`: only people who texted or called the number. */
 export type PhoneOutbound = 'replies_only' | 'any';
 
@@ -49,6 +52,9 @@ export interface PhoneNumberAccount {
   inboundCalls: PhoneInboundCalls;
   /** Where `forward` sends a call, E.164. */
   forwardTo: string | null;
+  /** `stream`: the port and path of the agent's WebSocket server in its sandbox. */
+  streamPort: number;
+  streamPath: string;
   outbound: PhoneOutbound;
   /** What a voicemail greeting says; null uses the default. */
   greeting: string | null;
@@ -61,7 +67,9 @@ export interface PhoneNumberAccount {
 
 type ConnectionRow = typeof connectorConnections.$inferSelect;
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
+/** The port a stream call reaches when the number names none. */
+export const DEFAULT_STREAM_PORT = 8090;
 
 function toAccount(row: ConnectionRow): PhoneNumberAccount | null {
   const meta = (row.metadata ?? {}) as Record<string, unknown>;
@@ -86,6 +94,8 @@ function toAccount(row: ConnectionRow): PhoneNumberAccount | null {
     senderPolicy: normalizePhoneSenderPolicy((meta.sender_policy ?? null) as Partial<PhoneSenderPolicy> | null),
     inboundCalls: INBOUND_CALLS.includes(meta.inbound_calls as PhoneInboundCalls) ? (meta.inbound_calls as PhoneInboundCalls) : 'agent',
     forwardTo: str(meta.forward_to),
+    streamPort: typeof meta.stream_port === 'number' ? meta.stream_port : DEFAULT_STREAM_PORT,
+    streamPath: str(meta.stream_path) ?? '/',
     outbound: meta.outbound === 'any' ? 'any' : 'replies_only',
     greeting: str(meta.greeting),
     managed: meta.managed !== false,
@@ -287,6 +297,8 @@ export interface PhoneNumberPatch {
   senderPolicy?: PhoneSenderPolicy;
   inboundCalls?: PhoneInboundCalls;
   forwardTo?: string | null;
+  streamPort?: number;
+  streamPath?: string;
   outbound?: PhoneOutbound;
   greeting?: string | null;
   label?: string;
@@ -299,6 +311,8 @@ export async function updatePhoneNumberAccount(account: PhoneNumberAccount, patc
   if (patch.senderPolicy) metadata.sender_policy = patch.senderPolicy;
   if (patch.inboundCalls) metadata.inbound_calls = patch.inboundCalls;
   if (patch.forwardTo !== undefined) metadata.forward_to = patch.forwardTo;
+  if (patch.streamPort !== undefined) metadata.stream_port = patch.streamPort;
+  if (patch.streamPath !== undefined) metadata.stream_path = patch.streamPath;
   if (patch.outbound) metadata.outbound = patch.outbound;
   if (patch.greeting !== undefined) metadata.greeting = patch.greeting;
   await db

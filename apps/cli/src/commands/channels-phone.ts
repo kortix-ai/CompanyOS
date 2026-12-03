@@ -9,7 +9,7 @@ import type { ExtraFlags } from './channels.ts';
 // The phone channel (Telnyx). Each number is an account of the workspace's
 // `kortix_phone` connector. Routes: apps/api/src/projects/routes/channel-phone.ts.
 
-export type PhoneInboundCalls = 'agent' | 'forward' | 'voicemail' | 'reject';
+export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
 export type PhoneOutbound = 'replies_only' | 'any';
 
 export interface PhoneNumberView {
@@ -24,6 +24,8 @@ export interface PhoneNumberView {
   sender_policy: { mode: 'allow_all' | 'restricted'; allowed_numbers: string[] };
   inbound_calls: PhoneInboundCalls;
   forward_to: string | null;
+  stream_port?: number;
+  stream_path?: string;
   outbound: PhoneOutbound;
   greeting: string | null;
   /** kortix: on Kortix's Telnyx account, paid from credits; own: the workspace's own Telnyx account. */
@@ -51,7 +53,7 @@ interface AvailableNumber {
   features: string[];
 }
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
 const OUTBOUND: readonly PhoneOutbound[] = ['replies_only', 'any'];
 const NUMBER_TYPES = ['local', 'toll_free'] as const;
 const SEARCH_LIMIT_MAX = 50;
@@ -119,6 +121,16 @@ export function buildPhonePatch(extra: ExtraFlags): { body: Record<string, unkno
   }
   if (extra.noForwardTo) body.forward_to = null;
 
+  if (extra.streamPort !== undefined) {
+    const port = Number(extra.streamPort);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return { error: `--stream-port "${extra.streamPort}" is not a port from 1024 to 65535.` };
+    body.stream_port = port;
+  }
+  if (extra.streamPath !== undefined) {
+    if (!extra.streamPath.startsWith('/')) return { error: `--stream-path "${extra.streamPath}" must start with /.` };
+    body.stream_path = extra.streamPath;
+  }
+
   if (extra.outbound !== undefined) {
     if (!OUTBOUND.includes(extra.outbound as PhoneOutbound)) return { error: `--outbound is ${OUTBOUND.join(' or ')}.` };
     body.outbound = extra.outbound;
@@ -154,6 +166,7 @@ function sendersLabel(n: PhoneNumberView): string {
 }
 
 function callsLabel(n: PhoneNumberView): string {
+  if (n.inbound_calls === 'stream') return `stream → :${n.stream_port ?? 8090}${n.stream_path ?? '/'}`;
   return n.inbound_calls === 'forward' ? `forward → ${n.forward_to ?? '(no number)'}` : n.inbound_calls;
 }
 
@@ -286,7 +299,7 @@ export async function phoneCommand(
   if (patch && 'error' in patch) return fail(patch.error);
   if (patch && Object.keys(patch.body).length === 0) {
     return fail(
-      'Pass at least one of --agent, --no-agent, --inbound-calls, --forward-to, --no-forward-to, --outbound, --greeting, --no-greeting, --allow, --allow-all, --label.',
+      'Pass at least one of --agent, --no-agent, --inbound-calls, --stream-port, --stream-path, --forward-to, --no-forward-to, --outbound, --greeting, --no-greeting, --allow, --allow-all, --label.',
     );
   }
 

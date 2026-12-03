@@ -373,7 +373,9 @@ export interface TelnyxCallLeg {
 export function telnyxStreamParams(url: string) {
   return {
     stream_url: url,
-    stream_track: 'both_tracks',
+    // Only the caller's audio: with both_tracks the audio played to the caller came back in the stream unmarked,
+    // and a stream server heard its own voice as the caller's (2026-12-03).
+    stream_track: 'inbound_track',
     stream_bidirectional_mode: 'rtp',
     stream_bidirectional_codec: 'L16',
     stream_bidirectional_sampling_rate: 16000,

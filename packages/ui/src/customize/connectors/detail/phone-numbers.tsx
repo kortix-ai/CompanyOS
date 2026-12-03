@@ -348,9 +348,9 @@ export function AddPhoneNumberDialog({
   );
 }
 
-const CALL_MODES = ['agent', 'forward', 'voicemail', 'reject'] as const;
+const CALL_MODES = ['agent', 'stream', 'forward', 'voicemail', 'reject'] as const;
 type CallMode = (typeof CALL_MODES)[number];
-const CALL_MODE_KEY = { agent: 'callsAgent', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
+const CALL_MODE_KEY = { agent: 'callsAgent', stream: 'callsStream', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
 
 /** One number's settings: what a call does, who reaches the agent, who the agent may contact first. */
 export function PhoneNumberSettingsDialog({
@@ -368,6 +368,7 @@ export function PhoneNumberSettingsDialog({
   const update = useUpdatePhoneNumber();
   const [calls, setCalls] = useState<CallMode>('agent');
   const [forwardTo, setForwardTo] = useState('');
+  const [streamPort, setStreamPort] = useState('8090');
   const [greeting, setGreeting] = useState('');
   const [outbound, setOutbound] = useState<'replies_only' | 'any'>('replies_only');
   const [allowed, setAllowed] = useState('');
@@ -378,6 +379,7 @@ export function PhoneNumberSettingsDialog({
     setSyncedId(number.connection_id);
     setCalls(number.inbound_calls);
     setForwardTo(number.forward_to ?? '');
+    setStreamPort(String(number.stream_port ?? 8090));
     setGreeting(number.greeting ?? '');
     setOutbound(number.outbound);
     setAllowed(number.sender_policy.allowed_numbers.join('\n'));
@@ -397,12 +399,15 @@ export function PhoneNumberSettingsDialog({
     }
     const forward = calls === 'forward' ? toE164(forwardTo) : null;
     if (calls === 'forward' && !forward) return setError(t('invalidNumber', { value: forwardTo || '—' }));
+    const port = Number(streamPort);
+    if (calls === 'stream' && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) return setError(t('invalidPort', { value: streamPort || '—' }));
     update.mutate(
       {
         projectId,
         connectionId: number.connection_id,
         inbound_calls: calls,
         forward_to: forward,
+        ...(calls === 'stream' ? { stream_port: port } : {}),
         greeting: greeting.trim() || null,
         outbound,
         sender_policy: { mode: allowedNumbers.length > 0 ? 'restricted' : 'allow_all', allowed_numbers: allowedNumbers },
@@ -437,6 +442,13 @@ export function PhoneNumberSettingsDialog({
             <Field>
               <Label htmlFor="phone-forward-to">{t('forwardTo')}</Label>
               <Input id="phone-forward-to" inputMode="tel" value={forwardTo} onChange={(e) => setForwardTo(e.target.value)} placeholder="+14155550123" />
+            </Field>
+          ) : null}
+          {calls === 'stream' ? (
+            <Field>
+              <Label htmlFor="phone-stream-port">{t('streamPort')}</Label>
+              <Input id="phone-stream-port" inputMode="numeric" value={streamPort} onChange={(e) => setStreamPort(e.target.value)} placeholder="8090" />
+              <p className="text-muted-foreground text-xs">{t('streamPortHelp')}</p>
             </Field>
           ) : null}
           {calls === 'voicemail' ? (

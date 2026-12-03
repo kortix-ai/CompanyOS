@@ -289,7 +289,9 @@ function callNote(mode: string): string {
   if (mode === 'agent') {
     return 'Your call voice talks on this call once they answer; its lines appear in this session. Text you write is not spoken: to say exact words, use voice_say. Your turn goes on after the call ends.';
   }
-  if (mode === 'stream') return 'Kortix connects the call audio to your WebSocket server in this sandbox once they answer (PCM16LE, 16 kHz).';
+  if (mode === 'stream') {
+    return 'Kortix connects the call audio to your WebSocket server in this sandbox once they answer (PCM16LE, 16 kHz). Speech without installing models: POST http://127.0.0.1:6902/speech {"speak":{"text":"…","format":"wav"}} saves your voice as a 24 kHz WAV and returns its path; {"transcribe":{"file":"/path/to.wav"}} returns the words of an audio file.';
+  }
   return 'Drive the call with say, play, send_dtmf, transfer and hangup. get_call shows its status.';
 }
 
@@ -305,6 +307,7 @@ function numberView(a: PhoneNumberAccount) {
     agent: a.agentName,
     inbound_calls: a.inboundCalls,
     forward_to: a.forwardTo,
+    ...(a.inboundCalls === 'stream' ? { stream_port: a.streamPort, stream_path: a.streamPath } : {}),
     outbound: a.outbound,
     sender_policy: { mode: a.senderPolicy.mode, allowed_numbers: a.senderPolicy.allowedNumbers },
   };

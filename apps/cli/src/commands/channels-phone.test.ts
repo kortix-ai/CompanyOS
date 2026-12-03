@@ -66,6 +66,14 @@ describe('buildPhonePatch: only the fields the caller named', () => {
     expect(buildPhonePatch({ ...NO_FLAGS, greeting: '' })).toEqual({ body: { greeting: null } });
   });
 
+  test('stream mode carries the server port and path', () => {
+    expect(buildPhonePatch({ ...NO_FLAGS, inboundCalls: 'stream', streamPort: '9000', streamPath: '/call' })).toEqual({
+      body: { inbound_calls: 'stream', stream_port: 9000, stream_path: '/call' },
+    });
+    expect(buildPhonePatch({ ...NO_FLAGS, streamPort: '80' })).toHaveProperty('error');
+    expect(buildPhonePatch({ ...NO_FLAGS, streamPath: 'call' })).toHaveProperty('error');
+  });
+
   test('refuses an unknown mode, an invalid number and contradicting flags', () => {
     expect(buildPhonePatch({ ...NO_FLAGS, inboundCalls: 'ring' })).toHaveProperty('error');
     expect(buildPhonePatch({ ...NO_FLAGS, outbound: 'all' })).toHaveProperty('error');

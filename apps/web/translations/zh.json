@@ -22969,7 +22969,9 @@
     "vaultDone": "完成",
     "vaultHas2faCounter": "2FA（计数器）",
     "vaultSavedByAgent": "由 {agent} 保存",
-    "vaultMyKortix": "My Kortix（你的）"
+    "vaultMyKortix": "My Kortix（你的）",
+    "vaultTabsLabel": "条目详情",
+    "vaultNameHint": "没有网站的笔记需要名称：智能体凭名称找到笔记。"
   },
   "connectMcp": {
     "title": "通过 MCP 连接 Kortix",

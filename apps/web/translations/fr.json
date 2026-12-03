@@ -22969,7 +22969,9 @@
     "vaultDone": "Terminé",
     "vaultHas2faCounter": "2FA (compteur)",
     "vaultSavedByAgent": "Enregistré par {agent}",
-    "vaultMyKortix": "My Kortix (le vôtre)"
+    "vaultMyKortix": "My Kortix (le vôtre)",
+    "vaultTabsLabel": "Détails de l'élément",
+    "vaultNameHint": "Requis pour une note sans site : l'agent retrouve la note grâce à lui."
   },
   "connectMcp": {
     "title": "Connecter Kortix via MCP",

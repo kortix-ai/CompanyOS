@@ -22969,7 +22969,9 @@
     "vaultDone": "Gotovo",
     "vaultHas2faCounter": "2FA (brojač)",
     "vaultSavedByAgent": "Sačuvao {agent}",
-    "vaultMyKortix": "My Kortix (tvoj)"
+    "vaultMyKortix": "My Kortix (tvoj)",
+    "vaultTabsLabel": "Detalji stavke",
+    "vaultNameHint": "Potrebno za belešku bez sajta: agent po njemu pronalazi belešku."
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",

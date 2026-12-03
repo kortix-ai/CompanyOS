@@ -22969,7 +22969,9 @@
     "vaultDone": "Fertig",
     "vaultHas2faCounter": "2FA (Zähler)",
     "vaultSavedByAgent": "Gespeichert von {agent}",
-    "vaultMyKortix": "My Kortix (deins)"
+    "vaultMyKortix": "My Kortix (deins)",
+    "vaultTabsLabel": "Eintragsdetails",
+    "vaultNameHint": "Nötig für eine Notiz ohne Website: Der Agent findet die Notiz darüber."
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",

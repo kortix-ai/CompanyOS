@@ -205,7 +205,7 @@ export function VaultItemDialog({
             >
               <ModalBody className="max-h-[60vh] overflow-y-auto pt-1">
                 <Tabs value={tab} onValueChange={setTab}>
-                  <TabsList className="mb-4">
+                  <TabsList variant="segmented" className="mb-4 w-full" aria-label={t('vaultTabsLabel')}>
                     <TabsTrigger value="login">{t('vaultTabLogin')}</TabsTrigger>
                     <TabsTrigger value="twofa">{t('vaultTabTwoFactor')}</TabsTrigger>
                     <TabsTrigger value="more">{t('vaultTabNoteFields')}</TabsTrigger>
@@ -218,12 +218,6 @@ export function VaultItemDialog({
                         <Input id="vault-site" value={draft.site} placeholder={t('vaultSitePlaceholder')} onChange={(e) => set({ site: e.target.value })} autoFocus />
                         <FieldDescription>{t('vaultSiteHint')}</FieldDescription>
                       </Field>
-                      {site ? null : (
-                        <Field>
-                          <FieldLabel htmlFor="vault-name">{t('vaultName')}</FieldLabel>
-                          <Input id="vault-name" value={draft.name} placeholder={t('vaultNamePlaceholder')} onChange={(e) => set({ name: e.target.value })} />
-                        </Field>
-                      )}
                       <Field>
                         <FieldLabel htmlFor="vault-login">{t('vaultLogin')}</FieldLabel>
                         <Input id="vault-login" value={draft.login} placeholder={t('vaultLoginPlaceholder')} onChange={(e) => set({ login: e.target.value })} />
@@ -316,6 +310,14 @@ export function VaultItemDialog({
 
                   <TabsContent value="more">
                     <FieldGroup>
+                      {site ? null : (
+                        // A note with no site is found by its name.
+                        <Field>
+                          <FieldLabel htmlFor="vault-name">{t('vaultName')}</FieldLabel>
+                          <Input id="vault-name" value={draft.name} placeholder={t('vaultNamePlaceholder')} onChange={(e) => set({ name: e.target.value })} />
+                          <FieldDescription>{t('vaultNameHint')}</FieldDescription>
+                        </Field>
+                      )}
                       <Field>
                         <FieldLabel htmlFor="vault-note">{t('vaultNote')}</FieldLabel>
                         <Textarea

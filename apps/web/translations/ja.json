@@ -22969,7 +22969,9 @@
     "vaultDone": "完了",
     "vaultHas2faCounter": "2FA（カウンター）",
     "vaultSavedByAgent": "{agent} が保存",
-    "vaultMyKortix": "My Kortix（あなた専用）"
+    "vaultMyKortix": "My Kortix（あなた専用）",
+    "vaultTabsLabel": "項目の詳細",
+    "vaultNameHint": "サイトのないメモに必要です。エージェントはこの名前でメモを見つけます。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",

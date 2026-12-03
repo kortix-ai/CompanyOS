@@ -74,6 +74,25 @@ describe('terminal theme catalog', () => {
     }
   });
 
+  // KRTX-5394: a docked ask's tray is `bg-card` because `--sidebar` equals
+  // `--background` in most palettes, which hid the tray. A palette whose card
+  // equals its page would hide it again.
+  test('every palette paints --card apart from --background (the docked ask tray)', () => {
+    const globals = readFileSync(join(import.meta.dir, '../app/globals.css'), 'utf8');
+    const kortix = [...KORTIX_LIGHT_THEME_IDS, ...KORTIX_DARK_THEME_IDS].map((id) => {
+      const start = globals.indexOf(`[data-theme-preview='${id}'] {`);
+      expect(start).toBeGreaterThan(-1);
+      return globals.slice(start, globals.indexOf('}', start));
+    });
+    const blocks = [...kortix, ...TERMINAL_THEMES.map(blockFor)];
+    expect(blocks).toHaveLength(4 + TERMINAL_TOTAL);
+    for (const block of blocks) {
+      const card = block.match(/--card:\s*([^;]+);/)?.[1];
+      expect(card).toBeDefined();
+      expect(card?.toLowerCase()).not.toBe(block.match(/--background:\s*([^;]+);/)?.[1].toLowerCase());
+    }
+  });
+
   test("every block's --background matches the JSON background", () => {
     for (const theme of TERMINAL_THEMES) {
       const block = blockFor(theme);

@@ -54,6 +54,21 @@ function borderedEdges(classes: string[]): string[] {
 }
 
 describe('a docked ask is an enclosed tray (KRTX-5394)', () => {
+  // `--sidebar` equals `--background` in most interface palettes, so a
+  // `bg-sidebar` tray had no fill of its own. Every layer paints `bg-card`.
+  test('every layer of the tray paints the card fill', () => {
+    const layers = [
+      classOf(render(null), 'data-composer-strip="true"'),
+      classOf(render('waking'), 'role="status"'),
+      COMPOSER_DOCK_TRAY_BOTTOM_CLASS.split(/\s+/),
+      COMPOSER_DOCK_TRAY_CLASS.split(/\s+/),
+    ];
+    for (const layer of layers) {
+      expect(layer).toContain('bg-card');
+      expect(layer).not.toContain('bg-sidebar');
+    }
+  });
+
   test('the strip that holds the ask draws its top and sides, open toward the card', () => {
     const strip = classOf(render(null), 'data-composer-strip="true"');
     expect(borderedEdges(strip)).toEqual(['top', 'right', 'left']);

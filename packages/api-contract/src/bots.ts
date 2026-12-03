@@ -6,18 +6,23 @@
  * default), keeps memory, and does work by starting child sessions that report
  * results back to it.
  *
- * Visibility follows the place, power follows the Bot:
- * - Each person has ONE private chat with a Bot (`BotChat`). Only that person
- *   reads it. The chat maps to one current session; the API replaces it when
- *   the session can no longer continue (`generation` + 1).
+ * D1. One chat per Bot (`BotChat`). Under the hood the chat is one current
+ *   session at a time; the API replaces it when the session can no longer
+ *   continue (`generation` + 1) and keeps the older ones
+ *   (`previous_session_ids`). There is no other conversation entity.
+ * D2. Private by default, shareable. `visibility: 'private'` (default) means
+ *   the owner and the invited members (`BotMember`: people or groups) use the
+ *   Bot; `'workspace'` means every workspace member does. Everyone who uses
+ *   the Bot posts in the same chat, and the Bot replies to every message.
+ * D5. Memory has two layers: the shared `bot:<id>` and the caller's personal
+ *   `bot:<id>:me` (`BOT_MEMORY_LAYER_KEY_RE`).
  * - Shared work happens in Channels (code name: space). A Bot joins a Channel
  *   as a member (`BotChannel`); every member of the Channel sees that work.
- * - `visibility: 'private'` means only the owner can use the Bot;
- *   `'workspace'` means every workspace member can use it.
- * - `configure` (edit instructions, agent, channels, archive) belongs to the
- *   owner and to workspace admins. `share` (change visibility) is the same set.
- * - Admins see a Bot's setup and its runs (`BotRun`), never another person's
- *   private chat content.
+ * - `configure` (edit instructions, agent, channels, members, archive)
+ *   belongs to the owner and to workspace admins. `share` (change visibility)
+ *   is the same set.
+ * - Admins configure a Bot; they read its chat only as a member (or through
+ *   account session oversight).
  *
  * Errors: `404 bot_not_found` (missing, archived for a non-configurer, or not
  * visible to the caller), `403 bot_forbidden` (visible but the action needs a
@@ -36,6 +41,10 @@ export const BOT_LIMITS = {
   list_max: 200,
   /** Most connector slugs in `blocked_connectors`. */
   blocked_connectors_max: 128,
+  /** Most member grants (`BotMember`) on one Bot. */
+  members_max: 100,
+  /** Most older sessions listed in `BotChat.previous_session_ids`. */
+  previous_sessions_max: 20,
 } as const;
 
 /**
@@ -124,19 +133,37 @@ export const BotUpdateInputSchema = BotCreateInputSchema.partial().extend({
 export type BotUpdateInput = z.infer<typeof BotUpdateInputSchema>;
 
 /**
- * The caller's private chat with a Bot. `POST .../bots/:botId/chat` gets or
- * creates it and returns the session to open with `useSession`.
+ * The Bot's one chat, shared by everyone who uses the Bot (D1).
+ * `POST .../bots/:botId/chat` gets or creates it and returns the session to
+ * open with `useSession`.
  */
 export const BotChatSchema = z.object({
   bot_id: z.string(),
-  user_id: z.string(),
+  /** The current session. */
   session_id: z.string(),
   /** Starts at 1; +1 each time the API replaces a session that can no longer continue. */
   generation: z.number().int().positive(),
-  created_at: z.string(),
-  updated_at: z.string(),
+  /** The chat's older sessions, newest first, at most `BOT_LIMITS.previous_sessions_max`; read-only history. */
+  previous_session_ids: z.array(z.string()),
+  /** People in the chat: 1 (the owner) + the member grants (a group counts once); for `workspace`, the workspace's member count. */
+  member_count: z.number().int().nonnegative(),
 });
 export type BotChat = z.infer<typeof BotChatSchema>;
+
+/**
+ * One grant to use a private Bot: a person (`member`, a user id) or an IAM
+ * group (`group`, a group id). Owner and admins manage grants (`share`).
+ */
+export const BotMemberSchema = z.object({
+  principal_type: z.enum(['member', 'group']),
+  principal_id: z.string(),
+  added_by_user_id: z.string(),
+  created_at: z.string(),
+});
+export type BotMember = z.infer<typeof BotMemberSchema>;
+
+export const BotMemberListResponseSchema = z.object({ members: z.array(BotMemberSchema) });
+export type BotMemberListResponse = z.infer<typeof BotMemberListResponseSchema>;
 
 export const BotRunTriggerSchema = z.enum(['chat', 'channel', 'child', 'schedule']);
 export type BotRunTrigger = z.infer<typeof BotRunTriggerSchema>;
@@ -249,6 +276,9 @@ export type BotChannelListResponse = z.infer<typeof BotChannelListResponseSchema
  * - `GET    /bots/:botId/channels`               → BotChannelListResponse
  * - `PUT    /bots/:botId/channels/:spaceId`      → BotChannel (configure + member of the channel)
  * - `DELETE /bots/:botId/channels/:spaceId`      → 204 (configure)
+ * - `GET    /bots/:botId/members`                → BotMemberListResponse (use or share)
+ * - `PUT    /bots/:botId/members/:principalType/:principalId`    → BotMember (share; idempotent)
+ * - `DELETE /bots/:botId/members/:principalType/:principalId`    → 204 (share, or the member themselves)
  */
 export const BOT_ROUTES = {
   list: '/bots',
@@ -263,4 +293,6 @@ export const BOT_ROUTES = {
   inboxResolve: '/bots/:botId/inbox/:itemId/resolve',
   channels: '/bots/:botId/channels',
   channel: '/bots/:botId/channels/:spaceId',
+  members: '/bots/:botId/members',
+  member: '/bots/:botId/members/:principalType/:principalId',
 } as const;

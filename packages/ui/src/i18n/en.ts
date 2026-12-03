@@ -1195,7 +1195,7 @@ const catalog = {
       "more": "More",
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
-      "appsEmpty": "No apps yet",
+      "appsEmpty": "No artifacts yet",
       "goalsEmpty": "No goals yet",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
@@ -1452,7 +1452,7 @@ const catalog = {
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Search apps",
+    "searchApps": "Search artifacts",
     "appsNoMatches": "No matches",
     "spaces": {
       "channels": "Channels",
@@ -9069,7 +9069,7 @@ const catalog = {
     "folderActions": "Actions for {name}",
     "deleteFolder": "Delete folder",
     "deleteFolderTitle": "Delete “{name}”?",
-    "deleteFolderHint": "Its subfolders and artifacts move up one level. Their files and links stay available.",
+    "deleteFolderHint": "Its subfolders, artifacts and Apps move up one level. Their files and links stay available.",
     "folderDeleted": "Folder deleted",
     "folderDeleteFailed": "Could not delete the folder. Try again.",
     "folderNavigation": "Artifact folders",
@@ -9115,6 +9115,7 @@ const catalog = {
       "public": "Anyone with the link, without signing in."
     },
     "actions": "Actions",
+    "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -9334,6 +9335,7 @@ const catalog = {
     "typeLocal": "Local",
     "typeTollFree": "Toll-free",
     "areaCode": "Area code",
+    "areaCodePlaceholder": "e.g. 415",
     "search": "Search",
     "noMatches": "No numbers match. Try another area code.",
     "pickNumber": "Pick a number",
@@ -9347,6 +9349,7 @@ const catalog = {
     "callsLabel": "Calls to this number",
     "callsAgent": "The agent answers",
     "callsStream": "Stream to the agent's own server",
+    "callsSocket": "Give the agent a WebSocket URL to the call's audio",
     "callsForward": "Forward to another number",
     "callsVoicemail": "Take a voicemail",
     "callsReject": "Refuse the call",
@@ -9355,6 +9358,18 @@ const catalog = {
     "streamPortHelp": "The call's audio goes to a WebSocket server your agent runs in its session on this port (PCM16, 16 kHz).",
     "greeting": "Voicemail greeting",
     "greetingPlaceholder": "Hi, you reached us. Leave a message after the tone.",
+    "voiceSection": "Call voice",
+    "voiceSectionHint": "How the agent sounds when it answers or places a call. Empty fields keep the defaults.",
+    "voiceLanguage": "Language",
+    "voiceVoice": "Voice",
+    "voiceDefault": "Default",
+    "voiceName": "Name",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Greeting",
+    "voiceGreetingPlaceholder": "Thanks for calling. How can I help?",
+    "voiceGreetingHint": "Said right after the agent says it is an AI voice assistant.",
+    "voiceStyle": "Style",
+    "voiceStylePlaceholder": "Warm and brief. Ask for the caller's name first.",
     "outboundLabel": "First contact",
     "outboundReplies": "Replies only: the agent texts and calls only people who reached this number first",
     "outboundAny": "Any number: the agent may text and call anyone first",
@@ -9372,7 +9387,10 @@ const catalog = {
     "heroAddAnother": "Add another number",
     "heroStatus": "Live",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "priceLine": "{monthly} a month, {setup} to set up",
+    "priceMonthly": "{monthly} a month",
+    "autoPick": "Or add without searching: Kortix buys the cheapest available number, in the area code if you give one."
   },
   "connectorPolicySets": {
     "rulesFor": "Rules for",
@@ -11600,6 +11618,7 @@ const catalog = {
     "search": "Search Apps",
     "noMatch": "No App matches",
     "create": "Create app",
+    "createMenu": "Create",
     "viewLabel": "View",
     "viewGrid": "Grid",
     "viewList": "List",
@@ -11622,9 +11641,37 @@ const catalog = {
       "sheet": "Sheet",
       "doc": "Doc",
       "pdf": "PDF",
-      "page": "Page"
+      "page": "Page",
+      "folder": "Folder"
     },
-    "columnKind": "Kind"
+    "empty": {
+      "doc": {
+        "title": "No docs yet",
+        "description": "Docs and PDFs you make show up here."
+      },
+      "slides": {
+        "title": "No slides yet",
+        "description": "Decks you make show up here."
+      },
+      "sheet": {
+        "title": "No sheets yet",
+        "description": "Sheets you make show up here."
+      },
+      "page": {
+        "title": "No pages yet",
+        "description": "Web pages agents publish show up here."
+      },
+      "app": {
+        "title": "No Apps yet",
+        "description": "Apps agents deploy show up here."
+      }
+    },
+    "columnKind": "Kind",
+    "filterBy": "Filter: {scope}",
+    "library": "Library",
+    "createMore": "More ways to create",
+    "sortSection": "Sort by",
+    "showSection": "Show"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",

@@ -1727,7 +1727,7 @@
       "more": "その他",
       "pinTab": "タブを表示",
       "unpinTab": "タブを非表示",
-      "appsEmpty": "まだアプリはありません",
+      "appsEmpty": "まだアーティファクトはありません",
       "goalsEmpty": "まだ目標はありません",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
@@ -1984,7 +1984,7 @@
     },
     "drive": "ドライブ",
     "repo": "Repo",
-    "searchApps": "アプリを検索",
+    "searchApps": "アーティファクトを検索",
     "appsNoMatches": "一致するものはありません",
     "spaces": {
       "channels": "チャンネル",
@@ -25763,7 +25763,7 @@
     "folderActions": "{name}の操作",
     "deleteFolder": "フォルダーを削除",
     "deleteFolderTitle": "「{name}」を削除しますか？",
-    "deleteFolderHint": "サブフォルダとアーティファクトは 1 つ上の階層に移動します。ファイルとリンクは引き続き利用できます。",
+    "deleteFolderHint": "サブフォルダ、アーティファクト、アプリは 1 つ上の階層に移動します。ファイルとリンクは引き続き利用できます。",
     "folderDeleted": "フォルダーを削除しました",
     "folderDeleteFailed": "フォルダーを削除できませんでした。もう一度お試しください。",
     "folderNavigation": "アーティファクトのフォルダー",
@@ -25805,6 +25805,7 @@
       "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
     },
     "actions": "アクション",
+    "actionsFor": "{name} の操作",
     "openNewTab": "新しいタブで開く",
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
@@ -26028,6 +26029,7 @@
     "typeLocal": "市外局番",
     "typeTollFree": "フリーダイヤル",
     "areaCode": "市外局番",
+    "areaCodePlaceholder": "例: 415",
     "search": "検索",
     "noMatches": "一致する番号がありません。別の市外局番を試してください。",
     "pickNumber": "番号を選択",
@@ -26041,6 +26043,7 @@
     "callsLabel": "この番号への着信",
     "callsAgent": "エージェントが応答",
     "callsStream": "エージェント自身のサーバーにストリーム",
+    "callsSocket": "通話音声の WebSocket URL をエージェントに渡す",
     "callsForward": "別の番号に転送",
     "callsVoicemail": "留守番電話",
     "callsReject": "着信を拒否",
@@ -26049,6 +26052,18 @@
     "streamPortHelp": "通話の音声は、エージェントがセッション内のこのポートで動かす WebSocket サーバーに送られます (PCM16、16 kHz)。",
     "greeting": "留守番電話の応答メッセージ",
     "greetingPlaceholder": "お電話ありがとうございます。発信音のあとにメッセージをどうぞ。",
+    "voiceSection": "通話の音声",
+    "voiceSectionHint": "エージェントが電話に出るときや発信するときの話し方です。空欄の項目は既定値のままです。",
+    "voiceLanguage": "言語",
+    "voiceVoice": "音声",
+    "voiceDefault": "既定",
+    "voiceName": "名前",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "あいさつ",
+    "voiceGreetingPlaceholder": "お電話ありがとうございます。ご用件をどうぞ。",
+    "voiceGreetingHint": "エージェントが AI 音声アシスタントであると伝えた直後に話します。",
+    "voiceStyle": "スタイル",
+    "voiceStylePlaceholder": "温かく簡潔に。最初に相手の名前を尋ねる。",
     "outboundLabel": "最初の連絡",
     "outboundReplies": "返信のみ: エージェントは先にこの番号へ連絡した人にだけ SMS と電話をします",
     "outboundAny": "すべての番号: エージェントは誰にでも先に SMS と電話ができます",
@@ -26066,7 +26081,10 @@
     "heroAddAnother": "番号をもう1つ追加",
     "heroStatus": "稼働中",
     "cancel": "キャンセル",
-    "save": "保存"
+    "save": "保存",
+    "priceLine": "月額 {monthly}、初期費用 {setup}",
+    "priceMonthly": "月額 {monthly}",
+    "autoPick": "検索せずに追加することもできます。Kortix が利用可能な最安の番号を購入します（市外局番を指定した場合はその中から）。"
   },
   "connectorPolicySets": {
     "rulesFor": "ルールの対象",
@@ -28404,6 +28422,7 @@
     "search": "アプリを検索",
     "noMatch": "一致するアプリはありません",
     "create": "アプリを作成",
+    "createMenu": "作成",
     "viewLabel": "表示",
     "viewGrid": "グリッド",
     "viewList": "リスト",
@@ -28426,9 +28445,37 @@
       "sheet": "シート",
       "doc": "ドキュメント",
       "pdf": "PDF",
-      "page": "ページ"
+      "page": "ページ",
+      "folder": "フォルダ"
     },
-    "columnKind": "種類"
+    "empty": {
+      "doc": {
+        "title": "まだドキュメントはありません",
+        "description": "作成したドキュメントと PDF がここに表示されます。"
+      },
+      "slides": {
+        "title": "まだスライドはありません",
+        "description": "作成したスライドがここに表示されます。"
+      },
+      "sheet": {
+        "title": "まだシートはありません",
+        "description": "作成したシートがここに表示されます。"
+      },
+      "page": {
+        "title": "まだページはありません",
+        "description": "エージェントが公開した Web ページがここに表示されます。"
+      },
+      "app": {
+        "title": "まだアプリはありません",
+        "description": "エージェントがデプロイしたアプリがここに表示されます。"
+      }
+    },
+    "columnKind": "種類",
+    "filterBy": "フィルター: {scope}",
+    "library": "ライブラリ",
+    "createMore": "その他の作成オプション",
+    "sortSection": "並べ替え",
+    "showSection": "表示"
   },
   "helpMenu": {
     "trigger": "ヘルプ",

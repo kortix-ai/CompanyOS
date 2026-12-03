@@ -1727,7 +1727,7 @@
       "more": "Mehr",
       "pinTab": "Tab anzeigen",
       "unpinTab": "Tab ausblenden",
-      "appsEmpty": "Noch keine Apps",
+      "appsEmpty": "Noch keine Artefakte",
       "goalsEmpty": "Noch keine Ziele",
       "searchGoals": "Ziele suchen",
       "noMatches": "Keine Treffer",
@@ -1984,7 +1984,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Apps durchsuchen",
+    "searchApps": "Artefakte durchsuchen",
     "appsNoMatches": "Keine Treffer",
     "spaces": {
       "channels": "Kanäle",
@@ -25763,7 +25763,7 @@
     "folderActions": "Aktionen für {name}",
     "deleteFolder": "Ordner löschen",
     "deleteFolderTitle": "„{name}“ löschen?",
-    "deleteFolderHint": "Unterordner und Artefakte rücken eine Ebene nach oben. Dateien und Links bleiben verfügbar.",
+    "deleteFolderHint": "Unterordner, Artefakte und Apps rücken eine Ebene nach oben. Dateien und Links bleiben verfügbar.",
     "folderDeleted": "Ordner gelöscht",
     "folderDeleteFailed": "Ordner konnte nicht gelöscht werden. Erneut versuchen.",
     "folderNavigation": "Artefaktordner",
@@ -25805,6 +25805,7 @@
       "public": "Alle mit dem Link, ohne Anmeldung."
     },
     "actions": "Aktionen",
+    "actionsFor": "Aktionen für {name}",
     "openNewTab": "In neuem Tab öffnen",
     "pin": "Anheften",
     "unpin": "Lösen",
@@ -26028,6 +26029,7 @@
     "typeLocal": "Lokal",
     "typeTollFree": "Gebührenfrei",
     "areaCode": "Vorwahl",
+    "areaCodePlaceholder": "z. B. 415",
     "search": "Suchen",
     "noMatches": "Keine passenden Nummern. Versuche eine andere Vorwahl.",
     "pickNumber": "Nummer wählen",
@@ -26041,6 +26043,7 @@
     "callsLabel": "Anrufe an diese Nummer",
     "callsAgent": "Der Agent nimmt ab",
     "callsStream": "An den eigenen Server des Agenten streamen",
+    "callsSocket": "Dem Agenten eine WebSocket-URL zum Audio des Anrufs geben",
     "callsForward": "An eine andere Nummer weiterleiten",
     "callsVoicemail": "Mailbox",
     "callsReject": "Anruf ablehnen",
@@ -26049,6 +26052,18 @@
     "streamPortHelp": "Der Ton des Anrufs geht an einen WebSocket-Server, den dein Agent in seiner Sitzung auf diesem Port betreibt (PCM16, 16 kHz).",
     "greeting": "Mailbox-Ansage",
     "greetingPlaceholder": "Hallo, Sie haben uns erreicht. Hinterlassen Sie nach dem Ton eine Nachricht.",
+    "voiceSection": "Anrufstimme",
+    "voiceSectionHint": "Wie der Agent klingt, wenn er einen Anruf annimmt oder tätigt. Leere Felder behalten die Standardwerte.",
+    "voiceLanguage": "Sprache",
+    "voiceVoice": "Stimme",
+    "voiceDefault": "Standard",
+    "voiceName": "Name",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Begrüßung",
+    "voiceGreetingPlaceholder": "Danke für Ihren Anruf. Wie kann ich helfen?",
+    "voiceGreetingHint": "Wird direkt gesagt, nachdem der Agent sagt, dass er ein KI-Sprachassistent ist.",
+    "voiceStyle": "Stil",
+    "voiceStylePlaceholder": "Freundlich und knapp. Fragen Sie zuerst nach dem Namen.",
     "outboundLabel": "Erstkontakt",
     "outboundReplies": "Nur Antworten: Der Agent schreibt und ruft nur Menschen an, die diese Nummer zuerst kontaktiert haben",
     "outboundAny": "Jede Nummer: Der Agent darf jeden zuerst anschreiben und anrufen",
@@ -26066,7 +26081,10 @@
     "heroAddAnother": "Weitere Nummer hinzufügen",
     "heroStatus": "Aktiv",
     "cancel": "Abbrechen",
-    "save": "Speichern"
+    "save": "Speichern",
+    "priceLine": "{monthly} pro Monat, {setup} Einrichtung",
+    "priceMonthly": "{monthly} pro Monat",
+    "autoPick": "Oder ohne Suche hinzufügen: Kortix kauft die günstigste verfügbare Nummer, in der Vorwahl, falls angegeben."
   },
   "connectorPolicySets": {
     "rulesFor": "Regeln für",
@@ -28404,6 +28422,7 @@
     "search": "Apps suchen",
     "noMatch": "Keine App gefunden",
     "create": "App erstellen",
+    "createMenu": "Erstellen",
     "viewLabel": "Ansicht",
     "viewGrid": "Raster",
     "viewList": "Liste",
@@ -28426,9 +28445,37 @@
       "sheet": "Tabelle",
       "doc": "Dokument",
       "pdf": "PDF",
-      "page": "Seite"
+      "page": "Seite",
+      "folder": "Ordner"
     },
-    "columnKind": "Art"
+    "empty": {
+      "doc": {
+        "title": "Noch keine Dokumente",
+        "description": "Deine Dokumente und PDFs erscheinen hier."
+      },
+      "slides": {
+        "title": "Noch keine Folien",
+        "description": "Deine Präsentationen erscheinen hier."
+      },
+      "sheet": {
+        "title": "Noch keine Tabellen",
+        "description": "Deine Tabellen erscheinen hier."
+      },
+      "page": {
+        "title": "Noch keine Seiten",
+        "description": "Webseiten, die Agenten veröffentlichen, erscheinen hier."
+      },
+      "app": {
+        "title": "Noch keine Apps",
+        "description": "Apps, die Agenten bereitstellen, erscheinen hier."
+      }
+    },
+    "columnKind": "Art",
+    "filterBy": "Filter: {scope}",
+    "library": "Bibliothek",
+    "createMore": "Weitere Optionen zum Erstellen",
+    "sortSection": "Sortieren nach",
+    "showSection": "Anzeigen"
   },
   "helpMenu": {
     "trigger": "Hilfe",

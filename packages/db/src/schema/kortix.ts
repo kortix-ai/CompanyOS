@@ -3426,13 +3426,19 @@ export const phoneCalls = kortixSchema.table(
     number: varchar('number', { length: 20 }).notNull(),
     counterpart: varchar('counterpart', { length: 20 }).notNull(),
     direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
-    /** agent: the session's voice talks; stream: audio to a client WebSocket; forward; voicemail. */
+    /** agent: the session's voice talks; stream: audio to a client WebSocket; socket: a client connects to the call's audio_url; forward; voicemail. */
     mode: varchar('mode', { length: 16 }).notNull(),
     status: varchar('status', { length: 16 }).notNull(),
     callControlId: text('call_control_id').notNull(),
     callSessionId: text('call_session_id'),
     callLegId: text('call_leg_id'),
     sessionId: text('session_id'),
+    /**
+     * socket mode: the private `host:port` of the API replica that holds the
+     * call's Telnyx media stream. A client on another replica is proxied there.
+     * Null on a one-process deployment (local, self-host).
+     */
+    mediaHost: text('media_host'),
     hangupCause: varchar('hangup_cause', { length: 64 }),
     /** human, machine or not_sure, when answering-machine detection ran. */
     answeredBy: varchar('answered_by', { length: 16 }),
@@ -6369,6 +6375,12 @@ export const apps = kortixSchema.table(
     externalUrl: text('external_url'),
     /** The external site allows framing (its X-Frame-Options / CSP frame-ancestors, read when the URL was set). */
     externalFrameable: boolean('external_frameable').default(false).notNull(),
+    /**
+     * The gallery folder the App is filed in (the folders artifacts use).
+     * Grouping only: it never changes who may open the App. Null: the root.
+     * Not in kortix.yaml: a deploy never moves an App between folders.
+     */
+    galleryFolderId: uuid('gallery_folder_id').references((): AnyPgColumn => artifactFolders.folderId, { onDelete: 'set null' }),
     lastRequestAt: timestamp('last_request_at', { withTimezone: true }),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -6397,6 +6409,7 @@ export const apps = kortixSchema.table(
       .where(sql`${table.deletedAt} IS NULL`),
     index('apps_account_idx').on(table.accountId),
     index('apps_route_key_idx').on(table.routeKey),
+    index('idx_apps_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   ],
 );
 

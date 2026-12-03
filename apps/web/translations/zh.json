@@ -1727,7 +1727,7 @@
       "more": "更多",
       "pinTab": "显示标签页",
       "unpinTab": "隐藏标签页",
-      "appsEmpty": "还没有应用",
+      "appsEmpty": "还没有工件",
       "goalsEmpty": "还没有目标",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
@@ -1984,7 +1984,7 @@
     },
     "drive": "云盘",
     "repo": "Repo",
-    "searchApps": "搜索应用",
+    "searchApps": "搜索工件",
     "appsNoMatches": "无匹配项",
     "spaces": {
       "channels": "频道",
@@ -25763,7 +25763,7 @@
     "folderActions": "{name}的操作",
     "deleteFolder": "删除文件夹",
     "deleteFolderTitle": "删除“{name}”？",
-    "deleteFolderHint": "其子文件夹和作品将上移一级。文件和链接仍可使用。",
+    "deleteFolderHint": "其子文件夹、工件和应用将上移一级。文件和链接仍可使用。",
     "folderDeleted": "文件夹已删除",
     "folderDeleteFailed": "无法删除文件夹，请重试。",
     "folderNavigation": "作品文件夹",
@@ -25805,6 +25805,7 @@
       "public": "任何拥有链接的人，无需登录。"
     },
     "actions": "操作",
+    "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
     "pin": "置顶",
     "unpin": "取消置顶",
@@ -26028,6 +26029,7 @@
     "typeLocal": "本地",
     "typeTollFree": "免费电话",
     "areaCode": "区号",
+    "areaCodePlaceholder": "例如 415",
     "search": "搜索",
     "noMatches": "没有匹配的号码。请换一个区号。",
     "pickNumber": "选择号码",
@@ -26041,6 +26043,7 @@
     "callsLabel": "打到这个号码的电话",
     "callsAgent": "由智能体接听",
     "callsStream": "串流到智能体自己的服务器",
+    "callsSocket": "给智能体一个通话音频的 WebSocket URL",
     "callsForward": "转接到其他号码",
     "callsVoicemail": "语音信箱",
     "callsReject": "拒接来电",
@@ -26049,6 +26052,18 @@
     "streamPortHelp": "通话音频会发送到智能体在其会话中于此端口运行的 WebSocket 服务器（PCM16，16 kHz）。",
     "greeting": "语音信箱问候语",
     "greetingPlaceholder": "你好，请在提示音后留言。",
+    "voiceSection": "通话语音",
+    "voiceSectionHint": "智能体接听或拨打电话时的声音。留空的字段保持默认值。",
+    "voiceLanguage": "语言",
+    "voiceVoice": "语音",
+    "voiceDefault": "默认",
+    "voiceName": "名称",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "问候语",
+    "voiceGreetingPlaceholder": "感谢来电。有什么可以帮您？",
+    "voiceGreetingHint": "在智能体说明自己是 AI 语音助手之后立即说出。",
+    "voiceStyle": "风格",
+    "voiceStylePlaceholder": "热情简洁。先询问来电者的姓名。",
     "outboundLabel": "首次联系",
     "outboundReplies": "仅回复：智能体只给先联系过这个号码的人发短信和打电话",
     "outboundAny": "任何号码：智能体可以主动给任何人发短信和打电话",
@@ -26066,7 +26081,10 @@
     "heroAddAnother": "再添加一个号码",
     "heroStatus": "运行中",
     "cancel": "取消",
-    "save": "保存"
+    "save": "保存",
+    "priceLine": "每月 {monthly}，开通费 {setup}",
+    "priceMonthly": "每月 {monthly}",
+    "autoPick": "也可以不搜索直接添加：Kortix 会购买最便宜的可用号码（如填写了区号则在该区号内）。"
   },
   "connectorPolicySets": {
     "rulesFor": "规则适用于",
@@ -28404,6 +28422,7 @@
     "search": "搜索应用",
     "noMatch": "没有匹配的应用",
     "create": "创建应用",
+    "createMenu": "创建",
     "viewLabel": "视图",
     "viewGrid": "网格",
     "viewList": "列表",
@@ -28426,9 +28445,37 @@
       "sheet": "表格",
       "doc": "文档",
       "pdf": "PDF",
-      "page": "页面"
+      "page": "页面",
+      "folder": "文件夹"
     },
-    "columnKind": "类型"
+    "empty": {
+      "doc": {
+        "title": "还没有文档",
+        "description": "你创建的文档和 PDF 会显示在这里。"
+      },
+      "slides": {
+        "title": "还没有幻灯片",
+        "description": "你创建的幻灯片会显示在这里。"
+      },
+      "sheet": {
+        "title": "还没有表格",
+        "description": "你创建的表格会显示在这里。"
+      },
+      "page": {
+        "title": "还没有页面",
+        "description": "智能体发布的网页会显示在这里。"
+      },
+      "app": {
+        "title": "还没有应用",
+        "description": "智能体部署的应用会显示在这里。"
+      }
+    },
+    "columnKind": "类型",
+    "filterBy": "筛选：{scope}",
+    "library": "资料库",
+    "createMore": "更多创建选项",
+    "sortSection": "排序方式",
+    "showSection": "显示"
   },
   "helpMenu": {
     "trigger": "帮助",

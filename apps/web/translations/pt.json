@@ -1727,7 +1727,7 @@
       "more": "Mais",
       "pinTab": "Mostrar aba",
       "unpinTab": "Ocultar aba",
-      "appsEmpty": "Ainda não há apps",
+      "appsEmpty": "Ainda não há artefatos",
       "goalsEmpty": "Ainda não há metas",
       "searchGoals": "Buscar metas",
       "noMatches": "Nenhum resultado",
@@ -1984,7 +1984,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Pesquisar apps",
+    "searchApps": "Pesquisar artefatos",
     "appsNoMatches": "Nenhum resultado",
     "spaces": {
       "channels": "Canais",
@@ -25763,7 +25763,7 @@
     "folderActions": "Ações para {name}",
     "deleteFolder": "Excluir pasta",
     "deleteFolderTitle": "Excluir “{name}”?",
-    "deleteFolderHint": "As subpastas e os artefatos sobem um nível. Os arquivos e links continuam disponíveis.",
+    "deleteFolderHint": "As subpastas, os artefatos e os aplicativos sobem um nível. Os arquivos e links continuam disponíveis.",
     "folderDeleted": "Pasta excluída",
     "folderDeleteFailed": "Não foi possível excluir a pasta. Tente novamente.",
     "folderNavigation": "Pastas de artefatos",
@@ -25805,6 +25805,7 @@
       "public": "Qualquer pessoa com o link, sem fazer login."
     },
     "actions": "Ações",
+    "actionsFor": "Ações para {name}",
     "openNewTab": "Abrir em nova guia",
     "pin": "Fixar",
     "unpin": "Desafixar",
@@ -26028,6 +26029,7 @@
     "typeLocal": "Local",
     "typeTollFree": "Gratuito",
     "areaCode": "Código de área",
+    "areaCodePlaceholder": "ex.: 415",
     "search": "Pesquisar",
     "noMatches": "Nenhum número corresponde. Tente outro código de área.",
     "pickNumber": "Escolha um número",
@@ -26041,6 +26043,7 @@
     "callsLabel": "Chamadas para este número",
     "callsAgent": "O agente atende",
     "callsStream": "Transmitir para o servidor do agente",
+    "callsSocket": "Dar ao agente uma URL WebSocket com o áudio da chamada",
     "callsForward": "Encaminhar para outro número",
     "callsVoicemail": "Correio de voz",
     "callsReject": "Recusar a chamada",
@@ -26049,6 +26052,18 @@
     "streamPortHelp": "O áudio da chamada vai para um servidor WebSocket que seu agente executa na sessão nesta porta (PCM16, 16 kHz).",
     "greeting": "Saudação do correio de voz",
     "greetingPlaceholder": "Olá, você ligou para nós. Deixe uma mensagem após o sinal.",
+    "voiceSection": "Voz da chamada",
+    "voiceSectionHint": "Como o agente soa quando atende ou faz uma chamada. Campos vazios mantêm os padrões.",
+    "voiceLanguage": "Idioma",
+    "voiceVoice": "Voz",
+    "voiceDefault": "Padrão",
+    "voiceName": "Nome",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Saudação",
+    "voiceGreetingPlaceholder": "Obrigado por ligar. Como posso ajudar?",
+    "voiceGreetingHint": "Dita logo depois de o agente dizer que é um assistente de voz com IA.",
+    "voiceStyle": "Estilo",
+    "voiceStylePlaceholder": "Cordial e breve. Pergunte primeiro o nome de quem liga.",
     "outboundLabel": "Primeiro contato",
     "outboundReplies": "Só respostas: o agente envia mensagens e liga só para quem contatou este número primeiro",
     "outboundAny": "Qualquer número: o agente pode enviar mensagens e ligar para qualquer pessoa primeiro",
@@ -26066,7 +26081,10 @@
     "heroAddAnother": "Adicionar outro número",
     "heroStatus": "Ativo",
     "cancel": "Cancelar",
-    "save": "Salvar"
+    "save": "Salvar",
+    "priceLine": "{monthly} por mês, {setup} de ativação",
+    "priceMonthly": "{monthly} por mês",
+    "autoPick": "Ou adicione sem pesquisar: a Kortix compra o número disponível mais barato, no código de área, se você informar um."
   },
   "connectorPolicySets": {
     "rulesFor": "Regras para",
@@ -28404,6 +28422,7 @@
     "search": "Buscar apps",
     "noMatch": "Nenhum app corresponde",
     "create": "Criar aplicativo",
+    "createMenu": "Criar",
     "viewLabel": "Exibição",
     "viewGrid": "Grade",
     "viewList": "Lista",
@@ -28426,9 +28445,37 @@
       "sheet": "Planilha",
       "doc": "Documento",
       "pdf": "PDF",
-      "page": "Página"
+      "page": "Página",
+      "folder": "Pasta"
     },
-    "columnKind": "Tipo"
+    "empty": {
+      "doc": {
+        "title": "Ainda não há documentos",
+        "description": "Seus documentos e PDFs aparecem aqui."
+      },
+      "slides": {
+        "title": "Ainda não há apresentações",
+        "description": "Suas apresentações aparecem aqui."
+      },
+      "sheet": {
+        "title": "Ainda não há planilhas",
+        "description": "Suas planilhas aparecem aqui."
+      },
+      "page": {
+        "title": "Ainda não há páginas",
+        "description": "As páginas web que os agentes publicam aparecem aqui."
+      },
+      "app": {
+        "title": "Ainda não há aplicativos",
+        "description": "Os aplicativos que os agentes implantam aparecem aqui."
+      }
+    },
+    "columnKind": "Tipo",
+    "filterBy": "Filtro: {scope}",
+    "library": "Biblioteca",
+    "createMore": "Mais opções de criação",
+    "sortSection": "Ordenar por",
+    "showSection": "Mostrar"
   },
   "helpMenu": {
     "trigger": "Ajuda",

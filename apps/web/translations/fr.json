@@ -1727,7 +1727,7 @@
       "more": "Plus",
       "pinTab": "Afficher l'onglet",
       "unpinTab": "Masquer l'onglet",
-      "appsEmpty": "Aucune app pour l’instant",
+      "appsEmpty": "Aucun artefact pour l’instant",
       "goalsEmpty": "Aucun objectif pour l’instant",
       "searchGoals": "Rechercher des objectifs",
       "noMatches": "Aucun résultat",
@@ -1984,7 +1984,7 @@
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Rechercher des apps",
+    "searchApps": "Rechercher des artefacts",
     "appsNoMatches": "Aucun résultat",
     "spaces": {
       "channels": "Canaux",
@@ -25763,7 +25763,7 @@
     "folderActions": "Actions pour {name}",
     "deleteFolder": "Supprimer le dossier",
     "deleteFolderTitle": "Supprimer « {name} » ?",
-    "deleteFolderHint": "Ses sous-dossiers et artefacts remontent d’un niveau. Les fichiers et les liens restent disponibles.",
+    "deleteFolderHint": "Ses sous-dossiers, artefacts et applications remontent d’un niveau. Les fichiers et les liens restent disponibles.",
     "folderDeleted": "Dossier supprimé",
     "folderDeleteFailed": "Impossible de supprimer le dossier. Réessayez.",
     "folderNavigation": "Dossiers d’artefacts",
@@ -25805,6 +25805,7 @@
       "public": "Toute personne disposant du lien, sans connexion."
     },
     "actions": "Actions",
+    "actionsFor": "Actions pour {name}",
     "openNewTab": "Ouvrir dans un nouvel onglet",
     "pin": "Épingler",
     "unpin": "Désépingler",
@@ -26028,6 +26029,7 @@
     "typeLocal": "Local",
     "typeTollFree": "Gratuit",
     "areaCode": "Indicatif régional",
+    "areaCodePlaceholder": "ex. 415",
     "search": "Rechercher",
     "noMatches": "Aucun numéro ne correspond. Essayez un autre indicatif.",
     "pickNumber": "Choisir un numéro",
@@ -26041,6 +26043,7 @@
     "callsLabel": "Appels vers ce numéro",
     "callsAgent": "L'agent répond",
     "callsStream": "Diffuser vers le serveur de l'agent",
+    "callsSocket": "Donner à l'agent une URL WebSocket vers l'audio de l'appel",
     "callsForward": "Renvoyer vers un autre numéro",
     "callsVoicemail": "Messagerie vocale",
     "callsReject": "Refuser l'appel",
@@ -26049,6 +26052,18 @@
     "streamPortHelp": "L'audio de l'appel est envoyé à un serveur WebSocket que votre agent exécute dans sa session sur ce port (PCM16, 16 kHz).",
     "greeting": "Annonce de la messagerie",
     "greetingPlaceholder": "Bonjour, vous êtes bien chez nous. Laissez un message après le bip.",
+    "voiceSection": "Voix d’appel",
+    "voiceSectionHint": "Comment l’agent sonne quand il répond ou passe un appel. Les champs vides gardent les valeurs par défaut.",
+    "voiceLanguage": "Langue",
+    "voiceVoice": "Voix",
+    "voiceDefault": "Par défaut",
+    "voiceName": "Nom",
+    "voiceNamePlaceholder": "Ava",
+    "voiceGreeting": "Message d’accueil",
+    "voiceGreetingPlaceholder": "Merci de votre appel. Comment puis-je vous aider ?",
+    "voiceGreetingHint": "Dit juste après que l’agent annonce être un assistant vocal IA.",
+    "voiceStyle": "Style",
+    "voiceStylePlaceholder": "Chaleureux et bref. Demander d’abord le nom de l’appelant.",
     "outboundLabel": "Premier contact",
     "outboundReplies": "Réponses seulement : l'agent écrit et appelle seulement les personnes qui ont contacté ce numéro en premier",
     "outboundAny": "Tout numéro : l'agent peut écrire et appeler n'importe qui en premier",
@@ -26066,7 +26081,10 @@
     "heroAddAnother": "Ajouter un autre numéro",
     "heroStatus": "Actif",
     "cancel": "Annuler",
-    "save": "Enregistrer"
+    "save": "Enregistrer",
+    "priceLine": "{monthly} par mois, {setup} de mise en service",
+    "priceMonthly": "{monthly} par mois",
+    "autoPick": "Ou ajoutez sans chercher : Kortix achète le numéro disponible le moins cher, dans l'indicatif indiqué le cas échéant."
   },
   "connectorPolicySets": {
     "rulesFor": "Règles pour",
@@ -28404,6 +28422,7 @@
     "search": "Rechercher des apps",
     "noMatch": "Aucune app ne correspond",
     "create": "Créer une application",
+    "createMenu": "Créer",
     "viewLabel": "Affichage",
     "viewGrid": "Grille",
     "viewList": "Liste",
@@ -28426,9 +28445,37 @@
       "sheet": "Feuille",
       "doc": "Document",
       "pdf": "PDF",
-      "page": "Page"
+      "page": "Page",
+      "folder": "Dossier"
     },
-    "columnKind": "Type"
+    "empty": {
+      "doc": {
+        "title": "Aucun document pour l’instant",
+        "description": "Vos documents et PDF apparaissent ici."
+      },
+      "slides": {
+        "title": "Aucune présentation pour l’instant",
+        "description": "Vos présentations apparaissent ici."
+      },
+      "sheet": {
+        "title": "Aucune feuille pour l’instant",
+        "description": "Vos feuilles apparaissent ici."
+      },
+      "page": {
+        "title": "Aucune page pour l’instant",
+        "description": "Les pages web publiées par les agents apparaissent ici."
+      },
+      "app": {
+        "title": "Aucune application pour l’instant",
+        "description": "Les applications déployées par les agents apparaissent ici."
+      }
+    },
+    "columnKind": "Type",
+    "filterBy": "Filtre : {scope}",
+    "library": "Bibliothèque",
+    "createMore": "Autres options de création",
+    "sortSection": "Trier par",
+    "showSection": "Afficher"
   },
   "helpMenu": {
     "trigger": "Aide",

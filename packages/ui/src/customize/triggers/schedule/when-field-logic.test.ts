@@ -136,12 +136,12 @@ describe('whenRows: create rows first, then seen events, then the typed glob', (
     expect(keys(rows.slice(1))).toEqual(['event:lead.created', 'event:lead.updated']);
   });
 
-  test('a typed word searches the seen types and the apps; the free text comes last', () => {
+  test('a typed word searches the seen types and the apps; a typed type comes last; a plain word is no event', () => {
     expect(keys(whenRows({ query: 'gmail', seen, known, connectorApps: [gmail, github] }))).toEqual([
       'connector:composio:gmail',
       'event:connector.gmail.new_email',
-      'typed:gmail',
     ]);
+    expect(keys(whenRows({ query: 'lead.won', seen, known, connectorApps: [] }))).toEqual(['typed:lead.won']);
     const exact = whenRows({ query: 'change_request.merged', seen, known, connectorApps: [] });
     expect(keys(exact)).toEqual(['event:change_request.merged']);
   });

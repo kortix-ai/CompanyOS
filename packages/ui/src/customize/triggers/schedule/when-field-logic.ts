@@ -340,7 +340,10 @@ export function whenRows(input: WhenRowsInput): WhenRow[] {
     typed: false,
   }));
   const exact = matches.length === 1 && matches[0] === query;
-  if (query && !exact && validTypedGlobs(query)) {
+  // What is typed is offered as an event only when it can name one: a type has a dot, a glob a `*`.
+  // A plain word (`session`, `gmail`) searches; it is no event.
+  const namesEvents = typedGlobs(query).every((part) => part.includes('.') || part.includes('*'));
+  if (query && !exact && namesEvents && validTypedGlobs(query)) {
     const typedCount = input.seen
       .filter((entry) => typedGlobs(query).some((part) => globMatches(part, entry.type)))
       .reduce((sum, entry) => sum + entry.count, 0);

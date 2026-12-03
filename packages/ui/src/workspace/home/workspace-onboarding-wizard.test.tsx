@@ -28,6 +28,10 @@ for (const [key, value] of Object.entries({
   Event: browser.Event,
   MouseEvent: browser.MouseEvent,
   PointerEvent: browser.PointerEvent,
+  FocusEvent: browser.FocusEvent,
+  KeyboardEvent: browser.KeyboardEvent,
+  CustomEvent: browser.CustomEvent,
+  getComputedStyle: browser.getComputedStyle.bind(browser),
   IS_REACT_ACT_ENVIRONMENT: true,
 })) {
   originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -170,17 +174,17 @@ async function render(saved: OnboardingProfile = {}, projectId = PROJECT) {
 
 const settle = () =>
   act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-const heading = () => host.querySelector("h1")?.textContent;
-const text = () => host.textContent ?? "";
+const heading = () => document.querySelector("[data-testid=workspace-onboarding] h1")?.textContent;
+const text = () => document.querySelector("[data-testid=workspace-onboarding]")?.textContent ?? "";
 const button = (name: string) =>
-  Array.from(host.querySelectorAll("button")).find(
+  Array.from(document.body.querySelectorAll("button")).find(
     (b) => (b.getAttribute("aria-label") ?? document.getElementById(b.getAttribute("aria-labelledby") ?? "")?.textContent ?? b.textContent) === name,
   );
 const click = async (name: string) => {
   const target = button(name);
   if (!target)
     throw new Error(
-      `no button "${name}" in: ${Array.from(host.querySelectorAll("button"))
+      `no button "${name}" in: ${Array.from(document.body.querySelectorAll("button"))
         .map((b) => b.textContent)
         .join(" | ")}`,
     );
@@ -230,11 +234,11 @@ afterAll(async () => {
 });
 
 const progress = () =>
-  host.querySelector('[role="progressbar"]')?.getAttribute("aria-label");
+  document.body.querySelector('[role="progressbar"]')?.getAttribute("aria-label");
 const link = (name: string) =>
-  Array.from(host.querySelectorAll("a")).find((a) => a.textContent === name);
+  Array.from(document.body.querySelectorAll("a")).find((a) => a.textContent === name);
 const row = (name: string) =>
-  Array.from(host.querySelectorAll("li")).find((item) => item.textContent?.includes(name));
+  Array.from(document.body.querySelectorAll("li")).find((item) => item.textContent?.includes(name));
 /** The catalog read starts with the apps step; wait for its row. */
 async function waitForRow(name: string) {
   for (let attempt = 0; attempt < 20 && !row(name); attempt++) await settle();
@@ -293,7 +297,7 @@ test("a refused profile save keeps the step and shows the reason", async () => {
   await click("Sales");
 
   expect(heading()).toBe("What will you use Kortix for?");
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe(
     "Your answers were not saved. You cannot change this workspace.",
   );
 });
@@ -357,7 +361,7 @@ test("a runnable model resumes on the chat step, and an installed Slack reads as
   slackInstallation = { team_id: "synthetic-team" };
   await render({ use_case: "founder" });
   expect(heading()).toBe("Add Kortix to Slack");
-  expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
+  expect(document.body.querySelector('li [role="status"]')?.textContent).toBe("Connected");
   await click("Continue");
   expect(heading()).toBe("Connect your tools");
 });
@@ -375,7 +379,7 @@ test("Teams picked on /signup links to the Channels page until its install is li
 
   teamsInstallation = { publishState: "published" };
   await render({ use_case: "founder" });
-  expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
+  expect(document.body.querySelector('li [role="status"]')?.textContent).toBe("Connected");
 });
 
 test("email or solo on /signup adds no chat step", async () => {
@@ -396,7 +400,7 @@ test("finishing waits for the stamp: a refused stamp keeps the wizard open with 
 
   expect(stamp).toHaveBeenCalledWith(PROJECT, true);
   expect(onFinished).not.toHaveBeenCalled();
-  const alerts = Array.from(host.querySelectorAll('[role="alert"]')).map(
+  const alerts = Array.from(document.body.querySelectorAll('[role="alert"]')).map(
     (alert) => alert.textContent,
   );
   expect(alerts).toContain("Setup could not be finished. Network error");
@@ -482,9 +486,9 @@ test("MCP setup refreshes installation identity after a new profile arrives", as
   installedProfiles = ["fresh-profile"];
   connectors = [{ slug: "fresh-profile", name: "Renamed profile", provider: "mcp", status: "active", state: "connected", credentialMode: "shared", authorizationStrategy: "project", sensitive: false, actions: [], authSecret: null, secretSet: true }];
   await act(async () => { await renderedClient.invalidateQueries(); });
-  for (let attempt = 0; attempt < 20 && !host.querySelector('li [role="status"]'); attempt++) await settle();
+  for (let attempt = 0; attempt < 20 && !document.body.querySelector('li [role="status"]'); attempt++) await settle();
   expect(heading()).toBe("Connect your tools");
-  expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
+  expect(document.body.querySelector('li [role="status"]')?.textContent).toBe("Connected");
 });
 
 for (const match of ["same-name-other-app", "renamed-installed", "installed-needs-auth"] as const) {

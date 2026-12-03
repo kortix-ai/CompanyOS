@@ -30,7 +30,7 @@ import {
   UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { POPULAR_SECTION } from "../../customize/connectors/catalog/connector-categories";
 import { useCatalog } from "../../customize/connectors/catalog/use-catalog";
@@ -45,6 +45,8 @@ import { SolidCheckIcon } from "../../internal/icons/solid-check-icon";
 import { cn } from "../../internal/lib/utils";
 import { Alert, AlertActions, AlertDescription } from "../../primitives/alert";
 import { Button } from "../../primitives/button";
+import { Dialog, DialogPopup, DialogPortal } from "../../primitives/dialog";
+import { KortixLogo } from "../../primitives/kortix-logo";
 import Loading from "../../primitives/loading";
 import { Skeleton } from "../../primitives/skeleton";
 import { UiLink } from "../../providers/ui-provider";
@@ -116,6 +118,7 @@ function WorkspaceOnboardingWizardState({
   });
   const index = steps.indexOf(step);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const headingId = useId();
   const moved = useRef(false);
   useEffect(() => {
     if (moved.current) headingRef.current?.focus();
@@ -145,33 +148,47 @@ function WorkspaceOnboardingWizardState({
   const description = step === "profile" ? null : t(`${step}.description`);
 
   return (
-    <div
-      className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto"
-      data-testid="workspace-onboarding"
-    >
-      {/* One narrow column at a fixed height: the heading and Back stay in
-          the same place on every step, whatever the step holds. */}
-      <div className="mx-auto flex w-full max-w-lg flex-col px-6 pt-20 pb-16 sm:pt-28">
-        <StepNav
-          current={index}
-          total={steps.length}
-          label={t("progress", { current: index + 1, total: steps.length })}
-          backLabel={t("back")}
-          onBack={back}
-          disabled={finish.busy}
-        />
-        <h1
-          ref={headingRef}
-          tabIndex={-1}
-          className="text-foreground mt-8 text-2xl font-medium tracking-tight text-balance outline-none"
+    // A full-screen modal over the whole app: setup is the one thing to do,
+    // so nothing else (sidebar, composer) competes with it. It closes only by
+    // finishing; Escape and outside clicks do nothing.
+    <Dialog open modal>
+      <DialogPortal>
+        <DialogPopup
+          aria-labelledby={headingId}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="bg-background fixed inset-0 z-50 flex flex-col overflow-y-auto outline-none"
+          data-testid="workspace-onboarding"
         >
-          {title}
-        </h1>
-        {description ? (
-          <p className="text-muted-foreground mt-2 text-sm text-pretty">
-            {description}
-          </p>
-        ) : null}
+          <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-5">
+            <KortixLogo size={20} variant="icon" className="text-foreground" />
+            <StepNav
+              className="w-40 sm:w-56"
+              current={index}
+              total={steps.length}
+              label={t("progress", { current: index + 1, total: steps.length })}
+              backLabel={t("back")}
+              onBack={back}
+              disabled={finish.busy}
+            />
+          </header>
+          {/* The step sits in the middle of the screen; a long step scrolls
+              the whole modal instead of pushing the header off. */}
+          <main className="flex flex-1 flex-col items-center justify-center px-6 pt-6 pb-20">
+            <div className="flex w-full max-w-md flex-col">
+              <h1
+                id={headingId}
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-foreground text-center text-2xl font-medium tracking-tight text-balance outline-none"
+              >
+                {title}
+              </h1>
+              {description ? (
+                <p className="text-muted-foreground mt-2 text-center text-sm text-pretty">
+                  {description}
+                </p>
+              ) : null}
         <div className="mt-8">
           {step === "profile" ? (
             <ProfileStep
@@ -192,8 +209,11 @@ function WorkspaceOnboardingWizardState({
             <AppsStep projectId={projectId} apps={apps} finish={finish} />
           )}
         </div>
-      </div>
-    </div>
+            </div>
+          </main>
+        </DialogPopup>
+      </DialogPortal>
+    </Dialog>
   );
 }
 
@@ -807,7 +827,7 @@ function AppsStep({ projectId, apps, finish }: {
       )}
       <UiLink
         href={`/workspaces/${projectId}/admin/connectors`}
-        className="text-muted-foreground hover:text-foreground mt-4 inline-flex text-sm transition-colors duration-fast"
+        className="text-muted-foreground hover:text-foreground mx-auto mt-4 block w-fit text-sm transition-colors duration-fast"
       >
         {t("apps.browse")}
       </UiLink>

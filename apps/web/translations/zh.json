@@ -2999,7 +2999,7 @@
         },
         "dpa": {
           "question": "我可以签署数据处理协议（DPA）吗？",
-          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 法律”中签署，并在那里下载已签署的 PDF。如果签署功能尚未开放，请发邮件至 legal@kortix.com。"
+          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 法律”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
         },
         "computer": {
           "question": "云计算机何时消耗积分？",
@@ -22278,10 +22278,11 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将此工作区的数据保留在欧盟内。会把数据发送到欧盟以外的功能将被关闭。",
+    "description": "将此工作区的数据保留在欧盟内。会把数据发送到欧盟以外的功能将被关闭。 模型仍可使用：其数据发往何处取决于你的设置方式。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
+    "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "此工作区中所有人的 Kortix 模型、Claude 和 ChatGPT 登录、Composio 和 Pipedream 连接器、频道、网页搜索和推送通知都将关闭。模型只能使用你自己的欧盟端点密钥。",
+    "enableDescription": "此工作区中所有人的 Composio 和 Pipedream 连接器、频道、网页搜索、语音输入和推送通知都将关闭。所有模型和提供商仍可使用：其数据发往何处取决于你的设置方式。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
     "disableDescription": "所有功能恢复可用，此工作区中的新工作可能会把数据发送到欧盟以外。",
@@ -22297,7 +22298,8 @@
     "states": {
       "in_eu": "在欧盟内",
       "blocked": "已关闭",
-      "open": "在欧盟以外"
+      "open": "在欧盟以外",
+      "depends": "取决于你的设置"
     },
     "parts": {
       "hosting": {
@@ -22317,8 +22319,13 @@
       },
       "models": {
         "name": "AI 模型",
-        "blocked": "只能使用你自己的欧盟端点密钥，例如欧盟区域的 Amazon Bedrock。",
+        "depends": "所有模型和提供商仍可使用。数据发往何处取决于提供商以及你的设置方式。Kortix 模型以及 Claude 和 ChatGPT 登录在美国运行。使用欧盟区域以及不带前缀或带 eu. 前缀的模型 ID 时，Amazon Bedrock 会将数据保留在欧盟内。",
         "open": "Kortix 模型以及 Claude 和 ChatGPT 登录使用美国的提供商。"
+      },
+      "dictation": {
+        "name": "语音输入",
+        "blocked": "语音输入已关闭：其语音服务在美国运行。",
+        "open": "在美国的语音服务上运行。"
       },
       "connectors": {
         "name": "Composio 和 Pipedream 连接器",
@@ -27255,39 +27262,11 @@
     "openSettings": "打开 ChatGPT 设置"
   },
   "accountDpa": {
-    "signedLabel": "数据处理协议",
-    "signedOldLabel": "数据处理协议（旧版本）",
-    "signedDescription": "{name} 于 {date} 代表 {company} 签署。",
-    "awaitingLabel": "等待 Kortix 签署",
-    "awaitingDescription": "{name} 已于 {date} 签署。接下来由 Kortix 签署，之后 PDF 会显示在这里。",
-    "openLabel": "正在签署",
-    "openMineDescription": "你于 {date} 开始签署。",
-    "openOtherDescription": "{name} 于 {date} 开始签署。",
-    "continue": "继续签署",
-    "download": "下载 PDF",
-    "companyLabel": "公司法定名称",
-    "companyDescription": "与公司注册登记的名称一致。",
-    "companyRequired": "请输入公司法定名称。",
-    "nameLabel": "你的全名",
-    "nameDescription": "你使用自己的电子邮箱签署。",
-    "nameRequired": "请输入你的全名。",
-    "redirectNote": "将打开 Documenso 进行签署。完成后会回到这里。",
-    "replaceNote": "这会替换当前未完成的签署请求。",
+    "rowLabel": "数据处理协议（DPA）",
+    "rowDescription": "将打开 Documenso。你在那里填写公司信息，Documenso 会通过邮件发送已签署的副本。",
     "sign": "签署 DPA",
     "unavailableTitle": "此处未设置 DPA 签署",
-    "unavailableDescription": "如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
-    "loadError": "无法加载 DPA。",
-    "retry": "重试",
-    "errors": {
-      "dpa_unavailable": "此处未设置 DPA 签署。",
-      "dpa_already_signed": "此工作区已签署当前版本的 DPA。",
-      "dpa_awaiting_countersignature": "你已签署。接下来由 Kortix 签署。",
-      "dpa_in_progress": "另一位管理员刚刚开始签署。",
-      "dpa_start_limit": "今天的签署请求过多。请明天再试。",
-      "documenso_error": "Documenso 没有响应。请一分钟后再试。",
-      "generic": "无法开始签署。请重试。",
-      "download": "无法下载 PDF。请重试。"
-    }
+    "unavailableDescription": "如需已签署的 DPA，请发送邮件至 legal@kortix.com。"
   },
   "contextReset": {
     "pill": "新上下文 · 完整历史已保留",

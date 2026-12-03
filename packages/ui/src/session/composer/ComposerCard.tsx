@@ -231,6 +231,7 @@ export function ComposerCard({
   call,
   inline = false,
   hideAgentPicker = false,
+  hideContextMeter = false,
 }: ComposerCardProps) {
   const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
@@ -313,9 +314,15 @@ export function ComposerCard({
     card.addEventListener('keydown', keepTab, true);
     return () => card.removeEventListener('keydown', keepTab, true);
   }, [recording, cardRef]);
+  // Browsing prompt history opens the card too: its "x of y" line needs the two-row layout.
   const collapsed =
     !recording &&
-    inline && !wrapped && attachedFiles.length === 0 && pastes.length === 0 && commandAttachmentPlan.kind !== 'refuse';
+    inline &&
+    !wrapped &&
+    !historyPosition &&
+    attachedFiles.length === 0 &&
+    pastes.length === 0 &&
+    commandAttachmentPlan.kind !== 'refuse';
 
   /*
     `chat_input` on: one control under the card for the agent, model, effort
@@ -405,6 +412,9 @@ export function ComposerCard({
     <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
     <div
       ref={cardRef}
+      // `inline` only: the card is one row (attach, text, send). A host styles the
+      // two shapes through `cardClassName` (`data-[composer-collapsed]:…`).
+      data-composer-collapsed={collapsed ? '' : undefined}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -470,7 +480,11 @@ export function ComposerCard({
         {historyPosition && (
           <div
             aria-live="polite"
-            className="text-muted-foreground px-4 pb-1 text-xs tabular-nums select-none"
+            className={cn(
+              'text-muted-foreground text-xs tabular-nums select-none',
+              // Inline: on the typed text's left edge (card p-1.5 + editor px-1.5), above it.
+              inline ? 'px-3 pt-2.5' : 'px-4 pb-1',
+            )}
           >
             {tHardcodedUi('promptHistory', historyPosition)}
           </div>
@@ -624,10 +638,10 @@ export function ComposerCard({
                   onAgentMenuOpenChange={setAgentMenuOpen}
                   noAccessibleAgents={noAccessibleAgents}
                   agentLocked={agentLocked}
-                  messages={messages}
+                  messages={hideContextMeter ? undefined : messages}
                   models={models}
                   selectedModel={availableSelectedModel}
-                  onContextClick={onContextClick}
+                  onContextClick={hideContextMeter ? undefined : onContextClick}
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -722,10 +736,10 @@ export function ComposerCard({
         onAgentMenuOpenChange={setAgentMenuOpen}
         noAccessibleAgents={noAccessibleAgents}
         agentLocked={agentLocked}
-        messages={messages}
+        messages={hideContextMeter ? undefined : messages}
         models={models}
         selectedModel={availableSelectedModel}
-        onContextClick={onContextClick}
+        onContextClick={hideContextMeter ? undefined : onContextClick}
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
         chatInput={chatInput}

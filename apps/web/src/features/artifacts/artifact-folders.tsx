@@ -317,8 +317,8 @@ export function ArtifactFolderRow({
       >
         {folder.name}
       </button>
-      <span className="text-muted-foreground hidden w-20 shrink-0 text-xs sm:block">{tApps('kind.folder')}</span>
-      <span className="w-28 shrink-0" />
+      <span className="text-muted-foreground w-20 shrink-0 text-xs">{tApps('kind.folder')}</span>
+      <span className="hidden w-28 shrink-0 sm:block" />
       <span className="hidden w-32 shrink-0 md:block" />
       <span className={cn('relative z-10 flex w-7 shrink-0 justify-end has-[[data-state=open]]:opacity-100', ROW_ACTIONS)}>
         <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} />

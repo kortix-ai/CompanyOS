@@ -981,6 +981,10 @@ export interface AvailablePhoneNumber {
   phone_number: string;
   region: string | null;
   features: string[];
+  /** USD a month, the carrier's price that workspace credits pay. Absent on older servers. */
+  monthly_cost?: number | null;
+  /** USD once, at purchase. Absent on older servers. */
+  upfront_cost?: number | null;
 }
 
 export interface SearchPhoneNumbersInput {

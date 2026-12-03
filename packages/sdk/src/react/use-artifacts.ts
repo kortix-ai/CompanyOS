@@ -227,7 +227,7 @@ export function useArtifactFolderMutations(projectId: string) {
     create: useMutation({ mutationFn: (input: ArtifactFolderInput) => createArtifactFolder(projectId, input), onSuccess }),
     update: useMutation({ mutationFn: ({ folderId, ...input }: Partial<ArtifactFolderInput> & { folderId: string }) => updateArtifactFolder(projectId, folderId, input), onSuccess }),
     // A deleted folder's artifacts and Apps move up one level: both lists change. The App list only:
-  // its key also holds each App's access session, and re-minting those reloads every preview.
+    // its key also holds each App's access session, and re-minting those reloads every preview.
     remove: useMutation({
       mutationFn: (folderId: string) => deleteArtifactFolder(projectId, folderId),
       onSuccess: () => {

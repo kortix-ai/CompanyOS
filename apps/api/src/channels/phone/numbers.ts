@@ -5,7 +5,7 @@ import { logger } from '../../lib/logger';
 import { revokeConnections } from '../../connectors/connection-status';
 import { decryptChannelSecret, encryptChannelSecret } from '../core/install-secrets';
 import { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy } from './format';
-import { managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
+import { assignTelnyxNumberToCampaign, managedTelnyxAccount, pointTelnyxWebhooks, type TelnyxAccount, TelnyxApiError } from './telnyx-api';
 
 export { isPhoneSenderAllowed, normalizeE164, normalizePhoneSenderPolicy, type PhoneSenderPolicy };
 
@@ -425,6 +425,35 @@ export async function telnyxAccountFor(account: Pick<PhoneNumberAccount, 'manage
     .limit(1);
   if (!row) throw new TelnyxApiError({ message: "the number's Telnyx key is missing: add the number again with the key", status: 409, code: null, path: '' });
   return JSON.parse(decryptChannelSecret(account.projectId, row.valueEnc)) as TelnyxAccount;
+}
+
+/**
+ * Put every US local number Kortix bought on the account's 10DLC campaign,
+ * which US carriers require before they deliver its texts. A number bought
+ * while the campaign was still in review joins on a later pass; the first
+ * refusal ends the pass (a campaign in review refuses every number). Each
+ * number's `campaign_id` records where it joined. Returns how many joined.
+ */
+export async function joinTextingCampaign(campaignId: string): Promise<number> {
+  const managed = managedTelnyxAccount();
+  if (!managed) return 0;
+  let joined = 0;
+  for (const row of await listAllPhoneNumberRows()) {
+    const meta = row.metadata;
+    if (meta.managed === false || meta.campaign_id === campaignId || (meta.country ?? 'US') !== 'US' || meta.number_type === 'toll_free') continue;
+    try {
+      await assignTelnyxNumberToCampaign(managed, String(meta.phone_number), campaignId);
+    } catch (err) {
+      logger.info('[phone] texting campaign not joined yet', { error: err instanceof Error ? err.message : String(err) });
+      break;
+    }
+    await db
+      .update(connectorConnections)
+      .set({ metadata: sql`${connectorConnections.metadata} || ${JSON.stringify({ campaign_id: campaignId })}::jsonb` })
+      .where(eq(connectorConnections.connectionId, row.connectionId));
+    joined++;
+  }
+  return joined;
 }
 
 /**

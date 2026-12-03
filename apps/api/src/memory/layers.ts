@@ -205,6 +205,7 @@ async function resolveBotLayer(project: Project, key: string, viewer: Viewer): P
   const bot = await botMemoryLayer(project.projectId, key, {
     userId: viewer.userId,
     isAdmin: () => viewer.may('write'),
+    accountId: project.accountId,
     personalFolder,
   });
   if (!bot) throw notFound();

@@ -84,18 +84,21 @@ export function denial(args: string[]): Denial | null {
   if (args.some((a) => a === '--host' || a.startsWith('--host='))) {
     return { reason: '--host points the CLI at another server and would send your token there', use: 'this server already acts as you' };
   }
-  const [command = '', sub = ''] = args;
+  const [command = ''] = args;
   const top = Object.hasOwn(DENY_COMMANDS, command) ? DENY_COMMANDS[command]! : undefined;
   if (top) return top;
   // Only a known command may lead: a leading flag must never reach a command this table did not see.
   if (!CLI_ALLOWED.includes(command) && command !== '--help' && command !== '-h') {
     return { reason: `\`${command.slice(0, 40)}\` is not a kortix command`, use: '["--help"] lists the commands' };
   }
-  const nested = DENY_SUBCOMMANDS.find((d) => d.path[0] === command && d.path[1] === sub);
+  // A denied subcommand is refused wherever it sits after the command: the CLI splices flags out
+  // of argv before it reads the subcommand, so `events --json watch` runs watch.
+  const words = args.slice(1);
+  const nested = DENY_SUBCOMMANDS.find((d) => d.path[0] === command && words.includes(d.path[1]));
   if (nested) return nested.denial;
   if (command === 'whoami' && args.includes('--token-only')) return DENY_COMMANDS.token!;
   const oneShot = args.includes('--prompt') || args.includes('-p') || args.some((a) => a.startsWith('--prompt='));
-  if ((command === 'chat' || ((command === 'sessions' || command === 'session') && (sub === 'chat' || sub === 'talk'))) && !oneShot) {
+  if ((command === 'chat' || ((command === 'sessions' || command === 'session') && (words.includes('chat') || words.includes('talk')))) && !oneShot) {
     return { reason: 'without --prompt it opens an interactive chat', use: 'start_session and send_message, or add --prompt "<text>"' };
   }
   return null;

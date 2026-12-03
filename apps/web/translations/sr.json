@@ -26040,6 +26040,7 @@
     "callsLabel": "Pozivi na ovaj broj",
     "callsAgent": "Agent se javlja",
     "callsStream": "Strimuj na agentov server",
+    "callsSocket": "Daj agentu WebSocket URL sa zvukom poziva",
     "callsForward": "Preusmeri na drugi broj",
     "callsVoicemail": "Govorna pošta",
     "callsReject": "Odbij poziv",

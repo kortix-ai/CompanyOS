@@ -183,7 +183,7 @@ export async function loadPhoneCall(projectId: string, callId: string): Promise<
 
 export async function updatePhoneCall(
   callControlId: string,
-  patch: Partial<Pick<PhoneCallRow, 'status' | 'sessionId' | 'hangupCause' | 'answeredBy' | 'answeredAt' | 'endedAt' | 'mode' | 'callLegId'>> & { costUsd?: number },
+  patch: Partial<Pick<PhoneCallRow, 'status' | 'sessionId' | 'hangupCause' | 'answeredBy' | 'answeredAt' | 'endedAt' | 'mode' | 'callLegId' | 'mediaHost'>> & { costUsd?: number },
 ): Promise<PhoneCallRow | null> {
   const { costUsd, ...rest } = patch;
   const set: Record<string, unknown> = { ...rest };

@@ -26040,6 +26040,7 @@
     "callsLabel": "打到这个号码的电话",
     "callsAgent": "由智能体接听",
     "callsStream": "串流到智能体自己的服务器",
+    "callsSocket": "给智能体一个通话音频的 WebSocket URL",
     "callsForward": "转接到其他号码",
     "callsVoicemail": "语音信箱",
     "callsReject": "拒接来电",

@@ -9328,6 +9328,7 @@ const catalog = {
     "callsLabel": "Calls to this number",
     "callsAgent": "The agent answers",
     "callsStream": "Stream to the agent's own server",
+    "callsSocket": "Give the agent a WebSocket URL to the call's audio",
     "callsForward": "Forward to another number",
     "callsVoicemail": "Take a voicemail",
     "callsReject": "Refuse the call",

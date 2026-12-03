@@ -912,6 +912,10 @@ const catalog = {
         "agent_vault": {
           "name": "Kortix Vault",
           "description": "A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them."
+        },
+        "phone_channel": {
+          "name": "Phone channel",
+          "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -6569,7 +6573,6 @@ const catalog = {
       "text82cbc4a4def0": "Connector events are not set up on this deployment, so no connector can send them yet.",
       "text458ceb31019b": "Connector event triggers",
       "text27ca9df9dbaa": "Connector event triggers are off",
-      "textb63ea0e1cfef": "The DPA sets the terms under which Kortix processes personal data for this workspace. Signing it is optional.",
       "text8c9a5554b30d": "On {event}",
       "textc6a4816e72a9": "When “{event}” happens for {subject}, {agent} runs your instruction.",
       "texte2c7b0f84e5b": "When “{event}” happens in this workspace, {agent} runs your instruction.",
@@ -10846,7 +10849,6 @@ const catalog = {
         "help": "Help",
         "plan": "Plan",
         "usage": "Usage",
-        "legal": "Legal",
         "agents": "Agents",
         "connectors": "Connectors",
         "skills": "Skills",

@@ -42,6 +42,27 @@ Limits:
   the API; it is not built.
 - A deploy needs no purge: a changed file gets a new hashed name.
 
+## Retry while an App is starting
+
+A browser page load asks for many files at once (Documenso: about 200). The
+API's App proxy answers part of such a burst with `app_starting` (`202`, or
+`503` to a browser sub-resource) even while the App's machine runs. A browser
+does not retry a failed module script, so the page stays broken until a reload.
+Measured 2026-12-03 on a public prod App: 92 of 206 requests of one fresh page
+load failed, and 3 of 80 parallel `curl` requests.
+
+The Worker retries a `GET` whose answer is the API's JSON `app_starting`. It
+waits 200, 400, 800, 1200, 1600 and 2000 ms, each with jitter of -50 % to
++50 % so the retries of one burst spread out, and signs every attempt again.
+After the last retry it returns that answer unchanged. A response that needed
+retries carries `x-kortix-edge-retries: <n>`. It never retries a write, a
+WebSocket upgrade, an App's own `503`, or the HTML starting page of a
+navigation (that page refreshes itself).
+
+The cause is the machine layer in the API, two hops in front of the VM
+(`.agents/skills/learnings/work/platinum-machines-apps/`). Remove this retry
+when that layer moves to the host edge.
+
 Required Cloudflare resources:
 
 - A proxied `*.apps.kortix.com` DNS record.

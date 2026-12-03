@@ -35,14 +35,14 @@ import { signupAuthHref } from './signup-handoff';
 const STEPS = ['team', 'alone', 'together', 'tools', 'work', 'memory', 'finish'] as const;
 type Step = (typeof STEPS)[number];
 
-/** The product shot each step draws. The first step draws none: it is a question. */
+/** The product shot each step draws. The first step draws none: it is a
+ *  question. The account step draws none either: the form stands alone. */
 const ART: Partial<Record<Step, OnboardingArtKind>> = {
   alone: 'alone',
   together: 'workspace',
   tools: 'tools',
   work: 'work',
   memory: 'framework',
-  finish: 'home',
 };
 
 const ART_LABELS = [
@@ -132,11 +132,6 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           {art ? (
             <OnboardingArt
               kind={art}
-              // The sign-up form needs the room: its Google button and email
-              // field stay above the fold on a laptop.
-              height={step === 'finish' ? 300 : undefined}
-              // On a short laptop screen the art shrinks so the whole form fits.
-              className={step === 'finish' ? '[@media(max-height:760px)]:max-w-md' : undefined}
               labels={
                 Object.fromEntries(
                   ART_LABELS.map((key) => [key, t(`art.${key}`)]),
@@ -146,7 +141,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           ) : null}
 
           {step === 'finish' ? (
-            <div className="mt-8 flex w-full justify-center">
+            <div className="flex w-full justify-center">
               <div className="w-full max-w-sm">
                 {nav}
                 <AccountStep params={params} />

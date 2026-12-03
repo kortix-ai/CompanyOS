@@ -1433,7 +1433,9 @@
         "turnOff": "Désactiver"
       },
       "wip": "Work in progress",
-      "wipNote": "Pas encore recommandé : peut changer ou cesser de fonctionner."
+      "wipNote": "Pas encore recommandé : peut changer ou cesser de fonctionner.",
+      "ready": "Prêtes à l'emploi",
+      "onCount": "{on} sur {total} activées"
     },
     "plan": {
       "managedByAdmin": "Géré par un administrateur de l’espace de travail",

@@ -65,8 +65,8 @@ import {
   InputGroupSearchInput,
 } from '../../../primitives/input-group';
 import Loading from '../../../primitives/loading';
+import { SettingsRowGroup } from '../../../primitives/settings-row';
 import { Skeleton } from '../../../primitives/skeleton';
-import { Badge } from '../../../primitives/badge';
 import { Switch } from '../../../primitives/switch';
 import { errorToast } from '../../../primitives/toast';
 import { EmptyState } from '../../../primitives/empty-state';
@@ -110,9 +110,13 @@ export interface ExperimentalCopy {
   emptyTitle: string;
   emptyDescription: string;
   permission: string;
-  /** The badge on a work-in-progress flag, and what it means. */
+  /** The work-in-progress section's title, and what it means. */
   wip: string;
   wipNote: string;
+  /** The section of flags that are ready to use. */
+  ready: string;
+  /** A section's count: how many of its flags are on. */
+  onCount: (on: number, total: number) => string;
 }
 
 export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
@@ -130,6 +134,8 @@ export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
   permission: "You need the workspace's settings permission to change a feature flag.",
   wip: 'Work in progress',
   wipNote: 'Not recommended yet: it can change or break.',
+  ready: 'Ready to use',
+  onCount: (on, total) => `${on} of ${total} on`,
 };
 
 /**
@@ -143,13 +149,30 @@ export function overridesDefault(feature: FeatureFlagView): boolean {
   return feature.default_enabled === undefined || feature.enabled !== feature.default_enabled;
 }
 
-function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string {
+/**
+ * The origin line under a flag's name, or null: a flag that follows the
+ * platform default says nothing (its switch already shows the state). One
+ * this workspace changed names the default Reset returns it to.
+ */
+function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string | null {
   // An internal-only flag (`apps`) is listed only while on, and
   // `PATCH /features` refuses it to anyone but a Kortix operator.
   if (feature.operator_only) return copy.managedByKortix;
-  if (!overridesDefault(feature)) return feature.enabled ? copy.defaultOn : copy.defaultOff;
+  if (!overridesDefault(feature)) return null;
   if (feature.default_enabled === undefined) return copy.overridden;
   return `${copy.overridden} · ${feature.default_enabled ? copy.defaultOn : copy.defaultOff}`;
+}
+
+/**
+ * The list in two sections, each in name order: flags ready to use, then
+ * work in progress. Sections go by readiness, never by on/off, so a row stays
+ * where it is when its switch flips. An empty section is left out.
+ */
+export function groupFeatures<T extends FeatureFlagView>(features: T[]): Array<{ wip: boolean; features: T[] }> {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name);
+  return [false, true]
+    .map((wip) => ({ wip, features: features.filter((f) => !!f.wip === wip).sort(byName) }))
+    .filter((section) => section.features.length > 0);
 }
 
 /** The translator surface {@link localizeFeatureFlag} reads. */
@@ -237,37 +260,35 @@ function ExperimentalFeatureRow({
   // needed and the row stays hook-free, which is what lets the view render
   // under `renderToStaticMarkup`.
   const nameId = `feature-flag-${feature.key}`;
+  const origin = originLabel(feature, copy);
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <p id={nameId} className="text-foreground text-sm font-medium">
-            {feature.name}
-          </p>
-          {feature.wip ? (
-            <Badge variant="warning" size="xs">
-              {copy.wip}
-            </Badge>
-          ) : null}
-          <span className="text-muted-foreground text-xs">{originLabel(feature, copy)}</span>
-        </div>
-        <p className="text-muted-foreground mt-0.5 text-xs text-pretty">
-          {feature.wip ? `${copy.wipNote} ` : null}
+      <div className="min-w-0 space-y-0.5">
+        <p id={nameId} className="text-foreground text-sm font-medium">
+          {feature.name}
+        </p>
+        <p className="text-muted-foreground text-xs text-pretty">
           <InlineCodeText text={feature.description} />
         </p>
+        {origin ? (
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+            <span>{origin}</span>
+            {overridesDefault(feature) && !feature.operator_only ? (
+              <Button
+                variant="link"
+                size="xs"
+                className="h-auto p-0 text-xs"
+                disabled={!canManage || pending}
+                onClick={() => onToggle(feature.key, null)}
+              >
+                {copy.reset}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {pending ? <Loading className="text-muted-foreground size-3.5" /> : null}
-        {overridesDefault(feature) && !feature.operator_only ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!canManage || pending}
-            onClick={() => onToggle(feature.key, null)}
-          >
-            {copy.reset}
-          </Button>
-        ) : null}
         <Switch
           aria-labelledby={nameId}
           checked={feature.enabled}
@@ -353,7 +374,7 @@ export function ExperimentalTabView({
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <SettingsTabHeader tab="feature-flags" />
 
-      <div className="space-y-4">
+      <div className="space-y-6">
         {!isLoading && !isError && showSearch ? (
           <InputGroupSearch>
             <InputGroupSearchIcon>
@@ -407,18 +428,31 @@ export function ExperimentalTabView({
           )
         ) : (
           <>
-            <div className="bg-popover divide-border divide-y rounded-md border">
-              {features.map((feature) => (
-                <ExperimentalFeatureRow
-                  key={feature.key}
-                  feature={feature}
-                  pending={pendingKeySet.has(feature.key)}
-                  canManage={canManage && (feature.operator_only !== true || canManageOperatorOnly)}
-                  onToggle={onToggle}
-                  copy={copy}
-                />
-              ))}
-            </div>
+            {groupFeatures(features).map((section) => (
+              <section key={section.wip ? 'wip' : 'ready'} className="space-y-2">
+                <div className="flex items-baseline justify-between gap-4 px-1">
+                  <div className="min-w-0">
+                    <h3 className="text-foreground text-sm font-medium">{section.wip ? copy.wip : copy.ready}</h3>
+                    {section.wip ? <p className="text-muted-foreground text-xs">{copy.wipNote}</p> : null}
+                  </div>
+                  <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                    {copy.onCount(section.features.filter((f) => f.enabled).length, section.features.length)}
+                  </span>
+                </div>
+                <SettingsRowGroup>
+                  {section.features.map((feature) => (
+                    <ExperimentalFeatureRow
+                      key={feature.key}
+                      feature={feature}
+                      pending={pendingKeySet.has(feature.key)}
+                      canManage={canManage && (feature.operator_only !== true || canManageOperatorOnly)}
+                      onToggle={onToggle}
+                      copy={copy}
+                    />
+                  ))}
+                </SettingsRowGroup>
+              </section>
+            ))}
             {showPermissionNotice ? (
               <p className="text-muted-foreground text-xs">{copy.permission}</p>
             ) : null}
@@ -585,6 +619,8 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
           permission: t('permission'),
           wip: t('wip'),
           wipNote: t('wipNote'),
+          ready: t('ready'),
+          onCount: (on, total) => t('onCount', { on, total }),
         }}
       />
     </>

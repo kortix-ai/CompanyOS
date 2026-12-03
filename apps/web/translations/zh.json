@@ -1433,7 +1433,9 @@
         "turnOff": "关闭"
       },
       "wip": "Work in progress",
-      "wipNote": "暂不推荐：可能会更改或无法正常工作。"
+      "wipNote": "暂不推荐：可能会更改或无法正常工作。",
+      "ready": "可直接使用",
+      "onCount": "已开启 {on}/{total}"
     },
     "plan": {
       "managedByAdmin": "由工作区管理员管理",

@@ -1433,7 +1433,9 @@
         "turnOff": "Ausschalten"
       },
       "wip": "Work in progress",
-      "wipNote": "Noch nicht empfohlen: Kann sich ändern oder ausfallen."
+      "wipNote": "Noch nicht empfohlen: Kann sich ändern oder ausfallen.",
+      "ready": "Einsatzbereit",
+      "onCount": "{on} von {total} an"
     },
     "plan": {
       "managedByAdmin": "Von einem Workspace-Admin verwaltet",

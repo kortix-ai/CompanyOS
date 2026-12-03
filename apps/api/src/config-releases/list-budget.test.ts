@@ -31,14 +31,15 @@ describe('ListBudget wall time counts only the selection own work', () => {
   test('time awaited in `outside` does not count, overlapping waits count once, and time outside it stops the list', async () => {
     let clock = 0;
     const budget = new ListBudget(() => clock);
-    // A provider listing and 8 reads at once: 40 s of waiting in all.
+    // A provider listing, then two reads at once that overlap for 25 s: 55 s of waiting in all.
     await budget.outside(async () => {
       clock += 30_000;
     });
     await Promise.all([
       budget.outside(async () => {
-        clock += 10_000;
+        clock += 25_000;
       }),
+      // Starts while the first read waits: the wait still counts from the first start.
       budget.outside(async () => {}),
     ]);
     budget.spend('work', 1_000_000);

@@ -304,6 +304,10 @@ describe('a volume build reads only what it ships', () => {
       const release = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
       expect([release.release_id, release.deferred]).toEqual([null, true]);
       expect(volumeOutcomeOf(w.projectId, V(2), 'agent:from-volume')?.tooLarge).toBeUndefined();
+      // Inside its 1 min busy window: deferred again, with no provider request and no file list.
+      const before = fake.calls.length;
+      const busy = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+      expect([busy.deferred, fake.calls.length - before, slow.mock.calls.length]).toEqual([true, 0, 1]);
       now += 61_000;
       const next = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
       expect(next.release_id).toMatch(HEX64);

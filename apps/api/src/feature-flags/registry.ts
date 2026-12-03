@@ -705,7 +705,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcement: 'routes',
     enforcementNote:
       'API: every /bots route (routes/bots.ts) answers 403 feature_disabled while off. Tables bots (current_session_id, generation), bot_members, bot_runs, ' +
-      'bot_inbox_items, bot_channels (migration 20261203141653837_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
+      'bot_inbox_items, bot_channels (migration 20261203165408000_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
       '(source `bot`, lib/bots/service.ts ensureBotChat), and session create gives it the `kortix.bot.*` runtime_context keys (lib/bots/context.ts), ' +
       'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
       '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +

@@ -51,7 +51,7 @@ Bots and Spaces are separate: no Bot work goes through Spaces.
 
 ## 3. Data model
 
-All Bot tables are in one migration: `packages/db/migrations/20261203141653837_bots.sql`. It is additive: 5 new tables and no changes to existing ones.
+All Bot tables are in one migration: `packages/db/migrations/20261203165408000_bots.sql`. It is additive: 5 new tables and no changes to existing ones.
 
 ### `kortix.bots`: the Bot
 
@@ -517,7 +517,7 @@ Bot chat sessions are kept out of the general Sessions list (`parent=root`, `ses
 ## 16. File map
 
 ```
-packages/db/migrations/20261203141653837_bots.sql      tables (section 3)
+packages/db/migrations/20261203165408000_bots.sql      tables (section 3)
 packages/db/src/schema/kortix.ts                       Drizzle schema
 packages/api-contract/src/bots.ts                      wire contract, BOT_ROUTES, BOT_LIMITS
 packages/shared/src/bot-chat-markers.ts                sender line + handoff markers

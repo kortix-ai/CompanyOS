@@ -181,8 +181,28 @@ export interface VolumeTree {
 }
 
 const MAX_MEMO_TREES = 8;
-/** A tree over this many bytes is read again on its next build rather than kept. */
+/** A tree that retains more than this is read again on its next build rather than kept. */
 const MAX_MEMO_TREE_BYTES = 16 * 1024 * 1024;
+let memoTreeBudget = MAX_MEMO_TREE_BYTES;
+/**
+ * What one file retains past its content: the map entry, the path, the blob
+ * id, the tuple and the Buffer (measured: about 455 bytes for a one-byte file
+ * in Bun 1.4.3), charged at about twice that. With it the budget also caps
+ * the files of a kept tree at 16,384, and 8 kept trees at 128 MiB in all.
+ */
+const MEMO_FILE_CHARGE = 1024;
+
+/** The bytes `tree` keeps in memory: its contents plus {@link MEMO_FILE_CHARGE} per file. */
+function volumeTreeMemoCharge(tree: VolumeTree): number {
+  let charge = 0;
+  for (const { bytes } of tree.files.values()) charge += bytes.length + MEMO_FILE_CHARGE;
+  return charge;
+}
+
+/** For tests: another memo budget, or the default. */
+export function __setVolumeTreeMemoBudgetForTests(bytes?: number): void {
+  memoTreeBudget = bytes ?? MAX_MEMO_TREE_BYTES;
+}
 // replica-local: the trees of the last versions this process read; a version never changes, so a miss only reads it again.
 const trees = new Map<string, Promise<VolumeTree>>();
 
@@ -221,9 +241,7 @@ export function readVolumeTree(project: ConfigStoreProject, version: string): Pr
   if (known) return known;
   const pending = readTree(project, version).then(
     (tree) => {
-      let bytes = 0;
-      for (const { bytes: b } of tree.files.values()) bytes += b.length;
-      if (bytes > MAX_MEMO_TREE_BYTES) trees.delete(key);
+      if (volumeTreeMemoCharge(tree) > memoTreeBudget) trees.delete(key);
       return tree;
     },
     (error: unknown) => {

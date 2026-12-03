@@ -50,6 +50,7 @@ const {
   servedVolumeHead,
   __clearVolumeTreesForTests,
   __setVolumeBuildBoundsForTests,
+  __setVolumeTreeMemoBudgetForTests,
   VolumeReleaseTooLargeError,
   buildVolumeArchive,
   readVolumeTree,
@@ -493,6 +494,32 @@ describe('over the archive cap', () => {
     const second = await buildConfigRelease(w.project, V(2), 'project', { store, archiveLimit: 64 });
     expect(second.reason).toBe(first.reason);
     expect(fake.calls.length - before).toBe(0);
+  });
+});
+
+describe('the tree memo', () => {
+  const TINY = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`notes/n${i}.md`, `${i}\n`]));
+  async function readsOfSecondRead(label: string): Promise<number> {
+    const w = await workspace(label, true, { [V(3)]: { ...VERSION_1, ...TINY } });
+    __clearVolumeTreesForTests();
+    await readVolumeTree(w.project, V(3));
+    const before = fake.calls.length;
+    await readVolumeTree(w.project, V(3));
+    return fake.calls.length - before;
+  }
+
+  test('a kept tree is not read again', async () => {
+    expect(await readsOfSecondRead('crv-memo-kept')).toBe(0);
+  });
+
+  test('each file counts past its content: a tree of many tiny files over the budget is read again, not kept', async () => {
+    // 9 files of under 1 KiB of content in all: within 8 KiB by content alone, over it at 1 KiB a file.
+    __setVolumeTreeMemoBudgetForTests(8 * 1024);
+    try {
+      expect(await readsOfSecondRead('crv-memo-files')).toBeGreaterThan(0);
+    } finally {
+      __setVolumeTreeMemoBudgetForTests();
+    }
   });
 });
 

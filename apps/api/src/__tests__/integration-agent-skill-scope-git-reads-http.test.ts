@@ -8,7 +8,7 @@
  *   caller's scope.
  * - A commit that replaces a kept file (`skills`) with a hidden skill folder
  *   below it keeps the hidden file out of the diff, and so does a hidden file
- *   whose name is not UTF-8.
+ *   whose name, or the name it moves to, is not UTF-8.
  * - An in-scope member and the owner see every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -96,15 +96,15 @@ describe('git commit routes', () => {
     }
   });
 
-  test("a commit's diff keeps a hidden file out when its name is not UTF-8", async () => {
+  test("a commit's diff keeps a hidden file out when its name, or the name it moves to, is not UTF-8", async () => {
     const out = await w.jsonAs('OUT', `/commits/${w.oddSha}/diff`);
     expect(out.status).toBe(200);
     expect(out.body.patch).toContain('+A new line.');
-    expect(out.body.patch).not.toContain('Private text under an odd name.');
-    expect(out.body.patch).not.toContain('skills/notes');
+    for (const hidden of ['Private text under an odd name.', 'New private line.', 'skills/notes', 'agents/writer.md', 'drafts/']) expect(out.body.patch).not.toContain(hidden);
     for (const who of ['IN', 'OWNER'] as const) {
       const res = await w.jsonAs(who, `/commits/${w.oddSha}/diff`);
       expect(res.body.patch).toContain(ODD_TEXT.trim());
+      expect(res.body.patch).toContain('rename from agents/writer.md');
     }
   });
 });

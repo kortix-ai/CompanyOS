@@ -12,6 +12,9 @@
  *   or answer as missing, the V1 paths.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
+ * - A read with no `ref` serves the volume head (V3, where `writer`'s prompt
+ *   moved to `private/writer.md`, a path the git branch never names): it hides
+ *   the paths the V3 manifest names.
  * - The in-scope member and the owner see every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -46,6 +49,13 @@ const V2_FILES = {
   'skills/notes/SKILL.md': NOTES,
   'docs/guide.md': 'A guide.\nA new line.\n',
 };
+const V3 = V(3);
+/** The volume head: `writer`'s prompt moves to a path only this version's manifest names. */
+const V3_FILES = {
+  ...Object.fromEntries(Object.entries(V2_FILES).filter(([path]) => path !== 'agents/writer.md')),
+  'kortix.yaml': V2_FILES['kortix.yaml'].replace('prompt_file: agents/writer.md', 'prompt_file: private/writer.md'),
+  'private/writer.md': 'You write. Head private prompt.\n',
+};
 /** The files of V1 that only the V1 manifest names as `writer`'s and `notes`'s. */
 const OLD_PATHS = ['lib/skills/notes/SKILL.md', 'prompts/writer.md'];
 
@@ -58,7 +68,7 @@ const secrets = {} as Record<Who, string>;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-volume-reads-http');
   fake.install();
-  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES });
+  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V3]: V3_FILES });
   projectId = w.projectId;
   await db
     .update(projects)
@@ -107,6 +117,17 @@ describe('reads at a config volume version', () => {
     for (const who of ['IN', 'OWNER'] as const) {
       expect((await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${V1}`)).body.content).toBe(OLD_PROMPT);
       expect(await (await as(who, `/files/raw?path=lib/skills/notes/SKILL.md&ref=${V1}`)).text()).toBe(NOTES);
+    }
+  });
+
+  test('a read with no ref hides the paths the volume head names, not the git branch', async () => {
+    expect(await jsonAs('OUT', '/files/content?path=private/writer.md')).toEqual({ status: 404, body: { error: 'File not found' } });
+    expect((await as('OUT', '/files/raw?path=private/writer.md')).status).toBe(404);
+    expect((await jsonAs('OUT', '/files/history?path=private/writer.md')).status).toBe(404);
+    expect((await jsonAs('OUT', '/commits?path=private/writer.md')).status).toBe(404);
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect((await jsonAs(who, '/files/content?path=private/writer.md')).body.content).toBe('You write. Head private prompt.\n');
+      expect((await jsonAs(who, '/files/history?path=private/writer.md')).status).toBe(200);
     }
   });
 

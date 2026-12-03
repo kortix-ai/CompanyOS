@@ -517,12 +517,12 @@ export async function getCommitDiff(
   // each of its names becomes an exclude pathspec. Never an include list of
   // the kept files: a pathspec also selects every path below the one it
   // names, so a kept `skills` would select a denied `skills/notes/SKILL.md`.
-  // An exclude also drops what is below it, so it can only hide more. Each
-  // denied root is excluded too: git output is read as UTF-8, so a name that
-  // is not UTF-8 comes back changed and its own exclude would miss it.
+  // An exclude also drops what is below it, so it can only hide more. A name
+  // git printed with a byte that is not UTF-8 is excluded by a glob
+  // ({@link excludePathspec}).
   let args = ['--literal-pathspecs', 'diff-tree', '-p', '--root', '-M', '--no-color', sha, ...pathspec];
   if (options.hide) {
-    const { isDenied, denied } = options.hide;
+    const { isDenied } = options.hide;
     const nameStatus = await runGit(
       ['--literal-pathspecs', 'diff-tree', '-r', '--no-commit-id', '--name-status', '-z', '--root', '-M', sha, ...pathspec],
       repoPath,
@@ -532,9 +532,8 @@ export async function getCommitDiff(
     const hidden = files.filter((f) => isDenied(f.path) || (f.old_path !== null && isDenied(f.old_path)));
     if (hidden.length > 0) {
       if (hidden.length === files.length) return { hash: sha, parent: ids[1] ?? null, patch: '' };
-      // Without `--literal-pathspecs` the magic is read: each name is marked literal, so it is never a glob.
-      const names = [...hidden.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path])), ...denied.map((root) => root.replace(/\/+$/, ''))];
-      const excludes = [...new Set(names.filter(Boolean))].map((path) => `:(exclude,literal)${path}`);
+      // Without `--literal-pathspecs` the magic is read: each name is marked literal, a glob only where a byte was not UTF-8.
+      const excludes = [...new Set(hidden.flatMap((f) => (f.old_path ? [f.old_path, f.path] : [f.path])))].map(excludePathspec);
       args = ['diff-tree', '-p', '--root', '-M', '--no-color', sha, '--', ...(treePath ? [`:(literal)${treePath}`] : []), ...excludes];
     }
   }
@@ -542,6 +541,16 @@ export async function getCommitDiff(
   const result = await runGit(args, repoPath, false);
 
   return { hash: sha, parent: ids[1] ?? null, patch: result.stdout };
+}
+
+/**
+ * An exclude pathspec for `path` as git's output decodes to: literal, or a
+ * glob when the name held a byte that is not UTF-8 (read as U+FFFD), with `*`
+ * in its place. `*` never matches a `/`, so the glob only excludes more.
+ */
+function excludePathspec(path: string): string {
+  if (!path.includes('\uFFFD')) return `:(exclude,literal)${path}`;
+  return `:(exclude,glob)${path.split('\uFFFD').map((part) => part.replace(/[*?[\\]/g, '\\$&')).join('*')}`;
 }
 
 /** The parents of commit `sha`, the first parent first: none for a root commit. */

@@ -168,6 +168,11 @@ function volumeFilesOf(store: Exclude<FileStore, { kind: 'git' }>, ref: string):
   return store.files;
 }
 
+/** The version a read at `ref` serves: the config volume version a volume store reads, else `ref`. */
+function servedVersion(store: FileStore, ref: string): string {
+  return store.kind === 'volume' ? store.files.at : ref;
+}
+
 /** The request context of the caller's agent and skill scope. */
 function denierContext(c: Context<AppEnv>, loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>, projectId: string) {
   return { userId: loaded.userId, accountId: loaded.row.accountId, projectId, actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined, row: loaded.row };
@@ -386,15 +391,10 @@ export function registerProjectFilesRoutes(): void {
       c.header('X-Kortix-Repo-Status', 'unavailable');
     };
     // Visibility isolation: drop files of agents/skills this member is scoped out
-    // of, at the head's paths and at the listed version's. No-op (one memo check)
+    // of, at the head's paths and at the listed version's: `ref`, and the commit a
+    // folder page's cursor names, which the page reads. No-op (one memo check)
     // when the project scopes nothing.
-    const denier = await resourceDenierAtRef({
-      userId: loaded.userId,
-      accountId: loaded.row.accountId,
-      projectId,
-      actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-      row: loaded.row,
-    }, query.ref || loaded.row.defaultBranch);
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), async () => [query.ref || loaded.row.defaultBranch, cursorAt]);
 
     // `depth=1`: one folder level, complete up to its own entry cap. The Files
     // tree reads this; the recursive list below cuts at 1,000 files (KRTX-1723).
@@ -630,17 +630,12 @@ export function registerProjectFilesRoutes(): void {
     // agent/skill they aren't granted — return the same 404 as a missing file so
     // the path isn't even confirmed to exist.
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
+    // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
-    const denier = await resourceDenierAtRef({
-      userId: loaded.userId,
-      accountId: loaded.row.accountId,
-      projectId,
-      actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-      row: loaded.row,
-    }, ref);
+    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
     if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
-    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       try {
         const files = volumeFilesOf(store, ref);
@@ -714,17 +709,12 @@ export function registerProjectFilesRoutes(): void {
     // agent/skill they aren't granted — the same 404 as a missing file, so the
     // path isn't even confirmed to exist. Mirrors files/content (above).
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
+    // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
-    const denier = await resourceDenierAtRef({
-      userId: loaded.userId,
-      accountId: loaded.row.accountId,
-      projectId,
-      actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-      row: loaded.row,
-    }, ref);
+    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
     if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
-    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       try {
         const files = volumeFilesOf(store, ref);
@@ -792,19 +782,14 @@ export function registerProjectFilesRoutes(): void {
     // See F-5 (weekly pentest run #4). `git log -- <folder>` lists every commit
     // under the folder, so a folder that holds a hidden file is refused too.
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
+    // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
-    const denier = await resourceDenierAtRef({
-      userId: loaded.userId,
-      accountId: loaded.row.accountId,
-      projectId,
-      actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-      row: loaded.row,
-    }, ref);
+    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
     if (denier?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
     const limit = Number(c.req.query('limit') || '50');
     const skip = Number(c.req.query('skip') || '0');
-    const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     if (store.kind !== 'git') {
       try {
         const result = await volumePathHistory(volumeFilesOf(store, ref), projectId, treePath, { limit, skip });
@@ -940,7 +925,7 @@ export function registerProjectFilesRoutes(): void {
     const treePath = normalizeTreePath(path ?? null);
     // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file.
     // Without a path the answer is the commit list, which names no file.
-    if (treePath && (await resourceDenierAtRef(denierContext(c, loaded, projectId), ref))?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
+    if (treePath && (await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref)))?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
     if (store.kind !== 'git') {
       try {
         const files = volumeFilesOf(store, ref);

@@ -9,10 +9,13 @@
  *   from `files/archive`, `files/content`, `files/raw`, `files/search`,
  *   `files` (the list), `files/history`, `commits?path=`, `commits/:sha` or
  *   `commits/:sha/diff`.
+ * - A folder page whose cursor names the first commit leaves them out too,
+ *   whatever `ref` the request names.
  * - An in-scope member and the owner read them.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { scopedWorkspace, type ScopedWorkspace } from './helpers/agent-skill-scope-workspace';
+import { encodeDirectoryCursor } from '../projects/git/files';
 
 let w: ScopedWorkspace;
 
@@ -89,6 +92,20 @@ describe('file reads at an older version', () => {
     const inList = (await w.jsonAs('IN', `/files?ref=${w.oldSha}`)).body.map((f: { path: string }) => f.path);
     for (const path of OLD_PATHS) expect(inList).toContain(path);
     expect((await w.jsonAs('IN', `/files/history?path=prompts/writer.md&ref=old`)).status).toBe(200);
+  });
+
+  test('a folder page whose cursor names the first commit leaves the old hidden paths out, at the head ref', async () => {
+    // The cursor's key sorts before every entry, so the page holds the whole folder at the first commit.
+    const page = (who: 'IN' | 'OUT' | 'OWNER', folder: string) =>
+      w.jsonAs(who, `/files?depth=1&path=${folder}&ref=main&cursor=${encodeDirectoryCursor(w.oldSha, folder, `${folder}/!`)}`);
+    for (const folder of ['prompts', 'lib/skills/notes']) {
+      const out = await page('OUT', folder);
+      expect([folder, out.status, out.body.entries]).toEqual([folder, 200, []]);
+    }
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect((await page(who, 'prompts')).body.entries.map((e: { path: string }) => e.path)).toEqual(['prompts/writer.md']);
+      expect((await page(who, 'lib/skills/notes')).body.entries.map((e: { path: string }) => e.path)).toEqual(['lib/skills/notes/SKILL.md']);
+    }
   });
 
   test('the first commit and its diff leave the old hidden paths out', async () => {

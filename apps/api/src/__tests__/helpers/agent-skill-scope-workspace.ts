@@ -60,7 +60,11 @@ export interface ScopedWorkspace {
   headSha: string;
   /** On branch `swap`: the commit that deletes the file `skills` and adds `skills/notes/SKILL.md`. */
   swapSha: string;
-  /** On branch `odd`, after the head commit: adds `skills/notes/<byte 0xFF>.md` (a name that is not UTF-8) and changes `docs/guide.md`. */
+  /**
+   * On branch `odd`, after the head commit: adds `skills/notes/<byte 0xFF>.md`
+   * (a name that is not UTF-8), moves `agents/writer.md` unchanged to
+   * `drafts/<byte 0xFF>.md`, and changes `docs/guide.md`.
+   */
   oddSha: string;
   as: (who: Who, path: string) => Promise<Response> | Response;
   jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
@@ -110,8 +114,12 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
   plumb(['read-tree', headSha]);
   const oddBlob = plumb(['hash-object', '-w', '--stdin'], ODD_TEXT);
   const guideBlob = plumb(['hash-object', '-w', '--stdin'], 'A guide.\nA new line.\n');
+  const writerBlob = plumb(['rev-parse', `${headSha}:agents/writer.md`]);
+  plumb(['update-index', '--force-remove', 'agents/writer.md']);
   plumb(['update-index', '--index-info'], Buffer.concat([
     Buffer.from(`100644 ${oddBlob}\tskills/notes/`),
+    Buffer.from([0xff]),
+    Buffer.from(`.md\n100644 ${writerBlob}\tdrafts/`),
     Buffer.from([0xff]),
     Buffer.from(`.md\n100644 ${guideBlob}\tdocs/guide.md\n`),
   ]));

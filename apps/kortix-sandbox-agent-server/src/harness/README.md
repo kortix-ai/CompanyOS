@@ -1120,7 +1120,8 @@ API's) is ignored: the release manifest records `config_dir: null`.
   owns the governance, a `/kortix/env` push of `KORTIX_COMPILED_AGENT_CONFIG`
   is dropped. The session notice (`/tmp/kortix/config-release.md`) is part of
   pi's system prompt while a release runs. It is rewritten only when its text
-  changes: the commit, the agent re-point, or the kortix.yaml issues.
+  changes: the commit or the config version, the agent re-point, or the
+  kortix.yaml issues.
 - **Discovery.** pi discovers nothing (`.pi/{extensions,skills,prompts}`,
   `.agents/skills`), in the release or in `/workspace`. On the image default a
   `./` pi package does not load.

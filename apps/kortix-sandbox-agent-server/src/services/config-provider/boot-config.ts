@@ -364,6 +364,7 @@ async function install(
   logger.info('[boot-config] release materialized', {
     releaseId: manifest.release_id,
     sourceCommit: manifest.source_commit,
+    sourceVersion: manifest.source_version ?? null,
     dir,
     files: manifest.files.length,
     transport,

@@ -5,7 +5,7 @@ import type { Config } from '@/lib/config/config'
 import { execGit, gitWithAuth, resolveCloneCredential } from '@/lib/git/git'
 import { logger } from '@/lib/log/logger'
 import { downloadAndExtractProjectSnapshot } from '@/lib/project-snapshot/archive'
-import { downloadConfigArchive, isFeatureDisabledError, type ConfigReleaseApi } from './api-client'
+import { downloadConfigArchive, type ConfigReleaseApi } from './api-client'
 import {
   materializeRelease,
   materializeReleaseFromTree,
@@ -118,18 +118,19 @@ export async function obtainRelease(input: ObtainReleaseInput): Promise<{ dir: s
       return done('archive')
     } catch (err) {
       // A git release: any error, including `feature_disabled`, is the caller's to read.
-      // A volume release: only `feature_disabled`; any other joins the reasons below.
-      if (!version || isFeatureDisabledError(err)) throw err
+      // A volume release: every error joins the reasons below, `feature_disabled` too. Its
+      // caller would revert to `/workspace`, which never holds a config volume's files.
+      if (!version) throw err
       reasons.push(`the API archive did not deliver it: ${(err as Error).message}`)
     }
   }
 
   if (version) {
-    if (!manifest.archive_url) reasons.push(`the API sent no archive of version ${version}`)
+    if (!manifest.archive_url) reasons.push('the API sent no archive')
     else if (!input.api) reasons.push('this box has no API to download the archive from')
     // No project snapshot and no git fetch: a version is no commit.
     logger.warn('[boot-config] no source holds the release', { releaseId: manifest.release_id, sourceVersion: version, reasons })
-    throw new Error(reasons.join('; '))
+    throw new Error(`config version ${version}: ${reasons.join('; ')}`)
   }
   if (!input.snapshot) reasons.push('the API has no project snapshot of this commit yet')
   if (!manifest.archive_url) reasons.push('the repository is over the config archive limit, so there is no archive')

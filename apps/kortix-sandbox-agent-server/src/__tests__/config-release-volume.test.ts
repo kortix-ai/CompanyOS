@@ -152,7 +152,9 @@ describe('the descriptor: source_version', () => {
     // A manifest from a daemon that predates the field reads as a git release.
     const { source_version: _gone, ...older } = onDisk
     writeFileSync(path, JSON.stringify(older))
-    expect((await readReleaseManifest(root, id))?.source_version).toBeUndefined()
+    const read = await readReleaseManifest(root, id)
+    expect(read).toMatchObject({ release_id: id })
+    expect(read?.source_version).toBeUndefined()
   })
 })
 
@@ -227,12 +229,12 @@ describe('obtainRelease: a config volume release', () => {
     // A descriptor with no archive: nothing to download, and still no other source.
     const bare = { ...input.manifest, archive_url: '', archive_bytes: 0 }
     const noArchive = await obtainRelease({ ...input, manifest: bare }).catch((err: Error) => err)
-    expect((noArchive as Error).message).toBe(`the API sent no archive of version ${VERSION_ONE}`)
+    expect((noArchive as Error).message).toBe(`config version ${VERSION_ONE}: the API sent no archive`)
     expect(calls).toEqual(['signed'])
     expect(existsSync(releaseDir(root, one.descriptor.release_id!))).toBe(false)
   })
 
-  test('feature_disabled from the API archive reaches the caller as it does for a git release', async () => {
+  test('feature_disabled from the API archive is one more reason, never a revert to /workspace', async () => {
     const one = volumeRelease('deploy', VERSION_ONE)
     api.archiveOverride = FEATURE_DISABLED
     const failed = await obtainRelease({
@@ -242,7 +244,9 @@ describe('obtainRelease: a config volume release', () => {
       api: apiOf(),
       git: null,
     }).catch((err: unknown) => err)
-    expect(isFeatureDisabledError(failed)).toBe(true)
+    expect(isFeatureDisabledError(failed)).toBe(false)
+    expect((failed as Error).message).toStartWith(`config version ${VERSION_ONE}: the API archive did not deliver it:`)
+    expect((failed as Error).message).toContain('not enabled for this project')
   })
 })
 

@@ -34,6 +34,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { childProcessEnv, config } from '../../config';
+import { traceGitCall } from './git-trace';
 
 const execFileAsync = promisify(execFile);
 
@@ -217,6 +218,7 @@ async function fetchMissing(
     '-c', 'transfer.unpackLimit=1',
     'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--filter=blob:none', '--stdin', 'origin',
   ];
+  traceGitCall(args, repoPath);
   const child = spawn('git', args, {
     cwd: repoPath,
     env: childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...env, ...NO_LAZY_FETCH_ENV }),

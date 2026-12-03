@@ -1,15 +1,28 @@
 "use client";
 
 import {
-  ArrowUpIcon,
+  ArrowUpRightIcon,
+  BellIcon,
   BookBookmarkIcon,
+  CalendarBlankIcon,
+  CaretDownIcon,
+  ChatCircleDotsIcon,
   ChatsCircleIcon,
+  FileIcon,
   FileTextIcon,
   FolderSimpleIcon,
   GitBranchIcon,
-  HashIcon,
   GitPullRequestIcon,
+  HashIcon,
+  HourglassMediumIcon,
   LightningIcon,
+  MagnifyingGlassIcon,
+  NotePencilIcon,
+  PaperPlaneRightIcon,
+  PencilSimpleIcon,
+  StarIcon,
+  TrayIcon,
+  UsersThreeIcon,
 } from "@phosphor-icons/react";
 import {
   createContext,
@@ -39,15 +52,15 @@ import { cn } from "../../internal/lib/utils";
  * window sits a gutter from the top and the right, runs off the bottom, and
  * fades out at its foot into the page, so no real word or control is ever cut.
  * One satellite card straddles the window's left edge, over its sidebar,
- * never over its content.
+ * never over its content. A chat app's window mirrors that: it sits on the
+ * left, and its card rests on the right edge, over the thread's margin.
  */
 export type OnboardingArtKind =
   | "alone"
   | "workspace"
   | "tools"
   | "work"
-  | "framework"
-  | "home";
+  | "framework";
 
 /** The words a scene prints, translated by the host. */
 export type OnboardingArtLabels = Record<
@@ -67,21 +80,25 @@ export type OnboardingArtLabels = Record<
   | "changeMeta"
   | "review"
   | "approve"
-  | "homeTitle"
-  | "homeAsk"
   | "aloneReply"
   | "launchReply"
   | "toolGmail"
   | "toolHubspot"
   | "toolSlack"
-  | "toolsDone",
+  | "toolsDone"
+  | "working"
+  | "openInKortix"
+  | "changeLeads"
+  | "mailToAgent"
+  | "teamsPosts"
+  | "teamsFiles",
   string
 >;
 
 /**
  * The chat app the team picked on the first screen. With one, the steps about
- * working together draw that app's own screen: the team asks in their channel
- * and the agent answers there. Without one (just me), the Kortix screens draw.
+ * working together follow one thread in that app's own window. Without one
+ * (just me), the Kortix screens draw.
  */
 export type OnboardingArtChannel = "slack" | "teams" | "email";
 
@@ -98,9 +115,10 @@ const NAMES = {
   report: "reports/pipeline.md",
   manifest: "kortix.yaml",
   push: "git push",
-  /** The name the agent posts under in a chat app. */
+  /** The name the agent posts under in a chat app, and Slack's mark on a bot. */
   bot: "Kortix",
-  sales: "#sales",
+  app: "APP",
+  company: "Acme",
 } as const;
 const GUTTER = 24;
 /** The hero window: a gutter from the top and the right, past the left satellite, off the bottom. */
@@ -112,17 +130,11 @@ export function OnboardingArt({
   kind,
   labels,
   channel,
-  height = DESIGN.height,
-  className,
 }: {
-  /** Merged into the stage: a caller may cap its width (the scale follows). */
-  className?: string;
   kind: OnboardingArtKind;
   labels: OnboardingArtLabels;
   /** The team's chat app: the steps about working together draw it. */
   channel?: OnboardingArtChannel | null;
-  /** The crop's height in design pixels: shorter where a form sits under the art. */
-  height?: number;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>(DESIGN.width);
@@ -139,7 +151,12 @@ export function OnboardingArt({
   // A phone column gets its own layout, not a squeeze: no satellite, and the
   // scene's focus window scaled to fit the column whole.
   const compact = width < COMPACT_BELOW;
-  const focus = FOCUS[kind];
+  const thread =
+    channel && (kind === "workspace" || kind === "tools" || kind === "work") ? (
+      <ThreadScene step={kind} channel={channel} labels={labels} />
+    ) : null;
+  const Scene = SCENES[kind];
+  const focus = thread ? CHAT : FOCUS[kind];
   const scale = compact
     ? Math.min(1, width / (focus.w + 2 * COMPACT_GUTTER))
     : Math.min(1, Math.max(0.75, width / DESIGN.width));
@@ -152,8 +169,8 @@ export function OnboardingArt({
     <div
       ref={frame}
       aria-hidden
-      className={cn("relative mx-auto w-full max-w-3xl overflow-hidden select-none", className)}
-      style={{ height: height * stageScale, ...FOOT_FADE }}
+      className="relative mx-auto w-full max-w-3xl overflow-hidden select-none"
+      style={{ height: DESIGN.height * stageScale, ...footFade(FOOT_FADE * stageScale) }}
     >
       <div
         className="absolute top-0 left-0"
@@ -164,44 +181,29 @@ export function OnboardingArt({
           transformOrigin: "0 0",
         }}
       >
-        <Compact.Provider value={compact}>
-        {kind === "alone" ? (
-          <AloneScene labels={labels} />
-        ) : kind === "workspace" ? (
-          channel ? <ChannelWorkspaceScene channel={channel} labels={labels} /> : <WorkspaceScene labels={labels} />
-        ) : kind === "tools" ? (
-          channel ? <ChannelToolsScene channel={channel} labels={labels} /> : <ToolsScene labels={labels} />
-        ) : kind === "work" ? (
-          channel ? <ChannelWorkScene channel={channel} labels={labels} /> : <WorkScene labels={labels} />
-        ) : kind === "framework" ? (
-          <FrameworkScene />
-        ) : (
-          <HomeScene labels={labels} />
-        )}
-        </Compact.Provider>
+        <Compact.Provider value={compact}>{thread ?? <Scene labels={labels} />}</Compact.Provider>
       </div>
     </div>
   );
 }
 
-/** One straight ramp from the scene to the page colour over the stage's last 96px. */
-const FOOT_FADE: CSSProperties = {
-  maskImage: "linear-gradient(to bottom, black calc(100% - 96px), transparent)",
-  WebkitMaskImage: "linear-gradient(to bottom, black calc(100% - 96px), transparent)",
-};
+/** The stage's last design pixels ramp straight to the page colour; the ramp scales with the stage. */
+const FOOT_FADE = 96;
+function footFade(length: number): CSSProperties {
+  const mask = `linear-gradient(to bottom, black calc(100% - ${length}px), transparent)`;
+  return { maskImage: mask, WebkitMaskImage: mask };
+}
 
 /** Below this stage width the compact layout draws. */
 const COMPACT_BELOW = 560;
 const COMPACT_GUTTER = 16;
 /** Compact: the band of the design each scene keeps whole. */
-const COMPACT_HOME = { x: 120, w: 480 } as const;
 const FOCUS: Record<OnboardingArtKind, { x: number; w: number }> = {
   alone: { x: 120, w: 480 },
   workspace: HERO,
   tools: HERO,
   work: HERO,
   framework: HERO,
-  home: COMPACT_HOME,
 };
 const Compact = createContext(false);
 
@@ -234,10 +236,7 @@ function Window({
       style={at(box)}
     >
       <div className="relative flex h-8 shrink-0 items-center gap-1.5 border-b px-3">
-        {/* The focused window wears the desktop's own colours; one behind it stays grey. */}
-        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-red")} />
-        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-yellow")} />
-        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-green")} />
+        <TrafficLights quiet={quiet} />
         {title ? (
           <span className="text-muted-foreground absolute inset-x-16 truncate text-center text-xs">
             {title}
@@ -250,7 +249,18 @@ function Window({
   );
 }
 
-/** A card resting on the hero window, half over its sidebar. */
+/** The desktop's window buttons, in its own colours; grey on a window behind the one in focus. */
+function TrafficLights({ quiet = false }: { quiet?: boolean }) {
+  return (
+    <span className="flex shrink-0 gap-1.5">
+      {(["bg-kortix-red", "bg-kortix-yellow", "bg-kortix-green"] as const).map((tone) => (
+        <span key={tone} className={cn("size-2.5 rounded-full", quiet ? "bg-border" : tone)} />
+      ))}
+    </span>
+  );
+}
+
+/** A card resting on the hero window's edge, over its sidebar or a quiet margin. */
 function Satellite({ box, className, children }: { box: Box; className?: string; children: ReactNode }) {
   if (useContext(Compact)) return null;
   return (
@@ -279,15 +289,31 @@ const TONES = {
   orange: "bg-kortix-orange text-background",
 } as const;
 
-/** A person: an initial in their own colour. No faces, no real names. */
+/** The teammates every scene draws. Synthetic: no faces, no real people. */
+const TEAM = [
+  { name: "Maya", initial: "M", tone: "green" },
+  { name: "Jonas", initial: "J", tone: "orange" },
+  { name: "Sara", initial: "S", tone: "blue" },
+] as const;
+
+/** A face's tile and, for an agent, the pixel mark inside it. `lg` is a chat app's message face. */
+const FACES = {
+  sm: { tile: "size-5", mark: 14 },
+  md: { tile: "size-6", mark: 14 },
+  lg: { tile: "size-8", mark: 21 },
+} as const;
+
+/** A person: an initial in their own colour. */
 function Person({
   initial,
   tone,
+  size = "md",
   ring = false,
   square = false,
 }: {
   initial: string;
   tone: keyof typeof TONES;
+  size?: "md" | "lg";
   ring?: boolean;
   /** Slack draws people as rounded squares. */
   square?: boolean;
@@ -295,7 +321,8 @@ function Person({
   return (
     <span
       className={cn(
-        "flex size-6 shrink-0 items-center justify-center text-xs font-medium",
+        "flex shrink-0 items-center justify-center text-xs font-medium",
+        FACES[size].tile,
         square ? "rounded-md" : "rounded-full",
         TONES[tone],
         ring && "ring-popover ring-2",
@@ -306,17 +333,38 @@ function Person({
   );
 }
 
+/** The team, as a channel's header stacks its members. */
+function Faces({ square = false }: { square?: boolean }) {
+  return (
+    <span className="ml-auto flex items-center -space-x-1">
+      {TEAM.map((person) => (
+        <Person key={person.name} initial={person.initial} tone={person.tone} ring square={square} />
+      ))}
+    </span>
+  );
+}
+
 /** An agent: its pixel mark on its tile, as everywhere in Kortix. */
-function Agent({ slug = AGENT, small = false }: { slug?: string; small?: boolean }) {
+function Agent({
+  slug = AGENT,
+  size = "md",
+  className,
+}: {
+  slug?: string;
+  size?: keyof typeof FACES;
+  /** A mail app draws every face round. */
+  className?: string;
+}) {
   return (
     <span
       className={cn(
         "inline-flex shrink-0 items-center justify-center rounded-sm bg-(--mark-tile)",
-        small ? "size-5" : "size-6",
+        FACES[size].tile,
+        className,
       )}
       style={agentMarkVars(slug)}
     >
-      <AgentMarkGlyph slug={slug} size={14} />
+      <AgentMarkGlyph slug={slug} size={FACES[size].mark} />
     </span>
   );
 }
@@ -359,7 +407,7 @@ function FileChip({ name, className }: { name: string; className?: string }) {
 function Sidebar({ labels, rows = 4 }: { labels: OnboardingArtLabels; rows?: number }) {
   const pages = [
     { id: "sessions", label: labels.sessions, icon: <ChatsCircleIcon weight="fill" className="size-3.5" /> },
-    { id: "agents", label: labels.agents, icon: <Agent small /> },
+    { id: "agents", label: labels.agents, icon: <Agent size="sm" /> },
     { id: "skills", label: labels.skills, icon: <LightningIcon weight="fill" className="size-3.5" /> },
     { id: "memory", label: labels.memory, icon: <BookBookmarkIcon weight="fill" className="size-3.5" /> },
   ];
@@ -450,15 +498,7 @@ function WorkspaceScene({ labels }: { labels: OnboardingArtLabels }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-11 shrink-0 items-center gap-2 border-b px-4">
             <span className="text-foreground truncate text-sm font-medium">{labels.launch}</span>
-            <span className="ml-auto flex items-center">
-              <Person initial="M" tone="green" ring />
-              <span className="-ml-1.5">
-                <Person initial="J" tone="orange" ring />
-              </span>
-              <span className="-ml-1.5">
-                <Person initial="S" tone="blue" ring />
-              </span>
-            </span>
+            <Faces />
           </div>
           <div className="flex flex-col gap-4 p-4">
             <Message who={<Person initial="M" tone="green" />} lines={["84%", "52%"]} />
@@ -528,29 +568,32 @@ const APP_GRID = [
   "googlecalendar", "zendesk", "airtable", "intercom",
 ];
 
-/** The tool calls an agent makes: the summary goes to the team's own chat app. */
-function ToolCalls({ labels, channel }: { labels: OnboardingArtLabels; channel?: OnboardingArtChannel | null }) {
+/** The tool calls an agent made, app by app. */
+function ToolCalls({
+  labels,
+  calls = TOOL_CALLS,
+}: {
+  labels: OnboardingArtLabels;
+  calls?: ReadonlyArray<(typeof TOOL_CALLS)[number]>;
+}) {
   return (
     <div className="bg-popover flex flex-col divide-y rounded-lg border">
-      {TOOL_CALLS.map((call) => {
-        const teams = call.slug === "slack" && channel === "teams";
-        return (
-          <span key={call.slug} className="flex h-9 items-center gap-2.5 px-3">
-            {teams ? <MicrosoftTeams className="size-4" /> : <AppLogo slug={call.slug} />}
-            <span className="text-foreground w-16 shrink-0 text-xs">{teams ? "Teams" : call.name}</span>
-            <span className="text-muted-foreground truncate text-xs">{labels[call.label]}</span>
-            <SolidCheckIcon className="text-kortix-green ml-auto size-4 shrink-0" />
-          </span>
-        );
-      })}
+      {calls.map((call) => (
+        <span key={call.slug} className="flex h-9 items-center gap-2.5 px-3">
+          <AppLogo slug={call.slug} />
+          <span className="text-foreground w-16 shrink-0 text-xs">{call.name}</span>
+          <span className="text-muted-foreground truncate text-xs">{labels[call.label]}</span>
+          <SolidCheckIcon className="text-kortix-green ml-auto size-4 shrink-0" />
+        </span>
+      ))}
     </div>
   );
 }
 
 /** The app catalog an agent picks from. */
-function AppCatalog({ labels, y = 104 }: { labels: OnboardingArtLabels; y?: number }) {
+function AppCatalog({ labels, x = GUTTER }: { labels: OnboardingArtLabels; x?: number }) {
   return (
-    <Satellite box={{ x: GUTTER, y, w: 176 }} className="gap-3">
+    <Satellite box={{ x, y: 104, w: 176 }} className="gap-3">
       <div className="grid grid-cols-4 gap-2">
         {APP_GRID.map((slug) => (
           <span key={slug} className="bg-background flex size-8 items-center justify-center rounded-md border">
@@ -590,7 +633,29 @@ function ToolsScene({ labels }: { labels: OnboardingArtLabels }) {
   );
 }
 
-const DIFF: Array<{ sign: "+" | "-" | " "; text?: string; width?: string }> = [
+type DiffRow = { sign: "+" | "-" | " "; text?: string; width?: string };
+const DIFF_TINT = { "+": "bg-kortix-green/15", "-": "bg-kortix-red/15", " ": "" } as const;
+const DIFF_SIGN = {
+  "+": "text-kortix-green",
+  "-": "text-kortix-red",
+  " ": "text-muted-foreground",
+} as const;
+
+/** A line of a diff: its sign in the change's colour, then the text or filler. */
+function DiffLine({ line }: { line: DiffRow }) {
+  return (
+    <span className={cn("flex h-6 items-center gap-3 pr-4 pl-2", DIFF_TINT[line.sign])}>
+      <span className={cn("w-2 shrink-0", DIFF_SIGN[line.sign])}>{line.sign}</span>
+      {line.text ? (
+        <span className="text-foreground truncate">{line.text}</span>
+      ) : (
+        <Bar width={line.width ?? "50%"} />
+      )}
+    </span>
+  );
+}
+
+const DIFF: DiffRow[] = [
   { sign: " ", text: "# Weekly pipeline" },
   { sign: " ", width: "62%" },
   { sign: "+", text: "## New this week" },
@@ -612,7 +677,7 @@ function WorkScene({ labels }: { labels: OnboardingArtLabels }) {
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="text-foreground truncate text-sm font-medium">{labels.changeTitle}</span>
               <span className="text-muted-foreground flex items-center gap-1.5 truncate text-xs">
-                <Agent small />
+                <Agent size="sm" />
                 {labels.changeMeta}
               </span>
             </div>
@@ -627,32 +692,7 @@ function WorkScene({ labels }: { labels: OnboardingArtLabels }) {
           </div>
           <div className={cn("flex flex-col py-2 font-mono text-xs", PAST_SATELLITE)}>
             {DIFF.map((line, index) => (
-              <span
-                key={index}
-                className={cn(
-                  "flex h-6 items-center gap-3 pr-4 pl-2",
-                  line.sign === "+" && "bg-kortix-green/15",
-                  line.sign === "-" && "bg-kortix-red/15",
-                )}
-              >
-                <span
-                  className={cn(
-                    "w-2 shrink-0",
-                    line.sign === "+"
-                      ? "text-kortix-green"
-                      : line.sign === "-"
-                        ? "text-kortix-red"
-                        : "text-muted-foreground",
-                  )}
-                >
-                  {line.sign}
-                </span>
-                {line.text ? (
-                  <span className="text-foreground truncate">{line.text}</span>
-                ) : (
-                  <Bar width={line.width ?? "50%"} />
-                )}
-              </span>
+              <DiffLine key={index} line={line} />
             ))}
           </div>
         </div>
@@ -689,28 +729,6 @@ function ReportCard() {
         <Bar width="64%" />
       </span>
     </Satellite>
-  );
-}
-
-/** A change request as an agent posts it: what changed, its check, the one button. */
-function ChangeCard({ labels }: { labels: OnboardingArtLabels }) {
-  return (
-    <div className="bg-popover flex flex-col rounded-lg border">
-      <div className="flex items-start gap-2.5 p-3">
-        <GitPullRequestIcon weight="fill" className="text-kortix-green mt-0.5 size-4 shrink-0" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-foreground truncate text-xs font-medium">{labels.changeTitle}</span>
-          <span className="text-muted-foreground truncate text-xs">{labels.changeMeta}</span>
-        </div>
-      </div>
-      <div className="flex items-center gap-1.5 border-t px-3 py-2 text-xs">
-        <SolidCheckIcon className="text-kortix-green size-4 shrink-0" />
-        <span className="text-foreground">{labels.review}</span>
-        <span className="bg-foreground text-background ml-auto flex h-7 shrink-0 items-center rounded-md px-3 text-xs font-medium">
-          {labels.approve}
-        </span>
-      </div>
-    </div>
   );
 }
 
@@ -792,291 +810,485 @@ function FrameworkScene() {
   );
 }
 
-/** The workspace the account opens on: its home, a composer and the agent that answers. */
-function HomeScene({ labels }: { labels: OnboardingArtLabels }) {
-  const compact = useContext(Compact);
-  const box = compact
-    ? { ...COMPACT_HOME, y: GUTTER, h: 380 }
-    : { x: GUTTER, y: GUTTER, w: DESIGN.width - 2 * GUTTER, h: 380 };
-  return (
-    <Window box={box}>
-      {compact ? null : <Sidebar labels={labels} />}
-      <div className="flex min-w-0 flex-1 flex-col items-center px-10 pt-10">
-        <span className="text-foreground text-base font-medium">{labels.homeTitle}</span>
-        <div className="bg-background mt-5 flex w-full max-w-sm flex-col gap-4 rounded-lg border p-3 shadow-xs">
-          <span className="text-muted-foreground text-xs">{labels.homeAsk}</span>
-          <span className="flex items-center gap-2">
-            <span className="text-foreground flex h-7 items-center gap-1.5 rounded-md border pr-2 pl-1 text-xs">
-              <Agent small />
-              {AGENT}
-            </span>
-            <span className="bg-foreground text-background ml-auto flex size-7 items-center justify-center rounded-full">
-              <ArrowUpIcon weight="bold" className="size-3.5" />
-            </span>
-          </span>
-        </div>
-        <div className="mt-4 flex w-full max-w-sm flex-col gap-2">
-          {["62%", "48%", "56%"].map((width) => (
-            <span key={width} className="flex h-8 items-center gap-2.5 rounded-md border px-3">
-              <LightningIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
-              <Bar width={width} />
-            </span>
-          ))}
-        </div>
-      </div>
-    </Window>
-  );
-}
-
 // ─── The team's own chat app ────────────────────────────────────────────────
+//
+// With a chat app picked, the three steps about working together follow one
+// thread in it: Maya asks the agent, the agent works in the team's apps, and
+// its change request comes back to the thread. Each app draws its own chrome
+// in its own colours; the Kortix side of the step is the card on its edge.
 
-/** One message in a chat app: a person or the agent, real words or filler. */
-type Post = {
-  id: string;
-  person?: { initial: string; tone: keyof typeof TONES };
-  text?: string;
-  lines?: string[];
-  children?: ReactNode;
+/** A chat app's window: a gutter from the top and the left, off the bottom. */
+const CHAT = { x: GUTTER, y: GUTTER, w: 556, h: 380 } as const;
+/** The Kortix card on that window's right edge, a gutter from the stage's. */
+const CARD = { x: DESIGN.width - GUTTER - 176, w: 176 } as const;
+
+/** Slack's own colours: the aubergine bar and sidebar, the open channel, the mention, the button to press. */
+const SLACK_BAR = "#350d36";
+const SLACK_SIDEBAR = "#3f0e40";
+const SLACK_OPEN = "#1164a3";
+const SLACK_INK = "#ffffff";
+const SLACK_ONLINE = "#2bac76";
+const SLACK_MENTION = "light-dark(#1264a3, #1d9bd1)";
+const SLACK_MENTION_FILL = "#1d9bd11a";
+const SLACK_BUTTON = "#007a5a";
+const SLACK_UI = {
+  "--slack-bar": SLACK_BAR,
+  "--slack-sidebar": SLACK_SIDEBAR,
+  "--slack-open": SLACK_OPEN,
+  "--slack-ink": SLACK_INK,
+  "--slack-online": SLACK_ONLINE,
+  "--slack-mention": SLACK_MENTION,
+  "--slack-mention-fill": SLACK_MENTION_FILL,
+  "--chat-button": SLACK_BUTTON,
+  "--chat-on-button": SLACK_INK,
+} as CSSProperties;
+
+/** Teams' own colours: its purple (light and dark), the pastel initials, the button to press. */
+const TEAMS_BRAND = "light-dark(#5b5fc7, #7f85f5)";
+const TEAMS_BUTTON = "#5b5fc7";
+const TEAMS_ON_BUTTON = "#ffffff";
+const TEAMS_FACE = "#e5c7f0";
+const TEAMS_FACE_INK = "#6b2a85";
+const TEAMS_UI = {
+  "--teams-brand": TEAMS_BRAND,
+  "--teams-face": TEAMS_FACE,
+  "--teams-face-ink": TEAMS_FACE_INK,
+  "--chat-button": TEAMS_BUTTON,
+  "--chat-on-button": TEAMS_ON_BUTTON,
+} as CSSProperties;
+/** Teams draws a bot's face as a hexagon. */
+const TEAMS_BOT_SHAPE = "polygon(50% 0, 94% 25%, 94% 75%, 50% 100%, 6% 75%, 6% 25%)";
+
+/** A mail app's colours: the blue-grey canvas, the search field, the pale blue of Compose and the open folder. */
+const MAIL_CANVAS = "light-dark(#f6f8fc, #0b0b0b)";
+const MAIL_FIELD = "light-dark(#e9eef6, #1c1c1c)";
+const MAIL_ACCENT = "light-dark(#c2e7ff, #004a77)";
+const MAIL_ON_ACCENT = "light-dark(#001d35, #c2e7ff)";
+const MAIL_UI = {
+  "--mail-canvas": MAIL_CANVAS,
+  "--mail-field": MAIL_FIELD,
+  "--mail-accent": MAIL_ACCENT,
+  "--mail-on-accent": MAIL_ON_ACCENT,
+} as CSSProperties;
+
+/** The team's channels; the thread is in `CHANNEL`. Names, never translated. */
+const CHANNELS = ["general", "launch", "sales", "support"] as const;
+const CHANNEL = "sales";
+const [MAYA] = TEAM;
+const ASKED_AT = "9:41";
+const ANSWERED_AT = "9:42";
+/** The apps the agent worked in before it answered. */
+const THREAD_CALLS = TOOL_CALLS.slice(0, 2);
+
+const TEAMS_RAIL = [
+  { id: "activity", Icon: BellIcon },
+  { id: "chat", Icon: ChatCircleDotsIcon },
+  { id: "teams", Icon: UsersThreeIcon },
+  { id: "calendar", Icon: CalendarBlankIcon },
+] as const;
+const MAIL_RAIL = [
+  { id: "inbox", Icon: TrayIcon },
+  { id: "starred", Icon: StarIcon },
+  { id: "sent", Icon: PaperPlaneRightIcon },
+  { id: "drafts", Icon: FileIcon },
+] as const;
+
+type ChatAppProps = {
+  labels: OnboardingArtLabels;
+  /** What the agent posted in the thread. */
+  children: ReactNode;
 };
 
-/** The channel each scene happens in: a Slack or Teams channel, an email subject. */
-type Topic = { channel: string; subject: string };
-
-function ChannelApp({ channel, labels, topic, posts }: {
-  channel: OnboardingArtChannel;
-  labels: OnboardingArtLabels;
-  topic: Topic;
-  posts: Post[];
+/** A chat app's window: the frame of a Kortix window, the app's own title bar inside. */
+function ChatWindow({
+  vars,
+  className,
+  children,
+}: {
+  vars: CSSProperties;
+  className?: string;
+  children: ReactNode;
 }) {
-  if (channel === "slack") return <SlackApp labels={labels} topic={topic} posts={posts} />;
-  if (channel === "teams") return <TeamsApp labels={labels} topic={topic} posts={posts} />;
-  return <EmailApp topic={topic} posts={posts} />;
-}
-
-/** Who posted: a person's initial, or the agent's mark under the Kortix name. */
-function Poster({ post, square = false }: { post: Post; square?: boolean }) {
-  return post.person ? <Person initial={post.person.initial} tone={post.person.tone} square={square} /> : <Agent />;
-}
-
-function PostBody({ post }: { post: Post }) {
   return (
-    <>
-      {post.text ? <span className="text-foreground text-xs leading-relaxed">{post.text}</span> : null}
-      {post.lines?.map((width) => <Bar key={width} width={width} />)}
-      {post.children}
-    </>
+    <div
+      className={cn("absolute flex flex-col overflow-hidden rounded-lg border shadow-md", className)}
+      style={{ ...at(CHAT), ...vars }}
+    >
+      {children}
+    </div>
   );
 }
 
-function PostName({ post }: { post: Post }) {
-  return post.person ? (
-    <Bar width="22%" strong />
-  ) : (
-    <span className="text-foreground text-xs font-medium">{NAMES.bot}</span>
-  );
+/** Keeps the thread clear of the Kortix card on the window's right edge; a phone draws no card. */
+function useCardGap() {
+  return useContext(Compact) ? "pr-3" : "pr-20";
 }
 
-/** Other channels are filler: a satellite may cover them, never a word. */
-const SLACK_OTHERS = ["52%", "68%", "44%"];
-
-/** Slack: the workspace's channels in a coloured sidebar, the channel's messages beside it. */
-function SlackApp({ labels, topic, posts }: { labels: OnboardingArtLabels; topic: Topic; posts: Post[] }) {
+/** A message as a chat app draws it: a face, the name and the time, the words under them. */
+function Post({
+  face,
+  name,
+  time,
+  tag,
+  children,
+}: {
+  face: ReactNode;
+  name: string;
+  time: string;
+  /** Slack's `APP` mark on a bot. */
+  tag?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <Window box={HERO}>
-      <div className="bg-kortix-purple text-background flex w-36 shrink-0 flex-col gap-0.5 p-2">
-        <span className="flex items-center gap-2 px-2 pt-1 pb-2 text-xs font-medium">
-          <span className="bg-background flex size-5 shrink-0 items-center justify-center rounded-sm">
-            <Slack className="size-3.5" />
-          </span>
-          <span className="truncate">{labels.workspace}</span>
+    <div className="flex items-start gap-2.5">
+      {face}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <span className="flex items-baseline gap-1.5 text-xs">
+          <span className="text-foreground font-semibold">{name}</span>
+          {tag}
+          <span className="text-muted-foreground tabular-nums">{time}</span>
         </span>
-        <span className="bg-background text-foreground flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium">
-          <HashIcon weight="bold" className="size-3 shrink-0" />
-          {topic.channel.slice(1)}
-        </span>
-        {SLACK_OTHERS.map((width) => (
-          <span key={width} className="flex h-7 items-center gap-1.5 px-2 opacity-70">
-            <HashIcon weight="bold" className="size-3 shrink-0" />
-            <span className="bg-background block h-1.5 rounded-full" style={{ width }} />
-          </span>
-        ))}
-        <span className="mt-3 flex flex-col gap-3 px-2 opacity-50">
-          {["56%", "72%", "48%"].map((width) => (
-            <span key={width} className="bg-background block h-1.5 rounded-full" style={{ width }} />
-          ))}
-        </span>
+        {children}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-1 border-b px-4">
-          <HashIcon weight="bold" className="text-foreground size-3.5" />
-          <span className="text-foreground truncate text-sm font-medium">{topic.channel.slice(1)}</span>
-          <People square />
-        </div>
-        <div className="flex flex-col gap-4 p-4">
-          {posts.map((post) => (
-            <div key={post.id} className="flex items-start gap-2.5">
-              <Poster post={post} square />
-              <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
-                <span className="flex items-center gap-1.5">
-                  <PostName post={post} />
-                  {post.person ? null : (
-                    <span className="bg-muted text-muted-foreground rounded-sm px-1 text-xs leading-4 font-medium">
-                      APP
-                    </span>
-                  )}
-                </span>
-                <PostBody post={post} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </Window>
+    </div>
   );
 }
 
-/** Three teammates in the channel header. */
-function People({ square = false }: { square?: boolean }) {
+/** A button on a message, in the app's own colour when it is the one to press. */
+function ChatButton({ primary = false, children }: { primary?: boolean; children: ReactNode }) {
   return (
-    <span className="ml-auto flex items-center">
-      <Person initial="M" tone="green" ring square={square} />
-      <span className="-ml-1.5">
-        <Person initial="J" tone="orange" ring square={square} />
-      </span>
-      <span className="-ml-1.5">
-        <Person initial="S" tone="blue" ring square={square} />
-      </span>
+    <span
+      className={cn(
+        "flex h-7 shrink-0 items-center gap-1 self-start rounded-md border px-2.5 text-xs font-medium",
+        primary
+          ? "border-transparent bg-(--chat-button) text-(--chat-on-button)"
+          : "bg-popover text-foreground",
+      )}
+    >
+      {children}
     </span>
   );
 }
 
-/** Teams: the app rail, the team's channels, then the channel's posts as cards with replies. */
-function TeamsApp({ labels, topic, posts }: { labels: OnboardingArtLabels; topic: Topic; posts: Post[] }) {
-  const [first, ...replies] = posts;
+/** The link an answer carries: the thread is a session in the workspace. */
+function OpenInKortix({ labels }: { labels: OnboardingArtLabels }) {
   return (
-    <Window box={HERO}>
-      <div className="bg-muted flex w-11 shrink-0 flex-col items-center gap-3 border-r py-3">
-        <MicrosoftTeams className="size-5" />
-        {["chat", "team", "calendar"].map((id) => (
-          <span key={id} className="bg-border block size-4 rounded-sm" />
-        ))}
-      </div>
-      {/* Past the satellite's edge, so no channel name sits under it. */}
-      <div className="bg-background flex w-28 shrink-0 flex-col gap-0.5 border-r py-2 pr-2 pl-4">
-        <span className="text-foreground truncate px-2 pt-1 pb-2 text-xs font-medium">{labels.workspace}</span>
-        {["General", topic.channel, "Support"].map((name) => (
-          <span
-            key={name}
-            className={cn(
-              "flex h-7 items-center rounded-md px-2 text-xs",
-              name === topic.channel ? "bg-popover text-foreground font-medium shadow-xs" : "text-muted-foreground",
-            )}
-          >
-            {name}
-          </span>
-        ))}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center gap-3 border-b px-4">
-          <span className="text-foreground truncate text-sm font-medium">{topic.channel}</span>
-          <span className="flex h-full items-center border-b-2 border-kortix-purple">
-            <Bar width="28px" strong />
-          </span>
-          <Bar width="24px" />
-          <People />
-        </div>
-        <div className="bg-muted/40 flex flex-1 flex-col p-2">
-          {first ? (
-            <div className="bg-popover flex flex-col rounded-md border shadow-xs">
-              {[first, ...replies].map((post, index) => (
-                <div
-                  key={post.id}
-                  className={cn("flex items-start gap-2.5 p-2.5", index > 0 && "border-t pl-11")}
-                >
-                  <Poster post={post} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
-                    <PostName post={post} />
-                    <PostBody post={post} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </Window>
+    <ChatButton>
+      {labels.openInKortix}
+      <ArrowUpRightIcon weight="bold" className="size-3" />
+    </ChatButton>
   );
 }
 
-/** Email: the inbox beside the open thread, each message a block with its sender. */
-function EmailApp({ topic, posts }: { topic: Topic; posts: Post[] }) {
+/** The agent's first, live message: it is on it, and the thread already opens in Kortix. */
+function Working({ labels }: { labels: OnboardingArtLabels }) {
   return (
-    <Window box={HERO}>
-      <div className="bg-background flex w-40 shrink-0 flex-col border-r">
-        <span className="text-foreground flex h-11 items-center gap-2 border-b px-3">
-          <Email className="text-kortix-blue size-4" />
-          <Bar width="40%" strong />
-        </span>
-        {[
-          { id: "open", active: true },
-          { id: "b", unread: true },
-          { id: "c" },
-          { id: "d" },
-          { id: "e" },
-        ].map((row) => (
-          <span
-            key={row.id}
-            className={cn("flex flex-col gap-1.5 border-b px-3 py-2.5", row.active && "bg-muted")}
-          >
-            <span className="flex items-center gap-1.5">
-              <span className={cn("size-1.5 shrink-0 rounded-full", row.unread ? "bg-kortix-blue" : "bg-transparent")} />
-              <Bar width={row.active ? "50%" : "60%"} strong />
-            </span>
-            {row.active ? (
-              <span className="text-foreground truncate pl-3 text-xs">{topic.subject}</span>
-            ) : (
-              <span className="pl-3">
-                <Bar width="80%" />
-              </span>
-            )}
-          </span>
-        ))}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-11 shrink-0 items-center border-b px-4">
-          <span className="text-foreground truncate text-sm font-medium">{topic.subject}</span>
+    <>
+      <span className="text-muted-foreground flex items-center gap-1.5 text-xs leading-5">
+        <HourglassMediumIcon weight="fill" className="size-3.5 shrink-0" />
+        {labels.working}
+      </span>
+      <OpenInKortix labels={labels} />
+    </>
+  );
+}
+
+/** The finished work: a change request the team approves from the thread. */
+function ChangeRequest({ channel, labels }: { channel: OnboardingArtChannel; labels: OnboardingArtLabels }) {
+  return (
+    <div className="bg-popover flex flex-col gap-2.5 rounded-lg border p-2.5">
+      <div className="flex items-start gap-2">
+        <GitPullRequestIcon weight="fill" className="text-kortix-green mt-0.5 size-4 shrink-0" />
+        <div className="flex min-w-0 flex-col">
+          <span className="text-foreground truncate text-xs font-medium">{labels.changeLeads}</span>
+          <span className="text-muted-foreground truncate text-xs">{labels.changeMeta}</span>
         </div>
-        <div className="flex flex-col gap-2 p-2">
-          {posts.map((post) => (
-            <div key={post.id} className="bg-popover flex flex-col gap-2 rounded-md border p-2.5">
-              <span className="flex items-center gap-2">
-                <Poster post={post} />
-                <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <PostName post={post} />
-                  <Bar width="36%" />
-                </span>
+      </div>
+      <div className="flex gap-2">
+        {/* An email carries the link: the approval happens in Kortix. */}
+        {channel === "email" ? null : <ChatButton primary>{labels.approve}</ChatButton>}
+        <OpenInKortix labels={labels} />
+      </div>
+    </div>
+  );
+}
+
+/** Slack: the aubergine bar and sidebar, `#sales` open, Maya's mention and the app's answer under it. */
+function SlackApp({ labels, children }: ChatAppProps) {
+  const gap = useCardGap();
+  return (
+    <ChatWindow vars={SLACK_UI}>
+      <div className="relative flex h-7 shrink-0 items-center border-b border-(--slack-ink)/10 bg-(--slack-bar) px-3 text-(--slack-ink)">
+        <TrafficLights />
+        <span className="absolute inset-x-0 mx-auto flex h-5 w-56 items-center gap-1.5 rounded-md bg-(--slack-ink)/20 px-2">
+          <MagnifyingGlassIcon weight="bold" className="size-3 opacity-70" />
+          <span className="h-1.5 w-14 rounded-full bg-(--slack-ink)/40" />
+        </span>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-36 shrink-0 flex-col bg-(--slack-sidebar) text-xs text-(--slack-ink)">
+          <span className="flex h-9 shrink-0 items-center gap-1 border-b border-(--slack-ink)/10 px-3">
+            <span className="text-sm font-semibold">{NAMES.company}</span>
+            <CaretDownIcon weight="bold" className="size-3 opacity-70" />
+            <span className="ml-auto flex size-6 items-center justify-center rounded-full bg-(--slack-ink) text-(--slack-sidebar)">
+              <NotePencilIcon weight="bold" className="size-3.5" />
+            </span>
+          </span>
+          <div className="flex flex-col p-2">
+            {CHANNELS.map((name) => (
+              <span
+                key={name}
+                className={cn(
+                  "flex h-7 items-center gap-1.5 rounded-md px-2",
+                  name === CHANNEL ? "bg-(--slack-open) font-medium" : "opacity-70",
+                )}
+              >
+                <HashIcon className="size-3.5 shrink-0" />
+                {name}
               </span>
-              <PostBody post={post} />
-            </div>
+            ))}
+          </div>
+          <div className="flex flex-col px-2 opacity-70">
+            {TEAM.map((person) => (
+              <span key={person.name} className="flex h-7 items-center gap-1.5 px-2">
+                <span className="mx-0.5 size-2.5 shrink-0 rounded-full bg-(--slack-online)" />
+                {person.name}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="bg-popover flex min-w-0 flex-1 flex-col">
+          <div className="flex h-9 shrink-0 items-center gap-1 border-b px-4">
+            <HashIcon weight="bold" className="text-foreground size-3.5" />
+            <span className="text-foreground text-sm font-semibold">{CHANNEL}</span>
+            <Faces square />
+          </div>
+          <div className={cn("flex flex-col gap-4 pt-3 pl-4", gap)}>
+            <Post
+              face={<Person initial={MAYA.initial} tone={MAYA.tone} size="lg" square />}
+              name={MAYA.name}
+              time={ASKED_AT}
+            >
+              <p className="text-foreground text-xs leading-5">
+                <span className="rounded-xs bg-(--slack-mention-fill) px-0.5 text-(--slack-mention)">
+                  @{NAMES.bot}
+                </span>{" "}
+                {labels.toolsAsk}
+              </p>
+            </Post>
+            <Post
+              face={<Agent size="lg" />}
+              name={NAMES.bot}
+              time={ANSWERED_AT}
+              tag={
+                <span className="bg-muted text-muted-foreground rounded-xs px-1 text-xs font-medium">
+                  {NAMES.app}
+                </span>
+              }
+            >
+              {children}
+            </Post>
+          </div>
+        </div>
+      </div>
+    </ChatWindow>
+  );
+}
+
+/** Teams: the app rail, the team's channels, then Sales' posts: Maya's post and the bot's reply in one card. */
+function TeamsApp({ labels, children }: ChatAppProps) {
+  const gap = useCardGap();
+  return (
+    <ChatWindow vars={TEAMS_UI}>
+      <div className="bg-muted relative flex h-7 shrink-0 items-center px-3">
+        <TrafficLights />
+        <span className="bg-popover absolute inset-x-0 mx-auto flex h-5 w-56 items-center gap-1.5 rounded-md border px-2">
+          <MagnifyingGlassIcon weight="bold" className="text-muted-foreground size-3" />
+          <span className="bg-muted-foreground/30 h-1.5 w-14 rounded-full" />
+        </span>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="bg-muted flex w-11 shrink-0 flex-col items-center gap-4 pt-1.5">
+          <MicrosoftTeams className="size-5" />
+          {TEAMS_RAIL.map(({ id, Icon }) => (
+            <Icon
+              key={id}
+              weight={id === "teams" ? "fill" : "regular"}
+              className={cn("size-4", id === "teams" ? "text-(--teams-brand)" : "text-muted-foreground")}
+            />
           ))}
         </div>
+        <div className="bg-accent flex w-28 shrink-0 flex-col border-r p-2 text-xs">
+          <span className="text-foreground flex h-8 items-center gap-2 font-semibold">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-(--teams-brand) text-(--chat-on-button)">
+              {NAMES.company.charAt(0)}
+            </span>
+            {NAMES.company}
+          </span>
+          {CHANNELS.map((name) => (
+            <span
+              key={name}
+              className={cn(
+                "flex h-7 items-center rounded-md px-2 capitalize",
+                name === CHANNEL
+                  ? "bg-background text-foreground font-medium shadow-xs"
+                  : "text-muted-foreground",
+              )}
+            >
+              {name}
+            </span>
+          ))}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="bg-popover flex h-9 shrink-0 items-center gap-4 border-b px-4 text-xs">
+            <span className="text-foreground text-sm font-semibold capitalize">{CHANNEL}</span>
+            <span className="text-foreground flex h-full items-center border-y-2 border-transparent border-b-(--teams-brand) font-medium">
+              {labels.teamsPosts}
+            </span>
+            <span className="text-muted-foreground">{labels.teamsFiles}</span>
+          </div>
+          <div className={cn("bg-accent flex flex-1 flex-col pt-3 pl-3", gap)}>
+            <div className="bg-popover flex flex-col divide-y rounded-md border shadow-xs">
+              <div className="p-2.5">
+                <Post
+                  face={
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-(--teams-face) text-xs font-semibold text-(--teams-face-ink)">
+                      {MAYA.initial}
+                    </span>
+                  }
+                  name={MAYA.name}
+                  time={ASKED_AT}
+                >
+                  <p className="text-foreground text-xs leading-5">
+                    <span className="font-semibold text-(--teams-brand)">{NAMES.bot}</span> {labels.toolsAsk}
+                  </p>
+                </Post>
+              </div>
+              <div className="p-2.5">
+                <Post
+                  face={
+                    <span className="shrink-0" style={{ clipPath: TEAMS_BOT_SHAPE }}>
+                      <Agent size="lg" />
+                    </span>
+                  }
+                  name={NAMES.bot}
+                  time={ANSWERED_AT}
+                >
+                  {children}
+                </Post>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-    </Window>
+    </ChatWindow>
   );
 }
 
-/** The thread in the chat app is a session in the workspace: the same work, in Kortix. */
-function SessionCard({ labels }: { labels: OnboardingArtLabels }) {
+/** One message of a mail thread, folded to a line: who, how it starts, when. */
+function FoldedMail({ face, name, time, text }: { face: ReactNode; name: string; time: string; text: string }) {
   return (
-    <Satellite box={{ x: GUTTER, y: 176, w: 196 }} className="gap-2 p-2">
+    <div className="flex h-10 items-center gap-2.5 text-xs">
+      {face}
+      <span className="text-foreground font-semibold">{name}</span>
+      <span className="text-muted-foreground min-w-0 flex-1 truncate">{text}</span>
+      <span className="text-muted-foreground tabular-nums">{time}</span>
+    </div>
+  );
+}
+
+/**
+ * Email: a mail app with the thread open. Mail has no live message, so the
+ * first step opens Maya's email to the agent's address with the answer folded
+ * under it; the later steps open the answer.
+ */
+function EmailApp({ labels, children }: ChatAppProps) {
+  const gap = useCardGap();
+  return (
+    <ChatWindow vars={MAIL_UI} className="bg-(--mail-canvas)">
+      <div className="relative flex h-9 shrink-0 items-center px-3">
+        <TrafficLights />
+        <span className="absolute inset-x-0 mx-auto flex h-6 w-64 items-center gap-2 rounded-full bg-(--mail-field) px-2.5">
+          <MagnifyingGlassIcon weight="bold" className="text-muted-foreground size-3.5" />
+          <span className="bg-muted-foreground/30 h-1.5 w-16 rounded-full" />
+        </span>
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex w-11 shrink-0 flex-col items-center gap-1">
+          <span className="mb-2 flex size-8 items-center justify-center rounded-lg bg-(--mail-accent) text-(--mail-on-accent)">
+            <PencilSimpleIcon weight="bold" className="size-4" />
+          </span>
+          {MAIL_RAIL.map(({ id, Icon }) => (
+            <span
+              key={id}
+              className={cn(
+                "flex h-6 w-8 items-center justify-center rounded-full",
+                id === "inbox" ? "bg-(--mail-accent) text-(--mail-on-accent)" : "text-muted-foreground",
+              )}
+            >
+              <Icon weight={id === "inbox" ? "fill" : "regular"} className="size-4" />
+            </span>
+          ))}
+        </div>
+        <div className={cn("bg-popover mr-2 flex min-w-0 flex-1 flex-col rounded-t-lg pl-4", gap)}>
+          <span className="text-foreground pt-3 pb-1 text-base">{labels.toolsTitle}</span>
+          <div className="flex flex-col divide-y">
+            {children ? (
+              <FoldedMail
+                face={<Person initial={MAYA.initial} tone={MAYA.tone} />}
+                name={MAYA.name}
+                time={ASKED_AT}
+                text={labels.toolsAsk}
+              />
+            ) : (
+              <div className="py-2.5">
+                <Post
+                  face={<Person initial={MAYA.initial} tone={MAYA.tone} size="lg" />}
+                  name={MAYA.name}
+                  time={ASKED_AT}
+                >
+                  <span className="text-muted-foreground -mt-1 truncate text-xs">{labels.mailToAgent}</span>
+                  <p className="text-foreground mt-1 text-xs leading-5">{labels.toolsAsk}</p>
+                </Post>
+              </div>
+            )}
+            {children ? (
+              <div className="py-2.5">
+                <Post face={<Agent size="lg" className="rounded-full" />} name={NAMES.bot} time={ANSWERED_AT}>
+                  {children}
+                </Post>
+              </div>
+            ) : (
+              <FoldedMail
+                face={<Agent className="rounded-full" />}
+                name={NAMES.bot}
+                time={ANSWERED_AT}
+                text={labels.toolsDone}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+    </ChatWindow>
+  );
+}
+
+const CHAT_APPS = { slack: SlackApp, teams: TeamsApp, email: EmailApp } as const;
+const CHAT_LOGOS = { slack: Slack, teams: MicrosoftTeams, email: Email } as const;
+
+/** The thread, in Kortix: a session in the workspace's list, marked with the app it came from. */
+function SessionCard({ channel, labels }: { channel: OnboardingArtChannel; labels: OnboardingArtLabels }) {
+  const Logo = CHAT_LOGOS[channel];
+  return (
+    <Satellite box={{ ...CARD, y: 124 }} className="gap-1 p-2">
       <span className="text-muted-foreground flex h-6 items-center gap-2 px-1 text-xs">
         <ChatsCircleIcon weight="fill" className="size-3.5 shrink-0" />
         {labels.sessions}
       </span>
       <span className="bg-muted text-foreground flex h-8 items-center gap-2 rounded-md px-2 text-xs">
-        <Agent small />
-        <span className="truncate">{labels.launch}</span>
-        <span className="bg-kortix-green ml-auto size-1.5 shrink-0 rounded-full" />
+        <Agent size="sm" />
+        <span className="min-w-0 flex-1 truncate">{labels.toolsTitle}</span>
+        <Logo className="size-3.5 shrink-0" />
       </span>
       {["64%", "48%"].map((width) => (
         <span key={width} className="flex h-8 items-center gap-2 px-2">
@@ -1088,76 +1300,78 @@ function SessionCard({ labels }: { labels: OnboardingArtLabels }) {
   );
 }
 
-const TOPICS = {
-  slack: { launch: NAMES.channel, sales: NAMES.sales },
-  teams: { launch: "Launch", sales: "Sales" },
-  email: { launch: NAMES.channel, sales: NAMES.sales },
-} as const;
+const DRAFT: DiffRow[] = [
+  { sign: "+", text: "# Follow-ups" },
+  { sign: "+", width: "78%" },
+  { sign: "+", width: "56%" },
+  { sign: "+", width: "70%" },
+  { sign: "+", width: "44%" },
+];
 
-/** The team asks the agent in their own channel; the same thread is a session in Kortix. */
-function ChannelWorkspaceScene({ channel, labels }: { channel: OnboardingArtChannel; labels: OnboardingArtLabels }) {
+/** The change, in Kortix: the file the agent wrote, every line new. */
+function DraftCard() {
   return (
-    <>
-      <ChannelApp
-        channel={channel}
-        labels={labels}
-        topic={{ channel: TOPICS[channel].launch, subject: labels.launch }}
-        posts={[
-          // An email block is taller than a chat line: the thread opens on the ask,
-          // so the agent's answer stays above the fade.
-          ...(channel === "email"
-            ? []
-            : [{ id: "m", person: { initial: "M", tone: "green" as const }, lines: ["78%", "46%"] }]),
-          { id: "s", person: { initial: "S", tone: "blue" }, text: labels.slackAsk },
-          { id: "k", text: labels.launchReply, children: <FileChip name={NAMES.plan} className="mt-1" /> },
-        ]}
-      />
-      <SessionCard labels={labels} />
-    </>
+    <Satellite box={{ ...CARD, y: 112 }} className="overflow-hidden p-0">
+      <span className="text-foreground flex h-9 shrink-0 items-center gap-1.5 border-b px-3 text-xs">
+        <FileTextIcon weight="fill" className="text-kortix-blue size-3.5 shrink-0" />
+        {NAMES.followUps}
+      </span>
+      <div className="flex flex-col py-1 font-mono text-xs">
+        {DRAFT.map((line, index) => (
+          <DiffLine key={index} line={line} />
+        ))}
+      </div>
+    </Satellite>
   );
 }
 
-/** The agent answers in the channel after working in three apps. */
-function ChannelToolsScene({ channel, labels }: { channel: OnboardingArtChannel; labels: OnboardingArtLabels }) {
-  return (
-    <>
-      <ChannelApp
-        channel={channel}
-        labels={labels}
-        topic={{ channel: TOPICS[channel].sales, subject: labels.toolsTitle }}
-        posts={[
-          { id: "m", person: { initial: "M", tone: "green" }, text: labels.toolsAsk },
-          {
-            id: "k",
-            children: (
-              <>
-                <ToolCalls labels={labels} channel={channel} />
-                <span className="text-foreground text-xs leading-relaxed">{labels.toolsDone}</span>
-                <FileChip name={NAMES.followUps} />
-              </>
-            ),
-          },
-        ]}
-      />
-      <AppCatalog labels={labels} y={136} />
-    </>
-  );
+/** The steps a thread is drawn on. */
+type ThreadStep = "workspace" | "tools" | "work";
+
+/** One thread, a step further on each screen: asked, worked on, delivered. */
+function ThreadScene({
+  step,
+  channel,
+  labels,
+}: {
+  step: ThreadStep;
+  channel: OnboardingArtChannel;
+  labels: OnboardingArtLabels;
+}) {
+  const App = CHAT_APPS[channel];
+  switch (step) {
+    case "workspace":
+      return (
+        <>
+          <App labels={labels}>{channel === "email" ? null : <Working labels={labels} />}</App>
+          <SessionCard channel={channel} labels={labels} />
+        </>
+      );
+    case "tools":
+      return (
+        <>
+          <App labels={labels}>
+            <ToolCalls labels={labels} calls={THREAD_CALLS} />
+          </App>
+          <AppCatalog labels={labels} x={CARD.x} />
+        </>
+      );
+    case "work":
+      return (
+        <>
+          <App labels={labels}>
+            <ChangeRequest channel={channel} labels={labels} />
+          </App>
+          <DraftCard />
+        </>
+      );
+  }
 }
 
-/** The agent posts its change request in the channel; one person approves it there. */
-function ChannelWorkScene({ channel, labels }: { channel: OnboardingArtChannel; labels: OnboardingArtLabels }) {
-  return (
-    <>
-      <ChannelApp
-        channel={channel}
-        labels={labels}
-        topic={{ channel: TOPICS[channel].sales, subject: labels.changeTitle }}
-        posts={[
-          { id: "k", children: <ChangeCard labels={labels} /> },
-          { id: "j", person: { initial: "J", tone: "orange" }, lines: ["58%"] },
-        ]}
-      />
-      <ReportCard />
-    </>
-  );
-}
+const SCENES: Record<OnboardingArtKind, (props: { labels: OnboardingArtLabels }) => ReactNode> = {
+  alone: AloneScene,
+  workspace: WorkspaceScene,
+  tools: ToolsScene,
+  work: WorkScene,
+  framework: FrameworkScene,
+};

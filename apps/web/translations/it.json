@@ -4093,14 +4093,18 @@
       "changeMeta": "Change request aperta da un agente",
       "review": "Pronta per la revisione",
       "approve": "Approva",
-      "homeTitle": "Su cosa lavoriamo?",
-      "homeAsk": "Descrivi un compito",
       "aloneReply": "Certo. Incolla anche i numeri della settimana scorsa così posso confrontarli.",
       "launchReply": "Il piano è pronto: tre fasi, responsabili e date.",
       "toolGmail": "Trovati 12 nuovi lead",
       "toolHubspot": "Aggiornati 12 contatti",
       "toolSlack": "Riepilogo pubblicato in #sales",
-      "toolsDone": "Ho preparato un follow-up per ogni lead."
+      "toolsDone": "Ho preparato un follow-up per ogni lead.",
+      "working": "Ci sto lavorando…",
+      "openInKortix": "Apri in Kortix",
+      "changeLeads": "Follow-up per 12 nuovi lead",
+      "mailToAgent": "a agent@acme.kortix.email",
+      "teamsPosts": "Post",
+      "teamsFiles": "File"
     }
   },
   "workspaceOnboarding": {

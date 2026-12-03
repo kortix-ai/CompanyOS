@@ -4093,14 +4093,18 @@
       "changeMeta": "Захтев за промену који је отворио агент",
       "review": "Спремно за преглед",
       "approve": "Одобри",
-      "homeTitle": "На чему радимо?",
-      "homeAsk": "Опиши задатак",
       "aloneReply": "Наравно. Налепи и бројеве од прошле недеље да могу да упоредим.",
       "launchReply": "План је спреман: три фазе, власници и рокови.",
       "toolGmail": "Пронађено 12 нових лидова",
       "toolHubspot": "Ажурирано 12 контаката",
       "toolSlack": "Резиме објављен у #sales",
-      "toolsDone": "Написао сам наставак за сваки лид."
+      "toolsDone": "Написао сам наставак за сваки лид.",
+      "working": "Радим на томе…",
+      "openInKortix": "Отвори у Kortix-у",
+      "changeLeads": "Наставци за 12 нових лидова",
+      "mailToAgent": "за agent@acme.kortix.email",
+      "teamsPosts": "Објаве",
+      "teamsFiles": "Датотеке"
     }
   },
   "workspaceOnboarding": {

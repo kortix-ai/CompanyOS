@@ -4093,14 +4093,18 @@
       "changeMeta": "エージェントが作成したチェンジリクエスト",
       "review": "レビュー待ち",
       "approve": "承認",
-      "homeTitle": "何に取り組みますか？",
-      "homeAsk": "タスクを説明",
       "aloneReply": "わかりました。比較できるよう、先週の数字も貼り付けてください。",
       "launchReply": "計画ができました：3つのフェーズ、担当者、日程。",
       "toolGmail": "新しいリードを12件発見",
       "toolHubspot": "12件の連絡先を更新",
       "toolSlack": "#sales に要約を投稿",
-      "toolsDone": "各リードへのフォローアップを下書きしました。"
+      "toolsDone": "各リードへのフォローアップを下書きしました。",
+      "working": "対応中…",
+      "openInKortix": "Kortix で開く",
+      "changeLeads": "新規リード12件へのフォローアップ",
+      "mailToAgent": "agent@acme.kortix.email 宛",
+      "teamsPosts": "投稿",
+      "teamsFiles": "ファイル"
     }
   },
   "workspaceOnboarding": {

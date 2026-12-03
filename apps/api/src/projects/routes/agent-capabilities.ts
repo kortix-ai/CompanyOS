@@ -86,7 +86,7 @@ async function projectCatalog(c: Parameters<typeof loadProjectForUser>[0], proje
   const raw: Record<string, unknown> = hidden ? withoutHiddenSkills(manifest?.raw ?? {}, hidden) : (manifest?.raw ?? {});
   if (manifest && agentName !== null) {
     const builtin = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
-    const notDeclared = builtin ? null : agentNotDeclaredError(manifest, agentName, hidden?.agent);
+    const notDeclared = builtin ? null : agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false));
     if (notDeclared) return { error: { body: notDeclared, status: 404 as const } };
   }
 

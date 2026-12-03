@@ -56,6 +56,8 @@ export const SECRET_IDENTIFIER = 'SCOPE_TEST_TOKEN';
 export type Who = 'OWNER' | 'IN' | 'OUT';
 
 export interface ScopedWorkspace {
+  accountId: string;
+  projectId: string;
   oldSha: string;
   headSha: string;
   /** On branch `swap`: the commit that deletes the file `skills` and adds `skills/notes/SKILL.md`. */
@@ -149,6 +151,8 @@ export async function scopedWorkspace(label: string): Promise<ScopedWorkspace> {
 
   const as = (who: Who, path: string) => app.request(`/v1/projects/${projectId}${path}`, { headers: { Authorization: `Bearer ${secrets[who]}` } });
   return {
+    accountId,
+    projectId,
     oldSha,
     headSha,
     swapSha,

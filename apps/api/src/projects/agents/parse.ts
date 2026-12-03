@@ -96,7 +96,8 @@ function manifestDeclaresAgent(manifest: ParsedManifest, agentName: string): boo
 export function agentNotDeclaredError(
   manifest: ParsedManifest,
   agentName: string,
-  hidden: (name: string) => boolean = () => false,
+  /** The caller's agent scope: required, so no gate forgets it. `() => false` when nothing is hidden. */
+  hidden: (name: string) => boolean,
 ): { error: string; code: 'agent_not_found' } | null {
   if (!hidden(agentName) && manifestDeclaresAgent(manifest, agentName)) return null;
   const declared = extractAgents(manifest).specs.map((spec) => spec.name).filter((name) => !hidden(name));

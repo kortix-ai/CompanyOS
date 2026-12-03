@@ -8,12 +8,16 @@
  *   list leaves it out.
  * - `GET capabilities`: a skill outside the caller's scope is not in the
  *   catalog, and its SKILL.md description is not served.
- * - `PUT agents/:name/config`, `PUT agents/:name/scope` and
- *   `POST secrets/:identifier/grant`: an agent outside the caller's scope
- *   answers as an undeclared one, and nothing is written.
+ * - `PUT agents/:name/config`, `PUT agents/:name/scope`,
+ *   `POST secrets/:identifier/grant` and `PUT model-defaults` (an agent pin):
+ *   an agent outside the caller's scope answers as an undeclared one, and
+ *   nothing is written. `GET model-defaults` leaves its pin out, and
+ *   `DELETE model-defaults` answers as for an agent with no pin and keeps it.
  * - An in-scope member and the owner see every agent and skill.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { accountModelPreferences } from '@kortix/db';
+import { db } from '../shared/db';
 import { NOTES_DESCRIPTION, PDF_DESCRIPTION, SECRET_IDENTIFIER, WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 
 let w: ScopedWorkspace;
@@ -124,5 +128,33 @@ describe('agent writes', () => {
     // An open agent passes the gate for the same member, and the in-scope member passes it for `writer`.
     expect((await grant('OUT', 'editor')).body.code).not.toBe('agent_not_found');
     expect((await grant('IN', 'writer')).body.code).not.toBe('agent_not_found');
+  });
+});
+
+describe('agent model pins', () => {
+  test('an agent outside the caller\'s scope: its pin is not listed, not set and not cleared', async () => {
+    await db.insert(accountModelPreferences).values({ accountId: w.accountId, projectId: w.projectId, scope: 'agent', scopeKey: 'writer', model: 'pinned-model' });
+    const pins = async (who: Who) => (await w.jsonAs(who, '/model-defaults')).body.agentDefaults;
+    expect(await pins('OUT')).toEqual({});
+    for (const who of ['IN', 'OWNER'] as const) expect(await pins(who)).toEqual({ writer: 'pinned-model' });
+
+    const pin = (who: Who, agentName: string) => w.send(who, 'PUT', '/model-defaults', { scope: 'agent', agentName, model: 'another-model' });
+    const hidden = await pin('OUT', 'writer');
+    const unknown = await pin('OUT', 'ghost');
+    expect([unknown.status, unknown.body.code]).toEqual([409, 'agent_not_found']);
+    expect(hidden.status).toBe(409);
+    expect(neutral(hidden.body, 'writer')).toEqual(neutral(unknown.body, 'ghost'));
+    expect(JSON.stringify(hidden.body)).not.toContain('"writer"');
+    // In scope, the request passes the gate and meets the next check (a model the account cannot use).
+    const inScope = await pin('IN', 'writer');
+    expect(inScope.body.code).not.toBe('agent_not_found');
+
+    const clear = (who: Who, agentName: string) => w.send(who, 'DELETE', `/model-defaults?scope=agent&agentName=${agentName}`, undefined);
+    const hiddenClear = await clear('OUT', 'writer');
+    expect(hiddenClear).toEqual({ status: 200, body: { ok: true, scope: 'agent', agentName: 'writer' } });
+    expect(await clear('OUT', 'ghost')).toEqual({ status: 200, body: { ok: true, scope: 'agent', agentName: 'ghost' } });
+    expect(await pins('IN')).toEqual({ writer: 'pinned-model' });
+    expect((await clear('IN', 'writer')).status).toBe(200);
+    expect(await pins('OWNER')).toEqual({});
   });
 });

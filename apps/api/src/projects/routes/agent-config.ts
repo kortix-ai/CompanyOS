@@ -266,7 +266,7 @@ export function registerAgentConfigRoutes(): void {
       // `agents scope --show` must not exit 0 on a phantom agent
       // (KRTX-2071/KRTX-2535).
       if (read.block === null) {
-        const notDeclared = agentNotDeclaredError(manifest, agentName, hidden?.agent);
+        const notDeclared = agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false));
         if (notDeclared) return c.json(notDeclared, 404);
       }
 

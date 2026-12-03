@@ -46,7 +46,6 @@ export function nextRunLabel(
 export function TriggerList({
   triggers,
   groups,
-  eventNames,
   selectedSlug,
   runningSlug = null,
   onOpen,
@@ -58,7 +57,6 @@ export function TriggerList({
   runningSlug?: string | null;
   /** Rows under a heading each (the App events view, by app). Replaces `triggers`' order. */
   groups?: { key: string; heading: ReactNode; triggers: ProjectTrigger[] }[];
-  eventNames?: ReadonlyMap<string, string>;
   selectedSlug: string | null;
   onOpen: (trigger: ProjectTrigger) => void;
   /** The project-wide pause switch is on: every clock shows paused. */
@@ -76,7 +74,6 @@ export function TriggerList({
       key={trigger.slug}
       trigger={trigger}
       now={now}
-      eventNames={eventNames}
       selected={!selection && trigger.slug === selectedSlug}
       running={trigger.slug === runningSlug}
       onOpen={() => onOpen(trigger)}
@@ -110,7 +107,6 @@ export function TriggerList({
 function TriggerRow({
   trigger,
   now,
-  eventNames,
   selected,
   running,
   onOpen,
@@ -120,7 +116,6 @@ function TriggerRow({
 }: {
   trigger: ProjectTrigger;
   now: number;
-  eventNames?: ReadonlyMap<string, string>;
   selected: boolean;
   running: boolean;
   onOpen: () => void;
@@ -133,11 +128,7 @@ function TriggerRow({
   const tAutoPause = useTranslations('triggerAutoPause');
   const locale = useLocale();
   const name = triggerName(trigger);
-  const subtitle = triggerSubtitle(
-    name,
-    describeWhen(trigger, eventNames),
-    trigger.prompt_template,
-  );
+  const subtitle = triggerSubtitle(name, describeWhen(trigger), trigger.prompt_template);
   const selecting = checked !== null;
   // Paused by the account state (no credits, no model): the cause shows in the row, the reason on hover.
   const setupPaused = Boolean(trigger.enabled && trigger.auto_paused_at && trigger.auto_paused_code);

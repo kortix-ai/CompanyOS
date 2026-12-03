@@ -28259,7 +28259,9 @@
         "product": "Produto e design",
         "market": "Vendas e marketing",
         "operations": "Operações"
-      }
+      },
+      "showAll": "Mostrar todos os modelos",
+      "customTitle": "Um bot só seu"
     },
     "chat": {
       "privateHint": "Chat privado. Só você vê.",
@@ -28301,7 +28303,8 @@
       "reply": "Responder",
       "replyingTo": "Respondendo a {name}",
       "replyingToYourself": "Respondendo a você mesmo",
-      "cancelReply": "Cancelar resposta"
+      "cancelReply": "Cancelar resposta",
+      "earlierFailed": "Não foi possível carregar as mensagens anteriores."
     },
     "panel": {
       "label": "Detalhes de {name}",
@@ -28390,12 +28393,22 @@
       },
       "agent": "Agente",
       "agentFailed": "Não foi possível alterar o agente",
-      "access": "Quem pode usar",
-      "accessPrivate": "Só eu",
-      "accessWorkspace": "Todos neste workspace",
       "accessLocked": "Só o dono e quem gerencia este workspace podem alterar isto.",
       "accessFailed": "Não foi possível alterar quem usa o bot",
-      "bot": "Bot"
+      "bot": "Bot",
+      "people": "Pessoas",
+      "invitePeople": "Convidar pessoas",
+      "inviteDescription": "Elas conversam com {name} no mesmo chat e veem todas as mensagens.",
+      "peopleEveryone": "Todos no workspace",
+      "peopleOwner": "Proprietário",
+      "peopleMember": "Membro",
+      "peopleGroup": "Grupo",
+      "peopleLoadFailed": "Não foi possível carregar as pessoas.",
+      "peopleRemoveFailed": "Não foi possível remover {name}",
+      "peopleSaveFailed": "Não foi possível salvar as pessoas",
+      "peopleSaved": "Pessoas salvas",
+      "peopleSave": "Salvar",
+      "peopleCancel": "Cancelar"
     },
     "startFromTemplate": "Ou comece com um modelo",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "Ainda não há bots",
       "loadFailed": "Os bots não carregaram",
       "archived": "Arquivados",
-      "allBots": "Todos os bots"
+      "allBots": "Todos os bots",
+      "moreOptions": "Mais opções",
+      "showArchived": "Mostrar arquivados"
     },
     "home": {
       "emptyTitle": "Seu primeiro bot",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} ainda não compartilhou nada",
       "openLink": "Abrir {name} em uma nova aba"
+    },
+    "modal": {
+      "title": "Configurações do bot",
+      "close": "Fechar",
+      "navGeneral": "Geral",
+      "groupAccess": "Acesso",
+      "navPeople": "Pessoas",
+      "navChannels": "Canais",
+      "groupBehavior": "Comportamento",
+      "navAgent": "Agente",
+      "navApps": "Apps",
+      "navMemory": "Memória",
+      "instructions": "Instruções",
+      "editName": "Renomear",
+      "editDescription": "Editar descrição",
+      "addDescription": "Adicionar uma descrição",
+      "peopleSubtitle": "Todos aqui conversam com {name} em um chat compartilhado e veem cada mensagem.",
+      "channelsSubtitle": "{name} trabalha nestes canais. Cada membro de um canal vê esse trabalho.",
+      "appsSubtitle": "Desative um app para que {name} não o use.",
+      "channelsEmptyDescription": "Adicione {name} a um canal para trabalhar lá com os membros.",
+      "everyoneHint": "Todos neste workspace podem usar {name} e escrever no chat dele.",
+      "agentRowHint": "As configurações dele definem quais apps este bot pode usar.",
+      "memoryEmptyTitle": "Nada na memória ainda",
+      "memoryEmptyShared": "{name} salva aqui o que aprende enquanto trabalha.",
+      "memoryEmptyMine": "O que {name} guarda sobre você aparece aqui.",
+      "memoryPages": "Páginas de memória",
+      "memoryUpdated": "Atualizado {time}",
+      "discardTitle": "Descartar as alterações?",
+      "discardDescription": "Suas alterações nas instruções não estão salvas."
+    },
+    "meter": {
+      "title": "Tamanho da conversa",
+      "percentFull": "{percent}% cheio",
+      "tokensUsed": "{used} tokens usados",
+      "usedOfLimit": "{used} de {limit} tokens usados",
+      "triggerLabel": "Tamanho da conversa: {reading}",
+      "whenFull": "Quando enche, as mensagens antigas são resumidas e o chat continua. As mensagens anteriores continuam legíveis aqui."
+    },
+    "chatHeader": {
+      "openSettings": "Abrir configurações",
+      "details": "Detalhes",
+      "share": "Compartilhar",
+      "peopleLabel": "{count} pessoas neste chat",
+      "shareWithPeople": "Compartilhar. Neste chat: {names}"
+    },
+    "viewTemplates": "Ver modelos",
+    "templates": {
+      "title": "Modelos de bots",
+      "fact": "{count, plural, one {# modelo} other {# modelos}}. Cada um preenche o nome, a descrição e as instruções de um bot novo.",
+      "categories": "Categorias",
+      "all": "Todos",
+      "featured": "Destaques",
+      "allTemplates": "Todos os modelos",
+      "create": "Criar",
+      "createFrom": "Criar um bot a partir de {name}"
     }
   }
 }

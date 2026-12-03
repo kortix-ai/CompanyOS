@@ -28259,7 +28259,9 @@
         "product": "产品与设计",
         "market": "销售与市场",
         "operations": "运营"
-      }
+      },
+      "showAll": "显示全部模板",
+      "customTitle": "你自己的机器人"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",
@@ -28301,7 +28303,8 @@
       "reply": "回复",
       "replyingTo": "回复 {name}",
       "replyingToYourself": "回复自己",
-      "cancelReply": "取消回复"
+      "cancelReply": "取消回复",
+      "earlierFailed": "无法加载更早的消息。"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -28390,12 +28393,22 @@
       },
       "agent": "代理",
       "agentFailed": "无法更改代理",
-      "access": "谁可以使用",
-      "accessPrivate": "仅我自己",
-      "accessWorkspace": "此工作区中的所有人",
       "accessLocked": "只有所有者和工作区管理员可以更改。",
       "accessFailed": "无法更改机器人的使用者",
-      "bot": "机器人"
+      "bot": "机器人",
+      "people": "成员",
+      "invitePeople": "邀请成员",
+      "inviteDescription": "他们在同一个聊天中与 {name} 交流，并能看到其中的每条消息。",
+      "peopleEveryone": "工作区中的所有人",
+      "peopleOwner": "所有者",
+      "peopleMember": "成员",
+      "peopleGroup": "群组",
+      "peopleLoadFailed": "无法加载成员。",
+      "peopleRemoveFailed": "无法移除 {name}",
+      "peopleSaveFailed": "无法保存成员",
+      "peopleSaved": "成员已保存",
+      "peopleSave": "保存",
+      "peopleCancel": "取消"
     },
     "startFromTemplate": "或从模板开始",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "还没有机器人",
       "loadFailed": "机器人未能加载",
       "archived": "已归档",
-      "allBots": "所有机器人"
+      "allBots": "所有机器人",
+      "moreOptions": "更多选项",
+      "showArchived": "显示已归档"
     },
     "home": {
       "emptyTitle": "你的第一个机器人",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} 还没有分享任何内容",
       "openLink": "在新标签页中打开 {name}"
+    },
+    "modal": {
+      "title": "机器人设置",
+      "close": "关闭",
+      "navGeneral": "常规",
+      "groupAccess": "访问",
+      "navPeople": "成员",
+      "navChannels": "频道",
+      "groupBehavior": "行为",
+      "navAgent": "智能体",
+      "navApps": "应用",
+      "navMemory": "记忆",
+      "instructions": "指令",
+      "editName": "重命名",
+      "editDescription": "编辑描述",
+      "addDescription": "添加描述",
+      "peopleSubtitle": "这里的每个人都在同一个共享聊天中与 {name} 对话，并能看到其中的每条消息。",
+      "channelsSubtitle": "{name} 在这些频道中工作。频道的每位成员都能看到这些工作。",
+      "appsSubtitle": "关闭某个应用后，{name} 将不再使用它。",
+      "channelsEmptyDescription": "将 {name} 添加到频道，即可与频道成员一起在那里工作。",
+      "everyoneHint": "此工作区的每个人都可以使用 {name} 并在其聊天中发言。",
+      "agentRowHint": "智能体的设置决定此机器人可以使用哪些应用。",
+      "memoryEmptyTitle": "记忆中还没有内容",
+      "memoryEmptyShared": "{name} 会把工作中学到的内容保存在这里。",
+      "memoryEmptyMine": "{name} 记住的关于你的内容会显示在这里。",
+      "memoryPages": "记忆页面",
+      "memoryUpdated": "更新于 {time}",
+      "discardTitle": "放弃更改？",
+      "discardDescription": "你对指令的修改尚未保存。"
+    },
+    "meter": {
+      "title": "对话大小",
+      "percentFull": "已用 {percent}%",
+      "tokensUsed": "已用 {used} 个 token",
+      "usedOfLimit": "已用 {used} / {limit} 个 token",
+      "triggerLabel": "对话大小：{reading}",
+      "whenFull": "填满后，较早的消息会被总结，聊天继续进行。之前的消息仍可在此阅读。"
+    },
+    "chatHeader": {
+      "openSettings": "打开设置",
+      "details": "详情",
+      "share": "共享",
+      "peopleLabel": "此聊天中有 {count} 人",
+      "shareWithPeople": "共享。此聊天中的成员：{names}"
+    },
+    "viewTemplates": "查看模板",
+    "templates": {
+      "title": "机器人模板",
+      "fact": "共 {count} 个模板。每个模板都会填好新机器人的名称、描述和说明。",
+      "categories": "分类",
+      "all": "全部",
+      "featured": "精选",
+      "allTemplates": "全部模板",
+      "create": "创建",
+      "createFrom": "从 {name} 创建机器人"
     }
   }
 }

@@ -28259,7 +28259,9 @@
         "product": "Produit et design",
         "market": "Commercial et marketing",
         "operations": "Opérations"
-      }
+      },
+      "showAll": "Afficher tous les modèles",
+      "customTitle": "Un bot à vous"
     },
     "chat": {
       "privateHint": "Chat privé. Vous seul le voyez.",
@@ -28301,7 +28303,8 @@
       "reply": "Répondre",
       "replyingTo": "Réponse à {name}",
       "replyingToYourself": "Réponse à vous-même",
-      "cancelReply": "Annuler la réponse"
+      "cancelReply": "Annuler la réponse",
+      "earlierFailed": "Impossible de charger les messages précédents."
     },
     "panel": {
       "label": "Détails de {name}",
@@ -28390,12 +28393,22 @@
       },
       "agent": "Agent",
       "agentFailed": "Impossible de changer l’agent",
-      "access": "Qui peut l’utiliser",
-      "accessPrivate": "Moi uniquement",
-      "accessWorkspace": "Tout l’espace de travail",
       "accessLocked": "Seuls le propriétaire et les gestionnaires de l’espace de travail peuvent le modifier.",
       "accessFailed": "Impossible de changer qui utilise le bot",
-      "bot": "Bot"
+      "bot": "Bot",
+      "people": "Personnes",
+      "invitePeople": "Inviter des personnes",
+      "inviteDescription": "Elles discutent avec {name} dans le même chat et voient chaque message.",
+      "peopleEveryone": "Tout le workspace",
+      "peopleOwner": "Propriétaire",
+      "peopleMember": "Membre",
+      "peopleGroup": "Groupe",
+      "peopleLoadFailed": "Impossible de charger les personnes.",
+      "peopleRemoveFailed": "Impossible de retirer {name}",
+      "peopleSaveFailed": "Impossible d’enregistrer les personnes",
+      "peopleSaved": "Personnes enregistrées",
+      "peopleSave": "Enregistrer",
+      "peopleCancel": "Annuler"
     },
     "startFromTemplate": "Ou partez d’un modèle",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "Aucun bot pour l’instant",
       "loadFailed": "Les bots ne se sont pas chargés",
       "archived": "Archivés",
-      "allBots": "Tous les bots"
+      "allBots": "Tous les bots",
+      "moreOptions": "Plus d’options",
+      "showArchived": "Afficher les archivés"
     },
     "home": {
       "emptyTitle": "Votre premier bot",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} n’a encore rien partagé",
       "openLink": "Ouvrir {name} dans un nouvel onglet"
+    },
+    "modal": {
+      "title": "Réglages du bot",
+      "close": "Fermer",
+      "navGeneral": "Général",
+      "groupAccess": "Accès",
+      "navPeople": "Personnes",
+      "navChannels": "Canaux",
+      "groupBehavior": "Comportement",
+      "navAgent": "Agent",
+      "navApps": "Apps",
+      "navMemory": "Mémoire",
+      "instructions": "Instructions",
+      "editName": "Renommer",
+      "editDescription": "Modifier la description",
+      "addDescription": "Ajouter une description",
+      "peopleSubtitle": "Tout le monde ici discute avec {name} dans un chat partagé et voit chaque message.",
+      "channelsSubtitle": "{name} travaille dans ces canaux. Chaque membre d’un canal voit ce travail.",
+      "appsSubtitle": "Désactivez une app pour que {name} ne l’utilise pas.",
+      "channelsEmptyDescription": "Ajoutez {name} à un canal pour y travailler avec ses membres.",
+      "everyoneHint": "Tout le monde dans cet espace de travail peut utiliser {name} et écrire dans son chat.",
+      "agentRowHint": "Ses réglages décident des apps que ce bot peut utiliser.",
+      "memoryEmptyTitle": "Rien en mémoire pour l’instant",
+      "memoryEmptyShared": "{name} enregistre ici ce qu’il apprend en travaillant.",
+      "memoryEmptyMine": "Ce que {name} garde sur vous s’affiche ici.",
+      "memoryPages": "Pages de mémoire",
+      "memoryUpdated": "Mis à jour {time}",
+      "discardTitle": "Abandonner vos modifications ?",
+      "discardDescription": "Vos modifications des instructions ne sont pas enregistrées."
+    },
+    "meter": {
+      "title": "Taille de la conversation",
+      "percentFull": "{percent} % plein",
+      "tokensUsed": "{used} tokens utilisés",
+      "usedOfLimit": "{used} sur {limit} tokens utilisés",
+      "triggerLabel": "Taille de la conversation : {reading}",
+      "whenFull": "Une fois plein, les anciens messages sont résumés et le chat continue. Les messages précédents restent lisibles ici."
+    },
+    "chatHeader": {
+      "openSettings": "Ouvrir les réglages",
+      "details": "Détails",
+      "share": "Partager",
+      "peopleLabel": "{count} personnes dans ce chat",
+      "shareWithPeople": "Partager. Dans ce chat : {names}"
+    },
+    "viewTemplates": "Voir les modèles",
+    "templates": {
+      "title": "Modèles de bots",
+      "fact": "{count, plural, one {# modèle} other {# modèles}}. Chacun remplit le nom, la description et les instructions d'un nouveau bot.",
+      "categories": "Catégories",
+      "all": "Tous",
+      "featured": "À la une",
+      "allTemplates": "Tous les modèles",
+      "create": "Créer",
+      "createFrom": "Créer un bot à partir de {name}"
     }
   }
 }

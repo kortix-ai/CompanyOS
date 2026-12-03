@@ -28259,7 +28259,9 @@
         "product": "プロダクトとデザイン",
         "market": "営業とマーケティング",
         "operations": "オペレーション"
-      }
+      },
+      "showAll": "すべてのテンプレートを表示",
+      "customTitle": "自分だけのボット"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
@@ -28301,7 +28303,8 @@
       "reply": "返信",
       "replyingTo": "{name} に返信",
       "replyingToYourself": "自分に返信",
-      "cancelReply": "返信をキャンセル"
+      "cancelReply": "返信をキャンセル",
+      "earlierFailed": "以前のメッセージを読み込めませんでした。"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -28390,12 +28393,22 @@
       },
       "agent": "エージェント",
       "agentFailed": "エージェントを変更できませんでした",
-      "access": "利用できる人",
-      "accessPrivate": "自分のみ",
-      "accessWorkspace": "ワークスペースの全員",
       "accessLocked": "変更できるのはオーナーとワークスペースの管理者だけです。",
       "accessFailed": "ボットの利用者を変更できませんでした",
-      "bot": "ボット"
+      "bot": "ボット",
+      "people": "メンバー",
+      "invitePeople": "メンバーを招待",
+      "inviteDescription": "招待された人は同じチャットで{name}とやり取りし、すべてのメッセージを見られます。",
+      "peopleEveryone": "ワークスペースの全員",
+      "peopleOwner": "オーナー",
+      "peopleMember": "メンバー",
+      "peopleGroup": "グループ",
+      "peopleLoadFailed": "メンバーを読み込めませんでした。",
+      "peopleRemoveFailed": "{name}を削除できませんでした",
+      "peopleSaveFailed": "メンバーを保存できませんでした",
+      "peopleSaved": "メンバーを保存しました",
+      "peopleSave": "保存",
+      "peopleCancel": "キャンセル"
     },
     "startFromTemplate": "またはテンプレートから始める",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "ボットはまだありません",
       "loadFailed": "ボットを読み込めませんでした",
       "archived": "アーカイブ済み",
-      "allBots": "すべてのボット"
+      "allBots": "すべてのボット",
+      "moreOptions": "その他のオプション",
+      "showArchived": "アーカイブ済みを表示"
     },
     "home": {
       "emptyTitle": "最初のボット",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} はまだ何も共有していません",
       "openLink": "{name} を新しいタブで開く"
+    },
+    "modal": {
+      "title": "ボットの設定",
+      "close": "閉じる",
+      "navGeneral": "一般",
+      "groupAccess": "アクセス",
+      "navPeople": "メンバー",
+      "navChannels": "チャンネル",
+      "groupBehavior": "動作",
+      "navAgent": "エージェント",
+      "navApps": "アプリ",
+      "navMemory": "メモリ",
+      "instructions": "指示",
+      "editName": "名前を変更",
+      "editDescription": "説明を編集",
+      "addDescription": "説明を追加",
+      "peopleSubtitle": "ここにいる全員が 1 つの共有チャットで {name} と会話し、すべてのメッセージを見られます。",
+      "channelsSubtitle": "{name} はこれらのチャンネルで作業します。チャンネルのメンバー全員がその作業を見られます。",
+      "appsSubtitle": "アプリをオフにすると {name} はそのアプリを使いません。",
+      "channelsEmptyDescription": "{name} をチャンネルに追加すると、そのメンバーと一緒に作業できます。",
+      "everyoneHint": "このワークスペースの全員が {name} を使い、そのチャットに投稿できます。",
+      "agentRowHint": "このボットが使えるアプリはエージェントの設定で決まります。",
+      "memoryEmptyTitle": "メモリはまだ空です",
+      "memoryEmptyShared": "{name} は作業中に学んだことをここに保存します。",
+      "memoryEmptyMine": "{name} があなたについて覚えていることがここに表示されます。",
+      "memoryPages": "メモリページ",
+      "memoryUpdated": "{time}に更新",
+      "discardTitle": "変更を破棄しますか？",
+      "discardDescription": "指示への変更は保存されていません。"
+    },
+    "meter": {
+      "title": "会話のサイズ",
+      "percentFull": "{percent}% 使用",
+      "tokensUsed": "{used} トークン使用",
+      "usedOfLimit": "{limit} トークン中 {used} 使用",
+      "triggerLabel": "会話のサイズ: {reading}",
+      "whenFull": "いっぱいになると古いメッセージが要約され、チャットは続きます。以前のメッセージはここで引き続き読めます。"
+    },
+    "chatHeader": {
+      "openSettings": "設定を開く",
+      "details": "詳細",
+      "share": "共有",
+      "peopleLabel": "このチャットに {count} 人",
+      "shareWithPeople": "共有。このチャットのメンバー: {names}"
+    },
+    "viewTemplates": "テンプレートを見る",
+    "templates": {
+      "title": "ボットのテンプレート",
+      "fact": "{count} 件のテンプレート。新しいボットの名前、説明、指示を入力します。",
+      "categories": "カテゴリ",
+      "all": "すべて",
+      "featured": "おすすめ",
+      "allTemplates": "すべてのテンプレート",
+      "create": "作成",
+      "createFrom": "{name} からボットを作成"
     }
   }
 }

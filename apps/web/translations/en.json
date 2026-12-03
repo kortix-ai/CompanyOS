@@ -28259,7 +28259,9 @@
         "product": "Product and design",
         "market": "Go to market",
         "operations": "Operations"
-      }
+      },
+      "showAll": "Show all templates",
+      "customTitle": "A bot of your own"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -28301,7 +28303,8 @@
       "reply": "Reply",
       "replyingTo": "Replying to {name}",
       "replyingToYourself": "Replying to yourself",
-      "cancelReply": "Cancel reply"
+      "cancelReply": "Cancel reply",
+      "earlierFailed": "Could not load earlier messages."
     },
     "panel": {
       "label": "{name} details",
@@ -28390,12 +28393,22 @@
       },
       "agent": "Agent",
       "agentFailed": "Could not change the agent",
-      "access": "Who can use it",
-      "accessPrivate": "Only me",
-      "accessWorkspace": "Everyone in this workspace",
       "accessLocked": "Only the owner and people who manage this workspace can change this.",
       "accessFailed": "Could not change who uses the bot",
-      "bot": "Bot"
+      "bot": "Bot",
+      "people": "People",
+      "invitePeople": "Invite people",
+      "inviteDescription": "They chat with {name} in the same chat and see every message in it.",
+      "peopleEveryone": "Everyone in the workspace",
+      "peopleOwner": "Owner",
+      "peopleMember": "Member",
+      "peopleGroup": "Group",
+      "peopleLoadFailed": "Could not load the people.",
+      "peopleRemoveFailed": "Could not remove {name}",
+      "peopleSaveFailed": "Could not save the people",
+      "peopleSaved": "People saved",
+      "peopleSave": "Save",
+      "peopleCancel": "Cancel"
     },
     "startFromTemplate": "Or start from a template",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "No bots yet",
       "loadFailed": "Bots did not load",
       "archived": "Archived",
-      "allBots": "All bots"
+      "allBots": "All bots",
+      "moreOptions": "More options",
+      "showArchived": "Show archived"
     },
     "home": {
       "emptyTitle": "Your first bot",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} has not shared anything yet",
       "openLink": "Open {name} in a new tab"
+    },
+    "modal": {
+      "title": "Bot settings",
+      "close": "Close",
+      "navGeneral": "General",
+      "groupAccess": "Access",
+      "navPeople": "People",
+      "navChannels": "Channels",
+      "groupBehavior": "Behavior",
+      "navAgent": "Agent",
+      "navApps": "Apps",
+      "navMemory": "Memory",
+      "instructions": "Instructions",
+      "editName": "Rename",
+      "editDescription": "Edit description",
+      "addDescription": "Add a description",
+      "peopleSubtitle": "Everyone here chats with {name} in one shared chat and sees every message in it.",
+      "channelsSubtitle": "{name} works in these channels. Every member of a channel sees that work.",
+      "appsSubtitle": "Turn an app off to keep {name} from using it.",
+      "channelsEmptyDescription": "Add {name} to a channel to work there with its members.",
+      "everyoneHint": "Everyone in this workspace can use {name} and post in its chat.",
+      "agentRowHint": "Its settings decide which apps this bot can use.",
+      "memoryEmptyTitle": "Nothing in memory yet",
+      "memoryEmptyShared": "{name} saves what it learns here as it works.",
+      "memoryEmptyMine": "What {name} keeps about you shows here.",
+      "memoryPages": "Memory pages",
+      "memoryUpdated": "Updated {time}",
+      "discardTitle": "Discard your changes?",
+      "discardDescription": "Your edits to the instructions are not saved."
+    },
+    "meter": {
+      "title": "Conversation size",
+      "percentFull": "{percent}% full",
+      "tokensUsed": "{used} tokens used",
+      "usedOfLimit": "{used} of {limit} tokens used",
+      "triggerLabel": "Conversation size: {reading}",
+      "whenFull": "When it fills, older messages are summarized and the chat goes on. Earlier messages stay readable here."
+    },
+    "chatHeader": {
+      "openSettings": "Open settings",
+      "details": "Details",
+      "share": "Share",
+      "peopleLabel": "{count} people in this chat",
+      "shareWithPeople": "Share. In this chat: {names}"
+    },
+    "viewTemplates": "View templates",
+    "templates": {
+      "title": "Bot templates",
+      "fact": "{count, plural, one {# template} other {# templates}}. Each one fills in a new bot's name, description and instructions.",
+      "categories": "Categories",
+      "all": "All",
+      "featured": "Featured",
+      "allTemplates": "All templates",
+      "create": "Create",
+      "createFrom": "Create a bot from {name}"
     }
   }
 }

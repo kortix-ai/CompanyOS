@@ -28259,7 +28259,9 @@
         "product": "Производ и дизајн",
         "market": "Продаја и маркетинг",
         "operations": "Операције"
-      }
+      },
+      "showAll": "Прикажи све шаблоне",
+      "customTitle": "Твој сопствени бот"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
@@ -28301,7 +28303,8 @@
       "reply": "Одговори",
       "replyingTo": "Одговор за {name}",
       "replyingToYourself": "Одговор себи",
-      "cancelReply": "Откажи одговор"
+      "cancelReply": "Откажи одговор",
+      "earlierFailed": "Nije moguće učitati ranije poruke."
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -28390,12 +28393,22 @@
       },
       "agent": "Agent",
       "agentFailed": "Agent nije promenjen",
-      "access": "Ko može da ga koristi",
-      "accessPrivate": "Samo ja",
-      "accessWorkspace": "Svi u ovom radnom prostoru",
       "accessLocked": "Ovo mogu da promene samo vlasnik i oni koji vode radni prostor.",
       "accessFailed": "Pristup botu nije promenjen",
-      "bot": "Bot"
+      "bot": "Bot",
+      "people": "Osobe",
+      "invitePeople": "Pozovi osobe",
+      "inviteDescription": "Ćaskaju sa {name} u istom četu i vide svaku poruku.",
+      "peopleEveryone": "Svi u radnom prostoru",
+      "peopleOwner": "Vlasnik",
+      "peopleMember": "Član",
+      "peopleGroup": "Grupa",
+      "peopleLoadFailed": "Nije moguće učitati osobe.",
+      "peopleRemoveFailed": "Nije moguće ukloniti {name}",
+      "peopleSaveFailed": "Nije moguće sačuvati osobe",
+      "peopleSaved": "Osobe sačuvane",
+      "peopleSave": "Sačuvaj",
+      "peopleCancel": "Otkaži"
     },
     "startFromTemplate": "Или почните од шаблона",
     "rail": {
@@ -28407,7 +28420,9 @@
       "empty": "Još nema botova",
       "loadFailed": "Botovi se nisu učitali",
       "archived": "Arhivirani",
-      "allBots": "Svi botovi"
+      "allBots": "Svi botovi",
+      "moreOptions": "Još opcija",
+      "showArchived": "Prikaži arhivirane"
     },
     "home": {
       "emptyTitle": "Tvoj prvi bot",
@@ -28474,6 +28489,61 @@
     "media": {
       "empty": "{name} još ništa nije podelio",
       "openLink": "Otvori {name} u novoj kartici"
+    },
+    "modal": {
+      "title": "Podešavanja bota",
+      "close": "Zatvori",
+      "navGeneral": "Opšte",
+      "groupAccess": "Pristup",
+      "navPeople": "Ljudi",
+      "navChannels": "Kanali",
+      "groupBehavior": "Ponašanje",
+      "navAgent": "Agent",
+      "navApps": "Aplikacije",
+      "navMemory": "Memorija",
+      "instructions": "Uputstva",
+      "editName": "Preimenuj",
+      "editDescription": "Izmeni opis",
+      "addDescription": "Dodaj opis",
+      "peopleSubtitle": "Svi ovde razgovaraju sa {name} u jednom zajedničkom četu i vide svaku poruku.",
+      "channelsSubtitle": "{name} radi u ovim kanalima. Svaki član kanala vidi taj rad.",
+      "appsSubtitle": "Isključi aplikaciju da je {name} ne bi koristio.",
+      "channelsEmptyDescription": "Dodaj {name} u kanal da bi tamo radio sa njegovim članovima.",
+      "everyoneHint": "Svi u ovom radnom prostoru mogu da koriste {name} i pišu u njegovom četu.",
+      "agentRowHint": "Njegova podešavanja određuju koje aplikacije ovaj bot može da koristi.",
+      "memoryEmptyTitle": "Memorija je još prazna",
+      "memoryEmptyShared": "{name} ovde čuva ono što nauči dok radi.",
+      "memoryEmptyMine": "Ovde se prikazuje šta {name} pamti o tebi.",
+      "memoryPages": "Stranice memorije",
+      "memoryUpdated": "Ažurirano {time}",
+      "discardTitle": "Odbaciti izmene?",
+      "discardDescription": "Tvoje izmene uputstava nisu sačuvane."
+    },
+    "meter": {
+      "title": "Veličina razgovora",
+      "percentFull": "{percent}% popunjeno",
+      "tokensUsed": "{used} tokena iskorišćeno",
+      "usedOfLimit": "{used} od {limit} tokena iskorišćeno",
+      "triggerLabel": "Veličina razgovora: {reading}",
+      "whenFull": "Kada se popuni, starije poruke se sažimaju i čet se nastavlja. Ranije poruke ostaju čitljive ovde."
+    },
+    "chatHeader": {
+      "openSettings": "Otvori podešavanja",
+      "details": "Detalji",
+      "share": "Deli",
+      "peopleLabel": "{count} osoba u ovom četu",
+      "shareWithPeople": "Deli. U ovom četu: {names}"
+    },
+    "viewTemplates": "Погледај шаблоне",
+    "templates": {
+      "title": "Шаблони ботова",
+      "fact": "{count, plural, one {# шаблон} few {# шаблона} other {# шаблона}}. Сваки попуњава име, опис и упутства новог бота.",
+      "categories": "Категорије",
+      "all": "Сви",
+      "featured": "Издвојено",
+      "allTemplates": "Сви шаблони",
+      "create": "Направи",
+      "createFrom": "Направи бот од шаблона {name}"
     }
   }
 }

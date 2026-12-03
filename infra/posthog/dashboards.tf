@@ -971,8 +971,8 @@ locals {
         },
         {
           key         = "billing_gate"
-          name        = "Billing gate hits by reason"
-          description = "billing_gate_hit (HTTP 402) broken down by reason."
+          name        = "Billing gate hits by place"
+          description = "billing_gate_hit (HTTP 402) broken down by where (session_start, session_create, prompt, model_switch, dictation). The web app refuses most blocked sends itself: billing_modal_shown counts those."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -981,7 +981,7 @@ locals {
               dateRange          = local.last_30d
               interval           = "day"
               series             = [{ kind = "EventsNode", event = "billing_gate_hit", name = "billing_gate_hit", math = "total" }]
-              breakdownFilter    = { breakdown = "reason", breakdown_type = "event" }
+              breakdownFilter    = { breakdown = "where", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
             }
           }
@@ -1182,8 +1182,8 @@ locals {
 
     conversion = {
       name        = "Kortix · Conversion"
-      description = "Conversion goals (signed up, activated, subscribed, topped up) and the funnels between them."
-      intro       = "## Conversion\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Subscribed**, **Topped up**. Funnels count unique people; the window is stated per tile."
+      description = "Conversion goals (signed up, activated, subscribed, topped up, paid) and the funnels between them."
+      intro       = "## Conversion\nGoals are PostHog actions (Data → Actions, also selectable as Web analytics conversion goals): **Signed up**, **Activated** (first prompt), **Subscribed**, **Topped up**, **Paid** (any of subscription_activated, credits_topped_up, plan_raised). Since 2026-11-09 one-off top-ups exist only for Enterprise, so a blocked account pays by subscribing or raising its plan. Funnels count unique people unless the tile says by workspace; the window is stated per tile."
       insights = [
         {
           key         = "goals_per_day"
@@ -1283,9 +1283,9 @@ locals {
           }
         },
         {
-          key         = "gate_to_topup"
-          name        = "Billing gate hit → credits topped up (7-day window)"
-          description = "How often a 402 turns into a purchase."
+          key         = "gate_to_paid"
+          name        = "Billing gate hit → paid, by workspace (7-day window)"
+          description = "How often an API 402 turns into a payment: a subscription, a plan raise or a top-up. Counted per workspace (account_id): a member hits the gate, the owner pays."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1294,9 +1294,34 @@ locals {
               dateRange          = local.last_90d
               series = [
                 { kind = "EventsNode", event = "billing_gate_hit", name = "billing_gate_hit" },
-                { kind = "ActionsNode", id = posthog_action.goal["topped_up"].id, name = "Topped up" },
+                { kind = "ActionsNode", id = posthog_action.goal["paid"].id, name = "Paid" },
               ]
-              funnelsFilter = { funnelVizType = "steps", funnelWindowInterval = 7, funnelWindowIntervalUnit = "day" }
+              funnelsFilter = {
+                funnelVizType            = "steps"
+                funnelWindowInterval     = 7
+                funnelWindowIntervalUnit = "day"
+                funnelAggregateByHogQL   = "properties.account_id"
+              }
+            }
+          }
+        },
+        {
+          key         = "modal_to_paid"
+          name        = "Billing modal shown → clicked → paid (7-day window)"
+          description = "The billing modal's own funnel, by what opened it (trigger). The web app opens the modal without calling the API, so this counts blocks billing_gate_hit never sees."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "FunnelsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series = [
+                { kind = "EventsNode", event = "billing_modal_shown", name = "billing_modal_shown" },
+                { kind = "EventsNode", event = "billing_modal_clicked", name = "billing_modal_clicked" },
+                { kind = "ActionsNode", id = posthog_action.goal["paid"].id, name = "Paid" },
+              ]
+              breakdownFilter = { breakdown = "trigger", breakdown_type = "event" }
+              funnelsFilter   = { funnelVizType = "steps", funnelWindowInterval = 7, funnelWindowIntervalUnit = "day" }
             }
           }
         },
@@ -1326,8 +1351,8 @@ locals {
         },
         {
           key         = "revenue_events"
-          name        = "Subscriptions, top-ups and cancellations per week"
-          description = "Counts of subscription_activated, credits_topped_up and subscription_cancelled."
+          name        = "Subscriptions, raises, top-ups and cancellations per week"
+          description = "Counts of subscription_activated, plan_raised, credits_topped_up and subscription_cancelled."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1337,6 +1362,7 @@ locals {
               interval           = "week"
               series = [
                 { kind = "EventsNode", event = "subscription_activated", name = "subscription_activated", math = "total" },
+                { kind = "EventsNode", event = "plan_raised", name = "plan_raised", math = "total" },
                 { kind = "EventsNode", event = "credits_topped_up", name = "credits_topped_up", math = "total" },
                 { kind = "EventsNode", event = "subscription_cancelled", name = "subscription_cancelled", math = "total" },
               ]
@@ -1471,10 +1497,12 @@ locals {
   # Conversion goals: PostHog actions, one event each. Reused by the Conversion
   # dashboard (ActionsNode) and selectable as Web analytics conversion goals.
   goals = {
-    signed_up  = { name = "Goal · Signed up", description = "A person created their account (user_signed_up).", event = "user_signed_up" }
-    activated  = { name = "Goal · Activated", description = "A person sent their first prompt (prompt_sent).", event = "prompt_sent" }
-    subscribed = { name = "Goal · Subscribed", description = "A subscription became active (subscription_activated).", event = "subscription_activated" }
-    topped_up  = { name = "Goal · Topped up", description = "Credits were purchased (credits_topped_up).", event = "credits_topped_up" }
+    signed_up  = { name = "Goal · Signed up", description = "A person created their account (user_signed_up).", events = ["user_signed_up"] }
+    activated  = { name = "Goal · Activated", description = "A person sent their first prompt (prompt_sent).", events = ["prompt_sent"] }
+    subscribed = { name = "Goal · Subscribed", description = "A subscription became active (subscription_activated).", events = ["subscription_activated"] }
+    topped_up  = { name = "Goal · Topped up", description = "Credits were purchased (credits_topped_up).", events = ["credits_topped_up"] }
+    # Any payment: a step per event, and PostHog matches any one step.
+    paid = { name = "Goal · Paid", description = "A subscription started, a plan was raised, or credits were purchased.", events = ["subscription_activated", "plan_raised", "credits_topped_up"] }
   }
 
   # "<dashboard>/<insight key>" => insight + its dashboard and position.
@@ -1490,7 +1518,7 @@ resource "posthog_action" "goal" {
   name        = each.value.name
   description = each.value.description
   tags        = local.tags
-  steps_json  = jsonencode([{ event = each.value.event }])
+  steps_json  = jsonencode([for event in each.value.events : { event = event }])
 }
 
 resource "posthog_dashboard" "this" {

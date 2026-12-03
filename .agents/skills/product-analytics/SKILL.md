@@ -37,7 +37,7 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    only (decision 2026-11-04: data minimization). The CLAUDE.md PII rule
    applies to PostHog too.
 2. **Every event name is in a closed list.** Web: `PANEL_EVENTS`,
-   `JOURNEY_EVENTS` or `PERFORMANCE_EVENTS` in `track.ts`. API: the `ProductEvent` union. Never call
+   `JOURNEY_EVENTS`, `PERFORMANCE_EVENTS` or `BILLING_EVENTS` in `track.ts`. API: the `ProductEvent` union. Never call
    `posthog.capture` directly.
 3. **A business fact is an API event.** Sign-up, project, session, message,
    checkout and payment events fire on the server after the database write. The
@@ -166,11 +166,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `trigger_fired` | API | a trigger started or queued a run (account owner) | `fire_source`, `status`, `deduped` |
 | `app_deployed` | API | an app deployment is queued | `app_kind`, `hosting_provider`, `actor_type` |
 | `feature_flag_toggled` | API | a project feature flag is set or cleared | `key`, `enabled` |
-| `billing_gate_hit` | API | a person is refused for billing | `reason`, `where` (session_create, session_start, prompt, model_switch) |
+| `billing_gate_hit` | API | a person is refused for billing by an API route. The web app checks the balance first and opens the billing modal without a request, so most web blocks never reach it: `billing_modal_shown` counts them | `reason` (the legacy 402 code), `where` (session_create, session_start, prompt, model_switch, dictation) |
+| `billing_modal_shown` | web | the billing modal opened, once per open, when its view is known (`features/billing/global-upgrade-modal.tsx`) | `view` (plans, subscribe, raise, plan, topup, payment_failed, member), `trigger` (what opened it: `UpgradeTrigger` in `upgrade-dialog-store.ts`), `billing_state`, `account_id` when the opener named it |
+| `billing_modal_clicked` | web | a control in the billing modal was pressed | `action` (subscribe, raise, cut, keep, continue_free, talk_to_sales, update_card, top_up_instead, switch_to_monthly, copy_owner_link, portal), `view`, `trigger`, `billing_state`, `account_id`, `amount_usd` for a plan amount |
 | `checkout_started` | API | a Stripe checkout is created | `kind`, `tier`, `amount_usd` |
 | `subscription_activated` | API | a paid plan becomes active (Stripe or app store) | `tier`, `amount_usd`, `store`, `via` |
 | `subscription_cancelled` | API | a paid plan ends | `store`, `previous_tier`, `amount_usd` |
-| `credits_topped_up` | API | a one-off credit purchase is paid | `amount_usd`, `store` |
+| `credits_topped_up` | API | a one-off credit purchase is paid. Since 2026-11-09 only Enterprise and accounts with the `canPurchaseCredits` override may buy one | `amount_usd`, `store` |
+| `plan_raised` | API | a paying plan's monthly amount was raised and its prorated charge was paid (`proration-grants.ts`, after the invoice-keyed grant; `setPlan` and `invoice.paid` report it once) | `charged_usd`, `monthly_usd` (the new amount), `store` |
 | `member_joined` | API | a person joins a workspace someone else made | `via` (invite, auto_claim, direct_add, project_invite, access_request), `role` |
 | `setup_started` | API (CLI) | `kortix plan`, step 1 of /setup.md: a setup run starts (once per `setup_id`) | `has_workspace`, `has_manifest` |
 | `setup_template_added` | API (CLI) | `kortix templates add` inside a setup run | `template` |
@@ -267,7 +270,7 @@ README). They follow the design of the closed PR #7144.
 | Connectors, secrets, triggers, apps, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
 | Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
-| Goals, visitor → paid, signup → paid, time to paid | Kortix · Conversion |
+| Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |
 | One person's journey | PostHog → People → the person → Events |
 

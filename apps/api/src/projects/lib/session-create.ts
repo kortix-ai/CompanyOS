@@ -369,8 +369,7 @@ function sessionConfigReadFailure(err: unknown): SessionCreateError | null {
   if (err instanceof ConfigReadDeadlineError) {
     return { status: 503, body: { error: 'The workspace config could not be read in time.', code: 'config_read_timeout', retry: true } };
   }
-  // A reader may wrap the store's error: its `cause` chain is searched.
-  return err instanceof Error && err.cause !== undefined ? sessionConfigReadFailure(err.cause) : null;
+  return null;
 }
 
 /**
@@ -653,7 +652,6 @@ async function validateSessionSecretsAllowlist(params: {
   return { secretsAllowlist };
 }
 
-/** Resolve the session's agent: explicit request, meta coordinator, manifest or mirrored default. */
 /**
  * A new thread in a channel with no agent named runs the channel's default
  * (its first agent) for every caller: CLI, SDK, triggers, integrations. A
@@ -673,6 +671,7 @@ async function channelDefaultAgents(
   return spaceId && unnamed ? ((await findLiveChannel(projectId, spaceId))?.agents ?? []) : [];
 }
 
+/** Resolve the session's agent: explicit request, meta coordinator, manifest or mirrored default. */
 async function resolveSessionAgent(params: {
   input: CreateProjectSessionInput;
   projectId: string;

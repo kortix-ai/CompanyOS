@@ -23,8 +23,8 @@ function subcommand(args: readonly string[]): string {
     }
     if (!args[i]!.startsWith('-')) return args[i]!;
   }
-  // No subcommand (`git --version`): the first option.
-  return args[0] ?? '-';
+  // No subcommand: `--version` is named; any other option could carry a value.
+  return args[0] === '--version' ? '--version' : '-';
 }
 
 /** Record one git process start when `KORTIX_GIT_TRACE` is set. Never throws. */

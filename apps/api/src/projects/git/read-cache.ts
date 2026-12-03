@@ -18,7 +18,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { traceGitCall } from './git-trace';
+import { traceGitCall } from '../../lib/git-trace';
 
 const execFileAsync = promisify(execFile);
 

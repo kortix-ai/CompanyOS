@@ -12,8 +12,8 @@
  * clone through the git proxy (`/v1/git/…`).
  */
 import { appendFileSync } from 'node:fs';
-import { config } from '../../config';
-import { getRequestContext } from '../../lib/request-context';
+import { config } from '../config';
+import { getRequestContext } from './request-context';
 
 function subcommand(args: readonly string[]): string {
   for (let i = 0; i < args.length; i++) {
@@ -23,7 +23,8 @@ function subcommand(args: readonly string[]): string {
     }
     if (!args[i]!.startsWith('-')) return args[i]!;
   }
-  return '-';
+  // No subcommand (`git --version`): the first option.
+  return args[0] ?? '-';
 }
 
 /** Record one git process start when `KORTIX_GIT_TRACE` is set. Never throws. */

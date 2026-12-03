@@ -38,7 +38,7 @@ import {
 } from './mirror';
 import { isObjectFetchTooLargeError, partialStoresEnabled } from './object-store';
 import { cachedGitRead, resolveRefSha } from './read-cache';
-import { traceGitCall } from './git-trace';
+import { traceGitCall } from '../../lib/git-trace';
 import type {
   GetFileHistoryOptions,
   GitBackedProject,

@@ -34,7 +34,7 @@ import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { childProcessEnv, config } from '../../config';
-import { traceGitCall } from './git-trace';
+import { traceGitCall } from '../../lib/git-trace';
 
 const execFileAsync = promisify(execFile);
 
@@ -56,7 +56,7 @@ let partialSupport: Promise<boolean> | null = null;
  */
 export function partialStoresEnabled(): Promise<boolean> {
   if (config.KORTIX_GIT_OBJECT_STORE === 'full') return Promise.resolve(false);
-  partialSupport ??= execFileAsync('git', ['--version'], { timeout: 10_000 })
+  partialSupport ??= (traceGitCall(['--version'], undefined), execFileAsync('git', ['--version'], { timeout: 10_000 }))
     .then(({ stdout }) => gitVersionSupportsPartialStores(String(stdout)))
     .catch(() => false);
   return partialSupport;
@@ -313,6 +313,7 @@ function runWithInput(
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
 ): Promise<{ stdout: string }> {
+  if (command === 'git') traceGitCall(args, cwd);
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const out: Buffer[] = [];

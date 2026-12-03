@@ -17,6 +17,7 @@ import { ensureCommitTrees, ensureStoreObjects, refreshMirror } from './mirror';
 import { missingObjectIdsFromGitError } from './object-store';
 import { refDeltaBases } from './pack-ref-deltas';
 import type { GitBackedProject } from './types';
+import { traceGitCall } from '../../lib/git-trace';
 
 /** A push larger than this is not checked: it is forwarded as it is. */
 export const MAX_CHECKED_PUSH_BYTES = 32 * 1024 * 1024;
@@ -41,6 +42,7 @@ function runGitWithInput(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve) => {
     // The quarantine has no promisor remote: a missing object fails by name, never fetches.
+    traceGitCall(args, cwd);
     const child = spawn('git', args, { cwd });
     const out: Buffer[] = [];
     const err: Buffer[] = [];

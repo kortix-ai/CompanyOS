@@ -28,7 +28,7 @@ import {
 import type { GitBackedProject } from './types';
 import { getRequestContext } from '../../lib/request-context';
 import { timeStage } from '../../lib/server-timing';
-import { traceGitCall } from './git-trace';
+import { traceGitCall } from '../../lib/git-trace';
 
 export const execFileAsync = promisify(execFile);
 

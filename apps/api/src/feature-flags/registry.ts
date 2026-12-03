@@ -799,11 +799,12 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'agent_payments',
     name: 'Kortix Agentic Payments',
     description:
-      'Payment cards for agents: a person adds a card to an agent with limits per payment, per month and per site, and the agent pays checkouts with it and records each payment in a ledger. Work in progress: the card is stored whole, CVC included, and the agent sees it when it pays.',
+      'Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included, and the agent sees it when it pays.',
     stability: 'experimental',
-    // Work in progress (Marko, 2026-12-03): v1 stores a person's card as given.
-    // Issuer cards per payment (Ramp, Mercury, Stripe Issuing) and x402 are
-    // the build-out (.agents/skills/learnings/work/agentic-payments/README.md).
+    // Work in progress (Marko, 2026-12-03): v1 is the card as a person would send
+    // it to a coworker, with a note; Kortix enforces no limit. Issuer cards per
+    // payment (Ramp, Mercury, Stripe Issuing) and x402 are the build-out
+    // (.agents/skills/learnings/work/agentic-payments/README.md).
     wip: true,
     available: () => true,
     platformDefault: () => false,
@@ -811,7 +812,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcementNote:
       'ROUTES: the connector catalog hides kortix:kortix_payments from listings, search and detail, and its install answers 404 ' +
       '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/payments answers a tool error ' +
-      'naming the flag while it is off, so no card is read or paid with (connectors/kortix-agent/server.ts); stored cards stay ' +
+      'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
       'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
   },
 ];

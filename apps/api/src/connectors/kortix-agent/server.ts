@@ -97,7 +97,6 @@ async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountSta
     now: () => clock(),
     sleep: (ms: number) => sleep(ms),
     ring,
-    sessionId: caller.sessionId,
   };
   try {
     const output = await tool.run(args, ctx);

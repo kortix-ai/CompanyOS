@@ -1,6 +1,6 @@
 ---
 title: Agentic payments
-status: v1 in progress (branch agent-payments, flag agent_payments, wip); build-out parked, research done 2026-12-03
+status: v1 in draft PR #13618 (flag agent_payments, wip); build-out parked, research done 2026-12-03
 owner: Marko
 updated: 2026-12-03
 ---
@@ -18,22 +18,21 @@ combo with phone number / Kortix Vault 2FA, so the full action space is given."
 Agents get a payment identity, next to their logins (Kortix Vault) and their
 phone number (Kortix Phone).
 
-## v1: stored cards (what the branch builds)
+## v1: a card sent to a coworker (what the branch builds)
 
 `kortix_payments` (Kortix Agentic Payments), a service of the in-process
 agent-identity MCP server (`apps/api/src/connectors/kortix-agent/payments.ts`),
-flag `agent_payments`, marked work in progress.
+flag `agent_payments`, off by default, marked work in progress.
 
-- A person adds a card (number, expiry, CVC, cardholder, billing address) to
-  one agent's wallet with limits: per payment, per calendar month (UTC), only
-  these sites. Agents never add or change cards.
-- The agent calls `pay {amount, currency, merchant, description}`: the limits
-  are checked under the account row lock, a ledger row is written, and the
-  card comes back in `caller_only` for that checkout. `report_payment` closes
-  the row (completed / failed / cancelled, the charged amount, the order
-  number). A repeat within 15 minutes is the same payment.
-- Human approval is the connector's normal tool rules (Allow / Ask / Block per
-  agent): `pay` is a write, so under `default_mode: risk` every payment asks.
+- A person gives one agent a card: number, expiry, CVC, cardholder, billing
+  address, email, phone, and a free-text note (what it is for, how much the
+  agent may spend, whom to ask). Agents never add or change cards.
+- The agent reads its cards with `list_cards` (last four digits and the note)
+  and the whole card with `get_card` (in `caller_only`) at checkout.
+- Kortix enforces no limit and keeps no ledger (Marko, 2026-12-03: "keep it
+  even simpler … the plain text card as if you sent it to a coworker"). The
+  note is the instruction; the connector audit log records every read; the
+  workspace's Allow / Ask / Block rules can gate `get_card`.
 - Decided by Marko 2026-12-03 against the PCI finding below: store the CVC.
   The person must accept the work-in-progress notice (`acknowledge_risk`).
 
@@ -48,8 +47,8 @@ Known limits of v1, stated in the notice:
    a 0600 file and prints its path; the agent fills the form with
    `agent-browser fill … "$(jq -r .card_number <file>)"`. Needs a sandbox
    image release, because the CLI is baked into the image.
-3. Limits are bookkeeping on what the agent declares. The card has no such
-   limit. Issuer cards (below) make the limit real.
+3. Nothing limits spending but the note and the card itself. Issuer cards
+   (below) make a limit real.
 
 ## Build-out: what the market offers (verified 2026-12-03, primary docs)
 
@@ -72,9 +71,9 @@ Known limits of v1, stated in the notice:
    in the workspace's encrypted state, `pay_x402 {url, max_amount}` that does
    the 402 round trip in the API, never in the sandbox).
 2. Fix the transcript leak (limit 2) for Vault and Payments together.
-3. Events: `payments.payment.issued` / `.completed` / `.failed` into the event
-   log, so a trigger can text or Slack the owner on each payment.
-4. Amount-based approval (ask above X), if the per-tool rule is not enough:
-   a Kortix server asks the gateway to hold one call.
+3. If people want it: a payment record (the agent reports amount, site, order
+   number) and events into the event log, so a trigger can notify the owner.
+   Built once on the branch (limits + ledger) and removed for simplicity;
+   see the first commit of PR #13618.
 5. Kortix as the card issuer (Stripe Issuing) is a business decision: it ends
    the PCI question for stored cards and is the cleanest product.

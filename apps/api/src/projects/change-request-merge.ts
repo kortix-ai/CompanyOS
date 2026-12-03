@@ -23,7 +23,6 @@ import { authorize } from '../iam/authorize';
 import { buildDenialError } from '../iam/denial-message';
 import { assertNoGrantEscalationBy } from '../iam/agent-grant-ceiling';
 import { actsAsFullIdentity } from '../iam/person-credential';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { boundedIssues } from '../openapi';
 import { kickProjectTemplatePrebuilds } from '../snapshots/builder';
@@ -330,16 +329,13 @@ async function checkChange(
   // `policies` or `policy` needs the permission the direct route for that
   // change asserts: a merge never does what its merger could not do directly.
   // A person's built-in role holds them; a custom role may not, and an agent's
-  // kortix_permissions list is flat. Where the project flag
-  // `change_request_automerge` is on, a change after which an agent newly
+  // kortix_permissions list is flat. A change after which an agent newly
   // holds `project.config.automerge` needs a merger who holds it (the same rule
-  // as the agent config save, `agents/automerge-grant.ts`). Flag off: no rule,
-  // the action does nothing there.
+  // as the agent config save, `agents/automerge-grant.ts`). The rule runs
+  // whatever the project flag `change_request_automerge` says: the grant
+  // outlives the flag's value.
   const required = [...change.required];
-  if (
-    resolveFeatureFlag(input.project.metadata, 'change_request_automerge') &&
-    grantNewlyHolds(change.grantsBefore, change.grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
-  ) {
+  if (grantNewlyHolds(change.grantsBefore, change.grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) {
     required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
   }
   for (const action of required) {

@@ -655,12 +655,12 @@ function CreateMenu({
   return (
     <DropdownMenu>
       {primary ? (
-        <ButtonGroup className="gap-0">
+        <ButtonGroup type="attached">
           <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} disabled={pending} onClick={primary} data-testid="library-create">
             {label}
           </Button>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" aria-label={tApps('createMore')} data-testid="library-create-menu">
+            <Button size="sm" className="px-2" aria-label={tApps('createMore')} data-testid="library-create-menu">
               <CaretDownIcon className="size-3 shrink-0" aria-hidden />
             </Button>
           </DropdownMenuTrigger>

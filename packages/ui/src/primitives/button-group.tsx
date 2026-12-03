@@ -12,12 +12,18 @@ import * as React from 'react';
 import { Separator } from './separator';
 import { cn } from '../lib/utils';
 
-// Members sit 1px apart. Outer corners keep the member's own radius; the
-// corners that face a neighbour shrink to `--radius - 6px` (4px).
+// `split` (default): members sit 1px apart; the corners that face a neighbour
+// shrink to `--radius - 6px` (4px). `attached`: one control, no gap, square
+// inner corners, and a hairline in the members' own text color between them.
+// Outer corners keep the member's own radius in both.
 const buttonGroupVariants = cva(
-  "flex w-fit items-stretch gap-px has-[>[data-slot=button-group]]:gap-2 [&>*]:focus-visible:relative [&>*]:focus-visible:z-10 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-md [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1",
+  "flex w-fit items-stretch has-[>[data-slot=button-group]]:gap-2 [&>*]:focus-visible:relative [&>*]:focus-visible:z-10 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-md [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1",
   {
     variants: {
+      type: {
+        split: 'gap-px',
+        attached: 'gap-0',
+      },
       orientation: {
         horizontal:
           '[&>*:not(:first-child)]:rounded-l-[calc(var(--radius)-6px)] [&>*:not(:last-child)]:rounded-r-[calc(var(--radius)-6px)]',
@@ -25,7 +31,12 @@ const buttonGroupVariants = cva(
           'flex-col [&>*:not(:first-child)]:rounded-t-[calc(var(--radius)-6px)] [&>*:not(:last-child)]:rounded-b-[calc(var(--radius)-6px)]',
       },
     },
+    compoundVariants: [
+      { type: 'attached', orientation: 'horizontal', className: '[&>*:not(:first-child)]:rounded-l-none [&>*:not(:last-child)]:rounded-r-none [&>*:not(:first-child)]:border-l [&>*:not(:first-child)]:border-l-current/25' },
+      { type: 'attached', orientation: 'vertical', className: '[&>*:not(:first-child)]:rounded-t-none [&>*:not(:last-child)]:rounded-b-none [&>*:not(:first-child)]:border-t [&>*:not(:first-child)]:border-t-current/25' },
+    ],
     defaultVariants: {
+      type: 'split',
       orientation: 'horizontal',
     },
   },
@@ -34,6 +45,7 @@ const buttonGroupVariants = cva(
 function ButtonGroup({
   className,
   orientation,
+  type,
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof buttonGroupVariants>) {
   return (
@@ -41,7 +53,8 @@ function ButtonGroup({
       role="group"
       data-slot="button-group"
       data-orientation={orientation}
-      className={cn(buttonGroupVariants({ orientation }), className)}
+      data-type={type ?? 'split'}
+      className={cn(buttonGroupVariants({ type, orientation }), className)}
       {...props}
     />
   );

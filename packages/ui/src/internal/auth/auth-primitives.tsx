@@ -7,7 +7,6 @@
  */
 
 import {
-  CaretLeftIcon,
   WarningIcon as DangerTriangleSolid,
   InfoIcon as InfoCircleSolid,
 } from '@phosphor-icons/react';
@@ -162,71 +161,59 @@ export function StepHeader({
 }
 
 /**
- * A step-by-step flow's one navigation row: Back on the left, the progress
- * bar filling the rest. It sits right above the step's heading, so Back stays
- * where the eye already is and never competes with the main action. The bar
- * never moves between steps: Back hangs outside the column, and on a phone
- * the first step keeps its slot empty.
+ * A step-by-step flow's progress, one segment per step. A step already passed
+ * is a button that returns to it, so the flow needs no separate Back control.
+ * The current and later steps are plain segments.
  */
 export function StepNav({
   current,
   total,
   label,
-  backLabel,
-  onBack,
+  stepLabel,
+  onSelect,
   disabled = false,
   className,
 }: {
-  /** 0-based index of the step on screen. */
   current: number;
   total: number;
-  /** The progress bar's accessible name, such as "Step 2 of 4". */
+  /** The whole bar's name, for example "Step 2 of 4". */
   label: string;
-  backLabel: string;
-  /** Leave out on the first step. */
-  onBack?: () => void;
-  /** A write is in flight: leaving the step now would race its answer. */
+  /** The name of the button that returns to step `index`. */
+  stepLabel: (index: number) => string;
+  onSelect: (index: number) => void;
   disabled?: boolean;
   className?: string;
 }) {
   return (
-    <div className={cn('relative flex items-center gap-3', className)}>
-      {/* From sm up, Back hangs in the margin left of the column, so the bar
-          lines up with the heading on every step. On a phone it sits inline. */}
-      {onBack ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={backLabel}
-          className="hit-area-2 text-muted-foreground hover:text-foreground shrink-0 rounded-full sm:absolute sm:right-full sm:mr-3"
-          disabled={disabled}
-          onClick={onBack}
-        >
-          <CaretLeftIcon className="size-4" />
-        </Button>
-      ) : (
-        <span aria-hidden className="size-7 shrink-0 sm:hidden" />
-      )}
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={1}
-        aria-valuemax={total}
-        aria-valuenow={current + 1}
-        className="flex flex-1 gap-1.5"
-      >
-        {Array.from({ length: total }, (_, position) => (
-          <span
-            key={position}
-            className={cn(
-              'h-1 flex-1 rounded-full',
-              position <= current ? 'bg-foreground' : 'bg-muted',
-            )}
-          />
-        ))}
-      </div>
-    </div>
+    <nav aria-label={label} className={cn('w-full', className)}>
+      <ol className="flex items-center gap-1.5">
+        {Array.from({ length: total }, (_, index) => {
+          const bar = cn(
+            'block h-1 w-full rounded-full transition-colors duration-fast',
+            index <= current ? 'bg-foreground' : 'bg-muted',
+          );
+          return (
+            <li key={index} className="flex-1" aria-current={index === current ? 'step' : undefined}>
+              {index < current ? (
+                <button
+                  type="button"
+                  aria-label={stepLabel(index)}
+                  disabled={disabled}
+                  onClick={() => onSelect(index)}
+                  className="group block w-full cursor-pointer py-2 disabled:cursor-default"
+                >
+                  <span className={cn(bar, 'group-hover:bg-muted-foreground group-disabled:bg-foreground')} />
+                </button>
+              ) : (
+                <span className="block py-2">
+                  <span className={bar} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }
 

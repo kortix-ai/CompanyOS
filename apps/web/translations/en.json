@@ -4086,7 +4086,6 @@
     "home": "Kortix home",
     "signIn": "Sign in",
     "continue": "Continue",
-    "back": "Back",
     "progress": "Step {current} of {total}",
     "skipIntro": "Skip to sign up",
     "team": {
@@ -4139,12 +4138,17 @@
       "review": "Ready for review",
       "approve": "Approve",
       "homeTitle": "What should we work on?",
-      "homeAsk": "Describe a task"
+      "homeAsk": "Describe a task",
+      "aloneReply": "Sure. Paste last week's numbers too so I can compare.",
+      "launchReply": "The plan is ready: three phases, owners and dates.",
+      "toolGmail": "Found 12 new leads",
+      "toolHubspot": "Updated 12 contacts",
+      "toolSlack": "Posted a summary to #sales",
+      "toolsDone": "I drafted a follow-up for each lead."
     }
   },
   "workspaceOnboarding": {
     "progress": "Step {current} of {total}",
-    "back": "Back",
     "continue": "Continue",
     "skip": "Skip for now",
     "tryAgain": "Try again",

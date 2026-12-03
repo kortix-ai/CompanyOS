@@ -65,7 +65,13 @@ export type OnboardingArtLabels = Record<
   | "review"
   | "approve"
   | "homeTitle"
-  | "homeAsk",
+  | "homeAsk"
+  | "aloneReply"
+  | "launchReply"
+  | "toolGmail"
+  | "toolHubspot"
+  | "toolSlack"
+  | "toolsDone",
   string
 >;
 
@@ -209,9 +215,10 @@ function Window({
       style={at(box)}
     >
       <div className="relative flex h-8 shrink-0 items-center gap-1.5 border-b px-3">
-        <span className="bg-border size-2.5 rounded-full" />
-        <span className="bg-border size-2.5 rounded-full" />
-        <span className="bg-border size-2.5 rounded-full" />
+        {/* The focused window wears the desktop's own colours; one behind it stays grey. */}
+        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-red")} />
+        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-yellow")} />
+        <span className={cn("size-2.5 rounded-full", quiet ? "bg-border" : "bg-kortix-green")} />
         {title ? (
           <span className="text-muted-foreground absolute inset-x-16 truncate text-center text-xs">
             {title}
@@ -248,9 +255,9 @@ function Bar({ width, strong = false }: { width: string; strong?: boolean }) {
 }
 
 const TONES = {
-  blue: "bg-kortix-blue/15 text-kortix-blue",
-  green: "bg-kortix-green/15 text-kortix-green",
-  orange: "bg-kortix-orange/15 text-kortix-orange",
+  blue: "bg-kortix-blue text-background",
+  green: "bg-kortix-green text-background",
+  orange: "bg-kortix-orange text-background",
 } as const;
 
 /** A person: an initial in their own colour. No faces, no real names. */
@@ -297,6 +304,22 @@ function AppLogo({ slug }: { slug: string }) {
         event.currentTarget.style.visibility = "hidden";
       }}
     />
+  );
+}
+
+/** A file as Kortix shows it: its type's colour on the icon, the name beside it. */
+function FileChip({ name, className }: { name: string; className?: string }) {
+  const tone = name.endsWith(".pdf") ? "text-kortix-red" : "text-kortix-blue";
+  return (
+    <span
+      className={cn(
+        "bg-popover text-foreground flex h-7 items-center gap-1.5 self-start rounded-md border px-2 text-xs",
+        className,
+      )}
+    >
+      <FileTextIcon weight="fill" className={cn("size-3.5 shrink-0", tone)} />
+      {name}
+    </span>
   );
 }
 
@@ -360,26 +383,22 @@ function AloneScene({ labels }: { labels: OnboardingArtLabels }) {
         >
           <div className="flex flex-1 flex-col gap-4 p-3">
             <div className="bg-muted ml-6 flex flex-col gap-2 rounded-lg p-2.5">
-              <span className="bg-popover text-foreground flex h-7 items-center gap-1.5 self-start rounded-md border px-2 text-xs">
-                <FileTextIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
-                {NAMES.pdf}
-              </span>
+              <FileChip name={NAMES.pdf} />
               {chat.quiet ? (
                 <Bar width="70%" strong />
               ) : (
                 <span className="text-foreground text-xs">{labels.pasted}</span>
               )}
             </div>
-            <div className="flex flex-col gap-2.5">
-              <Bar width="92%" />
-              <Bar width="78%" />
-              <Bar width="86%" />
-              <Bar width="40%" />
-            </div>
-            <div className="bg-muted ml-10 flex flex-col gap-2 rounded-lg p-2.5">
-              <Bar width="80%" strong />
-              <Bar width="48%" strong />
-            </div>
+            {chat.quiet ? (
+              <div className="flex flex-col gap-2.5">
+                <Bar width="92%" />
+                <Bar width="78%" />
+                <Bar width="40%" />
+              </div>
+            ) : (
+              <span className="text-foreground text-xs leading-relaxed">{labels.aloneReply}</span>
+            )}
             <div className="flex flex-col gap-2.5">
               <Bar width="88%" />
               <Bar width="64%" />
@@ -412,11 +431,8 @@ function WorkspaceScene({ labels }: { labels: OnboardingArtLabels }) {
           </div>
           <div className="flex flex-col gap-4 p-4">
             <Message who={<Person initial="M" tone="green" />} lines={["84%", "52%"]} />
-            <Message who={<Agent />} lines={["92%", "76%", "60%"]}>
-              <span className="bg-background text-foreground mt-1 flex h-8 items-center gap-2 self-start rounded-md border px-2.5 text-xs">
-                <FileTextIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
-                {NAMES.plan}
-              </span>
+            <Message who={<Agent />} name={AGENT} text={labels.launchReply}>
+              <FileChip name={NAMES.plan} className="mt-1" />
             </Message>
             <Message who={<Person initial="J" tone="orange" />} lines={["66%", "48%"]} />
             <Message who={<Agent />} lines={["80%", "58%"]} />
@@ -437,12 +453,30 @@ function WorkspaceScene({ labels }: { labels: OnboardingArtLabels }) {
   );
 }
 
-function Message({ who, lines, children }: { who: ReactNode; lines: string[]; children?: ReactNode }) {
+/** A chat message: filler lines, or real words when the scene is about it. */
+function Message({
+  who,
+  lines = [],
+  name,
+  text,
+  children,
+}: {
+  who: ReactNode;
+  lines?: string[];
+  name?: string;
+  text?: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="flex items-start gap-3">
       {who}
       <div className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
-        <Bar width="22%" strong />
+        {name ? (
+          <span className="text-foreground text-xs font-medium">{name}</span>
+        ) : (
+          <Bar width="22%" strong />
+        )}
+        {text ? <span className="text-foreground text-xs leading-relaxed">{text}</span> : null}
         {lines.map((width) => (
           <Bar key={width} width={width} />
         ))}
@@ -453,10 +487,10 @@ function Message({ who, lines, children }: { who: ReactNode; lines: string[]; ch
 }
 
 const TOOL_CALLS = [
-  { slug: "gmail", name: "Gmail", width: "52%" },
-  { slug: "hubspot", name: "HubSpot", width: "64%" },
-  { slug: "slack", name: "Slack", width: "44%" },
-];
+  { slug: "gmail", name: "Gmail", label: "toolGmail" },
+  { slug: "hubspot", name: "HubSpot", label: "toolHubspot" },
+  { slug: "slack", name: "Slack", label: "toolSlack" },
+] as const;
 const APP_GRID = [
   "github", "notion", "linear", "figma",
   "stripe", "googledrive", "jira", "salesforce",
@@ -480,20 +514,16 @@ function ToolsScene({ labels }: { labels: OnboardingArtLabels }) {
                   <span key={call.slug} className="flex h-9 items-center gap-2.5 px-3">
                     <AppLogo slug={call.slug} />
                     <span className="text-foreground w-16 shrink-0 text-xs">{call.name}</span>
-                    <Bar width={call.width} />
+                    <span className="text-muted-foreground truncate text-xs">{labels[call.label]}</span>
                     <SolidCheckIcon className="text-kortix-green ml-auto size-4 shrink-0" />
                   </span>
                 ))}
               </div>
-              <span className="mt-1 flex flex-col gap-2">
-                <Bar width="88%" />
-                <Bar width="64%" />
-                <Bar width="76%" />
+              <span className="text-foreground mt-1 text-xs leading-relaxed">{labels.toolsDone}</span>
+              <span className="flex flex-col gap-2">
+                <Bar width="72%" />
               </span>
-              <span className="bg-background text-foreground mt-1 flex h-8 items-center gap-2 self-start rounded-md border px-2.5 text-xs">
-                <FileTextIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
-                {NAMES.followUps}
-              </span>
+              <FileChip name={NAMES.followUps} className="mt-1" />
             </div>
           </div>
         </div>
@@ -581,10 +611,15 @@ function WorkScene({ labels }: { labels: OnboardingArtLabels }) {
       </Window>
       <Satellite box={{ x: GUTTER, y: 150, w: 176 }} className="gap-3">
         <span className="text-foreground flex items-center gap-1.5 text-xs">
-          <FileTextIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
+          <FileTextIcon weight="fill" className="text-kortix-red size-3.5 shrink-0" />
           {NAMES.pdf}
         </span>
         <svg viewBox="0 0 140 60" className="text-kortix-blue h-16 w-full" fill="none">
+          <polygon
+            points="0,54 20,46 38,48 58,32 78,36 98,20 118,22 140,8 140,60 0,60"
+            fill="currentColor"
+            fillOpacity="0.12"
+          />
           <polyline
             points="0,54 20,46 38,48 58,32 78,36 98,20 118,22 140,8"
             stroke="currentColor"
@@ -643,8 +678,8 @@ function FrameworkScene() {
             <span key={`${index}${key}`} className="flex gap-4">
               <span className="text-muted-foreground w-6 shrink-0 text-right">{index + 1}</span>
               <span style={{ paddingLeft: `${indent * 1.1}rem` }}>
-                <span className="text-muted-foreground">{key}</span>
-                {value ? <span className="text-foreground"> {value}</span> : null}
+                <span className="text-kortix-blue">{key}</span>
+                {value ? <span className="text-kortix-green"> {value}</span> : null}
               </span>
             </span>
           ))}
@@ -661,9 +696,12 @@ function FrameworkScene() {
             style={{ paddingLeft: 8 + (item.depth ?? 0) * 16 }}
           >
             {item.folder ? (
-              <FolderSimpleIcon weight="fill" className="size-3.5 shrink-0" />
+              <FolderSimpleIcon weight="fill" className="text-kortix-blue/70 size-3.5 shrink-0" />
             ) : (
-              <FileTextIcon weight="fill" className="size-3.5 shrink-0" />
+              <FileTextIcon
+                weight="fill"
+                className={cn("size-3.5 shrink-0", item.active ? "text-kortix-purple" : "text-muted-foreground")}
+              />
             )}
             {item.name}
           </span>

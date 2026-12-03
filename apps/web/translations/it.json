@@ -4041,7 +4041,6 @@
     "home": "Home di Kortix",
     "signIn": "Accedi",
     "continue": "Continua",
-    "back": "Indietro",
     "progress": "Passaggio {current} di {total}",
     "skipIntro": "Vai alla registrazione",
     "team": {
@@ -4094,12 +4093,17 @@
       "review": "Pronta per la revisione",
       "approve": "Approva",
       "homeTitle": "Su cosa lavoriamo?",
-      "homeAsk": "Descrivi un compito"
+      "homeAsk": "Descrivi un compito",
+      "aloneReply": "Certo. Incolla anche i numeri della settimana scorsa così posso confrontarli.",
+      "launchReply": "Il piano è pronto: tre fasi, responsabili e date.",
+      "toolGmail": "Trovati 12 nuovi lead",
+      "toolHubspot": "Aggiornati 12 contatti",
+      "toolSlack": "Riepilogo pubblicato in #sales",
+      "toolsDone": "Ho preparato un follow-up per ogni lead."
     }
   },
   "workspaceOnboarding": {
     "progress": "Passaggio {current} di {total}",
-    "back": "Indietro",
     "continue": "Continua",
     "skip": "Salta per ora",
     "tryAgain": "Riprova",

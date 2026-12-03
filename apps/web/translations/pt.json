@@ -4041,7 +4041,6 @@
     "home": "Início do Kortix",
     "signIn": "Entrar",
     "continue": "Continuar",
-    "back": "Voltar",
     "progress": "Passo {current} de {total}",
     "skipIntro": "Pular para o cadastro",
     "team": {
@@ -4094,12 +4093,17 @@
       "review": "Pronto para revisão",
       "approve": "Aprovar",
       "homeTitle": "No que vamos trabalhar?",
-      "homeAsk": "Descreva uma tarefa"
+      "homeAsk": "Descreva uma tarefa",
+      "aloneReply": "Claro. Cole também os números da semana passada para eu comparar.",
+      "launchReply": "O plano está pronto: três fases, responsáveis e datas.",
+      "toolGmail": "12 novos leads encontrados",
+      "toolHubspot": "12 contatos atualizados",
+      "toolSlack": "Resumo publicado em #sales",
+      "toolsDone": "Escrevi um follow-up para cada lead."
     }
   },
   "workspaceOnboarding": {
     "progress": "Passo {current} de {total}",
-    "back": "Voltar",
     "continue": "Continuar",
     "skip": "Pular por enquanto",
     "tryAgain": "Tentar novamente",

@@ -4041,7 +4041,6 @@
     "home": "Kortix ホーム",
     "signIn": "サインイン",
     "continue": "続ける",
-    "back": "戻る",
     "progress": "ステップ {current}/{total}",
     "skipIntro": "登録へスキップ",
     "team": {
@@ -4094,12 +4093,17 @@
       "review": "レビュー待ち",
       "approve": "承認",
       "homeTitle": "何に取り組みますか？",
-      "homeAsk": "タスクを説明"
+      "homeAsk": "タスクを説明",
+      "aloneReply": "わかりました。比較できるよう、先週の数字も貼り付けてください。",
+      "launchReply": "計画ができました：3つのフェーズ、担当者、日程。",
+      "toolGmail": "新しいリードを12件発見",
+      "toolHubspot": "12件の連絡先を更新",
+      "toolSlack": "#sales に要約を投稿",
+      "toolsDone": "各リードへのフォローアップを下書きしました。"
     }
   },
   "workspaceOnboarding": {
     "progress": "ステップ {current}/{total}",
-    "back": "戻る",
     "continue": "続ける",
     "skip": "今はスキップ",
     "tryAgain": "再試行",

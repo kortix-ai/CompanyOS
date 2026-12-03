@@ -2494,7 +2494,6 @@ const catalog = {
   },
   "workspaceOnboarding": {
     "progress": "Step {current} of {total}",
-    "back": "Back",
     "continue": "Continue",
     "skip": "Skip for now",
     "tryAgain": "Try again",

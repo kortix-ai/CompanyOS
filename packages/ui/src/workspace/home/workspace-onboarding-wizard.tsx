@@ -127,7 +127,8 @@ function WorkspaceOnboardingWizardState({
     moved.current = true;
     setStep(next);
   };
-  const back = index > 0 ? () => go(steps[index - 1]) : undefined;
+  const progress = (current: number) =>
+    t("progress", { current: current + 1, total: steps.length });
   const next = () => go(steps[Math.min(index + 1, steps.length - 1)]);
 
   // The model step can be reached before the model read lands: a saved
@@ -166,9 +167,9 @@ function WorkspaceOnboardingWizardState({
               className="w-40 sm:w-56"
               current={index}
               total={steps.length}
-              label={t("progress", { current: index + 1, total: steps.length })}
-              backLabel={t("back")}
-              onBack={back}
+              label={progress(index)}
+              stepLabel={progress}
+              onSelect={(target) => go(steps[target])}
               disabled={finish.busy}
             />
           </header>

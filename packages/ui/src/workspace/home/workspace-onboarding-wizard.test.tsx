@@ -234,7 +234,16 @@ afterAll(async () => {
 });
 
 const progress = () =>
-  document.body.querySelector('[role="progressbar"]')?.getAttribute("aria-label");
+  document.body.querySelector("[data-testid=workspace-onboarding] nav")?.getAttribute("aria-label");
+/** The first progress segment: a button only once that step is passed. */
+const firstStep = () =>
+  document.body.querySelector<HTMLButtonElement>("[data-testid=workspace-onboarding] nav button") ?? undefined;
+const goToFirstStep = async () => {
+  const target = firstStep();
+  if (!target) throw new Error("the first step is not a passed step");
+  await act(async () => target.click());
+  await settle();
+};
 const link = (name: string) =>
   Array.from(document.body.querySelectorAll("a")).find((a) => a.textContent === name);
 const row = (name: string) =>
@@ -285,7 +294,7 @@ test("switching workspace resets the step", async () => {
   await render({}, "synthetic-second-workspace");
   expect(heading()).toBe("What will you use Kortix for?");
   expect(progress()).toBe("Step 1 of 3");
-  expect(button("Back")).toBeUndefined();
+  expect(firstStep()).toBeUndefined();
   expect(connectApp).not.toHaveBeenCalled();
 });
 
@@ -335,7 +344,7 @@ test("a runnable model skips the model step; a connected app reads as connected"
   await waitForRow("GitHub");
   expect(row("GitHub")?.querySelector('[role="status"]')?.textContent).toBe("Connected");
   expect(button("Connect Gmail")).toBeDefined();
-  await click("Back");
+  await goToFirstStep();
   expect(heading()).toBe("What will you use Kortix for?");
 });
 
@@ -410,7 +419,7 @@ test("finishing waits for the stamp: a refused stamp keeps the wizard open with 
   expect(onFinished).toHaveBeenCalledTimes(1);
 });
 
-test("while the stamp is in flight Back is disabled, so a late answer cannot pull the person off another step", async () => {
+test("while the stamp is in flight the passed steps are disabled, so a late answer cannot pull the person off another step", async () => {
   let resolveStamp!: (value: KortixProject) => void;
   stamp.mockImplementationOnce(
     () => new Promise<KortixProject>((resolve) => (resolveStamp = resolve)),
@@ -419,7 +428,7 @@ test("while the stamp is in flight Back is disabled, so a late answer cannot pul
   await click("Skip for now");
   await click("Open workspace");
 
-  expect(button("Back")?.disabled).toBe(true);
+  expect(firstStep()?.disabled).toBe(true);
   expect(button("Open workspace")?.getAttribute("aria-busy")).toBe("true");
   expect(onFinished).not.toHaveBeenCalled();
 
@@ -433,7 +442,7 @@ test("while the stamp is in flight Back is disabled, so a late answer cannot pul
 test("a profile saved with only a team size resumes past the profile", async () => {
   await render({ company_size: "51-200" });
   expect(heading()).toBe("Connect a model");
-  await click("Back");
+  await goToFirstStep();
   expect(heading()).toBe("What will you use Kortix for?");
 });
 

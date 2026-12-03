@@ -163,7 +163,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       });
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
       // The model step counts only while no model can run, so the total is 2 or 3.
-      await expect(page.getByRole('progressbar', { name: /^Step 1 of [23]$/ })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: /^Step 1 of [23]$/ })).toBeVisible();
       // The wizard owns the screen: no redirect to the first chat, no kickoff.
       expect(new URL(page.url()).searchParams.get('chat')).toBeNull();
       await page.waitForTimeout(3_000);
@@ -282,7 +282,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       });
       await installBrowserSessionDirect(page, user.session, `/workspaces/${user.projectId}`, authOptions);
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByRole('progressbar', { name: /^Step 1 of [34]$/ })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: /^Step 1 of [34]$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
 
       const chatStep = heading(page, 'Add Kortix to Slack');
@@ -300,7 +300,7 @@ test.describe('50 — a new project opens on the setup wizard, then the first ch
       await page.evaluate(() => localStorage.setItem('kortix:signup-channel', 'email'));
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(heading(page, 'What will you use Kortix for?')).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByRole('progressbar', { name: /^Step 1 of [23]$/ })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: /^Step 1 of [23]$/ })).toBeVisible();
       await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
       await expect(modelStep.or(heading(page, 'Connect your tools'))).toBeVisible({ timeout: 60_000 });
       await expect(chatStep).toHaveCount(0);

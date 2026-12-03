@@ -4041,7 +4041,6 @@
     "home": "Kortix 首页",
     "signIn": "登录",
     "continue": "继续",
-    "back": "返回",
     "progress": "第 {current} 步，共 {total} 步",
     "skipIntro": "跳到注册",
     "team": {
@@ -4094,12 +4093,17 @@
       "review": "待审阅",
       "approve": "批准",
       "homeTitle": "我们要做什么？",
-      "homeAsk": "描述一个任务"
+      "homeAsk": "描述一个任务",
+      "aloneReply": "好的。也请粘贴上周的数据，方便我对比。",
+      "launchReply": "计划已就绪：三个阶段、负责人和日期。",
+      "toolGmail": "找到 12 个新线索",
+      "toolHubspot": "更新了 12 个联系人",
+      "toolSlack": "已在 #sales 发布摘要",
+      "toolsDone": "我为每个线索起草了跟进邮件。"
     }
   },
   "workspaceOnboarding": {
     "progress": "第 {current} 步，共 {total} 步",
-    "back": "返回",
     "continue": "继续",
     "skip": "暂时跳过",
     "tryAgain": "重试",

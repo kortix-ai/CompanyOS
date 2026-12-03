@@ -48,7 +48,8 @@ const ART: Partial<Record<Step, OnboardingArtKind>> = {
 const ART_LABELS = [
   'workspace', 'chat', 'pasted', 'sessions', 'agents', 'skills', 'memory', 'launch',
   'slackAsk', 'toolsTitle', 'toolsAsk', 'apps', 'changeTitle', 'changeMeta', 'review',
-  'approve', 'homeTitle', 'homeAsk',
+  'approve', 'homeTitle', 'homeAsk', 'aloneReply', 'launchReply', 'toolGmail', 'toolHubspot',
+  'toolSlack', 'toolsDone',
 ] as const satisfies ReadonlyArray<keyof OnboardingArtLabels>;
 
 /**
@@ -98,15 +99,17 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
     go(index + 1);
   };
 
-  // Back and progress, right above the heading: where the eye already is.
+  // Progress sits centred in the header; a step already passed is a segment
+  // that returns to it, so the page needs no Back control.
+  const progress = (current: number) => t('progress', { current: current + 1, total: STEPS.length });
   const nav = (
     <StepNav
       current={index}
       total={STEPS.length}
-      label={t('progress', { current: index + 1, total: STEPS.length })}
-      backLabel={t('back')}
-      onBack={index > 0 ? () => go(index - 1) : undefined}
-      className="mb-6"
+      label={progress(index)}
+      stepLabel={progress}
+      onSelect={go}
+      className="w-40 sm:w-64"
     />
   );
 
@@ -118,11 +121,12 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
 
   return (
     <div className="bg-background flex min-h-svh flex-col">
-      <header className="flex h-16 shrink-0 items-center justify-between px-4 sm:px-6">
-        <Link href="/" aria-label={t('home')} className="hit-area-y-3 inline-flex px-1">
+      <header className="grid h-16 shrink-0 grid-cols-[1fr_auto_1fr] items-center px-4 sm:px-6">
+        <Link href="/" aria-label={t('home')} className="hit-area-y-3 inline-flex justify-self-start px-1">
           <KortixLogo variant="icon" size={24} className="text-foreground" />
         </Link>
-        <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
+        {nav}
+        <Button asChild variant="ghost" size="sm" className="hit-area-y-2 justify-self-end">
           <Link href={authHref}>{t('signIn')}</Link>
         </Button>
       </header>
@@ -143,13 +147,11 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           {step === 'finish' ? (
             <div className="flex w-full justify-center">
               <div className="w-full max-w-sm">
-                {nav}
                 <AccountStep params={params} />
               </div>
             </div>
           ) : (
             <div className={cn('w-full max-w-md', art && 'mt-8')}>
-              {nav}
               <h1
                 ref={headingRef}
                 tabIndex={-1}

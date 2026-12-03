@@ -267,7 +267,8 @@ export function registerChangeRequestActionsRoutes(): void {
             return c.json({ error: error.message, code: error.code }, 409);
           }
           if (error instanceof ConfigServedFromVolumeError) {
-            return c.json({ error: error.message, code: error.code, paths: error.paths }, 409);
+            // The first five refused paths, as the message names them.
+            return c.json({ error: error.message, code: error.code, paths: error.paths.slice(0, 5) }, 409);
           }
           if (error instanceof MergeConflictError) {
             return c.json(

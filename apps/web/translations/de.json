@@ -21720,7 +21720,8 @@
       "text35576b2f227e": "Noch keine Ereignis-Trigger",
       "text3eca5ea78f9c": "Erstelle einen, damit ein Agent läuft, wenn in diesem Workspace ein Ereignis aufgezeichnet wird.",
       "textPhoneChannel": "Telefon",
-      "triggerOnCall": "Bei Aufruf"
+      "triggerOnCall": "Bei Aufruf",
+      "triggerDueNow": "Jetzt fällig"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -22233,7 +22234,7 @@
     "postToPrivate": "Privat: Trigger können hier nicht posten",
     "appLabel": "App",
     "appPlaceholder": "App wählen",
-    "eventsOff": "Connector-Ereignisse sind in der Beta und für diesen Workspace aus. Schalte sie unter Feature-Flags in der Workspace-Verwaltung ein.",
+    "eventsOff": "Composio event triggers sind eine Beta und in diesem Workspace aus. Schalte „Composio event triggers“ unter Feature-Flags in den Workspace-Einstellungen ein.",
     "thenLabel": "Was ein Auslösen tut",
     "thenAgent": "Agent ausführen",
     "thenApp": "App aufrufen",
@@ -22259,9 +22260,9 @@
     "rowScheduleHint": "Gib einen Zeitpunkt ein, z. B. every monday 9am",
     "rowWebhook": "Neue Webhook-URL",
     "rowConnect": "{app} verbinden",
-    "rowConnectAny": "Eine App verbinden",
+    "rowConnectAny": "Eine Composio-App verbinden",
     "rowConnectHint": "Danach eines ihrer Ereignisse wählen",
-    "rowConnectOff": "Für diesen Workspace aus",
+    "rowConnectOff": "Composio event triggers unter Feature-Flags einschalten",
     "rowTyped": "Jedes passende Ereignis",
     "rowNotSeen": "Noch nicht gesehen",
     "rowWhenListened": "Wird erfasst, sobald ein Trigger zuhört",
@@ -22284,7 +22285,13 @@
     "healthLastMatch": "Letztes passendes Ereignis {when}",
     "healthNoMatch": "Noch kein passendes Ereignis",
     "healthOpenEvent": "Ereignis öffnen",
-    "healthOpenEvents": "Ereignisse öffnen"
+    "healthOpenEvents": "Ereignisse öffnen",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe und mehr",
+    "composioOffTitle": "Composio event triggers sind aus",
+    "webhookAddressLabel": "Webadresse",
+    "webhookAddressHelp": "Gib sie der anderen App. Sie funktioniert, sobald du den Trigger erstellst.",
+    "webhookKeyHelp": "Beide Seiten signieren jede Anfrage mit diesem Schlüssel, damit niemand sonst deinen Agenten starten kann. Wir speichern ihn als Workspace-Secret.",
+    "signingSecretLabel": "Signatur-Secret"
   },
   "gatewayAccess": {
     "heroTitle": "Die Modelle dieses Workspace überall nutzen",
@@ -27674,7 +27681,8 @@
         "dangerZone": "Gefahrenzone",
         "evalDatasets": "Datensätze",
         "evalTasks": "Aufgaben",
-        "evalJobs": "Jobs"
+        "evalJobs": "Jobs",
+        "events": "Ereignisse"
       },
       "accessTitle": "Zugriff",
       "accessDescription": "Wer diesen Workspace öffnen kann, und mit welcher Rolle.",
@@ -28635,9 +28643,7 @@
     "notShown": "Nicht angezeigt"
   },
   "workspaceEvents": {
-    "tabTriggers": "Trigger",
     "tabEvents": "Ereignisse",
-    "viewLabel": "Trigger oder Ereignisse",
     "stateAll": "Alle",
     "stateFailed": "Fehlgeschlagen",
     "statePending": "Ausstehend",
@@ -28706,7 +28712,10 @@
     "claimFailed": "Betreff konnte nicht beansprucht werden",
     "releaseFailed": "Betreff konnte nicht freigegeben werden",
     "startedBy": "Gestartet durch <code>{type}</code>",
-    "startedByEvent": "Durch ein Ereignis gestartet"
+    "startedByEvent": "Durch ein Ereignis gestartet",
+    "pageTitle": "Ereignisse",
+    "pageDescription": "Was in diesem Workspace passiert ist und was darauf reagiert hat.",
+    "setUpTrigger": "Trigger einrichten"
   },
   "botPage": {
     "title": "Bots",

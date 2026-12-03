@@ -159,6 +159,7 @@ import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oau
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
 import { useAddRequest } from './use-add-request';
+import { isKortixPayments, PaymentCardsSection } from './payment-cards';
 import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
 import { AudienceText } from './view/audience-badge';
@@ -671,7 +672,11 @@ export function ConnectionsList({
     }
     // "Everyone in this workspace" for a person who may share, as model keys
     // default: a trigger runs only on a shared account. "Only you" otherwise.
-    setDraft({ ...EMPTY_NEW_ACCOUNT, audience: canManageConnections ? 'project' : 'private', label: addAccount.proposedLabel() });
+    // A payment wallet starts on "Specific people, groups, or agents": the
+    // person picks the agents that may pay with its card (Continue waits for a
+    // pick), so a card never reaches everyone by default.
+    const audience = !canManageConnections ? 'private' : isKortixPayments(connector.slug) ? 'members' : 'project';
+    setDraft({ ...EMPTY_NEW_ACCOUNT, audience, label: addAccount.proposedLabel() });
     setLabelEdited(false);
     setAddOpen(true);
   };
@@ -682,7 +687,10 @@ export function ConnectionsList({
   const canSubmitAdd =
     !disabled && !adding && newAccountReady(draft, rows, { canManageConnections, accountId });
   const submitAdd = () => {
-    if (canSubmitAdd) addAccount.submit(draft);
+    if (!canSubmitAdd) return;
+    // The person who makes a wallet for some agents keeps it too: they add and change its card.
+    const keepCreator = isKortixPayments(connector.slug) && draft.audience === 'members' && viewerId && !draft.picked.memberIds.includes(viewerId);
+    addAccount.submit(keepCreator ? { ...draft, picked: { ...draft.picked, memberIds: [...draft.picked.memberIds, viewerId] } } : draft);
   };
   const setDefault = useMutation({
     mutationFn: (connectionId: string) => setDefaultConnection(projectId, connectionId),
@@ -875,6 +883,16 @@ export function ConnectionsList({
           projectId={projectId}
           slug={connector.slug}
           vaults={allRows.filter((row) => row.status === 'active' && row.usable !== false)}
+          disabled={disabled}
+        />
+      ) : null}
+
+      {isKortixPayments(connector.slug) ? (
+        // Each account is one wallet: the cards of the wallets this person may use.
+        <PaymentCardsSection
+          projectId={projectId}
+          slug={connector.slug}
+          wallets={allRows.filter((row) => row.status === 'active' && row.usable !== false)}
           disabled={disabled}
         />
       ) : null}

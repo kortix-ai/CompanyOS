@@ -22,7 +22,7 @@ import { connectConnection, revokeConnections } from '../connection-status';
 import { ensureMemberConnection, resolveConnectionCredentialValue, upsertConnectionCredential } from '../credentials';
 import { upsertConnectorInManifest } from '../manifest-crud';
 import type { ConnectorPrincipal } from '../router-contract';
-import { KORTIX_AGENT_SLUGS, kortixAgentMcpUrl, kortixAgentServiceForUrl, type KortixAgentService } from './host';
+import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl, type KortixAgentService } from './host';
 import { encodeAccountState } from './state';
 
 export async function ensureKortixAgentAccount(input: {
@@ -163,6 +163,34 @@ export async function ensureAgentVault(input: {
   await connectConnection(row.connectionId, {}, db, 'start');
   await ensureKortixAgentAccount({ projectId: input.projectId, connectorId: input.connectorId, connectionId: row.connectionId, service: 'vault' });
   return row.connectionId;
+}
+
+/**
+ * Kortix Agentic Payments in the workspace, installed when its flag turns on:
+ * the connector only. A wallet is an account a person adds (private to them
+ * until they share it with the agents that may pay with it), so no card ever
+ * reaches an agent nobody chose. Does nothing when the workspace already has
+ * it under any slug. Never throws: the flag stays on, and a person can still
+ * install it from the catalog.
+ */
+export async function installKortixPayments(projectId: string, accountId: string): Promise<void> {
+  try {
+    const rows = await db
+      .select({ providerType: connectors.providerType, config: connectors.config })
+      .from(connectors)
+      .where(eq(connectors.projectId, projectId));
+    if (rows.some((r) => r.providerType === 'mcp' && kortixAgentServiceForUrl(String((r.config as { url?: unknown } | null)?.url ?? '')) === 'payments')) return;
+    const result = await upsertConnectorInManifest(projectId, accountId, {
+      slug: KORTIX_AGENT_SLUGS.payments.replace(/_/g, '-'),
+      name: KORTIX_AGENT_TITLES.payments,
+      provider: 'mcp',
+      url: kortixAgentMcpUrl('payments'),
+      create_only: true,
+    });
+    if (!result.ok) logger.warn('[kortix-payments] install on flag failed', { projectId, error: result.error });
+  } catch (error) {
+    logger.warn('[kortix-payments] install on flag failed', { projectId, error: error instanceof Error ? error.message : String(error) });
+  }
 }
 
 /** The label of a person's private vault account. */

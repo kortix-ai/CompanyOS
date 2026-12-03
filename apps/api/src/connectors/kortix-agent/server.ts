@@ -6,7 +6,7 @@
  * HTTP 401 when the credential is missing or not this service's, so the
  * gateway marks it rejected; a tool error (`isError`) for a refused call,
  * and for every call while the workspace's flag for the service is off
- * (`agent_vault`): however the connector was added, no code is read.
+ * (`agent_vault`, `agent_payments`): however the connector was added, nothing stored is read.
  *
  * {@link dispatchKortixAgentMcp} is the in-process entry `../egress.ts` uses
  * for every request to `https://agent.mcp.kortix.com` (./host.ts).
@@ -25,11 +25,13 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const SERVICE_TITLES: Record<KortixAgentService, string> = {
   vault: 'Kortix Vault',
+  payments: 'Kortix Agentic Payments',
 };
 
 /** The workspace flag each service ships behind. */
 const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey> = {
   vault: 'agent_vault',
+  payments: 'agent_payments',
 };
 
 let flagEnabled: (projectId: string, key: FeatureFlagKey) => Promise<boolean> = projectFeatureFlagEnabled;

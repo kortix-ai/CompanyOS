@@ -175,15 +175,20 @@ function useBillingModalAnalytics(opts: {
     });
   }, [open, view, trigger, billingState, accountId]);
   return useCallback<ReportModalClick>(
+    // Most actions leave the page (Stripe Checkout, the Stripe portal).
     (action, extra) =>
-      track('billing_modal_clicked', {
-        action,
-        view: view ?? 'unknown',
-        trigger: trigger ?? 'unknown',
-        billing_state: billingState ?? 'unknown',
-        ...(accountId ? { account_id: accountId } : {}),
-        ...(extra?.amount_usd !== undefined ? { amount_usd: extra.amount_usd } : {}),
-      }),
+      track(
+        'billing_modal_clicked',
+        {
+          action,
+          view: view ?? 'unknown',
+          trigger: trigger ?? 'unknown',
+          billing_state: billingState ?? 'unknown',
+          ...(accountId ? { account_id: accountId } : {}),
+          ...(extra?.amount_usd !== undefined ? { amount_usd: extra.amount_usd } : {}),
+        },
+        { beforeNavigation: true },
+      ),
     [view, trigger, billingState, accountId],
   );
 }

@@ -84,10 +84,18 @@ export type AnalyticsEvent = PanelEvent | JourneyEvent | PerformanceEvent | Bill
 export function track(
   event: AnalyticsEvent,
   properties?: Record<string, string | number | boolean>,
+  options?: {
+    /**
+     * The page may navigate away next (a Stripe redirect): send now, by beacon,
+     * instead of in the next batch, which the navigation would drop.
+     */
+    beforeNavigation?: boolean;
+  },
 ): void {
   if (typeof window === 'undefined') return;
+  const sendNow = options?.beforeNavigation ? { send_instantly: true, transport: 'sendBeacon' as const } : undefined;
   getPostHog()
-    .then((posthog) => posthog?.capture(event, properties))
+    .then((posthog) => posthog?.capture(event, properties, sendNow))
     .catch(() => {
       // Telemetry must never take a feature down with it.
     });

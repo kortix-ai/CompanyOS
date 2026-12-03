@@ -54,7 +54,7 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     name: "Amazon Web Services, Inc.",
     purpose:
       "Hosting of the API and gateway, storage, secrets, transactional email (SES), inference for Kortix-managed AI models (Amazon Bedrock)",
-    location: "Germany; United States for email (SES) and Amazon Bedrock inference",
+    location: "Germany; United States for Amazon Bedrock inference",
   },
   {
     name: "Supabase, Inc.",

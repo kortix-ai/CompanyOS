@@ -143,3 +143,64 @@ describe('fetch handler', () => {
     expect(res.headers.get('location')).toBe('https://accounts.example.test/o');
   });
 });
+
+describe('merged JWKS', () => {
+  const NEW_KEY = { kty: 'EC', crv: 'P-256', kid: 'new-kid', x: 'x1', y: 'y1', alg: 'ES256' };
+  const OLD_KEY = { kty: 'EC', crv: 'P-256', kid: 'old-kid', x: 'x2', y: 'y2', alg: 'ES256' };
+  const PRIVATE = { ...OLD_KEY, kid: 'leak', d: 'secret' };
+  const env = { ORIGIN: 'https://new.example.test', EXTRA_JWKS: JSON.stringify({ keys: [OLD_KEY, PRIVATE, { ...NEW_KEY }] }) };
+
+  test('returns the upstream keys plus the old public keys, never a private key, no duplicate kid', async () => {
+    let seen;
+    globalThis.fetch = async (req) => {
+      seen = req.url;
+      return new Response(JSON.stringify({ keys: [NEW_KEY] }), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=600' } });
+    };
+    const res = await worker.fetch(new Request('https://supa.example.test/auth/v1/.well-known/jwks.json'), env);
+    expect(seen).toBe('https://new.example.test/auth/v1/.well-known/jwks.json');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('public, max-age=600');
+    const body = await res.json();
+    expect(body.keys.map((k) => k.kid)).toEqual(['new-kid', 'old-kid']);
+  });
+
+  test('passes an upstream error through unchanged', async () => {
+    globalThis.fetch = async () => new Response('nope', { status: 502 });
+    const res = await worker.fetch(new Request('https://supa.example.test/auth/v1/.well-known/jwks.json'), env);
+    expect(res.status).toBe(502);
+    expect(await res.text()).toBe('nope');
+  });
+});
+
+describe('switch-window freeze', () => {
+  const env = { FREEZE: 'auth', ORIGIN: 'https://old.example.test' };
+  const frozen = async (method, path) => {
+    let called = false;
+    globalThis.fetch = async () => {
+      called = true;
+      return new Response('{}', { status: 200 });
+    };
+    const res = await worker.fetch(new Request(`https://supa.example.test${path}`, { method }), env);
+    return { status: res.status, called, retry: res.headers.get('retry-after'), cors: res.headers.get('access-control-allow-origin') };
+  };
+
+  test('refuses token refresh, sign-up, uploads and the GET endpoints that write', async () => {
+    for (const [m, p] of [['POST', '/auth/v1/token?grant_type=refresh_token'], ['POST', '/auth/v1/signup'], ['POST', '/storage/v1/object/b/x.png'], ['GET', '/auth/v1/authorize?provider=google'], ['GET', '/auth/v1/callback?code=c'], ['GET', '/auth/v1/verify?token=t'], ['PATCH', '/rest/v1/t']]) {
+      const r = await frozen(m, p);
+      expect([m, p, r.status, r.called, r.retry, r.cors]).toEqual([m, p, 503, false, '30', '*']);
+    }
+  });
+
+  test('lets reads and CORS preflights through', async () => {
+    for (const [m, p] of [['GET', '/auth/v1/user'], ['GET', '/storage/v1/object/public/b/x.png'], ['OPTIONS', '/auth/v1/token'], ['GET', '/auth/v1/settings']]) {
+      const r = await frozen(m, p);
+      expect([m, p, r.status, r.called]).toEqual([m, p, 200, true]);
+    }
+  });
+
+  test('does nothing without FREEZE=auth', async () => {
+    globalThis.fetch = async () => new Response('{}', { status: 200 });
+    const res = await worker.fetch(new Request('https://supa.example.test/auth/v1/token', { method: 'POST', body: '{}' }), {});
+    expect(res.status).toBe(200);
+  });
+});

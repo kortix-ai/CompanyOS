@@ -29,6 +29,18 @@
 //            same URL, which Cloudflare sends to the hostname's DNS target
 //            (orange-to-orange onto the Supabase custom domain).
 //
+//   EXTRA_JWKS optional, JSON {"keys":[...]}: public signing keys of the OLD
+//            project. GET /auth/v1/.well-known/jwks.json returns the upstream
+//            keys plus these, so the API and the web keep verifying an access
+//            token the old project issued until it expires. Only public EC/RSA
+//            keys are kept; an entry with private material ("d") is dropped.
+//   FREEZE   optional, "auth" during the switch window: every request that
+//            could write to Supabase answers 503 with Retry-After, so the old
+//            project takes no auth or storage write while its data is copied.
+//            Reads pass: GET/HEAD/OPTIONS, except the GET auth endpoints that
+//            write (authorize, callback, verify, sso). supabase-js retries a
+//            503 and keeps the session.
+//
 // No KEY_MAP, or a malformed one, means pass-through: the Worker then behaves
 // like no Worker at all.
 
@@ -107,8 +119,81 @@ export function rewriteRequest(request, env) {
   });
 }
 
+const JWKS_PATH = '/auth/v1/.well-known/jwks.json';
+
+/** Public keys from EXTRA_JWKS. Anything with private material is dropped. */
+export function parseExtraJwks(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    const keys = Array.isArray(parsed?.keys) ? parsed.keys : [];
+    return keys.filter(
+      (k) => k && typeof k === 'object' && typeof k.kid === 'string' && !('d' in k) && (k.kty === 'EC' || k.kty === 'RSA'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Upstream JWKS plus the extra public keys whose kid it does not list. */
+export function mergeJwks(upstream, extra) {
+  const keys = Array.isArray(upstream?.keys) ? [...upstream.keys] : [];
+  const seen = new Set(keys.map((k) => k?.kid));
+  for (const k of extra) if (!seen.has(k.kid)) keys.push(k);
+  return { ...(upstream && typeof upstream === 'object' ? upstream : {}), keys };
+}
+
+const FREEZE_WRITE_GET = /^\/auth\/v1\/(authorize|callback|verify|sso)(\/|$)/;
+
+/** True when the switch-window freeze refuses this request. */
+export function isFrozen(request, env) {
+  if (env.FREEZE !== 'auth') return false;
+  const method = request.method.toUpperCase();
+  if (method === 'OPTIONS') return false;
+  if (method !== 'GET' && method !== 'HEAD') return true;
+  return FREEZE_WRITE_GET.test(new URL(request.url).pathname);
+}
+
+function frozenResponse() {
+  return new Response(
+    JSON.stringify({ code: 503, error_code: 'maintenance', msg: 'Sign-in is paused for a few minutes for maintenance. Please retry shortly.' }),
+    {
+      status: 503,
+      headers: {
+        'content-type': 'application/json',
+        'retry-after': '30',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+        'x-maintenance-mode': 'supabase-move',
+      },
+    },
+  );
+}
+
+async function jwksResponse(request, env) {
+  const upstream = await fetch(rewriteRequest(request, env));
+  const extra = parseExtraJwks(env.EXTRA_JWKS);
+  if (!upstream.ok || extra.length === 0) return upstream;
+  let body;
+  try {
+    body = await upstream.clone().json();
+  } catch {
+    return upstream;
+  }
+  const headers = new Headers(upstream.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.delete('etag');
+  headers.set('content-type', 'application/json');
+  return new Response(JSON.stringify(mergeJwks(body, extra)), { status: 200, headers });
+}
+
 export default {
   async fetch(request, env) {
+    if (isFrozen(request, env)) return frozenResponse();
+    if (request.method === 'GET' && new URL(request.url).pathname === JWKS_PATH) {
+      return jwksResponse(request, env);
+    }
     return fetch(rewriteRequest(request, env));
   },
 };

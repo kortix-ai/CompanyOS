@@ -276,3 +276,16 @@ module "dns" {
     }
   }
 }
+
+# The EU move created these two origin records through the Cloudflare API on
+# 2026-12-03, before manage_dns was true. Import adopts them; an apply never
+# deletes and recreates the live origin.
+import {
+  to = module.dns[0].cloudflare_record.this["api-euc1"]
+  id = "af378d3df4e4dd5052a1fcbf263b685d/13b6b2e6e341b9596b0de7e7c8aad444"
+}
+
+import {
+  to = module.dns[0].cloudflare_record.this["gateway-euc1"]
+  id = "af378d3df4e4dd5052a1fcbf263b685d/7333e877ba234268569ea987dd7b41bc"
+}

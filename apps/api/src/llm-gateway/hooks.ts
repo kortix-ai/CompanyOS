@@ -247,7 +247,13 @@ function alertBudgetCrossings(principal: Pick<AuthedPrincipal, 'projectId'>, cro
  */
 async function settleWarnBudgets(trace: GatewayTrace): Promise<void> {
   if (!trace.projectId || !(trace.finalCost || trace.upstreamCost)) return;
-  const principal = { accountId: trace.accountId, projectId: trace.projectId, userId: trace.actorUserId };
+  // The session names the agent an agent budget caps (KRTX-1843).
+  const principal = {
+    accountId: trace.accountId,
+    projectId: trace.projectId,
+    userId: trace.actorUserId,
+    sessionId: trace.sessionId,
+  };
   try {
     const { warnings, crossings } = await checkBudget(principal, 'warn');
     logGatewayBudgetWarnings(principal, warnings);
@@ -262,13 +268,15 @@ async function settleWarnBudgets(trace: GatewayTrace): Promise<void> {
   }
 }
 
-/** Throw with the budget message when a project/member gateway budget is exhausted. */
+/** Throw with the budget message when a project, member, agent or group gateway budget is exhausted. */
 export class GatewayBudgetExceededError extends Error {}
 
-export async function assertGatewayBudget(principal: AuthedPrincipal): Promise<void> {
-  const { exceeded, message, crossings } = await checkBudget(principal);
+/** Returns the admission's in-flight budget entry, for its settlement to release. */
+export async function assertGatewayBudget(principal: AuthedPrincipal): Promise<string | undefined> {
+  const { exceeded, message, crossings, reservationId } = await checkBudget(principal);
   alertBudgetCrossings(principal, crossings);
   if (exceeded) throw new GatewayBudgetExceededError(message ?? 'Budget exceeded');
+  return reservationId;
 }
 
 /**
@@ -362,7 +370,7 @@ export async function authorizeRequest(
     }
   }
   const t3 = performance.now();
-  const { exceeded, message, crossings } = await (earlyBudget ?? checkBudget(principal));
+  const { exceeded, message, crossings, reservationId } = await (earlyBudget ?? checkBudget(principal));
   if (options.timing) options.timing.budget_wait = Math.round(performance.now() - t3);
   alertBudgetCrossings(principal, crossings);
   if (exceeded) {
@@ -376,7 +384,8 @@ export async function authorizeRequest(
       principal,
     };
   }
-  return { ok: true, principal };
+  // The settlement carries the entry id back, so it releases exactly this request's entry.
+  return { ok: true, principal: reservationId ? { ...principal, budgetReservationId: reservationId } : principal };
 }
 
 /**
@@ -500,7 +509,7 @@ export async function recordGatewayUsage(event: UsageEvent): Promise<void> {
   // The request is over: its cost is in the logged spend (or it cost nothing),
   // so its in-flight budget reservation must stop counting.
   // Claude passthrough authenticates without taking a block-budget reservation.
-  if (event.provider !== 'claude-agent') releaseBudgetReservation(event.projectId, event.actorUserId);
+  if (event.provider !== 'claude-agent') releaseBudgetReservation(event.projectId, event.actorUserId, event.sessionId, event.budgetReservationId);
   const pureHoldRefund = isPureHoldRefund(event);
   // A pure hold refund observed nothing — no upstream call happened.
   if (!pureHoldRefund) extendDeadlineForLlmActivity(event.sessionId);

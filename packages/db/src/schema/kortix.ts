@@ -10812,10 +10812,12 @@ export const calendarComments = kortixSchema.table('calendar_comments', {
 ]).enableRLS();
 
 // ─── Bots (flag `kortix_bot`) ───────────────────────────────────────────────
-// A Bot is the point of contact people chat with. It runs on an Agent
-// (`agent_name`, null = the project default), keeps memory in Drive, and does
-// work in child sessions. Wire contract: @kortix/api-contract bots.ts. RLS is
-// on with no policy: only the API (owner role) reads these tables.
+// A Bot is the point of contact people chat with. It has one chat (one
+// session, `current_session_id`) that every person who can use it shares.
+// It runs on an Agent (`agent_name`, null = the project default), keeps
+// memory in Drive, and does work in child sessions. Wire contract:
+// @kortix/api-contract bots.ts. RLS is on with no policy: only the API (owner
+// role) reads these tables.
 
 export const bots = kortixSchema.table(
   'bots',
@@ -10831,14 +10833,24 @@ export const bots = kortixSchema.table(
     /** The kortix.yaml agent the Bot runs on. Null: the project default agent. */
     agentName: text('agent_name'),
     ownerUserId: uuid('owner_user_id').notNull(),
-    /** `private`: only the owner uses it. `workspace`: every workspace member does. */
-    visibility: text('visibility').default('workspace').notNull(),
+    /**
+     * `private`: the owner and the people and groups in `bot_members` use it.
+     * `workspace`: every workspace member does.
+     */
+    visibility: text('visibility').default('private').notNull(),
     /**
      * Connector slugs the Bot's sessions may not use (canonical). Empty: the
      * Bot uses every connector its agent may. Applied as connector bindings on
      * each Bot session (api projects/lib/bots/connectors.ts), never on the agent.
      */
     blockedConnectors: jsonb('blocked_connectors').$type<string[]>().default(sql`'[]'::jsonb`).notNull(),
+    /**
+     * The one session the Bot's chat continues. Every person who can use the
+     * Bot shares it. Null until the first message creates it.
+     */
+    currentSessionId: text('current_session_id'),
+    /** +1 each time the API replaces a session that can no longer continue. */
+    generation: integer('generation').default(0).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
@@ -10846,25 +10858,32 @@ export const bots = kortixSchema.table(
   (table) => [
     check('bots_visibility_check', sql`${table.visibility} in ('private', 'workspace')`),
     index('idx_bots_project').on(table.projectId, table.createdAt),
+    // "Is this session a Bot's chat" runs on every prompt (api bots/recorded.ts). A session is the chat of at most one Bot.
+    uniqueIndex('uniq_bots_current_session').on(table.currentSessionId).where(sql`${table.currentSessionId} IS NOT NULL`),
   ],
 ).enableRLS();
 
-/** One person's private chat with a Bot: the one session it continues now. */
-export const botChats = kortixSchema.table(
-  'bot_chats',
+/**
+ * The people and groups a private Bot is shared with. The owner never has a
+ * row. `member` rows carry a user id, `group` rows an IAM group id.
+ */
+export const botMembers = kortixSchema.table(
+  'bot_members',
   {
     botId: uuid('bot_id')
       .notNull()
       .references(() => bots.botId, { onDelete: 'cascade' }),
-    userId: uuid('user_id').notNull(),
-    /** The session the chat continues. Null only while the first session is created. */
-    currentSessionId: text('current_session_id'),
-    /** Starts at 1; +1 each time the API replaces a session that can no longer continue. */
-    generation: integer('generation').default(1).notNull(),
+    /** `member` (a user) or `group` (an IAM group). */
+    principalType: text('principal_type').notNull(),
+    principalId: uuid('principal_id').notNull(),
+    addedByUserId: uuid('added_by_user_id').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [primaryKey({ columns: [table.botId, table.userId] })],
+  (table) => [
+    primaryKey({ columns: [table.botId, table.principalType, table.principalId] }),
+    check('bot_members_principal_type_check', sql`${table.principalType} in ('member', 'group')`),
+    index('idx_bot_members_principal').on(table.principalType, table.principalId),
+  ],
 ).enableRLS();
 
 /** One session the Bot owns: who asked, what started it, where. */
@@ -10894,6 +10913,8 @@ export const botRuns = kortixSchema.table(
     check('bot_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
     uniqueIndex('uniq_bot_runs_session').on(table.sessionId),
     index('idx_bot_runs_bot').on(table.botId, table.createdAt.desc()),
+    // The `bot-runs` sweep reads only running runs, oldest first (api bots/runs.ts `sweepStaleBotRuns`).
+    index('idx_bot_runs_running').on(table.createdAt).where(sql`${table.status} = 'running'`),
   ],
 ).enableRLS();
 

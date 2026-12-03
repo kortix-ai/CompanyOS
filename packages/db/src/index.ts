@@ -108,7 +108,7 @@ export {
   projectSpaceMembers,
   projectSpaceActivity,
   bots,
-  botChats,
+  botMembers,
   botRuns,
   botInboxItems,
   botChannels,

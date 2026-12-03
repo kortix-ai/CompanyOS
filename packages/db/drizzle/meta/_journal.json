@@ -1940,6 +1940,13 @@
       "when": 1796243511101,
       "tag": "20261202205151_account_data_boundary",
       "breakpoints": true
+    },
+    {
+      "idx": 277,
+      "version": "7",
+      "when": 1796261612552,
+      "tag": "20261203013332_account_secret_pause_and_usage_limit",
+      "breakpoints": true
     }
   ]
 }

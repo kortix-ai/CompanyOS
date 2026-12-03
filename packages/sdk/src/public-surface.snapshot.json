@@ -1808,6 +1808,7 @@
     "updateAccountBranding",
     "updateAccountMemberRole",
     "updateAccountName",
+    "updateAccountSecretResource",
     "updateAgentConfig",
     "updateApp",
     "updateAppAccess",

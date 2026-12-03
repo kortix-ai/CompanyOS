@@ -72,6 +72,8 @@ const invite = mock(async (_id: string, input: { email: string; role?: string })
 });
 /** The `member.invite` verdict the permission probe answers. */
 let canInvite = false;
+/** Whether the probe has not answered yet. */
+let inviteLoading = false;
 const connectMcpApp = mock(
   async (_input: unknown, _deps?: unknown, _onCreated?: () => void) => {},
 );
@@ -132,7 +134,7 @@ mock.module("../../session/models/subscription-offer", () => ({
 const permission = await import("../../internal/lib/use-permission");
 mock.module("../../internal/lib/use-permission", () => ({
   ...permission,
-  useCan: () => ({ allowed: canInvite, reason: "test", isLoading: false, isError: false }),
+  useCan: () => ({ allowed: canInvite, reason: "test", isLoading: inviteLoading, isError: false }),
 }));
 const connect = await import("../projects/onboarding/connect-app");
 mock.module("../projects/onboarding/connect-app", () => ({
@@ -237,6 +239,7 @@ afterEach(async () => {
   teamsInstallation = null;
   window.localStorage.clear();
   canInvite = false;
+  inviteLoading = false;
   invite.mockClear();
   saveProfile.mockClear();
   stamp.mockClear();
@@ -621,4 +624,12 @@ test("solo on /signup, or no right to invite, adds no invite step", async () => 
   canInvite = false;
   await render({ use_case: "founder" });
   expect(progress()).toBe("Step 2 of 3");
+});
+
+test("while the invite permission is unanswered, Apps holds Continue instead of finishing", async () => {
+  inviteLoading = true;
+  await render({ use_case: "founder" });
+  await click("Skip for now");
+  expect(button("Open workspace")).toBeUndefined();
+  expect(button("Continue")?.disabled).toBe(true);
 });

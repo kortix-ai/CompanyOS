@@ -235,6 +235,9 @@ function WorkspaceOnboardingWizardState({
               apps={apps}
               finish={finish}
               onNext={index < steps.length - 1 ? next : undefined}
+              // The invite step waits on the permission probe: Continue holds
+              // until it answers, so a denial never lands on that step.
+              nextPending={invitePermission.isLoading}
             />
           ) : (
             <InviteStep projectId={projectId} finish={finish} />
@@ -712,7 +715,7 @@ const APP_COUNT = 6;
  * reads "Connected" only from the server's installed profile of that app,
  * matched by kind, never from a profile that only shares its name.
  */
-function AppsStep({ projectId, useCase, apps, finish, onNext }: {
+function AppsStep({ projectId, useCase, apps, finish, onNext, nextPending = false }: {
   projectId: string;
   /** The first step's answer. Without one the step lists the popular apps. */
   useCase: OnboardingUseCase | undefined;
@@ -721,6 +724,8 @@ function AppsStep({ projectId, useCase, apps, finish, onNext }: {
   finish: FinishView;
   /** The next step, when this one is not the last. */
   onNext?: () => void;
+  /** Whether the next step is still being decided. */
+  nextPending?: boolean;
 }) {
   const t = useTranslations("workspaceOnboarding");
   const catalog = useCatalog(projectId, "", { enabled: true });
@@ -754,6 +759,9 @@ function AppsStep({ projectId, useCase, apps, finish, onNext }: {
   });
   const [connecting, setConnecting] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, string>>({});
+  // Rows whose sign-in finished here: Connected at once, before the server's
+  // connector list catches up with the tool sync.
+  const [signedIn, setSignedIn] = useState<Record<string, true>>({});
   // The connector slug a first attempt chose, so a retry reuses the connector
   // it created instead of adding a second one.
   const chosenSlugs = useRef<Record<string, string>>({});
@@ -812,6 +820,7 @@ function AppsStep({ projectId, useCase, apps, finish, onNext }: {
             },
           );
     flow
+      .then(() => setSignedIn((current) => ({ ...current, [key]: true })))
       .catch((cause: unknown) => {
         const message = errorText(cause);
         // Closing the popup is the person changing their mind, not a failure.
@@ -860,7 +869,9 @@ function AppsStep({ projectId, useCase, apps, finish, onNext }: {
         <ul className="flex flex-col gap-2">
           {shown.map((entry, index) => {
             const installed = installedConnectors(entry, index);
-            const done = installed.some((connector) => connectorState(connector) === "connected");
+            const done =
+              signedIn[entry.key] === true ||
+              installed.some((connector) => connectorState(connector) === "connected");
             return (
               <AppRow
                 key={entry.key}
@@ -896,9 +907,17 @@ function AppsStep({ projectId, useCase, apps, finish, onNext }: {
       </UiLink>
       {onNext ? (
         <StepActions>
-          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" onClick={onNext}>
+          <Button
+            type="button"
+            size="lg"
+            className="hit-area-y-1 w-full gap-1.5"
+            disabled={nextPending}
+            aria-busy={nextPending || undefined}
+            onClick={onNext}
+          >
+            {nextPending ? <Loading className="size-4 shrink-0" /> : null}
             {t("continue")}
-            <ArrowRightIcon className="size-4 shrink-0" />
+            {nextPending ? null : <ArrowRightIcon className="size-4 shrink-0" />}
           </Button>
         </StepActions>
       ) : (

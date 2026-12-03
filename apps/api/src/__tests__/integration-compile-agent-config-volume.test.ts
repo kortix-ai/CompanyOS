@@ -1,0 +1,210 @@
+/**
+ * Integration test (real Postgres, Platinum faked at `fetch`, git from a
+ * local upstream): the agent config compile reads at the ref it is given,
+ * from the store that made it (Config Volume Plan P3.6).
+ *
+ * - A git sha reads git exactly as before, with the flag off and on: the git
+ *   result, and no Platinum call.
+ * - A config volume version id (`vc_…`) reads the volume: the volume's
+ *   manifest and prompt files, and no git call.
+ * - A branch name reads the volume head when the workspace is served from its
+ *   volume (flag on and a volume head), and git otherwise.
+ * - An unknown version id, a workspace with no config volume, and a failed
+ *   Platinum read throw. None of them compiles as a project with no manifest.
+ *
+ * Every workspace has both stores, with different agents and prompts, so each
+ * compile names the store it read.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+
+const { eq } = await import('drizzle-orm');
+const { projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { projectsView } = await import('../workspaces/rows');
+const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
+const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { seedProject } = await import('./helpers/integration-fixtures');
+const { ConfigVersionInvalidError, resetConfigSourceWarnings } = await import('../projects/config-source');
+const { gitConfigSource } = await import('../projects/config-source/git');
+const gitApi = await import('../projects/git');
+const gitFiles = await import('../projects/git/files');
+const mirror = await import('../projects/git/mirror');
+const { DriveStorageError } = await import('../drives/volumes');
+const {
+  __resetCompiledAtCommitForTests,
+  resolveCompiledAgentConfigForSession,
+  resolveManifestPiPackageLists,
+  resolveSelectedAgentConfigForSession,
+} = await import('../projects/lib/compile-agent-config');
+
+const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
+const manifest = (agent: string, pkg: string) =>
+  `default_agent: ${agent}\nextensions:\n  pkg:\n    pi: npm:${pkg}@1.0.0\nagents:\n  ${agent}:\n    primary: true\n    description: ${agent} agent\n    prompt_file: agents/${agent}.md\n    extensions: [pkg]\n`;
+const GIT = { 'kortix.yaml': manifest('from-git', 'git-pkg'), 'agents/from-git.md': 'You read git.\n' };
+const VOLUME = { 'kortix.yaml': manifest('from-volume', 'volume-pkg'), 'agents/from-volume.md': 'You read the config volume.\n' };
+
+const upstream = createLocalGitUpstream('compile-config-volume', GIT);
+const fake = fakePlatinum();
+beforeAll(() => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-compile-agent-config-volume');
+  fake.install();
+});
+afterAll(() => {
+  fake.uninstall();
+  upstream.remove();
+});
+beforeEach(() => __resetCompiledAtCommitForTests());
+afterEach(() => {
+  fake.clearFaults();
+  resetConfigSourceWarnings();
+});
+
+const rowOf = async (projectId: string) => (await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)))[0]!;
+const gitProject = (row: Awaited<ReturnType<typeof rowOf>>) => ({
+  projectId: row.projectId,
+  repoUrl: row.repoUrl!,
+  defaultBranch: row.defaultBranch,
+  manifestPath: row.manifestPath ?? 'kortix.yaml',
+  gitAuthToken: null,
+});
+
+const HEAD = { ...VOLUME, 'agents/from-volume.md': 'You read the config volume head.\n' };
+
+/** A workspace whose git upstream and config volume (versions 1 and 2, head 2) are both readable. */
+async function bothStores(label: string, flag: boolean) {
+  const w = await workspaceWithVolume(fake, label, { [V(1)]: VOLUME, [V(2)]: HEAD });
+  await db.update(projects).set({ repoUrl: upstream.repoUrl, metadata: { experimental: { config_volume: flag } } }).where(eq(projects.projectId, w.projectId));
+  const row = await rowOf(w.projectId);
+  return { project: gitProject(row), sha: await gitConfigSource(row).head() };
+}
+
+/**
+ * Run `work` and count the calls it made: Platinum calls (the fake), and git
+ * calls (every git read the compile can make, and every mirror refresh under them).
+ */
+async function counted<T>(work: () => Promise<T>): Promise<{ value: T; platinum: number; git: number }> {
+  const spies = [
+    spyOn(gitApi, 'readManifestFromRepo'),
+    spyOn(gitApi, 'readRepoFile'),
+    spyOn(gitFiles, 'prefetchRepoFiles'),
+    spyOn(mirror, 'refreshMirror'),
+  ];
+  const before = fake.calls.length;
+  try {
+    const value = await work();
+    return { value, platinum: fake.calls.length - before, git: spies.reduce((n, spy) => n + spy.mock.calls.length, 0) };
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+}
+
+const agentsOf = (compiled: string | null) => JSON.parse(compiled ?? 'null') as { default_agent?: string; agent: Record<string, { prompt?: string }> };
+
+describe('the compile at a git sha reads git, whatever the flag', () => {
+  for (const flag of [false, true]) {
+    test(`flag ${flag ? 'on' : 'off'}: the git manifest and prompt, no Platinum call`, async () => {
+      const w = await bothStores(`cacv-sha-${flag ? 'on' : 'off'}`, flag);
+      const full = await counted(() => resolveCompiledAgentConfigForSession(w.project, w.sha));
+      expect(agentsOf(full.value).default_agent).toBe('from-git');
+      expect(agentsOf(full.value).agent['from-git']?.prompt).toBe('You read git.\n');
+      expect(full.platinum).toBe(0);
+      expect(full.git).toBeGreaterThan(0);
+      const one = await counted(() => resolveSelectedAgentConfigForSession(w.project, 'from-git', w.sha));
+      expect(agentsOf(one.value).agent['from-git']?.prompt).toBe('You read git.\n');
+      expect(one.platinum).toBe(0);
+      const lists = await counted(() => resolveManifestPiPackageLists(w.project, w.sha));
+      expect(lists.value).toEqual([['npm:git-pkg@1.0.0']]);
+      expect(lists.platinum).toBe(0);
+    });
+  }
+});
+
+describe('the compile at a config volume version id reads the volume', () => {
+  for (const flag of [false, true]) {
+    test(`flag ${flag ? 'on' : 'off'}: the volume manifest and prompt, no git call`, async () => {
+      const w = await bothStores(`cacv-vc-${flag ? 'on' : 'off'}`, flag);
+      const full = await counted(() => resolveCompiledAgentConfigForSession(w.project, V(1)));
+      expect(agentsOf(full.value).default_agent).toBe('from-volume');
+      expect(agentsOf(full.value).agent['from-volume']?.prompt).toBe('You read the config volume.\n');
+      expect(full.git).toBe(0);
+      expect(fake.calls).toContain('content /agents/from-volume.md');
+      const one = await counted(() => resolveSelectedAgentConfigForSession(w.project, 'from-volume', V(1)));
+      expect(agentsOf(one.value).agent['from-volume']?.prompt).toBe('You read the config volume.\n');
+      expect(one.git).toBe(0);
+      const lists = await counted(() => resolveManifestPiPackageLists(w.project, V(1)));
+      expect(lists.value).toEqual([['npm:volume-pkg@1.0.0']]);
+      expect(lists.git).toBe(0);
+    });
+  }
+});
+
+describe('the compile at a branch name', () => {
+  test('flag on and a volume head: the volume head, one version for every file, no git call', async () => {
+    const w = await bothStores('cacv-branch-volume', true);
+    const full = await counted(() => resolveCompiledAgentConfigForSession(w.project, 'main'));
+    expect(agentsOf(full.value).default_agent).toBe('from-volume');
+    expect(agentsOf(full.value).agent['from-volume']?.prompt).toBe('You read the config volume head.\n');
+    expect(full.git).toBe(0);
+    const one = await counted(() => resolveSelectedAgentConfigForSession(w.project, 'from-volume', 'main'));
+    expect(agentsOf(one.value).agent['from-volume']?.prompt).toBe('You read the config volume head.\n');
+    expect(one.git).toBe(0);
+    const lists = await counted(() => resolveManifestPiPackageLists(w.project, 'main'));
+    expect([lists.value, lists.git]).toEqual([[['npm:volume-pkg@1.0.0']], 0]);
+    // No ref: the default branch, the same rule.
+    expect(agentsOf((await counted(() => resolveCompiledAgentConfigForSession(w.project))).value).default_agent).toBe('from-volume');
+  });
+
+  test('flag on and no volume: git at the branch, no Platinum call', async () => {
+    const p = await seedProject('cacv-branch-novolume', { metadata: { experimental: { config_volume: true } } });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, p.project_id));
+    const project = gitProject(await rowOf(p.project_id));
+    const full = await counted(() => resolveCompiledAgentConfigForSession(project, 'main'));
+    expect(agentsOf(full.value).agent['from-git']?.prompt).toBe('You read git.\n');
+    expect(full.platinum).toBe(0);
+    expect(full.git).toBeGreaterThan(0);
+  });
+
+  test('flag off: git at the branch, no Platinum call, for a bare project and for a row with metadata', async () => {
+    const w = await bothStores('cacv-branch-off', false);
+    const row = await rowOf(w.project.projectId);
+    for (const project of [w.project, { ...w.project, metadata: row.metadata }]) {
+      __resetCompiledAtCommitForTests();
+      const full = await counted(() => resolveCompiledAgentConfigForSession(project, 'main'));
+      expect(agentsOf(full.value).agent['from-git']?.prompt).toBe('You read git.\n');
+      expect(full.platinum).toBe(0);
+      expect(full.git).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('a version the volume cannot serve throws, never a blank config', () => {
+  test('an unknown version id', async () => {
+    const w = await bothStores('cacv-unknown', true);
+    const run = await counted(async () => {
+      await expect(resolveCompiledAgentConfigForSession(w.project, V(9))).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+      await expect(resolveSelectedAgentConfigForSession(w.project, 'from-volume', V(9))).rejects.toBeInstanceOf(ConfigVersionInvalidError);
+    });
+    expect(run.git).toBe(0);
+  });
+
+  test('a workspace with no config volume', async () => {
+    const p = await seedProject('cacv-novolume', { metadata: { experimental: { config_volume: true } } });
+    await db.update(projects).set({ repoUrl: upstream.repoUrl }).where(eq(projects.projectId, p.project_id));
+    const project = gitProject(await rowOf(p.project_id));
+    const run = await counted(() => resolveCompiledAgentConfigForSession(project, V(1)).then(() => null, (e: unknown) => e));
+    expect(run.value).toBeInstanceOf(ConfigVersionInvalidError);
+    expect([run.git, run.platinum]).toEqual([0, 0]);
+  });
+
+  test('a Platinum read that fails: the manifest read, then a prompt file read', async () => {
+    const w = await bothStores('cacv-fault', true);
+    fake.inject(/^content \/kortix\.yaml$/, 503, 'unavailable', 10);
+    await expect(resolveCompiledAgentConfigForSession(w.project, V(1))).rejects.toBeInstanceOf(Error);
+    fake.clearFaults();
+    // The manifest compiles; the prompt file read fails. A missing prompt is
+    // left out, but a failed read throws: no compile without its prompt.
+    fake.inject(/^content \/agents\/from-volume\.md$/, 503, 'unavailable', 10);
+    const err = await resolveCompiledAgentConfigForSession(w.project, V(1)).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(DriveStorageError);
+  });
+});

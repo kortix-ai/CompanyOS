@@ -8,10 +8,27 @@
  * `agents`, `extensions` the agent's list. Only declared agents run.
  *
  * `compileAgentConfig` is pure — no I/O, no DB. The `resolve…ForSession`
- * functions are the I/O half: they read kortix.yaml and the prompt files from
- * git and compile what a running project applies (`usableManifest`): a broken
- * part of the file is turned off or dropped, never fatal, and the errors ride
- * along as `manifest_issues` so the session's agent can fix the file.
+ * functions are the I/O half: they read kortix.yaml and the prompt files at
+ * one ref and compile what a running project applies (`usableManifest`): a
+ * broken part of the file is turned off or dropped, never fatal, and the
+ * errors ride along as `manifest_issues` so the session's agent can fix the
+ * file.
+ *
+ * Where a compile reads (`compileReads`, Config Volume Plan P3.4 and P3.6):
+ * 1. A config volume version id (`vc_…`): the config volume at that version,
+ *    through the config seam (`configSourceFor`). The manifest read is strict:
+ *    an unknown or unreadable version throws and never compiles as a project
+ *    with no manifest.
+ * 2. A full commit sha: git at that sha, whatever the flag, exactly as before.
+ * 3. A branch name: the config volume head when the workspace is served from
+ *    its volume (the flag `config_volume` resolves on AND the workspace has a
+ *    volume head). The head id is read once and every file is read at it, so
+ *    one compile sees one version. Otherwise git at the branch, exactly as
+ *    before.
+ * The flag costs no query for a project that carries `metadata` (a
+ * `ProjectRow`); for a bare `GitBackedProject` it costs one query while the
+ * flag is available (a Platinum key, and the switch not `off`). A volume head
+ * costs one more query, only with the flag on.
  */
 import { createHash } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
@@ -58,6 +75,11 @@ import {
 } from '../git';
 import { manifestIssueSummary } from '../manifest-io';
 import { prefetchRepoFiles } from '../git/files';
+import { configSourceFor, type ConfigSource } from '../config-source';
+import { VOLUME_VERSION_ID } from '../config-source/volume';
+import { readConfigHead } from '../config-volume';
+import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { reportedManifestIssues } from './manifest-health';
 
 /**
@@ -598,7 +620,7 @@ export function manifestPiPackageLists(raw: unknown): unknown[][] {
 async function readUsableManifest(project: GitBackedProject, baseRef?: string | null): Promise<Record<string, unknown> | null> {
   const ref = baseRef?.trim() || project.defaultBranch;
   try {
-    const found = await readManifestFromRepo(project, manifestCandidatePaths(project.manifestPath), ref);
+    const found = await (await compileReads(project, ref)).manifest({});
     if (!found) return null;
     const { parsed, issues } = validateManifest(found.content);
     return usableManifest(parsed, issues);
@@ -712,6 +734,7 @@ async function readPromptFiles(
   overlay: Record<string, string> = {},
   maxPromptChars = Infinity,
 ): Promise<Record<string, string>> {
+  const reads = await compileReads(project, ref);
   const paths = new Set<string>();
   for (const block of [...Object.values(mapOf<{ prompt_file?: unknown }>(raw.agents)), ...Object.values(mapOf<{ prompt_file?: unknown }>(raw.commands))]) {
     if (typeof block?.prompt_file === 'string' && safeAgentFile(block.prompt_file)) paths.add(block.prompt_file);
@@ -721,7 +744,7 @@ async function readPromptFiles(
   // one store run serially — the per-file reads would pay one fetch per file
   // (KRTX-4740: a prompt-heavy project's tick paid 40-260 of them, p95 7.9 s).
   // A converted legacy file (in the overlay) reads without the repo.
-  await prefetchRepoFiles(project, [...paths].filter((path) => overlay[path] === undefined), ref);
+  await reads.prefetch([...paths].filter((path) => overlay[path] === undefined));
   const files: Record<string, string> = {};
   const queue = [...paths];
   let chars = 0;
@@ -731,7 +754,7 @@ async function readPromptFiles(
       let text = overlay[path];
       if (text === undefined) {
         try {
-          text = await readRepoFile(project, path, ref);
+          text = await reads.file(path);
         } catch (err) {
           if (!isRepoFileNotFoundError(err)) throw err;
           continue;
@@ -753,9 +776,57 @@ async function readPromptFiles(
 
 type ManifestRead = NonNullable<Awaited<ReturnType<typeof readManifestFromRepo>>>;
 
-/** kortix.yaml at `ref` as git holds it, not parsed yet. Null when the project has no manifest file; a git read failure throws. */
-function findManifestForCompile(project: GitBackedProject, ref: string, options: CompileReadOptions): Promise<ManifestRead | null> {
-  return readManifestFromRepo(project, manifestCandidatePaths(project.manifestPath), ref, { forceRefresh: options.forceRefresh });
+/** The reads of one compile at one ref. */
+interface CompileReads {
+  /** The manifest file, not parsed yet; null when the version has no manifest file. */
+  manifest(options: Pick<CompileReadOptions, 'forceRefresh'>): Promise<ManifestRead | null>;
+  /** One file's text; throws `RepoFileNotFoundError` when it is not there. */
+  file(path: string): Promise<string>;
+  /** Warm the reads of `paths` (git: one batched fetch; the volume has no batch read). */
+  prefetch(paths: string[]): Promise<void>;
+}
+
+/** The config seam's reads at a config volume version id. `strictRef`: an unknown version throws, never "no manifest". */
+function volumeReads(source: ConfigSource, at: string): CompileReads {
+  return {
+    manifest: () => source.readManifestAt(at, { strictRef: true }),
+    file: (path) => source.readFile(path, { at }),
+    prefetch: async () => {},
+  };
+}
+
+/** Git at `ref`, exactly as the compile read before the config seam existed. */
+function gitReads(project: GitBackedProject, ref: string): CompileReads {
+  return {
+    manifest: (options) => readManifestFromRepo(project, manifestCandidatePaths(project.manifestPath), ref, { forceRefresh: options.forceRefresh }),
+    file: (path) => readRepoFile(project, path, ref),
+    prefetch: (paths) => prefetchRepoFiles(project, paths, ref),
+  };
+}
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
+
+/** A project as the compile takes it: a `ProjectRow` also carries `metadata`, so the flag costs no query. */
+type CompileProject = GitBackedProject & { metadata?: unknown };
+
+/** Whether `config_volume` resolves on for `project` (the selector's rule, `config-source/index.ts`). */
+async function configVolumeFlag(project: CompileProject): Promise<boolean> {
+  if ('metadata' in project) return resolveFeatureFlag(project.metadata as Parameters<typeof resolveFeatureFlag>[0], 'config_volume');
+  if (!featureFlagDef('config_volume').available()) return false;
+  return projectFeatureFlagEnabled(project.projectId, 'config_volume');
+}
+
+/** Where a compile at `ref` reads: see the header. */
+async function compileReads(project: CompileProject, ref: string): Promise<CompileReads> {
+  if (VOLUME_VERSION_ID.test(ref)) return volumeReads(configSourceFor(project), ref);
+  if (FULL_SHA.test(ref) || !(await configVolumeFlag(project))) return gitReads(project, ref);
+  const head = await readConfigHead(project.projectId);
+  return head ? volumeReads(configSourceFor(project), head) : gitReads(project, ref);
+}
+
+/** kortix.yaml at `ref`, not parsed yet. Null when the project has no manifest file; a read failure throws. */
+async function findManifestForCompile(project: GitBackedProject, ref: string, options: CompileReadOptions): Promise<ManifestRead | null> {
+  return (await compileReads(project, ref)).manifest(options);
 }
 
 /**

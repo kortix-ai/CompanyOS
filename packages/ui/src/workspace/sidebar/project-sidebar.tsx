@@ -191,6 +191,14 @@ export function ProjectSidebar({
     },
     [choosePlace, openAgentComposer, router, projectId],
   );
+  // The agent rail has no agent picker in the composer: on the home (the new-session
+  // composer), the composer's agent is the agent whose sidebar is open.
+  const onHome = !!pathname && pathname.replace(/\/$/, '').endsWith(`/workspaces/${projectId}`);
+  const homeAgent = agentRail && onHome && railPlace.place.kind === 'agent' ? railPlace.place.name : null;
+  useEffect(() => {
+    if (homeAgent) openAgentComposer(homeAgent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per agent shown on the home, not per render
+  }, [homeAgent]);
   const tGroups = useTranslations('sidebar.sessionGroups');
   // Mounted outside <Sidebar>: the mobile sheet unmounts its content on close.
   const [computerConnectOpen, setComputerConnectOpen] = useState(false);

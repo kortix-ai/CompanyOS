@@ -29,6 +29,8 @@ const modSymbol = isMac ? '⌘' : 'Ctrl';
 // `!`: Button's own `[&_svg:not([class*='size-'])]:size-4` is more specific and kept every
 // Phosphor glyph at its own size while Home (which carries a size class) took ours.
 export const RAIL_CONTROL = 'shrink-0 rounded-md [&_svg]:size-4.5!';
+/** The gap between a `size-9` rail item and its name; a `size-8` control adds 2px so every name starts at one x. */
+export const RAIL_HINT_OFFSET = 10;
 
 /**
  * The project's icon rail (desktop, flag `sidebar_rail`): fixed at the
@@ -331,7 +333,9 @@ export function RailButton({
     extraClassName,
   );
   return (
-    <Hint side="right" alignOffset={0} label={label}>
+    // Always to the right, centred on the item, at the same distance from the rail as the larger
+    // agent tiles (`size-9`, offset 10): never flipped over the item above or below.
+    <Hint side="right" align="center" alignOffset={0} sideOffset={RAIL_HINT_OFFSET + 2} avoidCollisions={false} label={label}>
       {href ? (
         <Button asChild variant="ghost" size="icon-base" className={className}>
           <Link

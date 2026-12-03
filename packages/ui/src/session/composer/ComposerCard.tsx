@@ -18,6 +18,7 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, us
 import { SpaceMentionContext } from './menus/space-mentions';
 import type { DriveMentionSource } from './menus/mention-menu';
 import { useFeatureFlag, useProjectConfig } from '@kortix/sdk/react';
+import { useIsMobile } from '../../internal/hooks';
 
 import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
@@ -331,6 +332,11 @@ export function ComposerCard({
     drawing itself (`ChatInputOverridesProvider`). Off, nothing here changes.
   */
   const chatInputEnabled = useFeatureFlag(projectId ?? null, 'chat_input').enabled;
+  // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
+  // sidebar is open, so the composer offers no second way to change it.
+  const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  const isMobile = useIsMobile();
+  const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
   // The `+` menu's categories: the same list a bare `@` shows.
@@ -618,7 +624,7 @@ export function ComposerCard({
             leading={
               inlineUnderbar ? (
                 <ComposerUnderbar
-                  hideAgentPicker={hideAgentPicker}
+                  hideAgentPicker={noAgentPicker}
                   variant="inline"
                   agentPickerCompact={agentPickerCompact}
                   onAttachClick={handleAttachClick}
@@ -718,7 +724,7 @@ export function ComposerCard({
         while you dictate on a session page. */}
     {inlineUnderbar ? null : (
       <ComposerUnderbar
-        hideAgentPicker={hideAgentPicker}
+        hideAgentPicker={noAgentPicker}
         onAttachClick={handleAttachClick}
         mentionCategories={mentionCategories}
         onMentionCategory={handleMentionCategory}

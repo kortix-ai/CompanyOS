@@ -51,7 +51,6 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/webhooks/projects/{projectId}/{slug}',
   'post /v1/webhooks/events/{provider}',
   'get /v1/webhooks/slack/oauth/callback',
-  'post /v1/webhooks/documenso', // Verifies x-documenso-secret before reading signing state.
   'post /v1/webhooks/slack',
   'post /v1/webhooks/slack/interactivity',
   'post /v1/webhooks/slack/commands',
@@ -65,6 +64,7 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'get /v1/webhooks/discord/oauth/callback',
   'post /v1/webhooks/discord',
   'post /v1/webhooks/email/resend',
+  'post /v1/webhooks/phone/telnyx',
   'post /v1/webhooks/auth/send-email',
   'post /v1/webhooks/sandbox/daytona',
   'get /v1/access/signup-status',

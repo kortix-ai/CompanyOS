@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1882,
-  "aliases": 736,
+  "count": 1899,
+  "aliases": 744,
   "routes": [
     {
       "method": "GET",
@@ -556,21 +556,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/accounts/:workspaceId/dpa",
-      "aliasOf": "/v1/workspaces/:workspaceId/dpa"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/accounts/:workspaceId/dpa/:agreementId/document",
-      "aliasOf": "/v1/workspaces/:workspaceId/dpa/:agreementId/document"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/accounts/:workspaceId/dpa/sign",
-      "aliasOf": "/v1/workspaces/:workspaceId/dpa/sign"
-    },
-    {
-      "method": "GET",
       "path": "/v1/accounts/:workspaceId/iam/actions",
       "aliasOf": "/v1/workspaces/:workspaceId/iam/actions"
     },
@@ -980,6 +965,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
     {
+      "method": "PATCH",
+      "path": "/v1/accounts/:workspaceId/secret-resources/:secretId",
+      "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
       "method": "PUT",
       "path": "/v1/accounts/:workspaceId/secret-resources/:secretId/access",
       "aliasOf": "/v1/workspaces/:workspaceId/secret-resources/:secretId/access"
@@ -1221,6 +1211,10 @@
     {
       "method": "GET",
       "path": "/v1/admin/api/projects"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/api/projects/:id/config-volume/import"
     },
     {
       "method": "PUT",
@@ -3239,6 +3233,31 @@
       "aliasOf": "/v1/workspaces/:workspaceId/channels/health"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/phone/available",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/phone/available"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/channels/phone/numbers",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/phone/numbers"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/channels/phone/numbers",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/phone/numbers"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/channels/phone/numbers/:connectionId",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/projects/:workspaceId/channels/phone/numbers/:connectionId",
+      "aliasOf": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/channels/slack/bind-thread",
       "aliasOf": "/v1/workspaces/:workspaceId/channels/slack/bind-thread"
@@ -3722,6 +3741,31 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/evals/tasks/:taskId/results",
       "aliasOf": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events",
+      "aliasOf": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/events",
+      "aliasOf": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/:eventId",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/stream",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/types",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/types"
     },
     {
       "method": "PATCH",
@@ -5512,15 +5556,15 @@
     },
     {
       "method": "POST",
-      "path": "/v1/webhooks/documenso"
-    },
-    {
-      "method": "POST",
       "path": "/v1/webhooks/email/resend"
     },
     {
       "method": "POST",
       "path": "/v1/webhooks/events/:provider"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/webhooks/phone/telnyx"
     },
     {
       "method": "POST",
@@ -6300,6 +6344,26 @@
       "path": "/v1/workspaces/:workspaceId/channels/health"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/phone/available"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/channels/phone/numbers"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/channels/phone/numbers"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/channels/slack/bind-thread"
     },
@@ -6621,18 +6685,6 @@
     },
     {
       "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/dpa"
-    },
-    {
-      "method": "GET",
-      "path": "/v1/workspaces/:workspaceId/dpa/:agreementId/document"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/workspaces/:workspaceId/dpa/sign"
-    },
-    {
-      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/environments"
     },
     {
@@ -6706,6 +6758,26 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/evals/tasks/:taskId/results"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/types"
     },
     {
       "method": "PATCH",
@@ -7493,6 +7565,10 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
+    },
+    {
+      "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId"
     },
     {

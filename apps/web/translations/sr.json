@@ -4173,7 +4173,7 @@
       "title": "Pozovite svoj tim",
       "description": "Članovi tima dele agente, veštine i memoriju ovog workspace-a. Svako dobija e-poruku za pridruživanje.",
       "label": "E-adrese članova tima",
-      "placeholder": "ime@firma.com, drugi@firma.com",
+      "placeholder": "E-adrese, odvojene zarezima",
       "send": "Pozovi",
       "sent": "Pozvan",
       "meta": "Pridružuje se kao član",

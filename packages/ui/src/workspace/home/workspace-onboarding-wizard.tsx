@@ -21,7 +21,6 @@ import {
   CalculatorIcon,
   CodeIcon,
   DotsThreeIcon,
-  EnvelopeSimpleIcon,
   HandshakeIcon,
   type Icon,
   KeyIcon,
@@ -29,8 +28,10 @@ import {
   MegaphoneIcon,
   PenNibIcon,
   RocketLaunchIcon,
+  UserIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
+import { chalkColors } from "@kortix/shared";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -1041,15 +1042,21 @@ function InviteStep({ projectId, finish }: { projectId: string; finish: FinishVi
 /**
  * The favicon of the teammate's email domain, their company's mark. The
  * favicon service answers a domain it does not know with a 16px placeholder;
- * that, or a failed load, shows the envelope instead.
+ * that, or a failed load, shows a solid person on the email's own chalk
+ * color instead.
  */
 function InviteeMark({ email }: { email: string }) {
   const [missing, setMissing] = useState(false);
   const domain = email.slice(email.lastIndexOf("@") + 1);
+  const chalk = chalkColors(email);
   return (
-    <span aria-hidden className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md">
+    <span
+      aria-hidden
+      className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md"
+      style={missing ? { backgroundColor: chalk.background, color: chalk.foreground } : undefined}
+    >
       {missing ? (
-        <EnvelopeSimpleIcon className="text-muted-foreground size-4" />
+        <UserIcon weight="fill" className="size-4" />
       ) : (
         <img
           src={faviconUrlForHostname(domain)}

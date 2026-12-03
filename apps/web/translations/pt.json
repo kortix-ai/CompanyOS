@@ -4173,7 +4173,7 @@
       "title": "Convide sua equipe",
       "description": "Seus colegas compartilham os agentes, skills e a memória deste workspace. Cada um recebe um e-mail para entrar.",
       "label": "E-mails dos colegas",
-      "placeholder": "nome@empresa.com, outro@empresa.com",
+      "placeholder": "E-mails, separados por vírgulas",
       "send": "Convidar",
       "sent": "Convidado",
       "meta": "Entra como membro",

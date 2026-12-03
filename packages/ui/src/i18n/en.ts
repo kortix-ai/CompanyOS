@@ -2558,7 +2558,7 @@ const catalog = {
       "title": "Invite your team",
       "description": "Teammates share this workspace's agents, skills and memory. Each one gets an email to join.",
       "label": "Teammate emails",
-      "placeholder": "name@company.com, another@company.com",
+      "placeholder": "Emails, separated by commas",
       "send": "Invite",
       "sent": "Invited",
       "meta": "Joins as a member",

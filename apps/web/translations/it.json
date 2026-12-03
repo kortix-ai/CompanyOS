@@ -4173,7 +4173,7 @@
       "title": "Invita il tuo team",
       "description": "I colleghi condividono agenti, skill e memoria di questo workspace. Ognuno riceve un'email per unirsi.",
       "label": "Email dei colleghi",
-      "placeholder": "nome@azienda.com, altro@azienda.com",
+      "placeholder": "Email, separate da virgole",
       "send": "Invita",
       "sent": "Invitato",
       "meta": "Entra come membro",

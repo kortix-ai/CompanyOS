@@ -4173,7 +4173,7 @@
       "title": "邀请你的团队",
       "description": "队友共享此工作区的智能体、技能和记忆。每人都会收到一封加入邮件。",
       "label": "队友邮箱",
-      "placeholder": "name@company.com, another@company.com",
+      "placeholder": "邮箱，用逗号分隔",
       "send": "邀请",
       "sent": "已邀请",
       "meta": "以成员身份加入",

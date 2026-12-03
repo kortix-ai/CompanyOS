@@ -4173,7 +4173,7 @@
       "title": "Lade dein Team ein",
       "description": "Teammitglieder teilen die Agenten, Skills und das Gedächtnis dieses Workspace. Jede Person erhält eine E-Mail zum Beitreten.",
       "label": "E-Mails der Teammitglieder",
-      "placeholder": "name@firma.de, weitere@firma.de",
+      "placeholder": "E-Mails, durch Kommas getrennt",
       "send": "Einladen",
       "sent": "Eingeladen",
       "meta": "Tritt als Mitglied bei",

@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} 不支持一键登录。请从“浏览所有应用”添加。",
       "signInFailed": "{name} 登录未完成。请重试。"
     },
+    "invite": {
+      "title": "邀请你的团队",
+      "description": "队友共享此工作区的智能体、技能和记忆。每人都会收到一封加入邮件。",
+      "label": "队友邮箱",
+      "placeholder": "name@company.com, another@company.com",
+      "send": "邀请",
+      "sent": "已邀请",
+      "meta": "以成员身份加入",
+      "invalid": "不是邮箱地址：{value}",
+      "empty": "请至少输入一个邮箱。",
+      "already": "这些邮箱已被邀请。",
+      "failed": "{email}：{reason}"
+    },
     "finish": {
       "cta": "打开工作区",
       "failed": "无法完成设置。{reason}"

@@ -5,12 +5,13 @@ import type {
 } from '@kortix/sdk';
 
 /**
- * Every step, in order. Two are conditional: `model` is left out once a
- * model can run, and `chat` exists only when `/signup` was told the team works
- * in Slack or Teams. The last step connects apps in place and opens the
+ * Every step, in order. Three are conditional: `model` is left out once a
+ * model can run, `chat` exists only when `/signup` was told the team works in
+ * Slack or Teams, and `invite` exists only for a person who may invite members
+ * and did not tell `/signup` they work alone. The last step opens the
  * workspace.
  */
-export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps'] as const;
+export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps', 'invite'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
 /** Where `/signup` heard the team works: its first question. */
@@ -43,6 +44,15 @@ export function forgetSignupChannel(): void {
   }
 }
 
+/** `true` when `/signup` was told, in this browser, that the person works alone. */
+export function readSignupSolo(): boolean {
+  try {
+    return window.localStorage.getItem(SIGNUP_CHANNEL_KEY) === 'solo';
+  } catch {
+    return false;
+  }
+}
+
 /** Slack or Teams when `/signup` was told so in this browser, else `null`. */
 export function readOnboardingChat(): OnboardingChat | null {
   try {
@@ -61,11 +71,14 @@ export function visibleOnboardingSteps(input: {
   current: OnboardingStep;
   modelReady: boolean;
   chat: OnboardingChat | null;
+  /** The person may invite members and did not say they work alone. */
+  invite: boolean;
 }): OnboardingStep[] {
   return ONBOARDING_STEPS.filter((name) => {
     if (name === input.current) return true;
     if (name === 'model') return !input.modelReady;
     if (name === 'chat') return input.chat !== null;
+    if (name === 'invite') return input.invite;
     return true;
   });
 }

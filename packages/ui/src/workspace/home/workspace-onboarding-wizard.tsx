@@ -6,6 +6,7 @@ import {
   getSlackInstallation,
   getSlackMode,
   getWorkspaceModelPicker,
+  inviteWorkspaceMember,
   listConnectors,
   setWorkspaceOnboardingComplete,
   setWorkspaceOnboardingProfile,
@@ -20,6 +21,7 @@ import {
   CalculatorIcon,
   CodeIcon,
   DotsThreeIcon,
+  EnvelopeSimpleIcon,
   HandshakeIcon,
   type Icon,
   KeyIcon,
@@ -32,6 +34,7 @@ import {
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
+import { parseInviteEmails } from "../../access/access/invite-people-dialog";
 import { POPULAR_SECTION } from "../../customize/connectors/catalog/connector-categories";
 import { useCatalog } from "../../customize/connectors/catalog/use-catalog";
 import { catalogEntryFromDiscover, type CatalogEntry } from "../../customize/connectors/catalog/catalog-entry";
@@ -41,10 +44,12 @@ import { ConnectorLogo } from "../../internal/connector-logo/connector-logo";
 import { MicrosoftTeams } from "../../internal/icons/microsoft-teams";
 import { Slack } from "../../internal/icons/slack";
 import { SolidCheckIcon } from "../../internal/icons/solid-check-icon";
+import { useCan } from "../../internal/lib/use-permission";
 import { cn } from "../../internal/lib/utils";
 import { Alert, AlertActions, AlertDescription } from "../../primitives/alert";
 import { Button } from "../../primitives/button";
 import { Dialog, DialogPopup, DialogPortal } from "../../primitives/dialog";
+import { Input } from "../../primitives/input";
 import { KortixLogo } from "../../primitives/kortix-logo";
 import Loading from "../../primitives/loading";
 import { Skeleton } from "../../primitives/skeleton";
@@ -71,6 +76,7 @@ import {
   profileToSave,
   readOnboardingProfile,
   readOnboardingChat,
+  readSignupSolo,
   useCases,
   visibleOnboardingSteps,
   type OnboardingChat,
@@ -112,6 +118,10 @@ function WorkspaceOnboardingWizardState({
   // The team chat `/signup` heard about. The browser holds it, so the server
   // render reads none and the client fills it in.
   const chat = useSyncExternalStore(noSubscription, readOnboardingChat, noChat);
+  // Inviting is offered to a person who may invite members, unless `/signup`
+  // heard they work alone.
+  const solo = useSyncExternalStore(noSubscription, readSignupSolo, notSolo);
+  const canInvite = useCan({ accountId: project.account_id }, "member.invite").allowed === true;
 
   const models = useWorkspaceModels(projectId);
   const apps = useWorkspaceApps(projectId);
@@ -121,6 +131,7 @@ function WorkspaceOnboardingWizardState({
     current: step,
     modelReady: models.ready > 0,
     chat,
+    invite: canInvite && !solo,
   });
   const index = steps.indexOf(step);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -212,13 +223,16 @@ function WorkspaceOnboardingWizardState({
               apps={apps}
               onNext={next}
             />
-          ) : (
+          ) : step === "apps" ? (
             <AppsStep
               projectId={projectId}
               useCase={savedProfile.use_case}
               apps={apps}
               finish={finish}
+              onNext={index < steps.length - 1 ? next : undefined}
             />
+          ) : (
+            <InviteStep projectId={projectId} finish={finish} />
           )}
         </div>
             </div>
@@ -232,6 +246,7 @@ function WorkspaceOnboardingWizardState({
 /** The stored chat never changes while the wizard is open. */
 const noSubscription = () => () => {};
 const noChat = (): OnboardingChat | null => null;
+const notSolo = () => false;
 
 type FinishView = {
   run: () => Promise<void>;
@@ -692,13 +707,15 @@ const APP_COUNT = 6;
  * reads "Connected" only from the server's installed profile of that app,
  * matched by kind, never from a profile that only shares its name.
  */
-function AppsStep({ projectId, useCase, apps, finish }: {
+function AppsStep({ projectId, useCase, apps, finish, onNext }: {
   projectId: string;
   /** The first step's answer. Without one the step lists the popular apps. */
   useCase: OnboardingUseCase | undefined;
   apps: AppsView;
-  /** The step's one forward action opens the workspace through this. */
+  /** The step's one forward action opens the workspace through this, when it is the last step. */
   finish: FinishView;
+  /** The next step, when this one is not the last. */
+  onNext?: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
   const catalog = useCatalog(projectId, "", { enabled: true });
@@ -872,6 +889,25 @@ function AppsStep({ projectId, useCase, apps, finish }: {
       >
         {t("apps.browse")}
       </UiLink>
+      {onNext ? (
+        <StepActions>
+          <Button type="button" size="lg" className="hit-area-y-1 w-full gap-1.5" onClick={onNext}>
+            {t("continue")}
+            <ArrowRightIcon className="size-4 shrink-0" />
+          </Button>
+        </StepActions>
+      ) : (
+        <FinishActions finish={finish} />
+      )}
+    </>
+  );
+}
+
+/** The last step's one forward action: open the workspace, with the reason when that fails. */
+function FinishActions({ finish }: { finish: FinishView }) {
+  const t = useTranslations("workspaceOnboarding");
+  return (
+    <>
       {finish.error ? (
         <Alert variant="destructive" className="mt-4">
           <AlertDescription>{finish.error}</AlertDescription>
@@ -895,11 +931,122 @@ function AppsStep({ projectId, useCase, apps, finish }: {
   );
 }
 
+/**
+ * Invite teammates by email: one field, several emails. Each email is one
+ * `POST /workspaces/:id/members` as a member; a row lists every invite the
+ * server took. An email that failed stays in the field with the reason, so a
+ * fix is one more click. Opening the workspace never waits on an invite.
+ */
+function InviteStep({ projectId, finish }: { projectId: string; finish: FinishView }) {
+  const t = useTranslations("workspaceOnboarding");
+  const [draft, setDraft] = useState("");
+  const [sent, setSent] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  const send = async () => {
+    if (sending) return;
+    const { emails, rest } = parseInviteEmails(draft, sent);
+    if (rest) {
+      setError(t("invite.invalid", { value: rest }));
+      return;
+    }
+    if (emails.length === 0) {
+      setError(draft.trim() ? t("invite.already") : t("invite.empty"));
+      return;
+    }
+    setSending(true);
+    setError(null);
+    const results = await Promise.allSettled(
+      emails.map((email) => inviteWorkspaceMember(projectId, { email, role: "member" })),
+    );
+    const ok = emails.filter((_, index) => results[index]?.status === "fulfilled");
+    const failed = emails.flatMap((email, index) => {
+      const result = results[index];
+      return result?.status === "rejected" ? [{ email, reason: errorText(result.reason) }] : [];
+    });
+    setSent((current) => [...current, ...ok]);
+    setDraft(failed.map((failure) => failure.email).join(", "));
+    setError(
+      failed.length > 0
+        ? failed.map((failure) => t("invite.failed", { email: failure.email, reason: failure.reason })).join(" ")
+        : null,
+    );
+    setSending(false);
+  };
+
+  return (
+    <>
+      <form
+        className="flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
+        <Input
+          type="text"
+          inputMode="email"
+          autoComplete="off"
+          aria-label={t("invite.label")}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "workspace-onboarding-invite-error" : undefined}
+          placeholder={t("invite.placeholder")}
+          value={draft}
+          disabled={sending}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            if (error) setError(null);
+          }}
+          className="flex-1"
+        />
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={sending || !draft.trim()}
+          aria-busy={sending || undefined}
+          // The field's height, not the button ladder's: the two read as one control.
+          className="h-auto shrink-0 gap-1.5 self-stretch py-0"
+        >
+          {sending ? <Loading className="size-4 shrink-0" /> : null}
+          {t("invite.send")}
+        </Button>
+      </form>
+      {error ? (
+        <p id="workspace-onboarding-invite-error" role="alert" className="text-kortix-red mt-2 text-xs">
+          {error}
+        </p>
+      ) : null}
+      {sent.length > 0 ? (
+        <ul className="mt-4 flex flex-col gap-2">
+          {sent.map((email) => (
+            <AppRow
+              key={email}
+              logo={
+                <span aria-hidden className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
+                  <EnvelopeSimpleIcon className="text-muted-foreground size-4" />
+                </span>
+              }
+              name={email}
+              meta={t("invite.meta")}
+              done
+              doneLabel={t("invite.sent")}
+              action={null}
+            />
+          ))}
+        </ul>
+      ) : null}
+      <FinishActions finish={finish} />
+    </>
+  );
+}
+
 function AppRow({
   logo,
   name,
   meta,
   done,
+  doneLabel,
   error,
   action,
 }: {
@@ -907,6 +1054,8 @@ function AppRow({
   name: string;
   meta: string;
   done: boolean;
+  /** What a done row says. Default "Connected". */
+  doneLabel?: string;
   error?: string;
   action: React.ReactNode;
 }) {
@@ -932,7 +1081,7 @@ function AppRow({
       {done ? (
         <span role="status" className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
           <StatusMark done />
-          {t("connected")}
+          {doneLabel ?? t("connected")}
         </span>
       ) : (
         action

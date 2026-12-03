@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} no tiene inicio de sesión con un clic. Añádela desde Ver todas las apps.",
       "signInFailed": "El inicio de sesión en {name} no terminó. Inténtalo de nuevo."
     },
+    "invite": {
+      "title": "Invita a tu equipo",
+      "description": "Tus compañeros comparten los agentes, las skills y la memoria de este workspace. Cada uno recibe un correo para unirse.",
+      "label": "Correos de tus compañeros",
+      "placeholder": "nombre@empresa.com, otro@empresa.com",
+      "send": "Invitar",
+      "sent": "Invitado",
+      "meta": "Se une como miembro",
+      "invalid": "No es un correo: {value}",
+      "empty": "Escribe al menos un correo.",
+      "already": "Estos correos ya están invitados.",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "Abrir workspace",
       "failed": "No se pudo terminar la configuración. {reason}"

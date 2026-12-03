@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} bietet keine Anmeldung mit einem Klick. Füge es über „Alle Apps durchsuchen“ hinzu.",
       "signInFailed": "Die Anmeldung bei {name} wurde nicht abgeschlossen. Versuche es erneut."
     },
+    "invite": {
+      "title": "Lade dein Team ein",
+      "description": "Teammitglieder teilen die Agenten, Skills und das Gedächtnis dieses Workspace. Jede Person erhält eine E-Mail zum Beitreten.",
+      "label": "E-Mails der Teammitglieder",
+      "placeholder": "name@firma.de, weitere@firma.de",
+      "send": "Einladen",
+      "sent": "Eingeladen",
+      "meta": "Tritt als Mitglied bei",
+      "invalid": "Keine E-Mail: {value}",
+      "empty": "Gib mindestens eine E-Mail ein.",
+      "already": "Diese E-Mails sind bereits eingeladen.",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "Workspace öffnen",
       "failed": "Die Einrichtung konnte nicht abgeschlossen werden. {reason}"

@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} にはワンクリックのサインインがありません。「すべてのアプリを見る」から追加してください。",
       "signInFailed": "{name} へのサインインが完了しませんでした。もう一度お試しください。"
     },
+    "invite": {
+      "title": "チームを招待",
+      "description": "メンバーはこのワークスペースのエージェント、スキル、メモリを共有します。各メンバーに参加用のメールが届きます。",
+      "label": "メンバーのメールアドレス",
+      "placeholder": "name@company.com, another@company.com",
+      "send": "招待",
+      "sent": "招待済み",
+      "meta": "メンバーとして参加",
+      "invalid": "メールアドレスではありません: {value}",
+      "empty": "メールアドレスを1件以上入力してください。",
+      "already": "これらのメールアドレスは招待済みです。",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "ワークスペースを開く",
       "failed": "セットアップを完了できませんでした。{reason}"

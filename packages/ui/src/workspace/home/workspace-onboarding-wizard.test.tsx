@@ -66,6 +66,12 @@ const stamp = mock(async (_id: string, _completed: boolean) =>
 const connectApp = mock(
   async (_input: unknown, _deps?: unknown, _onCreated?: () => void) => {},
 );
+const invite = mock(async (_id: string, input: { email: string; role?: string }) => {
+  if (input.email.startsWith("taken")) throw new Error("Already a member");
+  return {} as never;
+});
+/** The `member.invite` verdict the permission probe answers. */
+let canInvite = false;
 const connectMcpApp = mock(
   async (_input: unknown, _deps?: unknown, _onCreated?: () => void) => {},
 );
@@ -83,6 +89,7 @@ mock.module("@kortix/sdk", () => ({
   ...sdk,
   setWorkspaceOnboardingProfile: saveProfile,
   setWorkspaceOnboardingComplete: stamp,
+  inviteWorkspaceMember: invite,
   getWorkspaceModelPicker: async () => {
     await modelsGate;
     return { models };
@@ -121,6 +128,11 @@ const offer = await import("../../session/models/subscription-offer");
 mock.module("../../session/models/subscription-offer", () => ({
   ...offer,
   ConnectPlanRows: () => null,
+}));
+const permission = await import("../../internal/lib/use-permission");
+mock.module("../../internal/lib/use-permission", () => ({
+  ...permission,
+  useCan: () => ({ allowed: canInvite, reason: "test", isLoading: false, isError: false }),
 }));
 const connect = await import("../projects/onboarding/connect-app");
 mock.module("../projects/onboarding/connect-app", () => ({
@@ -224,6 +236,8 @@ afterEach(async () => {
   slackInstallation = null;
   teamsInstallation = null;
   window.localStorage.clear();
+  canInvite = false;
+  invite.mockClear();
   saveProfile.mockClear();
   stamp.mockClear();
   connectApp.mockClear();
@@ -556,3 +570,55 @@ for (const match of ["same-name-other-app", "renamed-installed", "installed-need
     else expect(input.connectorSlug).not.toBe("slack-x1");
   });
 }
+
+test("a person who may invite members gets an invite step last; each email is one invite, a refused one stays typed", async () => {
+  canInvite = true;
+  await render({ use_case: "founder" });
+  expect(progress()).toBe("Step 2 of 4");
+  await click("Skip for now");
+  expect(heading()).toBe("Connect your tools");
+  // The apps step is no longer the last: its forward action moves on.
+  expect(button("Open workspace")).toBeUndefined();
+  await click("Continue");
+  expect(heading()).toBe("Invite your team");
+
+  const field = document.body.querySelector<HTMLInputElement>('input[aria-label="Teammate emails"]')!;
+  await type(field, "Ada@example.test, taken@example.test");
+  await click("Invite");
+
+  expect(invite.mock.calls.map(([id, input]) => [id, input])).toEqual([
+    [PROJECT, { email: "ada@example.test", role: "member" }],
+    [PROJECT, { email: "taken@example.test", role: "member" }],
+  ]);
+  expect(row("ada@example.test")?.textContent).toContain("Invited");
+  expect(row("taken@example.test")).toBeUndefined();
+  expect(field.value).toBe("taken@example.test");
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe("taken@example.test: Already a member");
+
+  await click("Open workspace");
+  expect(stamp).toHaveBeenCalledWith(PROJECT, true);
+});
+
+test("an entry that is not an email sends nothing and says which", async () => {
+  canInvite = true;
+  await render({ use_case: "founder" });
+  await click("Skip for now");
+  await click("Continue");
+  const field = document.body.querySelector<HTMLInputElement>('input[aria-label="Teammate emails"]')!;
+  await type(field, "ada@example.test nope");
+  await click("Invite");
+  expect(invite).not.toHaveBeenCalled();
+  expect(document.body.querySelector('[role="alert"]')?.textContent).toBe("Not an email: nope");
+});
+
+test("solo on /signup, or no right to invite, adds no invite step", async () => {
+  canInvite = true;
+  window.localStorage.setItem("kortix:signup-channel", "solo");
+  await render({ use_case: "founder" });
+  expect(progress()).toBe("Step 2 of 3");
+  await act(async () => root.render(null));
+  window.localStorage.clear();
+  canInvite = false;
+  await render({ use_case: "founder" });
+  expect(progress()).toBe("Step 2 of 3");
+});

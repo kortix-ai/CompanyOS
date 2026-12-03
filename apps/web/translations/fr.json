@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} n’a pas de connexion en un clic. Ajoutez-la depuis Parcourir toutes les apps.",
       "signInFailed": "La connexion à {name} n’a pas abouti. Réessayez."
     },
+    "invite": {
+      "title": "Invitez votre équipe",
+      "description": "Vos collègues partagent les agents, les skills et la mémoire de ce workspace. Chacun reçoit un e-mail pour rejoindre.",
+      "label": "E-mails des collègues",
+      "placeholder": "nom@entreprise.com, autre@entreprise.com",
+      "send": "Inviter",
+      "sent": "Invité",
+      "meta": "Rejoint en tant que membre",
+      "invalid": "Pas un e-mail : {value}",
+      "empty": "Saisissez au moins un e-mail.",
+      "already": "Ces e-mails sont déjà invités.",
+      "failed": "{email} : {reason}"
+    },
     "finish": {
       "cta": "Ouvrir le workspace",
       "failed": "La configuration n'a pas pu être terminée. {reason}"

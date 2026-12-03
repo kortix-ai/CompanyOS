@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} nema prijavu jednim klikom. Dodajte ga preko Pregledaj sve aplikacije.",
       "signInFailed": "Prijava na {name} nije završena. Pokušajte ponovo."
     },
+    "invite": {
+      "title": "Pozovite svoj tim",
+      "description": "Članovi tima dele agente, veštine i memoriju ovog workspace-a. Svako dobija e-poruku za pridruživanje.",
+      "label": "E-adrese članova tima",
+      "placeholder": "ime@firma.com, drugi@firma.com",
+      "send": "Pozovi",
+      "sent": "Pozvan",
+      "meta": "Pridružuje se kao član",
+      "invalid": "Nije e-adresa: {value}",
+      "empty": "Unesite bar jednu e-adresu.",
+      "already": "Ove e-adrese su već pozvane.",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "Отвори радни простор",
       "failed": "Подешавање није могло да се заврши. {reason}"

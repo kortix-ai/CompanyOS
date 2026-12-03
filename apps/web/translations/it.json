@@ -4169,6 +4169,19 @@
       "signInUnavailable": "{name} non ha l’accesso con un clic. Aggiungila da Sfoglia tutte le app.",
       "signInFailed": "L’accesso a {name} non è stato completato. Riprova."
     },
+    "invite": {
+      "title": "Invita il tuo team",
+      "description": "I colleghi condividono agenti, skill e memoria di questo workspace. Ognuno riceve un'email per unirsi.",
+      "label": "Email dei colleghi",
+      "placeholder": "nome@azienda.com, altro@azienda.com",
+      "send": "Invita",
+      "sent": "Invitato",
+      "meta": "Entra come membro",
+      "invalid": "Non è un'email: {value}",
+      "empty": "Scrivi almeno un'email.",
+      "already": "Queste email sono già invitate.",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "Apri il workspace",
       "failed": "Impossibile completare la configurazione. {reason}"

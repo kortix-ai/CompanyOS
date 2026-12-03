@@ -4214,6 +4214,19 @@
       "signInUnavailable": "{name} has no one-click sign-in. Add it from Browse all apps.",
       "signInFailed": "Signing in to {name} did not finish. Try again."
     },
+    "invite": {
+      "title": "Invite your team",
+      "description": "Teammates share this workspace's agents, skills and memory. Each one gets an email to join.",
+      "label": "Teammate emails",
+      "placeholder": "name@company.com, another@company.com",
+      "send": "Invite",
+      "sent": "Invited",
+      "meta": "Joins as a member",
+      "invalid": "Not an email: {value}",
+      "empty": "Type at least one email.",
+      "already": "These emails are already invited.",
+      "failed": "{email}: {reason}"
+    },
     "finish": {
       "cta": "Open workspace",
       "failed": "Setup could not be finished. {reason}"

@@ -3711,7 +3711,8 @@ flow('TRG-48', {
 // the project's Slack webhook fires the `slack.message` trigger once per
 // `<channel>:<ts>`; a bot post and another channel fire nothing. A second
 // trigger on every channel shares the message's one workspace event. The flow
-// asserts the runs and their payload, not whether a session could start (TRG-30).
+// asserts the runs and their payload, and that a thread reply runs in its root's
+// keyed session (seeded: no session can start locally, TRG-30).
 flow(
   'TRG-49',
   {
@@ -3836,6 +3837,31 @@ flow(
         .json<{ events: Array<{ data: { payload?: { channel?: string; ts?: string } } }> }>().events;
       const mine = events.filter((e) => e.data.payload?.channel === channel && e.data.payload.ts === ts);
       if (mine.length !== 1) throw new Error(`expected one event for ${channel}:${ts}, got ${mine.length}`);
+    });
+
+    // The local stack has no usable model, so the root's own fire fails before it
+    // creates a session. Seed the session that fire would have created: keyed to
+    // the root's thread_ts, like TRG-47's keyed draft worker.
+    await ctx.step("a thread reply runs in its root's keyed session; a new top-level message does not", async () => {
+      const rootSession = await createDatabaseSession(ctx.env, {
+        projectId: p.id, accountId: p.accountId!, userId: ctx.P.OWNER.userId!, visibility: 'private',
+        metadata: { trigger_kind: 'git', trigger_slug: 'slack-triage', trigger_session_key: ts },
+      });
+      await withDb(ctx, (db) => db.query("UPDATE kortix.project_sessions SET status = 'stopped' WHERE session_id = $1", [rootSession]));
+      await liftModelPause(ctx, p.id, 'slack-triage'); // the root's failed fire paused it
+      const runOf = async (id: string) =>
+        (await waitFor(() => runs(), { until: (list) => list.some((r) => r.payload.event?.id === id), timeoutMs: 30_000, intervalMs: 1_000, description: `the run of ${id}` }))
+          .find((r) => r.payload.event?.id === id);
+      const replyTs = `${Math.floor(Date.now() / 1000)}.000400`;
+      await post({ channel, user: 'UKE2EPERSON', text: 'Still blank after a reload', ts: replyTs, thread_ts: ts });
+      const reply = await runOf(`${channel}:${replyTs}`);
+      if (reply?.payload.event?.data?.thread_ts !== ts || reply.session_id !== rootSession) {
+        throw new Error(`the reply must run in its root's session ${rootSession}: ${JSON.stringify(reply)}`);
+      }
+      const topTs = `${Math.floor(Date.now() / 1000)}.000500`;
+      await post({ channel, user: 'UKE2EPERSON', text: 'A different problem', ts: topTs });
+      const top = await runOf(`${channel}:${topTs}`);
+      if (!top || top.session_id === rootSession) throw new Error(`a new top-level message must not reuse ${rootSession}: ${JSON.stringify(top)}`);
     });
   },
 );

@@ -53,7 +53,7 @@ async function readManifestAtRemoteTip(project: GitBackedProject, candidates: st
   return found;
 }
 
-// replica-local: the last-good commit per broken default-branch commit
+// replica-local: the last-good commit per broken commit
 // (`<projectId>:<commit>`). A commit never changes, so an entry never goes
 // stale; a fix is a new commit and a new key. Failed walks are not kept.
 const lastGoodCommits = new Map<string, Promise<string | null>>();
@@ -70,6 +70,23 @@ export function parsesAsYaml(text: string): boolean {
 }
 
 /**
+ * The newest commit on `brokenCommit`'s first-parent line whose manifest file
+ * at `path` parses (`findLastGoodManifestCommit`), or null when there is none.
+ * Cached per broken commit.
+ */
+export function lastGoodManifestCommit(project: GitBackedProject, path: string, brokenCommit: string): Promise<string | null> {
+  const key = `${project.projectId}:${brokenCommit}`;
+  let pending = lastGoodCommits.get(key);
+  if (!pending) {
+    pending = findLastGoodManifestCommit(project, path, brokenCommit, parsesAsYaml);
+    lastGoodCommits.set(key, pending);
+    pending.catch(() => lastGoodCommits.delete(key));
+    if (lastGoodCommits.size > LAST_GOOD_CACHE_SIZE) lastGoodCommits.delete(lastGoodCommits.keys().next().value!);
+  }
+  return pending;
+}
+
+/**
  * The manifest of the newest commit before `brokenCommit` whose file parses,
  * marked with `fallback`, or null when there is none.
  */
@@ -79,15 +96,7 @@ async function readLastGoodManifest(
   brokenCommit: string,
   error: ManifestSyntaxError,
 ): Promise<ParsedManifest | null> {
-  const key = `${project.projectId}:${brokenCommit}`;
-  let pending = lastGoodCommits.get(key);
-  if (!pending) {
-    pending = findLastGoodManifestCommit(project, found.path, brokenCommit, parsesAsYaml);
-    lastGoodCommits.set(key, pending);
-    pending.catch(() => lastGoodCommits.delete(key));
-    if (lastGoodCommits.size > LAST_GOOD_CACHE_SIZE) lastGoodCommits.delete(lastGoodCommits.keys().next().value!);
-  }
-  const commit = await pending.catch(() => null);
+  const commit = await lastGoodManifestCommit(project, found.path, brokenCommit).catch(() => null);
   if (!commit) return null;
   const read = await readManifestFromRepo(project, [found.path], commit).catch(() => null);
   if (!read) return null;

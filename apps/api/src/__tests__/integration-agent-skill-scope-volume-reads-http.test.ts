@@ -14,6 +14,10 @@
  *   does not hold it, V5 holds it as text that is not YAML. `files/content`
  *   at either still answers the V1 paths as missing: the root names them, as
  *   the head config reads a root whose imports fail.
+ * - V6 holds V1's files, and its manifest is not YAML. `files/content` at V6
+ *   still answers the V1 paths as missing: V5, the newest earlier version
+ *   whose root is YAML, names them, as the head config reads a head that is
+ *   not YAML.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
  * - A read with no `ref` serves the volume head (V3, where `writer`'s prompt
@@ -72,6 +76,9 @@ const V4_FILES = { ...V1_FILES, 'kortix.yaml': `${V1_FILES['kortix.yaml']}import
 /** V4's files, with the imported file present and not YAML. */
 const V5 = V(5);
 const V5_FILES = { ...V4_FILES, 'shared/team.yaml': 'agents: [unclosed\n' };
+/** V1's files, with a manifest that is not YAML. */
+const V6 = V(6);
+const V6_FILES = { ...V1_FILES, 'kortix.yaml': 'agents: [unclosed\n' };
 
 type Who = 'OWNER' | 'IN' | 'OUT';
 const fake = fakePlatinum();
@@ -83,7 +90,7 @@ beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-volume-reads-http');
   fake.install();
   // The head is the last version: V3.
-  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V4]: V4_FILES, [V5]: V5_FILES, [V3]: V3_FILES });
+  const w = await workspaceWithVolume(fake, 'agent-skill-scope-volume-reads', { [V1]: V1_FILES, [V2]: V2_FILES, [V4]: V4_FILES, [V5]: V5_FILES, [V6]: V6_FILES, [V3]: V3_FILES });
   projectId = w.projectId;
   await db
     .update(projects)
@@ -145,6 +152,17 @@ describe('reads at a config volume version', () => {
         expect([version, who, (await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${version}`)).body.content]).toEqual([version, who, OLD_PROMPT]);
         expect([version, who, (await jsonAs(who, `/files/content?path=lib/skills/notes/SKILL.md&ref=${version}`)).body.content]).toEqual([version, who, NOTES]);
       }
+    }
+  });
+
+  test('at a version whose root is not YAML, files/content hides the paths the newest earlier version with a YAML root names', async () => {
+    for (const path of OLD_PATHS) {
+      expect([path, await jsonAs('OUT', `/files/content?path=${path}&ref=${V6}`)]).toEqual([path, { status: 404, body: { error: 'File not found' } }]);
+    }
+    expect((await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${V6}`)).status).toBe(200);
+    for (const who of ['IN', 'OWNER'] as const) {
+      expect([who, (await jsonAs(who, `/files/content?path=prompts/writer.md&ref=${V6}`)).body.content]).toEqual([who, OLD_PROMPT]);
+      expect([who, (await jsonAs(who, `/files/content?path=lib/skills/notes/SKILL.md&ref=${V6}`)).body.content]).toEqual([who, NOTES]);
     }
   });
 

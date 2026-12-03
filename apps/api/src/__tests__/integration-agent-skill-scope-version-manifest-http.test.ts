@@ -12,13 +12,19 @@
  * - `missing`: the manifest names the old paths and imports a file the
  *   commit does not hold;
  * - `notYaml`: the same, and the imported file is not YAML;
- * - `rootNotYaml`: the manifest is not YAML;
- * - `none`: no manifest.
+ * - `valid`: the manifest names the old paths;
+ * - `rootNotYaml`: the next commit after `valid`; its manifest is not YAML;
+ * - `none`: no manifest;
+ * - `noGood`: the next commit after `none`; its manifest is not YAML.
  * IN is granted `writer`, `notes` and K; OUT none of them.
  * - At `missing` and `notYaml`, OUT reads neither old path: the root names
  *   them, as the head config reads a root whose imports fail.
- * - At every commit, OUT does not read `skills/<K>/SKILL.md`: the commit does
- *   not name K, so K is the Kortix skill there, as the head config lists it.
+ * - At `rootNotYaml`, OUT reads neither old path: `valid`, the newest
+ *   earlier commit whose manifest is YAML, names them, as the head config
+ *   reads a head that is not YAML.
+ * - At every commit, OUT does not read `skills/<K>/SKILL.md`: no manifest
+ *   that applies there names K, so K is the Kortix skill there, as the head
+ *   config lists it. At `noGood` no earlier manifest applies.
  * - IN and the owner read every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -40,6 +46,7 @@ const HEAD_FILES = {
 };
 const OLD_ROOT = 'default_agent: editor\nagents:\n  writer:\n    prompt_file: prompts/writer.md\n  editor:\n    prompt_file: agents/editor.md\nskills:\n  notes: lib/skills/notes\n';
 const IMPORTS = 'imports:\n  - shared/team.yaml\n';
+const NOT_YAML = 'agents: [unclosed\n';
 /** The files of each commit besides its manifest. */
 const OLD_FILES: Record<string, string> = {
   'prompts/writer.md': 'You write. Old private prompt.\n',
@@ -48,12 +55,15 @@ const OLD_FILES: Record<string, string> = {
   [`skills/${K}/SKILL.md`]: skillFile(K),
   'docs/guide.md': 'A guide.\n',
 };
-type Commit = 'missing' | 'notYaml' | 'rootNotYaml' | 'none';
-const COMMITS: Record<Commit, Record<string, string>> = {
-  missing: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS },
-  notYaml: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS, 'shared/team.yaml': 'agents: [unclosed\n' },
-  rootNotYaml: { ...OLD_FILES, 'kortix.yaml': 'agents: [unclosed\n' },
-  none: OLD_FILES,
+type Commit = 'missing' | 'notYaml' | 'valid' | 'rootNotYaml' | 'none' | 'noGood';
+/** Each commit's files, and the commit before it (the head when absent). A parent is listed before its child. */
+const COMMITS: Record<Commit, { files: Record<string, string>; parent?: Commit }> = {
+  missing: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS } },
+  notYaml: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS, 'shared/team.yaml': NOT_YAML } },
+  valid: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT } },
+  rootNotYaml: { files: { ...OLD_FILES, 'kortix.yaml': NOT_YAML }, parent: 'valid' },
+  none: { files: OLD_FILES },
+  noGood: { files: { ...OLD_FILES, 'kortix.yaml': NOT_YAML }, parent: 'none' },
 };
 
 let upstream: LocalGitUpstream;
@@ -67,10 +77,10 @@ beforeAll(async () => {
   execFileSync('git', ['clone', '-q', upstream.repoUrl, work], { stdio: 'pipe' });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', ...args], { cwd: work, stdio: 'pipe' }).toString().trim();
-  // Each commit is a branch off the head whose tree is exactly its files.
-  for (const [name, files] of Object.entries(COMMITS) as Array<[Commit, Record<string, string>]>) {
-    // `-B` from `main`, then the whole tree replaced: the commit holds exactly `files`.
-    git('checkout', '-q', '-B', name, 'main');
+  // Each commit is a branch off its parent whose tree is exactly its files.
+  for (const [name, { files, parent }] of Object.entries(COMMITS) as Array<[Commit, (typeof COMMITS)[Commit]]>) {
+    // `-B` from the parent (`main` when none), then the whole tree replaced: the commit holds exactly `files`.
+    git('checkout', '-q', '-B', name, parent ?? 'main');
     git('rm', '-rq', '.');
     for (const [path, content] of Object.entries(files)) {
       mkdirSync(dirname(join(work, path)), { recursive: true });
@@ -96,7 +106,7 @@ async function expectHidden(commit: Commit, path: string) {
   expect([commit, path, await read('OUT', path, commit)]).toEqual([commit, path, { status: 404, body: { error: 'File not found' } }]);
   for (const who of ['IN', 'OWNER'] as const) {
     const res = await read(who, path, commit);
-    expect([commit, path, who, res.status, res.body.content]).toEqual([commit, path, who, 200, COMMITS[commit][path]]);
+    expect([commit, path, who, res.status, res.body.content]).toEqual([commit, path, who, 200, COMMITS[commit].files[path]]);
   }
   expect([commit, (await read('OUT', 'docs/guide.md', commit)).status]).toEqual([commit, 200]);
 }
@@ -116,8 +126,15 @@ describe('a commit whose imports do not resolve', () => {
   });
 });
 
+describe('a commit whose manifest is not YAML', () => {
+  test("the skill folder and the agent's prompt file the newest earlier YAML manifest declares are hidden", async () => {
+    await expectHidden('rootNotYaml', 'lib/skills/notes/SKILL.md');
+    await expectHidden('rootNotYaml', 'prompts/writer.md');
+  });
+});
+
 describe('a Kortix skill at a commit that does not name it', () => {
   test('its folder is hidden at a commit with a manifest, with a root that is not YAML, and with no manifest', async () => {
-    for (const commit of ['missing', 'rootNotYaml', 'none'] as const) await expectHidden(commit, `skills/${K}/SKILL.md`);
+    for (const commit of ['missing', 'rootNotYaml', 'noGood', 'none'] as const) await expectHidden(commit, `skills/${K}/SKILL.md`);
   });
 });

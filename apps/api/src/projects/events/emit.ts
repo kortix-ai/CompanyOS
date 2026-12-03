@@ -72,7 +72,7 @@ async function defaultRunAuthorizer(projectId: string, event: EventInput): Promi
   if (!actor?.id || actor.type === 'system' || actor.type === 'external') return undefined;
   if (actor.type === 'agent' && actor.id.startsWith('app:')) return undefined;
   if (actor.type === 'session' && event.type.startsWith('session.turn.')) return undefined;
-  const [{ projectsView }, { personRunAuthorizer, resolveHandlerAgent }] = await Promise.all([import('../../workspaces/rows'), import('../lib/handler-agent')]);
+  const [{ projectsView }, { personRunAuthorizer, handlerAgentName }] = await Promise.all([import('../../workspaces/rows'), import('../lib/handler-agent')]);
   const [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   if (!project) return async () => 'the workspace is gone';
   if (actor.type === 'person') return personRunAuthorizer(project as never, actor.id);
@@ -84,10 +84,12 @@ async function defaultRunAuthorizer(projectId: string, event: EventInput): Promi
       .limit(1);
     if (!session) return async () => 'the session that wrote this event is gone';
     if (session.createdBy && session.origin !== 'trigger') return personRunAuthorizer(project as never, session.createdBy);
-    return async (spec) =>
-      (await resolveHandlerAgent(project as never, spec.agent)) === session.agentName
+    return async (spec) => {
+      if (spec.target?.app) return null; // A trigger-run session's App code calls stay its workspace's own wiring.
+      return (await handlerAgentName(project as never, spec)) === session.agentName
         ? null
         : `a session with no person behind it starts only its own agent (${session.agentName}) through a handler`;
+    };
   }
   return async () => `an event an ${actor.type} writes outside the events API starts no agent handler`;
 }

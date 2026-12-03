@@ -316,7 +316,8 @@ export async function matchEvent(
       run.skip = await appRateSkip(projectId, handler, now);
     }
     // The emitter may not start, through a handler, an agent it may not run itself.
-    if (!run.skip && authorizeRun && startsAgent(spec)) run.skip = await authorizeRun(spec);
+    // The author's rights decide every handler it reaches: an agent it starts, an App it calls.
+    if (!run.skip && authorizeRun) run.skip = await authorizeRun(spec);
     // Someone works on this subject (`work.claimed`): an agent handler does not start a second run of it.
     if (!run.skip && event.subject && startsAgent(spec) && !(CLAIM_TYPES as readonly string[]).includes(event.type)) {
       if (claim === undefined) claim = await openClaim(projectId, event.subject, now);

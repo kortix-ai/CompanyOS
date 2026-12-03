@@ -11,7 +11,7 @@
 import { apps, projectTriggerRuntime } from '@kortix/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
-import { chargeEventUsage, EventQuotaError, EVENT_EMIT_DAILY_MAX, eventUsage } from '../../events/log';
+import { chargeEventUsage, EventQuotaError, EVENT_EMIT_DAILY_BYTES, EVENT_EMIT_DAILY_MAX, eventUsage } from '../../events/log';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { isUuid } from '../../shared/validate';
@@ -140,8 +140,8 @@ function appEventData(appSlug: string, event: AppEventInput, test: boolean, plat
  * event with the same id still fires later.
  */
 async function queueTestRuns(projectId: string, appId: string, triggers: readonly GitTriggerSpec[], data: AppEventData[], now: Date): Promise<number> {
-  // A test is held to what a real event is: the App trigger's event rate, and the
-  // workspace's daily quota of custom events (EventQuotaError past it: 429).
+  // A test is held to what a real event is: the App trigger's event rate, the
+  // workspace's daily quota of custom events and its byte budget (EventQuotaError past either: 429).
   const handlers = new Map<string, Handler>(triggers.map((spec) => [spec.slug, { spec, suppressedUntil: null, suppressionCount: null }]));
   const day = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
   const runs: HandlerRun[] = [];
@@ -163,9 +163,13 @@ async function queueTestRuns(projectId: string, appId: string, triggers: readonl
   if (usage.customCount + runs.length > EVENT_EMIT_DAILY_MAX) {
     throw new EventQuotaError(`this workspace recorded ${EVENT_EMIT_DAILY_MAX} custom events today (UTC): the quota resets at 00:00 UTC`);
   }
-  const queued = await queueHandlerRuns(projectId, runs, now);
-  chargeEventUsage(projectId, { customCount: runs.length }, now);
-  return queued.filter((run) => run.status === 'queued').length;
+  if (usage.bytes >= EVENT_EMIT_DAILY_BYTES) {
+    throw new EventQuotaError('this workspace spent its daily event and run byte budget (UTC): the budget resets at 00:00 UTC');
+  }
+  const rows = await queueHandlerRuns(projectId, runs, now);
+  // A resend returns its stored run, written by an earlier call: only a run this call wrote counts.
+  chargeEventUsage(projectId, { customCount: rows.filter((row) => row.createdAt.getTime() === now.getTime()).length }, now);
+  return rows.filter((run) => run.status === 'queued').length;
 }
 
 function unmatchedReason(appSlug: string, disabled: readonly string[]): string {

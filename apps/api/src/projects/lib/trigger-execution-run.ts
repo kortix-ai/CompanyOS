@@ -121,10 +121,11 @@ async function connectorFailureAlerts(projectId: string, key: string): Promise<b
 /**
  * The event a matched run reacts to, read again at fire time: the payload
  * names it (a replay's run names the event of the run it replays, not its own
- * `trigger.fired_manually`). A `log` handler reads a private event only when it
- * may (`privateEventRefusal`); an `app` or `change_request` handler names its
- * App or request, and who may build one is decided when it is created. A
- * stored reference is rebuilt into the source's payload from the event.
+ * `trigger.fired_manually`). Every handler, whatever its source, reacts to a
+ * private event only when it may read it (`privateEventRefusal`): a private
+ * App's events and a private session's change request reach their owner's
+ * handlers, never a kortix.yaml one. A stored reference is rebuilt into the
+ * source's payload from the event.
  */
 async function matchedRunEvent(
   project: Parameters<typeof handlerMayRead>[0]['project'],
@@ -138,10 +139,9 @@ async function matchedRunEvent(
   if (!eventId) return { payload };
   const event = await getEvent(row.projectId, eventId, 'all');
   if (!event) return stored?.withheld ? { refusal: `event ${eventId} is gone` } : { payload };
-  if (row.source === 'log') {
-    const refusal = await privateEventRefusal(project, row, spec, event);
-    if (refusal) return { refusal };
-  }
+  // One rule for every source: an App's or a change request's private event too.
+  const refusal = await privateEventRefusal(project, row, spec, event);
+  if (refusal) return { refusal };
   if (!stored?.withheld) return { payload };
   const rebuilt = eventRunPayload(row.source as 'log' | 'app' | 'change_request', spec, event, new Date());
   return rebuilt ? { payload: rebuilt } : { refusal: 'its event no longer carries what this handler needs' };

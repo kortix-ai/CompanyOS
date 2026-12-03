@@ -265,7 +265,8 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
     spec: agentCaller ? spec : { ...spec, reminder: { ...spec.reminder!, promptAuthorUserId: loaded.userId } },
     payload: {},
     source: 'manual',
-    actor: agentCaller ? { type: 'session', id: access.sessionId } : { type: 'person', id: loaded.userId },
+    // The caller is the event's author (their credential), never the loop's target session.
+    actor: agentCaller && callerKortixSessionId(c) ? { type: 'session', id: callerKortixSessionId(c)! } : { type: 'person', id: loaded.userId },
     now,
   });
   const result = fired.result?.result;

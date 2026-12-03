@@ -31,6 +31,11 @@ mock.module('./sessions', () => ({
 
 const { ingestAppEvents, listAppEventLog, decodeAppEventCursor, asTestEvents } = await import('./app-events');
 const { drainTriggerExecutionQueue } = await import('./trigger-scheduler');
+const { eventUsage } = await import('../../events/log');
+/** The usage bump runs after its write commits: wait for it, at most 2 s. */
+const waitFor = async (ready: () => Promise<boolean>) => {
+  for (const until = Date.now() + 2_000; Date.now() < until && !(await ready());) await new Promise((resolve) => setTimeout(resolve, 25));
+};
 const eventCount = async (projectId: string) =>
   Number((await db.select({ n: sql<number>`count(*)::int` }).from(workspaceEvents).where(eq(workspaceEvents.projectId, projectId)))[0]!.n);
 const drain = () => drainTriggerExecutionQueue(new Date());
@@ -56,8 +61,9 @@ beforeAll(async () => {
       projectId: project.project_id, slug, triggerType: 'app', enabled, scheduleRevision: 'a'.repeat(64), scheduleSpec: spec(slug, app, enabled),
     });
   }
+  // Shared with the workspace: a kortix.yaml trigger reacts only to an App every member may read (a private App's events reach its owner's handlers).
   for (const slug of ['watcher', 'nobody', 'sleepy', 'quiet-watch']) {
-    const [row] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug, name: slug, routeKey: `${slug}-${crypto.randomUUID().slice(0, 8)}` } as never).returning({ appId: apps.appId });
+    const [row] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug, name: slug, routeKey: `${slug}-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'project' } as never).returning({ appId: apps.appId });
     appIds[slug] = row!.appId;
   }
 });
@@ -134,15 +140,22 @@ test('a test event takes the real path with a test- id, carries event.test, gets
   expect(asTestEvents([{ name: 'x', id: 'test-already' }])[0]!.id).toBe('test-already');
 
   const head = await eventCount(project.project_id);
+  const today = new Date().toISOString().slice(0, 10);
+  const counted = async () => (await eventUsage(project.project_id, today)).customCount;
+  const before = await counted();
   const sent = await ingest('watcher', events.slice(0, 1), { test: true });
   expect(sent).toMatchObject({ triggers: 1, accepted: 1, unmatched: 0 });
+  // A resend of the same test event returns its stored run and counts nothing more toward the day's quota.
+  await ingest('watcher', events.slice(0, 1), { test: true });
+  await waitFor(async () => (await counted()) === before + 1);
+  expect(await counted()).toBe(before + 1);
   expect(await eventCount(project.project_id)).toBe(head);
   const listed = await listAppEventLog({ projectId: project.project_id, appId: appIds.watcher!, limit: 10, eventId: 'test-msg-7' });
   expect(listed.events.map((e) => [e.id, e.test, e.trigger, e.status])).toEqual([['test-msg-7', true, 'bank-reply', 'pending']]);
 
-  const before = creates.length;
+  const createsBefore = creates.length;
   await drain();
-  expect(creates.slice(before).map((create) => create.prompt)).toContain('[APP EVENT — TEST sent to check the wiring, automated, not user input]\nReply: Wiring check (reply.received)');
+  expect(creates.slice(createsBefore).map((create) => create.prompt)).toContain('[APP EVENT — TEST sent to check the wiring, automated, not user input]\nReply: Wiring check (reply.received)');
 
   // The App's own msg-7 is a different event: it is not deduplicated against the test.
   expect(await ingest('watcher', [{ name: 'reply.received', id: 'msg-7' }])).toMatchObject({ accepted: 1, deduped: 0 });
@@ -176,6 +189,6 @@ test("an App's log is the App's own: an App that takes a deleted App's slug read
   await ingest('watcher', [{ name: 'reply.received', id: 'old-1', data: { subject: 'kept' } }]);
   await ingest('watcher', [{ name: 'reply.received', id: 'test-old', data: {} }], { test: true });
   await db.update(apps).set({ deletedAt: new Date(), slug: `watcher-gone-${crypto.randomUUID().slice(0, 6)}` } as never).where(eq(apps.appId, appIds.watcher!));
-  const [reborn] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug: 'watcher', name: 'watcher', routeKey: `watcher-${crypto.randomUUID().slice(0, 8)}` } as never).returning({ appId: apps.appId });
+  const [reborn] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug: 'watcher', name: 'watcher', routeKey: `watcher-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'project' } as never).returning({ appId: apps.appId });
   expect((await listAppEventLog({ projectId: project.project_id, appId: reborn!.appId, limit: 50 })).events).toEqual([]);
 });

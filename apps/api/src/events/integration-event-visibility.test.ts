@@ -188,12 +188,14 @@ describe('who reads an event', () => {
     await emitOne(seeded.project_id, { type: 'secret.only.private', source: 'test', audience: [`session:${ids.anaPrivate}`] });
     const since = new Date(Date.now() - 3_600_000);
     expect((await eventTypeCounts(seeded.project_id, since, undefined, [`user:${BEN}`])).some((row) => row.type === 'secret.only.private')).toBe(false);
-    // A type whose events read through a grant the reader holds outright (`runs` for a trigger reader, a capability) is named.
+    // A type whose events read through a capability the reader holds is named; a run-scoped one never is (the route holds no `runs`).
+    await emitOne(seeded.project_id, { type: 'merge.catalog.seen', source: 'test', audience: ['perm:project.gitops.read'] });
     await emitOne(seeded.project_id, { type: 'webhook.catalog.seen', source: 'trigger:hook', audience: RUNS_AUDIENCE });
     const types = async (held: string[]) => (await eventTypeCounts(seeded.project_id, since, undefined, [`user:${BEN}`, ...held])).map((row) => row.type);
-    expect(await types([])).not.toContain('webhook.catalog.seen');
-    expect(await types(['runs'])).toContain('webhook.catalog.seen');
-    expect(await types(['runs'])).not.toContain('secret.only.private');
+    expect(await types([])).not.toContain('merge.catalog.seen');
+    expect(await types(['perm:project.gitops.read'])).toContain('merge.catalog.seen');
+    expect(await types(['perm:project.trigger.read', 'perm:project.gitops.read'])).not.toContain('webhook.catalog.seen');
+    expect(await types(['perm:project.gitops.read'])).not.toContain('secret.only.private');
   });
 });
 
@@ -234,6 +236,40 @@ describe('who reacts to an event', () => {
     });
     expect(replay.result).toMatchObject({ outcome: 'skipped' });
     expect(replay.result!.reason).toBe("its event is private and this handler's workspace may not read it");
+  });
+
+  test("a kortix.yaml App or change request handler reacts to a private App's events or a private session's merge only as any handler would: it records why not", async () => {
+    const declared = (slug: string, type: string, extra: Record<string, unknown>) => ({
+      projectId: seeded.project_id, slug, triggerType: type, enabled: true, scheduleRevision: 'd'.repeat(64),
+      scheduleSpec: { ...logSpec(slug, []), type, log: null, ...extra },
+    });
+    const insertApp = async (slug: string, accessMode: string) =>
+      (await db.insert(apps).values({ projectId: seeded.project_id, accountId: seeded.account_id, slug, name: slug, routeKey: `${slug}-${crypto.randomUUID().slice(0, 8)}`, accessMode, createdBy: ANA } as never).returning({ appId: apps.appId }))[0]!.appId;
+    const privateApp = await insertApp('ana-ledger', 'private');
+    const teamApp = await insertApp('team-ledger', 'project');
+    await db.insert(projectTriggerRuntime).values([
+      declared('on-ana-ledger', 'app', { app: 'ana-ledger' }),
+      declared('on-team-ledger', 'app', { app: 'team-ledger' }),
+      declared('on-private-merge', 'change_request', { changeRequest: { crId: null, base: 'private-base' } }),
+    ]);
+    const post = async (appSlug: string, appId: string) => {
+      const emitted = await emitOne(seeded.project_id, appEvent({ appSlug, appId, name: 'entry.added', id: crypto.randomUUID(), data: { amount: 1 } }));
+      const mine = emitted.runs.find((run) => run.slug === `on-${appSlug}`)!;
+      return (await runHandlersNow([mine]))[0]!;
+    };
+    const privateRun = await post('ana-ledger', privateApp);
+    expect(privateRun).toMatchObject({ outcome: 'skipped' });
+    expect(privateRun.reason).toBe("its event is private and this handler's workspace may not read it");
+    // A project App's events reach a kortix.yaml handler: it gets past the read rule (the stubbed session start answers next).
+    expect((await post('team-ledger', teamApp)).reason ?? '').not.toContain('is private');
+
+    const crId = crypto.randomUUID();
+    await db.insert(changeRequests).values({ crId, accountId: seeded.account_id, projectId: seeded.project_id, number: 9, title: 'synthetic private merge', baseRef: 'private-base', headRef: 'kortix/p', createdBy: ANA, status: 'merged', originSessionId: ids.anaPrivate } as never);
+    await emitChangeRequestsMerged(project, [{ cr_id: crId, number: 9, title: 'synthetic private merge', base_ref: 'private-base' }]);
+    const [mergeRun] = await db.select().from(projectTriggerExecutions)
+      .where(and(eq(projectTriggerExecutions.projectId, seeded.project_id), eq(projectTriggerExecutions.slug, 'on-private-merge')));
+    expect(mergeRun).toMatchObject({ status: 'skipped' });
+    expect(JSON.stringify(mergeRun)).toContain("its event is private and this handler's workspace may not read it");
   });
 
   test('a runtime handler fires only while its owner may run its agent', async () => {
@@ -294,6 +330,19 @@ describe('who reacts to an event', () => {
     ]);
     expect((await write({ type: 'person', id: OWNER })).runs.map((run) => run.status)).toEqual(['queued']);
     expect((await write({ type: 'session', id: ids.shared })).runs.map((run) => run.status)).toEqual(['skipped']);
+  });
+
+  test("an event a person writes calls a handler's App only if that person may use the App", async () => {
+    await db.insert(apps).values({ projectId: seeded.project_id, accountId: seeded.account_id, slug: 'ana-notes', name: 'ana-notes', routeKey: `ana-notes-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'private', createdBy: ANA } as never);
+    await db.insert(projectTriggerRuntime).values({
+      projectId: seeded.project_id, slug: 'notes-to-app', triggerType: 'log', enabled: true, scheduleRevision: 'a'.repeat(64),
+      scheduleSpec: logSpec('notes-to-app', ['memo.written.*'], { target: { app: 'ana-notes', path: '/hook' } }),
+    } as never);
+    const write = (id: string) => emitOne(seeded.project_id, { type: 'memo.written.now', source: `person:${id}`, actor: { type: 'person', id } });
+    expect((await write(BEN)).runs.map((run) => [run.status, run.lastError])).toEqual([
+      ['skipped', 'the person who wrote this event may not use App "ana-notes", so it does not run through this handler'],
+    ]);
+    expect((await write(ANA)).runs.map((run) => run.status)).toEqual(['queued']);
   });
 
   test('an emitter may not start, through a handler, an agent it may not run', async () => {

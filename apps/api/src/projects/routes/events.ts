@@ -32,7 +32,7 @@ import { publicEvent, visibleEvents, type EventReader } from '../events/visibili
 import { waitForRoom } from '../events/tail';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
-import { resolveHandlerAgent } from '../lib/handler-agent';
+import { handlerAgentName, handlerAppProblem } from '../lib/handler-agent';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
 import type { WorkspaceEvent } from '../../events/envelope';
 
@@ -93,8 +93,17 @@ function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer
   const names = new Map<string, Promise<string>>();
   const verdicts = new Map<string, Promise<string | null>>();
   return async (spec) => {
-    let name = names.get(spec.agent);
-    if (!name) names.set(spec.agent, (name = resolveHandlerAgent(loaded.row, spec.agent)));
+    // An App target runs code: the emitter must be allowed to use that App.
+    if (spec.target?.app) {
+      const app = spec.target.app;
+      let verdict = verdicts.get(`app:${app}`);
+      if (!verdict) verdicts.set(`app:${app}`, (verdict = handlerAppProblem(c, loaded, app).then((problem) => (problem ? `the emitter may not use App "${app}", so it does not run through this handler` : null))));
+      return verdict;
+    }
+    // A pinned handler prompts its pinned session, whose own agent runs.
+    const key = `${spec.agent}|${spec.sessionMode === 'pinned' ? spec.pinnedSessionId : ''}`;
+    let name = names.get(key);
+    if (!name) names.set(key, (name = handlerAgentName(loaded.row, spec)));
     const agent = await name;
     let verdict = verdicts.get(agent);
     if (!verdict) {
@@ -106,6 +115,7 @@ function emitterRunAuthorizer(c: Context<AppEnv>, loaded: Loaded): RunAuthorizer
     return verdict;
   };
 }
+
 
 const HANDLED_STATES = ['handled', 'pending', 'failed', 'skipped', 'ignored'] as const;
 
@@ -156,15 +166,42 @@ const STREAM_HEARTBEAT_MS = 15_000;
 const STREAM_HIGH_WATER_BYTES = 1024 * 1024;
 /** A client that reads nothing for this long is closed; it resumes from its last `id:` with `after`. */
 const STREAM_STALL_MS = 30_000;
+/** Open tails one API process serves per workspace and per person; past either, 429 `too_many_tails`. */
+export const TAILS_PER_WORKSPACE = 32;
+export const TAILS_PER_PERSON = 8;
+// replica-local: each API process caps the tails it serves itself.
+const openTails = new Map<string, number>();
+
+/** Take a tail slot for the workspace and the person, or null when either is full. Release it exactly once. */
+export function takeTailSlot(projectId: string, userId: string): (() => void) | null {
+  const keys = [`w:${projectId}`, `p:${projectId}:${userId}`];
+  if ((openTails.get(keys[0]!) ?? 0) >= TAILS_PER_WORKSPACE || (openTails.get(keys[1]!) ?? 0) >= TAILS_PER_PERSON) return null;
+  for (const key of keys) openTails.set(key, (openTails.get(key) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    for (const key of keys) {
+      const left = (openTails.get(key) ?? 1) - 1;
+      if (left > 0) openTails.set(key, left);
+      else openTails.delete(key);
+    }
+  };
+}
 
 /**
  * A live tail: `data: <event json>` frames from `after`, a comment heartbeat
  * every 15 s, only the events this reader may read. Backpressure: the tail
  * writes only while the client reads (at most STREAM_HIGH_WATER_BYTES queued),
- * and closes a client that stalls for STREAM_STALL_MS.
+ * and closes a client that stalls for STREAM_STALL_MS. One process serves at
+ * most TAILS_PER_WORKSPACE tails of a workspace and TAILS_PER_PERSON of a person.
  */
 function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery): Response {
   const projectId = reader.loaded.row.projectId;
+  const release = takeTailSlot(projectId, reader.loaded.userId);
+  if (!release) {
+    return c.json({ error: 'Too many live event tails are open for this workspace or person; close one, or page with after=', code: 'too_many_tails' }, 429);
+  }
   const encoder = new TextEncoder();
   let cursor = query.after!;
   let closed = false;
@@ -181,6 +218,7 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
             if (closed) return;
             closed = true;
             unsubscribe();
+            release();
             wake?.();
             try {
               controller.close();
@@ -226,6 +264,7 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
         cancel() {
           closed = true;
           unsubscribe();
+          release();
           wake?.();
         },
       },
@@ -290,8 +329,9 @@ export function registerEventsRoutes(): void {
       const auth = await authorize(c, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
       if ('response' in auth) return auth.response as never;
       const days = Math.min(Math.max(Number(c.req.query('days')) || 30, 1), 90);
-      // The route asks project.trigger.read: the reader reads run history (`runs`) and holds that capability.
-      const held = ['runs', 'perm:project.trigger.read'];
+      // The route asks project.trigger.read: the reader holds that capability. A `runs` event reads only for
+      // who may open one of its runs, which a count cannot ask per event: those types are left out.
+      const held = ['perm:project.trigger.read'];
       if (await projectCapabilityAllowed(c, auth.loaded.userId, auth.loaded.row.accountId, auth.loaded.row.projectId, PROJECT_ACTIONS.PROJECT_GITOPS_READ)) held.push('perm:project.gitops.read');
       const types = await eventTypeCounts(auth.loaded.row.projectId, new Date(Date.now() - days * 86_400_000), c.req.query('prefix') || undefined, [...readerAudiences(c, auth.loaded), ...held]);
       return c.json({ types }, 200);

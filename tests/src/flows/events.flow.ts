@@ -156,6 +156,41 @@ flow(
         if (!/id: \d+\.\d+\n/.test(text) || !text.includes(emitted.id)) throw new Error(`the tail did not deliver the event: ${text.slice(0, 400)}`);
       });
 
+      await ctx.step('one person holds at most 8 open tails: the 9th answers 429 too_many_tails, and a closed tail frees its slot', async () => {
+        const auth = ctx.P.OWNER.auth;
+        if (auth.mode !== 'bearer') throw new Error('the owner has no bearer token');
+        await auth.ensureFresh?.();
+        const open = async () => {
+          const controller = new AbortController();
+          const response = await fetch(`${ctx.env.apiUrl}/workspaces/${project.id}/events/stream`, { headers: { authorization: `Bearer ${auth.token}` }, signal: controller.signal });
+          return { response, close: () => controller.abort() };
+        };
+        const tails: Array<Awaited<ReturnType<typeof open>>> = [];
+        try {
+          for (let i = 0; i < 8; i++) {
+            const tail = await open();
+            tails.push(tail);
+            if (tail.response.status !== 200) throw new Error(`tail ${i + 1} answered ${tail.response.status}`);
+          }
+          const ninth = await open();
+          tails.push(ninth);
+          const body = ninth.response.status === 429 ? await ninth.response.json() as { code?: string } : null;
+          if (body?.code !== 'too_many_tails') throw new Error(`the 9th tail answered ${ninth.response.status} ${JSON.stringify(body)}`);
+          tails.shift()!.close();
+          let again = 0;
+          for (const deadline = Date.now() + 5_000; Date.now() < deadline;) {
+            const tail = await open();
+            tails.push(tail);
+            again = tail.response.status;
+            if (again === 200) break;
+            await new Promise((resolve) => setTimeout(resolve, 200));
+          }
+          if (again !== 200) throw new Error(`a tail after one closed answered ${again}`);
+        } finally {
+          for (const tail of tails) tail.close();
+        }
+      });
+
       await ctx.step('ANON → 401', async () => {
         (await ctx.client.as(ctx.P.ANON).get(EVENTS, { params })).status(401);
       });

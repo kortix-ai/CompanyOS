@@ -466,10 +466,9 @@ export async function eventTypeCounts(
   since: Date,
   prefix?: string,
   /**
-   * The grants the reader holds outright: their `user:` grant, `runs` (a trigger
-   * reader reads run history) and each `perm:<action>` they hold. Counts cover
-   * public events and these; a type only session-, thread- or App-scoped
-   * events carry is never named.
+   * The grants the reader holds outright: their `user:` grant and each
+   * `perm:<action>` they hold. Counts cover public events and these; a type
+   * only session-, thread-, App- or run-scoped events carry is never named.
    */
   direct: string[] = [],
 ): Promise<Array<{ type: string; count: number; last_at: string }>> {

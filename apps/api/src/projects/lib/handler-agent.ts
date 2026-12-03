@@ -145,11 +145,24 @@ export async function ownerAppRefusal(project: ProjectRow, ownerUserId: string, 
  * a goal): they may not start, through a handler, an agent they may not run
  * themselves. Memoized per agent for one event.
  */
-export function personRunAuthorizer(project: ProjectRow, userId: string): (spec: { agent: string }) => Promise<string | null> {
+type HandlerSpec = { agent: string; sessionMode?: string | null; pinnedSessionId?: string | null; target?: { app?: string | null } | null };
+
+/** The agent a handler starts: a pinned session's own agent, else its declared one (`default` resolved). */
+export async function handlerAgentName(project: ProjectRow, spec: HandlerSpec): Promise<string> {
+  const pinned = spec.sessionMode === 'pinned' && spec.pinnedSessionId ? await pinnedSessionAgent(project.projectId, spec.pinnedSessionId) : null;
+  return pinned ?? resolveHandlerAgent(project, spec.agent);
+}
+
+export function personRunAuthorizer(project: ProjectRow, userId: string): (spec: HandlerSpec) => Promise<string | null> {
   const verdicts = new Map<string, Promise<string | null>>();
   const actor = actorForUser(userId, project.accountId);
   return async (spec) => {
-    const name = await resolveHandlerAgent(project, spec.agent);
+    // An App target runs code: the author must be allowed to use that App.
+    if (spec.target?.app) {
+      const refusal = await ownerAppRefusal(project, userId, spec.target.app);
+      return refusal ? `the person who wrote this event may not use App "${spec.target.app}", so it does not run through this handler` : null;
+    }
+    const name = await handlerAgentName(project, spec);
     let verdict = verdicts.get(name);
     if (!verdict) {
       verdict = assertActorMayRunAgent(actor, null, project.projectId, name, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE)

@@ -178,9 +178,10 @@ export async function handleTeamsActivity(
 
   // The message is an event once the bot admits its sender (a linked member who may talk here),
   // before it reaches a session. A sender the bot refuses, and a bot command, are never events.
-  const record = (userId: string) =>
+  // It lands in the workspace that delivers it: a follow-up goes to the workspace its thread lives in.
+  const record = (userId: string, deliveredTo: string) =>
     recordChannelMessage(
-      { platform: 'teams', workspaceId: tenantId, threadId: conversationId, projectId, messageId: activity.id },
+      { platform: 'teams', workspaceId: tenantId, threadId: conversationId, projectId: deliveredTo, messageId: activity.id },
       { sender: activity.from?.name ?? activity.from?.id ?? 'unknown', where: activity.conversation?.name ?? conversationScope(activity), text: activity.text ?? '' },
       `teams:${tenantId}:${conversationId}:${activity.id}`,
       { scope: conversationScope(activity), mentioned: isBotMentioned(activity) },

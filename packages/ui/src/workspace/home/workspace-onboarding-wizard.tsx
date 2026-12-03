@@ -34,7 +34,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 
 import { POPULAR_SECTION } from "../../customize/connectors/catalog/connector-categories";
 import { useCatalog } from "../../customize/connectors/catalog/use-catalog";
-import { type CatalogEntry } from "../../customize/connectors/catalog/catalog-entry";
+import { catalogEntryFromDiscover, type CatalogEntry } from "../../customize/connectors/catalog/catalog-entry";
 import { appHref, appRefFromEntry } from "../../customize/connectors/connector-routes";
 import { useTranslations } from "../../i18n";
 import { StepNav } from "../../internal/auth/auth-primitives";
@@ -62,6 +62,8 @@ import {
 import {
   firstOnboardingStep,
   forgetSignupChannel,
+  onboardingAppIds,
+  pickOnboardingApps,
   profileToSave,
   readOnboardingChat,
   useCases,
@@ -207,7 +209,12 @@ function WorkspaceOnboardingWizardState({
               onNext={next}
             />
           ) : (
-            <AppsStep projectId={projectId} apps={apps} finish={finish} />
+            <AppsStep
+              projectId={projectId}
+              useCase={savedProfile.use_case}
+              apps={apps}
+              finish={finish}
+            />
           )}
         </div>
             </div>
@@ -682,12 +689,15 @@ const CHAT_APPS = new Set(["slack", "microsoft-teams", "microsoftteams", "teams"
 const APP_COUNT = 6;
 
 /**
- * The catalogue's first apps, each connected in place from its own row. A row
+ * The apps of the use case the person chose on the first step, then the
+ * catalogue's popular ones, each connected in place from its own row. A row
  * reads "Connected" only from the server's installed profile of that app,
  * matched by kind, never from a profile that only shares its name.
  */
-function AppsStep({ projectId, apps, finish }: {
+function AppsStep({ projectId, useCase, apps, finish }: {
   projectId: string;
+  /** The first step's answer. Without one the step lists the popular apps. */
+  useCase: OnboardingUseCase | undefined;
   apps: AppsView;
   /** The step's one forward action opens the workspace through this. */
   finish: FinishView;
@@ -695,9 +705,26 @@ function AppsStep({ projectId, apps, finish }: {
   const t = useTranslations("workspaceOnboarding");
   const catalog = useCatalog(projectId, "", { enabled: true });
   const popular = catalog.sections.find((section) => section.key === POPULAR_SECTION)?.items;
-  const shown = (popular?.length ? popular : catalog.entries)
-    .filter((entry) => entry.connector.kind !== "kortix" && !CHAT_APPS.has(entry.slug.toLowerCase()))
-    .slice(0, APP_COUNT);
+  // An app the catalogue does not serve to this workspace drops out, and a
+  // popular app takes its row.
+  const forUseCase = useQueries({
+    queries: onboardingAppIds(useCase).map((id) => ({
+      queryKey: ["onboarding-app", projectId, id],
+      queryFn: () => getDiscoverConnector(projectId, id),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+  });
+  const loading = catalog.isLoading || forUseCase.some((query) => query.isPending);
+  const offered = (entries: CatalogEntry[]) =>
+    entries
+      .filter((entry) => entry.connector.kind !== "kortix" && !CHAT_APPS.has(entry.slug.toLowerCase()))
+      .map((entry) => ({ id: entry.key, entry }));
+  const shown = pickOnboardingApps(
+    offered(forUseCase.flatMap((query) => (query.data?.item ? [catalogEntryFromDiscover(query.data.item)] : []))),
+    offered(popular?.length ? popular : catalog.entries),
+    APP_COUNT,
+  ).map(({ entry }) => entry);
   const installedDetails = useQueries({
     queries: shown.map((entry) => ({
       queryKey: ["onboarding-installed", projectId, entry.connector.id, apps.connectors],
@@ -773,7 +800,7 @@ function AppsStep({ projectId, apps, finish }: {
           </AlertActions>
         </Alert>
       ) : null}
-      {catalog.isLoading ? (
+      {loading ? (
         <div aria-label={t("apps.loading")} className="flex flex-col gap-2">
           {Array.from({ length: APP_COUNT }, (_, position) => (
             <Skeleton key={position} className="h-14 w-full" />

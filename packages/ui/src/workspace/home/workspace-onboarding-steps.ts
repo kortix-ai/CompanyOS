@@ -83,6 +83,40 @@ export const useCases: readonly OnboardingUseCase[] = [
   'other',
 ];
 
+/**
+ * The apps each use case meets first on the apps step, by their slug in the
+ * Kortix app catalogue (`apps/api/src/connectors/mcp-apps.ts`), most useful
+ * first. "Something else" names none: it gets the popular apps.
+ */
+const USE_CASE_APPS: Record<OnboardingUseCase, readonly string[]> = {
+  founder: ['gmail', 'google_calendar', 'notion', 'google_drive', 'linear', 'hubspot'],
+  engineering: ['github', 'linear', 'sentry', 'atlassian', 'vercel', 'supabase'],
+  product_design: ['figma', 'linear', 'notion', 'atlassian', 'posthog', 'miro'],
+  sales: ['hubspot', 'gmail', 'google_calendar', 'google_sheets', 'notion', 'google_drive'],
+  marketing: ['hubspot', 'canva', 'webflow', 'google_docs', 'posthog', 'notion'],
+  support: ['intercom', 'gmail', 'linear', 'atlassian', 'notion', 'hubspot'],
+  finance_ops: ['stripe', 'google_sheets', 'airtable', 'paypal', 'gmail', 'google_drive'],
+  hr_recruiting: ['gmail', 'google_calendar', 'google_docs', 'google_sheets', 'notion', 'google_drive'],
+  other: [],
+};
+
+/** The catalogue ids of the apps a use case meets first. Empty with no answer. */
+export function onboardingAppIds(useCase: OnboardingUseCase | undefined): readonly string[] {
+  return (useCase ? USE_CASE_APPS[useCase] : []).map((slug) => `kortix:${slug}`);
+}
+
+/** The step's rows: the use case's apps first, then the popular ones, each app once. */
+export function pickOnboardingApps<App extends { id: string }>(
+  forUseCase: readonly App[],
+  popular: readonly App[],
+  count: number,
+): App[] {
+  const seen = new Set<string>();
+  return [...forUseCase, ...popular]
+    .filter((app) => (seen.has(app.id) ? false : (seen.add(app.id), true)))
+    .slice(0, count);
+}
+
 export const companySizes: readonly OnboardingCompanySize[] = ['1-10', '11-50', '51-200', '201-1000', '1000+'];
 
 /** An app the apps step connects through Composio. */

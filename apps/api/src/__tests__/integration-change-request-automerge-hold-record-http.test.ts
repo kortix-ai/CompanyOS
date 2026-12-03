@@ -49,7 +49,7 @@ interface CrBody {
 }
 
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status).toBe(201);
@@ -107,9 +107,9 @@ describe('what a run stores when it holds', () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
     // The pushed commit fixes kortix.yaml: a check of the tip would merge it.
-    const older = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/older.md': 'older\n' }, builder.branch);
+    const older = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/older.md': 'older\n' }, builder.branch);
     // Straight to the upstream, not through the proxy: no run starts for it and nothing notes it.
-    const tip = world.pushBranch(builder.branch, { 'notes/newer.md': 'newer\n' }, builder.branch);
+    const tip = await world.pushBranch(builder.branch, { 'notes/newer.md': 'newer\n' }, builder.branch);
     const mainBefore = world.tip('main');
     const waits: number[] = [];
     setAutoMergeSleepForTests(async (ms) => void waits.push(ms));
@@ -130,7 +130,7 @@ describe('what a run stores when it holds', () => {
     const cr = await openBroken(builder);
     const before = (await metadataOf(cr.number)).auto_merge;
     // A new head with the same invalid kortix.yaml: its check ends in a hold write.
-    const next = world.pushBranch(builder.branch, { 'notes/next.md': 'next\n' }, builder.branch);
+    const next = await world.pushBranch(builder.branch, { 'notes/next.md': 'next\n' }, builder.branch);
     const notedForNewHolder = 'b'.repeat(40);
     let lostAt: unknown = null;
     beforeHold = async () => {

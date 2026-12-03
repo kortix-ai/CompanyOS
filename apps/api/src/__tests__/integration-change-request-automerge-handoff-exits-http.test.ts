@@ -63,7 +63,7 @@ interface CrBody {
 }
 
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status).toBe(201);
@@ -106,14 +106,14 @@ describe('a head noted in the lease when the holder stops', () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
     // A second head with the same invalid kortix.yaml: its one check holds for a person.
-    const second = world.pushBranch(builder.branch, { 'notes/second.md': 'second\n' }, builder.branch);
+    const second = await world.pushBranch(builder.branch, { 'notes/second.md': 'second\n' }, builder.branch);
     const waits: number[] = [];
     setAutoMergeSleepForTests(async (ms) => void waits.push(ms));
     let fix = '';
     let rowsOfFix = null as unknown[] | null;
     let notedInLease: unknown = null;
     afterRead = async () => {
-      fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
+      fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
       rowsOfFix = await afterPush(builder, fix);
       notedInLease = (await metadataOf(cr.number)).auto_merge_lease?.pending_head;
     };
@@ -135,10 +135,10 @@ describe('a head noted in the lease when the holder stops', () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
     // Two more heads with the same invalid kortix.yaml: each check holds for a person.
-    const first = world.pushBranch(builder.branch, { 'notes/adopt-1.md': '1\n' }, builder.branch);
+    const first = await world.pushBranch(builder.branch, { 'notes/adopt-1.md': '1\n' }, builder.branch);
     let second = '';
     beforeRead = async () => {
-      second = world.pushBranch(builder.branch, { 'notes/adopt-2.md': '2\n' }, builder.branch);
+      second = await world.pushBranch(builder.branch, { 'notes/adopt-2.md': '2\n' }, builder.branch);
       expect(await realStore.noteAutoMergePendingHead(cr.cr_id, second)).toBe(true);
     };
     reads = 0;
@@ -155,11 +155,11 @@ describe('a head noted in the lease when the holder stops', () => {
   test('another run takes the lease between the release and the next take: the head is left for that run', async () => {
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
-    const second = world.pushBranch(builder.branch, { 'notes/still-held.md': 'still held\n' }, builder.branch);
+    const second = await world.pushBranch(builder.branch, { 'notes/still-held.md': 'still held\n' }, builder.branch);
     const mainBefore = world.tip('main');
     let later = '';
     afterRead = async () => {
-      later = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/later.md': 'later\n' }, builder.branch);
+      later = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/later.md': 'later\n' }, builder.branch);
       expect(await realStore.noteAutoMergePendingHead(cr.cr_id, later)).toBe(true);
     };
     afterRelease = async () => {

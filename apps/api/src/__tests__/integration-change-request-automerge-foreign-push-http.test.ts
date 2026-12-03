@@ -109,7 +109,7 @@ function onlyRun(newSha: string): HeldRun {
 
 /** Opens the session's request on an invalid kortix.yaml: the create run holds it for a person. */
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status, JSON.stringify(body)).toBe(201);
@@ -259,7 +259,7 @@ describe('a check merges only the head it was started for', () => {
   test("a request whose head is not the session's own branch never merges by itself", async () => {
     const builder = await world.session('builder', world.MANAGER);
     const branch = `feature-${crypto.randomUUID().slice(0, 8)}`;
-    world.pushBranch(branch, { 'notes/feature.md': 'feature\n' });
+    await world.pushBranch(branch, { 'notes/feature.md': 'feature\n' });
     const mainBefore = world.tip('main');
 
     const res = await world.post(crs(), builder.secret, { title: 'Change', head_ref: branch });

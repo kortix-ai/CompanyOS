@@ -44,6 +44,7 @@ import {
 import { ConfigServedFromVolumeError } from './manifest-io';
 import { resolveManifestPiPackageLists } from './lib/compile-agent-config';
 import { wakeGoalForMergedChangeRequest } from './lib/goal-wake';
+import { CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason, recordServerBranchMove } from './lib/session-foreign-push';
 import { withProjectGitAuth } from './lib/git';
 import type { ProjectRow } from './lib/serializers';
 import {
@@ -73,6 +74,12 @@ export interface MergeCaller {
   isSessionPrincipal: boolean;
   /** The agent grant the auth middleware read (`getAgentGrant`). */
   agentGrant: AgentGrant | null;
+  /**
+   * The Kortix session that merges (`callerKortixSessionId`); null or absent
+   * for a person outside a session. A merge into this session's own branch is
+   * recorded as its own move (lib/session-foreign-push.ts).
+   */
+  sessionId?: string | null;
 }
 
 export interface MergeChangeRequestInput {
@@ -103,6 +110,14 @@ export interface MergeChangeRequestInput {
    * Absent for a person's merge, which checks the tip as it is.
    */
   expectedHeadSha?: string | null;
+  /**
+   * Auto-merge: the tip the origin session's own latest push through Kortix
+   * recorded on its branch; null when none is recorded. Once the branch tip is
+   * the head this check is for, any head but this commit refuses
+   * `CR_AUTOMERGE_FOREIGN_PUSH`: nobody vouches for it. Absent for a person's
+   * merge.
+   */
+  ownPushedTip?: string | null;
   /**
    * Read when the merge lands: false skips the origin session's merge notice
    * (the create response already says `merged`). Default: notify.
@@ -263,6 +278,13 @@ async function checkAttempt(
       }),
       headSha: change.headSha,
     };
+  }
+  // Auto-merge merges only a head the session itself pushed through Kortix.
+  // Checked once the tip is the head this check is for, so a later push of
+  // the session's own still reads as `CR_HEAD_MOVED` above. No head commit on
+  // the refusal: nothing of the change was checked.
+  if (input.ownPushedTip !== undefined && change.headSha !== input.ownPushedTip) {
+    return refuse(409, CR_AUTOMERGE_FOREIGN_PUSH, { error: foreignPushReason(cr.headRef), code: CR_AUTOMERGE_FOREIGN_PUSH });
   }
   const refused = await checkChange(input, projectForGit, change);
   return refused ? { ...refused, headSha: change.headSha } : { change };
@@ -526,6 +548,16 @@ export async function mergeChangeRequest(input: MergeChangeRequestInput): Promis
   const landed = await landMerge(input, projectForGit);
   if (!('result' in landed)) return landed;
   const { change, result } = landed;
+  // The base branch moved. When it is a session's own branch, the move is
+  // recorded before anyone reads that session's next check: the merging
+  // session's own, or a mark on the session it belongs to.
+  await recordServerBranchMove({
+    project: input.project,
+    branch: cr.baseRef,
+    moverSessionId: input.caller.sessionId ?? null,
+    oldSha: result.base_sha_before,
+    newSha: result.base_sha_after,
+  });
 
   const at = new Date().toISOString();
   const secrets = secretMetadata(input, change, at);

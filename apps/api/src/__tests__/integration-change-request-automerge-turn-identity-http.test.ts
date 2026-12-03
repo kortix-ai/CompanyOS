@@ -52,7 +52,7 @@ interface CrBody {
 
 /** Opens the session's request on an invalid kortix.yaml: the create run holds it for a person. */
 async function openBroken(session: Session): Promise<CrBody> {
-  world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
+  await world.pushBranch(session.branch, { 'kortix.yaml': BROKEN });
   const res = await world.post(crs(), session.secret, { title: 'Change', head_ref: session.branch });
   const body = (await res.json()) as CrBody;
   expect(res.status, JSON.stringify(body)).toBe(201);
@@ -105,14 +105,14 @@ describe('a person without project.config.automerge prompts while a holder runs'
     const cr = await openBroken(mine);
     const mainBefore = world.tip('main');
     // Push 1, still invalid, while the token acts as the manager.
-    const first = world.pushBranch(mine.branch, { 'notes/one.md': '1\n' }, mine.branch);
+    const first = await world.pushBranch(mine.branch, { 'notes/one.md': '1\n' }, mine.branch);
     holds.splice(0);
     let rowsOfFix = null as unknown[] | null;
     beforeHold = async (call) => {
       if (call !== 1) return;
       // The editor prompts, and the agent pushes the fix in that turn.
       await prompts(mine, world.EDITOR);
-      const fix = world.pushBranch(mine.branch, { 'kortix.yaml': MANIFEST, 'notes/editor.md': 'asked by the editor\n' }, mine.branch);
+      const fix = await world.pushBranch(mine.branch, { 'kortix.yaml': MANIFEST, 'notes/editor.md': 'asked by the editor\n' }, mine.branch);
       rowsOfFix = await afterPush(mine, fix);
     };
 
@@ -143,7 +143,7 @@ describe('a person without project.config.automerge prompts while a holder runs'
     beforeHold = async (call) => {
       if (call !== 3) return;
       await prompts(mine, world.EDITOR);
-      const fix = world.pushBranch(mine.branch, { 'kortix.yaml': MANIFEST, 'notes/editor-2.md': 'asked by the editor\n' }, mine.branch);
+      const fix = await world.pushBranch(mine.branch, { 'kortix.yaml': MANIFEST, 'notes/editor-2.md': 'asked by the editor\n' }, mine.branch);
       rowsOfFix = await afterPush(mine, fix);
     };
 
@@ -168,14 +168,14 @@ describe('a token that no longer acts for the request stops the run with no writ
     const builder = await world.session('builder', world.MANAGER);
     const cr = await openBroken(builder);
     const mainBefore = world.tip('main');
-    const first = world.pushBranch(builder.branch, { 'notes/first.md': '1\n' }, builder.branch);
+    const first = await world.pushBranch(builder.branch, { 'notes/first.md': '1\n' }, builder.branch);
     holds.splice(0);
     let rowsOfFix = null as unknown[] | null;
     let revoked = false;
     beforeHold = async (call) => {
       if (call !== 1) return;
       // A fix is pushed and noted for the holder; then the token is revoked.
-      const fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
+      const fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/fix.md': 'fix\n' }, builder.branch);
       rowsOfFix = await afterPush(builder, fix);
       revoked = await revokeAccountToken(builder.tokenId, world.project.account_id);
     };
@@ -202,7 +202,7 @@ describe('a token that no longer acts for the request stops the run with no writ
     const cr = await openBroken(builder);
     const before = await metadataOf(cr.number);
     const mainBefore = world.tip('main');
-    const fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/other-token.md': 'x\n' }, builder.branch);
+    const fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/other-token.md': 'x\n' }, builder.branch);
     holds.splice(0);
 
     expect(await afterPush(builder, fix, { tokenId: other.tokenId })).toEqual([]);
@@ -218,7 +218,7 @@ describe('a token that no longer acts for the request stops the run with no writ
     const cr = await openBroken(builder);
     const before = await metadataOf(cr.number);
     const mainBefore = world.tip('main');
-    const fix = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/other-account.md': 'x\n' }, builder.branch);
+    const fix = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST, 'notes/other-account.md': 'x\n' }, builder.branch);
     // The proxy passes the project the token was authorized for. This row
     // names another account, so the token's account is not the project's.
     const project = { ...(await loadProjectRow(world.project.project_id))!, accountId: crypto.randomUUID() };

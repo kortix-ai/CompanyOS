@@ -60,14 +60,14 @@ afterAll(async () => {
 describe('the merge notice', () => {
   test('no notice when the create answer says merged; one notice for a merge after a push', async () => {
     const created = await world.session('builder', world.MANAGER);
-    world.pushBranch(created.branch, { 'notes/notice-create.md': 'create\n' });
+    await world.pushBranch(created.branch, { 'notes/notice-create.md': 'create\n' });
     expect((await open(created.secret, { head_ref: created.branch })).status).toBe('merged');
 
     const pushed = await world.session('builder', world.MANAGER);
-    world.pushBranch(pushed.branch, { 'kortix.yaml': BROKEN, 'notes/notice-push.md': 'push\n' });
+    await world.pushBranch(pushed.branch, { 'kortix.yaml': BROKEN, 'notes/notice-push.md': 'push\n' });
     const cr = await open(pushed.secret, { head_ref: pushed.branch });
     expect(cr.status).toBe('open');
-    const fixed = world.pushBranch(pushed.branch, { 'kortix.yaml': MANIFEST }, pushed.branch);
+    const fixed = await world.pushBranch(pushed.branch, { 'kortix.yaml': MANIFEST }, pushed.branch);
     expect((await afterPush(pushed, pushed.branch, fixed)).map((r) => r.status)).toEqual(['merged']);
 
     const deadline = Date.now() + 5_000;

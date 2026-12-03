@@ -67,7 +67,7 @@ describe('the run checks the pushed commit', () => {
   test('a refused push (the tip stays at the held commit): 2 more attempts 1 s and 3 s apart, the MANIFEST_INVALID hold stays', async () => {
     const builder = await world.session('builder', world.MANAGER);
     expect(builder.credential.kind).toBe('agent_session');
-    world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
+    await world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
     const cr = await open(builder.secret, { head_ref: builder.branch });
     expect(cr.auto_merge).toMatchObject({ code: 'MANIFEST_INVALID', retryable: false });
     const before = ((await world.row(cr.number)).metadata as { auto_merge: unknown }).auto_merge;
@@ -82,7 +82,7 @@ describe('the run checks the pushed commit', () => {
 
   test('a pushed commit that is not on the branch, over a transient hold: CR_HEAD_NOT_PUSHED, retryable, the head the check read', async () => {
     const builder = await world.session('builder', world.MANAGER);
-    const head = world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
+    const head = await world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
     const cr = await open(builder.secret, { head_ref: builder.branch });
     // A transient hold stored before (synthetic): the new outcome replaces it.
     await db
@@ -98,7 +98,7 @@ describe('the run checks the pushed commit', () => {
 
   test('a run that finds the lease taken records nothing and leaves its head for the holder', async () => {
     const builder = await world.session('builder', world.MANAGER);
-    world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
+    await world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
     const cr = await open(builder.secret, { head_ref: builder.branch });
     const before = (await world.row(cr.number)).metadata as Record<string, unknown>;
     const lease = { token: 'another-run', expires_at: new Date(Date.now() + 60_000).toISOString() };
@@ -107,7 +107,7 @@ describe('the run checks the pushed commit', () => {
       .set({ metadata: sql`${changeRequests.metadata} || ${JSON.stringify({ auto_merge_lease: lease })}::jsonb` })
       .where(eq(changeRequests.crId, cr.cr_id));
 
-    const fixed = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
+    const fixed = await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
     expect(await afterPush(builder, builder.branch, fixed)).toEqual([]);
     const after = await world.row(cr.number);
     expect(after.status).toBe('open');
@@ -119,7 +119,7 @@ describe('the run checks the pushed commit', () => {
 describe('only a request the session opened', () => {
   test('a person opens a request naming the session: the session push does not check it; the session opens its own, which merges and carries the person one, not as auto', async () => {
     const builder = await world.session('builder', world.MANAGER);
-    const head = world.pushBranch(builder.branch, { 'notes/carried.md': 'carried\n' });
+    const head = await world.pushBranch(builder.branch, { 'notes/carried.md': 'carried\n' });
     const person = await open(await world.personToken(world.MANAGER), { head_ref: builder.branch, session_id: builder.sessionId });
     expect(person.origin_session_id).toBe(builder.sessionId);
     expect(person.status).toBe('open');
@@ -146,12 +146,12 @@ describe('only a request the session opened', () => {
 describe('a request an automatic merge carried', () => {
   test('keeps its own hold and does not serve merge_mode auto', async () => {
     const builder = await world.session('builder', world.MANAGER);
-    world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
+    await world.pushBranch(builder.branch, { 'kortix.yaml': BROKEN });
     const held = await open(builder.secret, { head_ref: builder.branch });
     expect(held.auto_merge).toMatchObject({ status: 'held', code: 'MANIFEST_INVALID', retryable: false });
     const hold = ((await world.row(held.number)).metadata as { auto_merge: Record<string, unknown> }).auto_merge;
     // The fix, straight to the upstream: no run starts for it.
-    world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
+    await world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
 
     const own = await open(builder.secret, { head_ref: builder.branch });
     expect(own.status).toBe('merged');

@@ -2844,8 +2844,8 @@ export const ChangeRequestSchema = z.object({
        *  `code` and `reason` are null and `retryable` is absent. */
       status: z.enum(['merged', 'held', 'checking']),
       /** `CR_AUTOMERGE_NOT_PERMITTED`, `CR_AUTOMERGE_AGENT_UNGOVERNED`,
-       *  `CR_AUTOMERGE_FOREIGN_PUSH` (someone other than the session pushed
-       *  to its branch: a person decides), `CR_AUTOMERGE_DAILY_LIMIT`,
+       *  `CR_AUTOMERGE_FOREIGN_PUSH` (the branch moved outside the session's
+       *  own pushes through Kortix: a person decides), `CR_AUTOMERGE_DAILY_LIMIT`,
        *  `CR_AUTOMERGE_FAILED`, or the merge route's own refusal code
        *  (`CR_SECRET_DETECTED`, `MANIFEST_INVALID`, `MERGE_CONFLICT`, a
        *  permission denial's code, …). Null when merged. */

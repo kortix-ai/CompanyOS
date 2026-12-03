@@ -117,7 +117,8 @@ export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
         {/* shrink-0 so the glyph keeps its box when the label is long or the
                 sidebar is narrow — the sibling rows wrap their icons the same way. */}
         <span className="shrink-0">
-          <BooksIcon />
+          {/* regular, lighter than the app-wide bold: the Library glyph reads too heavy at bold. */}
+          <BooksIcon weight="regular" />
         </span>
         {label}
       </ProjectNavRow>

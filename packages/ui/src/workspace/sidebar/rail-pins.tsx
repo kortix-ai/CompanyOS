@@ -161,7 +161,7 @@ function usePinnedApps(projectId: string): PinnedPage {
   const href = uiRoutes().apps(projectId);
   if (!visible || !href) return null;
   // The library: Apps and artifacts, named Library.
-  return { href, label: tLibrary('library'), icon: <BooksIcon /> };
+  return { href, label: tLibrary('library'), icon: <BooksIcon weight="regular" /> };
 }
 
 function usePinnedCalendar(projectId: string): PinnedPage {

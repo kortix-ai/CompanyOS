@@ -26043,6 +26043,7 @@
     "callsLabel": "Chamadas para este número",
     "callsAgent": "O agente atende",
     "callsStream": "Transmitir para o servidor do agente",
+    "callsSocket": "Dar ao agente uma URL WebSocket com o áudio da chamada",
     "callsForward": "Encaminhar para outro número",
     "callsVoicemail": "Correio de voz",
     "callsReject": "Recusar a chamada",

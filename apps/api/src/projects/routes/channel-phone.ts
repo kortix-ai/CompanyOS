@@ -69,7 +69,7 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 
 type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'];
 const RENT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function registerChannelPhoneRoutes(): void {
@@ -407,7 +407,7 @@ async function parsePatch(loaded: LoadedProject, body: Record<string, unknown>):
   }
   if (body.inbound_calls !== undefined) {
     if (!INBOUND_CALLS.includes(body.inbound_calls as PhoneInboundCalls)) {
-      return { error: 'inbound_calls is agent, stream, forward, voicemail or reject', code: 'invalid_inbound_calls' };
+      return { error: 'inbound_calls is agent, stream, socket, forward, voicemail or reject', code: 'invalid_inbound_calls' };
     }
     patch.inboundCalls = body.inbound_calls as PhoneInboundCalls;
   }

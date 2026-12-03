@@ -1,6 +1,6 @@
 {
   "id": "9f0555b3-7f7f-490f-971d-6a88618d2d02",
-  "prevId": "25b316a3-b30b-48cc-b9b8-513d546d9d38",
+  "prevId": "6d2e5b0b-fe88-4209-b84c-cde168e264b9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21792,6 +21792,12 @@
         },
         "session_id": {
           "name": "session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "media_host": {
+          "name": "media_host",
           "type": "text",
           "primaryKey": false,
           "notNull": false

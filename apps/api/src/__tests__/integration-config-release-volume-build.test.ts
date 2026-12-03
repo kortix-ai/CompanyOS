@@ -23,7 +23,7 @@ const { knownVolumeOutcome: volumeOutcomeOf } = await import('../config-releases
 const releaseTree = await import('../config-releases/release-tree');
 const { ConfigArchiveTooLargeError, ConfigListTimeoutError, ListBudget, MAX_CONFIG_TAR_BYTES } = await import('../config-releases/release-tree');
 const volumeRelease = await import('../config-releases/volume-release');
-const { __clearVolumeTreesForTests, __setVolumeTreeMemoBudgetForTests, VolumeReleaseTooLargeError, buildVolumeArchive, readVolumeAgentFiles, readVolumeTree, volumeBlobId, volumeReleaseId, volumeSourceCommit, volumeTreeId } = await import('../config-releases/volume-release');
+const { __clearVolumeTreesForTests, __setVolumeListingMemoFilesForTests, __setVolumeTreeMemoBudgetForTests, VolumeReleaseTooLargeError, buildVolumeArchive, readVolumeAgentFiles, readVolumeTree, volumeBlobId, volumeReleaseId, volumeSourceCommit, volumeTreeId } = await import('../config-releases/volume-release');
 const { serveVolumeArchive } = await import('../config-releases/serve-archive');
 const { configArchiveKey } = await import('../config-releases/store');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -342,6 +342,36 @@ describe('a volume build reads only what it ships', () => {
     const second = await buildConfigRelease(w.project, V(2), 'repo-agent:from-volume', { store, noCache: true });
     expect(second.release_id).toMatch(HEX64);
     expect(fake.reads.slice(from).filter((read) => read.route === 'list').length).toBe(0);
+  });
+
+  /** The provider listings of `version` that one more agent build makes, after the release caches (not the listing memo) are cleared. */
+  async function listsOfRebuild(project: TestProject, version: string) {
+    __clearConfigReleaseCachesForTests();
+    const from = fake.reads.length;
+    const release = await buildConfigRelease(project, version, 'agent:from-volume', { store, noCache: true });
+    expect(release.release_id).toMatch(HEX64);
+    return fake.reads.slice(from).filter((read) => read.route === 'list').length;
+  }
+
+  test('the listing memo keeps the last 16 versions: the 17th listed pushes the first out', async () => {
+    const versions = Object.fromEntries(Array.from({ length: 17 }, (_, at) => [V(at + 1), { ...VERSION_1, 'notes/n.md': `Version ${at + 1}.\n` }]));
+    const w = await workspace('crv-r8-listings', true, versions);
+    for (let at = 1; at <= 17; at += 1) await buildConfigRelease(w.project, V(at), 'agent:from-volume', { store, noCache: true });
+    expect(await listsOfRebuild(w.project, V(17))).toBe(0);
+    expect(await listsOfRebuild(w.project, V(1))).toBe(1);
+  });
+
+  test('a listing of more files than its bound is not kept: the next build lists the version again', async () => {
+    const w = await workspace('crv-r9-listing-files', true, { [V(1)]: VERSION_1 });
+    __setVolumeListingMemoFilesForTests(2);
+    try {
+      expect(Object.keys(VERSION_1).length).toBe(3);
+      expect(await listsOfRebuild(w.project, V(1))).toBeGreaterThan(0);
+      // The agent config compiled at V(1) stays memoized; only the file list lists the version again.
+      expect(await listsOfRebuild(w.project, V(1))).toBe(1);
+    } finally {
+      __setVolumeListingMemoFilesForTests();
+    }
   });
 
   test('a volume build keeps its parse and link memos out of the shared git memos', async () => {

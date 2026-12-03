@@ -188,7 +188,7 @@ describe("the archive route's bounds", () => {
 describe('what the route remembers about a version', () => {
   const serve = (project: TestProject, treeId: string, version: string, variant: Parameters<typeof serveVolumeArchive>[3] = null) =>
     serveVolumeArchive(project, treeId, version, variant, { store, publicOverride: null });
-
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   test('an agent the version does not declare is refused before any file of the version is read', async () => {
     const w = await workspace('crv-d1-compile-first', true);
@@ -268,6 +268,45 @@ describe('what the route remembers about a version', () => {
       now += 61_000;
       expect(await ask()).toEqual([503, 'not built', 0]);
       now += 60_000;
+      expect((await ask()).slice(0, 2)).toEqual([200, 'built']);
+    } finally {
+      slow.mockRestore();
+      clock.mockRestore();
+    }
+  });
+
+  test('the busy window doubles to 4 min under its 15 min cap, and a finished build starts it at 1 min again', async () => {
+    const w = await workspace('crv-f3-window', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    __clearConfigReleaseCachesForTests();
+    __clearVolumeTreesForTests();
+    let now = Date.now();
+    const clock = spyOn(Date, 'now').mockImplementation(() => now);
+    const slow = spyOn(releaseTree, 'agentReleaseFilesFrom');
+    /** The route's answer, whether a file list ran, and the provider requests it made; `stop` makes its file list stop on wall time. */
+    const ask = async (stop = false) => {
+      if (stop) slow.mockRejectedValueOnce(new ConfigListTimeoutError());
+      const [lists, requests] = [slow.mock.calls.length, fake.calls.length];
+      const res = await serve(w.project, treeId, V(2), 'agent:from-volume');
+      return [res.status, slow.mock.calls.length > lists ? 'built' : 'not built', fake.calls.length - requests];
+    };
+    try {
+      // Three stops, each past the window before it: 1 min, 2 min, then 4 min.
+      expect((await ask(true)).slice(0, 2)).toEqual([503, 'built']);
+      now += 61_000;
+      expect((await ask(true)).slice(0, 2)).toEqual([503, 'built']);
+      now += 121_000;
+      expect((await ask(true)).slice(0, 2)).toEqual([503, 'built']);
+      now += 3 * 60_000;
+      expect(await ask()).toEqual([503, 'not built', 0]);
+      // Past the 4 min window: a finished build, which ends the window.
+      now += 61_000;
+      expect((await ask()).slice(0, 2)).toEqual([200, 'built']);
+      // The next request must rebuild, not read the stored archive.
+      await settle();
+      store.reset();
+      expect((await ask(true)).slice(0, 2)).toEqual([503, 'built']);
+      now += 61_000;
       expect((await ask()).slice(0, 2)).toEqual([200, 'built']);
     } finally {
       slow.mockRestore();

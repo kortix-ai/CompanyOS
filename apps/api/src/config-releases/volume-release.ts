@@ -253,8 +253,14 @@ type ListedFile = Awaited<ReturnType<typeof readConfigTree>>[number];
 const MAX_MEMO_LISTINGS = 16;
 /** A listing of more files than this is listed again on its next build rather than kept (about 2 MB at ~100 bytes a file). */
 const MAX_MEMO_LISTING_FILES = 20_000;
+let memoListingFiles = MAX_MEMO_LISTING_FILES;
 // replica-local: the listings of the last versions this process listed, per (project, version); a version never changes, so a miss only lists it again.
 const listings = new Map<string, Promise<ListedFile[]>>();
+
+/** For tests: another bound on the files of a kept listing, or the default. */
+export function __setVolumeListingMemoFilesForTests(files?: number): void {
+  memoListingFiles = files ?? MAX_MEMO_LISTING_FILES;
+}
 
 /**
  * The files `version` lists in THIS project's volume, without the leftover
@@ -275,7 +281,7 @@ async function listVersion(project: ConfigStoreProject, version: string) {
     while (listings.size > MAX_MEMO_LISTINGS) listings.delete(listings.keys().next().value!);
     listed.then(
       (entries) => {
-        if (entries.length > MAX_MEMO_LISTING_FILES && listings.get(key) === listed) listings.delete(key);
+        if (entries.length > memoListingFiles && listings.get(key) === listed) listings.delete(key);
       },
       () => {
         if (listings.get(key) === listed) listings.delete(key);

@@ -5,7 +5,7 @@
  *
  * - The `config_release_heads` row names the version; the box env carries the
  *   stand-in `source_commit`; a new box never boots the other config kind,
- *   and a re-provision publishes the served head.
+ *   and the env build of a new session gives the release of the served kind.
  * - One rule decides "served from the volume" for writes and releases; a
  *   failing head read is that failure.
  *
@@ -13,7 +13,7 @@
  */
 import { describe, expect, spyOn, test } from 'bun:test';
 
-const { V, VERSION_1, HEX64, store, rowOf, gitProject, workspace, counted, desired, publishDeps, useVolumeReleaseFixture } = await import('./helpers/config-release-volume');
+const { V, GIT, VERSION_1, HEX64, store, rowOf, gitProject, workspace, counted, desired, publishDeps, useVolumeReleaseFixture } = await import('./helpers/config-release-volume');
 const { eq } = await import('drizzle-orm');
 const { configVolumes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
@@ -97,57 +97,44 @@ describe('publish', () => {
     }
   });
 
-  test('the env build passes the session pin at create, and the served tip on a re-provision', async () => {
-    const calls: Array<{ tip: string | null; servedKind?: string }> = [];
-    const spy = spyOn(publishModule, 'configReleaseEnvForSession').mockImplementation(async (input) => {
-      calls.push({ tip: input.tip, ...(input.servedKind ? { servedKind: input.servedKind } : {}) });
-      return null;
-    });
-    try {
-      for (const flag of [true, false]) {
-        const w = await workspace(`crv-env-kind-${flag}`, flag);
-        const row = await rowOf(w.projectId);
-        const sessionId = await seedSession({ project_id: w.projectId, account_id: row.accountId }, crypto.randomUUID());
-        const build = (configPin: string | null) =>
-          envBuild.buildSessionSandboxEnvVars({
-            accountId: row.accountId, projectId: w.projectId, sessionId, userId: crypto.randomUUID(),
-            repoUrl: row.repoUrl!, baseRef: row.defaultBranch, agentName: flag ? 'from-volume' : 'from-git',
-            defaultBranch: row.defaultBranch, manifestPath: row.manifestPath ?? 'kortix.yaml', projectMetadata: row.metadata, configPin,
-          });
-        calls.length = 0;
-        if (flag) await build(V(1));
-        await build(null);
-        expect([flag, calls]).toEqual([flag, flag ? [{ tip: V(1) }, { tip: V(2) }] : [{ tip: null, servedKind: 'git' }]]);
-      }
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  test('a re-provision on a workspace served from its volume, with the row on an older version, publishes the head', async () => {
-    // The versions differ in a file only: the same compiled config, so the compile check alone would not republish.
-    const w = await workspace('crv-reprovision-older', true, { [V(1)]: VERSION_1, [V(2)]: { ...VERSION_1, 'notes/new.md': 'New.\n' } });
+  test('the env build gives the release of the served kind: the pin at create, the volume head on a re-provision, git with the flag off', async () => {
     const deps = publishDeps();
-    // The row names V(1); the volume head is V(2).
-    expect(await publishConfigRelease(w.project, 'main', null, publishDeps({ resolveTip: async () => V(1) }))).toBe('published');
-    expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(1));
-    const publishes: Array<Promise<unknown>> = [];
-    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
-      publishes.push(rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, deps)));
-    });
-    try {
-      const row = await rowOf(w.projectId);
-      const sessionId = await seedSession({ project_id: w.projectId, account_id: row.accountId }, crypto.randomUUID());
-      await envBuild.buildSessionSandboxEnvVars({
-        accountId: row.accountId, projectId: w.projectId, sessionId, userId: crypto.randomUUID(),
-        repoUrl: row.repoUrl!, baseRef: row.defaultBranch, agentName: 'from-volume',
-        defaultBranch: row.defaultBranch, manifestPath: row.manifestPath ?? 'kortix.yaml', projectMetadata: row.metadata, configPin: null,
+    /** One env build of a new session, its config release env, and the head row after the publishes it started. */
+    const provision = async (projectId: string, configPin: string | null, agentName = 'from-volume') => {
+      const publishes: Array<Promise<unknown>> = [];
+      const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((id, ref, commit) => {
+        publishes.push(rowOf(id).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, deps)));
       });
-      await Promise.all(publishes);
-      expect([publishes.length, (await readReleaseHead(w.projectId, 'main'))!.sourceCommit]).toEqual([1, V(2)]);
-    } finally {
-      publish.mockRestore();
-    }
+      try {
+        const row = await rowOf(projectId);
+        const sessionId = await seedSession({ project_id: projectId, account_id: row.accountId }, crypto.randomUUID());
+        const env = await envBuild.buildSessionSandboxEnvVars({
+          accountId: row.accountId, projectId, sessionId, userId: crypto.randomUUID(),
+          repoUrl: row.repoUrl!, baseRef: row.defaultBranch, agentName,
+          defaultBranch: row.defaultBranch, manifestPath: row.manifestPath ?? 'kortix.yaml', projectMetadata: row.metadata, configPin,
+        });
+        await Promise.all(publishes);
+        return { release: 'KORTIX_CONFIG_RELEASE' in env, publishes: publishes.length, row: (await readReleaseHead(projectId, 'main'))!.sourceCommit };
+      } finally {
+        publish.mockRestore();
+      }
+    };
+
+    // Flag on: the row names V(1), the volume head is V(2). The versions differ in a file only:
+    // the same compiled config, so the compile check alone would not republish.
+    const on = await workspace('crv-env-on', true, { [V(1)]: VERSION_1, [V(2)]: { ...VERSION_1, 'notes/new.md': 'New.\n' } });
+    expect(await publishConfigRelease(on.project, 'main', null, publishDeps({ resolveTip: async () => V(1) }))).toBe('published');
+    // Session create pins V(1): the row serves, nothing to publish.
+    expect(await provision(on.projectId, V(1))).toEqual({ release: true, publishes: 0, row: V(1) });
+    // A re-provision has no pin: the V(1) row (same kind) serves while a publish moves it to the head.
+    expect(await provision(on.projectId, null)).toEqual({ release: true, publishes: 1, row: V(2) });
+
+    // Flag off, the row still names a volume version (published while the flag was on): no env, a publish of git.
+    // The version holds the git files: the same compiled config, so only the kind check refuses the row.
+    const off = await workspace('crv-env-off', false, { [V(1)]: GIT });
+    expect(await publishConfigRelease({ ...off.project, metadata: { experimental: { config_volume: true } } }, 'main', null, deps)).toBe('published');
+    expect((await readReleaseHead(off.projectId, 'main'))!.sourceCommit).toBe(V(1));
+    expect(await provision(off.projectId, null, 'from-git')).toEqual({ release: false, publishes: 1, row: off.sha });
   });
 });
 

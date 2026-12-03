@@ -22,7 +22,7 @@
  */
 import { projectTriggerExecutions, projectTriggerRuntime, workspaceEvents } from '@kortix/db';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
-import { EVENT_MAX_DEPTH, anyGlobMatches, globMatches, type WorkspaceEvent } from '../../events/envelope';
+import { EVENT_MAX_DEPTH, globMatches, type WorkspaceEvent } from '../../events/envelope';
 import { db } from '../../shared/db';
 import { isAppPlatformEventName } from '../lib/app-platform-events';
 import {
@@ -73,16 +73,26 @@ export async function loadMatchedHandlers(projectId: string): Promise<Handler[]>
 
 // ── `type: log` ─────────────────────────────────────────────────────────────
 
+/** Kortix's own report about an App: `app.<slug>.silent|recovered|crashed`. */
+const APP_REPORT_TYPE = /^app\.[a-z0-9_-]+\.(silent|recovered|crashed)$/;
+
 /**
  * True when the event is one the trigger names: a type glob, then the source
  * and subject globs. Kortix's own report about an App (`app.<slug>.crashed`,
- * data `platform: true`) reaches only a trigger that names that exact type:
- * `app.<slug>.*` hears the App, not what Kortix says about it.
+ * data `platform: true`) reaches only a trigger that names that exact type,
+ * and such a trigger hears nothing else: `app.<slug>.*` hears the App, an App's
+ * own event named `crashed` included, never what Kortix says about it.
  */
 export function logTriggerMatches(spec: Pick<GitTriggerSpec, 'log'>, event: Pick<WorkspaceEvent, 'type' | 'source' | 'subject'> & { data?: unknown }): boolean {
   const log = spec.log;
-  if (!log || !anyGlobMatches(log.types, event.type)) return false;
-  if ((event.data as { platform?: unknown } | undefined)?.platform === true && !log.types.includes(event.type)) return false;
+  if (!log) return false;
+  // Kortix sets `platform` outside the App's payload: an App cannot forge it.
+  const platform = (event.data as { platform?: unknown } | undefined)?.platform === true;
+  // An App may post its own `crashed`: a trigger that names Kortix's report type exactly hears only Kortix.
+  const reportType = APP_REPORT_TYPE.test(event.type);
+  const named = log.types.some((type) =>
+    type === event.type ? !reportType || platform : !platform && globMatches(type, event.type));
+  if (!named) return false;
   if (log.source && !globMatches(log.source, event.source)) return false;
   if (log.subject && !globMatches(log.subject, event.subject ?? '')) return false;
   return true;

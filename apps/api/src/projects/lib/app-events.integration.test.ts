@@ -211,10 +211,15 @@ test("an Event trigger on an App's events (app.<slug>.*) hears its posts and tes
   const listed = await listAppEventLog({ projectId: project.project_id, appId: ledger!.appId, limit: 10, eventId: 'test-l1' });
   expect(listed.events.map((e) => [e.id, e.test, e.trigger])).toEqual([['test-l1', true, 'ledger-events']]);
 
+  // The App's own event named `crashed` is the App speaking: app.ledger.* hears it, the repair trigger does not.
+  expect(await ingest('ledger', [{ name: 'crashed', id: 'own-crash-1', data: { forged: true } }])).toMatchObject({ accepted: 1 });
+  expect(await runsOf('ledger-crash')).toEqual([]);
+  expect(await runsOf('ledger-events')).toHaveLength(3);
+
   // Kortix's report about the App: only the trigger that names it exactly.
   await emitAppPlatformEvent({ projectId: project.project_id, appSlug: 'ledger', name: 'kortix.app.crashed', id: 'crashed:ledger-1', data: { restarts: 3 } });
   expect((await runsOf('ledger-crash')).map((run) => (run.payload as { event?: { type?: string } }).event?.type)).toEqual(['app.ledger.crashed']);
-  expect(await runsOf('ledger-events')).toHaveLength(2);
+  expect(await runsOf('ledger-events')).toHaveLength(3);
 });
 
 test("an App's log is the App's own: an App that takes a deleted App's slug reads none of its events or test runs", async () => {

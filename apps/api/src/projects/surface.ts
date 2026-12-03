@@ -46,6 +46,12 @@ export {
   type GitProxyAuth,
 } from './lib/git';
 
+// Auto-merge after a session's push, the tip a session's own accepted push
+// records, and the mark a push by anyone else to a session's branch leaves
+// (consumed by ../git-proxy).
+export { autoMergeAfterPush } from './change-request-automerge';
+export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
+
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
 

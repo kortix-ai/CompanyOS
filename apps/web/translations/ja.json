@@ -22406,14 +22406,14 @@
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "このワークスペースのデータをEU内に保ちます。EU外にデータを送る機能はオフになります。 モデルは使えます。データの送信先はモデルの設定によって決まります。",
+    "description": "このワークスペースのサンドボックスとファイルをEU内に保ち、ComposioとPipedreamのコネクタをオフにします。モデル、チャンネル、ウェブ検索、音声入力、プッシュ通知は、米国のサービスを経由して引き続き使えます。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
     "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "ComposioとPipedreamのコネクタ、チャンネル、ウェブ検索、音声入力、プッシュ通知が、このワークスペースの全員に対してオフになります。すべてのモデルとプロバイダーは引き続き使えます。データの送信先は設定によって決まります。",
+    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してComposioとPipedreamのコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、プッシュ通知は、米国のサービスを経由して引き続き使えます。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
-    "disableDescription": "すべての機能が再び使えるようになり、このワークスペースの新しい作業がEU外にデータを送る可能性があります。",
+    "disableDescription": "ComposioとPipedreamのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
     "disableConfirm": "オフにする",
     "enabledToast": "EUデータ境界をオンにしました",
     "disabledToast": "EUデータ境界をオフにしました",
@@ -22461,7 +22461,7 @@
       },
       "dictation": {
         "name": "音声入力",
-        "blocked": "音声入力はオフです。音声サービスが米国で動作するためです。",
+        "depends": "音声入力は引き続き使えます。音声サービスは米国で稼働します。",
         "open": "米国の音声サービスで動作します。"
       },
       "connectors": {
@@ -22471,17 +22471,17 @@
       },
       "channels": {
         "name": "チャンネル",
-        "blocked": "Slack、Microsoft Teams、Telegram、Discord、メール。",
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、メールは引き続き使えます。メッセージは米国のサービスを経由します。",
         "open": "Slack、Microsoft Teams、Telegram、Discord、メールは米国で稼働します。"
       },
       "web_search": {
         "name": "ウェブ検索",
-        "blocked": "エージェントは組み込みのウェブ検索とページ読み取りを使えません。",
+        "depends": "エージェントは米国のサービスを経由して、引き続きウェブ検索とページの読み取りができます。",
         "open": "米国のサービスを経由します。"
       },
       "push_notifications": {
         "name": "プッシュ通知",
-        "blocked": "メールとアプリ内の通知は引き続き届きます。",
+        "depends": "米国のサービスを経由して引き続き送信されます。",
         "open": "米国のサービスを経由して送信されます。"
       }
     }
@@ -27699,7 +27699,9 @@
       "description": "ワークスペースは、会社が Kortix と働く場所です。メンバー、エージェント、そして彼らが作るすべてがここにあります。",
       "submit": "ワークスペースを作成",
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
-      "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。"
+      "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
+      "euDataBoundary": "このワークスペースのデータをEU内に保つ",
+      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",

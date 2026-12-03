@@ -15,6 +15,7 @@ import { sweepAppVolumes } from '../apps/volumes';
 import { reclaimAppSiteBlobs } from '../apps/static-site';
 import { type GitBackedProject, deleteRemoteSessionBranch } from './git';
 import { retireMonitorBoxes } from './lib/monitor-retire';
+import { SESSION_PUSHED_TIP_KEY } from './lib/session-foreign-push';
 import { purgeFiredAppRuns } from './lib/app-runs';
 import { SESSION_DELETE_ROWS_DAYS } from './session-log-purge';
 import { purgeExpiredTriggerRuns } from './trigger-execution-store';
@@ -257,7 +258,10 @@ export async function sweepExpiredSessionBranches(now = new Date()): Promise<{
         .update(projectSessions)
         .set({
           // Merged in SQL: the content purge may have emptied the metadata since the read.
-          metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify({
+          // The branch is gone, so the session's pushed tip goes too: a resumed
+          // session's next push creates the branch again and is its first
+          // recorded push (lib/session-foreign-push.ts). The foreign mark stays.
+          metadata: sql`(coalesce(${projectSessions.metadata}, '{}'::jsonb) - ${SESSION_PUSHED_TIP_KEY}::text) || ${JSON.stringify({
             branch_gc: { deleted_at: now.toISOString(), branch_name: row.branchName, remote_deleted: remoteDeleted },
           })}::jsonb`,
           // No updatedAt: clients read it as the last activity of a session

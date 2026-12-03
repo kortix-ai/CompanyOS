@@ -22406,14 +22406,14 @@
   },
   "dataBoundary": {
     "label": "Límite de datos de la UE",
-    "description": "Mantiene los datos de este workspace en la UE. Las funciones que envían datos fuera de la UE se desactivan. Los modelos siguen activos: adónde van sus datos depende de cómo los configures.",
+    "description": "Mantiene las sandboxes y los archivos de este workspace en la UE y desactiva los conectores de Composio y Pipedream. Los modelos, los canales, la búsqueda web, el dictado y las notificaciones push siguen funcionando a través de servicios en Estados Unidos.",
     "noPermissionDescription": "Mantiene los datos de este workspace en la UE. Solo los propietarios y administradores del workspace pueden cambiarlo.",
     "modelsNoticeTitle": "La frontera de datos de la UE está activada",
     "enableTitle": "¿Activar el límite de datos de la UE?",
-    "enableDescription": "Los conectores de Composio y Pipedream, los canales, la búsqueda web, el dictado y las notificaciones push se desactivan para todos en este workspace. Todos los modelos y proveedores siguen funcionando: adónde van sus datos depende de cómo los configures.",
+    "enableDescription": "Las sandboxes y los archivos se quedan en la UE, y los conectores de Composio y Pipedream se desactivan para todos en este workspace. Los modelos, los canales, la búsqueda web, el dictado y las notificaciones push siguen funcionando a través de servicios en Estados Unidos.",
     "enableConfirm": "Activar",
     "disableTitle": "¿Desactivar el límite de datos de la UE?",
-    "disableDescription": "Todas las funciones vuelven a funcionar, y el trabajo nuevo en este workspace puede enviar datos fuera de la UE.",
+    "disableDescription": "Los conectores de Composio y Pipedream vuelven a funcionar, y las nuevas sandboxes y archivos pueden crearse fuera de la UE.",
     "disableConfirm": "Desactivar",
     "enabledToast": "Límite de datos de la UE activado",
     "disabledToast": "Límite de datos de la UE desactivado",
@@ -22461,7 +22461,7 @@
       },
       "dictation": {
         "name": "Dictado",
-        "blocked": "La entrada de voz está desactivada: su servicio de voz se ejecuta en Estados Unidos.",
+        "depends": "La entrada por voz sigue funcionando. Su servicio de voz funciona en Estados Unidos.",
         "open": "Se ejecuta en un servicio de voz en Estados Unidos."
       },
       "connectors": {
@@ -22471,17 +22471,17 @@
       },
       "channels": {
         "name": "Canales",
-        "blocked": "Slack, Microsoft Teams, Telegram, Discord y correo electrónico.",
+        "depends": "Slack, Microsoft Teams, Telegram, Discord y el correo electrónico siguen funcionando. Sus mensajes pasan por servicios en Estados Unidos.",
         "open": "Slack, Microsoft Teams, Telegram, Discord y el correo electrónico funcionan en Estados Unidos."
       },
       "web_search": {
         "name": "Búsqueda web",
-        "blocked": "Los agentes no pueden usar la búsqueda web ni el lector de páginas integrados.",
+        "depends": "Los agentes siguen buscando en la web y leyendo páginas, a través de servicios en Estados Unidos.",
         "open": "Funciona a través de servicios en Estados Unidos."
       },
       "push_notifications": {
         "name": "Notificaciones push",
-        "blocked": "Las notificaciones por correo y en la app siguen llegando.",
+        "depends": "Se siguen enviando, a través de servicios en Estados Unidos.",
         "open": "Se envían a través de servicios en Estados Unidos."
       }
     }
@@ -27699,7 +27699,9 @@
       "description": "Un espacio de trabajo es donde tu empresa trabaja con Kortix: personas, agentes y todo lo que crean.",
       "submit": "Crear espacio de trabajo",
       "restricted": "Este servidor solo crea espacios de trabajo para personas invitadas. Pide a un administrador que invite a {email}.",
-      "freeCreditsRule": "Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales."
+      "freeCreditsRule": "Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales.",
+      "euDataBoundary": "Mantener los datos de este workspace en la UE",
+      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio y Pipedream están desactivados. Puedes cambiarlo más tarde en Seguridad."
     },
     "settings": {
       "title": "Configuración del espacio de trabajo",

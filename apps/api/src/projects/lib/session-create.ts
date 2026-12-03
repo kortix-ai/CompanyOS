@@ -102,6 +102,7 @@ import { projectSessionMetadataMerge } from './session-metadata-merge';
 import { transitionSession } from '../session-lifecycle/status-transitions';
 import { mergeSessionSandboxEnv, parseSessionRuntimeContext, reservedRuntimeContextRefusal } from './session-runtime-context';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { servedConfigVolumeHead } from './config-volume-head';
 import { AGENT_CHAT_CONTEXT_KEY, startsAgentChat } from './agent-directory';
 import { FRONT_THREAD_CONTEXT_KEY, FRONT_THREAD_METADATA_KEY, sessionIsFrontThread, sessionSpaceAgents, spaceRosterAllows, startsFrontThread } from './front-thread';
 import { SPACE_WATCHER_SOURCE, WATCHER_CONTEXT_KEY } from './space-watch/keys';
@@ -317,6 +318,14 @@ type ValidatedSessionConnectorBindings = Extract<
 >['bindings'];
 type PendingPromptConversion = ReturnType<typeof convertPendingPromptToInboxRow>;
 type SessionCreateMetadata = ReturnType<typeof buildSessionCreateMetadata>['metadata'];
+
+/**
+ * `project_sessions.metadata.config_version`: the config volume version id
+ * (`vc_…`) a session created on a workspace served from its config volume
+ * reads its config at. Absent for a session git serves.
+ */
+export const SESSION_CONFIG_VERSION_KEY = 'config_version';
+
 
 
 /**
@@ -1403,6 +1412,8 @@ function buildSessionCreateMetadata(params: {
   sandboxSlug: string;
   /** Filed into a space: the first prompt is stored for the channel timeline. */
   filed: boolean;
+  /** {@link SESSION_CONFIG_VERSION_KEY}: null for a session git serves. */
+  configVersion: string | null;
   workspaceVolume: WorkspaceVolume | null;
 }) {
   const {
@@ -1530,6 +1541,10 @@ function buildSessionCreateMetadata(params: {
       initiator_actor_id: auditAttribution.initiatorActorId,
       delegation_depth: auditAttribution.delegationDepth,
     },
+    // Last, so a caller's own `metadata.config_version` never stands: only a
+    // session on a workspace served from its config volume carries the key
+    // (undefined is dropped when the row is written).
+    [SESSION_CONFIG_VERSION_KEY]: params.configVersion ?? undefined,
   };
   return { initiator, metadata };
 }
@@ -1765,6 +1780,8 @@ async function provisionCreatedSession(params: {
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
   sandboxSlug: string;
   network: EnvironmentNetwork | null;
+  /** {@link SESSION_CONFIG_VERSION_KEY}: the compile's pin. Null: the compile reads `baseRef`. */
+  configVersion: string | null;
 }): Promise<void> {
   const {
     input,
@@ -1781,6 +1798,7 @@ async function provisionCreatedSession(params: {
     initialTurn,
     sandboxSlug,
     network,
+    configVersion,
   } = params;
   const { project, userId, body } = input;
   const tl = new ProvisionTimeline(sessionId, 'session-create');
@@ -1804,6 +1822,8 @@ async function provisionCreatedSession(params: {
       platformMetaAgent,
       defaultBranch: project.defaultBranch,
       manifestPath: project.manifestPath,
+      projectMetadata: project.metadata,
+      configPin: configVersion,
       repositoryAccess,
     })
       .then((envVars) => {
@@ -1856,6 +1876,8 @@ async function provisionCreatedSession(params: {
         defaultBranch: project.defaultBranch,
         manifestPath: project.manifestPath,
         gitAuthToken: null,
+        // The config store decides the `config_volume` flag from it with no query.
+        metadata: project.metadata,
       },
       resolveGitProject: async () => projectWithGitAuthPromise,
       baseRef,
@@ -2061,6 +2083,9 @@ export async function createProjectSession(input: {
       : [];
   const agent = await resolveSessionAgent({ input, projectId, channelAgents });
   if (agent.error) return { error: agent.error };
+  // The session's config pin: the volume head for a workspace served from its
+  // config volume, none for git (no read at all while the flag is off).
+  const configVersion = await servedConfigVolumeHead(project);
   const { loadedAgents, projectDefaultAgent, agentName, platformMetaAgent, repositoryAccess } = agent;
   const colleagueAccessCheck = await checkColleagueAccessForCreate({ input, projectId, colleague: agent.myKortixColleague });
   if (colleagueAccessCheck.error) return { error: colleagueAccessCheck.error };
@@ -2188,6 +2213,7 @@ export async function createProjectSession(input: {
     repositoryAccess,
     sandboxSlug,
     filed: requestedSpace.filed,
+    configVersion,
     // Only a Platinum session box mounts it. An unrecorded open is deleted.
     workspaceVolume: providerName === 'platinum' && !isMyKortixSandboxSlug(sandboxSlug) ? workspaceVolume : null,
   });
@@ -2355,6 +2381,7 @@ export async function createProjectSession(input: {
     initialTurn,
     sandboxSlug,
     network,
+    configVersion,
   });
 
   return {

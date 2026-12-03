@@ -16,6 +16,10 @@ locals {
   last_7d  = { date_from = "-7d" }
   last_30d = { date_from = "-30d" }
   last_90d = { date_from = "-90d" }
+  # Distinct workspaces: a usage summary is one event per workspace and day.
+  workspaces = "count(distinct properties.project_id)"
+  # Who made a trigger: the manifest sync has no actor.
+  actor_or_manifest = "if(properties.via = 'manifest', 'kortix.yaml', properties.actor)"
   # A completed turn that worked. Failed turns (no model, plan refusal) also fire turn_completed.
   turn_ok = {
     kind       = "EventsNode"
@@ -882,22 +886,289 @@ locals {
 
     adoption = {
       name        = "Kortix · Setup & adoption"
-      description = "Which capabilities accounts actually wire up, and where billing gates bite."
-      intro       = "## Setup & adoption\nConnectors, secrets, triggers, apps, feature flags, and the billing funnel. One row per capability."
+      description = "How workspaces use triggers, connectors, apps and artifacts, who does the work (a person, their agent, or an automation), and where billing gates bite."
+      intro       = "## Setup & adoption\nAgents do most setup work, so most tiles read the daily usage summaries (`*_usage_daily`, one per workspace and day, sent at 02:00 UTC for the day before) and count every path: the web, the CLI, an agent, a kortix.yaml edit. Event tiles say who acted: `person`, `agent` (in a session a person started, counted for that person) or `automation` (a trigger, a channel or the system). Data starts with the release after v0.16.11; the first run backfills 30 days of summaries."
       insights = [
         {
-          key         = "connectors"
-          name        = "Connectors connected"
-          description = "connector_connected per week by provider (composio, mcp, …). The connector slug is a customer-chosen name and is never sent."
+          key         = "feature_use"
+          name        = "Workspaces using each feature (weekly)"
+          description = "Distinct workspaces per week with at least one trigger run, connector call, app deploy (by a person or an agent) or published artifact. From the daily usage summaries."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              interval           = "week"
+              series = [
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Ran a trigger", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "runs", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Called a connector", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "calls", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "Deployed an app", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "deploys", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "artifact_usage_daily", name = "artifact_usage_daily", custom_name = "Published an artifact", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "published", value = 0, operator = "gt", type = "event" }] },
+              ]
+              trendsFilter = { display = "ActionsLineGraph" }
+            }
+          }
+        },
+        {
+          key         = "feature_setup"
+          name        = "Workspaces with each feature set up (daily)"
+          description = "Distinct workspaces at the end of each day with an enabled trigger (built-in reflectors and session reminders excluded), an installed connector (the workspace computer excluded), a running app, or an artifact. State counts ride on the latest day's summary only."
           query = {
             kind = "InsightVizNode"
             source = {
               kind               = "TrendsQuery"
               filterTestAccounts = true
               dateRange          = local.last_30d
-              series             = [{ kind = "EventsNode", event = "connector_connected", name = "connector_connected", math = "total" }]
-              breakdownFilter    = { breakdown = "provider", breakdown_type = "event" }
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Enabled trigger", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "enabled", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Installed connector", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "installed", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "Running app", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "apps_running", value = 0, operator = "gt", type = "event" }] },
+                { kind = "EventsNode", event = "artifact_usage_daily", name = "artifact_usage_daily", custom_name = "Has an artifact", math = "hogql", math_hogql = local.workspaces, properties = [{ key = "artifacts", value = 0, operator = "gt", type = "event" }] },
+              ]
+              trendsFilter = { display = "ActionsLineGraph" }
+            }
+          }
+        },
+        {
+          key         = "triggers"
+          name        = "Trigger runs by outcome"
+          description = "Per day, from trigger_usage_daily: runs that succeeded, failed (the session ended in error), never started (dead-lettered, failed or refused before a session), or were skipped. Built-in reflector triggers are excluded."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Succeeded", math = "sum", math_property = "succeeded" },
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Failed", math = "sum", math_property = "failed" },
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Never started", math = "sum", math_property = "not_started" },
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Skipped", math = "sum", math_property = "skipped" },
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "trigger_refused"
+          name        = "Trigger runs refused: no credits, no model"
+          description = "Per day, from trigger_usage_daily: runs the billing gate refused (out of credits) and runs whose model is not available to the account. Both are part of \"Never started\"."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Out of credits", math = "sum", math_property = "no_credits" },
+                { kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Model not available", math = "sum", math_property = "no_model" },
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "trigger_kinds"
+          name        = "Trigger runs by kind"
+          description = "sum(trigger_usage_daily.runs) per week by kind: cron, webhook, event, reminder (a session's own reminder), manual, app, change_request, monitor."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              interval           = "week"
+              series             = [{ kind = "EventsNode", event = "trigger_usage_daily", name = "trigger_usage_daily", custom_name = "Runs", math = "sum", math_property = "runs" }]
+              breakdownFilter    = { breakdown = "kind", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "triggers_created"
+          name        = "Triggers created, by who"
+          description = "trigger_created per week. `kortix.yaml`: a trigger that appeared when the manifest synced (an agent or a person edited the file). `person` / `agent` / `automation`: the triggers API."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              interval           = "week"
+              series             = [{ kind = "EventsNode", event = "trigger_created", name = "trigger_created", math = "total" }]
+              breakdownFilter    = { breakdown = local.actor_or_manifest, breakdown_type = "hogql" }
+              trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "connectors"
+          name        = "Connector calls by outcome"
+          description = "Per day, from connector_usage_daily: calls that succeeded, were denied by policy, failed, or waited for a person's approval."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "OK", math = "sum", math_property = "ok" },
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Denied", math = "sum", math_property = "denied" },
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Error", math = "sum", math_property = "error" },
+                { kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Needs approval", math = "sum", math_property = "approval" },
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "connector_apps"
+          name        = "Connector calls by app (30 days)"
+          description = "sum(connector_usage_daily.calls) by app. The app is our catalog id (gmail, linear, slack). `custom`: a server or API the customer named. `other`: an app fewer than 3 accounts use. A connector's slug, name and URL are never sent."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series             = [{ kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Calls", math = "sum", math_property = "calls" }]
+              breakdownFilter    = { breakdown = "app", breakdown_type = "event", breakdown_limit = 20 }
+              trendsFilter       = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "connectors_added"
+          name        = "Connectors added by app (30 days)"
+          description = "sum(connector_usage_daily.added) by app: every path, including connectors an agent writes into kortix.yaml. The workspace computer is excluded."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series             = [{ kind = "EventsNode", event = "connector_usage_daily", name = "connector_usage_daily", custom_name = "Added", math = "sum", math_property = "added" }]
+              breakdownFilter    = { breakdown = "app", breakdown_type = "event", breakdown_limit = 20 }
+              trendsFilter       = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "connector_funnel"
+          name        = "Connector added → connected (1 day)"
+          description = "People who added a connector through the API (web, CLI or their agent) and finished connecting it (OAuth or a credential) within a day. Connectors from kortix.yaml are not in this funnel."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "FunnelsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series = [
+                { kind = "EventsNode", event = "connector_added", name = "connector_added" },
+                { kind = "EventsNode", event = "connector_connected", name = "connector_connected" },
+              ]
+              funnelsFilter = {
+                funnelVizType            = "steps"
+                funnelWindowInterval     = 1
+                funnelWindowIntervalUnit = "day"
+              }
+            }
+          }
+        },
+        {
+          key         = "apps"
+          name        = "App deploys by who"
+          description = "Per week, from app_usage_daily: deploys an agent made, deploys a person made, and platform refreshes (a new runtime for an app that already runs)."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              interval           = "week"
+              series = [
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "By an agent", math = "sum", math_property = "by_agent" },
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "By a person", math = "sum", math_property = "by_person" },
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "Platform refresh", math = "sum", math_property = "refreshes" },
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "app_outcomes"
+          name        = "App deploys: live vs failed"
+          description = "Per day, from app_usage_daily: deploys by a person or an agent that went live, and those that failed. Platform refreshes are not counted."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "Live", math = "sum", math_property = "ready" },
+                { kind = "EventsNode", event = "app_usage_daily", name = "app_usage_daily", custom_name = "Failed", math = "sum", math_property = "failed" },
+              ]
+              trendsFilter = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "artifacts"
+          name        = "Artifacts published, by who"
+          description = "artifact_published per day by actor: a person, their agent, or an automation (a trigger or channel session)."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [{ kind = "EventsNode", event = "artifact_published", name = "artifact_published", math = "total" }]
+              breakdownFilter    = { breakdown = "actor", breakdown_type = "event" }
+              trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "artifact_kinds"
+          name        = "Artifacts published by kind (30 days)"
+          description = "artifact_published by kind: doc, page, deck, sheet, design and the rest."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              series             = [{ kind = "EventsNode", event = "artifact_published", name = "artifact_published", math = "total" }]
+              breakdownFilter    = { breakdown = "kind", breakdown_type = "event" }
+              trendsFilter       = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "artifact_reach"
+          name        = "Artifacts shared and read by others"
+          description = "Per week: artifact_shared (sharing widened or people added), artifact_viewed (a person opened someone else's artifact; once per person, artifact and day) and the distinct people who did."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              interval           = "week"
+              series = [
+                { kind = "EventsNode", event = "artifact_shared", name = "artifact_shared", custom_name = "Shared", math = "total" },
+                { kind = "EventsNode", event = "artifact_viewed", name = "artifact_viewed", custom_name = "Opened by others", math = "total" },
+                { kind = "EventsNode", event = "artifact_viewed", name = "artifact_viewed", custom_name = "Readers", math = "dau" },
+              ]
+              trendsFilter = { display = "ActionsLineGraph" }
             }
           }
         },
@@ -914,41 +1185,6 @@ locals {
               interval           = "day"
               series             = [{ kind = "EventsNode", event = "secret_created", name = "secret_created", math = "total" }]
               breakdownFilter    = { breakdown = "name_kind", breakdown_type = "event" }
-              trendsFilter       = { display = "ActionsBar" }
-            }
-          }
-        },
-        {
-          key         = "triggers"
-          name        = "Triggers created and fired"
-          description = "trigger_created and trigger_fired per day."
-          query = {
-            kind = "InsightVizNode"
-            source = {
-              kind               = "TrendsQuery"
-              filterTestAccounts = true
-              dateRange          = local.last_30d
-              interval           = "day"
-              series = [
-                { kind = "EventsNode", event = "trigger_created", name = "trigger_created", math = "total" },
-                { kind = "EventsNode", event = "trigger_fired", name = "trigger_fired", math = "total" },
-              ]
-              trendsFilter = { display = "ActionsLineGraph" }
-            }
-          }
-        },
-        {
-          key         = "apps"
-          name        = "Apps deployed by kind"
-          description = "app_deployed broken down by app_kind."
-          query = {
-            kind = "InsightVizNode"
-            source = {
-              kind               = "TrendsQuery"
-              filterTestAccounts = true
-              dateRange          = local.last_30d
-              series             = [{ kind = "EventsNode", event = "app_deployed", name = "app_deployed", math = "total" }]
-              breakdownFilter    = { breakdown = "app_kind", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
             }
           }

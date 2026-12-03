@@ -153,7 +153,13 @@ describe('<Transcript/> step collapsing', () => {
 
   test('three consecutive tool parts collapse to one row', async () => {
     const { captureCharFrame, flush, renderer } = await render(session);
-    await settle(flush);
+    // Markdown parsing completes asynchronously. Wait for the visible result,
+    // not a fixed 600 ms that expires before parsing on a loaded runner.
+    const deadline = performance.now() + 5_000;
+    while (!captureCharFrame().includes('FINISHED') && performance.now() < deadline) {
+      await act(async () => { await Bun.sleep(20); });
+      await flush();
+    }
     const frame = captureCharFrame();
     expect(frame).toContain('▸ Completed 3 steps');
     expect(frame).not.toContain('ls -la /workspace');

@@ -12,18 +12,6 @@
 
 export const KORTIX_AGENT_MCP_ORIGIN = 'https://agent.mcp.kortix.com';
 
-/**
- * Who calls, as the gateway knows it: the calling session, and the person the
- * call acts for. The gateway sets both on every request to these servers,
- * after any header a connector declares, so a caller can never name another
- * session or person. A server scopes what it keeps by them (each agent's own
- * key ring). Empty when the call has no session or no person.
- */
-export const KORTIX_CALLER_SESSION_HEADER = 'x-kortix-caller-session';
-export const KORTIX_CALLER_USER_HEADER = 'x-kortix-caller-user';
-/** The agent an agent's token (an agent key, no session) acts as; empty otherwise. */
-export const KORTIX_CALLER_AGENT_HEADER = 'x-kortix-caller-agent';
-
 export const KORTIX_AGENT_SERVICES = ['vault'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
 
@@ -71,8 +59,9 @@ export function reservedKortixAgentSlugRefusal(slug: string, provider: string, u
 }
 
 /**
- * Every agent may call these connectors without a `connectors:` grant: each
- * caller reaches only its own vault (./caller.ts), so a grant would protect
- * nothing. Tool rules (Allow / Ask / Block per agent) still apply.
+ * Every agent may call these connectors without a `connectors:` grant: which
+ * vault it reaches is decided by the vault accounts' sharing (each agent's own
+ * is shared with it alone), so a grant would protect nothing. Tool rules
+ * (Allow / Ask / Block per agent) still apply.
  */
 export const isPerCallerConnectorSlug = (slug: string): boolean => RESERVED_SLUGS.has(slug);

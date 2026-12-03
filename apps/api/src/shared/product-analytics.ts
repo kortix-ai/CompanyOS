@@ -109,6 +109,8 @@ export type ProductEvent =
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'
+  /** A paying plan's monthly amount was raised and its prorated charge was paid. `charged_usd`, `monthly_usd` (the new amount), `store`. */
+  | 'plan_raised'
   // Guided setup (/setup.md), reported by the CLI through POST /v1/cli/setup-events (cli/setup-events.ts).
   // Every one carries `setup_id` (one run), `agent` (the coding agent running the guide) and `cli_version`.
   /** `kortix plan`, the guide's step 1. `has_workspace`, `has_manifest`. Once per setup_id. */

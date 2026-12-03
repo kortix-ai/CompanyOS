@@ -290,11 +290,11 @@ const TONES = {
   orange: "bg-kortix-orange text-background",
 } as const;
 
-/** The teammates every scene draws. Synthetic: no faces, no real people. */
+/** The teammates every scene draws: first names from the Kortix team, initials for faces. */
 const TEAM = [
-  { name: "Maya", initial: "M", tone: "green" },
-  { name: "Jonas", initial: "J", tone: "orange" },
-  { name: "Sara", initial: "S", tone: "blue" },
+  { name: "Marko", initial: "M", tone: "green" },
+  { name: "Jay", initial: "J", tone: "orange" },
+  { name: "Ivan", initial: "I", tone: "blue" },
 ] as const;
 
 /** A face's tile and, for an agent, the pixel mark inside it. `lg` is a chat app's message face. */
@@ -449,12 +449,12 @@ const ALONE = { w: 320, gap: 20 } as const;
 const ALONE_X = (DESIGN.width - ALONE.w) / 2;
 
 function AloneScene({ labels }: { labels: OnboardingArtLabels }) {
-  const [maya, jonas, sara] = TEAM;
+  const [marko, jay, ivan] = TEAM;
   const chats = [
     // The stage cuts the left window's left half: its files sit on the side that shows.
-    { person: jonas, x: ALONE_X - ALONE.w - ALONE.gap, quiet: true, chip: "self-end" },
-    { person: maya, x: ALONE_X, quiet: false, chip: undefined },
-    { person: sara, x: ALONE_X + ALONE.w + ALONE.gap, quiet: true, chip: undefined },
+    { person: jay, x: ALONE_X - ALONE.w - ALONE.gap, quiet: true, chip: "self-end" },
+    { person: marko, x: ALONE_X, quiet: false, chip: undefined },
+    { person: ivan, x: ALONE_X + ALONE.w + ALONE.gap, quiet: true, chip: undefined },
   ];
   return (
     <>
@@ -526,7 +526,7 @@ function WorkspaceScene({ labels }: { labels: OnboardingArtLabels }) {
           {NAMES.channel}
         </span>
         <span className="flex items-start gap-2">
-          <Person initial="S" tone="blue" />
+          <Person initial="I" tone="blue" />
           <span className="text-foreground pt-1 text-xs">{labels.slackAsk}</span>
         </span>
       </Satellite>
@@ -823,7 +823,7 @@ function FrameworkScene() {
 // ─── The team's own chat app ────────────────────────────────────────────────
 //
 // With a chat app picked, the three steps about working together follow one
-// thread in it: Maya asks the agent, the agent works in the team's apps, and
+// thread in it: Marko asks the agent, the agent works in the team's apps, and
 // its change request comes back to the thread. Each app draws its own chrome
 // in its own colours; the Kortix side of the step is the card on its edge.
 
@@ -884,7 +884,7 @@ const MAIL_UI = {
 /** The team's channels; the thread is in `CHANNEL`. Names, never translated. */
 const CHANNELS = ["general", "launch", "sales", "support"] as const;
 const CHANNEL = "sales";
-const [MAYA] = TEAM;
+const [ASKER] = TEAM;
 const ASKED_AT = "9:41";
 const ANSWERED_AT = "9:42";
 /** The apps the agent worked in before it answered. */
@@ -1023,7 +1023,7 @@ function ChangeRequest({ channel, labels }: { channel: OnboardingArtChannel; lab
   );
 }
 
-/** Slack: the aubergine bar and sidebar, `#sales` open, Maya's mention and the app's answer under it. */
+/** Slack: the aubergine bar and sidebar, `#sales` open, Marko's mention and the app's answer under it. */
 function SlackApp({ labels, children }: ChatAppProps) {
   const gap = useCardGap();
   return (
@@ -1075,8 +1075,8 @@ function SlackApp({ labels, children }: ChatAppProps) {
           </div>
           <div className={cn("flex flex-col gap-4 pt-3 pl-4", gap)}>
             <Post
-              face={<Person initial={MAYA.initial} tone={MAYA.tone} size="lg" square />}
-              name={MAYA.name}
+              face={<Person initial={ASKER.initial} tone={ASKER.tone} size="lg" square />}
+              name={ASKER.name}
               time={ASKED_AT}
             >
               <p className="text-foreground text-xs leading-5">
@@ -1105,7 +1105,7 @@ function SlackApp({ labels, children }: ChatAppProps) {
   );
 }
 
-/** Teams: the app rail, the team's channels, then Sales' posts: Maya's post and the bot's reply in one card. */
+/** Teams: the app rail, the team's channels, then Sales' posts: Marko's post and the bot's reply in one card. */
 function TeamsApp({ labels, children }: ChatAppProps) {
   const gap = useCardGap();
   return (
@@ -1163,10 +1163,10 @@ function TeamsApp({ labels, children }: ChatAppProps) {
                 <Post
                   face={
                     <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-(--teams-face) text-xs font-semibold text-(--teams-face-ink)">
-                      {MAYA.initial}
+                      {ASKER.initial}
                     </span>
                   }
-                  name={MAYA.name}
+                  name={ASKER.name}
                   time={ASKED_AT}
                 >
                   <p className="text-foreground text-xs leading-5">
@@ -1208,7 +1208,7 @@ function FoldedMail({ face, name, time, text }: { face: ReactNode; name: string;
 }
 
 /**
- * Email: a mail app with the thread open. The first step opens Maya's email
+ * Email: a mail app with the thread open. The first step opens Marko's email
  * to the agent's address with the agent's reply folded under it; the later
  * steps open the reply.
  */
@@ -1245,16 +1245,16 @@ function EmailApp({ labels, children }: ChatAppProps) {
           <div className="flex flex-col divide-y">
             {children ? (
               <FoldedMail
-                face={<Person initial={MAYA.initial} tone={MAYA.tone} />}
-                name={MAYA.name}
+                face={<Person initial={ASKER.initial} tone={ASKER.tone} />}
+                name={ASKER.name}
                 time={ASKED_AT}
                 text={labels.toolsAsk}
               />
             ) : (
               <div className="py-2.5">
                 <Post
-                  face={<Person initial={MAYA.initial} tone={MAYA.tone} size="lg" />}
-                  name={MAYA.name}
+                  face={<Person initial={ASKER.initial} tone={ASKER.tone} size="lg" />}
+                  name={ASKER.name}
                   time={ASKED_AT}
                 >
                   <span className="text-muted-foreground -mt-1 truncate text-xs">{labels.mailToAgent}</span>

@@ -50,6 +50,7 @@ import { Alert, AlertActions, AlertDescription } from "../../primitives/alert";
 import { Button } from "../../primitives/button";
 import { Dialog, DialogPopup, DialogPortal } from "../../primitives/dialog";
 import { Input } from "../../primitives/input";
+import { faviconUrlForHostname } from "../../lib/favicon";
 import { KortixLogo } from "../../primitives/kortix-logo";
 import Loading from "../../primitives/loading";
 import { Skeleton } from "../../primitives/skeleton";
@@ -1022,11 +1023,7 @@ function InviteStep({ projectId, finish }: { projectId: string; finish: FinishVi
           {sent.map((email) => (
             <AppRow
               key={email}
-              logo={
-                <span aria-hidden className="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full">
-                  <EnvelopeSimpleIcon className="text-muted-foreground size-4" />
-                </span>
-              }
+              logo={<InviteeMark email={email} />}
               name={email}
               meta={t("invite.meta")}
               done
@@ -1038,6 +1035,34 @@ function InviteStep({ projectId, finish }: { projectId: string; finish: FinishVi
       ) : null}
       <FinishActions finish={finish} />
     </>
+  );
+}
+
+/**
+ * The favicon of the teammate's email domain, their company's mark. The
+ * favicon service answers a domain it does not know with a 16px placeholder;
+ * that, or a failed load, shows the envelope instead.
+ */
+function InviteeMark({ email }: { email: string }) {
+  const [missing, setMissing] = useState(false);
+  const domain = email.slice(email.lastIndexOf("@") + 1);
+  return (
+    <span aria-hidden className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md">
+      {missing ? (
+        <EnvelopeSimpleIcon className="text-muted-foreground size-4" />
+      ) : (
+        <img
+          src={faviconUrlForHostname(domain)}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="size-full object-cover"
+          onLoad={(event) => {
+            if (event.currentTarget.naturalWidth <= 16) setMissing(true);
+          }}
+          onError={() => setMissing(true)}
+        />
+      )}
+    </span>
   );
 }
 

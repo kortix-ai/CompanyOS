@@ -952,11 +952,13 @@ const PHONE_ACTIONS: ChannelActionDef[] = [
     description:
       'Call a person from this number. mode "agent" (default): your call voice talks with them live and the call shows in this session. ' +
       '"stream": Kortix connects the call audio (PCM16LE, 16 kHz) to a WebSocket server you run in this sandbox on stream_port. ' +
+      '"socket": the result has audio_url, a WebSocket URL with the call audio that you, or any client you give it to, connect to; ' +
+      'audio before a client connects is dropped, one client at a time, and a client may reconnect while the call lives. ' +
       '"plain": you drive the call with say, play_audio, send_dtmf, transfer and hangup.',
     risk: 'write',
     properties: {
       to: PHONE_NUMBER,
-      mode: { type: 'string', enum: ['agent', 'stream', 'plain'], description: 'Who talks on the call. Default agent.' },
+      mode: { type: 'string', enum: ['agent', 'stream', 'socket', 'plain'], description: 'Who talks on the call. Default agent.' },
       stream_port: { type: 'number', description: 'stream mode: the sandbox port of your WebSocket server. Default 8090.' },
       stream_path: { type: 'string', description: 'stream mode: the path of your WebSocket server. Default /.' },
       detect_machine: { type: 'boolean', description: 'Tell a person from voicemail; get_call shows answered_by.' },
@@ -982,7 +984,7 @@ const PHONE_ACTIONS: ChannelActionDef[] = [
     method: 'calls/{call_id}',
     verb: 'GET',
     name: 'Get call',
-    description: 'One call: its status, who answered, its transcript lines and recordings.',
+    description: 'One call: its status, who answered, its transcript lines and recordings. A live socket call also has a new audio_url.',
     risk: 'read',
     properties: { call_id: PHONE_CALL_ID },
     required: ['call_id'],

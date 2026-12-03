@@ -365,9 +365,9 @@ export function AddPhoneNumberDialog({
   );
 }
 
-const CALL_MODES = ['agent', 'stream', 'forward', 'voicemail', 'reject'] as const;
+const CALL_MODES = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'] as const;
 type CallMode = (typeof CALL_MODES)[number];
-const CALL_MODE_KEY = { agent: 'callsAgent', stream: 'callsStream', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
+const CALL_MODE_KEY = { agent: 'callsAgent', stream: 'callsStream', socket: 'callsSocket', forward: 'callsForward', voicemail: 'callsVoicemail', reject: 'callsReject' } as const;
 
 /** One number's settings: what a call does, who reaches the agent, who the agent may contact first. */
 export function PhoneNumberSettingsDialog({

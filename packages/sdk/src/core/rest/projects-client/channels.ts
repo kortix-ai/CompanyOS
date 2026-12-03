@@ -926,9 +926,10 @@ export async function removeEmailInbox(projectId: string, connectionId: string):
 
 /**
  * What a call to the number does: the agent answers, its audio streams to a WebSocket server the agent runs in its
- * sandbox (`stream`), it rings another number, it takes a voicemail, or it is refused.
+ * sandbox (`stream`), it waits for a client at the call's `audio_url` (`socket`), it rings another number, it takes a
+ * voicemail, or it is refused.
  */
-export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
+export type PhoneInboundCalls = 'agent' | 'stream' | 'socket' | 'forward' | 'voicemail' | 'reject';
 /** Who the agent may text and call first. `replies_only`: only numbers that texted or called the number. */
 export type PhoneOutbound = 'replies_only' | 'any';
 

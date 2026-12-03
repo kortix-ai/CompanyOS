@@ -26,8 +26,9 @@ export const PHONE_CONNECTOR_SLUG = 'kortix_phone';
 /**
  * What an inbound call does. `stream`: the call's audio goes to a WebSocket
  * server the agent runs in the caller's session (`streamPort`, `streamPath`).
+ * `socket`: the call's audio waits for a client at the call's `audio_url`.
  */
-export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
+export type PhoneInboundCalls = 'agent' | 'stream' | 'socket' | 'forward' | 'voicemail' | 'reject';
 /** Who the agent may text and call first. `replies_only`: only people who texted or called the number. */
 export type PhoneOutbound = 'replies_only' | 'any';
 
@@ -67,7 +68,7 @@ export interface PhoneNumberAccount {
 
 type ConnectionRow = typeof connectorConnections.$inferSelect;
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'];
 /** The port a stream call reaches when the number names none. */
 export const DEFAULT_STREAM_PORT = 8090;
 

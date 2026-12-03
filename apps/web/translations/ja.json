@@ -26042,6 +26042,7 @@
     "callsLabel": "この番号への着信",
     "callsAgent": "エージェントが応答",
     "callsStream": "エージェント自身のサーバーにストリーム",
+    "callsSocket": "通話音声の WebSocket URL をエージェントに渡す",
     "callsForward": "別の番号に転送",
     "callsVoicemail": "留守番電話",
     "callsReject": "着信を拒否",

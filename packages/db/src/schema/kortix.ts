@@ -3426,13 +3426,19 @@ export const phoneCalls = kortixSchema.table(
     number: varchar('number', { length: 20 }).notNull(),
     counterpart: varchar('counterpart', { length: 20 }).notNull(),
     direction: varchar('direction', { length: 8 }).notNull().$type<'inbound' | 'outbound'>(),
-    /** agent: the session's voice talks; stream: audio to a client WebSocket; forward; voicemail. */
+    /** agent: the session's voice talks; stream: audio to a client WebSocket; socket: a client connects to the call's audio_url; forward; voicemail. */
     mode: varchar('mode', { length: 16 }).notNull(),
     status: varchar('status', { length: 16 }).notNull(),
     callControlId: text('call_control_id').notNull(),
     callSessionId: text('call_session_id'),
     callLegId: text('call_leg_id'),
     sessionId: text('session_id'),
+    /**
+     * socket mode: the private `host:port` of the API replica that holds the
+     * call's Telnyx media stream. A client on another replica is proxied there.
+     * Null on a one-process deployment (local, self-host).
+     */
+    mediaHost: text('media_host'),
     hangupCause: varchar('hangup_cause', { length: 64 }),
     /** human, machine or not_sure, when answering-machine detection ran. */
     answeredBy: varchar('answered_by', { length: 16 }),

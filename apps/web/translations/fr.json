@@ -26042,6 +26042,7 @@
     "callsLabel": "Appels vers ce numéro",
     "callsAgent": "L'agent répond",
     "callsStream": "Diffuser vers le serveur de l'agent",
+    "callsSocket": "Donner à l'agent une URL WebSocket vers l'audio de l'appel",
     "callsForward": "Renvoyer vers un autre numéro",
     "callsVoicemail": "Messagerie vocale",
     "callsReject": "Refuser l'appel",

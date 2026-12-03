@@ -9,7 +9,7 @@ import type { ExtraFlags } from './channels.ts';
 // The phone channel (Telnyx). Each number is an account of the workspace's
 // `kortix_phone` connector. Routes: apps/api/src/projects/routes/channel-phone.ts.
 
-export type PhoneInboundCalls = 'agent' | 'stream' | 'forward' | 'voicemail' | 'reject';
+export type PhoneInboundCalls = 'agent' | 'stream' | 'socket' | 'forward' | 'voicemail' | 'reject';
 export type PhoneOutbound = 'replies_only' | 'any';
 
 export interface PhoneNumberView {
@@ -53,7 +53,7 @@ interface AvailableNumber {
   features: string[];
 }
 
-const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'forward', 'voicemail', 'reject'];
+const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'];
 const OUTBOUND: readonly PhoneOutbound[] = ['replies_only', 'any'];
 const NUMBER_TYPES = ['local', 'toll_free'] as const;
 const SEARCH_LIMIT_MAX = 50;

@@ -1,29 +1,29 @@
-'use client';
+"use client";
 
-import type { OnboardingUseCase } from '@kortix/sdk';
-import { ArrowElbowDownRightIcon } from '@phosphor-icons/react';
-import { useId, type ReactNode } from 'react';
+import type { OnboardingUseCase } from "@kortix/sdk";
+import { ArrowElbowDownRightIcon } from "@phosphor-icons/react";
+import { useId, type ReactNode } from "react";
 
-import { useUiViewer } from '../../providers/ui-provider';
+import { useUiViewer } from "../../providers/ui-provider";
 import {
   ModelConnectionLayoutContext,
   SubscriptionOfferContext,
-} from '../../session/models/model-connection-layout';
-import { SESSION_TRANSCRIPT_CLASS } from '../../session/thread/session-transcript-class';
-import { useTranslations } from '../../i18n';
-import { cn } from '../../internal/lib/utils';
-import { Skeleton } from '../../primitives/skeleton';
+} from "../../session/models/model-connection-layout";
+import { SESSION_TRANSCRIPT_CLASS } from "../../session/thread/session-transcript-class";
+import { useTranslations } from "../../i18n";
+import { cn } from "../../internal/lib/utils";
+import { Skeleton } from "../../primitives/skeleton";
 
-import { firstNameOf } from './first-chat-name';
+import { firstNameOf } from "./first-chat-name";
 
 /** The first tasks of one use case. Keys under `firstChat.starters.<use case>`. */
-const TASKS = ['first', 'second', 'third'] as const;
+const TASKS = ["first", "second", "third"] as const;
 
 /**
  * One leading slot for every row, so all the messages start on one x.
  * `mt-0.5` centres a `size-4` glyph in a `text-sm` line.
  */
-const LEAD = 'mt-0.5 flex w-5 shrink-0 justify-center';
+const LEAD = "mt-0.5 flex w-5 shrink-0 justify-center";
 
 /**
  * "Your first chat with Kortix": what project home shows a new person instead
@@ -31,9 +31,8 @@ const LEAD = 'mt-0.5 flex w-5 shrink-0 justify-center';
  *
  * It is laid out as a chat, not as the home hero. The composer is docked at
  * the bottom, where a session keeps it, so sending opens a real session and
- * nothing jumps. The welcome sits directly on the composer, the way the first
- * line of a conversation does: everything a new person reads and everything
- * they can press is one group, and the empty part of the page is above it.
+ * nothing jumps. The welcome sits at the top of the page, in the transcript's
+ * centred column, where the first message of a session appears.
  *
  * The welcome is static, and it stays: it is never replaced by a session.
  * Every send from here starts a new session and opens it; coming back to
@@ -74,7 +73,7 @@ export function FirstChat({
   /** Puts a row's message in the composer. */
   onPickStarter: (text: string) => void;
 }) {
-  const t = useTranslations('firstChat');
+  const t = useTranslations("firstChat");
   const user = useUiViewer();
   const name = firstNameOf(user?.metadata);
   const headingId = useId();
@@ -87,57 +86,60 @@ export function FirstChat({
           stays whole. */}
       <div className="relative z-10 flex max-h-svh min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {/* `min-h-full` + `justify-end`: the welcome rests on the composer. A
-              viewport shorter than the welcome scrolls it from the top. */}
-          <div className="flex min-h-full flex-col justify-end">
-            <section
-              aria-labelledby={headingId}
-              className={cn(
-                SESSION_TRANSCRIPT_CLASS,
-                // `pt-16` clears the floating sidebar toggle when the welcome
-                // is taller than the viewport.
-                'flex flex-col gap-6 pt-16 pb-6',
-                'transition-opacity duration-(--duration-slow) ease-out starting:opacity-0',
-              )}
-            >
-              <div className="flex flex-col gap-2">
-                <h1
-                  id={headingId}
-                  className="text-foreground text-2xl font-medium tracking-tight text-balance"
-                >
-                  {name ? t('greeting', { name }) : t('greetingNoName')}
-                </h1>
-                <p className="text-muted-foreground text-base text-pretty">{t('intro')}</p>
-              </div>
-
-              {/* `-mx-3` puts the rows' glyphs on the heading's x and lets the
-                  hover fill run past the text on both sides. */}
-              <ul
-                aria-label={t('startersLabel')}
-                aria-busy={profileLoading}
-                className="-mx-3 flex flex-col"
+          <section
+            aria-labelledby={headingId}
+            className={cn(
+              SESSION_TRANSCRIPT_CLASS,
+              // `pt-16` clears the floating sidebar toggle.
+              "flex flex-col gap-6 pt-16 pb-6 md:pt-24",
+              "transition-opacity duration-(--duration-slow) ease-out starting:opacity-0",
+            )}
+          >
+            <div className="flex flex-col gap-2">
+              <h1
+                id={headingId}
+                className="text-foreground text-2xl font-medium tracking-tight text-balance"
               >
-                <Starter text={t('kickoff')} hint={t('setupHint')} onPick={onPickStarter} />
-                {TASKS.map((task) =>
-                  profileLoading ? (
-                    <li key={task} className="flex h-11 items-center gap-3 px-3">
-                      <span className="w-5 shrink-0" />
-                      <Skeleton className="h-3 w-56 py-0" />
-                    </li>
-                  ) : (
-                    <Starter
-                      key={task}
-                      text={t(`starters.${useCase ?? 'other'}.${task}`)}
-                      onPick={onPickStarter}
-                    />
-                  ),
-                )}
-              </ul>
-            </section>
-          </div>
+                {name ? t("greeting", { name }) : t("greetingNoName")}
+              </h1>
+              <p className="text-muted-foreground text-base text-pretty">
+                {t("intro")}
+              </p>
+            </div>
+
+            {/* `-mx-3` puts the rows' glyphs on the heading's x and lets the
+                  hover fill run past the text on both sides. */}
+            <ul
+              aria-label={t("startersLabel")}
+              aria-busy={profileLoading}
+              className="-mx-3 flex flex-col"
+            >
+              <Starter
+                text={t("kickoff")}
+                hint={t("setupHint")}
+                onPick={onPickStarter}
+              />
+              {TASKS.map((task) =>
+                profileLoading ? (
+                  <li key={task} className="flex h-11 items-center gap-3 px-3">
+                    <span className="w-5 shrink-0" />
+                    <Skeleton className="h-3 w-56 py-0" />
+                  </li>
+                ) : (
+                  <Starter
+                    key={task}
+                    text={t(`starters.${useCase ?? "other"}.${task}`)}
+                    onPick={onPickStarter}
+                  />
+                ),
+              )}
+            </ul>
+          </section>
         </div>
 
-        <SubscriptionOfferContext.Provider value={projectId}>{composer}</SubscriptionOfferContext.Provider>
+        <SubscriptionOfferContext.Provider value={projectId}>
+          {composer}
+        </SubscriptionOfferContext.Provider>
       </div>
     </ModelConnectionLayoutContext.Provider>
   );
@@ -172,7 +174,10 @@ function Starter({
             on the first words when the message wraps. */}
         <span className="flex min-w-0 items-start gap-3">
           <span className={LEAD}>
-            <ArrowElbowDownRightIcon className="text-muted-foreground size-4" aria-hidden />
+            <ArrowElbowDownRightIcon
+              className="text-muted-foreground size-4"
+              aria-hidden
+            />
           </span>
           {/* `text-sm` here sets one line height for the name and the smaller
               hint, so a wrapped hint keeps the row's rhythm. */}

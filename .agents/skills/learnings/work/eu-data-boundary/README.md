@@ -104,6 +104,17 @@ had no check).
   Platinum and records it on the session: a stored `daytona` is the old box's,
   not a choice. A retired row (a restored session) holds no box and is not a
   `sandbox` blocker.
+- A session on a /workspace volume outside the EU is a `sandbox` blocker
+  while it is not deleted, also after its idle box was retired: every box of
+  the session starts in the volume's region (`applyWorkspaceVolume`). With
+  the switch on, its restore answers 403 `data_boundary` (`sandbox_region`)
+  instead of leaving a session that cannot start. It restores while the
+  switch is off. Found on dev 2026-12-03: the restore passed and the start
+  failed with the boundary refusal. The database refuses such a
+  `project_sessions` row while the switch is on, new or brought back from
+  deleted (migration 20261203190232184): POST /sessions opens the volume
+  before it writes the row, so a create in flight at the turn-on is refused
+  at the row (Strix, #13601).
 
 ## Models (llm-gateway/data-boundary.ts, dispatch.ts)
 
@@ -161,10 +172,25 @@ the EU without refusing anything:
   Then dictation stops refusing boundary workspaces.
 - Push notifications: hard-blocked. A content-free push would still send a
   device token to Expo/Apple/Google (outside the EU).
-- Files outside the EU: the blocker says "Move or delete it first", but no
-  user surface moves or deletes the Files drive. Only the operator script
-  `apps/api/scripts/move-drives-region.ts --drive <id> --to home` moves it.
-  Only workspaces that ran with the `us_region` flag have one.
+- Files outside the EU: no user surface moves or deletes the Files drive.
+  Decision (2026-12-03): the blocker tells the customer to contact
+  support@kortix.com, and the web card's **Contact us** opens that email with
+  the account id. Only workspaces that ran with the `us_region` flag have
+  one. Support runbook, as run on dev on 2026-12-03:
+  1. Find the drive: `select drive_id, name, platinum_volume_region from
+     kortix.drives where account_id = '<account_id>' and
+     platinum_volume_region is not null`.
+  2. Dry run: `npx dotenvx run -f apps/api/.env.<env> -- bun run
+     apps/api/scripts/move-drives-region.ts move --env <env> --to home
+     --drive <drive_id>` (`--env` must match INTERNAL_KORTIX_ENV).
+  3. The same command with `--apply`. It prints `moved=1`.
+  4. Turn off the workspace's `us_region` flag (admin features API).
+  5. Tell the customer to reload the Security page; sessions still in the US
+     are deleted there with **Delete sessions**.
+- Deleted sessions keep their /workspace volume outside the EU for the 30-day
+  trash window, also with the switch on (the purge deletes it). Open
+  question: delete those volumes at once for a boundary account, and restore
+  such a session with an empty /workspace in the EU?
 - The `us_region` flag is still listed for a boundary account (the registry's
   `available()` cannot see the account); turning it on answers 403.
 - Marketing and the subprocessors page: claim "EU data boundary" only when

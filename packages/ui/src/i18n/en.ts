@@ -933,7 +933,8 @@ const catalog = {
         "turnOff": "Turn off"
       },
       "wip": "Work in progress",
-      "wipNote": "Not recommended yet: it can change or break."
+      "wipNote": "Not recommended yet: it can change or break.",
+      "onCount": "{on} of {total} on"
     },
     "credits": {
       "loadFailed": "Could not load this workspace.",
@@ -1195,7 +1196,7 @@ const catalog = {
       "more": "More",
       "pinTab": "Show tab",
       "unpinTab": "Hide tab",
-      "appsEmpty": "No apps yet",
+      "appsEmpty": "No artifacts yet",
       "goalsEmpty": "No goals yet",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
@@ -1452,7 +1453,7 @@ const catalog = {
     },
     "drive": "Drive",
     "repo": "Repo",
-    "searchApps": "Search apps",
+    "searchApps": "Search artifacts",
     "appsNoMatches": "No matches",
     "spaces": {
       "channels": "Channels",
@@ -2493,26 +2494,14 @@ const catalog = {
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "Set up your selected apps",
-      "description": "Connect only the apps you chose. Go back to change your selection, or continue and connect later."
-    },
     "progress": "Step {current} of {total}",
-    "back": "Back",
     "continue": "Continue",
     "skip": "Skip for now",
     "tryAgain": "Try again",
     "connected": "Connected",
     "profile": {
-      "title": "Tell Kortix about your team",
-      "description": "Your answers give the agents context from the first message. Every field is optional.",
-      "useCase": "What will you use Kortix for?",
-      "useCaseNote": "Tell us in a few words",
-      "size": "Team size",
-      "sizeOption": "{size} people",
-      "domain": "Company website",
-      "saveFailed": "Your answers were not saved. {reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "What will you use Kortix for?",
+      "saveFailed": "Your answers were not saved. {reason}"
     },
     "useCases": {
       "founder": "Running a company",
@@ -2532,9 +2521,17 @@ const catalog = {
       "addKey": "Add provider key",
       "readFailed": "The model list could not be read."
     },
+    "chat": {
+      "title": "Add Kortix to {channel}",
+      "description": "Mention Kortix in any channel to hand it a task.",
+      "meta": "Mention Kortix in a channel with a task",
+      "add": "Add to {channel}",
+      "setUp": "Set up {channel}",
+      "teams": "Microsoft Teams"
+    },
     "apps": {
-      "title": "Bring your tools",
-      "description": "Connect the apps your team works in. Connector credentials are brokered server-side and never enter the machine.",
+      "title": "Connect your tools",
+      "description": "Agents work in these apps for you. Add more at any time.",
       "slackMeta": "Mention Kortix in a channel with a task",
       "addSlack": "Add to Slack",
       "connect": "Connect",
@@ -2546,66 +2543,71 @@ const catalog = {
         "notion": "Docs and wikis",
         "linear": "Issues and projects"
       },
-      "more": "3,000+ apps in a click.",
       "browse": "Browse all apps",
       "readFailed": "The workspace's apps could not be read.",
-      "search": "Find an app to connect",
-      "noResults": "No matching apps here. Try another name.",
       "loading": "Loading apps…",
       "loadMore": "Show more apps"
     },
     "finish": {
-      "title": "Review and open your workspace",
-      "description": "This is what the agents start with. Anything not connected can be added later.",
       "cta": "Open workspace",
-      "failed": "Setup could not be finished. {reason}",
-      "profileSaved": "Team profile saved",
-      "profileSkipped": "Team profile skipped",
-      "modelMissing": "No model connected",
-      "appsConnected": "{count, plural, one {# app connected} other {# apps connected}}",
-      "appsSkipped": "No apps connected",
-      "modelWarning": "Sessions cannot run until a model is connected. The first chat offers to connect one."
-    },
-    "art": {
-      "workspace": "Your Kortix workspace",
-      "shared": "Shared agents, skills and memory",
-      "changeRequest": "change request"
+      "failed": "Setup could not be finished. {reason}"
     }
   },
   "firstChat": {
     "title": "Your first chat with Kortix",
-    "greeting": "Welcome, {name}. I'm Kortix.",
-    "greetingNoName": "Welcome. I'm Kortix.",
-    "intro": "Bring me anything: a task, a workflow, or a half-formed idea. We'll figure it out together.",
-    "canTitle": "What you can do with Kortix",
-    "can": {
-      "work": {
-        "title": "Hand off real work",
-        "body": "Research, docs, decks, spreadsheets and sites. Each session has its own isolated machine."
+    "greeting": "Welcome, {name}. I’m Kortix.",
+    "greetingNoName": "Welcome. I’m Kortix.",
+    "intro": "Pick a first message, or tell me what you’re working on.",
+    "startersLabel": "First messages",
+    "setupHint": "Guided setup of your profile, company, team and tools",
+    "starters": {
+      "founder": {
+        "first": "Draft this week’s investor update",
+        "second": "Research our top three competitors",
+        "third": "Brief me on my inbox every morning"
       },
-      "memory": {
-        "title": "It remembers",
-        "body": "What it learns about you, your team and your company carries into every session."
+      "engineering": {
+        "first": "Review my open pull requests",
+        "second": "Triage this week’s production errors",
+        "third": "Write release notes for our latest release"
       },
-      "tools": {
-        "title": "Works in your tools",
-        "body": "3,000+ apps in a click. Connector credentials never enter the machine."
+      "product_design": {
+        "first": "Write a spec for a feature I’m planning",
+        "second": "Summarize our recent user feedback",
+        "third": "Prototype an idea as a working app"
       },
-      "chat": {
-        "title": "Joins your team chat",
-        "body": "Mention it in Slack or Microsoft Teams with a task."
+      "sales": {
+        "first": "Research the accounts I’m meeting this week",
+        "second": "Draft follow-ups for my open deals",
+        "third": "Build a pipeline report I can share"
       },
-      "schedule": {
-        "title": "Runs on its own",
-        "body": "Triggers start work on a schedule or from a webhook."
+      "marketing": {
+        "first": "Draft a launch post for our next release",
+        "second": "Report on last month’s campaign results",
+        "third": "Plan next month’s content calendar"
       },
-      "apps": {
-        "title": "Builds apps",
-        "body": "Internal tools and dashboards, hosted with sign-in."
+      "support": {
+        "first": "Draft replies to my open support tickets",
+        "second": "Summarize this week’s top support issues",
+        "third": "Write a help article from a solved ticket"
+      },
+      "finance_ops": {
+        "first": "Build a monthly revenue report",
+        "second": "Reconcile last month’s payments",
+        "third": "List overdue invoices and draft reminders"
+      },
+      "hr_recruiting": {
+        "first": "Write a job description for an open role",
+        "second": "Screen the applications for an open role",
+        "third": "Draft an onboarding plan for a new hire"
+      },
+      "other": {
+        "first": "Research a topic and write a report",
+        "second": "Build an internal tool for my team",
+        "third": "Automate a task I do every week"
       }
     },
-    "startHint": "Tell Kortix what you’re working on below, or send “Onboard me” for a guided setup.",
-    "placeholder": "Tell Kortix what you're working on",
+    "placeholder": "Tell Kortix what you’re working on",
     "kickoff": "Onboard me"
   },
   "noAgentHome": {
@@ -6586,7 +6588,8 @@ const catalog = {
       "text35576b2f227e": "No event triggers yet",
       "text3eca5ea78f9c": "Create one to have an agent run when an event is recorded in this workspace.",
       "textPhoneChannel": "Phone",
-      "triggerOnCall": "On call"
+      "triggerOnCall": "On call",
+      "triggerDueNow": "Due now"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -7064,7 +7067,7 @@ const catalog = {
     "postToPrivate": "Private: triggers can't post here",
     "appLabel": "App",
     "appPlaceholder": "Choose an App",
-    "eventsOff": "Connector events are in beta and off for this workspace. Turn them on under Feature flags in Workspace admin.",
+    "eventsOff": "Composio event triggers are a beta and off for this workspace. Turn on “Composio event triggers” under Feature flags in Workspace settings.",
     "thenLabel": "What a fire does",
     "thenAgent": "Run an agent",
     "thenApp": "Call an App",
@@ -7090,9 +7093,9 @@ const catalog = {
     "rowScheduleHint": "Type when, such as every monday 9am",
     "rowWebhook": "New webhook URL",
     "rowConnect": "Connect {app}",
-    "rowConnectAny": "Connect an app",
+    "rowConnectAny": "Connect a Composio app",
     "rowConnectHint": "Pick one of its events next",
-    "rowConnectOff": "Off for this workspace",
+    "rowConnectOff": "Turn on Composio event triggers in Feature flags",
     "rowTyped": "Every matching event",
     "rowNotSeen": "Not seen yet",
     "rowWhenListened": "Recorded once a trigger listens",
@@ -7115,7 +7118,13 @@ const catalog = {
     "healthLastMatch": "Last matching event {when}",
     "healthNoMatch": "No matching event yet",
     "healthOpenEvent": "Open event",
-    "healthOpenEvents": "Open Events"
+    "healthOpenEvents": "Open Events",
+    "rowConnectAnyHint": "Gmail, Slack, GitHub, Stripe and more",
+    "composioOffTitle": "Composio event triggers are off",
+    "webhookAddressLabel": "Web address",
+    "webhookAddressHelp": "Give this to the other app. It starts working once you create the trigger.",
+    "webhookKeyHelp": "Both sides sign each request with this key, so nobody else can start your agent. We save it as a workspace secret.",
+    "signingSecretLabel": "Signing secret"
   },
   "gatewayAccess": {
     "heroTitle": "Use this workspace's models anywhere",
@@ -7235,6 +7244,7 @@ const catalog = {
     "deletedToast": "{count, plural, one {Deleted # session} other {Deleted # sessions}}",
     "notDeletedToast": "{count, plural, one {# session was} other {# sessions were}} not deleted. Only a session's owner or a workspace manager can delete it.",
     "deleteFailed": "Could not delete the sessions",
+    "contactAction": "Contact us",
     "states": {
       "in_eu": "In the EU",
       "blocked": "Turned off",
@@ -7415,7 +7425,6 @@ const catalog = {
     "statusNoTools": "No tools",
     "connectAccount": "Connect",
     "notSignedIn": "Not signed in",
-    "perAgentVaults": "Each agent keeps its own vault",
     "credentialRejected": "Credential rejected: replace it",
     "deliveryEmailFailed": "{count, plural, one {An email failed {time}} other {# emails failed, the last {time}}}",
     "deliveryMessageFailed": "{count, plural, one {A message failed {time}} other {# messages failed, the last {time}}}",
@@ -7653,18 +7662,15 @@ const catalog = {
     "typeFilterKortix": "Kortix",
     "scopeAll": "All",
     "scopeAdded": "Added",
-    "vaultTitle": "Agent vaults",
-    "vaultDescription": "Each agent signs in with its own logins. Hand an agent a login here: this page never shows a password again, and the agent reads it only when it signs in. People can change what people handed over; an agent's own logins can only be removed.",
+    "vaultDescription": "Each account here is one vault. An agent's own vault is shared with that agent only; Share gives it to more agents or people. A password is never shown again.",
     "vaultAddLogin": "Add login",
-    "vaultNoAgents": "No agent is declared in kortix.yaml yet.",
-    "vaultAgent": "Agent",
-    "vaultEmpty": "{agent} has no logins yet",
+    "vaultEmpty": "{vault} has no logins yet",
     "vaultHasPassword": "Password",
     "vaultHas2fa": "2FA",
     "vaultHasNote": "Note",
     "vaultRecoveryCodes": "{count, plural, one {# recovery code} other {# recovery codes}}",
     "vaultRemove": "Remove",
-    "vaultAddTitle": "Add a login for {agent}",
+    "vaultAddTitle": "Add a login to {vault}",
     "vaultAddDescription": "The login the agent signs in with: its password, its two-factor key and recovery codes, and any notes or other secrets.",
     "vaultSite": "Site",
     "vaultSitePlaceholder": "github.com",
@@ -7674,19 +7680,17 @@ const catalog = {
     "vaultNote": "Secure note",
     "vaultCancel": "Cancel",
     "vaultSave": "Save to vault",
-    "vaultSaved": "Saved to the vault of {agent}",
+    "vaultSaved": "Saved to {vault}",
     "vaultRemoveTitle": "Remove {label}?",
-    "vaultRemoveDescription": "{agent} loses this item and every secret in it: password, note, two-factor key and recovery codes.",
+    "vaultRemoveDescription": "This deletes the item and every secret in it: password, note, two-factor key and recovery codes.",
     "vaultPendingApproval": "Saved once a person approves it",
     "vaultPointer": "Logins your agents sign in to websites with live in",
     "vaultPointerLink": "Kortix Vault",
-    "vaultUpdated": "Updated in the vault of {agent}",
+    "vaultUpdated": "Updated in {vault}",
     "vaultRemoved": "Removed {label}",
     "vaultRemovePendingApproval": "Removed once a person approves it",
-    "vaultNeedsAdmin": "Only people who administer connectors can see and hand over agents' logins.",
     "vaultLoadFailed": "Could not load the vaults",
     "vaultRetry": "Try again",
-    "vaultAddedByPerson": "Handed over",
     "vaultEdit": "Edit {label}",
     "vaultEditTitle": "Edit {label}",
     "vaultEditDescription": "Leave a field empty to keep what is stored.",
@@ -7739,8 +7743,12 @@ const catalog = {
     "vaultSetupCodeExpired": "This code expired. Save the key again for a new one, or ask the agent: it can get a fresh code.",
     "vaultDone": "Done",
     "vaultHas2faCounter": "2FA (counter)",
-    "vaultSavedByAgent": "Saved by {agent}",
-    "vaultMyKortix": "My Kortix (yours)"
+    "vaultTabsLabel": "Item details",
+    "vaultNameHint": "Needed for a note without a site: the agent finds the note by it.",
+    "vaultItemsTitle": "Logins and notes",
+    "vaultNoUsableVault": "No vault is shared with you",
+    "vaultNoUsableVaultHint": "Each agent's vault is shared with that agent only. Open Share on a vault and add yourself to see and change its logins, or Add account for a new vault.",
+    "vaultPickVault": "Vault"
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -9069,7 +9077,7 @@ const catalog = {
     "folderActions": "Actions for {name}",
     "deleteFolder": "Delete folder",
     "deleteFolderTitle": "Delete “{name}”?",
-    "deleteFolderHint": "Its subfolders and artifacts move up one level. Their files and links stay available.",
+    "deleteFolderHint": "Its subfolders, artifacts and Apps move up one level. Their files and links stay available.",
     "folderDeleted": "Folder deleted",
     "folderDeleteFailed": "Could not delete the folder. Try again.",
     "folderNavigation": "Artifact folders",
@@ -9115,6 +9123,7 @@ const catalog = {
       "public": "Anyone with the link, without signing in."
     },
     "actions": "Actions",
+    "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -10941,7 +10950,8 @@ const catalog = {
         "dangerZone": "Danger zone",
         "evalDatasets": "Datasets",
         "evalTasks": "Tasks",
-        "evalJobs": "Jobs"
+        "evalJobs": "Jobs",
+        "events": "Events"
       },
       "accessTitle": "Access",
       "accessDescription": "Who can open this workspace, and with which role.",
@@ -11617,6 +11627,7 @@ const catalog = {
     "search": "Search Apps",
     "noMatch": "No App matches",
     "create": "Create app",
+    "createMenu": "Create",
     "viewLabel": "View",
     "viewGrid": "Grid",
     "viewList": "List",
@@ -11639,9 +11650,37 @@ const catalog = {
       "sheet": "Sheet",
       "doc": "Doc",
       "pdf": "PDF",
-      "page": "Page"
+      "page": "Page",
+      "folder": "Folder"
     },
-    "columnKind": "Kind"
+    "empty": {
+      "doc": {
+        "title": "No docs yet",
+        "description": "Docs and PDFs you make show up here."
+      },
+      "slides": {
+        "title": "No slides yet",
+        "description": "Decks you make show up here."
+      },
+      "sheet": {
+        "title": "No sheets yet",
+        "description": "Sheets you make show up here."
+      },
+      "page": {
+        "title": "No pages yet",
+        "description": "Web pages agents publish show up here."
+      },
+      "app": {
+        "title": "No Apps yet",
+        "description": "Apps agents deploy show up here."
+      }
+    },
+    "columnKind": "Kind",
+    "filterBy": "Filter: {scope}",
+    "library": "Library",
+    "createMore": "More ways to create",
+    "sortSection": "Sort by",
+    "showSection": "Show"
   },
   "questionPrompt": {
     "submitFailed": "Could not submit answers. Your answers are saved here. Try again.",
@@ -11680,9 +11719,7 @@ const catalog = {
     "notShown": "Not shown"
   },
   "workspaceEvents": {
-    "tabTriggers": "Triggers",
     "tabEvents": "Events",
-    "viewLabel": "Triggers or events",
     "stateAll": "All",
     "stateFailed": "Failed",
     "statePending": "Pending",
@@ -11751,7 +11788,10 @@ const catalog = {
     "claimFailed": "Could not claim the subject",
     "releaseFailed": "Could not release the subject",
     "startedBy": "Started by <code>{type}</code>",
-    "startedByEvent": "Started by an event"
+    "startedByEvent": "Started by an event",
+    "pageTitle": "Events",
+    "pageDescription": "What happened in this workspace, and what reacted to it.",
+    "setUpTrigger": "Set up a trigger"
   },
   "botPage": {
     "title": "Bots",

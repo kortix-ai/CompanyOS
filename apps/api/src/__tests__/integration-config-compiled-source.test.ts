@@ -6,10 +6,13 @@
  * - The record keeps the text as read: U+0000, lone surrogates, a byte order
  *   mark and legacy formats derive the same value after a Postgres round trip.
  * - A derive that asks for what the record lacks (a changed `manifest_path`,
- *   a file newer code reads) answers `uncompiled`; the next compile reads only
- *   the missing part and stores the union.
+ *   a file newer code reads) or a record of another format answers
+ *   `uncompiled`; the next compile reads only the missing part and stores the
+ *   union. A folder's own listing holds its own files only.
  * - Only Platinum's `path_not_found` is "absent"; any other failure throws and
- *   stores nothing. A file over 5 MB is never read.
+ *   stores nothing. A name the volume cannot hold makes the version invalid
+ *   with the import issue git gives, stored once. A file over 5 MB is never
+ *   read.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
@@ -86,6 +89,38 @@ describe('the compile record', () => {
     expect(await rows(projectId)).toHaveLength(1);
   });
 
+  test('a record of a format this code does not know answers uncompiled; the next compile reads the version again', async () => {
+    const { projectId, cv } = await workspaceWithVolume(fake, 'cs-format', { vc_1: { 'kortix.yaml': VALID } });
+    await compileConfigVersion(cv, 'vc_1', M);
+    // As if newer code had stored a format 2 in the same shape.
+    await db.execute(
+      sql`update kortix.config_compiled set source = json_build_object('format', 2, 'lists', source->'lists', 'files', json_build_object('kortix.yaml', json_build_array('default_agent: newer', 'x'))) where project_id = ${projectId}`,
+    );
+    resetCompiledMemo();
+    expect(await readCompiledConfig(projectId, M)).toEqual({ status: 'uncompiled', versionId: 'vc_1' });
+    const before = fake.calls.length;
+    expect((await compileConfigVersion(cv, 'vc_1', M)).manifest?.content).toBe(VALID);
+    expect(fake.calls.slice(before)).toEqual(['list /', 'content /kortix.yaml']);
+  });
+
+  test("a folder's own listing holds its own files only; an imported folder is listed once, with everything under it", async () => {
+    const { projectId, cv } = await workspaceWithVolume(fake, 'cs-listings', {
+      vc_1: {
+        'kortix.yaml': 'imports: [team]\ndefault_agent: a\n',
+        'team/a.yaml': 'agents:\n  a:\n    mode: primary\n',
+        'team/sub/b.yaml': 'agents:\n  b:\n    mode: subagent\n',
+        'agents/x.md': 'x\n',
+      },
+    });
+    expect(await compileConfigVersion(cv, 'vc_1', M)).toMatchObject({ valid: true });
+    const [row] = await rows(projectId);
+    const lists = (row!.source as { lists: Record<string, Array<[string, number]>> }).lists;
+    expect(Object.fromEntries(Object.entries(lists).map(([key, entries]) => [key, entries.map(([path]) => path)]))).toEqual({
+      'd:': ['kortix.yaml'],
+      'r:team': ['team/a.yaml', 'team/sub/b.yaml'],
+    });
+  });
+
   test('a record that lacks one file the derive asks for answers uncompiled; the next compile reads only that file', async () => {
     const { projectId, cv } = await workspaceWithVolume(fake, 'cs-record-miss', {
       vc_1: { 'kortix.yaml': 'imports: [team]\ndefault_agent: worker\n', 'team/a.yaml': 'agents:\n  a:\n    mode: primary\n' },
@@ -110,6 +145,9 @@ describe('the compile record', () => {
       // A Platinum failure during import resolution is a failure, not an import issue.
       ['cs-500-import-listing', /^list \/team$/, 500, 'internal'],
       ['cs-500-import-read', /^content \/team\/a\.yaml$/, 500, 'internal'],
+      // Platinum answers a cursor fault with 400 too: a 400 for a name its path rule accepts is a failure, never an empty folder.
+      ['cs-400-import-listing', /^list \/team$/, 400, 'bad_request'],
+      ['cs-409-other-listing', /^list \/team$/, 409, 'conflict'],
     ];
     for (const [label, match, status, code] of cases) {
       const { projectId, cv } = await workspaceWithVolume(fake, label, {
@@ -123,6 +161,40 @@ describe('the compile record', () => {
       fake.clearFaults();
       expect([label, result, (await rows(projectId)).length]).toEqual([label, 'threw', 0]);
     }
+  });
+
+  test('an import name the volume cannot hold makes the version invalid with the import issue, stored once: a read and a compile after it call Platinum no more', async () => {
+    const agent = 'agents:\n  a:\n    mode: primary\n';
+    const noMatch = 'matches no .yaml or .yml file';
+    const cases: Array<[string, Record<string, string>, string]> = [
+      // A file used as a folder: Platinum answers 409 not_a_directory for the listing.
+      ['cs-name-file-as-folder', { 'kortix.yaml': 'imports: [kortix.yaml/extra]\ndefault_agent: a\n' }, noMatch],
+      ['cs-name-file-as-parent', { 'kortix.yaml': 'imports: [team/helpers.yaml]\ndefault_agent: a\n', team: 'not a folder\n' }, noMatch],
+      // `..` inside a name: the volume module refuses the path before any call.
+      ['cs-name-dots-missing', { 'kortix.yaml': 'imports: [team/x..y.yaml]\ndefault_agent: a\n', 'team/a.yaml': agent }, noMatch],
+      ['cs-name-dots-listed', { 'kortix.yaml': 'imports: [team/v1..2.yaml]\ndefault_agent: a\n', 'team/v1..2.yaml': agent }, 'team/v1..2.yaml: Kortix cannot read'],
+      ['cs-name-dots-in-folder', { 'kortix.yaml': 'imports: [team]\ndefault_agent: a\n', 'team/a.yaml': agent, 'team/v1..2.yaml': agent }, 'team/v1..2.yaml: Kortix cannot read'],
+      // Platinum's path rule (400 bad_request): a name over 255 bytes, a path over 4,096 bytes, a NUL byte.
+      ['cs-name-long', { 'kortix.yaml': `imports: [team/${'x'.repeat(300)}.yaml]\ndefault_agent: a\n`, 'team/a.yaml': agent }, noMatch],
+      ['cs-name-long-path', { 'kortix.yaml': `imports: [${Array.from({ length: 17 }, () => 'y'.repeat(250)).join('/')}.yaml]\ndefault_agent: a\n`, 'team/a.yaml': agent }, noMatch],
+      ['cs-name-nul', { 'kortix.yaml': 'imports: ["team/a\\0b.yaml"]\ndefault_agent: a\n', 'team/a.yaml': agent }, noMatch],
+    ];
+    for (const [label, files, message] of cases) {
+      const { projectId, cv } = await workspaceWithVolume(fake, label, { vc_1: files });
+      const row = await compileConfigVersion(cv, 'vc_1', M);
+      expect([label, row.valid, row.issues.length, row.issues[0]?.code, row.issues[0]?.message.includes(message)]).toEqual([label, false, 1, 'manifest_import', true]);
+      expect([label, (await rows(projectId)).length]).toEqual([label, 1]);
+      resetCompiledMemo();
+      const before = fake.calls.length;
+      expect(await readCompiledConfig(projectId, M)).toEqual({ status: 'invalid', versionId: 'vc_1', issues: row.issues, manifest: row.manifest });
+      resetCompiledMemo();
+      expect(JSON.stringify(await compileConfigVersion(cv, 'vc_1', M))).toBe(JSON.stringify(row));
+      expect([label, fake.calls.length - before]).toEqual([label, 0]);
+    }
+    // A name both git and the volume hold (a space, `#`, `&`, a letter outside ASCII) reads as on git.
+    const control = await workspaceWithVolume(fake, 'cs-name-control', { vc_1: { 'kortix.yaml': 'imports: ["my team/überblick #1 & co.yaml"]\ndefault_agent: a\n', 'my team/überblick #1 & co.yaml': agent } });
+    const read = await compileConfigVersion(control.cv, 'vc_1', M);
+    expect([read.valid, read.manifest?.imports?.files.map((f) => f.path)]).toEqual([true, ['kortix.yaml', 'my team/überblick #1 & co.yaml']]);
   });
 
   test('a file over 5 MB is not read: the version is not valid and names it', async () => {

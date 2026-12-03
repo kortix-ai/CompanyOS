@@ -11,9 +11,9 @@
  *
  * The row stores what a compile READ, never what it computed. A version of a
  * volume never changes, so its bytes are the one thing that cannot go stale.
- * `source` (a {@link CompileRecord}) holds every listing and every file one
- * compile asked for at that version. The compiled config is derived from it
- * by the code that runs when a replica loads the row: one function
+ * `source` (a `CompileRecord`, record.ts) holds every listing and every file
+ * one compile asked for at that version. The compiled config is derived from
+ * it by the code that runs when a replica loads the row: one function
  * (`compileFromReader`), run over a reader that calls Platinum and records
  * each read, or over a reader that answers from the record. A derive that
  * asks for something the record does not hold (a changed `manifest_path`, or
@@ -25,6 +25,11 @@
  * The derive uses the functions the git read uses (`readManifestFromRepo` in
  * projects/git/files.ts): `manifestCandidatePaths`, `resolveManifestImports`,
  * `convertLegacyManifestAsync`, `parseManifestText`. Only the reader differs.
+ * A name the volume cannot hold (a file used as a folder, `..` in a name, a
+ * name Platinum's path rule refuses) lists as empty, as `git ls-tree` lists
+ * nothing for it, so the import reports it as git does, and the record
+ * stores that once. A listed file whose path holds `..` is an import issue:
+ * the volume module reads no such path.
  *
  * The rule (the volume twin of `readLastGoodManifest` in
  * projects/manifest-io.ts): a version is valid when its manifest reads, that
@@ -37,89 +42,70 @@
  * - A version whose import does not resolve is not valid here, so it falls
  *   back too. Git throws `ManifestImportError` for it and falls back only on
  *   a syntax error; plan task P3.4 maps the issue code to the seam's contract.
- * - The pointer names the newest version that was valid when it was the
+ * - The pointer names the newest version that was valid while it was the
  *   head, not the newest valid version in the history.
  *
- * The pointer is a hint: a replica wrote it with the code it ran then. A head
- * read moves it to a head that derives valid (read repair, the same guarded
- * UPDATE). A head that is not valid with a pointer whose row is gone answers
- * `uncompiled` naming the pointer's version; a pointer whose version derives
- * not valid under the running code answers `invalid`; nothing searches
- * further back. The rule the caller keeps: the write path (plan task P4.1)
- * compiles a version before it publishes it as the head. A version compiled
- * after a newer one became the head never moves the pointer.
+ * The pointer is a hint: a replica wrote it with the code it ran then. It
+ * moves only to the version that is the head at that moment, and only when
+ * that version's stored record derives valid. Three writes move it:
+ * - a compile of the head, after it stores the record;
+ * - a head move (`moveConfigVolumeHead`, rows.ts) to a version whose stored
+ *   record derives valid: the same UPDATE sets the head and the pointer. When
+ *   that version has no usable record at the move, the mover looks again once
+ *   after the move, so a compile that stored the record meanwhile still moves
+ *   the pointer;
+ * - a head read that finds the head valid (read repair, the same guarded
+ *   UPDATE).
+ * So "compile, then publish" and "publish, then compile" both move it. A
+ * version compiled only after a newer version became the head never moves
+ * it. A head that is not valid falls back to the pointer's version, except:
+ * a pointer whose row is gone answers `uncompiled` naming that version; a
+ * pointer whose version derives not valid under the running code, or has no
+ * manifest, answers `invalid` (git's walk stops at a commit without the
+ * manifest, and a missing manifest becomes the blank manifest, which grants
+ * every secret). Nothing searches further back.
  *
  * A compile prunes, in the same transaction, the workspace's rows older than
- * 7 days that are neither the head nor the last valid version. A reader of a
- * pruned version gets `uncompiled` and compiles again.
+ * 7 days that are neither the head nor the last valid version, skipping rows
+ * another transaction holds. A reader of a pruned version gets `uncompiled`
+ * and compiles again.
  *
  * Nothing calls this in production yet: P3.4 reads through it (and compiles
  * on `uncompiled`), P4.1 compiles in the write path. It checks no flag.
  */
-import {
-  ManifestImportError,
-  YAML_TEXT_MAX_CHARS,
-  convertLegacyManifestAsync,
-  hasManifestImports,
-  isManifestSyntaxError,
-  manifestCandidatePaths,
-  parseLegacyToml,
-  parseManifestText,
-  resolveManifestImports,
-  serializeManifestObject,
-  type ManifestImportReader,
-  type ResolvedManifest,
-} from '@kortix/manifest-schema';
 import { configCompiled, configVolumes } from '@kortix/db';
 import { createHash } from 'node:crypto';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { DriveStorageError } from '../../drives/volumes';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
-import type { ConfigManifestFile, ConfigManifestLegacy } from '../config-source/types';
+import { ConfigPathInvalidError, type ConfigManifestFile } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
-import { normalizeTreePath } from '../git/mirror';
+import type { ProjectFileEntry } from '../git/types';
 import { readConfigFileBytes, readConfigTree, type ConfigVolume } from './index';
+import {
+  compileFromReader,
+  deriveFromRecord,
+  emptyRecord,
+  listKey,
+  recordedFile,
+  recordedListing,
+  unreadableFile,
+  type CompileRecord,
+  type CompiledVersion,
+  type ConfigCompileIssue,
+  type VersionReader,
+} from './record';
 import { moveLastValid } from './rows';
 
-/** Why a version does not compile. */
-export interface ConfigCompileIssue {
-  /**
-   * `manifest_syntax`: the manifest, or its merged document, is not YAML.
-   * `manifest_import`: an import does not resolve. `file_too_large`: a file
-   * the compile needs is over {@link CONFIG_FILE_MAX_BYTES}; it is not read.
-   */
-  code: 'manifest_syntax' | 'manifest_import' | 'file_too_large';
-  /** The manifest path the read started from, or the file over the bound. */
-  file: string;
-  message: string;
-  /** 1-indexed, when the parser names it. */
-  line?: number;
-  column?: number;
-}
-
-/**
- * One version, derived from its record.
- * - `manifest`, valid: the manifest file exactly as `ConfigSource.readManifestAt`
- *   answers it (`commit` is the version id, `sha` the sha256 of the root
- *   file's bytes); null when the version has no manifest (a blank project).
- * - `manifest`, not valid: the root file alone, unparsed (`content` equals
- *   `rootContent`, no `imports`), as the git read answers with
- *   `resolveImports: false` or for a file that does not parse, so an editor
- *   can show the broken text. Null when the root file was not read (over the
- *   size bound).
- */
-export interface CompiledVersion {
-  versionId: string;
-  valid: boolean;
-  /** Why the version does not compile; empty when valid. */
-  issues: ConfigCompileIssue[];
-  manifest: ConfigManifestFile | null;
-}
+export { CONFIG_FILE_MAX_BYTES, type CompileRecord, type CompiledVersion, type ConfigCompileIssue } from './record';
 
 /**
  * A read:
  * - `compiled`: the manifest to serve, of `versionId`. A head read that fell
- *   back sets `fallback`: the head (`brokenVersionId`) does not compile, and why.
+ *   back sets `fallback`: the head (`brokenVersionId`) does not compile, and
+ *   why. A fallback always serves a manifest: a last valid version with no
+ *   manifest answers `invalid` instead.
  * - `invalid`: the version does not compile and no valid version stands in
  *   (git: `readManifest` throws the `ManifestSyntaxError`). `manifest` is the
  *   broken root file, as {@link CompiledVersion} gives it.
@@ -127,93 +113,78 @@ export interface CompiledVersion {
  *   version ({@link compileConfigVersion}) and reads again.
  */
 export type CompiledConfigRead =
-  | { status: 'compiled'; versionId: string; manifest: ConfigManifestFile | null; fallback: { brokenVersionId: string; issues: ConfigCompileIssue[] } | null }
+  | { status: 'compiled'; versionId: string; manifest: ConfigManifestFile | null; fallback: null }
+  | { status: 'compiled'; versionId: string; manifest: ConfigManifestFile; fallback: { brokenVersionId: string; issues: ConfigCompileIssue[] } }
   | { status: 'invalid'; versionId: string; issues: ConfigCompileIssue[]; manifest: ConfigManifestFile | null }
   | { status: 'uncompiled'; versionId: string };
-
-/** The per-file bound of plan decision D4: a file over it is never buffered. */
-export const CONFIG_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
 /** How long a stored record outlives its last store, unless it is the head or the last valid version. */
 const PRUNE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
-/* ─── The record ────────────────────────────────────────────────────────── */
+/* ─── The Platinum reader ───────────────────────────────────────────────── */
+
+/** Platinum's path rule: it answers `400 bad_request` for a path over 4,096 bytes or a name over 255 bytes. */
+const PLATINUM_PATH_MAX_BYTES = 4096;
+const PLATINUM_NAME_MAX_BYTES = 255;
 
 /**
- * `config_compiled.source`: what one compile read at one version. It holds
- * no parsed manifest and no issues.
- * - `lists`: one entry per listing, keyed `d:<folder>` (the folder's own
- *   files) or `r:<folder>` (everything under it); `''` is the root. Each
- *   entry is `[path, size in bytes]`, sorted by path.
- * - `files`: path → `[text, sha256 of the bytes]`. The text is the bytes
- *   decoded as UTF-8 as `readConfigFile` decodes them (a leading byte order
- *   mark kept, invalid bytes replaced).
- * Example: `{"format":1,"lists":{"d:":[["kortix.yaml",61]]},"files":{"kortix.yaml":["default_agent: worker\n…","9f2c…"]}}`.
+ * Whether Platinum's path rule refuses `folder` (an import name or the
+ * manifest's folder): a NUL byte, a path over 4,096 bytes, a name over 255
+ * bytes. Checked before the call, because Platinum answers a cursor fault
+ * with the same `400`, and that one must never be stored as an empty folder.
  */
-export interface CompileRecord {
-  format: 1;
-  lists: Record<string, Array<[string, number]>>;
-  files: Record<string, [string, string]>;
+function platinumRefuses(folder: string): boolean {
+  return (
+    folder.includes('\0') ||
+    Buffer.byteLength(`/${folder}`) > PLATINUM_PATH_MAX_BYTES ||
+    folder.split('/').some((name) => Buffer.byteLength(name) > PLATINUM_NAME_MAX_BYTES)
+  );
 }
 
-const emptyRecord = (): CompileRecord => ({ format: 1, lists: {}, files: {} });
-const listKey = (folder: string, recursive: boolean) => `${recursive ? 'r' : 'd'}:${folder}`;
-
-/** A read the record does not hold: the version needs a compile. */
-class RecordMiss extends Error {
-  constructor(readonly what: string) {
-    super(`the compile record does not hold ${what}`);
-  }
-}
-
-/** What the compile function reads a version through. */
-interface VersionReader {
-  /** The files of `folder` (`''` = root): its own, or everything under it. */
-  list(folder: string, recursive: boolean): Promise<Array<[string, number]>>;
-  /** One file a listing showed. */
-  read(path: string): Promise<[string, string]>;
-}
-
-function recordReader(record: CompileRecord): VersionReader {
-  return {
-    async list(folder, recursive) {
-      const hit = record.lists[listKey(folder, recursive)];
-      if (!hit) throw new RecordMiss(`the listing of "${folder}"`);
-      return hit;
-    },
-    async read(path) {
-      const hit = record.files[path];
-      if (!hit) throw new RecordMiss(`the file "${path}"`);
-      return hit;
-    },
-  };
-}
+/** Platinum's answer for a listing of a path that is a file. */
+const isNotAFolder = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_directory';
 
 /**
  * A reader that answers from `known` first and reads the rest from Platinum
  * at `at`, adding each read to `known`. A version never changes, so a recorded
- * read is as good as a new one. Only Platinum's `path_not_found` is "absent":
- * a listing of a missing folder is empty; a file a listing showed that reads
- * as missing throws.
+ * read is as good as a new one.
+ * - A listing is empty for a folder that is not there (Platinum's
+ *   `path_not_found`) and for a name the volume cannot hold: one Platinum's
+ *   path rule refuses (no call), one that holds `..` (`ConfigPathInvalidError`,
+ *   no call), one that is a file (`409 not_a_directory`).
+ * - A listed file whose path holds `..` is recorded as null and is an import
+ *   issue. A listed file that reads as missing throws.
+ * - Every other failure throws, and the compile stores nothing.
  */
 function volumeReader(cv: ConfigVolume, at: string, known: CompileRecord): VersionReader {
   return {
     async list(folder, recursive) {
-      const key = listKey(folder, recursive);
-      const hit = known.lists[key];
+      const hit = recordedListing(known, folder, recursive);
       if (hit) return hit;
-      const tree = await readConfigTree(cv, { at, prefix: folder, recursive });
+      let tree: ProjectFileEntry[] = [];
+      if (!platinumRefuses(folder)) {
+        try {
+          tree = await readConfigTree(cv, { at, prefix: folder, recursive });
+        } catch (err) {
+          if (!(err instanceof ConfigPathInvalidError || isNotAFolder(err))) throw err;
+        }
+      }
       const entries = tree.map((f): [string, number] => [f.path, f.size ?? 0]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-      known.lists[key] = entries;
+      known.lists[listKey(folder, recursive)] = entries;
       return entries;
     },
     async read(path) {
-      const hit = known.files[path];
+      const hit = recordedFile(known, path);
+      if (hit === null) throw unreadableFile(path);
       if (hit) return hit;
       let bytes: Uint8Array;
       try {
         bytes = await readConfigFileBytes(cv, path, { at });
       } catch (err) {
+        if (err instanceof ConfigPathInvalidError) {
+          known.files[path] = null;
+          throw unreadableFile(path);
+        }
         // The listing of this version showed the file: an answer of "absent" is a fault, not a fact.
         if (err instanceof RepoFileNotFoundError) throw new Error(`Platinum listed ${path} at ${at} but answered path_not_found when it was read`);
         throw err;
@@ -223,179 +194,6 @@ function volumeReader(cv: ConfigVolume, at: string, known: CompileRecord): Versi
       return file;
     },
   };
-}
-
-/* ─── The compile function ──────────────────────────────────────────────── */
-
-/** `kortix_version: 1` or `2` on its own line: the same test as `legacyVersionLine` of the git read (projects/git/files.ts). */
-function legacyVersionLine(text: string): 1 | 2 | null {
-  const match = /^kortix_version[ \t]*:[ \t]*['"]?([12])['"]?[ \t]*(?:#.*)?$/m.exec(text);
-  return match ? (Number(match[1]) as 1 | 2) : null;
-}
-
-const isImportError = (err: unknown) => (err as { name?: unknown } | null)?.name === 'ManifestImportError';
-
-/** A version that does not compile; `manifest` is the broken root file when it was read. */
-class Invalid extends Error {
-  constructor(readonly issue: ConfigCompileIssue) {
-    super(issue.message);
-  }
-}
-
-class TooLarge extends Error {
-  constructor(readonly path: string, readonly size: number) {
-    super(`${path} holds ${size.toLocaleString('en-US')} bytes, more than the ${CONFIG_FILE_MAX_BYTES.toLocaleString('en-US')} a config file may hold`);
-  }
-}
-
-/** A syntax or import error becomes the version's issue; every other error (a read, a record miss) propagates. */
-function asIssue(file: string, err: unknown): ConfigCompileIssue {
-  if (err instanceof TooLarge) return { code: 'file_too_large', file: err.path, message: err.message };
-  if (isManifestSyntaxError(err)) {
-    const e = err as { message: string; line?: number; column?: number };
-    return { code: 'manifest_syntax', file, message: e.message, ...(e.line !== undefined ? { line: e.line } : {}), ...(e.column !== undefined ? { column: e.column } : {}) };
-  }
-  if (isImportError(err)) return { code: 'manifest_import', file, message: (err as Error).message };
-  throw err;
-}
-
-const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
-
-/**
- * Read a file a listing showed, within the size bound. `sizes` holds every
- * size the compile has listed.
- */
-async function readListed(reader: VersionReader, sizes: Map<string, number>, path: string): Promise<[string, string]> {
-  const size = sizes.get(path);
-  if (size !== undefined && size > CONFIG_FILE_MAX_BYTES) throw new TooLarge(path, size);
-  return reader.read(path);
-}
-
-async function listing(reader: VersionReader, sizes: Map<string, number>, folder: string, recursive: boolean): Promise<Array<[string, number]>> {
-  const entries = await reader.list(folder, recursive);
-  for (const [path, size] of entries) sizes.set(path, size);
-  return entries;
-}
-
-/**
- * `ManifestImportReader` over a version: an import names a file or a folder.
- * The import's own folder is listed first (its files); a name it does not
- * hold is listed as a folder, recursively. A folder that is not there lists
- * as empty, and the resolver reports the import.
- */
-function importReader(reader: VersionReader, sizes: Map<string, number>): ManifestImportReader {
-  return {
-    async list(path) {
-      const name = path.replace(/\/+$/, '');
-      const own = await listing(reader, sizes, parentOf(name), false);
-      if (own.some(([p]) => p === name)) return [{ path: name, revision: null }];
-      return (await listing(reader, sizes, name, true)).map(([p]) => ({ path: p, revision: null }));
-    },
-    async read(path) {
-      return (await readListed(reader, sizes, path))[0];
-    },
-  };
-}
-
-/**
- * The compiled version, from `reader`. The same steps as
- * `readManifestFromRepo` and `readManifest` on git. Throws a read error or a
- * {@link RecordMiss}; a manifest that does not read is an invalid version.
- */
-async function compileFromReader(reader: VersionReader, versionId: string, manifestPath: string | null): Promise<CompiledVersion> {
-  const normalized = manifestCandidatePaths(manifestPath)
-    .map((p) => normalizeTreePath(p))
-    .filter((p): p is string => !!p);
-  const none: CompiledVersion = { versionId, valid: true, issues: [], manifest: null };
-  if (normalized.length === 0) return none;
-  // A legacy `kortix.toml` is read only when no YAML manifest exists.
-  const tomlPath = /\.ya?ml$/i.test(normalized[0]!) ? normalized[0]!.replace(/\.ya?ml$/i, '.toml') : null;
-  const sizes = new Map<string, number>();
-  // "No manifest" is a fact only when the folder's listing confirms it.
-  const present = new Set((await listing(reader, sizes, parentOf(normalized[0]!), false)).map(([p]) => p));
-  const winner = [...normalized, ...(tomlPath ? [tomlPath] : [])].find((p) => present.has(p));
-  if (!winner) return none;
-  let root: [string, string];
-  try {
-    root = await readListed(reader, sizes, winner);
-  } catch (err) {
-    if (err instanceof TooLarge) return { versionId, valid: false, issues: [asIssue(winner, err)], manifest: null };
-    throw err;
-  }
-  const [text, sha] = root;
-  const rootFile: ConfigManifestFile = { path: winner, content: text, sha, candidatePaths: normalized, commit: versionId, rootContent: text };
-  try {
-    const manifest = await resolveManifest(reader, sizes, rootFile, tomlPath);
-    // What `readManifest` parses: a text that does not parse is the case `readLastGoodManifest` falls back on.
-    parseManifestText(manifest.content);
-    return { versionId, valid: true, issues: [], manifest };
-  } catch (err) {
-    return { versionId, valid: false, issues: [asIssue(winner, err)], manifest: rootFile };
-  }
-}
-
-/** Imports and the legacy conversion, as `readManifestFromRepo` applies them. Throws a syntax or import error for a version that does not read. */
-async function resolveManifest(reader: VersionReader, sizes: Map<string, number>, found: ConfigManifestFile, tomlPath: string | null): Promise<ConfigManifestFile> {
-  const text = found.rootContent;
-  const legacyFrom = found.path === tomlPath ? 1 : legacyVersionLine(text);
-  let manifest = found;
-  let imports: ResolvedManifest | undefined;
-  // `imports` is a top-level key: a manifest without that line cannot use it.
-  if (found.path !== tomlPath && /^imports\s*:/m.test(text)) {
-    const rootRaw = parseManifestText(text);
-    if (hasManifestImports(rootRaw)) {
-      imports = await resolveManifestImports({ path: found.path, raw: rootRaw, revision: found.sha, text }, importReader(reader, sizes));
-      const content = serializeManifestObject(imports.raw);
-      if (content.length > YAML_TEXT_MAX_CHARS) {
-        throw new ManifestImportError(`${found.path} with its imports merged holds more than ${YAML_TEXT_MAX_CHARS.toLocaleString('en-US')} characters, the most Kortix reads`);
-      }
-      manifest = { ...found, content, imports };
-    }
-  }
-  if (legacyFrom) manifest = { ...manifest, ...(await convertLegacy(reader, sizes, manifest, legacyFrom, imports?.raw)) };
-  return manifest;
-}
-
-/** The legacy conversion of the git read (`convertLegacyRead`), over the version's files. */
-async function convertLegacy(
-  reader: VersionReader,
-  sizes: Map<string, number>,
-  found: ConfigManifestFile,
-  from: 1 | 2,
-  merged?: Record<string, unknown>,
-): Promise<{ content: string; legacy: ConfigManifestLegacy }> {
-  let raw: Record<string, unknown>;
-  try {
-    raw = merged ?? (found.path.endsWith('.toml') ? parseLegacyToml(found.rootContent) : parseManifestText(found.rootContent));
-  } catch (err) {
-    const error = `${found.path}: ${err instanceof Error ? err.message : String(err)}`;
-    return { content: '', legacy: { from, overlay: {}, dropped: [], deletes: [], error } };
-  }
-  const paths = (await listing(reader, sizes, '', true)).map(([p]) => p);
-  const present = new Set(paths);
-  const conversion = await convertLegacyManifestAsync(raw, from, found.path, paths, async (path) =>
-    present.has(path) ? (await readListed(reader, sizes, path))[0] : null,
-  );
-  return {
-    content: serializeManifestObject(conversion.raw),
-    legacy: {
-      from,
-      overlay: conversion.overlay,
-      dropped: conversion.dropped,
-      deletes: conversion.changes.filter((change) => change.action === 'delete').map((change) => change.path),
-    },
-  };
-}
-
-/** Derive a version from its stored record; null on a record miss. */
-async function deriveFromRecord(record: CompileRecord, versionId: string, manifestPath: string | null): Promise<CompiledVersion | null> {
-  if (record.format !== 1) return null;
-  try {
-    return await compileFromReader(recordReader(record), versionId, manifestPath);
-  } catch (err) {
-    if (err instanceof RecordMiss) return null;
-    throw err;
-  }
 }
 
 /* ─── Memo ──────────────────────────────────────────────────────────────── */
@@ -487,29 +285,35 @@ async function loadVersions(projectId: string, versionIds: string[], manifestPat
 
 /**
  * Store the record (an upsert: a second compile of one version stores the
- * union it read) and prune the workspace's old rows, in one transaction. A
- * failure throws an error that carries the SQLSTATE and none of the record:
- * a database error's message holds every parameter, the manifest text with it.
+ * union it read) and prune the workspace's old rows, in one transaction. The
+ * prune locks the rows it deletes with SKIP LOCKED: a row another transaction
+ * holds (a compile that stores it again, or another prune) is left to that
+ * transaction. So a prune never waits, and a store and a prune in one
+ * workspace never deadlock. A failure throws an error that carries the
+ * SQLSTATE and none of the record: a database error's message holds every
+ * parameter, the manifest text with it.
  */
 async function storeRecord(projectId: string, versionId: string, record: CompileRecord, now: Date): Promise<void> {
   const source = record as unknown as Record<string, unknown>;
+  const cutoff = new Date(now.getTime() - PRUNE_AFTER_MS);
   try {
     await db.transaction(async (tx) => {
       await tx
         .insert(configCompiled)
         .values({ projectId, versionId, source, createdAt: now })
         .onConflictDoUpdate({ target: [configCompiled.projectId, configCompiled.versionId], set: { source, createdAt: now } });
-      const cutoff = new Date(now.getTime() - PRUNE_AFTER_MS);
-      await tx.delete(configCompiled).where(
-        and(
-          eq(configCompiled.projectId, projectId),
-          lt(configCompiled.createdAt, cutoff),
-          sql`not exists (
-            select 1 from ${configVolumes} v
-             where v.project_id = ${projectId}
-               and ${configCompiled.versionId} in (v.head_version_id, v.last_valid_version_id))`,
-        ),
-      );
+      await tx.execute(sql`
+        delete from ${configCompiled}
+         where ${configCompiled.projectId} = ${projectId}
+           and ${configCompiled.versionId} in (
+             select old.version_id from ${configCompiled} old
+              where old.project_id = ${projectId}
+                and old.created_at < ${cutoff.toISOString()}::timestamptz
+                and not exists (
+                  select 1 from ${configVolumes} v
+                   where v.project_id = old.project_id
+                     and old.version_id in (v.head_version_id, v.last_valid_version_id))
+              for update skip locked)`);
     });
   } catch (err) {
     const sqlstate = errorSqlstate(err);
@@ -536,9 +340,11 @@ const inFlight = new Map<string, Promise<CompiledVersion>>();
  *
  * - A version whose record derives with no miss is not read again.
  * - Concurrent compiles of one version on a replica share one compile; two
- *   replicas store one row (the upsert).
+ *   replicas store one row (the upsert). A failed compile is not kept: the
+ *   next call compiles again.
  * - A valid version moves the last-valid pointer when it is the head at the
- *   update; an invalid version never moves it.
+ *   update; an invalid version never moves it. A valid version compiled
+ *   before it is the head moves it when the head moves to it.
  * - Each Platinum read is bounded by the volume module (a file read 5 min,
  *   a listing page 60 s, each plus up to ~7.75 s of `index_pending`
  *   retries); a deadline for the whole compile is the caller's (P3.4).
@@ -586,12 +392,15 @@ async function compileOnce(cv: ConfigVolume, projectId: string, versionId: strin
  * memo hit costs no query).
  *
  * - `at`: that version as stored (no fallback: an explicit version is what
- *   the caller asked for). One query, none on a memo hit.
+ *   the caller asked for, and a version with no manifest answers `compiled`
+ *   with a null manifest, as the git read of that commit does). One query,
+ *   none on a memo hit.
  * - No `at`: the head (`config_volumes.head_version_id`). A valid head is
- *   served, and the last-valid pointer is moved to it when it names another
- *   version (read repair). A head that is not valid serves the last valid
- *   version with `fallback`; see the header for the cases. One query for the
- *   pointers, one for the versions this replica has not loaded.
+ *   served (a null manifest for a head with no manifest, as on git), and the
+ *   last-valid pointer is moved to it when it names another version (read
+ *   repair). A head that is not valid serves the last valid version with
+ *   `fallback`; see the header for the cases. One query for the pointers,
+ *   one for the versions this replica has not loaded.
  *
  * Null when the workspace has no config volume or the volume has no head.
  */
@@ -621,9 +430,11 @@ export async function readCompiledConfig(projectId: string, opts: { manifestPath
     if (pointers.lastValid !== head) await moveLastValid(projectId, head);
     return { status: 'compiled', versionId: head, manifest: headRow.manifest, fallback: null };
   }
-  if (!lastValidId) return { status: 'invalid', versionId: head, issues: headRow.issues, manifest: headRow.manifest };
+  const invalid: CompiledConfigRead = { status: 'invalid', versionId: head, issues: headRow.issues, manifest: headRow.manifest };
+  if (!lastValidId) return invalid;
   const lastValid = rows.get(lastValidId);
   if (!lastValid) return { status: 'uncompiled', versionId: lastValidId };
-  if (!lastValid.valid) return { status: 'invalid', versionId: head, issues: headRow.issues, manifest: headRow.manifest };
+  // A last valid version with no manifest never stands in: git's walk stops there, and the blank manifest grants every secret.
+  if (!lastValid.valid || lastValid.manifest === null) return invalid;
   return { status: 'compiled', versionId: lastValidId, manifest: lastValid.manifest, fallback: { brokenVersionId: head, issues: headRow.issues } };
 }

@@ -5,7 +5,9 @@
  * compiled config cache: no network, no key, no real sleep.
  *
  * Answers as Platinum does: `404 volume_not_found`, `404 commit_not_found`,
- * `404 path_not_found` (a missing file, or a listing of a missing folder).
+ * `404 path_not_found` (a missing file, or a listing of a missing folder),
+ * `409 not_a_directory` (a listing of a file), `400 bad_request` (its path
+ * rule: a NUL byte, a path over 4,096 bytes, a name over 255 bytes).
  * `inject` answers a matching call instead (a fault); `gate` holds every call
  * until the test releases it.
  */
@@ -55,12 +57,14 @@ export function fakePlatinum(): FakePlatinum {
     const files = versions.get(url.searchParams.get('at') ?? '');
     if (!files) return refuse(404, 'commit_not_found');
     if (method !== 'GET') return refuse(400, 'unhandled');
+    if (path.includes('\0') || Buffer.byteLength(path) > 4096 || path.split('/').some((name) => Buffer.byteLength(name) > 255)) return refuse(400, 'bad_request');
     if (route === 'content') {
       const body = files.get(path.replace(/^\//, ''));
       return body === undefined ? refuse(404, 'path_not_found') : new Response(body as BodyInit);
     }
     if (route === 'list') {
       const folder = path.replace(/^\/+|\/+$/g, '');
+      if (files.has(folder)) return refuse(409, 'not_a_directory');
       const under = folder ? `${folder}/` : '';
       const recursive = url.searchParams.get('recursive') === 'true';
       const inside = [...files].filter(([p]) => p.startsWith(under));

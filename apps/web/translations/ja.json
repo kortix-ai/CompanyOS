@@ -4035,10 +4035,9 @@
   "signup": {
     "home": "Kortix ホーム",
     "signIn": "サインイン",
-    "progress": "ステップ {current}/{total}",
     "continue": "続ける",
     "back": "戻る",
-    "skip": "紹介をスキップ",
+    "skipIntro": "登録へスキップ",
     "team": {
       "title": "チームはどこで仕事をしていますか？",
       "description": "Kortix はオープンソースの CompanyOS です。ひとつ選んで、どう使えるかを見てみましょう。",
@@ -4068,20 +4067,31 @@
       "description": "各セッションは専用の隔離されたクラウドコンピューターで動きます。セッションの作業は、人が承認するチェンジリクエストを通じて main に届きます。"
     },
     "finish": {
-      "title": "ワークスペースを作成",
-      "description": "Free プランで始めましょう。まずアカウント、次にあなた専用のワークスペースです。",
-      "cta": "アカウントを作成",
-      "signIn": "すでにアカウントをお持ちの方",
-      "pointOpen": "オープンソース。読んで、フォークして、監査できます。",
-      "pointModels": "自分のキーで任意のモデルプロバイダーを利用。または ChatGPT や Claude Pro/Max のサブスクリプション（プロバイダーの上限に従います）。",
-      "pointHost": "Kortix Cloudまたは自社インフラで運用できます。セルフホストでは、サーバーを管理し、計算資源とモデルの費用を負担します。"
+      "title": "無料アカウントを作成",
+      "description": "最初のワークスペースで毎月 500 クレジット。",
+      "openSource": "オープンソース",
+      "soc2": "SOC 2 Type I 検証済み"
     },
     "art": {
       "workspace": "あなたのワークスペース",
-      "shared": "共有のエージェント、スキル、記憶",
+      "chat": "新しいチャット",
+      "pasted": "またパイプラインを貼ります",
+      "sessions": "セッション",
+      "agents": "エージェント",
+      "skills": "スキル",
+      "memory": "メモリ",
+      "launch": "ローンチ計画",
+      "slackAsk": "@Kortix 告知文の下書きをお願い",
+      "toolsTitle": "新規リード",
+      "toolsAsk": "今週の新規リードにフォローアップして",
+      "apps": "3,000 以上のアプリ",
       "changeTitle": "週次パイプラインレポート",
       "changeMeta": "エージェントが作成したチェンジリクエスト",
-      "review": "レビュー待ち"
+      "review": "レビュー待ち",
+      "approve": "承認",
+      "homeTitle": "何に取り組みますか？",
+      "homeAsk": "タスクを説明",
+      "credits": "500 クレジット"
     }
   },
   "workspaceOnboarding": {
@@ -4096,15 +4106,9 @@
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {
-      "title": "チームについて Kortix に教えてください",
-      "description": "回答は最初のメッセージからエージェントの文脈になります。すべての項目は任意です。",
-      "useCase": "Kortix を何に使いますか？",
-      "useCaseNote": "ひとことで教えてください",
-      "size": "チームの規模",
-      "sizeOption": "{size} 人",
-      "domain": "会社のウェブサイト",
-      "saveFailed": "回答は保存されませんでした。{reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "Kortix を何に使いますか？",
+      "description": "選択はワークスペースに保存されます。",
+      "saveFailed": "回答は保存されませんでした。{reason}"
     },
     "useCases": {
       "founder": "会社の経営",
@@ -4123,6 +4127,14 @@
       "ready": "{count, plural, other {# 個のモデルが利用可能}}",
       "addKey": "プロバイダーキーを追加",
       "readFailed": "モデル一覧を読み込めませんでした。"
+    },
+    "chat": {
+      "title": "Kortix を {channel} に追加",
+      "description": "次に、ボットをチャンネルに招待し、タスクと一緒にメンションします。",
+      "meta": "チャンネルでタスクと一緒に Kortix をメンション",
+      "add": "{channel} に追加",
+      "setUp": "{channel} を設定",
+      "teams": "Microsoft Teams"
     },
     "apps": {
       "title": "ツールを接続",
@@ -4147,21 +4159,8 @@
       "loadMore": "さらに表示"
     },
     "finish": {
-      "title": "確認してワークスペースを開く",
-      "description": "エージェントはこの状態から始めます。未接続のものは後から追加できます。",
       "cta": "ワークスペースを開く",
-      "failed": "セットアップを完了できませんでした。{reason}",
-      "profileSaved": "チームプロフィールを保存しました",
-      "profileSkipped": "チームプロフィールをスキップしました",
-      "modelMissing": "モデルが接続されていません",
-      "appsConnected": "{count, plural, other {# 個のアプリを接続済み}}",
-      "appsSkipped": "接続済みのアプリはありません",
-      "modelWarning": "モデルを接続するまでセッションは実行できません。最初のチャットで接続を案内します。"
-    },
-    "art": {
-      "workspace": "あなたのワークスペース",
-      "shared": "共有のエージェント、スキル、記憶",
-      "changeRequest": "変更リクエスト"
+      "failed": "セットアップを完了できませんでした。{reason}"
     }
   },
   "firstChat": {

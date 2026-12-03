@@ -34,7 +34,12 @@ export const AUTH_EASE = [0.23, 1, 0.32, 1] as const;
  * is centered, and the mark a header shows by default. Every step header and
  * quiet-link row in a centered frame lines up without per-step props.
  */
-export const AuthFrameContext = createContext<{ centered: boolean; mark?: React.ReactNode }>({
+export const AuthFrameContext = createContext<{
+  centered: boolean;
+  mark?: React.ReactNode;
+  /** No mark or logo above step titles: the page around the form already shows one. */
+  noMark?: boolean;
+}>({
   centered: false,
 });
 
@@ -120,7 +125,7 @@ export function StepHeader({
   const mark = markProp ?? frame.mark;
   return (
     <div className={cn('mb-8', align === 'center' && 'text-center')}>
-      {mark ? (
+      {frame.noMark ? null : mark ? (
         <div
           className={cn(
             markOnMobile ? 'block' : 'hidden md:block',
@@ -138,7 +143,9 @@ export function StepHeader({
       )}
       <h1
         className={cn(
-          'text-foreground text-2xl tracking-tight text-balance md:mt-6',
+          // Focused only by a step change, for screen readers: no ring.
+          'text-foreground text-2xl tracking-tight text-balance outline-none',
+          !frame.noMark && 'md:mt-6',
           // The sign-in frame sets its headings in medium; other screens keep semibold.
           frame.centered ? 'font-medium' : 'font-semibold',
           mark && markOnMobile && 'mt-6',

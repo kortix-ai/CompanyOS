@@ -4035,10 +4035,9 @@
   "signup": {
     "home": "Kortix 首页",
     "signIn": "登录",
-    "progress": "第 {current} 步，共 {total} 步",
     "continue": "继续",
     "back": "返回",
-    "skip": "跳过介绍",
+    "skipIntro": "跳到注册",
     "team": {
       "title": "你的团队在哪里协作？",
       "description": "Kortix 是开源的 CompanyOS。选一个，看看它如何适配你。",
@@ -4068,20 +4067,31 @@
       "description": "每个会话都运行在自己独立隔离的云端计算机上。会话产出通过一个由人审批的变更请求进入 main。"
     },
     "finish": {
-      "title": "创建你的工作区",
-      "description": "从 Free 计划开始。先创建账户，再拥有自己的工作区。",
-      "cta": "创建账户",
-      "signIn": "我已有账户",
-      "pointOpen": "开源。可阅读、可 fork、可审计。",
-      "pointModels": "使用你自己的密钥接入任意模型提供商。或使用你的 ChatGPT 或 Claude Pro/Max 订阅，受提供商限制约束。",
-      "pointHost": "使用Kortix Cloud或自己的基础设施。自托管时，你需要管理服务器并支付计算资源和模型费用。"
+      "title": "创建免费账户",
+      "description": "你的第一个工作区每月 500 积分。",
+      "openSource": "开源",
+      "soc2": "SOC 2 Type I 已验证"
     },
     "art": {
       "workspace": "你的工作区",
-      "shared": "共享的智能体、技能和记忆",
+      "chat": "新对话",
+      "pasted": "又把 pipeline 贴一遍",
+      "sessions": "会话",
+      "agents": "智能体",
+      "skills": "技能",
+      "memory": "记忆",
+      "launch": "发布计划",
+      "slackAsk": "@Kortix 起草公告",
+      "toolsTitle": "新线索",
+      "toolsAsk": "跟进本周的新线索",
+      "apps": "3,000+ 个应用",
       "changeTitle": "每周销售管线报告",
       "changeMeta": "由智能体发起的变更请求",
-      "review": "待审阅"
+      "review": "待审阅",
+      "approve": "批准",
+      "homeTitle": "我们要做什么？",
+      "homeAsk": "描述一个任务",
+      "credits": "500 积分"
     }
   },
   "workspaceOnboarding": {
@@ -4096,15 +4106,9 @@
     "tryAgain": "重试",
     "connected": "已连接",
     "profile": {
-      "title": "向 Kortix 介绍你的团队",
-      "description": "你的回答会从第一条消息起为智能体提供上下文。所有字段都是可选的。",
-      "useCase": "你会用 Kortix 做什么？",
-      "useCaseNote": "用几个词告诉我们",
-      "size": "团队规模",
-      "sizeOption": "{size} 人",
-      "domain": "公司网站",
-      "saveFailed": "你的回答未保存。{reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "你会用 Kortix 做什么？",
+      "description": "Kortix 会把你的选择保存到工作区。",
+      "saveFailed": "你的回答未保存。{reason}"
     },
     "useCases": {
       "founder": "经营公司",
@@ -4123,6 +4127,14 @@
       "ready": "{count, plural, other {# 个模型可用}}",
       "addKey": "添加提供商密钥",
       "readFailed": "无法读取模型列表。"
+    },
+    "chat": {
+      "title": "将 Kortix 添加到 {channel}",
+      "description": "然后把机器人邀请到频道，并带着任务提及它。",
+      "meta": "在频道中带着任务提及 Kortix",
+      "add": "添加到 {channel}",
+      "setUp": "设置 {channel}",
+      "teams": "Microsoft Teams"
     },
     "apps": {
       "title": "接入你的工具",
@@ -4147,21 +4159,8 @@
       "loadMore": "显示更多应用"
     },
     "finish": {
-      "title": "检查并打开工作区",
-      "description": "智能体将从这里开始。未连接的内容之后都可以添加。",
       "cta": "打开工作区",
-      "failed": "无法完成设置。{reason}",
-      "profileSaved": "团队资料已保存",
-      "profileSkipped": "已跳过团队资料",
-      "modelMissing": "未连接模型",
-      "appsConnected": "{count, plural, other {已连接 # 个应用}}",
-      "appsSkipped": "未连接应用",
-      "modelWarning": "连接模型之前，会话无法运行。第一次聊天会引导你连接一个。"
-    },
-    "art": {
-      "workspace": "你的工作区",
-      "shared": "共享的智能体、技能和记忆",
-      "changeRequest": "更改请求"
+      "failed": "无法完成设置。{reason}"
     }
   },
   "firstChat": {

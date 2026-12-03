@@ -44,6 +44,9 @@ let extraCatalog: DiscoverConnector[] = [];
 let installedProfiles: string[] | undefined;
 /** The server's installed profiles per managed app id (catalog `installed`). */
 let managedInstalled: Record<string, string[]> = {};
+/** The workspace's Slack install and Teams install, as the server returns them. */
+let slackInstallation: unknown = null;
+let teamsInstallation: { publishState?: string | null } | null = null;
 const catalog = (): DiscoverConnector[] => [
   ...extraCatalog,
   ...["GitHub", "Gmail", "Notion", "Figma"].map((name): DiscoverConnector => ({ id: name.toLowerCase(), slug: name.toLowerCase(), name, kind: "composio", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: managedInstalled[name.toLowerCase()] ?? [] })),
@@ -77,11 +80,16 @@ mock.module("@kortix/sdk", () => ({
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
   listConnectToolkits: async (_id: string, query: { q?: string }) => ({ provider: 'composio', toolkits: query.q === 'Slack' ? [{ slug: 'Slack', name: 'Slack', connected: false, isNoAuth: false, logo: null }] : query.q === 'Figma' ? [{ slug: 'figma', name: 'Figma', connected: false, isNoAuth: false, logo: null }] : [], hasMore: false }),
   getDiscoverConnector: async (_id: string, id: string) => ({ item: catalog().find((item) => item.id === id), variants: [], installed: installedProfiles ?? catalog().find((item) => item.id === id)?.installed }),
-  getSlackInstallation: async () => null,
+  getSlackInstallation: async () => slackInstallation,
   getSlackMode: async () => ({
     oauth_available: true,
     install_url: "https://slack.test/install",
   }),
+}));
+const sdkReact = await import("@kortix/sdk/react");
+mock.module("@kortix/sdk/react", () => ({
+  ...sdkReact,
+  useTeamsInstall: () => ({ data: teamsInstallation, refetch: async () => {} }),
 }));
 const gate = await import("../../session/models/use-workspace-model-gate");
 mock.module("../../session/models/use-workspace-model-gate", () => ({
@@ -199,6 +207,9 @@ afterEach(async () => {
   extraCatalog = [];
   installedProfiles = undefined;
   managedInstalled = {};
+  slackInstallation = null;
+  teamsInstallation = null;
+  window.localStorage.clear();
   saveProfile.mockClear();
   stamp.mockClear();
   connectApp.mockClear();
@@ -212,29 +223,25 @@ afterAll(async () => {
   }
 });
 
-test("a new workspace starts on the profile and moves on only after the answers are saved", async () => {
+const progress = () =>
+  host.querySelector('[role="progressbar"]')?.getAttribute("aria-label");
+const link = (name: string) =>
+  Array.from(host.querySelectorAll("a")).find((a) => a.textContent === name);
+
+test("a new workspace starts on the profile; one pick saves it and moves on", async () => {
   await render();
-  expect(heading()).toBe("Tell Kortix about your team");
+  expect(heading()).toBe("What will you use Kortix for?");
   expect(button("Skip for now")).toBeDefined();
-  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe("Step 1 of 5");
+  expect(progress()).toBe("Step 1 of 3");
 
   await click("Engineering");
-  await click("11-50 people");
-  await type(
-    host.querySelector<HTMLInputElement>("#workspace-onboarding-domain")!,
-    "https://www.Acme.com/about",
-  );
-  await click("Continue");
 
-  expect(saveProfile).toHaveBeenCalledWith(PROJECT, {
-    use_case: "engineering",
-    company_size: "11-50",
-    company_domain: "acme.com",
-  });
+  expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
   expect(heading()).toBe("Connect a model");
+  expect(progress()).toBe("Step 2 of 3");
 });
 
-test("switching workspace resets the step, profile draft, and selected apps", async () => {
+test("switching workspace resets the step and the selected apps", async () => {
   await render({ use_case: "engineering" });
   await click("Skip for now");
   await click("GitHub");
@@ -242,14 +249,13 @@ test("switching workspace resets the step, profile draft, and selected apps", as
   expect(heading()).toBe("Set up your selected apps");
 
   await render({}, "synthetic-second-workspace");
-  expect(heading()).toBe("Tell Kortix about your team");
-  expect(host.querySelector('[role="progressbar"]')?.getAttribute("aria-label")).toBe("Step 1 of 5");
+  expect(heading()).toBe("What will you use Kortix for?");
+  expect(progress()).toBe("Step 1 of 3");
   await click("Skip for now");
   await click("Skip for now");
   expect(heading()).toBe("Bring your tools");
   expect(host.querySelector('[aria-label="Select GitHub"]')?.getAttribute("data-state")).toBe("unchecked");
-  await click("Skip for now");
-  expect(heading()).toBe("Review and open your workspace");
+  expect(button("Open workspace")).toBeDefined();
   expect(connectApp).not.toHaveBeenCalled();
 });
 
@@ -259,9 +265,8 @@ test("a refused profile save keeps the step and shows the reason", async () => {
   });
   await render();
   await click("Sales");
-  await click("Continue");
 
-  expect(heading()).toBe("Tell Kortix about your team");
+  expect(heading()).toBe("What will you use Kortix for?");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(
     "Your answers were not saved. You cannot change this workspace.",
   );
@@ -275,19 +280,12 @@ test("a saved use case resumes on the model step; nothing connected reads as ski
 
   expect(heading()).toBe("Bring your tools");
   expect(text()).not.toContain("Connected");
-  await click("Skip for now");
-
-  expect(heading()).toBe("Review and open your workspace");
-  expect(text()).toContain("Team profile saved");
-  expect(text()).toContain("No model connected");
-  expect(text()).toContain("No apps connected");
-  expect(text()).toContain("Sessions cannot run until a model is connected.");
+  expect(button("Open workspace")).toBeDefined();
   expect(stamp).not.toHaveBeenCalled();
 });
 
-test("a runnable model and a connected app read as connected, from the server lists", async () => {
+test("a runnable model skips the model step; a connected app reads as connected", async () => {
   models = [
-    { enabled: true, available: true },
     { enabled: true, available: true },
     { enabled: true, available: false },
   ];
@@ -302,14 +300,69 @@ test("a runnable model and a connected app read as connected, from the server li
   ];
   managedInstalled = { github: ["github-a1"] };
   await render({ use_case: "founder" });
-  expect(text()).toContain("2 models ready");
-  await click("Continue");
+  expect(heading()).toBe("Bring your tools");
+  expect(progress()).toBe("Step 2 of 2");
+  // The skip lands after the model read; the catalog read starts then.
+  for (let attempt = 0; attempt < 20 && !button("GitHub"); attempt++) await settle();
   await click("GitHub");
+  expect(progress()).toBe("Step 2 of 3");
   await click("Continue");
+  expect(heading()).toBe("Set up your selected apps");
   expect(text()).toContain("Connected");
+  await click("Back");
+  await click("Back");
+  expect(heading()).toBe("What will you use Kortix for?");
+});
+
+test("Slack picked on /signup adds one chat step with the one-click install; skipping it reads as not connected", async () => {
+  window.localStorage.setItem("kortix:signup-channel", "slack");
+  await render({ use_case: "founder" });
+  expect(heading()).toBe("Connect a model");
+  expect(progress()).toBe("Step 2 of 4");
+  await click("Skip for now");
+
+  expect(heading()).toBe("Add Kortix to Slack");
+  const install = link("Add to Slack");
+  expect(install?.getAttribute("href")).toBe("https://slack.test/install");
+  expect(install?.getAttribute("target")).toBe("_blank");
+  expect(text()).not.toContain("Connected");
+  await click("Skip for now");
+  expect(heading()).toBe("Bring your tools");
+});
+
+test("a runnable model resumes on the chat step, and an installed Slack reads as connected", async () => {
+  window.localStorage.setItem("kortix:signup-channel", "slack");
+  models = [{ enabled: true, available: true }];
+  slackInstallation = { team_id: "synthetic-team" };
+  await render({ use_case: "founder" });
+  expect(heading()).toBe("Add Kortix to Slack");
+  expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
   await click("Continue");
-  expect(text()).toContain("2 models ready");
-  expect(text()).toContain("1 app connected");
+  expect(heading()).toBe("Bring your tools");
+});
+
+test("Teams picked on /signup links to the Channels page until its install is live", async () => {
+  window.localStorage.setItem("kortix:signup-channel", "teams");
+  models = [{ enabled: true, available: true }];
+  teamsInstallation = { publishState: "pending" };
+  await render({ use_case: "founder" });
+  expect(heading()).toBe("Add Kortix to Microsoft Teams");
+  expect(link("Set up Teams")?.getAttribute("href")).toBe(
+    `/workspaces/${PROJECT}/admin/connectors?scope=channels`,
+  );
+  expect(text()).not.toContain("Connected");
+
+  teamsInstallation = { publishState: "published" };
+  await render({ use_case: "founder" });
+  expect(host.querySelector('li [role="status"]')?.textContent).toBe("Connected");
+});
+
+test("email or solo on /signup adds no chat step", async () => {
+  window.localStorage.setItem("kortix:signup-channel", "email");
+  await render({ use_case: "founder" });
+  expect(progress()).toBe("Step 2 of 3");
+  await click("Skip for now");
+  expect(heading()).toBe("Bring your tools");
 });
 
 test("finishing waits for the stamp: a refused stamp keeps the wizard open with the reason", async () => {
@@ -317,7 +370,6 @@ test("finishing waits for the stamp: a refused stamp keeps the wizard open with 
     throw new Error("Network error");
   });
   await render({ use_case: "founder" });
-  await click("Skip for now");
   await click("Skip for now");
   await click("Open workspace");
 
@@ -340,7 +392,6 @@ test("while the stamp is in flight Back is disabled, so a late answer cannot pul
   );
   await render({ use_case: "founder" });
   await click("Skip for now");
-  await click("Skip for now");
   await click("Open workspace");
 
   expect(button("Back")?.disabled).toBe(true);
@@ -354,12 +405,11 @@ test("while the stamp is in flight Back is disabled, so a late answer cannot pul
   expect(onFinished).toHaveBeenCalledTimes(1);
 });
 
-test("a profile saved with only a team size resumes past the profile and reads as saved", async () => {
+test("a profile saved with only a team size resumes past the profile", async () => {
   await render({ company_size: "51-200" });
   expect(heading()).toBe("Connect a model");
-  await click("Skip for now");
-  await click("Skip for now");
-  expect(text()).toContain("Team profile saved");
+  await click("Back");
+  expect(heading()).toBe("What will you use Kortix for?");
 });
 
 test("selecting an app does not authorize it; setup contains only selected apps and Back preserves choices", async () => {
@@ -376,8 +426,8 @@ test("selecting an app does not authorize it; setup contains only selected apps 
   await click("Back");
   expect(host.querySelector('[aria-label="Select GitHub"]')?.getAttribute("data-state")).toBe("checked");
   await click("GitHub");
-  await click("Skip for now");
-  expect(heading()).toBe("Review and open your workspace");
+  expect(button("Continue")).toBeUndefined();
+  expect(button("Open workspace")).toBeDefined();
 });
 
 for (const match of ["other-kind", "other-profile", "needs-auth", "connected"] as const) {

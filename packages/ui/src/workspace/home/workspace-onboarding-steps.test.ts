@@ -4,6 +4,7 @@ import {
   firstOnboardingStep,
   normalizeDomain,
   profileToSave,
+  visibleOnboardingSteps,
 } from './workspace-onboarding-steps';
 
 test('a workspace with no saved answer opens on the profile', () => {
@@ -40,4 +41,15 @@ test('the note is sent with "other" only, trimmed', () => {
     use_case: 'other',
     use_case_note: 'Research lab',
   });
+});
+
+test('the wizard shows a step only when it has something to do', () => {
+  const base = { current: 'profile' as const, modelReady: false, chat: null, appsSelected: false };
+  expect(visibleOnboardingSteps(base)).toEqual(['profile', 'model', 'apps']);
+  // A runnable model hides the model step; a chat picked on /signup adds its step.
+  expect(visibleOnboardingSteps({ ...base, modelReady: true, chat: 'slack' })).toEqual(['profile', 'chat', 'apps']);
+  // Selected apps add the setup step.
+  expect(visibleOnboardingSteps({ ...base, appsSelected: true })).toEqual(['profile', 'model', 'apps', 'setup']);
+  // The step on screen always stays in the list, so the progress never loses it.
+  expect(visibleOnboardingSteps({ ...base, current: 'model', modelReady: true })).toEqual(['profile', 'model', 'apps']);
 });

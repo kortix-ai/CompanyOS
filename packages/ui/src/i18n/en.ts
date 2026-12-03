@@ -2499,15 +2499,9 @@ const catalog = {
     "tryAgain": "Try again",
     "connected": "Connected",
     "profile": {
-      "title": "Tell Kortix about your team",
-      "description": "Your answers give the agents context from the first message. Every field is optional.",
-      "useCase": "What will you use Kortix for?",
-      "useCaseNote": "Tell us in a few words",
-      "size": "Team size",
-      "sizeOption": "{size} people",
-      "domain": "Company website",
-      "saveFailed": "Your answers were not saved. {reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "What will you use Kortix for?",
+      "description": "Kortix saves your pick with the workspace.",
+      "saveFailed": "Your answers were not saved. {reason}"
     },
     "useCases": {
       "founder": "Running a company",
@@ -2526,6 +2520,14 @@ const catalog = {
       "ready": "{count, plural, one {# model ready} other {# models ready}}",
       "addKey": "Add provider key",
       "readFailed": "The model list could not be read."
+    },
+    "chat": {
+      "title": "Add Kortix to {channel}",
+      "description": "Then invite the bot to a channel and mention it with a task.",
+      "meta": "Mention Kortix in a channel with a task",
+      "add": "Add to {channel}",
+      "setUp": "Set up {channel}",
+      "teams": "Microsoft Teams"
     },
     "apps": {
       "title": "Bring your tools",
@@ -2550,21 +2552,8 @@ const catalog = {
       "loadMore": "Show more apps"
     },
     "finish": {
-      "title": "Review and open your workspace",
-      "description": "This is what the agents start with. Anything not connected can be added later.",
       "cta": "Open workspace",
-      "failed": "Setup could not be finished. {reason}",
-      "profileSaved": "Team profile saved",
-      "profileSkipped": "Team profile skipped",
-      "modelMissing": "No model connected",
-      "appsConnected": "{count, plural, one {# app connected} other {# apps connected}}",
-      "appsSkipped": "No apps connected",
-      "modelWarning": "Sessions cannot run until a model is connected. The first chat offers to connect one."
-    },
-    "art": {
-      "workspace": "Your Kortix workspace",
-      "shared": "Shared agents, skills and memory",
-      "changeRequest": "change request"
+      "failed": "Setup could not be finished. {reason}"
     }
   },
   "firstChat": {

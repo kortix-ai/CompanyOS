@@ -4,8 +4,73 @@ import type {
   OnboardingUseCase,
 } from '@kortix/sdk';
 
-export const ONBOARDING_STEPS = ['profile', 'model', 'apps', 'setup', 'finish'] as const;
+/**
+ * Every step, in order. Three are conditional: `model` is left out once a
+ * model can run, `chat` exists only when `/signup` was told the team works in
+ * Slack or Teams, and `setup` only for the apps someone picked. The last
+ * step's Continue opens the workspace.
+ */
+export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps', 'setup'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
+
+/** Where `/signup` heard the team works: its first question. */
+export type SignupChannel = 'slack' | 'teams' | 'email' | 'solo';
+/** A team chat the workspace setup offers to connect. */
+export type OnboardingChat = 'slack' | 'teams';
+
+/**
+ * The browser keeps the `/signup` answer for the workspace setup, so the
+ * question is asked once. Nothing is sent: the answer only decides which
+ * channel the setup offers to connect. The sign-in storage sweep keeps this
+ * key (`KEEP_STORAGE_KEYS` in apps/web); the setup forgets it when it ends.
+ */
+export const SIGNUP_CHANNEL_KEY = 'kortix:signup-channel';
+
+export function rememberSignupChannel(channel: SignupChannel): void {
+  try {
+    window.localStorage.setItem(SIGNUP_CHANNEL_KEY, channel);
+  } catch {
+    // Storage unavailable (privacy mode): the setup offers no channel step.
+  }
+}
+
+/** Ends the answer's life: the workspace setup that used it has finished. */
+export function forgetSignupChannel(): void {
+  try {
+    window.localStorage.removeItem(SIGNUP_CHANNEL_KEY);
+  } catch {
+    // Storage unavailable: there is nothing to forget.
+  }
+}
+
+/** Slack or Teams when `/signup` was told so in this browser, else `null`. */
+export function readOnboardingChat(): OnboardingChat | null {
+  try {
+    const value = window.localStorage.getItem(SIGNUP_CHANNEL_KEY);
+    return value === 'slack' || value === 'teams' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The steps this workspace shows. The step on screen always stays, so a model
+ * that turns ready on the model step does not pull the step away.
+ */
+export function visibleOnboardingSteps(input: {
+  current: OnboardingStep;
+  modelReady: boolean;
+  chat: OnboardingChat | null;
+  appsSelected: boolean;
+}): OnboardingStep[] {
+  return ONBOARDING_STEPS.filter((name) => {
+    if (name === input.current) return true;
+    if (name === 'model') return !input.modelReady;
+    if (name === 'chat') return input.chat !== null;
+    if (name === 'setup') return input.appsSelected;
+    return true;
+  });
+}
 
 /** Every use case the API keeps (`ONBOARDING_USE_CASES` in project-settings.ts), in display order. */
 export const useCases: readonly OnboardingUseCase[] = [

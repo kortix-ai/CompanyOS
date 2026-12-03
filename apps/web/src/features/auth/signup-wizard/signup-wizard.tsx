@@ -3,53 +3,88 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  CheckIcon,
   EnvelopeSimpleIcon,
   UserIcon,
 } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 
+import { AuthCardForm } from '@/app/[locale]/(auth)/auth/auth-card-form';
 import { useTranslations } from '@/i18n/use-translations';
 import { trackCtaSignup } from '@/lib/analytics/gtm';
+import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { AuthLegalFooter } from '@kortix/ui/internal/auth/auth-card-shell';
-import { Rise } from '@kortix/ui/internal/auth/auth-primitives';
+import { AuthFrameContext, Rise } from '@kortix/ui/internal/auth/auth-primitives';
 import { MicrosoftTeams } from '@kortix/ui/internal/icons/microsoft-teams';
 import { Slack } from '@kortix/ui/internal/icons/slack';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
-import { OnboardingArt } from '@kortix/ui/workspace/home/onboarding-art';
+import {
+  OnboardingArt,
+  type OnboardingArtKind,
+  type OnboardingArtLabels,
+} from '@kortix/ui/workspace/home/onboarding-art';
+import {
+  rememberSignupChannel,
+  type SignupChannel,
+} from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 
 import { signupAuthHref } from './signup-handoff';
 
-/** Where the team talks. Only the live channels (claims.md: Slack, Teams, email). */
-type TeamChannel = 'slack' | 'teams' | 'email' | 'solo';
-
-const STEPS = ['team', 'alone', 'together', 'memory', 'tools', 'work', 'finish'] as const;
+const STEPS = ['team', 'alone', 'together', 'tools', 'work', 'memory', 'finish'] as const;
 type Step = (typeof STEPS)[number];
 
+/** The product shot each step draws. The first step draws none: it is a question. */
+const ART: Partial<Record<Step, OnboardingArtKind>> = {
+  alone: 'alone',
+  together: 'workspace',
+  tools: 'tools',
+  work: 'work',
+  memory: 'framework',
+  finish: 'home',
+};
+
+const ART_LABELS = [
+  'workspace', 'chat', 'pasted', 'sessions', 'agents', 'skills', 'memory', 'launch',
+  'slackAsk', 'toolsTitle', 'toolsAsk', 'apps', 'changeTitle', 'changeMeta', 'review',
+  'approve', 'homeTitle', 'homeAsk', 'credits',
+] as const satisfies ReadonlyArray<keyof OnboardingArtLabels>;
+
 /**
- * `/signup`: what Kortix is, one idea per screen, before the account. It asks
- * for nothing personal and writes nothing: every exit is a link to `/auth`
- * with the query this page arrived with (`signup-handoff.ts`). Reloading starts
- * the explanation again, which costs nothing.
+ * `/signup`: what Kortix is, one idea per screen, then the account itself.
+ *
+ * The first screen asks where the team works (the channels claims.md lists:
+ * Slack, Teams, email). The browser keeps that answer, and the workspace setup
+ * offers to connect that one channel, so nobody is asked twice. The last
+ * screen is the sign-up: the `/auth` form itself (`auth-card-form.tsx`),
+ * so the account is made here, with the return URL `/auth` would use.
+ *
+ * One action per screen: the first screen advances on a pick, every other on
+ * Continue. Back sits beside the mark; "Sign in" in the corner is the way out
+ * from any screen.
  */
 export function SignupWizard({ params }: { params: URLSearchParams }) {
   const t = useTranslations('signup');
   const [index, setIndex] = useState(0);
-  const [channel, setChannel] = useState<TeamChannel | null>(null);
+  const [channel, setChannel] = useState<SignupChannel | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const authHref = signupAuthHref(params);
   const step: Step = STEPS[index];
-  const last = index === STEPS.length - 1;
+  const art = ART[step];
 
   // A step change moves focus to the new heading, so a screen reader reads the
   // screen that replaced the old one. Not on first paint: the page just loaded.
+  // The account step's heading belongs to the sign-in form, so it is found in
+  // `main`; no scroll, so the art above it stays in view.
   const moved = useRef(false);
+  const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!moved.current) return;
-    headingRef.current?.focus();
+    const heading = headingRef.current ?? mainRef.current?.querySelector('h1');
+    if (!heading) return;
+    if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    heading.focus({ preventScroll: true });
   }, [index]);
 
   const go = (next: number) => {
@@ -57,120 +92,143 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
     setIndex(Math.max(0, Math.min(STEPS.length - 1, next)));
   };
 
-  const pickChannel = (value: TeamChannel) => {
+  const pickChannel = (value: SignupChannel) => {
     setChannel(value);
+    rememberSignupChannel(value);
     go(index + 1);
   };
 
   const channelName = channel === 'slack' ? 'Slack' : channel === 'teams' ? t('team.teams') : null;
+  const description =
+    step === 'tools' && channelName
+      ? t('tools.channel', { channel: channelName })
+      : t(`${step}.description`);
 
   return (
     <div className="bg-background flex min-h-svh flex-col">
-      <header className="flex h-16 shrink-0 items-center justify-between px-6">
-        <Link href="/" aria-label={t('home')} className="hit-area-3 inline-flex">
-          <KortixLogo variant="icon" size={24} className="text-foreground" />
-        </Link>
+      <header className="flex h-16 shrink-0 items-center justify-between px-4 sm:px-6">
+        <div className="flex items-center gap-2">
+          {index > 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('back')}
+              className="hit-area-2 rounded-full"
+              onClick={() => go(index - 1)}
+            >
+              <ArrowLeftIcon className="size-4" />
+            </Button>
+          ) : null}
+          <Link href="/" aria-label={t('home')} className="hit-area-y-3 inline-flex px-1">
+            <KortixLogo variant="icon" size={24} className="text-foreground" />
+          </Link>
+        </div>
         <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
           <Link href={authHref}>{t('signIn')}</Link>
         </Button>
       </header>
 
-      <div className="mx-auto w-full max-w-xs px-6">
-        <div
-          role="progressbar"
-          aria-label={t('progress', { current: index + 1, total: STEPS.length })}
-          aria-valuemin={1}
-          aria-valuemax={STEPS.length}
-          aria-valuenow={index + 1}
-          className="bg-muted h-1 w-full overflow-hidden rounded-full"
-        >
-          <div
-            className="bg-foreground duration-moderate h-full w-full origin-left transition-transform ease-out motion-reduce:transition-none"
-            style={{ transform: `scaleX(${(index + 1) / STEPS.length})` }}
-          />
-        </div>
-      </div>
-
-      <main className="flex flex-1 flex-col items-center justify-center px-6 py-12">
-        <div className="w-full max-w-lg">
-          <Rise key={step}>
+      <main ref={mainRef} className="flex flex-1 flex-col items-center justify-center px-4 pb-16 sm:px-6">
+        <Rise key={step} className="flex w-full flex-col items-center">
+          {art ? (
             <OnboardingArt
-              kind={step === 'together' ? 'workspace' : step === 'memory' ? 'framework' : step}
-              label={t('art.workspace')}
-              detail={step === 'work' ? t('art.changeTitle') : t('art.shared')}
+              kind={art}
+              // The sign-up form needs the room: its Google button and email
+              // field stay above the fold on a laptop.
+              height={step === 'finish' ? 300 : undefined}
+              // On a short laptop screen the art shrinks so the whole form fits.
+              className={step === 'finish' ? '[@media(max-height:760px)]:max-w-md' : undefined}
+              labels={
+                Object.fromEntries(
+                  ART_LABELS.map((key) => [key, t(`art.${key}`)]),
+                ) as OnboardingArtLabels
+              }
             />
-            <h1
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-foreground text-2xl font-medium tracking-tight text-balance outline-none"
-            >
-              {t(`${step}.title`)}
-            </h1>
-            <p className="text-muted-foreground mt-2 text-sm text-pretty">
-              {t(`${step}.description`)}
-            </p>
-            {step === 'tools' && channelName ? (
-              <p className="text-muted-foreground mt-2 text-sm text-pretty">
-                {t('tools.channel', { channel: channelName })}
-              </p>
-            ) : null}
+          ) : null}
 
-            {step === 'team' ? (
-              <ChannelPicker value={channel} onPick={pickChannel} />
-            ) : step === 'finish' ? (
-              <FinishPoints />
-            ) : null}
+          {step === 'finish' ? (
+            <div className="mt-6 flex w-full justify-center">
+              <AccountStep params={params} />
+            </div>
+          ) : (
+            <div className={cn('w-full max-w-md', art && 'mt-10')}>
+              <h1
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-foreground text-2xl font-medium tracking-tight text-balance outline-none"
+              >
+                {t(`${step}.title`)}
+              </h1>
+              <p className="text-muted-foreground mt-3 text-base text-pretty">{description}</p>
 
-            <div className="mt-8 flex flex-col gap-2">
-              {last ? (
-                <Button asChild size="lg" className="hit-area-y-1 w-full">
-                  <Link href={authHref} onClick={trackCtaSignup}>
-                    {t('finish.cta')}
+              {step === 'team' ? (
+                <ChannelPicker value={channel} onPick={pickChannel} />
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    size="lg"
+                    className="hit-area-y-1 mt-8 w-full"
+                    onClick={() => go(index + 1)}
+                  >
+                    {t('continue')}
                     <ArrowRightIcon className="size-4 shrink-0" />
-                  </Link>
-                </Button>
-              ) : step === 'team' ? null : (
-                <Button
-                  type="button"
-                  size="lg"
-                  className="hit-area-y-1 w-full"
-                  onClick={() => go(index + 1)}
-                >
-                  {t('continue')}
-                  <ArrowRightIcon className="size-4 shrink-0" />
-                </Button>
-              )}
-              <div className="flex items-center justify-between gap-2">
-                {index > 0 ? (
+                  </Button>
+                  {/* The explanation is optional: one click to the account. */}
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="hit-area-y-2 gap-1.5"
-                    onClick={() => go(index - 1)}
+                    className="text-muted-foreground mt-2 w-full"
+                    onClick={() => go(STEPS.length - 1)}
                   >
-                    <ArrowLeftIcon className="size-3.5 shrink-0" />
-                    {t('back')}
+                    {t('skipIntro')}
                   </Button>
-                ) : (
-                  <span />
-                )}
-                {last ? (
-                  <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
-                    <Link href={authHref}>{t('finish.signIn')}</Link>
-                  </Button>
-                ) : (
-                  <Button asChild variant="ghost" size="sm" className="hit-area-y-2">
-                    <Link href={authHref}>{t('skip')}</Link>
-                  </Button>
-                )}
-              </div>
+                </>
+              )}
             </div>
-          </Rise>
-        </div>
+          )}
+        </Rise>
       </main>
 
       <AuthLegalFooter centered />
+    </div>
+  );
+}
+
+/**
+ * The last screen is the sign-up itself: the same form `/auth` renders, on
+ * this page, so the explanation never ends on a link to another form. Google
+ * sits under the email field where this deployment enables it, with the
+ * sanitized return URL `/auth` would use; Continue resolves sign-up or
+ * sign-in for the address typed.
+ */
+function AccountStep({ params }: { params: URLSearchParams }) {
+  const t = useTranslations('signup');
+  const returnUrl = sanitizeAuthReturnUrl(params.get('returnUrl') || params.get('redirect'));
+
+  return (
+    <div className="w-full max-w-sm">
+      <AuthFrameContext.Provider value={{ centered: true, noMark: true }}>
+        <AuthCardForm
+          title={t('finish.title')}
+          description={t('finish.description')}
+          returnUrl={returnUrl}
+          callbackError={false}
+          sessionEnded={false}
+          mobileCallbackState={null}
+          mobileSsoEmail={null}
+          onStart={trackCtaSignup}
+          googleFirst
+          focusEmail={false}
+        />
+      </AuthFrameContext.Provider>
+      <p className="text-muted-foreground mt-6 flex items-center justify-center gap-2 text-xs">
+        <span>{t('finish.openSource')}</span>
+        <span aria-hidden>·</span>
+        <span>{t('finish.soc2')}</span>
+      </p>
     </div>
   );
 }
@@ -179,11 +237,11 @@ function ChannelPicker({
   value,
   onPick,
 }: {
-  value: TeamChannel | null;
-  onPick: (value: TeamChannel) => void;
+  value: SignupChannel | null;
+  onPick: (value: SignupChannel) => void;
 }) {
   const t = useTranslations('signup');
-  const options: Array<{ id: TeamChannel; label: string; mark: React.ReactNode }> = [
+  const options: Array<{ id: SignupChannel; label: string; mark: React.ReactNode }> = [
     { id: 'slack', label: 'Slack', mark: <Slack className="size-5" /> },
     { id: 'teams', label: t('team.teams'), mark: <MicrosoftTeams className="size-5" /> },
     {
@@ -201,7 +259,7 @@ function ChannelPicker({
     <div
       role="group"
       aria-label={t('team.title')}
-      className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-2"
+      className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2"
     >
       {options.map((option) => (
         <button
@@ -210,34 +268,17 @@ function ChannelPicker({
           aria-pressed={value === option.id}
           onClick={() => onPick(option.id)}
           className={cn(
-            'bg-popover text-foreground hover:bg-accent duration-fast flex min-h-16 items-center gap-3 rounded-md border px-3 text-left text-sm transition-colors',
+            'bg-popover text-foreground hover:bg-accent duration-fast flex h-12 items-center gap-3 rounded-md border px-4 text-left text-sm transition-colors',
+            'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
             value === option.id && 'border-foreground',
           )}
         >
-          {/* The connector banner's tile: background, hairline border. */}
-          <span
-            aria-hidden
-            className="bg-background flex size-10 shrink-0 items-center justify-center rounded-sm border"
-          >
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center">
             {option.mark}
           </span>
           <span className="min-w-0 truncate">{option.label}</span>
         </button>
       ))}
     </div>
-  );
-}
-
-function FinishPoints() {
-  const t = useTranslations('signup');
-  return (
-    <ul className="mt-6 flex flex-col gap-3">
-      {(['pointOpen', 'pointModels', 'pointHost'] as const).map((key) => (
-        <li key={key} className="text-foreground flex items-start gap-3 text-sm">
-          <CheckIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-          {t(`finish.${key}`)}
-        </li>
-      ))}
-    </ul>
   );
 }

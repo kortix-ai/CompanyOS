@@ -4035,10 +4035,9 @@
   "signup": {
     "home": "Accueil Kortix",
     "signIn": "Se connecter",
-    "progress": "Étape {current} sur {total}",
     "continue": "Continuer",
     "back": "Retour",
-    "skip": "Passer l'intro",
+    "skipIntro": "Passer à l'inscription",
     "team": {
       "title": "Où travaille votre équipe ?",
       "description": "Kortix est le CompanyOS open source. Choisissez une option pour voir comment il s'intègre.",
@@ -4068,20 +4067,31 @@
       "description": "Chaque session tourne sur son propre ordinateur cloud isolé. Le travail d'une session atteint main par une change request qu'une personne approuve."
     },
     "finish": {
-      "title": "Créez votre workspace",
-      "description": "Commencez avec le plan Free. D'abord votre compte, puis un workspace à vous.",
-      "cta": "Créer votre compte",
-      "signIn": "J'ai déjà un compte",
-      "pointOpen": "Open source. Lisez-le, forkez-le, auditez-le.",
-      "pointModels": "N'importe quel fournisseur de modèles avec vos propres clés. Ou votre abonnement ChatGPT ou Claude Pro/Max, dans les limites du fournisseur.",
-      "pointHost": "Utilisez Kortix Cloud ou votre infrastructure. En auto-hébergement, vous gérez et payez les serveurs, le calcul et les modèles."
+      "title": "Créez votre compte gratuit",
+      "description": "500 crédits par mois sur votre premier workspace.",
+      "openSource": "Open source",
+      "soc2": "SOC 2 Type I vérifié"
     },
     "art": {
       "workspace": "Votre workspace",
-      "shared": "Agents, skills et mémoire partagés",
+      "chat": "Nouveau chat",
+      "pasted": "Voici encore le pipeline",
+      "sessions": "Sessions",
+      "agents": "Agents",
+      "skills": "Skills",
+      "memory": "Mémoire",
+      "launch": "Plan de lancement",
+      "slackAsk": "@Kortix rédige l'annonce",
+      "toolsTitle": "Nouveaux leads",
+      "toolsAsk": "Relance les nouveaux leads de cette semaine",
+      "apps": "Plus de 3 000 apps",
       "changeTitle": "Rapport hebdomadaire du pipeline",
       "changeMeta": "Change request ouverte par un agent",
-      "review": "Prête pour revue"
+      "review": "Prête pour revue",
+      "approve": "Approuver",
+      "homeTitle": "Sur quoi travaillons-nous ?",
+      "homeAsk": "Décrivez une tâche",
+      "credits": "500 crédits"
     }
   },
   "workspaceOnboarding": {
@@ -4096,15 +4106,9 @@
     "tryAgain": "Réessayer",
     "connected": "Connecté",
     "profile": {
-      "title": "Parlez de votre équipe à Kortix",
-      "description": "Vos réponses donnent du contexte aux agents dès le premier message. Tous les champs sont facultatifs.",
-      "useCase": "Pour quoi utiliserez-vous Kortix ?",
-      "useCaseNote": "Dites-le en quelques mots",
-      "size": "Taille de l'équipe",
-      "sizeOption": "{size} personnes",
-      "domain": "Site web de l'entreprise",
-      "saveFailed": "Vos réponses n'ont pas été enregistrées. {reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "Pour quoi utiliserez-vous Kortix ?",
+      "description": "Kortix enregistre votre choix dans le workspace.",
+      "saveFailed": "Vos réponses n'ont pas été enregistrées. {reason}"
     },
     "useCases": {
       "founder": "Diriger une entreprise",
@@ -4123,6 +4127,14 @@
       "ready": "{count, plural, one {# modèle prêt} other {# modèles prêts}}",
       "addKey": "Ajouter une clé de fournisseur",
       "readFailed": "La liste des modèles n'a pas pu être lue."
+    },
+    "chat": {
+      "title": "Ajoutez Kortix à {channel}",
+      "description": "Invitez ensuite le bot dans un canal et mentionnez-le avec une tâche.",
+      "meta": "Mentionnez Kortix dans un canal avec une tâche",
+      "add": "Ajouter à {channel}",
+      "setUp": "Configurer {channel}",
+      "teams": "Microsoft Teams"
     },
     "apps": {
       "title": "Apportez vos outils",
@@ -4147,21 +4159,8 @@
       "loadMore": "Afficher plus d’apps"
     },
     "finish": {
-      "title": "Vérifiez et ouvrez votre workspace",
-      "description": "Voici ce avec quoi les agents commencent. Tout ce qui n'est pas connecté peut être ajouté plus tard.",
       "cta": "Ouvrir le workspace",
-      "failed": "La configuration n'a pas pu être terminée. {reason}",
-      "profileSaved": "Profil de l'équipe enregistré",
-      "profileSkipped": "Profil de l'équipe ignoré",
-      "modelMissing": "Aucun modèle connecté",
-      "appsConnected": "{count, plural, one {# app connectée} other {# apps connectées}}",
-      "appsSkipped": "Aucune app connectée",
-      "modelWarning": "Les sessions ne peuvent pas s'exécuter tant qu'aucun modèle n'est connecté. Le premier chat propose d'en connecter un."
-    },
-    "art": {
-      "workspace": "Votre workspace",
-      "shared": "Agents, skills et mémoire partagés",
-      "changeRequest": "demande de modification"
+      "failed": "La configuration n'a pas pu être terminée. {reason}"
     }
   },
   "firstChat": {

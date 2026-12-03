@@ -4035,10 +4035,9 @@
   "signup": {
     "home": "Início do Kortix",
     "signIn": "Entrar",
-    "progress": "Passo {current} de {total}",
     "continue": "Continuar",
     "back": "Voltar",
-    "skip": "Pular introdução",
+    "skipIntro": "Pular para o cadastro",
     "team": {
       "title": "Onde sua equipe trabalha?",
       "description": "O Kortix é o CompanyOS de código aberto. Escolha uma opção para ver como ele se encaixa.",
@@ -4068,20 +4067,31 @@
       "description": "Cada sessão roda em seu próprio computador na nuvem isolado. O trabalho da sessão chega à main por um change request que uma pessoa aprova."
     },
     "finish": {
-      "title": "Crie seu workspace",
-      "description": "Comece no plano Free. Primeiro sua conta, depois um workspace só seu.",
-      "cta": "Criar sua conta",
-      "signIn": "Já tenho uma conta",
-      "pointOpen": "Código aberto. Leia, faça fork, audite.",
-      "pointModels": "Qualquer provedor de modelos com suas próprias chaves. Ou sua assinatura do ChatGPT ou Claude Pro/Max, sujeita aos limites do provedor.",
-      "pointHost": "Use Kortix Cloud ou a sua infraestrutura. No autoalojamento, gere e paga os servidores, a computação e os modelos."
+      "title": "Crie sua conta gratuita",
+      "description": "500 créditos por mês no seu primeiro workspace.",
+      "openSource": "Código aberto",
+      "soc2": "SOC 2 Tipo I verificado"
     },
     "art": {
       "workspace": "Seu workspace",
-      "shared": "Agentes, skills e memória compartilhados",
+      "chat": "Novo chat",
+      "pasted": "Aqui está o pipeline de novo",
+      "sessions": "Sessões",
+      "agents": "Agentes",
+      "skills": "Skills",
+      "memory": "Memória",
+      "launch": "Plano de lançamento",
+      "slackAsk": "@Kortix escreva o anúncio",
+      "toolsTitle": "Novos leads",
+      "toolsAsk": "Faça o follow-up dos novos leads desta semana",
+      "apps": "Mais de 3.000 apps",
       "changeTitle": "Relatório semanal do pipeline",
       "changeMeta": "Change request aberto por um agente",
-      "review": "Pronto para revisão"
+      "review": "Pronto para revisão",
+      "approve": "Aprovar",
+      "homeTitle": "No que vamos trabalhar?",
+      "homeAsk": "Descreva uma tarefa",
+      "credits": "500 créditos"
     }
   },
   "workspaceOnboarding": {
@@ -4096,15 +4106,9 @@
     "tryAgain": "Tentar novamente",
     "connected": "Conectado",
     "profile": {
-      "title": "Conte ao Kortix sobre sua equipe",
-      "description": "Suas respostas dão contexto aos agentes desde a primeira mensagem. Todos os campos são opcionais.",
-      "useCase": "Para que você vai usar o Kortix?",
-      "useCaseNote": "Conte em poucas palavras",
-      "size": "Tamanho da equipe",
-      "sizeOption": "{size} pessoas",
-      "domain": "Site da empresa",
-      "saveFailed": "Suas respostas não foram salvas. {reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "Para que você vai usar o Kortix?",
+      "description": "O Kortix salva sua escolha no workspace.",
+      "saveFailed": "Suas respostas não foram salvas. {reason}"
     },
     "useCases": {
       "founder": "Comandar uma empresa",
@@ -4123,6 +4127,14 @@
       "ready": "{count, plural, one {# modelo pronto} other {# modelos prontos}}",
       "addKey": "Adicionar chave de provedor",
       "readFailed": "Não foi possível ler a lista de modelos."
+    },
+    "chat": {
+      "title": "Adicione o Kortix ao {channel}",
+      "description": "Depois convide o bot para um canal e mencione-o com uma tarefa.",
+      "meta": "Mencione o Kortix em um canal com uma tarefa",
+      "add": "Adicionar ao {channel}",
+      "setUp": "Configurar {channel}",
+      "teams": "Microsoft Teams"
     },
     "apps": {
       "title": "Traga suas ferramentas",
@@ -4147,21 +4159,8 @@
       "loadMore": "Mostrar mais apps"
     },
     "finish": {
-      "title": "Revise e abra seu workspace",
-      "description": "É com isso que os agentes começam. O que não estiver conectado pode ser adicionado depois.",
       "cta": "Abrir workspace",
-      "failed": "Não foi possível concluir a configuração. {reason}",
-      "profileSaved": "Perfil da equipe salvo",
-      "profileSkipped": "Perfil da equipe pulado",
-      "modelMissing": "Nenhum modelo conectado",
-      "appsConnected": "{count, plural, one {# app conectado} other {# apps conectados}}",
-      "appsSkipped": "Nenhum app conectado",
-      "modelWarning": "As sessões não podem rodar até que um modelo seja conectado. O primeiro chat oferece conectar um."
-    },
-    "art": {
-      "workspace": "Seu workspace",
-      "shared": "Agentes, skills e memória compartilhados",
-      "changeRequest": "solicitação de alteração"
+      "failed": "Não foi possível concluir a configuração. {reason}"
     }
   },
   "firstChat": {

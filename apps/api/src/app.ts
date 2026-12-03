@@ -40,6 +40,7 @@ import {
   teamsWebhookApp,
   telegramInbound,
 } from './channels';
+import { documensoWebhookApp, registerDocumensoWebhookRoutes } from './legal/routes';
 import { connectorApp } from './connectors';
 import { nativeOAuth2CallbackApp, registerNativeOAuth2CallbackRoutes } from './connectors/oauth2-callback';
 import { edgeApp } from './edge/tls-check';
@@ -329,6 +330,8 @@ registerEmailWebhookRoutes();
 app.route('/v1/webhooks/email', emailWebhookApp); // /v1/webhooks/email/resend — Resend inbound inbox email (Svix-signed)
 registerPhoneWebhookRoutes();
 app.route('/v1/webhooks/phone', phoneWebhookApp); // /v1/webhooks/phone/telnyx — Telnyx texts and calls (Ed25519-signed)
+registerDocumensoWebhookRoutes();
+app.route('/v1/webhooks/documenso', documensoWebhookApp); // Documenso document events: self-serve DPA signing (legal/dpa.ts)
 registerSendEmailHookRoutes();
 app.route('/v1/webhooks/auth', authEmailHookApp); // /v1/webhooks/auth/send-email — Supabase Auth send-email hook (Standard Webhooks-signed)
 

@@ -87,6 +87,10 @@ describe('buildPhonePatch: only the fields the caller named', () => {
     expect(buildPhonePatch({ ...NO_FLAGS, streamPath: 'call' })).toHaveProperty('error');
   });
 
+  test('socket mode is a mode of its own: the call hands its audio_url to a client', () => {
+    expect(buildPhonePatch({ ...NO_FLAGS, inboundCalls: 'socket' })).toEqual({ body: { inbound_calls: 'socket' } });
+  });
+
   test('refuses an unknown mode, an invalid number and contradicting flags', () => {
     expect(buildPhonePatch({ ...NO_FLAGS, inboundCalls: 'ring' })).toHaveProperty('error');
     expect(buildPhonePatch({ ...NO_FLAGS, outbound: 'all' })).toHaveProperty('error');

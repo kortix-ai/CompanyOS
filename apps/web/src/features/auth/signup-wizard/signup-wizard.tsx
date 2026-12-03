@@ -196,11 +196,11 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                   <Button
                     type="button"
                     size="lg"
-                    className="hit-area-y-1 mt-6 w-full"
+                    className="hit-area-y-1 relative mt-6 w-full"
                     onClick={() => go(index + 1)}
                   >
                     {t('continue')}
-                    <ArrowRightIcon weight="bold" className="size-4 shrink-0" />
+                    <ArrowRightIcon weight="bold" className="absolute right-4 size-4" />
                   </Button>
                   {/* The explanation is optional: one click to the account. */}
                   <Button

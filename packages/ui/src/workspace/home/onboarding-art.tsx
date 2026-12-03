@@ -65,8 +65,7 @@ export type OnboardingArtLabels = Record<
   | "review"
   | "approve"
   | "homeTitle"
-  | "homeAsk"
-  | "credits",
+  | "homeAsk",
   string
 >;
 
@@ -687,10 +686,7 @@ function HomeScene({ labels }: { labels: OnboardingArtLabels }) {
   return (
     <Window box={box}>
       {compact ? null : <Sidebar labels={labels} />}
-      <div className="relative flex min-w-0 flex-1 flex-col items-center px-10 pt-10">
-        <span className="bg-kortix-green/15 text-kortix-green absolute top-3 right-4 flex h-6 items-center rounded-full px-2.5 text-xs font-medium">
-          {labels.credits}
-        </span>
+      <div className="flex min-w-0 flex-1 flex-col items-center px-10 pt-10">
         <span className="text-foreground text-base font-medium">{labels.homeTitle}</span>
         <div className="bg-background mt-5 flex w-full max-w-sm flex-col gap-4 rounded-lg border p-3 shadow-xs">
           <span className="text-muted-foreground text-xs">{labels.homeAsk}</span>

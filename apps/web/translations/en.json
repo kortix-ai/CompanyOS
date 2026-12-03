@@ -4133,8 +4133,7 @@
       "review": "Ready for review",
       "approve": "Approve",
       "homeTitle": "What should we work on?",
-      "homeAsk": "Describe a task",
-      "credits": "500 credits"
+      "homeAsk": "Describe a task"
     }
   },
   "workspaceOnboarding": {

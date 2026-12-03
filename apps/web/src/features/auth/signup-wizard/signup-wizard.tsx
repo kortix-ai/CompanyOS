@@ -49,7 +49,7 @@ const ART: Partial<Record<Step, OnboardingArtKind>> = {
 const ART_LABELS = [
   'workspace', 'chat', 'pasted', 'sessions', 'agents', 'skills', 'memory', 'launch',
   'slackAsk', 'toolsTitle', 'toolsAsk', 'apps', 'changeTitle', 'changeMeta', 'review',
-  'approve', 'homeTitle', 'homeAsk', 'credits',
+  'approve', 'homeTitle', 'homeAsk',
 ] as const satisfies ReadonlyArray<keyof OnboardingArtLabels>;
 
 /**

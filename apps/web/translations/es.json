@@ -4165,7 +4165,9 @@
       "browse": "Ver todas las apps",
       "readFailed": "No se pudieron leer las apps del workspace.",
       "loading": "Cargando apps…",
-      "loadMore": "Mostrar más apps"
+      "loadMore": "Mostrar más apps",
+      "signInUnavailable": "{name} no tiene inicio de sesión con un clic. Añádela desde Ver todas las apps.",
+      "signInFailed": "El inicio de sesión en {name} no terminó. Inténtalo de nuevo."
     },
     "finish": {
       "cta": "Abrir workspace",

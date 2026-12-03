@@ -4210,7 +4210,9 @@
       "browse": "Browse all apps",
       "readFailed": "The workspace's apps could not be read.",
       "loading": "Loading apps…",
-      "loadMore": "Show more apps"
+      "loadMore": "Show more apps",
+      "signInUnavailable": "{name} has no one-click sign-in. Add it from Browse all apps.",
+      "signInFailed": "Signing in to {name} did not finish. Try again."
     },
     "finish": {
       "cta": "Open workspace",

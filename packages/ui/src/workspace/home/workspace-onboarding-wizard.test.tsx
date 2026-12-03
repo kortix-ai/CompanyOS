@@ -66,6 +66,9 @@ const stamp = mock(async (_id: string, _completed: boolean) =>
 const connectApp = mock(
   async (_input: unknown, _deps?: unknown, _onCreated?: () => void) => {},
 );
+const connectMcpApp = mock(
+  async (_input: unknown, _deps?: unknown, _onCreated?: () => void) => {},
+);
 
 function project(metadata: Record<string, unknown>): KortixProject {
   return {
@@ -123,6 +126,7 @@ const connect = await import("../projects/onboarding/connect-app");
 mock.module("../projects/onboarding/connect-app", () => ({
   ...connect,
   connectApp,
+  connectMcpApp,
 }));
 
 // The entrance animation is motion's; happy-dom cancels it with an AbortError.
@@ -223,6 +227,7 @@ afterEach(async () => {
   saveProfile.mockClear();
   stamp.mockClear();
   connectApp.mockClear();
+  connectMcpApp.mockClear();
   onFinished.mockClear();
 });
 afterAll(async () => {
@@ -462,6 +467,7 @@ for (const match of ["other-kind", "other-profile", "needs-auth", "connected"] a
   test(`MCP setup uses its installed profile and kind: ${match}`, async () => {
     extraCatalog = [{
       id: "synthetic-mcp", slug: "github-mcp", name: "GitHub MCP", kind: "mcp",
+      mcpUrl: "https://mcp.example.test/mcp", oneClick: true,
       description: null, url: null, icon: null, domain: "example.test",
       categories: [], feeds: [], popularity: null, installed: ["github-mcp-a1"],
     }];
@@ -481,13 +487,36 @@ for (const match of ["other-kind", "other-profile", "needs-auth", "connected"] a
     // Let the installed-profile read land before reading the row's state.
     for (let attempt = 0; attempt < 20 && match === "connected" && !mcp?.querySelector('[role="status"]'); attempt++) await settle();
     expect(row("GitHub MCP")?.querySelector('[role="status"]')?.textContent ?? null).toBe(match === "connected" ? "Connected" : null);
-    expect(row("GitHub MCP")?.querySelector('a[target="_blank"]') !== null).toBe(match !== "connected");
+    // Never a link out to Settings: the row signs in here, or reads Connected.
+    expect(row("GitHub MCP")?.querySelector("a")).toBeNull();
+    expect(row("GitHub MCP")?.querySelector("button") !== null).toBe(match !== "connected");
     expect(connectApp).not.toHaveBeenCalled();
   });
 }
 
+test("Connect on a Kortix MCP app signs in here instead of opening Settings", async () => {
+  extraCatalog = [{
+    id: "synthetic-atlassian", slug: "atlassian", name: "Atlassian", kind: "mcp",
+    mcpUrl: "https://mcp.example.test/v1/mcp", oneClick: true,
+    description: null, url: null, icon: null, domain: "example.test",
+    categories: [], feeds: ["kortix"], popularity: null, installed: [],
+  }];
+  await render({ use_case: "engineering" });
+  await click("Skip for now");
+  await waitForRow("Atlassian");
+  await click("Connect Atlassian");
+  expect(connectMcpApp).toHaveBeenCalledTimes(1);
+  const input = connectMcpApp.mock.calls[0]?.[0] as { app: { name: string; url: string }; existingSlug?: string; returnUrl: string };
+  expect(input.app).toEqual({ name: "Atlassian", url: "https://mcp.example.test/v1/mcp" });
+  expect(input.existingSlug).toBeUndefined();
+  // The provider returns the popup to the bare result frame, never a Settings page.
+  expect(input.returnUrl.endsWith("/connect/done")).toBe(true);
+  expect(connectApp).not.toHaveBeenCalled();
+  expect(heading()).toBe("Connect your tools");
+});
+
 test("MCP setup refreshes installation identity after a new profile arrives", async () => {
-  extraCatalog = [{ id: "fresh-mcp", slug: "fresh-mcp", name: "Fresh MCP", kind: "mcp", description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: [] }];
+  extraCatalog = [{ id: "fresh-mcp", slug: "fresh-mcp", name: "Fresh MCP", kind: "mcp", mcpUrl: "https://fresh.example.test/mcp", oneClick: true, description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: [] }];
   await render({ use_case: "engineering" });
   await click("Skip for now");
   await waitForRow("Fresh MCP");

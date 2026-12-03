@@ -4165,7 +4165,9 @@
       "browse": "Ver todos os apps",
       "readFailed": "Não foi possível ler os apps do workspace.",
       "loading": "A carregar apps…",
-      "loadMore": "Mostrar mais apps"
+      "loadMore": "Mostrar mais apps",
+      "signInUnavailable": "{name} não tem login com um clique. Adicione-o em Ver todos os apps.",
+      "signInFailed": "O login em {name} não foi concluído. Tente novamente."
     },
     "finish": {
       "cta": "Abrir workspace",

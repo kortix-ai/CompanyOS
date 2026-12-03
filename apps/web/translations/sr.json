@@ -4165,7 +4165,9 @@
       "browse": "Прегледај све апликације",
       "readFailed": "Апликације радног простора нису могле да се прочитају.",
       "loading": "Učitavanje aplikacija…",
-      "loadMore": "Prikaži još aplikacija"
+      "loadMore": "Prikaži još aplikacija",
+      "signInUnavailable": "{name} nema prijavu jednim klikom. Dodajte ga preko Pregledaj sve aplikacije.",
+      "signInFailed": "Prijava na {name} nije završena. Pokušajte ponovo."
     },
     "finish": {
       "cta": "Отвори радни простор",

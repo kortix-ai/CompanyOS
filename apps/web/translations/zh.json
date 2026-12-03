@@ -4165,7 +4165,9 @@
       "browse": "浏览全部应用",
       "readFailed": "无法读取工作区的应用。",
       "loading": "正在加载应用…",
-      "loadMore": "显示更多应用"
+      "loadMore": "显示更多应用",
+      "signInUnavailable": "{name} 不支持一键登录。请从“浏览所有应用”添加。",
+      "signInFailed": "{name} 登录未完成。请重试。"
     },
     "finish": {
       "cta": "打开工作区",

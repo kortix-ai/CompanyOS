@@ -119,13 +119,6 @@ export function pickOnboardingApps<App extends { id: string }>(
 
 export const companySizes: readonly OnboardingCompanySize[] = ['1-10', '11-50', '51-200', '201-1000', '1000+'];
 
-/** An app the apps step connects through Composio. */
-export interface OnboardingApp {
-  /** The Composio app id. */
-  slug: string;
-  name: string;
-}
-
 /** The setup answers saved on the workspace (`metadata.onboarding`). Empty before the first answer. */
 export function readOnboardingProfile(
   project: { metadata?: unknown } | null | undefined,

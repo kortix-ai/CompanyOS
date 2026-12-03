@@ -35,7 +35,6 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { POPULAR_SECTION } from "../../customize/connectors/catalog/connector-categories";
 import { useCatalog } from "../../customize/connectors/catalog/use-catalog";
 import { catalogEntryFromDiscover, type CatalogEntry } from "../../customize/connectors/catalog/catalog-entry";
-import { appHref, appRefFromEntry } from "../../customize/connectors/connector-routes";
 import { useTranslations } from "../../i18n";
 import { StepNav } from "../../internal/auth/auth-primitives";
 import { ConnectorLogo } from "../../internal/connector-logo/connector-logo";
@@ -57,7 +56,12 @@ import { useModelConnectionGate } from "../../session/models/use-model-connectio
 import { flattenCatalog } from "../../session/models/use-workspace-model-gate";
 import {
   connectApp,
+  connectMcpApp,
   connectionSlugFor,
+  connectReturnUrl,
+  McpSignInFailedError,
+  McpSignInUnavailableError,
+  onboardingConnectRoute,
 } from "../projects/onboarding/connect-app";
 import {
   firstOnboardingStep,
@@ -69,7 +73,6 @@ import {
   readOnboardingChat,
   useCases,
   visibleOnboardingSteps,
-  type OnboardingApp,
   type OnboardingChat,
   type OnboardingStep,
 } from "./workspace-onboarding-steps";
@@ -713,7 +716,7 @@ function AppsStep({ projectId, useCase, apps, finish }: {
   const loading = catalog.isLoading || forUseCase.some((query) => query.isPending);
   const offered = (entries: CatalogEntry[]) =>
     entries
-      .filter((entry) => entry.connector.kind !== "kortix" && !CHAT_APPS.has(entry.slug.toLowerCase()))
+      .filter((entry) => !CHAT_APPS.has(entry.slug.toLowerCase()) && onboardingConnectRoute(entry.connector) !== null)
       .map((entry) => ({ id: entry.key, entry }));
   const shown = pickOnboardingApps(
     offered(forUseCase.flatMap((query) => (query.data?.item ? [catalogEntryFromDiscover(query.data.item)] : []))),
@@ -732,6 +735,9 @@ function AppsStep({ projectId, useCase, apps, finish }: {
   // The connector slug a first attempt chose, so a retry reuses the connector
   // it created instead of adding a second one.
   const chosenSlugs = useRef<Record<string, string>>({});
+  // The MCP connector a first attempt added, so a retry signs that one in
+  // before the server's installed list has caught up.
+  const createdSlugs = useRef<Record<string, string>>({});
 
   // The server's installed profiles of an app (refreshed by connector
   // changes), matched by kind: never a profile that only shares its name.
@@ -741,33 +747,60 @@ function AppsStep({ projectId, useCase, apps, finish }: {
       connector.provider === entry.connector.kind && installed.includes(connector.slug));
   };
 
-  const connect = (app: OnboardingApp, existing: AdminConnector | undefined) => {
-    if (connecting) return;
+  const connect = (entry: CatalogEntry, existing: AdminConnector | undefined) => {
+    const route = onboardingConnectRoute(entry.connector);
+    if (connecting || !route) return;
+    const key = entry.key;
     const slug =
       existing?.slug ??
       connectionSlugFor(
-        app,
-        chosenSlugs.current[app.slug],
+        route,
+        chosenSlugs.current[key],
         apps.connectors.map((connector) => connector.slug),
       );
-    chosenSlugs.current[app.slug] = slug;
-    setConnecting(app.slug);
-    setFailures(({ [app.slug]: _dropped, ...rest }) => rest);
-    connectApp(
-      {
-        projectId,
-        app: { slug: app.slug, name: app.name, provider: "composio" },
-        connectorSlug: slug,
-        created: Boolean(existing),
-      },
-      undefined,
-      apps.refresh,
-    )
+    chosenSlugs.current[key] = slug;
+    setConnecting(key);
+    setFailures(({ [key]: _dropped, ...rest }) => rest);
+    // Both routes open the sign-in popup inside this click, before any request.
+    const flow =
+      route.kind === "composio"
+        ? connectApp(
+            {
+              projectId,
+              app: { slug: route.slug, name: route.name, provider: "composio" },
+              connectorSlug: slug,
+              created: Boolean(existing),
+            },
+            undefined,
+            apps.refresh,
+          )
+        : connectMcpApp(
+            {
+              projectId,
+              app: { name: route.name, url: route.url },
+              existingSlug: existing?.slug ?? createdSlugs.current[key],
+              connectorSlug: slug,
+              takenSlugs: apps.connectors.map((connector) => connector.slug),
+              returnUrl: connectReturnUrl(window.location.origin),
+            },
+            undefined,
+            (created) => {
+              createdSlugs.current[key] = created;
+              apps.refresh();
+            },
+          );
+    flow
       .catch((cause: unknown) => {
         const message = errorText(cause);
         // Closing the popup is the person changing their mind, not a failure.
-        if (!/popup closed/i.test(message))
-          setFailures((current) => ({ ...current, [app.slug]: message }));
+        if (/popup closed/i.test(message)) return;
+        const shown =
+          cause instanceof McpSignInUnavailableError
+            ? t("apps.signInUnavailable", { name: entry.name })
+            : cause instanceof McpSignInFailedError
+              ? t("apps.signInFailed", { name: entry.name })
+              : message;
+        setFailures((current) => ({ ...current, [key]: shown }));
       })
       .finally(() => {
         setConnecting(null);
@@ -804,8 +837,6 @@ function AppsStep({ projectId, useCase, apps, finish }: {
       ) : (
         <ul className="flex flex-col gap-2">
           {shown.map((entry, index) => {
-            const app = entry.connector.composio ?? entry;
-            const managed = entry.connector.kind === "composio";
             const installed = installedConnectors(entry, index);
             const done = installed.some((connector) => connectorState(connector) === "connected");
             return (
@@ -815,33 +846,20 @@ function AppsStep({ projectId, useCase, apps, finish }: {
                 meta={entry.description ?? ""}
                 logo={<ConnectorLogo source={{ icon: entry.icon }} size="md" />}
                 done={done}
-                error={failures[app.slug]}
+                error={failures[entry.key]}
                 action={
-                  managed ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={connecting !== null}
-                      aria-busy={connecting === app.slug || undefined}
-                      aria-label={t("apps.connectName", { name: entry.name })}
-                      onClick={() => connect(app, installed[0])}
-                    >
-                      {connecting === app.slug ? <Loading className="size-4 shrink-0" /> : null}
-                      {t("apps.connect")}
-                    </Button>
-                  ) : (
-                    <Button asChild variant="outline" size="sm">
-                      <UiLink
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={t("apps.connectName", { name: entry.name })}
-                        href={appHref(projectId, appRefFromEntry(entry))}
-                      >
-                        {t("apps.connect")}
-                      </UiLink>
-                    </Button>
-                  )
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={connecting !== null}
+                    aria-busy={connecting === entry.key || undefined}
+                    aria-label={t("apps.connectName", { name: entry.name })}
+                    onClick={() => connect(entry, installed[0])}
+                  >
+                    {connecting === entry.key ? <Loading className="size-4 shrink-0" /> : null}
+                    {t("apps.connect")}
+                  </Button>
                 }
               />
             );

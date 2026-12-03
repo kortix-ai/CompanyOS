@@ -4165,7 +4165,9 @@
       "browse": "Alle Apps ansehen",
       "readFailed": "Die Apps des Workspace konnten nicht gelesen werden.",
       "loading": "Apps werden geladen…",
-      "loadMore": "Weitere Apps anzeigen"
+      "loadMore": "Weitere Apps anzeigen",
+      "signInUnavailable": "{name} bietet keine Anmeldung mit einem Klick. Füge es über „Alle Apps durchsuchen“ hinzu.",
+      "signInFailed": "Die Anmeldung bei {name} wurde nicht abgeschlossen. Versuche es erneut."
     },
     "finish": {
       "cta": "Workspace öffnen",

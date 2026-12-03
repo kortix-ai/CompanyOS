@@ -14,8 +14,12 @@
  * - `config_tree_id` is {@link volumeTreeId}: SHA-256 over the sorted file
  *   list. It is the archive's store key. Git's trees are 40 hex, so a volume
  *   archive never shares a key with a git archive (their tar bytes differ).
- * - `release_id` is {@link volumeReleaseId}: it names the version, so every
- *   new version is a new release, also when its bytes equal the previous one.
+ * - `release_id` of a release with files is {@link volumeReleaseId}: it names
+ *   the version, so every new version is a new release, also when its bytes
+ *   equal the previous one. A release with no file (`mykortix`, `none`, an
+ *   agent that ships no file) is governance only: its id is
+ *   `configReleaseId(null, etag)`, which names no version and equals the git
+ *   id of the same governance (same content, so nothing converges).
  * - `source_version` is the version id. `source_commit` is the version id
  *   inside the API (the ledger and `config_release_heads` store it, and a
  *   rebuild reads it back), and {@link volumeSourceCommit} on the wire.
@@ -24,8 +28,15 @@
  * files. A known difference: `.gitattributes` is not a config path, so the
  * volume holds none and no file is `export-ignore`d.
  *
- * Bounds: at most {@link MAX_CONFIG_TAR_BYTES} of files per version (from the
- * listing's sizes, before any content read) and 8 content reads at a time.
+ * Reads: the `project` release reads every file of the version
+ * ({@link readVolumeTree}). A one-agent release lists the version (paths,
+ * sizes, modes: no content), selects its files, and reads only those
+ * ({@link readVolumeAgentFiles}), as git's agent release reads only the blobs
+ * its list needs.
+ *
+ * Bounds: at most {@link MAX_CONFIG_TAR_BYTES} of the files a build reads and
+ * ships (from the listing's sizes, before any content read) and 8 content
+ * reads at a time.
  * The archive is over the cap past {@link MAX_CONFIG_ARCHIVE_BYTES}: no
  * release, {@link VolumeReleaseTooLargeError}. A volume release has no other
  * source (no project snapshot, no git), so it never ships without its archive.
@@ -37,42 +48,26 @@
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { featureFlagDef, resolveFeatureFlag } from '../feature-flags/registry';
-import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { logger } from '../lib/logger';
 import {
   ConfigVersionInvalidError,
   findConfigVolume,
   readConfigFileBytes,
-  readConfigHead,
   readConfigTree,
   type ConfigStoreProject,
 } from '../projects/surface';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { TreeJobBusyError } from './tree-jobs';
 import {
+  agentReleaseFilesFrom,
   LEFTOVER_OPENCODE_CONFIGS,
+  ListBudget,
   MAX_CONFIG_ARCHIVE_BYTES,
   MAX_CONFIG_TAR_BYTES,
+  type AgentFileListInput,
   type ConfigReleaseFile,
-  type ListBudget,
   type ReleaseTreeView,
 } from './release-tree';
-
-/**
- * The config volume head a release of `project` is built from, or null when
- * the workspace is not served from its volume: the selector's rule
- * (`config-source/index.ts`), the flag `config_volume` on AND a volume head.
- * A branch name never selects anything else (P3.4 rule 4: until P4 nobody
- * writes git for such a workspace). The flag costs no query for a project
- * that carries `metadata`; the head costs one query, only with the flag on.
- */
-export async function servedVolumeHead(project: { projectId: string; metadata?: unknown }): Promise<string | null> {
-  let on: boolean;
-  if ('metadata' in project) on = resolveFeatureFlag(project.metadata as Parameters<typeof resolveFeatureFlag>[0], 'config_volume');
-  else on = featureFlagDef('config_volume').available() && (await projectFeatureFlagEnabled(project.projectId, 'config_volume'));
-  return on ? readConfigHead(project.projectId) : null;
-}
 
 /** Content reads of one version at a time. */
 export const VOLUME_READ_CONCURRENCY = 8;
@@ -182,9 +177,10 @@ export class VolumeReleaseTooLargeError extends Error {
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 
 /**
- * `source_commit` on the wire for a volume release. Not a git object; plan
- * task P3.9 removes it. kortixd of today requires a hex object id there and
- * uses it only for its git fallback and its logs.
+ * `source_commit` on the wire for a volume release. Not a git object. kortixd
+ * of today requires a hex object id there and uses it only for its git
+ * fallback and its logs. P3.9 keeps it for daemons that predate
+ * `source_version`; plan task P9 removes it.
  */
 export function volumeSourceCommit(version: string): string {
   return sha256(`config-volume-version:${version}`);
@@ -246,19 +242,35 @@ export function __clearVolumeTreesForTests(): void {
   trees.clear();
 }
 
-/** Read every file of `version` (exact bytes and mode) from the project's config volume. */
-async function readTree(project: ConfigStoreProject, version: string): Promise<VolumeTree> {
-  // One row read; then the listing and every file at `version` of THIS project's volume.
+/** The git mode of a listed file: `100755` when any execute bit is set. */
+const fileMode = (mode: number | undefined) => (mode !== undefined && (mode & 0o111) !== 0 ? '100755' : '100644');
+
+/**
+ * The files `version` lists in THIS project's volume, without the leftover
+ * OpenCode configs: path, size and mode, in path byte order. One row read and
+ * the listing; no content read.
+ */
+async function listVersion(project: ConfigStoreProject, version: string) {
   const cv = await findConfigVolume(project.projectId);
   if (!cv) throw new ConfigVersionInvalidError(version, 'this workspace has no config volume');
   const leftover = new Set(LEFTOVER_OPENCODE_CONFIGS);
   const entries = (await readConfigTree(cv, { at: version })).filter((entry) => !leftover.has(entry.path));
+  return { cv, entries };
+}
+
+/** {@link MAX_CONFIG_TAR_BYTES} over the listed sizes of what a build reads, checked before any content read. */
+function checkListedSize(version: string, entries: ReadonlyArray<{ size?: number | null }>): void {
   const listed = entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
   if (listed > MAX_CONFIG_TAR_BYTES) throw new VolumeReleaseTooLargeError(version, MAX_CONFIG_TAR_BYTES, listed, 'files');
+}
+
+/** Read every file of `version` (exact bytes and mode) from the project's config volume. */
+async function readTree(project: ConfigStoreProject, version: string): Promise<VolumeTree> {
+  const { cv, entries } = await listVersion(project, version);
+  checkListedSize(version, entries);
   const read = await mapWithConcurrency(entries, VOLUME_READ_CONCURRENCY, async (entry) => {
     const bytes = Buffer.from(await readConfigFileBytes(cv, entry.path, { at: version }));
-    const mode = entry.mode !== undefined && (entry.mode & 0o111) !== 0 ? '100755' : '100644';
-    return { file: [entry.path, mode, volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
+    return { file: [entry.path, fileMode(entry.mode), volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
   });
   const files = new Map<string, { file: ConfigReleaseFile; bytes: Buffer }>();
   for (const item of read.sort((a, b) => Buffer.compare(Buffer.from(a.file[0]), Buffer.from(b.file[0])))) files.set(item.file[0], item);
@@ -289,23 +301,75 @@ export function readVolumeTree(project: ConfigStoreProject, version: string): Pr
   return pending;
 }
 
-/** The tree as a one-agent file list reads it (`agentReleaseFilesFrom`): no git. */
-export function volumeTreeView(tree: VolumeTree): ReleaseTreeView {
-  const byBlob = new Map<string, Buffer>();
-  for (const { file, bytes } of tree.files.values()) byBlob.set(file[2], bytes);
-  return {
-    files: async () => new Map([...tree.files].map(([path, { file }]) => [path, file])),
-    read: async (blobs: readonly string[], maxBlobBytes: number, budget: ListBudget) => {
+/**
+ * The key a listed file stands under while its bytes are unknown, in place of
+ * its blob id: one per `(project, version, path)`. A version never changes, so
+ * the key names one content, as a blob id does, and the file list's import
+ * and link memos (`release-tree.ts`) stay right under it.
+ */
+function listedFileKey(projectId: string, version: string, path: string): string {
+  return sha256(`config-volume-file\0${projectId}\0${version}\0${path}`);
+}
+
+/**
+ * The files of one agent's release at `version` (`agentReleaseFilesFrom` over
+ * `input`), with exact bytes, mode and blob id, in path byte order. It lists
+ * the version (paths, sizes, modes), selects over a view that reads a file's
+ * bytes only when the selection needs them (a tool module it parses, a skill
+ * text it scans), then reads the selected files it has not read yet. Nothing
+ * else of the version is read. The bounds apply to what it reads and ships,
+ * as on git: `budget` (the selection's reads, its work and wall time), then
+ * {@link MAX_CONFIG_TAR_BYTES} over the selected files' listed sizes before
+ * their read. Throws `ConfigVersionInvalidError` for a version this volume
+ * does not hold, {@link VolumeReleaseTooLargeError}, and the budget's
+ * `ConfigArchiveTooLargeError` (its `ConfigListTimeoutError` past the wall time).
+ */
+export async function readVolumeAgentFiles(
+  project: ConfigStoreProject,
+  version: string,
+  input: AgentFileListInput,
+  budget = new ListBudget(),
+): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
+  const { cv, entries } = await listVersion(project, version);
+  const byKey = new Map<string, (typeof entries)[number]>();
+  const listed = new Map<string, ConfigReleaseFile>();
+  for (const entry of entries) {
+    const key = listedFileKey(project.projectId, version, entry.path);
+    byKey.set(key, entry);
+    listed.set(entry.path, [entry.path, fileMode(entry.mode), key]);
+  }
+  const bytesOf = new Map<string, Buffer>();
+  const read = (paths: readonly string[]) =>
+    mapWithConcurrency(
+      paths.filter((path) => !bytesOf.has(path)),
+      VOLUME_READ_CONCURRENCY,
+      async (path) => void bytesOf.set(path, Buffer.from(await readConfigFileBytes(cv, path, { at: version }))),
+    );
+  const view: ReleaseTreeView = {
+    files: async () => listed,
+    read: async (keys, maxBlobBytes, readBudget) => {
+      const wanted = [...new Set(keys)].flatMap((key) => {
+        const entry = byKey.get(key);
+        return entry && (entry.size ?? 0) <= maxBlobBytes ? [{ key, entry }] : [];
+      });
+      // Charged at the listed size before the read: the budget stops a selection before it reads past it.
+      for (const { entry } of wanted) if (!bytesOf.has(entry.path)) readBudget.spend('readBytes', entry.size ?? 0);
+      await read(wanted.map(({ entry }) => entry.path));
       const out = new Map<string, Buffer>();
-      for (const blob of new Set(blobs)) {
-        const bytes = byBlob.get(blob);
-        if (!bytes || bytes.length > maxBlobBytes) continue;
-        budget.spend('readBytes', bytes.length);
-        out.set(blob, bytes);
+      for (const { key, entry } of wanted) {
+        const bytes = bytesOf.get(entry.path)!;
+        if (bytes.length <= maxBlobBytes) out.set(key, bytes);
       }
       return out;
     },
   };
+  const selected = await agentReleaseFilesFrom(view, input, budget);
+  checkListedSize(version, selected.map(([, , key]) => byKey.get(key)!));
+  await read(selected.map(([path]) => path));
+  return selected.map(([path, mode]) => {
+    const bytes = bytesOf.get(path)!;
+    return { file: [path, mode, volumeBlobId(bytes)] as ConfigReleaseFile, bytes };
+  });
 }
 
 // ── The archive ────────────────────────────────────────────────────────────

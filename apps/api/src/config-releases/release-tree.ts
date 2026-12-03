@@ -77,6 +77,22 @@ export class ConfigArchiveTooLargeError extends Error {
 }
 
 /**
+ * A file-list build ran past its wall-time bound (`ListBudget.pace`). A
+ * `ConfigArchiveTooLargeError`, so a git build answers it as before ("too
+ * large"; the tree thread carries it across as itself, `tree-protocol.ts`).
+ * A build from a config volume version runs on the API event loop, where a
+ * slow loop can trip it: there it is a busy build, asked again, and never
+ * remembered as over the cap (P3.6).
+ */
+export class ConfigListTimeoutError extends ConfigArchiveTooLargeError {
+  constructor() {
+    super(MAX_CONFIG_TAR_BYTES);
+    this.message = `the config file list ran past its ${MAX_LIST_MILLIS} ms time bound`;
+    this.name = 'ConfigListTimeoutError';
+  }
+}
+
+/**
  * The bound on the files an archive downloads into the mirror: the tar bound,
  * scaled with the archive cap (128 MiB for 32 MiB) so a test's smaller cap
  * needs no 128 MiB fixture. A pack is compressed and a tar is not, so a
@@ -414,7 +430,7 @@ export class ListBudget {
     if (this.sinceYield < WORK_PER_YIELD) return;
     this.sinceYield = 0;
     await new Promise<void>((resolveYield) => setImmediate(resolveYield));
-    if (performance.now() - this.startedAt > MAX_LIST_MILLIS) throw new ConfigArchiveTooLargeError(MAX_CONFIG_TAR_BYTES);
+    if (performance.now() - this.startedAt > MAX_LIST_MILLIS) throw new ConfigListTimeoutError();
   }
 
   /** `ensureObjects` for `oids`, charged to this build. */

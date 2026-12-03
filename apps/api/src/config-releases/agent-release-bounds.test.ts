@@ -8,7 +8,7 @@
  * repository: thousands of files, and paths longer than a filesystem allows,
  * cost one process.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,8 @@ import { join } from 'node:path';
 import type { GitBackedProject } from '../projects/git/types';
 import { __clearConfigReleaseCachesForTests, buildConfigRelease } from './builder';
 import { refreshMirror } from '../projects/git/mirror';
-import { __clearReleaseTreeMemosForTests, agentReleaseFiles, commitRootTree, ConfigArchiveTooLargeError, ListBudget, listConfigFiles } from './release-tree';
+import { __clearReleaseTreeMemosForTests, agentReleaseFiles, commitRootTree, ConfigArchiveTooLargeError, ConfigListTimeoutError, ListBudget, listConfigFiles } from './release-tree';
+import { deserializeError, serializeError } from './tree-protocol';
 import { MemoryConfigArchiveStore } from './__tests__/fakes';
 
 let root = '';
@@ -101,6 +102,25 @@ beforeEach(() => {
 
 
 describe('agentReleaseFiles bounds', () => {
+  // P3.6 follow-up: a stop on wall time has its own class, so a volume build can answer it as busy.
+  // On git it stays a ConfigArchiveTooLargeError, also after it crossed the tree thread: the git outcome is unchanged.
+  test('a list past its wall time stops with ConfigListTimeoutError, a ConfigArchiveTooLargeError also across the tree thread', async () => {
+    const budget = new ListBudget();
+    const now = spyOn(performance, 'now').mockReturnValue(Number.MAX_SAFE_INTEGER);
+    try {
+      budget.spend('work', 1_000_000);
+      const stopped = await budget.pace().then(() => null, (error: unknown) => error);
+      expect(stopped).toBeInstanceOf(ConfigListTimeoutError);
+      expect(stopped).toBeInstanceOf(ConfigArchiveTooLargeError);
+    } finally {
+      now.mockRestore();
+    }
+    const crossed = deserializeError(serializeError(new ConfigListTimeoutError()));
+    expect(crossed).toBeInstanceOf(ConfigListTimeoutError);
+    expect(crossed).toBeInstanceOf(ConfigArchiveTooLargeError);
+    expect(crossed.message).toBe(new ConfigListTimeoutError().message);
+  });
+
   // Strix review of #13024: repository content drives the file-list scan, so
   // its work must stay bounded on the API's event loop.
   test('a skill text built to make a link regex backtrack is scanned in linear time', async () => {

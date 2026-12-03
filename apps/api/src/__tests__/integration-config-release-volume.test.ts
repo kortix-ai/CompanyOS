@@ -44,10 +44,13 @@ const commits = await import('../projects/git/commits');
 const { gitConfigSource } = await import('../projects/config-source/git');
 const builder = await import('../config-releases/builder');
 const { buildConfigRelease, toDescriptor, configReleaseId, __clearConfigReleaseCachesForTests, CONFIG_RELEASE_FORMAT_V3, treeJobs, TreeJobBusyError } = builder;
-const { ConfigArchiveTooLargeError } = await import('../config-releases/release-tree');
+const volumeOutcomeOf = builder.knownVolumeOutcome;
+const releaseTree = await import('../config-releases/release-tree');
+const { ConfigArchiveTooLargeError, ConfigListTimeoutError, MAX_CONFIG_TAR_BYTES } = releaseTree;
 const volumeRelease = await import('../config-releases/volume-release');
+const { servedConfigVolumeHead: servedVolumeHead, volumeServedWriteRule } = await import('../projects/lib/config-volume-head');
+const { configVolumes } = await import('@kortix/db');
 const {
-  servedVolumeHead,
   __clearVolumeTreesForTests,
   __setVolumeBuildBoundsForTests,
   __setVolumeTreeMemoBudgetForTests,
@@ -74,6 +77,9 @@ const turnStart = await import('../projects/lib/turn-start-convergence');
 const convergence = await import('../projects/lib/session-config-convergence');
 const networkApply = await import('../projects/lib/session-network-apply');
 const { notifyConfigVersionSaved, listRunningSessionsOfProject } = await import('../projects/lib/config-convergence-triggers');
+const envBuild = await import('../projects/lib/session-sandbox-env-build');
+const { seedSession } = await import('./helpers/integration-fixtures');
+const { moveConfigVolumeHead } = await import('../projects/config-volume/rows');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const manifest = (agent: string) =>
@@ -679,9 +685,10 @@ describe('publish', () => {
   });
 
   test('after a flag flip a head row of the other kind is not handed to a new box, and a publish is scheduled', async () => {
-    for (const [label, flag, published, tip] of [
-      ['crv-flip-off', true, (w: { sha: string }) => V(2), (w: { sha: string }) => w.sha],
-      ['crv-flip-on', false, (w: { sha: string }) => w.sha, () => V(2)],
+    // A volume tip publishes the served head (null), never the session's pin: the pin can be older than the head.
+    for (const [label, flag, published, tip, scheduledTip] of [
+      ['crv-flip-off', true, (w: { sha: string }) => V(2), (w: { sha: string }) => w.sha, (w: { sha: string }) => w.sha],
+      ['crv-flip-on', false, (w: { sha: string }) => w.sha, () => V(2), () => null],
     ] as const) {
       const w = await workspace(label, flag);
       const scheduled: Array<string | null> = [];
@@ -701,7 +708,73 @@ describe('publish', () => {
       expect(await publishConfigRelease(w.project, 'main', published(w), deps)).toBe('published');
       const env = await configReleaseEnvForSession({ projectId: w.projectId, ref: 'main', agentName: null, tip: tip(w) }, deps);
       expect([label, env]).toEqual([label, null]);
-      expect(scheduled).toEqual([tip(w)]);
+      expect(scheduled).toEqual([scheduledTip(w)]);
+    }
+  });
+
+  test('a new box never boots the other config kind: the session pin or the served kind is checked against the head row', async () => {
+    const publishDeps = (scheduled: Array<string | null>): NonNullable<Parameters<typeof publishConfigRelease>[3]> => ({
+      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
+      roster: loadAgentRosterAtCommit,
+      resolveTip: async () => {
+        throw new Error('the tip is given');
+      },
+      store: () => store,
+      ledger: new MemoryConfigReleaseLedger(),
+      now: () => new Date(),
+      schedule: (_projectId, _ref, commit) => {
+        scheduled.push(commit);
+      },
+    });
+    // Flag on, the head row still names the git tip (published before the flip).
+    const on = await workspace('crv-kind-on', true);
+    const onScheduled: Array<string | null> = [];
+    expect(await publishConfigRelease(on.project, 'main', on.sha, publishDeps(onScheduled))).toBe('published');
+    // Session create: the pin is the tip. Re-provision: the served kind.
+    for (const input of [{ tip: V(2) }, { tip: null, servedKind: 'volume' as const }]) {
+      onScheduled.length = 0;
+      expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, ...input }, publishDeps(onScheduled))).toBeNull();
+      expect(onScheduled).toEqual([null]);
+    }
+    // The same kind still serves the row (a control: the check above is the kind, not the store).
+    onScheduled.length = 0;
+    expect(await configReleaseEnvForSession({ projectId: on.projectId, ref: 'main', agentName: null, tip: null, servedKind: 'git' }, publishDeps(onScheduled))).not.toBeNull();
+
+    // Flag off, the head row still names the volume version (published while it was on).
+    const off = await workspace('crv-kind-off', false);
+    const offScheduled: Array<string | null> = [];
+    expect(await publishConfigRelease(off.project, 'main', V(2), publishDeps(offScheduled))).toBe('published');
+    for (const input of [{ tip: off.sha }, { tip: null, servedKind: 'git' as const }]) {
+      offScheduled.length = 0;
+      expect(await configReleaseEnvForSession({ projectId: off.projectId, ref: 'main', agentName: null, ...input }, publishDeps(offScheduled))).toBeNull();
+      expect(offScheduled).toEqual([input.tip]);
+    }
+  });
+
+  test('the env build passes the session pin at create, and the kind the workspace is served from on a re-provision', async () => {
+    const calls: Array<{ tip: string | null; servedKind?: string }> = [];
+    const spy = spyOn(publishModule, 'configReleaseEnvForSession').mockImplementation(async (input) => {
+      calls.push({ tip: input.tip, ...(input.servedKind ? { servedKind: input.servedKind } : {}) });
+      return null;
+    });
+    try {
+      for (const flag of [true, false]) {
+        const w = await workspace(`crv-env-kind-${flag}`, flag);
+        const row = await rowOf(w.projectId);
+        const sessionId = await seedSession({ project_id: w.projectId, account_id: row.accountId }, crypto.randomUUID());
+        const build = (configPin: string | null) =>
+          envBuild.buildSessionSandboxEnvVars({
+            accountId: row.accountId, projectId: w.projectId, sessionId, userId: crypto.randomUUID(),
+            repoUrl: row.repoUrl!, baseRef: row.defaultBranch, agentName: flag ? 'from-volume' : 'from-git',
+            defaultBranch: row.defaultBranch, manifestPath: row.manifestPath ?? 'kortix.yaml', projectMetadata: row.metadata, configPin,
+          });
+        calls.length = 0;
+        if (flag) await build(V(1));
+        await build(null);
+        expect([flag, calls]).toEqual([flag, flag ? [{ tip: V(1) }, { tip: null, servedKind: 'volume' }] : [{ tip: null, servedKind: 'git' }]]);
+      }
+    } finally {
+      spy.mockRestore();
     }
   });
 });
@@ -733,7 +806,8 @@ describe('the new-version function', () => {
         for (let i = 0; i < 200 && (network.mock.calls.length === 0 || converge.mock.calls.length < 3); i++) await new Promise((r) => setTimeout(r, 0));
       });
       expect(invalidate.mock.calls).toEqual([[w.projectId]]);
-      expect(publish.mock.calls).toEqual([[w.projectId, 'main', V(2)]]);
+      // The served head, read after the publish takes its time (`commit` null), and no git config summary.
+      expect(publish.mock.calls).toEqual([[w.projectId, 'main', null, undefined, { configSummary: false }]]);
       expect(converge.mock.calls.map(([sessionId]) => sessionId).sort()).toEqual([onMain, onFeature, onRelease].sort());
       expect(network.mock.calls).toEqual([[w.projectId, 'main', 'config-version']]);
       expect(run.git).toBe(0);
@@ -749,9 +823,8 @@ describe('the new-version function', () => {
     const publishDeps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
       build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
       roster: loadAgentRosterAtCommit,
-      resolveTip: async () => {
-        throw new Error('the tip is given');
-      },
+      // The publish reads the served head itself (`commit` null).
+      resolveTip: (p, ref) => publishModule.resolvePublishTip(p, ref),
       store: () => store,
       ledger: new MemoryConfigReleaseLedger(),
       now: () => new Date(),
@@ -781,7 +854,7 @@ describe('the new-version function', () => {
       network.mockClear();
       notifyConfigVersionSaved(on.projectId, V(2), 'config-version');
       await settle();
-      expect(publish.mock.calls.map(([, , commit]) => commit)).toEqual([V(3)]);
+      expect(publish.mock.calls.map(([, , commit]) => commit)).toEqual([null, null]);
       expect((await readReleaseHead(on.projectId, 'main'))!.sourceCommit).toBe(V(3));
     } finally {
       publish.mockRestore();
@@ -802,3 +875,265 @@ describe('the new-version function', () => {
   });
 });
 
+
+describe('P3.6 follow-up: a volume build reads only what it ships', () => {
+  const serve = (project: ReturnType<typeof gitProject>, treeId: string, version: string, variant: Parameters<typeof serveVolumeArchive>[3] = null) =>
+    serveVolumeArchive(project, treeId, version, variant, { store, publicOverride: null });
+  const someTree = (seed: string) => createHash('sha256').update(seed).digest('hex');
+  const contentReads = (from: number) => fake.reads.slice(from).filter((read) => read.route === 'content').map((read) => read.path.replace(/^\//, ''));
+
+  test('an agent the version does not declare is refused before any file of the version is read', async () => {
+    const w = await workspace('crv-d1-compile-first', true);
+    // No tree is kept: every read of the version would be a full read.
+    __setVolumeTreeMemoBudgetForTests(1);
+    try {
+      for (const name of ['nobody-1', 'nobody-2']) {
+        const from = fake.reads.length;
+        expect((await serve(w.project, someTree(name), V(2), `agent:${name}`)).status).toBe(404);
+        const read = contentReads(from);
+        // The governance compile reads the manifest; no file the release would ship is read.
+        for (const path of ['assets/logo.bin', 'tools/run.sh', 'AGENTS.md']) expect([name, path, read.includes(path)]).toEqual([name, path, false]);
+      }
+    } finally {
+      __setVolumeTreeMemoBudgetForTests();
+    }
+  });
+
+  test('a version the provider does not hold (commit_not_found) is remembered: the second request reads nothing', async () => {
+    const w = await workspace('crv-d1-unknown', true);
+    expect((await serve(w.project, someTree('unknown'), V(9))).status).toBe(404);
+    const before = fake.calls.length;
+    expect((await serve(w.project, someTree('unknown'), V(9))).status).toBe(404);
+    expect(fake.calls.length - before).toBe(0);
+  });
+
+  test('a transient answer is never remembered: index_pending, then valid, serves 200 on the second request', async () => {
+    const w = await workspace('crv-d1-transient', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'project', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    __clearConfigReleaseCachesForTests();
+    __clearVolumeTreesForTests();
+    // The read retries `index_pending` 5 times with waits: the waits take no time here.
+    const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    try {
+      fake.inject(/^list /, 409, 'index_pending', 6);
+      await expect(serve(w.project, treeId, V(2))).rejects.toThrow();
+      expect(volumeOutcomeOf(w.projectId, V(2), 'project')).toBeUndefined();
+      expect((await serve(w.project, treeId, V(2))).status).toBe(200);
+    } finally {
+      sleep.mockRestore();
+    }
+  });
+
+  test('an agent build reads only the files it ships: a version over the whole-volume cap still gives the agent a release', async () => {
+    const version = {
+      'kortix.yaml': [
+        'default_agent: helper',
+        'tools:',
+        '  lookup: tools/lookup.ts',
+        'skills:',
+        '  demo: skills/demo',
+        'agents:',
+        '  helper:',
+        '    primary: true',
+        '    description: helper',
+        '    prompt: You help.',
+        '    tools: all',
+        '    skills: all',
+        '',
+      ].join('\n'),
+      'tools/lookup.ts': "import { x } from './lib/x'\nexport default { description: 'l', parameters: { type: 'object' }, execute: () => x }\n",
+      'tools/lib/x.ts': 'export const x = 1\n',
+      'skills/demo/SKILL.md': '---\nname: demo\ndescription: Demo.\n---\nSee [ref](../../shared/ref.md).\n',
+      'shared/ref.md': 'More.\n',
+      'AGENTS.md': '# Rules\n',
+      'notes/unrelated.md': 'not shipped\n',
+      // Over the 128 MiB listing cap of a whole version on its own: never read.
+      'assets/huge.bin': new Uint8Array(MAX_CONFIG_TAR_BYTES + 1),
+    };
+    const w = await workspace('crv-c3-agent', true, { [V(1)]: version });
+    const whole = await buildConfigRelease(w.project, V(1), 'project', { store, noCache: true });
+    expect(whole.release_id).toBeNull();
+    expect(whole.reason).toStartWith('VolumeReleaseTooLargeError: ');
+    // The first build compiles the governance; the second finds it compiled, so it reads only files.
+    const first = await buildConfigRelease(w.project, V(1), 'agent:helper', { store, noCache: true });
+    expect(first.release_id).toMatch(HEX64);
+    const selected = first.files!.map(([path]) => path);
+    expect(selected).toEqual(['AGENTS.md', 'shared/ref.md', 'skills/demo/SKILL.md', 'tools/lib/x.ts', 'tools/lookup.ts']);
+    __clearConfigReleaseCachesForTests();
+    const from = fake.reads.length;
+    const second = await buildConfigRelease(w.project, V(1), 'agent:helper', { store: new MemoryConfigArchiveStore(), noCache: true });
+    expect(second.release_id).toBe(first.release_id);
+    expect(contentReads(from).sort()).toEqual(selected);
+    // The archive holds exactly the selected files, with their bytes and blob ids.
+    const members = await archiveMembers(store.objects.get(configArchiveKey(w.projectId, first.config_tree_id!))!);
+    expect([...members.keys()].sort()).toEqual(selected);
+    for (const [path, , blob] of first.files!) expect(volumeBlobId(members.get(path)!.bytes)).toBe(blob);
+  });
+
+  test('a list that stops on its budget is no release with the too-large reason: the build does not throw', async () => {
+    const w = await workspace('crv-list-budget', true);
+    const budget = spyOn(releaseTree, 'agentReleaseFilesFrom').mockRejectedValueOnce(new ConfigArchiveTooLargeError(MAX_CONFIG_TAR_BYTES));
+    try {
+      const release = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+      expect(release.release_id).toBeNull();
+      expect(release.reason).toStartWith('VolumeReleaseTooLargeError: ');
+    } finally {
+      budget.mockRestore();
+    }
+  });
+
+  test('a wall-time stop is a busy build, not "too large": deferred, 503 at the route, and never remembered', async () => {
+    const w = await workspace('crv-d2-time', true);
+    const slow = spyOn(releaseTree, 'agentReleaseFilesFrom').mockRejectedValueOnce(new ConfigListTimeoutError());
+    try {
+      const release = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+      expect([release.release_id, release.deferred]).toEqual([null, true]);
+      expect(volumeOutcomeOf(w.projectId, V(2), 'agent:from-volume')?.tooLarge).toBeUndefined();
+      const next = await buildConfigRelease(w.project, V(2), 'agent:from-volume', { store, noCache: true });
+      expect(next.release_id).toMatch(HEX64);
+      slow.mockRejectedValueOnce(new ConfigListTimeoutError());
+      __clearConfigReleaseCachesForTests();
+      const busy = await serve(w.project, next.config_tree_id!, V(2), 'agent:from-volume');
+      expect([busy.status, await busy.json()]).toEqual([503, { error: new ConfigListTimeoutError().message }]);
+      expect((await serve(w.project, next.config_tree_id!, V(2), 'agent:from-volume')).status).toBe(200);
+    } finally {
+      slow.mockRestore();
+    }
+  });
+
+  test('an empty project variant does not answer "repository access withheld"', async () => {
+    const w = await workspace('crv-c8-empty', true);
+    const empty = spyOn(volumeRelease, 'readVolumeTree').mockResolvedValueOnce({ version: V(2), files: new Map() });
+    try {
+      const release = await buildConfigRelease(w.project, V(2), 'project', { store, noCache: true });
+      expect(release.reason).not.toBe('repository access withheld');
+    } finally {
+      empty.mockRestore();
+    }
+  });
+});
+
+describe('P3.6 follow-up: the served head and the publish order', () => {
+  test('a late publish for an older version leaves the row on the newer one (an injected clock)', async () => {
+    const w = await workspace('crv-d4-late', true);
+    let clock = 0;
+    const deps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
+      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
+      roster: loadAgentRosterAtCommit,
+      resolveTip: (p, ref) => publishModule.resolvePublishTip(p, ref),
+      store: () => store,
+      ledger: new MemoryConfigReleaseLedger(),
+      now: () => new Date(clock),
+      schedule: () => {},
+    };
+    const held: Array<() => Promise<unknown>> = [];
+    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
+      held.push(() => rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, deps)));
+    });
+    const converge = spyOn(convergence, 'convergeSessionConfig').mockImplementation(async () => 'current');
+    const network = spyOn(networkApply, 'scheduleProjectNetworkApply').mockImplementation(() => {});
+    const settle = async (calls: number) => {
+      for (let i = 0; i < 200 && network.mock.calls.length < calls; i++) await new Promise((r) => setTimeout(r, 0));
+    };
+    try {
+      // A slow process checks that V(2) is the head, then waits.
+      notifyConfigVersionSaved(w.projectId, V(2), 'config-version');
+      await settle(1);
+      // V(3) is saved and published first.
+      fake.volumes.get(w.cv.volume.name)!.set(V(3), new Map(Object.entries(VERSION_1)));
+      await moveConfigVolumeHead(w.projectId, V(2), V(3));
+      notifyConfigVersionSaved(w.projectId, V(3), 'config-version');
+      await settle(2);
+      expect(held.length).toBe(2);
+      clock = 200;
+      await held[1]!();
+      expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(3));
+      // The slow process publishes last, at a later time.
+      clock = 300;
+      await held[0]!();
+      expect((await readReleaseHead(w.projectId, 'main'))!.sourceCommit).toBe(V(3));
+    } finally {
+      publish.mockRestore();
+      converge.mockRestore();
+      network.mockRestore();
+    }
+  });
+
+  test('a failing head read is that failure, not a 409 "base ref could not be resolved"', async () => {
+    const w = await workspace('crv-c9', true);
+    const failure = new Error('the database is down');
+    const run = resolveDesiredRelease(
+      { project: w.project, baseRef: 'main', sessionAgent: null, repositoryAccess: true, format: CONFIG_RELEASE_FORMAT_V3, recordAssignment: false },
+      {
+        ledger: new MemoryConfigReleaseLedger(),
+        build: (p, commit, variant) => buildConfigRelease(p, commit, variant, { store }),
+        resolveBase: commits.resolveCommitSha,
+        readBase: commits.readMirrorCommitSha,
+        checkBase: commits.resolveCommitSha,
+        loadRoster: loadAgentRosterAtCommit,
+        volumeHead: async () => {
+          throw failure;
+        },
+      },
+    );
+    await expect(run).rejects.toBe(failure);
+  });
+
+  test('the write refusal and the release path agree on whether the workspace is served from its volume', async () => {
+    const cases: Array<[string, boolean, string | null | 'no volume']> = [
+      ['flag off', false, V(2)],
+      ['flag on, no volume', true, 'no volume'],
+      ['flag on, a head', true, V(2)],
+      ['flag on, an invalid head row', true, 'not-a-version'],
+    ];
+    for (const [label, flag, head] of cases) {
+      const w = await workspace(`crv-one-rule-${label.replace(/[^a-z]/g, '')}`, flag);
+      if (head === 'no volume') await db.delete(configVolumes).where(eq(configVolumes.projectId, w.projectId));
+      else await db.update(configVolumes).set({ headVersionId: head }).where(eq(configVolumes.projectId, w.projectId));
+      const row = await rowOf(w.projectId);
+      const refused = (await volumeServedWriteRule(row, row.defaultBranch)) !== null;
+      // The release path: the tip a publish resolves, and the tip the descriptor route resolves.
+      const published = await publishModule.resolvePublishTip(w.project, 'main');
+      const released = (await desired(w.project)).baseSha;
+      const fromVolume = label === 'flag on, a head';
+      const expected = fromVolume ? V(2) : w.sha;
+      expect([label, refused, published, released]).toEqual([label, fromVolume, expected, expected]);
+    }
+  });
+});
+
+describe('P3.6 follow-up: the volume build slots', () => {
+  test('with 2 slots, project P running, P second build and R waiting: a freed slot starts R, not P', async () => {
+    const started: string[] = [];
+    const held = new Map<string, () => void>();
+    const run = (projectId: string, label: string) =>
+      withVolumeBuildSlot(projectId, () => {
+        started.push(label);
+        return new Promise<void>((resolve) => held.set(label, resolve));
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      // P was served before R: by the fair share alone, P's next build would go first.
+      const runs = [run('pump-p', 'P1'), run('pump-r', 'R0')];
+      await settle();
+      held.get('R0')!();
+      await settle();
+      runs.push(run('pump-q', 'Q1'));
+      await settle();
+      expect(started).toEqual(['P1', 'R0', 'Q1']);
+      runs.push(run('pump-p', 'P2'), run('pump-r', 'R1'));
+      await settle();
+      held.get('Q1')!();
+      await settle();
+      expect(started).toEqual(['P1', 'R0', 'Q1', 'R1']);
+      held.get('P1')!();
+      await settle();
+      expect(started).toEqual(['P1', 'R0', 'Q1', 'R1', 'P2']);
+      held.get('R1')!();
+      held.get('P2')!();
+      await Promise.all(runs);
+    } finally {
+      for (const release of held.values()) release();
+    }
+  });
+});

@@ -29,6 +29,7 @@ import { sandboxFrontendBaseUrl } from '../../platform/sandbox-frontend-url';
 
 import { db } from '../../shared/db';
 import { configReleaseEnvForSession } from '../../config-releases/publish';
+import { servedConfigVolumeHead } from './config-volume-head';
 import { logger } from '../../lib/logger';
 import { ProvisionTimeline } from '../../platform/services/provision-timeline';
 
@@ -442,16 +443,26 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
   // pi boots from the published release: signed store URLs, no API call (config-releases/publish.ts).
   // Any other session, and any lookup that fails, leaves it out: the box asks the descriptor route.
   // A read with a fire-and-forget publish (publish.ts), so it needs nothing above.
+  // The head row must be of the kind the workspace is served from, or the box boots the other kind:
+  // session create passes its pin (a config volume version) as the tip; a re-provision has no tip and
+  // passes the kind served now (`servedConfigVolumeHead`: the flag from `projectMetadata`, and with the
+  // flag on one indexed read of the `config_volumes` row; no git call).
   const configReleaseRead = started(
     tl.span('config-release', () =>
       (input.repositoryAccess ?? true) && !input.platformMetaAgent
-        ? configReleaseEnvForSession({
-            projectId: input.projectId,
-            ref: input.baseRef,
-            agentName: input.agentName,
-            tip: input.baseSha ?? null,
-            expectedGovernanceEtag: started(agentConfigRead.then(({ compiledAgentConfig }) => agentConfigEtag(compiledAgentConfig))),
-          }).catch((error: Error) => {
+        ? (async () => {
+            const tip = input.configPin ?? input.baseSha ?? null;
+            const project = { projectId: input.projectId, ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }) };
+            const servedKind = tip ? undefined : (await servedConfigVolumeHead(project)) ? ('volume' as const) : ('git' as const);
+            return configReleaseEnvForSession({
+              projectId: input.projectId,
+              ref: input.baseRef,
+              agentName: input.agentName,
+              tip,
+              ...(servedKind ? { servedKind } : {}),
+              expectedGovernanceEtag: started(agentConfigRead.then(({ compiledAgentConfig }) => agentConfigEtag(compiledAgentConfig))),
+            });
+          })().catch((error: Error) => {
             logger.warn('[config-releases] published release lookup failed; the box asks the route', {
               projectId: input.projectId,
               sessionId: input.sessionId,

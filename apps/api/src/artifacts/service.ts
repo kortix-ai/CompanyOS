@@ -18,6 +18,9 @@
 // threads' tokens, reach its files. Any other root under `/Channels` is an
 // ordinary folder. An artifact rooted there is viewed only
 // by them, whatever its sharing, and is never `project` or `public`.
+//
+// The project folder (`/Project`, drives/project-folder.ts) follows repository
+// access here as in the Drive routes, and nothing in it is shared as an artifact.
 import { createHash } from 'node:crypto';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../drives/limits';
 import { artifactFolders, artifacts, projectSessions } from '@kortix/db';
@@ -28,6 +31,8 @@ import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { normalizeDrivePath } from '../drives/access';
 import { folderAccess, folderAccessAtLeast, pathWithinFolder, PRIVATE_CHANNELS_DIR, privateChannelFolderOf, type FolderLevel } from '../drives/folders';
+import { PROJECT_FOLDER_DIR } from '@kortix/shared';
+import { projectDriveState, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
   driveVolume,
   ensurePersonalFolder,
@@ -35,6 +40,7 @@ import {
   getDrive,
   listFolderGrants,
   onlyVisiblePrivateGrants,
+  projectFolderGrantFor,
   projectPrivateChannelFolders,
   readDriveVolume,
   readOnlyOutside,
@@ -185,15 +191,26 @@ export interface Viewer {
    * it writes only this folder, and publishes there. Null otherwise.
    */
   channelFolder: string | null;
+  /** The session-bound credential's session (`callerKortixSessionId`), null for a person: it reaches `/Project` at its session's mount level. */
+  boundSessionId: string | null;
+  /** The person's project rights that `/Project` follows, asked as the Drive routes ask them. */
+  projectRights: (action: ProjectFolderRight) => Promise<boolean>;
 }
 
 async function accessAt(drive: DriveRow, path: string, viewer: Viewer, level: FolderLevel): Promise<boolean> {
   let grants = onlyVisiblePrivateGrants(await listFolderGrants(drive), { all: viewer.allPrivateFolders, visible: viewer.privateFolders });
+  // `/Project` follows repository access, as in the Drive routes (`driveSubjectFor`):
+  // once the import made it, the admin rule stops there and only the grant Kortix
+  // computes reaches it. Both cover `/Project` alone, so another path reads nothing more.
+  const state = pathWithinFolder(path, PROJECT_FOLDER_DIR) ? await projectDriveState(drive.projectId!) : null;
+  const projectFolder = state ? await projectFolderGrantFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights) : null;
+  if (projectFolder) grants = [...grants, projectFolder];
   if (viewer.channelFolder) grants = readOnlyOutside(grants, viewer.channelFolder);
   const access = folderAccess(path, grants, {
     userId: viewer.userId,
     admin: viewer.projectWrite && !viewer.channelFolder,
     privateChannelFolders: viewer.allPrivateFolders,
+    projectFolderMade: state ? state.projectFolderMade : false,
   });
   return folderAccessAtLeast(access, level);
 }
@@ -328,6 +345,11 @@ export async function share(
   if (!path || path === '/') throw new ArtifactError(400, 'Name a file or a folder in Files', 'invalid_path');
   const drive = await ensureProjectDrive(scope.accountId, scope.projectId);
   if (!(await accessAt(drive, path, viewer, 'read'))) throw new ArtifactError(404, 'File or folder not found', 'not_found');
+  // Kortix owns who reaches the project folder, as `PUT /v1/drives/:id/access` refuses:
+  // an artifact would show its content to people its repository access leaves out.
+  if (await projectFolderOwnsPath(scope.projectId, path)) {
+    throw new ArtifactError(400, `${PROJECT_FOLDER_DIR} follows repository access, so nothing in it is shared as an artifact. Share a copy from your own folder.`, 'project_folder_not_shareable');
+  }
   const target = await readDriveVolume(drive, async (volume) => {
     const stat = await statVolumeFile(volume, path).catch((err) => {
       if (err instanceof DriveStorageError && err.status === 404) return null;

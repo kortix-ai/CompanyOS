@@ -49,6 +49,9 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,
     channelFolder,
+    // `/Project` follows repository access as in the Drive routes: a session's level, or the person's project rights.
+    boundSessionId: bound,
+    projectRights: (action) => projectCapabilityAllowed(c, loaded.userId as string, loaded.row.accountId, projectId, action),
   };
   return { ok: true as const, loaded, viewer, can };
 }

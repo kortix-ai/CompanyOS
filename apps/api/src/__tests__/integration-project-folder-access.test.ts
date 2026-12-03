@@ -36,12 +36,18 @@
  * and a shared folder never moves into it (409 `project_folder_not_shareable`).
  * Restore: a project admin who cannot write `/Project` gets 403
  * `restore_crosses_project_folder`.
+ * Artifacts (`POST /v1/projects/:id/artifacts/share`, `PUT …/artifacts/:artifactId`)
+ * reach `/Project` by the same rule: a project admin without file rights does
+ * not find it (404) and saves nothing into it (403 `artifact_read_only`), a
+ * session-bound credential saves at its session's level, and with the flag off
+ * nobody saves into it. Nobody shares a path in it as an artifact (400
+ * `project_folder_not_shareable`).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
 
-const { accountMembers, accountTokens, accounts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, accountTokens, accounts, artifacts, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, serviceAccounts, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
 const { createAccountToken, revokeAccountToken } = await import('../repositories/account-tokens');
@@ -71,6 +77,8 @@ const GONE = crypto.randomUUID();
 const MERGER = crypto.randomUUID();
 /** A super-admin: `authorize` allows every action to a credential that acts as them, so only the routes' grant checks narrow their sessions. */
 const SUPER = crypto.randomUUID();
+/** A project admin (`project.write`) who publishes and edits artifacts, without file rights. */
+const PUBLISHER = crypto.randomUUID();
 const HELPER = crypto.randomUUID();
 
 /** Sessions of `helper`, by what their credential may do. */
@@ -235,6 +243,7 @@ beforeAll(async () => {
   const admin = await customRole('project-admin', ['project.read', 'project.write']);
   const maintains = await customRole('maintainer', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
   const merges = await customRole('merger', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.merge']);
+  const publishes = await customRole('artifact-admin', ['project.read', 'project.write', 'project.artifact.read', 'project.artifact.write']);
   await person(OWNER, 'owner', 'owner');
   await person(READER, 'reader', 'member', reads);
   await person(WRITER, 'writer', 'member', writes);
@@ -246,6 +255,7 @@ beforeAll(async () => {
   await person(GONE, 'gone', 'member', writes);
   await person(MERGER, 'merger', 'member', merges);
   await person(SUPER, 'super', 'owner', undefined, { superAdmin: true });
+  await person(PUBLISHER, 'publisher', 'member', publishes);
   await db.insert(serviceAccounts).values({
     serviceAccountId: HELPER,
     accountId: ACCOUNT,
@@ -296,9 +306,10 @@ afterAll(async () => {
   removeFakePlatinum();
   await db.execute(sql`delete from kortix.account_tokens where account_id = ${ACCOUNT}`);
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, ACCOUNT));
+  await db.delete(artifacts).where(eq(artifacts.accountId, ACCOUNT));
   await db.delete(projects).where(eq(projects.accountId, ACCOUNT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
-  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER, ADMIN, MAINTAINER, GONE, MERGER, SUPER]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
+  for (const userId of [OWNER, READER, WRITER, HALF, MEMBER, ADMIN, MAINTAINER, GONE, MERGER, SUPER, PUBLISHER]) await db.execute(sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`);
 });
 
 describe('a session mounts /Project at the level its credential has today', () => {
@@ -518,5 +529,64 @@ describe('a restore rewrites /Project', () => {
     expect(refused.status).toBe(403);
     expect(await codeOf(refused)).toBe('restore_crosses_project_folder');
     expect((await restore(OWNER, head)).status).toBe(204);
+  });
+});
+
+describe('the artifact routes reach /Project as the Drive routes do', () => {
+  const HANDBOOK = '/Project/Handbook';
+  let artifactId = '';
+  const shareArtifact = (who: string, path: string) => as(who, `/v1/projects/${PROJECT}/artifacts/share`, { method: 'POST', body: JSON.stringify({ path }) });
+  const saveArtifact = (who: string, text: string) =>
+    as(who, `/v1/projects/${PROJECT}/artifacts/${artifactId}`, { method: 'PUT', body: JSON.stringify({ files: { 'index.md': { content: text } } }) });
+  const handbook = () => Buffer.from(headOf(platinum.volumes.get(volumeName)!).files.get(`${HANDBOOK}/index.md`)!.bytes).toString();
+
+  beforeAll(async () => {
+    putFakeFile(volumeName, `${HANDBOOK}/index.md`, Buffer.from('# Handbook\n'));
+    putFakeFile(volumeName, '/Shared/Brief/index.md', Buffer.from('# Brief\n'));
+    // Shared with the whole project by a person who may write /Project.
+    const [row] = await db
+      .insert(artifacts)
+      .values({ projectId: PROJECT, accountId: ACCOUNT, driveId, root: HANDBOOK, entry: 'index.md', folder: true, title: 'Handbook', type: 'doc', visibility: 'project', createdByUserId: WRITER })
+      .returning();
+    artifactId = row!.artifactId;
+  });
+
+  test('project.write without file rights: does not find /Project (404) and saves nothing into it (403); outside it the admin rule still shares', async () => {
+    const shared = await shareArtifact(PUBLISHER, HANDBOOK);
+    expect(shared.status).toBe(404);
+    expect(await codeOf(shared)).toBe('not_found');
+    const saved = await saveArtifact(PUBLISHER, '# Rewritten\n');
+    expect(saved.status).toBe(403);
+    expect(await codeOf(saved)).toBe('artifact_read_only');
+    expect(handbook()).toBe('# Handbook\n');
+    expect((await shareArtifact(PUBLISHER, '/Shared/Brief')).status).toBe(201);
+  });
+
+  test('a person who may write /Project shares nothing in it either: 400 project_folder_not_shareable', async () => {
+    const refused = await shareArtifact(OWNER, HANDBOOK);
+    expect(refused.status).toBe(400);
+    expect(await codeOf(refused)).toBe('project_folder_not_shareable');
+  });
+
+  test("a session-bound credential saves at its session's level, never its person's: the owner's session is refused, the owner saves", async () => {
+    expect(await level(OWNER_OWN, OWNER)).toBe('read');
+    const refused = await saveArtifact(OWNER_OWN, '# From a session\n');
+    expect(refused.status).toBe(403);
+    expect(await codeOf(refused)).toBe('artifact_read_only');
+    expect(handbook()).toBe('# Handbook\n');
+    expect((await saveArtifact(OWNER, '# From the owner\n')).status).toBe(200);
+    expect(handbook()).toBe('# From the owner\n');
+  });
+
+  test('flag off: nobody saves into /Project through an artifact, an account owner included', async () => {
+    await setProject({ configVolume: false, made: true });
+    try {
+      const refused = await saveArtifact(OWNER, '# Flag off\n');
+      expect(refused.status).toBe(403);
+      expect(await codeOf(refused)).toBe('artifact_read_only');
+      expect(handbook()).toBe('# From the owner\n');
+    } finally {
+      await setProject({ configVolume: true, made: true });
+    }
   });
 });

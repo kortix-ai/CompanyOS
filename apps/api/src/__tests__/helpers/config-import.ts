@@ -151,6 +151,13 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     if (!file) return refuse(404, 'path_not_found');
     return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes));
   }
+  if (method === 'GET' && rest === 'files/stat') {
+    const path = url.searchParams.get('path')!;
+    const file = version.files.get(path);
+    if (file) return answer({ path, type: 'file', size: file.bytes.byteLength, mtime: 0, version: version.id });
+    if ([...version.files.keys()].some((p) => p.startsWith(`${path}/`))) return answer({ path, type: 'dir', size: 0, mtime: 0 });
+    return refuse(404, 'path_not_found');
+  }
   if (method === 'PUT' && rest === 'files/content') {
     const path = url.searchParams.get('path')!;
     const files = new Map(headOf(vol).files);

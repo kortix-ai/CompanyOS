@@ -78,6 +78,7 @@ import { moveFolderGrants } from './queries';
 import {
   PROJECT_FOLDER_DIR,
   PROJECT_FOLDER_MOUNT_PRIORITY,
+  type ProjectDriveState,
   type ProjectFolderRight,
   personProjectFolderLevel,
   projectDriveState,
@@ -505,13 +506,10 @@ export async function driveSubjectFor(
     if (!folder.startsWith(`${SESSION_GROUPS_DIR}/`)) continue;
     grants = [...grants, { path: folder, level: 'write', principalType: 'user', principalId: userId, source: 'system' }];
   }
-  // The project folder follows repository access the same way (drives/project-folder.ts):
-  // a session-bound credential at its session's mount level, never its person's
-  // rights; a person by their project rights. The admin rule stops there (`projectFolderMade`).
-  if (projectFolderLive(state)) {
-    const level = bound ? await boundProjectFolderLevel(drive, bound) : projectRights ? await personProjectFolderLevel(projectRights) : null;
-    if (level) grants = [...grants, projectFolderGrant(userId, level)];
-  }
+  // The project folder follows repository access the same way (`projectFolderGrantFor`).
+  // The admin rule stops there (`projectFolderMade`).
+  const projectFolder = await projectFolderGrantFor(drive, state, userId, bound, projectRights);
+  if (projectFolder) grants = [...grants, projectFolder];
   const { projectFolderMade } = state;
   const privateChannelFolders = folders.all;
   // A private channel's thread writes only its channel's folder (the twin of
@@ -531,6 +529,25 @@ export async function driveSubjectFor(
     personalFolder,
     subject: { userId, groupIds, agentIds, admin, adminPeople: admin && human && bound === null, privateChannelFolders, projectFolderMade },
   };
+}
+
+/**
+ * The grant Kortix computes on the project folder for one caller while the
+ * folder is live (drives/project-folder.ts): a session-bound credential gets its
+ * session's mount level, never its person's rights; a person gets the level of
+ * their project rights (absent: none). `driveSubjectFor` and the artifact
+ * access check (artifacts/service.ts) share it.
+ */
+export async function projectFolderGrantFor(
+  drive: DriveRow,
+  state: ProjectDriveState,
+  userId: string,
+  bound: string | null,
+  projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
+): Promise<FolderGrant | null> {
+  if (!projectFolderLive(state)) return null;
+  const level = bound ? await boundProjectFolderLevel(drive, bound) : projectRights ? await personProjectFolderLevel(projectRights) : null;
+  return level ? projectFolderGrant(userId, level) : null;
 }
 
 /** A session-bound credential's level on the project folder: its session's mount level (`planSessionDrives`). */

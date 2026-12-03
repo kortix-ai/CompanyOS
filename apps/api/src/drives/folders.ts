@@ -102,9 +102,10 @@ export interface FolderSubject {
   /**
    * The import made the project folder (`/Project`, drives/project-folder.ts):
    * the admin rule stops there, so only the grant Kortix computes from a
-   * person's or a session's repository rights reaches it.
+   * person's or a session's repository rights reaches it. Required: a subject
+   * built without it would let the admin rule into `/Project`.
    */
-  projectFolderMade?: boolean;
+  projectFolderMade: boolean;
 }
 
 /** `/a/b` within `/a`; everything is within `/`. */
@@ -194,7 +195,7 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
   return path !== '/' && path !== USERS_DIR && !touchesPrivateChannel(path, channels);
 }
 
-export function grantReaches(grant: FolderGrant, subject: FolderSubject): boolean {
+export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId' | 'agentIds'>): boolean {
   switch (grant.principalType) {
     case 'user':
       return !!subject.userId && grant.principalId === subject.userId;

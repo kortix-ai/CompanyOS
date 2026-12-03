@@ -15,13 +15,22 @@
  * - `PUT files/content` answers 409 `served_from_config_volume`.
  * - Flag off: every route answers from git as before, a write commits, and a
  *   volume version id still reads the volume.
+ * - Access and isolation: a member scoped out of an agent never sees its file
+ *   in a folder list, the recursive list or a search; another workspace's
+ *   version ids (the fixtures reuse V1 on purpose) and path index rows never
+ *   reach this workspace; a version id on a workspace with no config volume is
+ *   a missing ref; a folder page cursor keeps the version its first page read.
+ * - Bounds: a content search reads at most `SEARCH_MAX_BYTES` and skips a file
+ *   with no listed size; a one-file change in a tree over the diff bound
+ *   reads only that file.
+ * - Storage down or the volume gone answers 503 `config_volume_unavailable`.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projectMembers, projects } = await import('@kortix/db');
+const { accountMembers, configVolumes, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -29,6 +38,11 @@ const { insertIntoView } = await import('./helpers/compat-views');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
+const { upsertResourceGrant, deleteResourceGrant } = await import('../iam/resource-grants');
+const { encodeDirectoryCursor } = await import('../projects/git/files');
+const { SEARCH_MAX_BYTES } = await import('../projects/lib/config-volume-files');
+const { DIFF_BLOB_FETCH_MAX_BYTES } = await import('../projects/git/commits');
+const { logger } = await import('../lib/logger');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const V1 = V(1);
@@ -39,12 +53,26 @@ const V1_FILES = { 'kortix.yaml': MANIFEST, 'agents/writer.md': 'You write.\n', 
 const V2_FILES = { ...V1_FILES, 'agents/writer.md': 'You write well.\nAlways.\n', 'agents/editor.md': 'You edit.\n' };
 const GIT_FILES = { 'kortix.yaml': MANIFEST, 'agents/writer.md': 'From git.\n', 'memory/notes.md': 'remember\n' };
 
+// The other workspace: its first version id is V1 too (ids are per volume). Its
+// tree is over the diff bound: 65 files of 1 MiB (one shared buffer), each
+// starting with a line `needle`. V3 and V4 change `agents/a.md` (same size);
+// V5 adds a file the listing names no size for.
+const MIB = 1024 * 1024;
+const BIG = new Uint8Array(Buffer.concat([Buffer.from('needle\n'), Buffer.alloc(MIB - 7, 'x')]));
+const BIG_NAMES = Array.from({ length: 65 }, (_, i) => `big/f-${String(i).padStart(2, '0')}.txt`);
+const B1 = { 'kortix.yaml': MANIFEST, 'agents/a.md': 'A.\n', ...Object.fromEntries(BIG_NAMES.map((n) => [n, BIG])) };
+const B3 = { ...B1, 'agents/a.md': 'B.\n' };
+const B4 = { ...B3, 'agents/a.md': 'C.\n' };
+const B5 = { ...B4, 'zz/unsized.txt': 'needle\n' };
+
 const fake = fakePlatinum();
 const upstream = createLocalGitUpstream('config-volume-file-routes', GIT_FILES);
 const OWNER = crypto.randomUUID();
 let projectId = '';
 let secret = '';
 let gitSha = '';
+let memberSecret = '';
+let other = { projectId: '', secret: '' };
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-file-routes');
@@ -61,13 +89,32 @@ beforeAll(async () => {
   await recordVersionPaths(projectId, V1, Object.keys(V1_FILES), { kind: 'system', id: 'import', label: 'Import' }, 'Import from git abc\n\nThe first import.', new Date('2026-01-01T00:01:00Z'));
   await recordVersionPaths(projectId, V2, ['agents/writer.md', 'agents/editor.md'], { kind: 'person', id: OWNER, label: 'Example Person' }, 'Sharpen the writer', new Date('2026-01-01T00:02:00Z'));
   gitSha = execFileSync('git', ['rev-parse', 'main'], { cwd: upstream.repoUrl }).toString().trim();
+  // A member (not an owner): per-agent grants scope what they see.
+  const member = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, [{ userId: member, accountId: row!.accountId, accountRole: 'member', isSuperAdmin: false }]);
+  await insertIntoView(db, projectMembers, [{ accountId: row!.accountId, projectId, userId: member, projectRole: 'manager' }]);
+  memberSecret = (await createAccountToken({ accountId: row!.accountId, userId: member, projectId, name: 'config-volume-file-routes-member', agentGrant: null as any })).secretKey;
+
+  const o = await workspaceWithVolume(fake, 'config-volume-file-routes-other', { [V1]: B1, [V(3)]: B3, [V(4)]: B4, [V(5)]: B5 });
+  fake.unsized.add('zz/unsized.txt');
+  const [orow] = await db.select().from(projects).where(eq(projects.projectId, o.projectId));
+  await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, o.projectId));
+  const otherOwner = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, [{ userId: otherOwner, accountId: orow!.accountId, accountRole: 'owner', isSuperAdmin: false }]);
+  other = {
+    projectId: o.projectId,
+    secret: (await createAccountToken({ accountId: orow!.accountId, userId: otherOwner, projectId: o.projectId, name: 'config-volume-file-routes-other', agentGrant: null as any })).secretKey,
+  };
+  // Its path index: V1 touches `agents/` (sorting before this workspace's rows), V3 changed `agents/a.md`; V4 has no row.
+  await recordVersionPaths(o.projectId, V1, Object.keys(B1), { kind: 'system', id: 'import', label: 'Other import' }, 'Other import', new Date('2026-01-01T00:05:00Z'));
+  await recordVersionPaths(o.projectId, V(3), ['agents/a.md'], { kind: 'system', id: 'other', label: 'Other person' }, 'Other change', new Date('2026-01-01T00:06:00Z'));
 });
 
 afterAll(async () => {
   fake.uninstall();
-  if (projectId) {
-    await db.execute(sql`delete from kortix.account_tokens where project_id = ${projectId}`);
-    await db.delete(projects).where(eq(projects.projectId, projectId));
+  for (const id of [projectId, other.projectId].filter(Boolean)) {
+    await db.execute(sql`delete from kortix.account_tokens where project_id = ${id}`);
+    await db.delete(projects).where(eq(projects.projectId, id));
   }
   upstream.remove();
 });
@@ -76,12 +123,16 @@ async function setFlag(on: boolean) {
   await db.update(projects).set({ metadata: { experimental: { config_volume: on } } }).where(eq(projects.projectId, projectId));
 }
 
-const call = (path: string, init: RequestInit = {}) =>
-  app.request(`/v1/projects/${projectId}${path}`, { ...init, headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json', ...init.headers } });
-const getJson = async (path: string) => {
-  const res = await call(path);
-  return { status: res.status, body: (await res.json()) as any };
-};
+const callAs = (token: string, project: string, path: string, init: RequestInit = {}) =>
+  app.request(`/v1/projects/${project}${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers } });
+const call = (path: string, init: RequestInit = {}) => callAs(secret, projectId, path, init);
+const jsonOf = async (res: Response) => ({ status: res.status, body: (await res.json()) as any });
+const getJson = async (path: string) => jsonOf(await call(path));
+const asMember = async (path: string) => jsonOf(await callAs(memberSecret, projectId, path));
+const asOther = async (path: string) => jsonOf(await callAs(other.secret, other.projectId, path));
+const paths = (entries: Array<{ path: string }>) => entries.map((e) => e.path);
+/** The files the fake served content of since `from` (an index into `fake.reads`). */
+const contentReads = (from: number) => fake.reads.slice(from).filter((r) => r.route === 'content').map((r) => r.path.replace(/^\//, ''));
 const blobId = (text: string | Uint8Array) => {
   const bytes = Buffer.from(text);
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -262,6 +313,159 @@ describe('file routes on a workspace served from its config volume', () => {
       expect(execFileSync('git', ['rev-parse', 'main'], { cwd: upstream.repoUrl }).toString().trim()).toBe(commit_sha);
     } finally {
       await setFlag(true);
+    }
+  });
+
+  test('a member scoped out of an agent never sees its file in a folder list, the recursive list or a search', async () => {
+    const [row] = await db.select().from(projects).where(eq(projects.projectId, projectId));
+    // `writer` is granted to the owner only: the member is scoped out of agents/writer.md.
+    const { grantId } = await upsertResourceGrant({ accountId: row!.accountId, projectId, resourceType: 'agent', resourceId: 'writer', principalType: 'member', principalId: OWNER, grantedBy: OWNER });
+    try {
+      expect(paths((await asMember('/files?depth=1&path=agents')).body.entries)).toEqual(['agents/editor.md']);
+      expect(paths((await asMember('/files?depth=1&path=agents&limit=1')).body.entries)).toEqual(['agents/editor.md']);
+      expect(paths((await asMember('/files')).body)).toEqual(['agents/editor.md', 'kortix.yaml', 'logo.png', 'skills/notes/SKILL.md']);
+      expect((await asMember('/files/search?q=writer')).body.results).toEqual([]);
+      expect((await asMember('/files/search?q=WELL&content=1')).body.results).toEqual([]);
+      expect((await asMember('/files/content?path=agents/writer.md')).status).toBe(404);
+      // The owner still sees it.
+      expect((await getJson('/files/search?q=WELL&content=1')).body.results).toHaveLength(1);
+    } finally {
+      await deleteResourceGrant(grantId, projectId, row!.accountId);
+    }
+  });
+
+  test("another workspace's version ids and path index rows never reach this workspace, though both use V1", async () => {
+    // V1 is this workspace's own version: it reads this volume.
+    expect((await getJson(`/files/content?path=agents/writer.md&ref=${V1}`)).body.content).toBe('You write.\n');
+    expect((await getJson(`/files/content?path=agents/a.md&ref=${V1}`)).status).toBe(404);
+    // V3 exists only on the other volume.
+    const V3 = V(3);
+    expect(await getJson(`/files/content?path=agents/a.md&ref=${V3}`)).toEqual({ status: 404, body: { error: 'ref not found' } });
+    expect((await call(`/files/raw?path=agents/a.md&ref=${V3}`)).status).toBe(404);
+    expect((await getJson(`/files/history?path=agents/a.md&ref=${V3}`)).status).toBe(404);
+    expect((await getJson(`/commits?ref=${V3}`)).status).toBe(404);
+    expect((await getJson(`/commits/${V3}`)).status).toBe(404);
+    expect((await getJson(`/commits/${V3}/diff`)).status).toBe(404);
+    expect((await getJson(`/version-diff?from=${V3}&into=${V1}`)).status).toBe(404);
+    expect((await getJson(`/version-diff?from=${V1}&into=${V3}`)).status).toBe(404);
+    // The other workspace's rows (at V1 and V3, under agents/) never join this history.
+    expect((await getJson('/commits?path=agents')).body.commits.map((c: { hash: string; author_name: string }) => [c.hash, c.author_name])).toEqual([[V2, 'Example Person'], [V1, 'Import']]);
+    expect((await getJson('/files/history?path=agents/a.md')).body.commits).toEqual([]);
+    expect((await getJson('/commits')).body.commits.map((c: { author_name: string }) => c.author_name)).toEqual(['Example Person', 'Import']);
+    // And the other way round.
+    expect((await asOther(`/files/content?path=agents/writer.md&ref=${V2}`)).status).toBe(404);
+    expect((await asOther('/commits?path=agents')).body.commits.map((c: { hash: string; author_name: string }) => [c.hash, c.author_name])).toEqual([[V(3), 'Other person'], [V1, 'Other import']]);
+  });
+
+  test('a version id on a workspace with no config volume head answers as a missing ref', async () => {
+    await db.update(configVolumes).set({ headVersionId: null }).where(eq(configVolumes.projectId, projectId));
+    try {
+      expect(await getJson(`/files/content?path=agents/writer.md&ref=${V1}`)).toEqual({ status: 404, body: { error: 'ref not found' } });
+      expect((await call(`/files/raw?path=agents/writer.md&ref=${V1}`)).status).toBe(404);
+      expect((await getJson(`/files/history?path=agents/writer.md&ref=${V1}`)).status).toBe(404);
+      expect((await getJson(`/commits?ref=${V1}`)).status).toBe(404);
+      expect((await getJson(`/commits/${V1}`)).status).toBe(404);
+      expect((await getJson(`/commits/${V1}/diff`)).status).toBe(404);
+      expect((await getJson(`/version-diff?from=${V1}&into=${V2}`)).status).toBe(404);
+      // No ref: the workspace is not served from a volume, so it reads git.
+      expect((await getJson('/files/content?path=memory/notes.md')).body.content).toBe('remember\n');
+    } finally {
+      await db.update(configVolumes).set({ headVersionId: V2 }).where(eq(configVolumes.projectId, projectId));
+    }
+  });
+
+  test('a folder page cursor keeps reading the version its first page read, after the head moved', async () => {
+    // A cursor a first page at V1 handed out (V1's `agents/` holds writer.md only); the head is V2 now.
+    const cursor = encodeDirectoryCursor(V1, 'agents', 'agents/a');
+    expect((await getJson(`/files?depth=1&path=agents&limit=10&cursor=${cursor}`)).body).toEqual({
+      entries: [{ path: 'agents/writer.md', type: 'file', size: 11 }],
+      truncated: false,
+      next_cursor: null,
+    });
+  });
+
+  test('a content search reads at most SEARCH_MAX_BYTES and skips a file with no listed size, counting both', async () => {
+    const info = spyOn(logger, 'info');
+    try {
+      const from = fake.reads.length;
+      const res = await asOther('/files/search?q=needle&content=1');
+      expect(res.status).toBe(200);
+      const read = contentReads(from);
+      const sizeOf = (p: string) => (p.startsWith('big/') ? MIB : Buffer.byteLength((B5 as Record<string, string | Uint8Array>)[p] as string));
+      expect(read.reduce((n, p) => n + sizeOf(p), 0)).toBeLessThanOrEqual(SEARCH_MAX_BYTES);
+      // In byte order: agents/a.md, 15 files of 1 MiB (the 16th is over the budget), kortix.yaml; never the unsized file.
+      expect([...read].sort()).toEqual(['agents/a.md', ...BIG_NAMES.slice(0, 15), 'kortix.yaml']);
+      expect(res.body.results.map((m: { path: string }) => m.path)).toEqual(BIG_NAMES.slice(0, 15));
+      const skippedLine = info.mock.calls.find(([message]) => String(message).includes('content search'));
+      expect(skippedLine?.[1]).toEqual({ binary: 0, too_large: 0, over_budget: 50 + 1 });
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  test('a one-file change in a tree over the diff bound reads only that file', async () => {
+    expect(BIG_NAMES.length * MIB).toBeGreaterThan(DIFF_BLOB_FETCH_MAX_BYTES);
+    // V3: the path index names the change. The listing names no time for the
+    // big files, so only the index keeps them from being read.
+    for (const name of BIG_NAMES) fake.untimed.add(name);
+    let from = fake.reads.length;
+    try {
+      const diff = await asOther(`/commits/${V(3)}/diff`);
+      expect(diff.status).toBe(200);
+      expect(diff.body.patch).toBe(`${V(3)}\ndiff --git a/agents/a.md b/agents/a.md\nindex ${blobId('A.\n').slice(0, 7)}..${blobId('B.\n').slice(0, 7)} 100644\n--- a/agents/a.md\n+++ b/agents/a.md\n@@ -1 +1 @@\n-A.\n+B.\n`);
+      expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+      // Without the index, a file of unknown time is read: over the bound, the diff is refused.
+      expect((await asOther(`/version-diff?from=${V(3)}&into=${V1}`)).status).toBe(400);
+    } finally {
+      fake.untimed.clear();
+    }
+    // V4: no index row; the listings (same size, a new time) name it.
+    from = fake.reads.length;
+    const detail = await asOther(`/commits/${V(4)}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.files).toEqual([{ path: 'agents/a.md', old_path: null, status: 'modified', additions: 1, deletions: 1 }]);
+    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+    from = fake.reads.length;
+    expect((await asOther(`/version-diff?from=${V(4)}&into=${V1}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 1 });
+    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+  });
+
+  test('storage down or the volume gone answers 503 config_volume_unavailable, never 500', async () => {
+    const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => {});
+    const unavailable = { error: expect.any(String), code: 'config_volume_unavailable' };
+    try {
+      // Platinum answers 503 to the read and both resends of it.
+      fake.inject(/^content \/agents\/writer\.md$/, 503, 'unavailable', 3);
+      const down = await call('/files/content?path=agents/writer.md');
+      expect(down.status).toBe(503);
+      expect(down.headers.get('Retry-After')).toBe('10');
+      expect(await down.json()).toEqual(unavailable);
+      fake.clearFaults();
+
+      // The volume is gone at Platinum.
+      const volumeId = [...fake.volumes.keys()].find((id) => id.endsWith('configvolumefileroutes'))!;
+      const saved = fake.volumes.get(volumeId)!;
+      fake.volumes.delete(volumeId);
+      try {
+        for (const route of [
+          '/files/content?path=agents/writer.md',
+          '/files/raw?path=agents/writer.md',
+          '/commits',
+          `/commits/${V2}`,
+          `/commits/${V2}/diff`,
+          `/version-diff?from=${V2}&into=${V1}`,
+        ]) {
+          expect({ route, ...(await getJson(route)) }).toEqual({ route, status: 503, body: unavailable });
+        }
+        // The list and the search degrade as on git: empty, never an error.
+        const list = await call('/files?depth=1');
+        expect([list.status, list.headers.get('X-Kortix-Repo-Status')]).toEqual([200, 'unavailable']);
+        expect((await getJson('/files/search?q=w&content=1')).body.results).toEqual([]);
+      } finally {
+        fake.volumes.set(volumeId, saved);
+      }
+    } finally {
+      sleep.mockRestore();
     }
   });
 });

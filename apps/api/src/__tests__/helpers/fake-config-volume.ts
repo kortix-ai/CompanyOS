@@ -11,6 +11,12 @@
  * rule: a NUL byte, a path over 4,096 bytes, a name over 255 bytes).
  * `inject` answers a matching call instead (a fault); `gate` holds every call
  * until the test releases it.
+ *
+ * A listing names each file's `mtime` as a filesystem would: the minute of
+ * the oldest version since which the file has held the same content (the same
+ * string, or the same `Uint8Array` object), so a file a version leaves keeps
+ * its time. A path in `unsized` is listed with no size, one in `untimed`
+ * with no time.
  */
 import { config } from '../../config';
 
@@ -25,6 +31,10 @@ export interface FakePlatinum {
   reads: Array<{ route: string; path: string; at: string | null }>;
   /** Path (no leading `/`) → permission bits the listing names; a path not here is listed with no mode. */
   modes: Map<string, number>;
+  /** Paths (no leading `/`) a listing names with no size. */
+  unsized: Set<string>;
+  /** Paths (no leading `/`) a listing names with no modification time. */
+  untimed: Set<string>;
   /** When true, every call takes one macrotask, so calls made at once overlap. */
   slow: boolean;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -72,6 +82,8 @@ export function fakePlatinum(): FakePlatinum {
   const calls: string[] = [];
   const reads: Array<{ route: string; path: string; at: string | null }> = [];
   const modes = new Map<string, number>();
+  const unsized = new Set<string>();
+  const untimed = new Set<string>();
   let inFlight = 0;
   let maxInFlight = 0;
   const state = { slow: false };
@@ -124,9 +136,21 @@ export function fakePlatinum(): FakePlatinum {
       const recursive = url.searchParams.get('recursive') === 'true';
       const inside = [...files].filter(([p]) => p.startsWith(under));
       if (folder && inside.length === 0) return refuse(404, 'path_not_found');
+      const order = [...versions.values()];
+      const mtime = (p: string, body: string | Uint8Array) => {
+        let i = order.indexOf(files);
+        while (i > 0 && order[i - 1]!.get(p) === body) i -= 1;
+        return Date.UTC(2026, 0, 1, 0, i + 1);
+      };
       const entries = inside
         .filter(([p]) => recursive || !p.slice(under.length).includes('/'))
-        .map(([p, body]) => ({ path: `/${p}`, type: 'file', size: size(body), mtime: 0, ...(modes.has(p) ? { mode: modes.get(p) } : {}) }));
+        .map(([p, body]) => ({
+          path: `/${p}`,
+          type: 'file',
+          ...(unsized.has(p) ? {} : { size: size(body) }),
+          ...(untimed.has(p) ? {} : { mtime: mtime(p, body) }),
+          ...(modes.has(p) ? { mode: modes.get(p) } : {}),
+        }));
       return Response.json({ entries, next_cursor: null });
     }
     return refuse(400, 'unhandled');
@@ -137,6 +161,8 @@ export function fakePlatinum(): FakePlatinum {
     calls,
     reads,
     modes,
+    unsized,
+    untimed,
     get slow() {
       return state.slow;
     },

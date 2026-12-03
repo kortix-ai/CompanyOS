@@ -185,3 +185,18 @@ export async function versionRecords(projectId: string, versionIds: readonly str
     .orderBy(t.versionId, t.path);
   return new Map(rows.map((row) => [row.versionId, changeOf(row)]));
 }
+
+/**
+ * The paths the index recorded for one version (what it changed against the
+ * version before it), in byte order; null when the version has no row. One
+ * query. A diff reads only these files.
+ */
+export async function versionPaths(projectId: string, versionId: string): Promise<string[] | null> {
+  const t = configVersionPaths;
+  const rows = await db
+    .select({ path: t.path })
+    .from(t)
+    .where(and(eq(t.projectId, projectId), eq(t.versionId, versionId)));
+  if (rows.length === 0) return null;
+  return rows.map((row) => row.path).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}

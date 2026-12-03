@@ -3,6 +3,7 @@ import { isManifestSyntaxError, manifestCandidatePaths, parseManifestText } from
 import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
 import type { AppEnv } from '../../types';
+import { DriveStorageError } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { canonicalTreePath, normalizeTreePath } from '../git/mirror';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -119,6 +120,34 @@ const DirectoryListingSchema = z
  * Writes on the volume arrive with plan task P4.2.
  */
 export const CONFIG_VOLUME_SERVED_CODE = 'served_from_config_volume';
+
+/**
+ * The code of a config volume read that failed in storage: Platinum down or
+ * refusing (`503`, `429`), or the volume gone (`404 volume_not_found`).
+ * Retryable, as the git routes answer a mirror that is down
+ * (`git_mirror_unavailable`).
+ */
+export const CONFIG_VOLUME_UNAVAILABLE_CODE = 'config_volume_unavailable';
+
+/**
+ * The answer to a config volume read that failed in storage: 503
+ * {@link CONFIG_VOLUME_UNAVAILABLE_CODE} with `Retry-After`, logged as a
+ * warning (never a 500, never Sentry). Null for any other error. A missing
+ * path or version is mapped before this, by the read that met it.
+ */
+function volumeUnavailable(c: Context<AppEnv>, projectId: string, error: unknown): Response | null {
+  if (!(error instanceof DriveStorageError)) return null;
+  const gone = error.status === 404 && error.code === 'volume_not_found';
+  logger.warn('[projects] config volume read failed', { projectId, status: error.status, code: error.code ?? null });
+  c.header('Retry-After', '10');
+  return c.json(
+    {
+      error: gone ? "This workspace's config volume is not available." : 'The config volume is temporarily unavailable. Try again.',
+      code: CONFIG_VOLUME_UNAVAILABLE_CODE,
+    },
+    503,
+  );
+}
 
 /** The volume view of a store; a volume version id on a workspace with no config volume throws as an unknown version. */
 function volumeFilesOf(store: Exclude<FileStore, { kind: 'git' }>, ref: string): VolumeFiles {
@@ -595,6 +624,8 @@ export function registerProjectFilesRoutes(): void {
         const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
         return c.json({ path, ref, content: bytes.toString('utf8'), revision }, 200);
       } catch (error) {
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         const failed = volumeReadFailure(error);
         return c.json({ error: failed.error }, failed.status);
       }
@@ -675,6 +706,8 @@ export function registerProjectFilesRoutes(): void {
         const bytes = await files.source.readFileBytes(treePath, { at: files.at });
         return new Response(new Uint8Array(bytes), { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } });
       } catch (error) {
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         const failed = volumeReadFailure(error);
         return c.json({ error: failed.error }, failed.status);
       }
@@ -752,6 +785,9 @@ export function registerProjectFilesRoutes(): void {
         return c.json({ path, ref, ...result }, 200);
       } catch (error) {
         rethrowDatabaseError(error);
+        if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'ref not found' }, 404);
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         return c.json({ error: error instanceof Error ? error.message : 'Failed to load history' }, 400);
       }
     }
@@ -885,6 +921,9 @@ export function registerProjectFilesRoutes(): void {
         return c.json({ ref, path: path ?? null, ...result }, 200);
       } catch (error) {
         rethrowDatabaseError(error);
+        if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'ref not found' }, 404);
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         return c.json({ error: error instanceof Error ? error.message : 'Failed to load commits' }, 400);
       }
     }
@@ -933,6 +972,8 @@ export function registerProjectFilesRoutes(): void {
       } catch (error) {
         rethrowDatabaseError(error);
         if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'Commit not found' }, 404);
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         return c.json({ error: error instanceof Error ? error.message : 'Failed to load commit' }, 400);
       }
     }
@@ -978,12 +1019,14 @@ export function registerProjectFilesRoutes(): void {
     if (VOLUME_VERSION_ID.test(sha)) {
       try {
         const files = volumeFilesOf(await fileStoreFor(loaded.row, sha) as Exclude<FileStore, { kind: 'git' }>, sha);
-        const diff = await volumeCommitDiff(files.cv, sha, normalizeTreePath(path ?? null));
+        const diff = await volumeCommitDiff(files.cv, projectId, sha, normalizeTreePath(path ?? null));
         return c.json({ path: path ?? null, ...diff }, 200);
       } catch (error) {
         rethrowDatabaseError(error);
         if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'Not found' }, 404);
         if (error instanceof VolumeDiffTooLargeError) return c.json({ error: error.message }, 413);
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         return c.json({ error: error instanceof Error ? error.message : 'Failed to load diff' }, 400);
       }
     }
@@ -1073,6 +1116,8 @@ export function registerProjectFilesRoutes(): void {
       } catch (error) {
         rethrowDatabaseError(error);
         if (error instanceof ConfigVersionInvalidError) return c.json({ error: 'Not found' }, 404);
+        const unavailable = volumeUnavailable(c, projectId, error);
+        if (unavailable) return unavailable as never;
         return c.json({ error: error instanceof Error ? error.message : 'Failed to compute diff preview' }, 400);
       }
     }

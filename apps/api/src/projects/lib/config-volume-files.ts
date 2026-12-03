@@ -20,8 +20,8 @@
  *
  * History reads the path index (`config_version_paths`): Platinum stores no
  * author and no message yet. A version list reads Platinum's versions and
- * takes each one's author and message from the index. A diff lists both trees
- * and compares the files byte by byte; git's patch format comes from
+ * takes each one's author and message from the index. A diff reads only the
+ * files that changed (see {@link diffVersions}); git's patch format comes from
  * `fileChangePatch` (`git/commits.ts`).
  */
 import { DriveStorageError, getVolumeCommit, listVolumeCommits, type VolumeCommit } from '../../drives/volumes';
@@ -29,8 +29,8 @@ import { logger } from '../../lib/logger';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { ConfigVersionInvalidError, configSourceFor, configVolumeFlag, type ConfigSource } from '../config-source';
 import { VOLUME_VERSION_ID } from '../config-source/volume';
-import { findConfigVolume, listConfigVersions, readConfigFileBytes, readConfigTree, type ConfigVolume } from '../config-volume';
-import { listVersionsTouching, versionRecords, type ConfigPathChange } from '../config-volume/paths';
+import { findConfigVolume, listConfigVersions, readConfigFileBytes, readConfigTreeStat, type ConfigFileStat, type ConfigVolume } from '../config-volume';
+import { listVersionsTouching, versionPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { DIFF_BLOB_FETCH_MAX_BYTES, fileChangePatch, looksBinary } from '../git/commits';
 import { normalizeTreePath } from '../git/mirror';
 import type { GitCommitDetail, GitCommitFile, GitLogEntry, ProjectFileEntry, RepoGrepMatch } from '../git/types';
@@ -150,7 +150,8 @@ const SEARCH_LINE_MAX_CHARS = 400;
  * file, files in byte order, `limit` matches in all. Bounded by
  * {@link SEARCH_MAX_FILES}, {@link SEARCH_MAX_BYTES} and
  * {@link SEARCH_FILE_MAX_BYTES}; the files it skips are counted in one log
- * line (the git answer has no field for them).
+ * line (the git answer has no field for them). A file the listing names no
+ * size for is skipped as over budget: its read could not be counted.
  */
 export async function grepVolumeFiles(files: VolumeFiles, projectId: string, pattern: string, limit: number): Promise<RepoGrepMatch[]> {
   const q = pattern.trim().toLowerCase();
@@ -160,8 +161,9 @@ export async function grepVolumeFiles(files: VolumeFiles, projectId: string, pat
   const searched: ProjectFileEntry[] = [];
   let budget = SEARCH_MAX_BYTES;
   for (const entry of tree) {
-    const size = entry.size ?? 0;
-    if (size > SEARCH_FILE_MAX_BYTES) skipped.too_large += 1;
+    const size = entry.size ?? Number.NaN;
+    if (!Number.isFinite(size)) skipped.over_budget += 1;
+    else if (size > SEARCH_FILE_MAX_BYTES) skipped.too_large += 1;
     else if (searched.length >= SEARCH_MAX_FILES || size > budget) skipped.over_budget += 1;
     else {
       searched.push(entry);
@@ -317,27 +319,49 @@ interface VolumeDiff {
 }
 
 /**
- * The change from version `from` (null: an empty tree) to `to`, limited to
- * `path` (a file or a folder) when given: both trees listed, every file on
- * either side read, and each one whose bytes differ diffed as git does
- * (`fileChangePatch`). Files in byte order. Throws
- * {@link VolumeDiffTooLargeError} before any read past the byte bound.
+ * True when a file's two listings may hold different bytes: on one side only,
+ * a size that differs or is unknown, or a modification time that differs or
+ * is unknown. Equal size and time means unchanged (rsync's quick check): a
+ * save writes only the files it changes, so a file it leaves keeps its time.
  */
-async function diffVersions(cv: ConfigVolume, from: string | null, to: string, path?: string | null): Promise<VolumeDiff> {
+function mayDiffer(a: ConfigFileStat | undefined, b: ConfigFileStat | undefined): boolean {
+  if (!a || !b) return true;
+  if (!Number.isFinite(a.size) || a.size !== b.size) return true;
+  return !(Number.isFinite(a.mtime) && a.mtime > 0 && a.mtime === b.mtime);
+}
+
+/**
+ * The change from version `from` (null: an empty tree) to `to`, limited to
+ * `path` (a file or a folder) when given. Both trees are listed (sizes and
+ * times, no content); only the files that changed are read:
+ * - `changed`: the paths the path index recorded for `to`, when `from` is the
+ *   version before it and the index holds rows for `to`;
+ * - else every file whose listings differ ({@link mayDiffer}).
+ * A read file whose bytes are equal on both sides is left out. Files in byte
+ * order, each diffed as git does (`fileChangePatch`). Throws
+ * {@link VolumeDiffTooLargeError}, before any content read, when the files to
+ * read hold more than {@link DIFF_BLOB_FETCH_MAX_BYTES} (a file of unknown
+ * size counts as over it).
+ */
+async function diffVersions(cv: ConfigVolume, from: string | null, to: string, path?: string | null, changed?: string[] | null): Promise<VolumeDiff> {
   const within = (p: string) => !path || p === path || p.startsWith(`${path}/`);
   const tree = async (at: string | null) => {
-    if (!at) return new Map<string, number>();
+    if (!at) return new Map<string, ConfigFileStat>();
     try {
-      return new Map((await readConfigTree(cv, { at })).filter((e) => within(e.path)).map((e) => [e.path, e.size ?? 0]));
+      return new Map((await readConfigTreeStat(cv, { at })).filter((e) => within(e.path)).map((e) => [e.path, e]));
     } catch (err) {
       throw unknownVersion(err, at);
     }
   };
   const [before, after] = await Promise.all([tree(from), tree(to)]);
-  const paths = [...new Set([...before.keys(), ...after.keys()])].sort(byteOrder);
-  const bytes = paths.reduce((n, p) => n + (before.get(p) ?? 0) + (after.get(p) ?? 0), 0);
+  const paths = changed
+    ? changed.filter((p) => within(p) && (before.has(p) || after.has(p)))
+    : [...new Set([...before.keys(), ...after.keys()])].filter((p) => mayDiffer(before.get(p), after.get(p)));
+  paths.sort(byteOrder);
+  const sizeOf = (stat: ConfigFileStat | undefined) => (stat ? (Number.isFinite(stat.size) ? stat.size : Number.POSITIVE_INFINITY) : 0);
+  const bytes = paths.reduce((n, p) => n + sizeOf(before.get(p)) + sizeOf(after.get(p)), 0);
   if (bytes > DIFF_BLOB_FETCH_MAX_BYTES) throw new VolumeDiffTooLargeError(to);
-  const read = (p: string, at: string | null, sizes: Map<string, number>) => (at && sizes.has(p) ? readConfigFileBytes(cv, p, { at }) : Promise.resolve(null));
+  const read = (p: string, at: string | null, stats: Map<string, ConfigFileStat>) => (at && stats.has(p) ? readConfigFileBytes(cv, p, { at }) : Promise.resolve(null));
   const pairs = await mapWithConcurrency(paths, DIFF_READ_CONCURRENCY, async (p) => ({ path: p, old: await read(p, from, before), new: await read(p, to, after) }));
   const out: VolumeDiff = { files: [], additions: 0, deletions: 0, patch: '' };
   for (const pair of pairs) {
@@ -366,8 +390,8 @@ export async function volumeCommitDetail(cv: ConfigVolume, projectId: string, id
   const entry = record
     ? logEntry(id, record.author.label, record.message, record.createdAt, parent ? [parent] : [])
     : logEntry(id, version.on_behalf_of?.label ?? 'Kortix', version.message ?? '', version.created_at, parent ? [parent] : []);
-  // The list only: no patch is kept, but the line counts read the files.
-  const diff = await diffVersions(cv, parent, id).catch((err: unknown) => {
+  // The list only: no patch is kept, but the line counts read the changed files.
+  const diff = await diffVersions(cv, parent, id, null, await versionPaths(projectId, id)).catch((err: unknown) => {
     if (err instanceof VolumeDiffTooLargeError) return null;
     throw err;
   });
@@ -376,9 +400,9 @@ export async function volumeCommitDetail(cv: ConfigVolume, projectId: string, id
 }
 
 /** One version's patch against the version before it, as `GET commits/:sha/diff` answers: git's first line names the commit. */
-export async function volumeCommitDiff(cv: ConfigVolume, id: string, path: string | null): Promise<{ hash: string; parent: string | null; patch: string }> {
+export async function volumeCommitDiff(cv: ConfigVolume, projectId: string, id: string, path: string | null): Promise<{ hash: string; parent: string | null; patch: string }> {
   const { parent } = await withParent(cv, id);
-  const diff = await diffVersions(cv, parent, id, path);
+  const diff = await diffVersions(cv, parent, id, path, await versionPaths(projectId, id));
   return { hash: id, parent, patch: `${id}\n${diff.patch}` };
 }
 

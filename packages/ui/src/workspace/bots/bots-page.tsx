@@ -5,20 +5,21 @@ import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 
+import { AgentCoverCard } from '../../customize/agents/agent-cover-card';
+import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
+import { GRID_CLASSNAME } from '../../customize/shared/catalog/catalog-grid-tokens';
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
 import { useLocale, useTranslations } from '../../i18n';
-import { AgentMark } from '../../internal/components/agent-mark';
 import { useIsMobile } from '../../internal/hooks';
-import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { ProjectPageHeader } from '../../internal/layout/project-page-header';
+import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { uiRoutes } from '../../lib/routes';
-import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { EmptyArt } from '../../primitives/empty-art';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
-import { InlineMetaTime } from '../../primitives/inline-meta';
+import { ExpandableSearch } from '../../primitives/expandable-search';
 import Loading from '../../primitives/loading';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
@@ -34,12 +35,6 @@ export { BotTemplatesPage } from './bot-templates-page';
 
 /** The one leading slot of every row and group header: all names start on one x. */
 const LEAD = 'flex w-5 shrink-0 justify-center';
-/** The one separator between a name and its inline fact. */
-const SEP = (
-  <span aria-hidden className="text-muted-foreground px-1.5">
-    ·
-  </span>
-);
 
 type HomeGroup = 'needsYou' | 'working' | 'idle' | 'archived';
 /** Order of urgency: what waits on the viewer, what runs, what rests. */
@@ -195,6 +190,7 @@ function BotsHome({
   const t = useTranslations('botPage');
   const hasBots = !loading && !error && bots.length > 0;
   const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
+  const [query, setQuery] = useState('');
 
   let body: ReactNode;
   if (loading) {
@@ -235,27 +231,29 @@ function BotsHome({
       </div>
     );
   } else {
-    const sorted = sortBots(bots);
-    body = (
-      <div className="@container/list w-full min-w-0 space-y-6 py-2">
+    const needle = query.trim().toLowerCase();
+    const sorted = sortBots(bots).filter(
+      (bot) => !needle || `${bot.name} ${bot.description ?? ''}`.toLowerCase().includes(needle),
+    );
+    body = sorted.length === 0 ? (
+      <CatalogNoMatch query={query} />
+    ) : (
+      <div className="space-y-8">
         {GROUP_ORDER.map((group) => {
-          const rows = sorted.filter((bot) => groupOf(bot) === group);
-          if (rows.length === 0) return null;
+          const groupBots = sorted.filter((bot) => groupOf(bot) === group);
+          if (groupBots.length === 0) return null;
           const headingId = `bot-home-group-${group}`;
           return (
-            <section key={group} aria-labelledby={headingId}>
-              <div className="border-border flex h-8 items-center gap-3 border-b px-3 text-xs">
-                <span className={LEAD} />
-                <h2 id={headingId} className="text-foreground font-medium">
-                  {t(`home.groups.${group}`)}
-                </h2>
-                <span className="text-muted-foreground tabular-nums">{rows.length}</span>
-              </div>
-              <ul>
-                {rows.map((bot) => (
-                  <BotHomeRow key={bot.bot_id} projectId={projectId} bot={bot} attention={group === 'needsYou'} />
+            <section key={group} aria-labelledby={headingId} className="space-y-2">
+              <h2 id={headingId} className="text-foreground text-sm font-medium">
+                {t(`home.groups.${group}`)}{' '}
+                <span className="text-muted-foreground font-normal tabular-nums">{groupBots.length}</span>
+              </h2>
+              <div className={GRID_CLASSNAME}>
+                {groupBots.map((bot) => (
+                  <BotHomeCard key={bot.bot_id} projectId={projectId} bot={bot} />
                 ))}
-              </ul>
+              </div>
             </section>
           );
         })}
@@ -266,6 +264,16 @@ function BotsHome({
   return (
     <>
       <ProjectPageHeader title={t('title')}>
+        {hasBots ? (
+          <ExpandableSearch
+            value={query}
+            onValueChange={setQuery}
+            label={t('home.search')}
+            size="sm"
+            buttonVariant="outline"
+            className="w-40 sm:w-56"
+          />
+        ) : null}
         {templatesHref ? (
           <Button asChild variant="outline" size="sm">
             <Link href={templatesHref} prefetch>
@@ -281,52 +289,36 @@ function BotsHome({
           </Button>
         ) : null}
       </ProjectPageHeader>
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      {/* The Apps gallery's column: capped at 7xl, the same gutter, so the grid
+          spans the page with the sidebar open or closed. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col px-4 py-6 pb-20 md:px-8">{body}</div>
+      </div>
     </>
   );
 }
 
 /**
- * One Bot on one line. Name ink only in the Needs you group (law 2: live and
- * resting rows read in meta ink). The description gives up its space first,
- * and shows only once the list is 576px wide.
+ * One Bot as the Agents page's cover card: the Bot's pixel mark on its own
+ * tile, then name, description, and its state with the last update.
  */
-function BotHomeRow({ projectId, bot, attention }: { projectId: string; bot: Bot; attention: boolean }) {
+function BotHomeCard({ projectId, bot }: { projectId: string; bot: Bot }) {
   const locale = useLocale();
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
   return (
-    <li className="duration-fast hover:bg-hover relative flex h-11 items-center gap-3 px-3 transition-colors">
-      <span className={LEAD}>
-        <AgentMark slug={botMarkSlug(bot)} size={14} label={bot.name} />
-      </span>
-      <Link
-        href={href}
-        prefetch
-        className="focus-visible:after:ring-ring flex min-w-0 flex-1 items-baseline outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset"
-      >
-        <span className={cn('max-w-full shrink-0 truncate text-sm', attention ? 'text-foreground' : 'text-muted-foreground')}>
-          {bot.name}
-        </span>
-        {bot.description ? (
-          <span className="text-muted-foreground hidden min-w-0 truncate text-xs @xl/list:inline">
-            {SEP}
-            {bot.description}
-          </span>
-        ) : null}
-      </Link>
-      <span className="flex w-6 shrink-0 items-center justify-end">
-        <BotRowState bot={bot} />
-      </span>
-      <span className="text-muted-foreground w-20 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
-        {/* Above the row's stretched link, so the exact time shows on hover. */}
-        <span className="relative z-10">
-          <InlineMetaTime date={bot.updated_at} locale={locale}>
-            {relativeTime(bot.updated_at, locale)}
-          </InlineMetaTime>
-        </span>
-      </span>
-    </li>
+    <AgentCoverCard
+      slug={botMarkSlug(bot)}
+      href={href}
+      title={bot.name}
+      description={bot.description}
+      meta={
+        <>
+          <BotRowState bot={bot} />
+          <span className="tabular-nums">{relativeTime(bot.updated_at, locale)}</span>
+        </>
+      }
+    />
   );
 }
 

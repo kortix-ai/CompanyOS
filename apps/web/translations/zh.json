@@ -28863,7 +28863,8 @@
         "working": "工作中",
         "idle": "空闲",
         "archived": "已归档"
-      }
+      },
+      "search": "搜索机器人"
     },
     "header": {
       "settings": "设置",

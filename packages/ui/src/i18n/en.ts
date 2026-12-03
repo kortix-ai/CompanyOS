@@ -11957,7 +11957,8 @@ const catalog = {
         "working": "Working",
         "idle": "Idle",
         "archived": "Archived"
-      }
+      },
+      "search": "Search bots"
     },
     "header": {
       "settings": "Settings",

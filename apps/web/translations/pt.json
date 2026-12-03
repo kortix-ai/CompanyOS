@@ -28863,7 +28863,8 @@
         "working": "Trabalhando",
         "idle": "Ocioso",
         "archived": "Arquivados"
-      }
+      },
+      "search": "Pesquisar bots"
     },
     "header": {
       "settings": "Configurações",

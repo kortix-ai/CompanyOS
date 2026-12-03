@@ -28863,7 +28863,8 @@
         "working": "作業中",
         "idle": "待機中",
         "archived": "アーカイブ済み"
-      }
+      },
+      "search": "ボットを検索"
     },
     "header": {
       "settings": "設定",

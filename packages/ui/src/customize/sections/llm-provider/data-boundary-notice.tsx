@@ -14,11 +14,11 @@
 import { getAccountDataBoundary } from '@kortix/sdk';
 import { useQuery } from '@tanstack/react-query';
 
+import { WORKSPACE_DATA_BOUNDARY_QUERY } from '../../../access/iam/data-boundary-query';
 import { Alert, AlertDescription, AlertTitle } from '../../../primitives/alert';
 import { useTranslations } from '../../../i18n';
 
-/** Every workspace's boundary read; the Security card invalidates it when the switch moves. */
-export const WORKSPACE_DATA_BOUNDARY_QUERY = 'workspace-data-boundary';
+export { WORKSPACE_DATA_BOUNDARY_QUERY };
 export const workspaceDataBoundaryQueryKey = (projectId: string) => [WORKSPACE_DATA_BOUNDARY_QUERY, projectId] as const;
 
 export function DataBoundaryModelsNotice({ projectId, className }: { projectId: string; className?: string }) {

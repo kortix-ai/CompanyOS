@@ -12,9 +12,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { autoMergeAfterPush } from '../projects/change-request-automerge';
 import { loadProjectRow } from '../projects/lib/project-access';
-import { readStoredAgentGrant, accountTokens } from '@kortix/db';
-import { eq } from 'drizzle-orm';
-import { db } from '../shared/db';
 import { createAutomergeWorld, MANIFEST, type AutomergeWorld } from './helpers/automerge-world';
 
 let world: AutomergeWorld;
@@ -126,13 +123,10 @@ describe('auto-merge after a push', () => {
     // The agent fixes kortix.yaml and pushes again. The git proxy calls
     // autoMergeAfterPush with the pushing session's credential after the push.
     const fixed = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
-    const [token] = await db.select().from(accountTokens).where(eq(accountTokens.tokenId, builder.tokenId));
     const rows = await autoMergeAfterPush({
       project: (await loadProjectRow(world.project.project_id))!,
       sessionId: builder.sessionId,
-      userId: token!.userId,
       tokenId: builder.tokenId,
-      agentGrant: readStoredAgentGrant(token!.agentGrant),
       updates: [{ ref: `refs/heads/${builder.branch}`, newSha: fixed }],
     });
     expect(rows.map((r) => r.status)).toEqual(['merged']);
@@ -151,13 +145,10 @@ describe('auto-merge after a push', () => {
     world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST.replace('  reviewer:\n', '  reviewer:\n    model: 42\n') });
     const body = await open(builder.secret, builder.branch);
     const fixed = world.pushBranch(builder.branch, { 'kortix.yaml': MANIFEST }, builder.branch);
-    const [token] = await db.select().from(accountTokens).where(eq(accountTokens.tokenId, other.tokenId));
     const rows = await autoMergeAfterPush({
       project: (await loadProjectRow(world.project.project_id))!,
       sessionId: other.sessionId,
-      userId: token!.userId,
       tokenId: other.tokenId,
-      agentGrant: readStoredAgentGrant(token!.agentGrant),
       updates: [{ ref: `refs/heads/${builder.branch}`, newSha: fixed }],
     });
     expect(rows).toEqual([]);

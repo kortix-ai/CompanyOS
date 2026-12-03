@@ -30,7 +30,10 @@
  * serves `auto_merge.status: "checking"` while it is held). A run checks the
  * commit it was started for, or a newer branch tip that contains it. A push
  * that arrives during a run leaves its head for the holder, which checks that
- * head next. Runs, adopted heads and retries together: at most `MAX_RUNS`.
+ * head next. Checks, adopted heads and retries together: at most `MAX_RUNS`
+ * per holder. A holder never gives up the lease without learning the head
+ * noted in it: the release returns that head, and a head the holder did not
+ * check gets one more holder.
  *
  * A person outside a session never auto-merges. With the flag off nothing here
  * runs and nothing is recorded.
@@ -42,6 +45,7 @@ import { actorForToken, isAgentPrincipalActor, type Actor } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
+import { validateAccountTokenById } from '../repositories/account-tokens';
 import { grantHolds } from './agents/automerge-grant';
 import { mergeChangeRequest } from './change-request-merge';
 import {
@@ -76,8 +80,8 @@ export const CR_AUTOMERGE_DAILY_LIMIT = 'CR_AUTOMERGE_DAILY_LIMIT';
  * At most this many automatic merges per project in a rolling 24 hours. A
  * brake on loops with no person in them: a `change_request` trigger that
  * starts an agent which changes a file merges, fires the trigger, changes,
- * merges again. The busiest prod project opened about 24 change requests a
- * day over 30 days (2026-12), so 100 stops a loop and no real workload.
+ * merges again. The limit is far above normal use: it stops a loop and no
+ * real workload.
  */
 export const AUTOMERGE_DAILY_LIMIT = 100;
 
@@ -297,6 +301,11 @@ async function runOnce(input: RunInput): Promise<RunResult> {
  * attempts of a transient hold, 1 s and 3 s apart; `'none'` (the create
  * route) makes one. The durable retry and a run lost to a process stop belong
  * to the worker job of plan task P1.5.
+ *
+ * A holder never gives up the lease without learning the head a push noted
+ * in it: the release returns that head. A head the holder did not check gets
+ * one more holder, with a fresh budget. Each extra holder consumes one noted
+ * push, so their number is bounded by the number of pushes.
  */
 export async function autoMergeChangeRequest(input: {
   project: ProjectRow;
@@ -314,61 +323,98 @@ export async function autoMergeChangeRequest(input: {
   if (!resolveFeatureFlag(project.metadata, 'change_request_automerge')) return null;
   if (!cr.originSessionId || cr.originSessionId !== session.sessionId) return null;
   if ((cr.metadata as Record<string, unknown> | null)?.[AUTO_MERGE_ORIGIN_KEY] !== session.sessionId) return null;
-  const token = crypto.randomUUID();
-  try {
-    if (!(await takeAutoMergeLease(cr.crId, token, LEASE_TTL_MS))) {
-      // Another run holds it: leave this head for that run, record nothing.
-      // When the holder released meanwhile, nobody would check this head:
-      // take the lease and run, once.
-      if (!input.expectedHeadSha) return null;
-      if (await noteAutoMergePendingHead(cr.crId, input.expectedHeadSha)) return null;
-      if (!(await takeAutoMergeLease(cr.crId, token, LEASE_TTL_MS))) return null;
+  let headSha = input.expectedHeadSha ?? null;
+  let row: ChangeRequestRow | null = null;
+  for (let holders = 1; ; holders += 1) {
+    const token = await takeLeaseFor(cr.crId, headSha).catch(() => null);
+    if (!token) {
+      // Another run holds the request, or it is no longer open. A later
+      // holder serves the row as it stands now, with that run's lease.
+      return holders === 1 ? null : ((await getCrById(cr.crId, project.projectId).catch(() => null)) ?? row);
     }
-  } catch {
-    return null;
+    if (holders === 1) input.onLeaseTaken?.();
+    const holder = await runHoldingLease(input, token, headSha);
+    const released = await releaseAutoMergeLease(cr.crId, token).catch(() => null);
+    // The row as the caller should serve it: without this run's lease.
+    row = released?.row ?? holder.row ?? row;
+    // Nothing to hand over: the lease is another run's by now (that run has
+    // its own head), the release failed, or the request is no longer open.
+    if (!released || released.row.status !== 'open') return row;
+    // A head a push noted and this holder did not check: the one the release
+    // returned, else one the holder adopted before it stopped.
+    const next = [released.pendingHead, holder.nextHead].find((head) => head && head !== holder.checkedHead);
+    if (!next) return row;
+    logger.info('[cr-automerge] a head noted late gets its own run', { projectId: project.projectId, cr: cr.number });
+    headSha = next;
   }
-  input.onLeaseTaken?.();
-  const last = await runHoldingLease(input, token);
-  // The row as the caller should serve it: without this run's lease.
-  const released = await releaseAutoMergeLease(cr.crId, token).catch(() => null);
-  return released ?? last;
 }
 
-/** The runs of one lease holder; the row the last run left. Never throws. */
+/**
+ * Take the lease for a run that checks `headSha`: the lease token, or null
+ * when this call does not run. Another run holds the lease: leave the head
+ * for that run, record nothing. When the holder released meanwhile, nobody
+ * would check this head: take the lease and run, once.
+ */
+async function takeLeaseFor(crId: string, headSha: string | null): Promise<string | null> {
+  const token = crypto.randomUUID();
+  if (await takeAutoMergeLease(crId, token, LEASE_TTL_MS)) return token;
+  if (!headSha) return null;
+  if (await noteAutoMergePendingHead(crId, headSha)) return null;
+  return (await takeAutoMergeLease(crId, token, LEASE_TTL_MS)) ? token : null;
+}
+
+/** What one lease holder leaves when it stops. */
+interface HolderRuns {
+  /** The row its last check left. */
+  row: ChangeRequestRow | null;
+  /** The commit its last check was started for; null for a create (no pushed commit). */
+  checkedHead: string | null;
+  /** The commit its next check would read: a noted head it adopted, or `checkedHead`. */
+  nextHead: string | null;
+}
+
+/** The checks of one lease holder, at most `MAX_RUNS`. Never throws. */
 async function runHoldingLease(
   input: Parameters<typeof autoMergeChangeRequest>[0],
   token: string,
-): Promise<ChangeRequestRow | null> {
+  headSha: string | null,
+): Promise<HolderRuns> {
   const { project, cr, session } = input;
-  let last: ChangeRequestRow | null = null;
+  const holder: HolderRuns = { row: null, checkedHead: headSha, nextHead: headSha };
+  /** Reads the head a push noted meanwhile. True when it is another commit: the next check reads it. */
+  const adoptNotedHead = async (): Promise<boolean> => {
+    const noted = await takeAutoMergePendingHead(cr.crId, token);
+    if (!noted || noted === holder.nextHead) return false;
+    holder.nextHead = noted;
+    return true;
+  };
   try {
     const delays = input.retries === 'push' ? [...PUSH_RETRY_DELAYS_MS] : [];
-    let expectedHeadSha = input.expectedHeadSha ?? null;
     for (let runs = 1; ; runs += 1) {
+      const expectedHeadSha = holder.nextHead;
       const result = await runOnce({ project, cr, session, token, expectedHeadSha, notifyOriginSession: input.notifyOriginSession });
-      last = result.row;
-      if (result.kind === 'done' || runs >= MAX_RUNS) return last;
-      // A push arrived during this run: check what it wrote next.
-      let pending = await takeAutoMergePendingHead(cr.crId, token);
-      if (!(pending && pending !== expectedHeadSha)) {
-        if (!result.retryable || delays.length === 0) return last;
+      holder.row = result.row;
+      holder.checkedHead = expectedHeadSha;
+      if (result.kind === 'done' || runs >= MAX_RUNS) return holder;
+      // A push arrived during this check: the next check reads what it wrote.
+      // Otherwise a transient hold waits, then reads the noted head again.
+      const adopted = await adoptNotedHead();
+      if (!adopted) {
+        if (!result.retryable || delays.length === 0) return holder;
         await sleep(delays.shift()!);
-        if (!(await renewLease(cr.crId, token, LEASE_TTL_MS))) return last;
-        pending = await takeAutoMergePendingHead(cr.crId, token);
-      } else if (!(await renewLease(cr.crId, token, LEASE_TTL_MS))) {
-        return last;
       }
-      if (pending && pending !== expectedHeadSha) expectedHeadSha = pending;
+      if (!(await renewLease(cr.crId, token, LEASE_TTL_MS))) return holder;
+      if (!adopted) await adoptNotedHead();
     }
   } catch (error) {
-    // A lease or record write failed between runs: the request stays as the
-    // last run left it, and the next push checks it again.
+    // A lease or record write failed between checks: the request stays as the
+    // last check left it. A head adopted before the failure is in `nextHead`.
     logger.warn('[cr-automerge] run stopped', {
       projectId: project.projectId,
       cr: cr.number,
       error: error instanceof Error ? error.name : typeof error,
     });
-    return last;
+    return holder;
   }
 }
 
@@ -382,14 +428,17 @@ export interface PushedBranch {
  * After a push through the git proxy has answered in full: run auto-merge for
  * every open change request the pushing session opened from a branch it
  * pushed. Fire-and-forget from the proxy; never throws.
+ *
+ * Who the token acts as, and its grant, are read here, after the push: the
+ * proxy authorizes from a memo up to 30 s old, and a turn rebinds the token
+ * to the person who prompted (`bindSessionTurnIdentity`). A token that is
+ * revoked, expired or gone merges nothing.
  */
 export async function autoMergeAfterPush(input: {
   project: ProjectRow;
-  /** The pushing session: its id, its user, and the token it authenticated with. */
+  /** The pushing session, and the id of the token its push authenticated with. */
   sessionId: string;
-  userId: string | null;
   tokenId: string | null;
-  agentGrant: AgentGrant | null;
   updates: readonly PushedBranch[];
 }): Promise<ChangeRequestRow[]> {
   const { project } = input;
@@ -397,10 +446,12 @@ export async function autoMergeAfterPush(input: {
   const branches = input.updates
     .filter((u) => u.ref.startsWith('refs/heads/') && !/^0+$/.test(u.newSha))
     .map((u) => ({ branch: u.ref.slice('refs/heads/'.length), newSha: u.newSha }));
-  if (branches.length === 0 || !input.userId || !input.tokenId) return [];
+  if (branches.length === 0 || !input.tokenId) return [];
   try {
-    const actor = await actorForToken(input.userId, project.accountId, input.tokenId, { sessionId: input.sessionId });
-    const session: AutoMergeSession = { actor, agentGrant: input.agentGrant, sessionId: input.sessionId };
+    const current = await validateAccountTokenById(input.tokenId);
+    if (!current.isValid || !current.userId) return [];
+    const actor = await actorForToken(current.userId, project.accountId, input.tokenId, { sessionId: input.sessionId });
+    const session: AutoMergeSession = { actor, agentGrant: current.agentGrant ?? null, sessionId: input.sessionId };
     const out: ChangeRequestRow[] = [];
     for (const { branch, newSha } of branches) {
       for (const cr of await openChangeRequestsOfSessionBranch(project.projectId, branch, input.sessionId)) {

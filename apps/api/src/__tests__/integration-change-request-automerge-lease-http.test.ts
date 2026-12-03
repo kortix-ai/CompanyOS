@@ -35,7 +35,7 @@ mock.module('../projects/change-requests', () => ({
   },
 }));
 
-const { accountTokens, changeRequests, readStoredAgentGrant } = await import('@kortix/db');
+const { changeRequests } = await import('@kortix/db');
 const { eq, sql } = await import('drizzle-orm');
 const { autoMergeAfterPush, setAutoMergeSleepForTests } = await import('../projects/change-request-automerge');
 const { loadProjectRow } = await import('../projects/lib/project-access');
@@ -65,13 +65,10 @@ async function openBroken(session: Session): Promise<CrBody> {
 }
 
 async function afterPush(session: Session, newSha: string) {
-  const [token] = await db.select().from(accountTokens).where(eq(accountTokens.tokenId, session.tokenId));
   return autoMergeAfterPush({
     project: (await loadProjectRow(world.project.project_id))!,
     sessionId: session.sessionId,
-    userId: token!.userId,
     tokenId: session.tokenId,
-    agentGrant: readStoredAgentGrant(token!.agentGrant),
     updates: [{ ref: `refs/heads/${session.branch}`, newSha }],
   });
 }

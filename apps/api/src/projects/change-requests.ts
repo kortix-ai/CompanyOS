@@ -13,7 +13,7 @@
  * what.
  */
 
-import { type SQL, and, asc, desc, eq, gt, inArray, lt, ne, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, getTableColumns, gt, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { ChangeRequest } from '@kortix/api-contract';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
@@ -24,7 +24,8 @@ import { isUuid } from '../shared/validate';
 type ChangeRequestStatus = 'open' | 'merged' | 'closed';
 
 /** The list route's page size: the default, and the ceiling above which it
- *  answers 400. The unbounded list measured 565 KB on prod (KRTX-1727). */
+ *  answers 400. An unbounded list answers a body that grows with the project
+ *  (KRTX-1727). */
 export const CHANGE_REQUEST_LIST_DEFAULT_LIMIT = 50;
 export const CHANGE_REQUEST_LIST_MAX_LIMIT = 500;
 
@@ -152,9 +153,8 @@ export interface ListChangeRequestsForProjectOptions {
   /**
    * Scope to one session's change requests. The "outcome" cards used to fetch
    * every change request in the project, every 60s, per open session thread,
-   * just to filter down to the ones that session opened (measured on prod:
-   * 565KB body for the unfiltered list). This does the filtering at the
-   * source instead.
+   * just to filter down to the ones that session opened (a large body for
+   * the unfiltered list). This does the filtering at the source instead.
    */
   originSessionId?: string;
   /** Default CHANGE_REQUEST_LIST_DEFAULT_LIMIT. The route refuses a value
@@ -316,10 +316,12 @@ export async function recordAutoMergeHeld(
         eq(changeRequests.crId, crId),
         eq(changeRequests.status, 'open'),
         sql`${changeRequests.metadata} -> ${AUTO_MERGE_LEASE_KEY} ->> 'token' = ${token}`,
+        // `coalesce`: a row with no stored record compares to NULL, and it has no hold to keep.
         options.keepFinalHold
-          ? sql`not (
+          ? sql`not coalesce(
               ${changeRequests.metadata} -> ${AUTO_MERGE_KEY} ->> 'status' = 'held'
-              and coalesce(${changeRequests.metadata} -> ${AUTO_MERGE_KEY} ->> 'retryable', 'false') <> 'true'
+              and coalesce(${changeRequests.metadata} -> ${AUTO_MERGE_KEY} ->> 'retryable', 'false') <> 'true',
+              false
             )`
           : undefined,
       ),
@@ -402,16 +404,34 @@ export async function takeAutoMergePendingHead(crId: string, token: string): Pro
 }
 
 /**
- * Release the lease `token` holds, whatever the request's status. The row as
- * it stands after the release, or null when the lease was not this run's.
+ * Release the lease `token` holds, whatever the request's status: one
+ * statement that removes the lease and returns the head a push noted in it
+ * (`pendingHead`), so that head is never removed unread. `row` is the request
+ * as it stands after the release. Null when the lease was not this run's.
  */
-export async function releaseAutoMergeLease(crId: string, token: string): Promise<ChangeRequestRow | null> {
-  const [row] = await db
+export async function releaseAutoMergeLease(
+  crId: string,
+  token: string,
+): Promise<{ row: ChangeRequestRow; pendingHead: string | null } | null> {
+  // The lease as it stands, locked: a head noted meanwhile is in it.
+  const held = db
+    .select({
+      crId: changeRequests.crId,
+      pendingHead: sql<string | null>`${changeRequests.metadata} -> ${AUTO_MERGE_LEASE_KEY} ->> 'pending_head'`.as('pending_head'),
+    })
+    .from(changeRequests)
+    .where(and(eq(changeRequests.crId, crId), sql`${changeRequests.metadata} -> ${AUTO_MERGE_LEASE_KEY} ->> 'token' = ${token}`))
+    .for('update')
+    .as('held');
+  const [released] = await db
     .update(changeRequests)
     .set({ metadata: sql`${changeRequests.metadata} - ${AUTO_MERGE_LEASE_KEY}::text` })
-    .where(and(eq(changeRequests.crId, crId), sql`${changeRequests.metadata} -> ${AUTO_MERGE_LEASE_KEY} ->> 'token' = ${token}`))
-    .returning();
-  return row ?? null;
+    .from(held)
+    .where(eq(changeRequests.crId, held.crId))
+    .returning({ ...getTableColumns(changeRequests), pendingHead: held.pendingHead });
+  if (!released) return null;
+  const { pendingHead, ...row } = released;
+  return { row, pendingHead };
 }
 
 /** Automatic merges in `projectId` since `since` (the daily brake, change-request-automerge.ts). */

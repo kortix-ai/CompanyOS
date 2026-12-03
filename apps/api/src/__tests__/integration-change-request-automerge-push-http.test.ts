@@ -14,7 +14,7 @@
  * tokens minted by the production mint.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { accountTokens, changeRequests, readStoredAgentGrant } from '@kortix/db';
+import { changeRequests } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { autoMergeAfterPush, setAutoMergeSleepForTests } from '../projects/change-request-automerge';
 import { loadProjectRow } from '../projects/lib/project-access';
@@ -42,13 +42,10 @@ async function open(token: string, body: Record<string, unknown>): Promise<CrBod
 }
 
 async function afterPush(session: MintedSession, branch: string, newSha: string) {
-  const [token] = await db.select().from(accountTokens).where(eq(accountTokens.tokenId, session.tokenId));
   return autoMergeAfterPush({
     project: (await loadProjectRow(world.project.project_id))!,
     sessionId: session.sessionId,
-    userId: token!.userId,
     tokenId: session.tokenId,
-    agentGrant: readStoredAgentGrant(token!.agentGrant),
     updates: [{ ref: `refs/heads/${branch}`, newSha }],
   });
 }

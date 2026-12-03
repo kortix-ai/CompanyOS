@@ -420,7 +420,9 @@ export function movesDefaultBranch(updates: readonly RefUpdate[], defaultBranch:
  * A session pushed its branch and the upstream answer ended: an open
  * change request it opened from that branch merges by itself when auto-merge
  * applies (projects/change-request-automerge.ts). Fire-and-forget: the answer
- * never waits for a merge. A person's push never auto-merges.
+ * never waits for a merge. A person's push never auto-merges. Only the token
+ * id goes on: `auth` can be the authorization memo's copy, and the run reads
+ * who the token acts as, and its grant, itself.
  */
 function autoMergePushedChangeRequests(auth: Extract<GitProxyAuth, { ok: true }>, updates: readonly RefUpdate[]): void {
   if (updates.length === 0 || auth.principal.kind !== 'session') return;
@@ -430,9 +432,7 @@ function autoMergePushedChangeRequests(auth: Extract<GitProxyAuth, { ok: true }>
       autoMergeAfterPush({
         project: auth.project,
         sessionId: principal.sessionId,
-        userId: principal.userId ?? null,
         tokenId: principal.tokenId ?? null,
-        agentGrant: auth.agentGrant,
         updates,
       }),
     )

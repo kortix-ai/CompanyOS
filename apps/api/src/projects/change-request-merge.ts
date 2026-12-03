@@ -54,7 +54,7 @@ import {
   readManifestFromRepo,
 } from './git';
 import type { MergeResult } from './git/types';
-import { existingProjectMirrorPath, runGitCapture } from './git/mirror';
+import { existingProjectMirrorPath, isGitOperationError, runGit } from './git/mirror';
 
 type ChangeRequestRow = typeof changeRequests.$inferSelect;
 
@@ -96,6 +96,8 @@ export interface MergeChangeRequestInput {
    * Auto-merge after a push: the commit the push wrote. The checks must read
    * that head; when the mirror shows another, it is refreshed once, and a head
    * still different and not containing it refuses with `CR_HEAD_NOT_PUSHED`.
+   * When git cannot say whether the head contains it, the change counts as
+   * unread: `CR_GOVERNANCE_UNVERIFIED`.
    */
   expectedHeadSha?: string | null;
   /**
@@ -207,6 +209,7 @@ async function checkAttempt(
   const { cr, caller } = input;
   const projectId = input.project.projectId;
   let change: MergeClassification;
+  let holdsPushedCommit = true;
   try {
     change = await classifyMerge(projectForGit, cr);
     // After a push, the checks must read the pushed commit: a mirror that has
@@ -215,6 +218,9 @@ async function checkAttempt(
       invalidateProjectMirror(projectId);
       change = await classifyMerge(projectForGit, cr);
     }
+    // Inside this try: git failing to answer is a failure to read the change,
+    // not "the commit is not on the branch".
+    if (input.expectedHeadSha) holdsPushedCommit = await tipContains(projectForGit, input.expectedHeadSha, change.headSha);
   } catch (err) {
     // The error's name and code only: a manifest parse error quotes the line
     // it failed on, and that line can hold a key.
@@ -235,7 +241,7 @@ async function checkAttempt(
   // A newer tip that holds the pushed commit is checked as it is: a later push
   // landed on top. Anything else (the commit is not there yet, or a force-push
   // dropped it) is refused, and auto-merge waits for the next head.
-  if (input.expectedHeadSha && !(await tipContains(projectForGit, input.expectedHeadSha, change.headSha))) {
+  if (input.expectedHeadSha && !holdsPushedCommit) {
     return {
       ...refuse(409, 'CR_HEAD_NOT_PUSHED', {
         error: `The pushed commit ${input.expectedHeadSha.slice(0, 12)} is not on branch "${cr.headRef}" yet.`,
@@ -250,8 +256,10 @@ async function checkAttempt(
 
 /**
  * Does branch tip `tip` contain `commit` (the same commit, or `commit` is an
- * ancestor of it), in the refreshed mirror? False when the mirror cannot tell
- * (it does not know `commit`).
+ * ancestor of it), in the refreshed mirror? False when the mirror does not
+ * know `commit`: the refresh fetched the branch, so that commit is not on it.
+ * Throws when git cannot answer (no mirror, a timeout, any other failure):
+ * the caller reports the change as unread, never as "not on the branch".
  */
 async function tipContains(
   projectForGit: Awaited<ReturnType<typeof withProjectGitAuth>>,
@@ -260,12 +268,18 @@ async function tipContains(
 ): Promise<boolean> {
   if (commit === tip) return true;
   const repoPath = existingProjectMirrorPath(projectForGit);
-  if (!repoPath) return false;
-  try {
-    return (await runGitCapture(['merge-base', '--is-ancestor', commit, tip], repoPath)).exitCode === 0;
-  } catch {
-    return false;
-  }
+  if (!repoPath) throw new Error('The project mirror is not on disk.');
+  // Exit code 1 is git's "no" to both questions. Anything else is a failure.
+  const answers = async (args: string[]): Promise<boolean> => {
+    try {
+      await runGit(args, repoPath, false);
+      return true;
+    } catch (error) {
+      if (isGitOperationError(error) && error.kind === 'failed' && error.exitCode === 1) return false;
+      throw error;
+    }
+  };
+  return (await answers(['cat-file', '-e', commit])) && (await answers(['merge-base', '--is-ancestor', commit, tip]));
 }
 
 /** The checks of one classified change; null when it may merge. */

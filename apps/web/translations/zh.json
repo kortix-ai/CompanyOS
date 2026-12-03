@@ -21549,6 +21549,8 @@
       "textba98740fde39": "ChatGPT 订阅用量",
       "text856bf8853b69": "Claude 订阅用量",
       "text116cd3982a9b": "目标",
+      "textf17c0acbd8e5": "机器人",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "目标 目的 成果 结果",
       "text20d55e8c3373": "取消中",
       "text3bd428ea044b": "积分码已创建",
@@ -28694,6 +28696,13 @@
       "yesterday": "昨天 {time}",
       "emptyDescription": "有什么需要都可以问。它在后台工作，把结果带给你。",
       "examplesLabel": "示例消息",
+      "intro": {
+        "hello": "你好，我是 {name}。",
+        "ask": "我先做什么？",
+        "putToWork": "让这个机器人开始工作",
+        "ownTitle": "自己输入…",
+        "ownHint": "在消息框里写下你想做的事"
+      },
       "examples": {
         "first": "你能为我做什么？",
         "second": "今天有什么需要我关注？",
@@ -28730,7 +28739,10 @@
       "discard": "放弃",
       "save": "保存",
       "saveFailed": "无法保存机器人",
-      "editDetails": "编辑详情"
+      "editDetails": "编辑详情",
+      "browser": "浏览器",
+      "files": "文件",
+      "terminal": "终端"
     },
     "tabs": {
       "needsYou": "需要你处理",
@@ -28960,6 +28972,18 @@
       "allTemplates": "全部模板",
       "create": "创建",
       "createFrom": "从 {name} 创建机器人"
+    },
+    "tasks": {
+      "working": "进行中 · {time}",
+      "done": "已完成 · {time}",
+      "failed": "失败 · {time}",
+      "viewWork": "查看工作",
+      "bar": "{count, plural, other {正在处理 # 个任务}}",
+      "more": "{count, plural, other {还有 # 个}}",
+      "allFiles": "{count, plural, other {显示全部 # 个文件}}",
+      "fewerFiles": "收起",
+      "app": "运行中的应用",
+      "appPort": "运行在端口 {port}"
     }
   }
 }

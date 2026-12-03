@@ -258,7 +258,7 @@ export function ProjectRail({
             No counts here. */}
         <PopoverContent side="right" align="start" className="w-56 p-1" onClick={() => setMoreOpen(false)}>
           <SidebarMenu>
-            <ProjectNavItems projectId={projectId} review={!chat} customize={false} pin={railPins} counts={false} />
+            <ProjectNavItems projectId={projectId} review={!chat} bots={false} customize={false} pin={railPins} counts={false} />
           </SidebarMenu>
         </PopoverContent>
       </Popover>

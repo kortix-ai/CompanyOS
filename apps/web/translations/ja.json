@@ -21549,6 +21549,8 @@
       "textba98740fde39": "ChatGPTサブスクリプションの使用量",
       "text856bf8853b69": "Claudeサブスクリプションの使用量",
       "text116cd3982a9b": "ゴール",
+      "textf17c0acbd8e5": "ボット",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "ゴール 目標 目的 成果",
       "text20d55e8c3373": "解約予定",
       "text3bd428ea044b": "クレジットコードを作成しました",
@@ -28694,6 +28696,13 @@
       "yesterday": "昨日 {time}",
       "emptyDescription": "何でも頼めます。バックグラウンドで作業し、結果を届けます。",
       "examplesLabel": "メッセージの例",
+      "intro": {
+        "hello": "こんにちは、{name}です。",
+        "ask": "まず何から始めましょうか？",
+        "putToWork": "このボットに任せる",
+        "ownTitle": "自分で入力…",
+        "ownHint": "メッセージ欄にやりたいことを書いてください"
+      },
       "examples": {
         "first": "何をしてくれますか？",
         "second": "今日注意が必要なことは？",
@@ -28730,7 +28739,10 @@
       "discard": "破棄",
       "save": "保存",
       "saveFailed": "ボットを保存できませんでした",
-      "editDetails": "詳細を編集"
+      "editDetails": "詳細を編集",
+      "browser": "ブラウザ",
+      "files": "ファイル",
+      "terminal": "ターミナル"
     },
     "tabs": {
       "needsYou": "対応待ち",
@@ -28960,6 +28972,18 @@
       "allTemplates": "すべてのテンプレート",
       "create": "作成",
       "createFrom": "{name} からボットを作成"
+    },
+    "tasks": {
+      "working": "作業中 · {time}",
+      "done": "完了 · {time}",
+      "failed": "失敗 · {time}",
+      "viewWork": "作業を見る",
+      "bar": "{count, plural, other {# 件のタスクを実行中}}",
+      "more": "{count, plural, other {ほか # 件}}",
+      "allFiles": "{count, plural, other {# 件のファイルをすべて表示}}",
+      "fewerFiles": "表示を減らす",
+      "app": "ライブアプリ",
+      "appPort": "ポート {port} で実行中"
     }
   }
 }

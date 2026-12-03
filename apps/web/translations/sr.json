@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Потрошња ChatGPT претплате",
       "text856bf8853b69": "Потрошња Claude претплате",
       "text116cd3982a9b": "Ciljevi",
+      "textf17c0acbd8e5": "Ботови",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "ciljevi cilj ishodi rezultati",
       "text20d55e8c3373": "Отказује се",
       "text3bd428ea044b": "Код за кредите је креиран",
@@ -28694,6 +28696,13 @@
       "yesterday": "Juče {time}",
       "emptyDescription": "Traži bilo šta. Radi u pozadini i donosi ti rezultat.",
       "examplesLabel": "Primeri poruka",
+      "intro": {
+        "hello": "Zdravo, ja sam {name}.",
+        "ask": "Na čemu da radim prvo?",
+        "putToWork": "Zaposli ovog bota",
+        "ownTitle": "Napiši svoj…",
+        "ownHint": "Napiši šta ti treba u polje za poruku"
+      },
       "examples": {
         "first": "Šta možeš da uradiš za mene?",
         "second": "Šta danas traži moju pažnju?",
@@ -28730,7 +28739,10 @@
       "discard": "Odbaci",
       "save": "Sačuvaj",
       "saveFailed": "Bot nije sačuvan",
-      "editDetails": "Измени детаље"
+      "editDetails": "Измени детаље",
+      "browser": "Pregledač",
+      "files": "Datoteke",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Чека вас",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Сви шаблони",
       "create": "Направи",
       "createFrom": "Направи бот од шаблона {name}"
+    },
+    "tasks": {
+      "working": "U toku · {time}",
+      "done": "Gotovo · {time}",
+      "failed": "Neuspešno · {time}",
+      "viewWork": "Pogledaj rad",
+      "bar": "{count, plural, one {Radi na # zadatku} few {Radi na # zadatka} other {Radi na # zadataka}}",
+      "more": "{count, plural, one {+# još} few {+# još} other {+# još}}",
+      "allFiles": "{count, plural, other {Prikaži svih # datoteka}}",
+      "fewerFiles": "Prikaži manje",
+      "app": "Aplikacija uživo",
+      "appPort": "Radi na portu {port}"
     }
   }
 }

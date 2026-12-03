@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Uso de la suscripción de ChatGPT",
       "text856bf8853b69": "Uso de la suscripción de Claude",
       "text116cd3982a9b": "Objetivos",
+      "textf17c0acbd8e5": "Bots",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos creado",
@@ -28694,6 +28696,13 @@
       "yesterday": "Ayer {time}",
       "emptyDescription": "Pide lo que necesites. Trabaja en segundo plano y te trae el resultado.",
       "examplesLabel": "Mensajes de ejemplo",
+      "intro": {
+        "hello": "Hola, soy {name}.",
+        "ask": "¿En qué trabajo primero?",
+        "putToWork": "Pon a trabajar a este bot",
+        "ownTitle": "Escribe la tuya…",
+        "ownHint": "Escribe lo que necesitas en el cuadro de mensaje"
+      },
       "examples": {
         "first": "¿Qué puedes hacer por mí?",
         "second": "¿Qué necesita mi atención hoy?",
@@ -28730,7 +28739,10 @@
       "discard": "Descartar",
       "save": "Guardar",
       "saveFailed": "No se pudo guardar el bot",
-      "editDetails": "Editar detalles"
+      "editDetails": "Editar detalles",
+      "browser": "Navegador",
+      "files": "Archivos",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Te necesita",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Todas las plantillas",
       "create": "Crear",
       "createFrom": "Crear un bot a partir de {name}"
+    },
+    "tasks": {
+      "working": "En curso · {time}",
+      "done": "Hecho · {time}",
+      "failed": "Falló · {time}",
+      "viewWork": "Ver trabajo",
+      "bar": "{count, plural, one {Trabajando en # tarea} other {Trabajando en # tareas}}",
+      "more": "{count, plural, one {+# más} other {+# más}}",
+      "allFiles": "{count, plural, other {Ver los # archivos}}",
+      "fewerFiles": "Ver menos",
+      "app": "App en vivo",
+      "appPort": "Se ejecuta en el puerto {port}"
     }
   }
 }

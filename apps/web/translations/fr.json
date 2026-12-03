@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Utilisation de l'abonnement ChatGPT",
       "text856bf8853b69": "Utilisation de l'abonnement Claude",
       "text116cd3982a9b": "Objectifs",
+      "textf17c0acbd8e5": "Bots",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "objectifs objectif buts résultats",
       "text20d55e8c3373": "Annulation en cours",
       "text3bd428ea044b": "Code de crédits créé",
@@ -28694,6 +28696,13 @@
       "yesterday": "Hier {time}",
       "emptyDescription": "Demandez ce que vous voulez. Il travaille en arrière-plan et vous apporte le résultat.",
       "examplesLabel": "Exemples de messages",
+      "intro": {
+        "hello": "Bonjour, je suis {name}.",
+        "ask": "Sur quoi dois-je travailler en premier ?",
+        "putToWork": "Mettre ce bot au travail",
+        "ownTitle": "Écrire la vôtre…",
+        "ownHint": "Écrivez ce que vous voulez dans la zone de message"
+      },
       "examples": {
         "first": "Que peux-tu faire pour moi ?",
         "second": "Qu’est-ce qui demande mon attention aujourd’hui ?",
@@ -28730,7 +28739,10 @@
       "discard": "Annuler",
       "save": "Enregistrer",
       "saveFailed": "Impossible d’enregistrer le bot",
-      "editDetails": "Modifier les détails"
+      "editDetails": "Modifier les détails",
+      "browser": "Navigateur",
+      "files": "Fichiers",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Pour vous",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Tous les modèles",
       "create": "Créer",
       "createFrom": "Créer un bot à partir de {name}"
+    },
+    "tasks": {
+      "working": "En cours · {time}",
+      "done": "Terminé · {time}",
+      "failed": "Échec · {time}",
+      "viewWork": "Voir le travail",
+      "bar": "{count, plural, one {Travaille sur # tâche} other {Travaille sur # tâches}}",
+      "more": "{count, plural, one {+# autre} other {+# autres}}",
+      "allFiles": "{count, plural, other {Voir les # fichiers}}",
+      "fewerFiles": "Voir moins",
+      "app": "App en direct",
+      "appPort": "Tourne sur le port {port}"
     }
   }
 }

@@ -63,6 +63,7 @@ import {
   MagnifyingGlassIcon as Search,
   ShieldCheckIcon as ShieldCheck,
   SlidersHorizontalIcon as SlidersHorizontal,
+  RobotIcon as Robot,
   TargetIcon as Target,
   ChartBarIcon as ChartBar,
   CalendarBlankIcon as CalendarBlank,
@@ -771,6 +772,20 @@ export const menuRegistry: MenuItemDef[] = [
     requiresProject: true,
     requiresFlag: 'session_groups',
     keywords: 'spaces space folders groups session groups organize',
+  },
+  {
+    // The workspace's Bots (flag `kortix_bot`): the sidebar Bots row
+    // (`project-bots-nav.tsx`) and the rail's Bots button, same icon, same route, same gate.
+    id: 'proj-bots',
+    label: 'Bots',
+    icon: Robot,
+    group: 'navigation',
+    showIn: ['commandPalette'],
+    kind: 'navigate',
+    href: '/workspaces/{projectId}/bot',
+    requiresProject: true,
+    requiresFlag: 'kortix_bot',
+    keywords: 'bots bot assistant teammate chat point of contact',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row

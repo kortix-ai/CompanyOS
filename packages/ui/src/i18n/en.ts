@@ -11790,6 +11790,13 @@ const catalog = {
       "yesterday": "Yesterday {time}",
       "emptyDescription": "Ask for anything. It works in the background and brings you the result.",
       "examplesLabel": "Example messages",
+      "intro": {
+        "hello": "Hi, I'm {name}.",
+        "ask": "What should I work on first?",
+        "putToWork": "Put this Bot to work",
+        "ownTitle": "Type your own…",
+        "ownHint": "Write what you want in the message box"
+      },
       "examples": {
         "first": "What can you do for me?",
         "second": "What needs my attention today?",
@@ -11826,7 +11833,10 @@ const catalog = {
       "discard": "Discard",
       "save": "Save",
       "saveFailed": "Could not save the bot",
-      "editDetails": "Edit details"
+      "editDetails": "Edit details",
+      "browser": "Browser",
+      "files": "Files",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Needs you",
@@ -12056,6 +12066,18 @@ const catalog = {
       "allTemplates": "All templates",
       "create": "Create",
       "createFrom": "Create a bot from {name}"
+    },
+    "tasks": {
+      "working": "Working · {time}",
+      "done": "Done · {time}",
+      "failed": "Failed · {time}",
+      "viewWork": "View work",
+      "bar": "{count, plural, one {Working on # task} other {Working on # tasks}}",
+      "more": "{count, plural, one {+# more} other {+# more}}",
+      "allFiles": "{count, plural, other {Show all # files}}",
+      "fewerFiles": "Show fewer",
+      "app": "Live app",
+      "appPort": "Running on port {port}"
     }
   }
 };

@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Utilizzo dell'abbonamento ChatGPT",
       "text856bf8853b69": "Utilizzo dell'abbonamento Claude",
       "text116cd3982a9b": "Obiettivi",
+      "textf17c0acbd8e5": "Bot",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "obiettivi obiettivo traguardi risultati",
       "text20d55e8c3373": "In annullamento",
       "text3bd428ea044b": "Codice credito creato",
@@ -28694,6 +28696,13 @@
       "yesterday": "Ieri {time}",
       "emptyDescription": "Chiedi qualsiasi cosa. Lavora in background e ti porta il risultato.",
       "examplesLabel": "Messaggi di esempio",
+      "intro": {
+        "hello": "Ciao, sono {name}.",
+        "ask": "Su cosa lavoro per primo?",
+        "putToWork": "Metti al lavoro questo bot",
+        "ownTitle": "Scrivi la tua…",
+        "ownHint": "Scrivi quello che ti serve nella casella del messaggio"
+      },
       "examples": {
         "first": "Cosa puoi fare per me?",
         "second": "Cosa richiede la mia attenzione oggi?",
@@ -28730,7 +28739,10 @@
       "discard": "Scarta",
       "save": "Salva",
       "saveFailed": "Impossibile salvare il bot",
-      "editDetails": "Modifica dettagli"
+      "editDetails": "Modifica dettagli",
+      "browser": "Browser",
+      "files": "File",
+      "terminal": "Terminale"
     },
     "tabs": {
       "needsYou": "Per te",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Tutti i modelli",
       "create": "Crea",
       "createFrom": "Crea un bot da {name}"
+    },
+    "tasks": {
+      "working": "In corso · {time}",
+      "done": "Fatto · {time}",
+      "failed": "Non riuscito · {time}",
+      "viewWork": "Vedi il lavoro",
+      "bar": "{count, plural, one {Al lavoro su # attività} other {Al lavoro su # attività}}",
+      "more": "{count, plural, one {+# altra} other {+# altre}}",
+      "allFiles": "{count, plural, other {Mostra tutti i # file}}",
+      "fewerFiles": "Mostra meno",
+      "app": "App attiva",
+      "appPort": "In esecuzione sulla porta {port}"
     }
   }
 }

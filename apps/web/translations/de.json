@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Nutzung des ChatGPT-Abonnements",
       "text856bf8853b69": "Nutzung des Claude-Abonnements",
       "text116cd3982a9b": "Ziele",
+      "textf17c0acbd8e5": "Bots",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "ziele ziel zielsetzungen ergebnisse",
       "text20d55e8c3373": "Wird gekündigt",
       "text3bd428ea044b": "Guthabencode erstellt",
@@ -28694,6 +28696,13 @@
       "yesterday": "Gestern {time}",
       "emptyDescription": "Frag nach allem. Er arbeitet im Hintergrund und bringt dir das Ergebnis.",
       "examplesLabel": "Beispielnachrichten",
+      "intro": {
+        "hello": "Hallo, ich bin {name}.",
+        "ask": "Woran soll ich zuerst arbeiten?",
+        "putToWork": "Diesen Bot einsetzen",
+        "ownTitle": "Eigene Aufgabe schreiben…",
+        "ownHint": "Schreib im Nachrichtenfeld, was du brauchst"
+      },
       "examples": {
         "first": "Was kannst du für mich tun?",
         "second": "Was braucht heute meine Aufmerksamkeit?",
@@ -28730,7 +28739,10 @@
       "discard": "Verwerfen",
       "save": "Speichern",
       "saveFailed": "Bot konnte nicht gespeichert werden",
-      "editDetails": "Details bearbeiten"
+      "editDetails": "Details bearbeiten",
+      "browser": "Browser",
+      "files": "Dateien",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Braucht dich",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Alle Vorlagen",
       "create": "Erstellen",
       "createFrom": "Bot aus {name} erstellen"
+    },
+    "tasks": {
+      "working": "Läuft · {time}",
+      "done": "Fertig · {time}",
+      "failed": "Fehlgeschlagen · {time}",
+      "viewWork": "Arbeit ansehen",
+      "bar": "{count, plural, one {Arbeitet an # Aufgabe} other {Arbeitet an # Aufgaben}}",
+      "more": "{count, plural, one {+# weitere} other {+# weitere}}",
+      "allFiles": "{count, plural, other {Alle # Dateien zeigen}}",
+      "fewerFiles": "Weniger zeigen",
+      "app": "Live-App",
+      "appPort": "Läuft auf Port {port}"
     }
   }
 }

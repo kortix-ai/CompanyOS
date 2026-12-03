@@ -21549,6 +21549,8 @@
       "textba98740fde39": "Uso da assinatura do ChatGPT",
       "text856bf8853b69": "Uso da assinatura do Claude",
       "text116cd3982a9b": "Objetivos",
+      "textf17c0acbd8e5": "Bots",
+      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos criado",
@@ -28694,6 +28696,13 @@
       "yesterday": "Ontem {time}",
       "emptyDescription": "Peça o que precisar. Ele trabalha em segundo plano e traz o resultado.",
       "examplesLabel": "Mensagens de exemplo",
+      "intro": {
+        "hello": "Olá, eu sou {name}.",
+        "ask": "Em que devo trabalhar primeiro?",
+        "putToWork": "Ponha este bot para trabalhar",
+        "ownTitle": "Escreva a sua…",
+        "ownHint": "Escreva o que você quer na caixa de mensagem"
+      },
       "examples": {
         "first": "O que você pode fazer por mim?",
         "second": "O que precisa da minha atenção hoje?",
@@ -28730,7 +28739,10 @@
       "discard": "Descartar",
       "save": "Salvar",
       "saveFailed": "Não foi possível salvar o bot",
-      "editDetails": "Editar detalhes"
+      "editDetails": "Editar detalhes",
+      "browser": "Navegador",
+      "files": "Arquivos",
+      "terminal": "Terminal"
     },
     "tabs": {
       "needsYou": "Precisa de você",
@@ -28960,6 +28972,18 @@
       "allTemplates": "Todos os modelos",
       "create": "Criar",
       "createFrom": "Criar um bot a partir de {name}"
+    },
+    "tasks": {
+      "working": "Em andamento · {time}",
+      "done": "Concluído · {time}",
+      "failed": "Falhou · {time}",
+      "viewWork": "Ver trabalho",
+      "bar": "{count, plural, one {Trabalhando em # tarefa} other {Trabalhando em # tarefas}}",
+      "more": "{count, plural, one {+# outra} other {+# outras}}",
+      "allFiles": "{count, plural, other {Ver os # arquivos}}",
+      "fewerFiles": "Ver menos",
+      "app": "App ao vivo",
+      "appPort": "Rodando na porta {port}"
     }
   }
 }

@@ -9,12 +9,15 @@
  *
  * The refusal sits where every config write passes:
  * - the commit writer (`commitMultipleFilesToBranch`): trigger delete and
- *   disable, the agent-scope edit, the connector delete;
+ *   disable, the agent-scope edit, the connector delete, and the files a
+ *   skill removal deletes;
  * - the merge (`mergeBranches`): a change-request merge into the default branch;
  * - the git proxy's receive-pack gate: a push of the default branch.
  *
- * Session branches and paths that are not config are unchanged, and with the
- * flag off every write lands as before.
+ * It fails closed: a served manifest that cannot be read makes every path
+ * that is not content a config path, and a push the proxy cannot check is
+ * refused. Session branches and paths that are not config are unchanged, and
+ * with the flag off every write lands as before.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -138,23 +141,30 @@ afterAll(() => {
 
 let labels = 0;
 
-/** A bare repository under `root` with `files` on `main`; a branch per entry of `branches`, each from `main`. */
-function bareRepo(label: string, branches: Record<string, Record<string, string>> = {}): string {
+/** Writes `files` (path → content) into the checkout `work`. */
+function writeFiles(work: string, files: Record<string, string>): void {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(work, path)), { recursive: true });
+    writeFileSync(join(work, path), content);
+  }
+}
+
+/**
+ * A bare repository under `root`: `MANIFEST` and a README on `main`, with
+ * `main` added or replacing; a branch per entry of `branches`, each from `main`.
+ */
+function bareRepo(label: string, branches: Record<string, Record<string, string>> = {}, main: Record<string, string> = {}): string {
   const bare = join(root, `${label}.git`);
   const work = join(root, `${label}-work`);
   git(root, 'init', '-q', '--bare', '--initial-branch=main', bare);
   git(root, 'init', '-q', '--initial-branch=main', work);
-  writeFileSync(join(work, 'kortix.yaml'), MANIFEST);
-  writeFileSync(join(work, 'README.md'), '# synthetic\n');
+  writeFiles(work, { 'kortix.yaml': MANIFEST, 'README.md': '# synthetic\n', ...main });
   git(work, 'add', '.');
   git(work, 'commit', '-q', '-m', 'seed');
   git(work, 'push', '-q', bare, 'main');
   for (const [branch, files] of Object.entries(branches)) {
     git(work, 'checkout', '-q', '-b', branch, 'main');
-    for (const [path, content] of Object.entries(files)) {
-      mkdirSync(dirname(join(work, path)), { recursive: true });
-      writeFileSync(join(work, path), content);
-    }
+    writeFiles(work, files);
     git(work, 'add', '.');
     git(work, 'commit', '-q', '-m', `seed ${branch}`);
     git(work, 'push', '-q', bare, branch);
@@ -166,13 +176,17 @@ const tipOf = (bare: string, branch = 'main') => git(root, '--git-dir', bare, 'r
 const fileAt = (bare: string, path: string, branch = 'main') => git(root, '--git-dir', bare, 'show', `refs/heads/${branch}:${path}`);
 
 /**
- * A workspace whose git holds `MANIFEST`, with the flag on (a volume head
- * holding the same manifest: served from its volume) or off. `over: 'http'`
- * makes git reach it through `git http-backend` (the git proxy's upstream).
+ * A workspace whose git holds `MANIFEST` (and `main`), with the flag on (a
+ * volume head holding `MANIFEST`: served from its volume) or off. `over:
+ * 'http'` makes git reach it through `git http-backend` (the git proxy's
+ * upstream).
  */
-async function workspace(flag: 'on' | 'off', opts: { over?: 'path' | 'http'; branches?: Record<string, Record<string, string>> } = {}) {
+async function workspace(
+  flag: 'on' | 'off',
+  opts: { over?: 'path' | 'http'; branches?: Record<string, Record<string, string>>; main?: Record<string, string> } = {},
+) {
   const label = `cvwr-${flag}-${++labels}`;
-  const bare = bareRepo(label, opts.branches);
+  const bare = bareRepo(label, opts.branches, opts.main);
   const projectId =
     flag === 'on'
       ? (await workspaceWithVolume(fake, label, { [V1]: { 'kortix.yaml': MANIFEST } })).projectId
@@ -235,6 +249,35 @@ describe('the commit writer: config writes to the default branch', () => {
       expect(tipOf(off.bare)).not.toBe(offBefore);
     });
   }
+
+  /**
+   * Git gained a skill after the import (a write before the flag turned on),
+   * its registry in an imported file. The served manifest, the volume's,
+   * imports nothing, so the file the removal rewrites, `config/skills.yaml`,
+   * is no config path by its rules: the paths the removal deletes carry the
+   * refusal alone.
+   */
+  const SKILL_IN_IMPORT = {
+    'kortix.yaml': `${MANIFEST}imports:\n  - config/skills.yaml\n`,
+    'config/skills.yaml': 'skills:\n  side-skill: skills/side-skill\n',
+    'skills/side-skill/SKILL.md': '---\nname: side-skill\ndescription: synthetic\n---\n\n# side-skill\n',
+  };
+  const removeSkill = (w: Workspace) =>
+    call(w, 'POST', `/v1/projects/${w.projectId}/skills/remove`, { folder: 'skills/side-skill', confirm: true });
+
+  test(`skill removal: the deleted skill files alone answer 409 ${SERVED} and git is unchanged; flag off removes them`, async () => {
+    const on = await workspace('on', { main: SKILL_IN_IMPORT });
+    const before = tipOf(on.bare);
+    const refused = await removeSkill(on);
+    expect(refused).toMatchObject({ status: 409, body: { code: SERVED } });
+    expect(String(refused.body.error)).toContain('(skills/side-skill/SKILL.md)');
+    expect(tipOf(on.bare)).toBe(before);
+
+    const off = await workspace('off', { main: SKILL_IN_IMPORT });
+    const landed = await removeSkill(off);
+    expect(landed).toMatchObject({ status: 200, body: { removed: ['skills/side-skill/SKILL.md'] } });
+    expect(() => fileAt(off.bare, 'skills/side-skill/SKILL.md')).toThrow();
+  });
 });
 
 describe('the merge: a change request into the default branch', () => {
@@ -252,18 +295,38 @@ describe('the merge: a change request into the default branch', () => {
     });
     return call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/${number}/merge`, {});
   }
-  const branches = {
-    'cr-config': { 'kortix.yaml': `${MANIFEST}# synthetic change\n` },
-    'cr-plain': { 'notes/plain.txt': 'synthetic\n' },
-  };
+  const plain = { 'cr-plain': { 'notes/plain.txt': 'synthetic\n' } };
+  const branches = { 'cr-config': { 'kortix.yaml': `${MANIFEST}# synthetic change\n` }, ...plain };
+  /** Six config paths (convention files): the answer names the first five, as its message does. */
+  const SIX_CONFIG_PATHS = ['AGENTS.md', 'agents/a.md', 'commands/c.md', 'prompts/p.md', 'skills/s/SKILL.md', 'tools/t.ts'];
 
-  test(`flag on: a merge that changes kortix.yaml answers 409 ${SERVED}; one that changes only a plain file merges`, async () => {
-    const w = await workspace('on', { branches });
+  test(`flag on: a merge that changes kortix.yaml or six config paths answers 409 ${SERVED} naming at most five; one that changes only a plain file merges`, async () => {
+    const w = await workspace('on', {
+      branches: { ...branches, 'cr-six': Object.fromEntries(SIX_CONFIG_PATHS.map((path) => [path, 'synthetic\n'])) },
+    });
     const before = tipOf(w.bare);
     const refused = await openCr(w, 'cr-config', 1);
     expect(refused).toMatchObject({ status: 409, body: { code: SERVED, paths: ['kortix.yaml'] } });
     expect(tipOf(w.bare)).toBe(before);
+    const many = await openCr(w, 'cr-six', 3);
+    expect(many).toMatchObject({ status: 409, body: { code: SERVED } });
+    expect(many.body.paths).toEqual(SIX_CONFIG_PATHS.slice(0, 5));
+    expect(tipOf(w.bare)).toBe(before);
     const merged = await openCr(w, 'cr-plain', 2);
+    expect(merged.status).toBe(200);
+    expect(fileAt(w.bare, 'notes/plain.txt')).toBe('synthetic');
+  });
+
+  test(`flag on, the served manifest unreadable: a merge that changes only a plain file answers 409 ${SERVED}; once it reads, the same merge lands`, async () => {
+    const w = await workspace('on', { branches: plain });
+    const before = tipOf(w.bare);
+    // Every Platinum read of the served manifest fails: the rule cannot name
+    // the config paths, so every path that is not content is one.
+    fake.inject(/kortix\.yaml/, 500, 'internal', 10);
+    const refused = await openCr(w, 'cr-plain', 1).finally(() => fake.clearFaults());
+    expect(refused).toMatchObject({ status: 409, body: { code: SERVED, paths: ['notes/plain.txt'] } });
+    expect(tipOf(w.bare)).toBe(before);
+    const merged = await call(w, 'POST', `/v1/projects/${w.projectId}/change-requests/1/merge`, {});
     expect(merged.status).toBe(200);
     expect(fileAt(w.bare, 'notes/plain.txt')).toBe('synthetic');
   });
@@ -323,5 +386,41 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     const landed = await push(w, 'kortix.yaml', 'refs/heads/main');
     expect(landed).toMatchObject({ ok: true });
     expect(fileAt(w.bare, 'kortix.yaml')).toContain('# synthetic refs/heads/main');
+  });
+
+  /**
+   * The receive-pack request of a push of `main` from its tip to a new
+   * commit, whose pack names one object and holds none: it does not index,
+   * so the proxy cannot read the paths the push changes. The report-status
+   * text of the answer.
+   */
+  async function pushUncheckable(w: Workspace): Promise<{ status: number; report: string }> {
+    const command = `${tipOf(w.bare)} ${'1'.repeat(40)} refs/heads/main\0report-status\n`;
+    const commands = `${(command.length + 4).toString(16).padStart(4, '0')}${command}0000`;
+    const pack = Buffer.from([...Buffer.from('PACK'), 0, 0, 0, 2, 0, 0, 0, 1]);
+    const res = await app.request(`/v1/git/${w.projectId}.git/git-receive-pack`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${w.token}`, 'Content-Type': 'application/x-git-receive-pack-request' },
+      body: Buffer.concat([Buffer.from(commands, 'latin1'), pack]),
+    });
+    return { status: res.status, report: await res.text() };
+  }
+
+  test(`flag on: a push of main the proxy cannot check (its pack does not index) is refused (${SERVED}); flag off forwards it to git`, async () => {
+    const on = await workspace('on', { over: 'http' });
+    const before = tipOf(on.bare);
+    const refused = await pushUncheckable(on);
+    expect(refused.status).toBe(200);
+    expect(refused.report).toContain(`ng refs/heads/main ${SERVED}`);
+    expect(refused.report).toContain('(the push could not be checked)');
+    expect(tipOf(on.bare)).toBe(before);
+
+    // The same push with the flag off reaches git, which refuses the pack itself.
+    const off = await workspace('off', { over: 'http' });
+    const offBefore = tipOf(off.bare);
+    const forwarded = await pushUncheckable(off);
+    expect(forwarded.report).not.toContain(SERVED);
+    expect(forwarded.report).toContain('ng refs/heads/main');
+    expect(tipOf(off.bare)).toBe(offBefore);
   });
 });

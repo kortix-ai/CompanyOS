@@ -15,7 +15,8 @@ import { isMyKortixAgentName } from '@kortix/shared';
 import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { assignRole, SYSTEM_ACTOR } from '../../iam/assignments';
-import { listAgentServiceAccounts } from '../../repositories/service-accounts';
+import { ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { rulesMatrixFromManifest } from '../manifest-policies';
 import { DEFAULT_SLOT_KEY } from '../connection-identity';
 import { connectConnection, revokeConnections } from '../connection-status';
 import { ensureMemberConnection, resolveConnectionCredentialValue, upsertConnectionCredential } from '../credentials';
@@ -109,7 +110,7 @@ export async function ensureAgentVault(input: {
   connectorId: string;
   agentName: string;
   serviceAccountId: string;
-}): Promise<string> {
+}): Promise<string | null> {
   const tagged = and(
     eq(connectorConnections.connectorId, input.connectorId),
     eq(connectorConnections.ownerType, 'project'),
@@ -121,7 +122,7 @@ export async function ensureAgentVault(input: {
     .where(tagged)
     .limit(1);
   if (row?.status === 'active') return row.connectionId;
-  if (row?.status === 'revoked') return row.connectionId; // a person removed it: never brought back
+  if (row?.status === 'revoked') return null; // a person removed it: never brought back
   if (!row) {
     row = await db.transaction(async (tx) => {
       // One creator per agent: concurrent first calls wait here, then see the row.
@@ -164,37 +165,59 @@ export async function ensureAgentVault(input: {
   return row.connectionId;
 }
 
-/** A person's private vault account (My Kortix uses it too). Idempotent. */
+/** The label of a person's private vault account. */
+const PERSON_VAULT_LABEL = 'Personal vault';
+
+/**
+ * A person's private vault account (My Kortix uses it too), created only when
+ * the person owns none: a second one would make every call of theirs name an
+ * account. Idempotent.
+ */
 export async function ensurePersonVault(input: { projectId: string; connectorId: string; userId: string }): Promise<string> {
-  const connectionId = await ensureMemberConnection({ projectId: input.projectId, connectorId: input.connectorId, userId: input.userId });
+  const [own] = await db
+    .select({ connectionId: connectorConnections.connectionId })
+    .from(connectorConnections)
+    .where(
+      and(
+        eq(connectorConnections.connectorId, input.connectorId),
+        eq(connectorConnections.ownerType, 'member'),
+        eq(connectorConnections.ownerId, input.userId),
+        ne(connectorConnections.status, 'revoked'),
+      ),
+    )
+    .limit(1);
+  if (own) return own.connectionId;
+  const connectionId = await ensureMemberConnection({ projectId: input.projectId, connectorId: input.connectorId, userId: input.userId, label: PERSON_VAULT_LABEL });
   await ensureKortixAgentAccount({ projectId: input.projectId, connectorId: input.connectorId, connectionId, service: 'vault' });
   return connectionId;
 }
 
 /**
  * Before a Kortix Vault call resolves its account: the caller's own vault
- * exists. An agent (agent-principal token, not My Kortix) gets its own;
- * a person, and My Kortix acting for one, gets the person's private one. The
- * account the install created for everyone (before vaults were accounts) is
- * retired here: it would make every agent's call ambiguous. Never throws.
+ * exists, and is returned as the call's default account. An agent
+ * (agent-principal token, not My Kortix) gets its own; a person, and My Kortix
+ * acting for one, gets the person's private one. A call that names an account
+ * still runs in that one. The account the install created for everyone
+ * (before vaults were accounts) is retired here. Never throws: null leaves
+ * the standard account choice.
  */
 export async function ensureCallerVault(
   principal: Pick<ConnectorPrincipal, 'accountId' | 'userId' | 'sessionId' | 'agentGrant' | 'agentPrincipal'>,
   row: { connectorId: string; projectId: string; providerType: string; config: unknown },
-): Promise<void> {
-  if (!isVaultConnector(row)) return;
+): Promise<string | null> {
+  if (!isVaultConnector(row)) return null;
   try {
     await retireSharedVault(row.connectorId);
     const agent = principal.agentGrant?.agent;
     const serviceAccountId = principal.agentPrincipal?.agentId;
     if (agent && serviceAccountId && !isMyKortixAgentName(agent)) {
-      await ensureAgentVault({ accountId: principal.accountId, projectId: row.projectId, connectorId: row.connectorId, agentName: agent, serviceAccountId });
-      return;
+      return await ensureAgentVault({ accountId: principal.accountId, projectId: row.projectId, connectorId: row.connectorId, agentName: agent, serviceAccountId });
     }
     const person = principal.agentPrincipal?.onBehalfOfUserId ?? principal.userId;
-    if (person) await ensurePersonVault({ projectId: row.projectId, connectorId: row.connectorId, userId: person });
+    return person ? await ensurePersonVault({ projectId: row.projectId, connectorId: row.connectorId, userId: person }) : null;
   } catch (error) {
     logger.warn('[kortix-vault] could not create the caller\'s vault', { connectorId: row.connectorId, error: error instanceof Error ? error.message : String(error) });
+    return null;
   }
 }
 
@@ -203,11 +226,15 @@ export async function provisionAgentVaults(projectId: string, accountId: string)
   const connector = await vaultConnectorOf(projectId);
   if (!connector) return;
   await retireSharedVault(connector.connectorId);
-  const agents = (await listAgentServiceAccounts(accountId)).filter((sa) => sa.projectId === projectId && sa.agentName && !isMyKortixAgentName(sa.agentName));
-  for (const sa of agents) {
-    await ensureAgentVault({ accountId, projectId, connectorId: connector.connectorId, agentName: sa.agentName!, serviceAccountId: sa.serviceAccountId }).catch((error: unknown) =>
-      logger.warn('[kortix-vault] could not create an agent vault', { projectId, agent: sa.agentName, error: error instanceof Error ? error.message : String(error) }),
-    );
+  // The agents kortix.yaml declares; each gets its identity now if it never ran yet.
+  const agents = ((await rulesMatrixFromManifest(projectId))?.agents ?? []).map((row) => row.agent).filter((name) => !isMyKortixAgentName(name));
+  for (const agentName of agents) {
+    try {
+      const serviceAccountId = await ensureAgentServiceAccount({ accountId, projectId, agentName });
+      await ensureAgentVault({ accountId, projectId, connectorId: connector.connectorId, agentName, serviceAccountId });
+    } catch (error) {
+      logger.warn('[kortix-vault] could not create an agent vault', { projectId, agent: agentName, error: error instanceof Error ? error.message : String(error) });
+    }
   }
 }
 

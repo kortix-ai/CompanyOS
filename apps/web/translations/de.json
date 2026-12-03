@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (Zähler)",
     "vaultTabsLabel": "Eintragsdetails",
     "vaultNameHint": "Nötig für eine Notiz ohne Website: Der Agent findet die Notiz darüber.",
-    "vaultItemsTitle": "Logins in einem Tresor",
+    "vaultItemsTitle": "Logins und Notizen",
     "vaultNoUsableVault": "Kein Tresor ist mit dir geteilt",
     "vaultNoUsableVaultHint": "Der Tresor eines Agenten ist nur mit diesem Agenten geteilt. Öffne Teilen bei einem Tresor und füge dich hinzu, um seine Logins zu sehen und zu ändern, oder lege mit Konto hinzufügen einen neuen Tresor an.",
     "vaultPickVault": "Tresor"

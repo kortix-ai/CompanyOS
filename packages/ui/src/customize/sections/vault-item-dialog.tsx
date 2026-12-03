@@ -202,13 +202,16 @@ export function VaultItemDialog({
               }}
               autoComplete="off"
             >
-              <ModalBody className="max-h-[60vh] overflow-y-auto pt-1">
-                <Tabs value={tab} onValueChange={setTab}>
-                  <TabsList variant="segmented" className="mb-4 w-full" aria-label={t('vaultTabsLabel')}>
+              <Tabs value={tab} onValueChange={setTab}>
+                {/* Outside the scrolling body, so the scroll area never clips the tab bar. */}
+                <div className="px-5 pb-4">
+                  <TabsList variant="segmented" className="w-full" aria-label={t('vaultTabsLabel')}>
                     <TabsTrigger value="login">{t('vaultTabLogin')}</TabsTrigger>
                     <TabsTrigger value="twofa">{t('vaultTabTwoFactor')}</TabsTrigger>
                     <TabsTrigger value="more">{t('vaultTabNoteFields')}</TabsTrigger>
                   </TabsList>
+                </div>
+                <ModalBody className="max-h-[60vh] overflow-y-auto">
 
                   <TabsContent value="login">
                     <FieldGroup>
@@ -381,8 +384,8 @@ export function VaultItemDialog({
                       </Field>
                     </FieldGroup>
                   </TabsContent>
-                </Tabs>
-              </ModalBody>
+                </ModalBody>
+              </Tabs>
               <ModalFooter className="sm:justify-between">
                 <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={pending}>
                   {t('vaultCancel')}

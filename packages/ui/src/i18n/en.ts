@@ -7742,7 +7742,7 @@ const catalog = {
     "vaultHas2faCounter": "2FA (counter)",
     "vaultTabsLabel": "Item details",
     "vaultNameHint": "Needed for a note without a site: the agent finds the note by it.",
-    "vaultItemsTitle": "Logins in a vault",
+    "vaultItemsTitle": "Logins and notes",
     "vaultNoUsableVault": "No vault is shared with you",
     "vaultNoUsableVaultHint": "Each agent's vault is shared with that agent only. Open Share on a vault and add yourself to see and change its logins, or Add account for a new vault.",
     "vaultPickVault": "Vault"

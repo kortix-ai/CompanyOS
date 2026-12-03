@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (contador)",
     "vaultTabsLabel": "Detalles del elemento",
     "vaultNameHint": "Necesario para una nota sin sitio: el agente encuentra la nota por él.",
-    "vaultItemsTitle": "Accesos de una bóveda",
+    "vaultItemsTitle": "Accesos y notas",
     "vaultNoUsableVault": "No tienes ninguna bóveda compartida",
     "vaultNoUsableVaultHint": "La bóveda de cada agente solo se comparte con ese agente. Abre Compartir en una bóveda y añádete para ver y cambiar sus accesos, o usa Añadir cuenta para una bóveda nueva.",
     "vaultPickVault": "Bóveda"

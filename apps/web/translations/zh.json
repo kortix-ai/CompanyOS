@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA（计数器）",
     "vaultTabsLabel": "条目详情",
     "vaultNameHint": "没有网站的笔记需要名称：智能体凭名称找到笔记。",
-    "vaultItemsTitle": "保险库中的登录信息",
+    "vaultItemsTitle": "登录信息和笔记",
     "vaultNoUsableVault": "没有共享给你的保险库",
     "vaultNoUsableVaultHint": "每个智能体的保险库只共享给该智能体。在保险库上打开“共享”并添加你自己，即可查看和修改其中的登录信息；或用“添加账户”新建一个保险库。",
     "vaultPickVault": "保险库"

@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (contatore)",
     "vaultTabsLabel": "Dettagli dell'elemento",
     "vaultNameHint": "Necessario per una nota senza sito: l'agente trova la nota tramite esso.",
-    "vaultItemsTitle": "Accessi di una cassaforte",
+    "vaultItemsTitle": "Accessi e note",
     "vaultNoUsableVault": "Nessuna cassaforte è condivisa con te",
     "vaultNoUsableVaultHint": "La cassaforte di ogni agente è condivisa solo con quell'agente. Apri Condividi su una cassaforte e aggiungiti per vedere e modificare i suoi accessi, oppure usa Aggiungi account per una nuova cassaforte.",
     "vaultPickVault": "Cassaforte"

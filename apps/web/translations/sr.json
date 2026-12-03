@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (brojač)",
     "vaultTabsLabel": "Detalji stavke",
     "vaultNameHint": "Potrebno za belešku bez sajta: agent po njemu pronalazi belešku.",
-    "vaultItemsTitle": "Nalozi u sefu",
+    "vaultItemsTitle": "Nalozi i beleške",
     "vaultNoUsableVault": "Nijedan sef nije podeljen s tobom",
     "vaultNoUsableVaultHint": "Sef svakog agenta deli se samo s tim agentom. Otvori Deli na sefu i dodaj sebe da vidiš i menjaš njegove naloge, ili Dodaj nalog za novi sef.",
     "vaultPickVault": "Sef"

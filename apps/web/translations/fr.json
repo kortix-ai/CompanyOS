@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (compteur)",
     "vaultTabsLabel": "Détails de l'élément",
     "vaultNameHint": "Requis pour une note sans site : l'agent retrouve la note grâce à lui.",
-    "vaultItemsTitle": "Identifiants d'un coffre",
+    "vaultItemsTitle": "Identifiants et notes",
     "vaultNoUsableVault": "Aucun coffre n'est partagé avec vous",
     "vaultNoUsableVaultHint": "Le coffre de chaque agent n'est partagé qu'avec cet agent. Ouvrez Partager sur un coffre et ajoutez-vous pour voir et modifier ses identifiants, ou Ajouter un compte pour un nouveau coffre.",
     "vaultPickVault": "Coffre"

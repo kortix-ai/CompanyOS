@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA（カウンター）",
     "vaultTabsLabel": "項目の詳細",
     "vaultNameHint": "サイトのないメモに必要です。エージェントはこの名前でメモを見つけます。",
-    "vaultItemsTitle": "保管庫のログイン情報",
+    "vaultItemsTitle": "ログイン情報とメモ",
     "vaultNoUsableVault": "あなたに共有された保管庫はありません",
     "vaultNoUsableVaultHint": "各エージェントの保管庫はそのエージェントだけに共有されています。保管庫の共有を開いて自分を追加するとログイン情報を確認・変更できます。新しい保管庫はアカウントを追加で作成します。",
     "vaultPickVault": "保管庫"

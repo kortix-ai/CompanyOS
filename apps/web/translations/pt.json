@@ -22964,7 +22964,7 @@
     "vaultHas2faCounter": "2FA (contador)",
     "vaultTabsLabel": "Detalhes do item",
     "vaultNameHint": "Necessário para uma nota sem site: o agente encontra a nota por ele.",
-    "vaultItemsTitle": "Logins de um cofre",
+    "vaultItemsTitle": "Logins e notas",
     "vaultNoUsableVault": "Nenhum cofre está compartilhado com você",
     "vaultNoUsableVaultHint": "O cofre de cada agente é compartilhado só com esse agente. Abra Compartilhar em um cofre e adicione-se para ver e mudar os logins, ou use Adicionar conta para um cofre novo.",
     "vaultPickVault": "Cofre"

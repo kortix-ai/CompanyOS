@@ -45,6 +45,7 @@ import { resourceDenierForRequest, type ResourceDenier } from '../lib/project-re
 import { CommitSchema, projectsApp } from '../lib/app';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
+import { recordServerBranchMove } from '../lib/session-foreign-push';
 import { sessionReadRef } from '../lib/session-read-ref';
 import { projectReadView } from '../lib/project-read-view';
 import { withSessionLabels } from '../lib/session-branch-labels';
@@ -328,6 +329,15 @@ export function registerProjectFilesRoutes(): void {
           path, content: body.content, branch: body.ref,
           message: `Edit ${path}`,
           expectedFileRevision: { path, sha: body.expected_revision },
+        });
+        // A commit to a session's own branch: recorded as that session's own
+        // move when it wrote it, else a mark on that session (flag on only).
+        await recordServerBranchMove({
+          project: loaded.row,
+          branch: body.ref,
+          moverSessionId: callerSessionId,
+          oldSha: result.parentSha,
+          newSha: result.commitSha,
         });
         return c.json({ commit_sha: result.commitSha }, 200);
       } catch (error) {

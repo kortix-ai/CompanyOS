@@ -28471,7 +28471,8 @@
     },
     "columnKind": "種類",
     "filterBy": "フィルター: {scope}",
-    "library": "ライブラリ"
+    "library": "ライブラリ",
+    "createMore": "その他の作成オプション"
   },
   "helpMenu": {
     "trigger": "ヘルプ",

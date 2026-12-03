@@ -28471,7 +28471,8 @@
     },
     "columnKind": "Tipo",
     "filterBy": "Filtro: {scope}",
-    "library": "Biblioteca"
+    "library": "Biblioteca",
+    "createMore": "Mais opções de criação"
   },
   "helpMenu": {
     "trigger": "Ajuda",

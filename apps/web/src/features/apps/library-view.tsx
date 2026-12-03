@@ -644,15 +644,35 @@ function CreateMenu({
   const router = useRouter();
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_ICON.doc;
+  // Create itself opens the Create page (a doc where no session may start); the caret lists every kind.
+  const primary = sessionHref ? () => router.push(sessionHref) : onDoc;
+  const label = (
+    <>
+      {pending ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" aria-hidden />}
+      {tApps('createMenu')}
+    </>
+  );
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} data-testid="library-create">
-          {pending ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" aria-hidden />}
-          {tApps('createMenu')}
-          <CaretDownIcon className="size-3 shrink-0 opacity-70" aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
+      {primary ? (
+        <ButtonGroup className="gap-0">
+          <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} disabled={pending} onClick={primary} data-testid="library-create">
+            {label}
+          </Button>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" aria-label={tApps('createMore')} data-testid="library-create-menu">
+              <CaretDownIcon className="size-3 shrink-0" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+        </ButtonGroup>
+      ) : (
+        <DropdownMenuTrigger asChild>
+          <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} data-testid="library-create">
+            {label}
+            <CaretDownIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+      )}
       <DropdownMenuContent align="end" className="w-44">
         {onDoc ? (
           <DropdownMenuItem onSelect={onDoc} disabled={pending}>

@@ -28471,7 +28471,8 @@
     },
     "columnKind": "Art",
     "filterBy": "Filter: {scope}",
-    "library": "Bibliothek"
+    "library": "Bibliothek",
+    "createMore": "Weitere Optionen zum Erstellen"
   },
   "helpMenu": {
     "trigger": "Hilfe",

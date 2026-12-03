@@ -16,8 +16,9 @@
  *   moved to `private/writer.md`, a path the git branch never names): it hides
  *   the paths the V3 manifest names.
  * - The in-scope member and the owner see every file.
+ * - The owner's reads load no config and read no parent version.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
 const { accountMembers, projectMembers, projects } = await import('@kortix/db');
@@ -28,6 +29,9 @@ const { upsertResourceGrant } = await import('../iam/resource-grants');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
+const configSummary = await import('../projects/config-summary/service');
+const resourceConfigAt = await import('../projects/lib/resource-config-at');
+const volumeFiles = await import('../projects/lib/config-volume-files');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const V1 = V(1);
@@ -156,6 +160,32 @@ describe('reads at a config volume version', () => {
       expect(paths((await jsonAs(who, `/commits/${V2}`)).body.files)).toEqual(['agents/writer.md', 'docs/guide.md', 'kortix.yaml', 'lib/skills/notes/SKILL.md', 'prompts/writer.md', 'skills/notes/SKILL.md']);
       expect((await jsonAs(who, `/commits/${V2}/diff`)).body.patch).toContain('-You write. Old private prompt.');
       expect((await jsonAs(who, `/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 6 });
+    }
+  });
+});
+
+describe('a caller who sees every object', () => {
+  test("the owner's version diff, version-diff and files/content at a version load no config and read no parent version", async () => {
+    const seams = {
+      headConfig: spyOn(configSummary, 'savedProjectConfig'),
+      versionConfig: spyOn(resourceConfigAt, 'declaredResourcesAt'),
+      parents: spyOn(volumeFiles, 'volumeVersionParent'),
+    };
+    const reads = async (who: Who) => {
+      for (const seam of Object.values(seams)) seam.mockClear();
+      for (const path of [`/commits/${V2}/diff`, `/version-diff?from=${V2}&into=${V1}`, `/files/content?path=docs/guide.md&ref=${V1}`]) {
+        const res = await as(who, path);
+        expect([who, path, res.status]).toEqual([who, path, 200]);
+        await res.arrayBuffer();
+      }
+      return Object.fromEntries(Object.entries(seams).map(([name, seam]) => [name, seam.mock.calls.length > 0]));
+    };
+    try {
+      expect(await reads('OWNER')).toEqual({ headConfig: false, versionConfig: false, parents: false });
+      // The same reads by a scoped-out member pass every seam: the counters see the loads.
+      expect(await reads('OUT')).toEqual({ headConfig: true, versionConfig: true, parents: true });
+    } finally {
+      for (const seam of Object.values(seams)) seam.mockRestore();
     }
   });
 });

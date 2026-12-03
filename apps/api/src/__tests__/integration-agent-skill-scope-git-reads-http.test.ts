@@ -10,9 +10,17 @@
  *   below it keeps the hidden file out of the diff, and so does a hidden file
  *   whose name, or the name it moves to, is not UTF-8.
  * - An in-scope member and the owner see every file.
+ * - The owner's reads load no config and read no parent commit: the scope
+ *   returns before any of them for a caller who sees every object.
+ * - The config at a commit is its manifest alone: no SKILL.md is read there.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { ODD_TEXT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+
+const configSummary = await import('../projects/config-summary/service');
+const resourceConfigAt = await import('../projects/lib/resource-config-at');
+const commits = await import('../projects/git/commits');
+const repoFiles = await import('../projects/git/files');
 
 let w: ScopedWorkspace;
 
@@ -105,6 +113,56 @@ describe('git commit routes', () => {
       const res = await w.jsonAs(who, `/commits/${w.oddSha}/diff`);
       expect(res.body.patch).toContain(ODD_TEXT.trim());
       expect(res.body.patch).toContain('rename from agents/writer.md');
+    }
+  });
+});
+
+describe('a caller who sees every object', () => {
+  test("the owner's commit diff, version-diff, files/content at a ref and model-defaults load no config and read no parent", async () => {
+    const seams = {
+      headConfig: spyOn(configSummary, 'savedProjectConfig'),
+      versionConfig: spyOn(resourceConfigAt, 'declaredResourcesAt'),
+      parents: spyOn(commits, 'commitParents'),
+    };
+    const reads = async (who: Who) => {
+      for (const seam of Object.values(seams)) seam.mockClear();
+      for (const path of [`/commits/${w.headSha}/diff`, '/version-diff?from=main&into=old', `/files/content?path=kortix.yaml&ref=${w.oldSha}`, '/model-defaults']) {
+        const res = await w.as(who, path);
+        expect([who, path, res.status]).toEqual([who, path, 200]);
+        await res.arrayBuffer();
+      }
+      return Object.fromEntries(Object.entries(seams).map(([name, seam]) => [name, seam.mock.calls.length > 0]));
+    };
+    try {
+      expect(await reads('OWNER')).toEqual({ headConfig: false, versionConfig: false, parents: false });
+      // The same reads by a scoped-out member pass every seam: the counters see the loads.
+      expect(await reads('OUT')).toEqual({ headConfig: true, versionConfig: true, parents: true });
+    } finally {
+      for (const seam of Object.values(seams)) seam.mockRestore();
+    }
+  });
+});
+
+describe('the config at a commit', () => {
+  test("a scoped-out member's commit diff reads each commit's manifest and no SKILL.md at a commit", async () => {
+    const versionConfig = spyOn(resourceConfigAt, 'declaredResourcesAt');
+    const read = spyOn(repoFiles, 'readRepoFile');
+    const prefetched = spyOn(repoFiles, 'prefetchRepoFiles');
+    try {
+      const res = await w.jsonAs('OUT', `/commits/${w.headSha}/diff`);
+      expect(res.status).toBe(200);
+      expect(versionConfig.mock.calls.map((call) => call[1]).sort()).toEqual([w.headSha, w.oldSha].sort());
+      // The head config reads at the branch; a read at either commit is a version config's.
+      const atCommit = (ref: unknown) => ref === w.headSha || ref === w.oldSha;
+      const skillReads = [
+        ...read.mock.calls.filter((call) => atCommit(call[2]) && String(call[1]).endsWith('SKILL.md')).map((call) => call[1]),
+        ...prefetched.mock.calls.filter((call) => atCommit(call[2])).flatMap((call) => [...(call[1] as string[])].filter((path) => path.endsWith('SKILL.md'))),
+      ];
+      expect(skillReads).toEqual([]);
+    } finally {
+      versionConfig.mockRestore();
+      read.mockRestore();
+      prefetched.mockRestore();
     }
   });
 });

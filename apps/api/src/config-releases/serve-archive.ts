@@ -30,7 +30,8 @@ import { rewriteStorageOrigin } from '../shared/storage-url';
 import { classifyIpHost, sanitizeUrlForLog } from '../snapshots/providers/upload-url-guard';
 import {
   agentArchiveBuilder,
-  volumeArchiveFor,
+  knownVolumeOutcome,
+  rebuildVolumeArchive,
   ConfigArchiveTooLargeError,
   isTreeObject,
   MAX_CONFIG_ARCHIVE_BYTES,
@@ -282,6 +283,9 @@ async function composedArchiveBuilder(
   return async () => (await tree('readComposed', { ...at, archive: true })).archive!;
 }
 
+// replica-local: the volume archive rebuilds running in THIS process, so concurrent requests for one archive share one.
+const volumeRebuilds = new Map<string, Promise<{ treeId: string; archive: Buffer } | null>>();
+
 /**
  * Answer one archive request for a release built from config volume
  * `version` (Config Volume Plan P3.6). The store serves the tree when it
@@ -290,6 +294,13 @@ async function composedArchiveBuilder(
  * bytes read: only when it equals `treeId` is the archive stored and served.
  * A version the volume does not hold (also another workspace's) and a
  * version whose tree differs answer 404 and store nothing. No git call.
+ *
+ * Bounds (a reader may loop this request against its own volume):
+ * - a version whose tree id or over-cap outcome an earlier build in this
+ *   process found answers 404 or 413 with no provider read;
+ * - concurrent requests for one `(project, version, variant)` share one rebuild;
+ * - a rebuild runs in a volume build slot (`withVolumeBuildSlot`): past its
+ *   bounds, `503` as the git branch answers when its tree threads are busy.
  */
 export async function serveVolumeArchive(
   project: GitBackedProject,
@@ -309,14 +320,25 @@ export async function serveVolumeArchive(
   } catch (error) {
     logger.warn('[config-releases] store read failed; rebuilding from the config volume', { key, error: (error as Error).message });
   }
-  let archive: Buffer | null;
+  const releaseVariant = variant ?? 'project';
+  const known = knownVolumeOutcome(project.projectId, version, releaseVariant);
+  if (known?.tooLarge && known.tooLarge.limit === MAX_CONFIG_ARCHIVE_BYTES) return json(413, { error: known.tooLarge.error.message });
+  if (known && known.treeId !== undefined && known.treeId !== treeId) return json(404, { error: 'Not found' });
+  const flight = `${project.projectId}\0${version}\0${releaseVariant}`;
+  let rebuild = volumeRebuilds.get(flight);
+  if (!rebuild) {
+    rebuild = rebuildVolumeArchive(project, version, releaseVariant).finally(() => volumeRebuilds.delete(flight));
+    volumeRebuilds.set(flight, rebuild);
+  }
+  let rebuilt: { treeId: string; archive: Buffer } | null;
   try {
-    archive = await volumeArchiveFor(project, version, variant ?? 'project', treeId);
+    rebuilt = await rebuild;
   } catch (error) {
-    if (error instanceof VolumeReleaseTooLargeError) return json(413, { error: error.message });
+    if (error instanceof VolumeReleaseTooLargeError || error instanceof ConfigArchiveTooLargeError) return json(413, { error: error.message });
+    if (error instanceof TreeJobBusyError) return json(503, { error: error.message });
     throw error;
   }
-  if (!archive) return json(404, { error: 'Not found' });
-  void storeConfigArchive(store, project.projectId, key, archive);
-  return gzipResponse(new Uint8Array(archive), treeId, 'volume');
+  if (!rebuilt || rebuilt.treeId !== treeId) return json(404, { error: 'Not found' });
+  void storeConfigArchive(store, project.projectId, key, rebuilt.archive);
+  return gzipResponse(new Uint8Array(rebuilt.archive), treeId, 'volume');
 }

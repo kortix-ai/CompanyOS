@@ -17,11 +17,17 @@
  * - Publish: the `config_release_heads` row names the version; the box env
  *   carries the stand-in `source_commit`.
  * - The new-version function invalidates, publishes, converges every running
- *   session of the project, and re-applies the network policy.
+ *   session of the project, and re-applies the network policy. It publishes
+ *   only the served head: flag off, or an older version, writes no row.
+ * - The route's bounds: a known tree id answers with no provider read, one
+ *   rebuild per archive at a time, a busy answer past the process bound, the
+ *   gzip off the event loop with the same bytes.
+ * - An over-cap version is read once. A flag flip never hands a new box a
+ *   head row of the other kind. A mode-only change is another tree.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 
 const tar = await import('tar');
 const { eq } = await import('drizzle-orm');
@@ -37,10 +43,14 @@ const mirror = await import('../projects/git/mirror');
 const commits = await import('../projects/git/commits');
 const { gitConfigSource } = await import('../projects/config-source/git');
 const builder = await import('../config-releases/builder');
-const { buildConfigRelease, toDescriptor, configReleaseId, __clearConfigReleaseCachesForTests, CONFIG_RELEASE_FORMAT_V3, treeJobs } = builder;
+const { buildConfigRelease, toDescriptor, configReleaseId, __clearConfigReleaseCachesForTests, CONFIG_RELEASE_FORMAT_V3, treeJobs, TreeJobBusyError } = builder;
+const { ConfigArchiveTooLargeError } = await import('../config-releases/release-tree');
+const volumeRelease = await import('../config-releases/volume-release');
 const {
   servedVolumeHead,
   __clearVolumeTreesForTests,
+  __setVolumeBuildBoundsForTests,
+  VolumeReleaseTooLargeError,
   buildVolumeArchive,
   readVolumeTree,
   volumeBlobId,
@@ -300,7 +310,30 @@ describe('determinism', () => {
     // The input order does not matter either.
     const tree = await readVolumeTree(w.project, V(2));
     const items = [...tree.files.values()];
-    expect(buildVolumeArchive(V(2), [...items].reverse()).equals(buildVolumeArchive(V(2), items))).toBe(true);
+    expect((await buildVolumeArchive(V(2), [...items].reverse())).equals(await buildVolumeArchive(V(2), items))).toBe(true);
+  });
+
+  test('the gzip off the event loop gives the bytes the synchronous gzip gave', async () => {
+    const w = await workspace('crv-gzip', true);
+    const archive = await buildVolumeArchive(V(2), [...(await readVolumeTree(w.project, V(2))).files.values()]);
+    const before = gzipSync(gunzipSync(archive), { level: 6 });
+    before[9] = 0xff;
+    expect(archive.equals(before)).toBe(true);
+  });
+
+  test('a change of mode alone is another tree', async () => {
+    const w = await workspace('crv-mode', true, { [V(1)]: VERSION_2, [V(2)]: VERSION_2 });
+    const one = await buildConfigRelease(w.project, V(1), 'project', { store, noCache: true });
+    fake.modes.set('tools/run.sh', 0o644);
+    try {
+      const two = await buildConfigRelease(w.project, V(2), 'project', { store, noCache: true });
+      expect(two.files!.find(([path]) => path === 'tools/run.sh')![1]).toBe('100644');
+      expect(two.config_tree_id).not.toBe(one.config_tree_id);
+      const same = one.files!.map(([path, , blob]): [string, '100644', string] => [path, '100644', blob]);
+      expect(volumeTreeId(same)).toBe(two.config_tree_id!);
+    } finally {
+      fake.modes.set('tools/run.sh', 0o755);
+    }
   });
 });
 
@@ -349,6 +382,91 @@ describe('the archive route on a store miss', () => {
   });
 });
 
+describe("the archive route's bounds", () => {
+  const serve = (project: ReturnType<typeof gitProject>, treeId: string, version: string) =>
+    serveVolumeArchive(project, treeId, version, null, { store, publicOverride: null });
+
+  test('a tree id other than the one a build found: 404 with no provider read', async () => {
+    const w = await workspace('crv-bound-known', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'project', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    __clearVolumeTreesForTests();
+    const before = fake.calls.length;
+    const res = await serve(w.project, createHash('sha256').update('another tree').digest('hex'), V(2));
+    expect([res.status, await res.json()]).toEqual([404, { error: 'Not found' }]);
+    expect(fake.calls.length - before).toBe(0);
+    // The known tree still rebuilds.
+    expect((await serve(w.project, treeId, V(2))).status).toBe(200);
+  });
+
+  test('two concurrent requests for one archive share one rebuild', async () => {
+    const w = await workspace('crv-bound-flight', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'project', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    __clearVolumeTreesForTests();
+    const builds = spyOn(volumeRelease, 'buildVolumeArchive');
+    const from = fake.reads.length;
+    try {
+      const [a, b] = await Promise.all([serve(w.project, treeId, V(2)), serve(w.project, treeId, V(2))]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(Buffer.from(await a.arrayBuffer()).equals(Buffer.from(await b.arrayBuffer()))).toBe(true);
+      expect(builds.mock.calls.length).toBe(1);
+      const contents = fake.reads.slice(from).filter((read) => read.route === 'content').map((read) => read.path);
+      expect(contents.length).toBe(new Set(contents).size);
+    } finally {
+      builds.mockRestore();
+    }
+  });
+
+  test('past the process bound: the busy answer of the git branch, for the route and for a release build', async () => {
+    const w = await workspace('crv-bound-busy', true);
+    const treeId = (await buildConfigRelease(w.project, V(2), 'project', { store: new MemoryConfigArchiveStore(), noCache: true })).config_tree_id!;
+    // V(1)'s governance compiles now; the gate below then holds only file reads.
+    await buildConfigRelease(w.project, V(1), 'project', { store: new MemoryConfigArchiveStore(), noCache: true });
+    __clearVolumeTreesForTests();
+    __clearConfigReleaseCachesForTests();
+    __setVolumeBuildBoundsForTests({ builds: 1, maxWaiting: 0 });
+    const gate = fake.gate();
+    try {
+      const held = serve(w.project, treeId, V(2));
+      while (gate.pending() === 0) await new Promise((r) => setTimeout(r, 0));
+      const busy = await serve(w.project, treeId, V(1));
+      expect(busy.status).toBe(503);
+      expect(await busy.json()).toEqual({ error: new TreeJobBusyError(w.projectId).message });
+      const release = await buildConfigRelease(w.project, V(1), 'project', { store, noCache: true });
+      expect([release.release_id, release.deferred, release.reason]).toEqual([null, true, new TreeJobBusyError(w.projectId).message]);
+      gate.release();
+      expect((await held).status).toBe(200);
+    } finally {
+      gate.release();
+      __setVolumeBuildBoundsForTests();
+    }
+  });
+
+  test('an over-cap error of the file list answers 413, as the archive cap does', async () => {
+    const w = await workspace('crv-bound-413', true);
+    const tooLarge = spyOn(builder, 'rebuildVolumeArchive').mockRejectedValue(new ConfigArchiveTooLargeError(64, 128));
+    try {
+      expect((await serve(w.project, createHash('sha256').update('x').digest('hex'), V(2))).status).toBe(413);
+    } finally {
+      tooLarge.mockRestore();
+    }
+  });
+
+  test('an archive the route found over the cap answers 413 again with no provider read', async () => {
+    const w = await workspace('crv-bound-413-known', true);
+    const treeId = createHash('sha256').update('over the cap').digest('hex');
+    const overCap = spyOn(volumeRelease, 'buildVolumeArchive').mockRejectedValueOnce(new VolumeReleaseTooLargeError(V(2), 64, 128, 'archive'));
+    try {
+      expect((await serve(w.project, treeId, V(2))).status).toBe(413);
+      __clearVolumeTreesForTests();
+      const before = fake.calls.length;
+      expect((await serve(w.project, treeId, V(2))).status).toBe(413);
+      expect(fake.calls.length - before).toBe(0);
+    } finally {
+      overCap.mockRestore();
+    }
+  });
+});
+
 describe('over the archive cap', () => {
   test('no release: a named error, and a log line with the size', async () => {
     const w = await workspace('crv-cap', true);
@@ -364,6 +482,17 @@ describe('over the archive cap', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test('an over-cap version is read once: the next resolve answers from memory', async () => {
+    const w = await workspace('crv-cap-once', true);
+    const first = await buildConfigRelease(w.project, V(2), 'project', { store, archiveLimit: 64 });
+    expect(first.reason).toStartWith('VolumeReleaseTooLargeError: ');
+    __clearVolumeTreesForTests();
+    const before = fake.calls.length;
+    const second = await buildConfigRelease(w.project, V(2), 'project', { store, archiveLimit: 64 });
+    expect(second.reason).toBe(first.reason);
+    expect(fake.calls.length - before).toBe(0);
   });
 });
 
@@ -457,6 +586,33 @@ describe('publish', () => {
     expect(decoded.release_id).toBe(head.releaseId);
     expect(decoded.source_commit).toBe(volumeSourceCommit(V(2)));
   });
+
+  test('after a flag flip a head row of the other kind is not handed to a new box, and a publish is scheduled', async () => {
+    for (const [label, flag, published, tip] of [
+      ['crv-flip-off', true, (w: { sha: string }) => V(2), (w: { sha: string }) => w.sha],
+      ['crv-flip-on', false, (w: { sha: string }) => w.sha, () => V(2)],
+    ] as const) {
+      const w = await workspace(label, flag);
+      const scheduled: Array<string | null> = [];
+      const deps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
+        build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
+        roster: loadAgentRosterAtCommit,
+        resolveTip: async () => {
+          throw new Error('the tip is given');
+        },
+        store: () => store,
+        ledger: new MemoryConfigReleaseLedger(),
+        now: () => new Date(),
+        schedule: (_projectId, _ref, commit) => {
+          scheduled.push(commit);
+        },
+      };
+      expect(await publishConfigRelease(w.project, 'main', published(w), deps)).toBe('published');
+      const env = await configReleaseEnvForSession({ projectId: w.projectId, ref: 'main', agentName: null, tip: tip(w) }, deps);
+      expect([label, env]).toEqual([label, null]);
+      expect(scheduled).toEqual([tip(w)]);
+    }
+  });
 });
 
 describe('the new-version function', () => {
@@ -492,6 +648,51 @@ describe('the new-version function', () => {
       expect(run.git).toBe(0);
     } finally {
       invalidate.mockRestore();
+      publish.mockRestore();
+      converge.mockRestore();
+      network.mockRestore();
+    }
+  });
+
+  test('publishes only the served head: flag off writes no row, and an older version after a newer one keeps the newer', async () => {
+    const publishDeps: NonNullable<Parameters<typeof publishConfigRelease>[3]> = {
+      build: (p, commit) => buildConfigRelease(p, commit, 'project', { store }),
+      roster: loadAgentRosterAtCommit,
+      resolveTip: async () => {
+        throw new Error('the tip is given');
+      },
+      store: () => store,
+      ledger: new MemoryConfigReleaseLedger(),
+      now: () => new Date(),
+      schedule: () => {},
+    };
+    const publishes: Promise<unknown>[] = [];
+    const publish = spyOn(publishModule, 'schedulePublish').mockImplementation((projectId, ref, commit) => {
+      publishes.push(rowOf(projectId).then((row) => publishConfigRelease(gitProject(row), ref, commit ?? null, publishDeps)));
+    });
+    const converge = spyOn(convergence, 'convergeSessionConfig').mockImplementation(async () => 'current');
+    const network = spyOn(networkApply, 'scheduleProjectNetworkApply').mockImplementation(() => {});
+    const settle = async () => {
+      for (let i = 0; i < 200 && network.mock.calls.length < 1; i++) await new Promise((r) => setTimeout(r, 0));
+      await Promise.all(publishes);
+    };
+    try {
+      const off = await workspace('crv-notify-off', false);
+      notifyConfigVersionSaved(off.projectId, V(2), 'config-version');
+      await settle();
+      expect(publish.mock.calls).toEqual([]);
+      expect(await readReleaseHead(off.projectId, 'main')).toBeNull();
+
+      network.mockClear();
+      const on = await workspace('crv-notify-order', true, { [V(1)]: VERSION_1, [V(2)]: VERSION_2, [V(3)]: VERSION_1 });
+      notifyConfigVersionSaved(on.projectId, V(3), 'config-version');
+      await settle();
+      network.mockClear();
+      notifyConfigVersionSaved(on.projectId, V(2), 'config-version');
+      await settle();
+      expect(publish.mock.calls.map(([, , commit]) => commit)).toEqual([V(3)]);
+      expect((await readReleaseHead(on.projectId, 'main'))!.sourceCommit).toBe(V(3));
+    } finally {
       publish.mockRestore();
       converge.mockRestore();
       network.mockRestore();

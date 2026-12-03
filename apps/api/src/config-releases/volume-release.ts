@@ -29,9 +29,14 @@
  * The archive is over the cap past {@link MAX_CONFIG_ARCHIVE_BYTES}: no
  * release, {@link VolumeReleaseTooLargeError}. A volume release has no other
  * source (no project snapshot, no git), so it never ships without its archive.
+ * At most {@link MAX_VOLUME_BUILDS} reads of a version and archive builds run
+ * at once in one process ({@link withVolumeBuildSlot}); past its wait bounds
+ * a build fails with `TreeJobBusyError`, as a git build does when the tree
+ * threads are busy. The gzip runs on the libuv thread pool, not the event loop.
  */
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { featureFlagDef, resolveFeatureFlag } from '../feature-flags/registry';
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { logger } from '../lib/logger';
@@ -44,6 +49,7 @@ import {
   type ConfigStoreProject,
 } from '../projects/surface';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
+import { TreeJobBusyError } from './tree-jobs';
 import {
   LEFTOVER_OPENCODE_CONFIGS,
   MAX_CONFIG_ARCHIVE_BYTES,
@@ -70,6 +76,60 @@ export async function servedVolumeHead(project: { projectId: string; metadata?: 
 
 /** Content reads of one version at a time. */
 export const VOLUME_READ_CONCURRENCY = 8;
+
+/**
+ * The bounds of volume builds in one process: the git build's tree-thread
+ * bounds (`tree-jobs.ts` DEFAULTS), because a build holds the same kind of
+ * load: up to {@link MAX_CONFIG_TAR_BYTES} of files and their archive in
+ * memory, and a gzip on the thread pool. `builds`: at most 2 at once (git
+ * runs 2 tree threads). A build waits at most `maxWaitMillis` for a slot; at
+ * most `maxWaitingPerProject` builds of one project and `maxWaiting` in all
+ * wait. Past any of them: `TreeJobBusyError`, and nothing is cached.
+ */
+export const MAX_VOLUME_BUILDS = 2;
+const VOLUME_BUILD_DEFAULTS = { builds: MAX_VOLUME_BUILDS, maxWaitMillis: 30_000, maxWaitingPerProject: 8, maxWaiting: 64 };
+let volumeBuildBounds = { ...VOLUME_BUILD_DEFAULTS };
+let runningVolumeBuilds = 0;
+// replica-local: the builds waiting for a slot in THIS process; the bound is per process.
+const waitingVolumeBuilds: Array<{ projectId: string; start: () => void }> = [];
+
+/** For tests: other bounds (omitted fields keep the defaults), or the defaults. */
+export function __setVolumeBuildBoundsForTests(bounds?: Partial<typeof VOLUME_BUILD_DEFAULTS>): void {
+  volumeBuildBounds = { ...VOLUME_BUILD_DEFAULTS, ...bounds };
+}
+
+/** Run `work` (a read of a version, an archive build) in one of the process's volume build slots. */
+export async function withVolumeBuildSlot<T>(projectId: string, work: () => Promise<T>): Promise<T> {
+  if (runningVolumeBuilds >= volumeBuildBounds.builds) {
+    const ofProject = waitingVolumeBuilds.filter((job) => job.projectId === projectId).length;
+    if (ofProject >= volumeBuildBounds.maxWaitingPerProject || waitingVolumeBuilds.length >= volumeBuildBounds.maxWaiting) {
+      throw new TreeJobBusyError(projectId);
+    }
+    await new Promise<void>((resolve, reject) => {
+      const job = { projectId, start: () => {} };
+      const timer = setTimeout(() => {
+        const at = waitingVolumeBuilds.indexOf(job);
+        if (at >= 0) waitingVolumeBuilds.splice(at, 1);
+        reject(new TreeJobBusyError(projectId));
+      }, volumeBuildBounds.maxWaitMillis);
+      job.start = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      waitingVolumeBuilds.push(job);
+    });
+  } else {
+    runningVolumeBuilds++;
+  }
+  try {
+    return await work();
+  } finally {
+    // The slot passes to the next waiting build, or frees.
+    const next = waitingVolumeBuilds.shift();
+    if (next) next.start();
+    else runningVolumeBuilds--;
+  }
+}
 
 /** The files of a volume version, or one release's archive, exceed a cap. The release is not built. */
 export class VolumeReleaseTooLargeError extends Error {
@@ -234,6 +294,8 @@ function paxPathRecord(path: string): Buffer {
 }
 
 const pad = (size: number) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
+/** zlib's gzip on the libuv thread pool: the same bytes as `gzipSync` with the same options. */
+const gzipAsync = promisify(gzip);
 
 /**
  * The release archive of `files`: a `tar.gz` that kortixd reads like a
@@ -244,11 +306,11 @@ const pad = (size: number) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
  * rides in a pax `path` record. Throws {@link VolumeReleaseTooLargeError}
  * past `limit` compressed or {@link MAX_CONFIG_TAR_BYTES} uncompressed.
  */
-export function buildVolumeArchive(
+export async function buildVolumeArchive(
   version: string,
   files: ReadonlyArray<{ file: ConfigReleaseFile; bytes: Buffer }>,
   limit = MAX_CONFIG_ARCHIVE_BYTES,
-): Buffer {
+): Promise<Buffer> {
   const parts: Buffer[] = [];
   let tarBytes = 0;
   const push = (part: Buffer) => {
@@ -271,7 +333,7 @@ export function buildVolumeArchive(
     push(pad(bytes.length));
   }
   push(Buffer.alloc(BLOCK * 2));
-  const gz = gzipSync(Buffer.concat(parts), { level: 6 });
+  const gz = await gzipAsync(Buffer.concat(parts), { level: 6 });
   // The gzip header's OS byte depends on the platform zlib was built for: fix it to "unknown".
   gz[9] = 0xff;
   if (gz.length > limit) {

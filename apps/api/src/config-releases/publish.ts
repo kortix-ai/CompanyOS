@@ -279,6 +279,9 @@ export async function configReleaseEnvForSession(
   const tip = input.tip && (HEX40.test(input.tip) || VOLUME_VERSION_ID.test(input.tip)) ? input.tip : null;
   if (!head || (tip && head.sourceCommit !== tip)) deps.schedule(input.projectId, input.ref, tip);
   if (!head) return null;
+  // The flag flipped since the head was published: a git release for a workspace now served from its
+  // volume, or the reverse. The box asks the descriptor route at boot; the publish above replaces the row.
+  if (tip && VOLUME_VERSION_ID.test(tip) !== VOLUME_VERSION_ID.test(head.sourceCommit)) return null;
   const now = deps.now();
   if (!fresh(head, now)) {
     deps.schedule(input.projectId, input.ref, tip);

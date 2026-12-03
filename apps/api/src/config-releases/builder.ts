@@ -44,6 +44,7 @@ import { logger } from '../lib/logger';
 import {
   buildVolumeArchive,
   readVolumeTree,
+  withVolumeBuildSlot,
   VolumeReleaseTooLargeError,
   volumeReleaseId,
   volumeSourceCommit,
@@ -269,6 +270,37 @@ const inflight = new Map<string, Promise<ConfigRelease>>();
 /** Archive byte counts per store key. The archive is deterministic per tree ID. */
 const archiveBytes = new Map<string, number>();
 const MAX_CACHED_ARCHIVE_SIZES = 5_000;
+
+/**
+ * What a build of `(project, version, variant)` found, for the archive route
+ * and for the next build: the tree id (null: no file), and an over-cap
+ * outcome per archive limit. A version never changes, so an entry never goes
+ * stale; a forgotten one costs one more read. About 300 bytes an entry.
+ */
+interface VolumeOutcome {
+  treeId?: string | null;
+  tooLarge?: { limit: number; error: VolumeReleaseTooLargeError };
+}
+const MAX_VOLUME_OUTCOMES = 10_000;
+// replica-local: what this process's volume builds found; a version never changes, so a miss only reads it again.
+const volumeOutcomes = new Map<string, VolumeOutcome>();
+const volumeOutcomeKey = (projectId: string, version: string, variant: ConfigReleaseVariant) => `${projectId}\0${version}\0${variant}`;
+function noteVolumeOutcome(projectId: string, version: string, variant: ConfigReleaseVariant, outcome: VolumeOutcome): void {
+  const key = volumeOutcomeKey(projectId, version, variant);
+  bumpBounded(volumeOutcomes, key, { ...volumeOutcomes.get(key), ...outcome }, MAX_VOLUME_OUTCOMES);
+}
+
+/** What an earlier build of this version and variant found in this process, or undefined. */
+export function knownVolumeOutcome(projectId: string, version: string, variant: ConfigReleaseVariant): Readonly<VolumeOutcome> | undefined {
+  return volumeOutcomes.get(volumeOutcomeKey(projectId, version, variant));
+}
+
+/** A `VolumeReleaseTooLargeError` for an over-cap error of either kind. */
+function asVolumeTooLarge(version: string, error: unknown): VolumeReleaseTooLargeError | null {
+  if (error instanceof VolumeReleaseTooLargeError) return error;
+  if (error instanceof ConfigArchiveTooLargeError) return new VolumeReleaseTooLargeError(version, error.limit, error.actualBytes ?? error.limit, 'files');
+  return null;
+}
 
 interface BuildConfigReleaseOptions {
   store?: ConfigArchiveStore;
@@ -730,28 +762,42 @@ async function buildFromVolume(
   if (variant === 'mykortix') return { ...withGovernance, release_id: governanceOnly };
   const repository = variant.startsWith('repo-agent:');
   if (variant === 'none') return { ...withGovernance, release_id: governanceOnly, reason: repository ? null : REPOSITORY_ACCESS_WITHHELD };
+  const limit = archiveLimit ?? MAX_CONFIG_ARCHIVE_BYTES;
+  const tooLargeRelease = (tooLarge: VolumeReleaseTooLargeError): ConfigRelease => ({ ...withGovernance, reason: `${tooLarge.name}: ${tooLarge.message}` });
+  // An over-cap version stays over the cap: no second read.
+  const known = knownVolumeOutcome(project.projectId, version, variant)?.tooLarge;
+  if (known && known.limit === limit) return tooLargeRelease(known.error);
   try {
-    const tree = await readVolumeTree(project, version);
-    const files = await volumeReleaseFiles(project, tree, variant, governance);
-    if (files.length === 0) return { ...withGovernance, release_id: governanceOnly, reason: repository ? null : REPOSITORY_ACCESS_WITHHELD };
-    const treeId = volumeTreeId(files);
-    const key = configArchiveKey(project.projectId, treeId);
-    if (!archiveBytes.has(key)) {
-      const archive = buildVolumeArchive(version, files.map(([path]) => tree.files.get(path)!), archiveLimit);
-      await storeConfigArchive(store, project.projectId, key, archive);
-      bumpBounded(archiveBytes, key, archive.length, MAX_CACHED_ARCHIVE_SIZES);
-    }
-    return {
-      ...withGovernance,
-      ...(variant.startsWith('agent:') ? { tools_only: true as const } : {}),
-      release_id: volumeReleaseId(treeId, etag, version),
-      config_tree_id: treeId,
-      files,
-      archive: { url: volumeArchiveRoute(project.projectId, treeId, version, variant), bytes: archiveBytes.get(key)! },
-    };
+    return await withVolumeBuildSlot(project.projectId, async () => {
+      const tree = await readVolumeTree(project, version);
+      const files = await volumeReleaseFiles(project, tree, variant, governance);
+      if (files.length === 0) {
+        noteVolumeOutcome(project.projectId, version, variant, { treeId: null });
+        return { ...withGovernance, release_id: governanceOnly, reason: repository ? null : REPOSITORY_ACCESS_WITHHELD };
+      }
+      const treeId = volumeTreeId(files);
+      noteVolumeOutcome(project.projectId, version, variant, { treeId });
+      const key = configArchiveKey(project.projectId, treeId);
+      if (!archiveBytes.has(key)) {
+        const archive = await buildVolumeArchive(version, files.map(([path]) => tree.files.get(path)!), limit);
+        await storeConfigArchive(store, project.projectId, key, archive);
+        bumpBounded(archiveBytes, key, archive.length, MAX_CACHED_ARCHIVE_SIZES);
+      }
+      return {
+        ...withGovernance,
+        ...(variant.startsWith('agent:') ? { tools_only: true as const } : {}),
+        release_id: volumeReleaseId(treeId, etag, version),
+        config_tree_id: treeId,
+        files,
+        archive: { url: volumeArchiveRoute(project.projectId, treeId, version, variant), bytes: archiveBytes.get(key)! },
+      };
+    });
   } catch (error) {
-    if (error instanceof VolumeReleaseTooLargeError || error instanceof ConfigArchiveTooLargeError) {
-      const tooLarge = error instanceof VolumeReleaseTooLargeError ? error : new VolumeReleaseTooLargeError(version, error.limit, error.actualBytes ?? error.limit, 'files');
+    // No release id: nothing caches it, and the next convergence asks again (as a git build).
+    if (error instanceof TreeJobBusyError) return { ...withGovernance, reason: error.message, deferred: true };
+    const tooLarge = asVolumeTooLarge(version, error);
+    if (tooLarge) {
+      noteVolumeOutcome(project.projectId, version, variant, { tooLarge: { limit, error: tooLarge } });
       logger.warn('[config-releases] no release: a config volume version is over the archive limit', {
         projectId: project.projectId,
         version,
@@ -759,7 +805,7 @@ async function buildFromVolume(
         bytes: tooLarge.actualBytes,
         limit: tooLarge.limit,
       });
-      return { ...withGovernance, reason: `${tooLarge.name}: ${tooLarge.message}` };
+      return tooLargeRelease(tooLarge);
     }
     throw error;
   }
@@ -778,30 +824,43 @@ async function volumeReleaseFiles(
 
 /**
  * The archive of `variant`'s release at config volume `version` of THIS
- * project, when its tree is `treeId`; else null (the version is not in this
- * project's volume, or its tree differs). For the archive route on a store
- * miss: the tree id is recomputed from what was read, so a request can never
- * make the content-addressed store hold bytes under another tree's id.
+ * project, with its tree id; null when the version is not in this project's
+ * volume, or the release has no file. For the archive route on a store miss:
+ * the caller compares the tree id recomputed here from what was read, so a
+ * request can never make the content-addressed store hold bytes under another
+ * tree's id. Runs in a volume build slot: throws `TreeJobBusyError` past its
+ * bounds, and `VolumeReleaseTooLargeError` for an over-cap version.
  */
-export async function volumeArchiveFor(
+export async function rebuildVolumeArchive(
   project: GitBackedProject,
   version: string,
   variant: ConfigReleaseVariant,
-  treeId: string,
-): Promise<Buffer | null> {
+): Promise<{ treeId: string; archive: Buffer } | null> {
   if (!VOLUME_VERSION_ID.test(version)) return null;
-  let tree: VolumeTree;
-  let governance: string | null = null;
-  try {
-    tree = await readVolumeTree(project, version);
-    if (variant !== 'project') governance = await compileGovernance(project, version, variant);
-  } catch (error) {
-    if (error instanceof ConfigVersionInvalidError) return null;
-    throw error;
-  }
-  const files = await volumeReleaseFiles(project, tree, variant, governance);
-  if (files.length === 0 || volumeTreeId(files) !== treeId) return null;
-  return buildVolumeArchive(version, files.map(([path]) => tree.files.get(path)!));
+  return withVolumeBuildSlot(project.projectId, async () => {
+    let tree: VolumeTree;
+    let governance: string | null = null;
+    try {
+      tree = await readVolumeTree(project, version);
+      if (variant !== 'project') governance = await compileGovernance(project, version, variant);
+    } catch (error) {
+      if (error instanceof ConfigVersionInvalidError) return null;
+      const tooLarge = asVolumeTooLarge(version, error);
+      if (tooLarge) noteVolumeOutcome(project.projectId, version, variant, { tooLarge: { limit: MAX_CONFIG_ARCHIVE_BYTES, error: tooLarge } });
+      throw tooLarge ?? error;
+    }
+    try {
+      const files = await volumeReleaseFiles(project, tree, variant, governance);
+      const treeId = files.length === 0 ? null : volumeTreeId(files);
+      noteVolumeOutcome(project.projectId, version, variant, { treeId });
+      if (treeId === null) return null;
+      return { treeId, archive: await buildVolumeArchive(version, files.map(([path]) => tree.files.get(path)!)) };
+    } catch (error) {
+      const tooLarge = asVolumeTooLarge(version, error);
+      if (tooLarge) noteVolumeOutcome(project.projectId, version, variant, { tooLarge: { limit: MAX_CONFIG_ARCHIVE_BYTES, error: tooLarge } });
+      throw tooLarge ?? error;
+    }
+  });
 }
 
 /**
@@ -919,5 +978,6 @@ export function __clearConfigReleaseCachesForTests(): void {
   releases.clear();
   inflight.clear();
   archiveBytes.clear();
+  volumeOutcomes.clear();
   __clearOverLimitMemoForTests();
 }

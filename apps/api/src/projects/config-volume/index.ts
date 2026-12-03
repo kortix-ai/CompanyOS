@@ -635,37 +635,3 @@ export async function restoreConfigVersion(cv: ConfigVolume, to: string, author:
   await recordHead(cv, head, landed);
   return landed;
 }
-
-/** One file of a version as its listing names it: what a diff compares before it reads any content. */
-export interface ConfigFileStat {
-  path: string;
-  /** Bytes; NaN when the listing names none. */
-  size: number;
-  /** Platinum's modification time; NaN when the listing names none. */
-  mtime: number;
-}
-
-/**
- * Every file under `prefix` (all files without one) at `at` (default: the
- * head), with its size and modification time, in byte order of paths. The
- * same listing and errors as {@link readConfigTree}.
- */
-export async function readConfigTreeStat(cv: ConfigVolume, opts: { at?: string; prefix?: string } = {}): Promise<ConfigFileStat[]> {
-  const at = opts.at ?? cv.head ?? undefined;
-  const prefix = opts.prefix?.replace(/\/+$/, '');
-  const root = prefix ? volumeReadPath(prefix) : '/';
-  const files: ConfigFileStat[] = [];
-  let cursor: string | undefined;
-  try {
-    do {
-      const page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, root, { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
-      for (const e of page.entries) if (e.type === 'file') files.push({ path: e.path.replace(/^\/+/, ''), size: Number(e.size), mtime: Number(e.mtime) });
-      cursor = page.next_cursor ?? undefined;
-    } while (cursor);
-  } catch (err) {
-    if (isUnknownVersion(err)) throw new ConfigVersionInvalidError(at ?? 'head', 'the config volume has no such version');
-    if (isMissingPath(err)) return [];
-    throw err;
-  }
-  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
-}

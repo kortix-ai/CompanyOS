@@ -20,16 +20,16 @@
  *
  * History reads the path index (`config_version_paths`): Platinum stores no
  * author and no message yet. A version list reads Platinum's versions and
- * takes each one's author and message from the index. A diff reads only the
- * files that changed (see {@link diffVersions}); git's patch format comes from
- * `fileChangePatch` (`git/commits.ts`).
+ * takes each one's author and message from the index. A diff reads the files
+ * the index says changed, else every file (see {@link diffVersions}); git's
+ * patch format comes from `fileChangePatch` (`git/commits.ts`).
  */
 import { DriveStorageError, getVolumeCommit, listVolumeCommits, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { ConfigVersionInvalidError, configSourceFor, configVolumeFlag, type ConfigSource } from '../config-source';
 import { VOLUME_VERSION_ID } from '../config-source/volume';
-import { findConfigVolume, listConfigVersions, readConfigFileBytes, readConfigTreeStat, type ConfigFileStat, type ConfigVolume } from '../config-volume';
+import { findConfigVolume, listConfigVersions, readConfigFileBytes, readConfigTree, type ConfigVolume } from '../config-volume';
 import { listVersionsTouching, versionPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { DIFF_BLOB_FETCH_MAX_BYTES, fileChangePatch, looksBinary } from '../git/commits';
 import { normalizeTreePath } from '../git/mirror';
@@ -319,24 +319,14 @@ interface VolumeDiff {
 }
 
 /**
- * True when a file's two listings may hold different bytes: on one side only,
- * a size that differs or is unknown, or a modification time that differs or
- * is unknown. Equal size and time means unchanged (rsync's quick check): a
- * save writes only the files it changes, so a file it leaves keeps its time.
- */
-function mayDiffer(a: ConfigFileStat | undefined, b: ConfigFileStat | undefined): boolean {
-  if (!a || !b) return true;
-  if (!Number.isFinite(a.size) || a.size !== b.size) return true;
-  return !(Number.isFinite(a.mtime) && a.mtime > 0 && a.mtime === b.mtime);
-}
-
-/**
  * The change from version `from` (null: an empty tree) to `to`, limited to
- * `path` (a file or a folder) when given. Both trees are listed (sizes and
- * times, no content); only the files that changed are read:
- * - `changed`: the paths the path index recorded for `to`, when `from` is the
- *   version before it and the index holds rows for `to`;
- * - else every file whose listings differ ({@link mayDiffer}).
+ * `path` (a file or a folder) when given. Both trees are listed (sizes, no
+ * content), then files are read:
+ * - `changed` given: only those paths, the path index's record of every
+ *   version after `from` up to `to`;
+ * - else every file of both trees. A listing cannot tell an unchanged file:
+ *   a save can keep a file's size, and two saves inside one time tick, or a
+ *   writer that sets the time itself, keep its listed time.
  * A read file whose bytes are equal on both sides is left out. Files in byte
  * order, each diffed as git does (`fileChangePatch`). Throws
  * {@link VolumeDiffTooLargeError}, before any content read, when the files to
@@ -346,22 +336,20 @@ function mayDiffer(a: ConfigFileStat | undefined, b: ConfigFileStat | undefined)
 async function diffVersions(cv: ConfigVolume, from: string | null, to: string, path?: string | null, changed?: string[] | null): Promise<VolumeDiff> {
   const within = (p: string) => !path || p === path || p.startsWith(`${path}/`);
   const tree = async (at: string | null) => {
-    if (!at) return new Map<string, ConfigFileStat>();
+    if (!at) return new Map<string, ProjectFileEntry>();
     try {
-      return new Map((await readConfigTreeStat(cv, { at })).filter((e) => within(e.path)).map((e) => [e.path, e]));
+      return new Map((await readConfigTree(cv, { at })).filter((e) => within(e.path)).map((e) => [e.path, e]));
     } catch (err) {
       throw unknownVersion(err, at);
     }
   };
   const [before, after] = await Promise.all([tree(from), tree(to)]);
-  const paths = changed
-    ? changed.filter((p) => within(p) && (before.has(p) || after.has(p)))
-    : [...new Set([...before.keys(), ...after.keys()])].filter((p) => mayDiffer(before.get(p), after.get(p)));
-  paths.sort(byteOrder);
-  const sizeOf = (stat: ConfigFileStat | undefined) => (stat ? (Number.isFinite(stat.size) ? stat.size : Number.POSITIVE_INFINITY) : 0);
+  const named = changed ?? [...before.keys(), ...after.keys()];
+  const paths = [...new Set(named)].filter((p) => within(p) && (before.has(p) || after.has(p))).sort(byteOrder);
+  const sizeOf = (entry: ProjectFileEntry | undefined) => (entry ? (entry.size !== null && Number.isFinite(entry.size) ? entry.size : Number.POSITIVE_INFINITY) : 0);
   const bytes = paths.reduce((n, p) => n + sizeOf(before.get(p)) + sizeOf(after.get(p)), 0);
   if (bytes > DIFF_BLOB_FETCH_MAX_BYTES) throw new VolumeDiffTooLargeError(to);
-  const read = (p: string, at: string | null, stats: Map<string, ConfigFileStat>) => (at && stats.has(p) ? readConfigFileBytes(cv, p, { at }) : Promise.resolve(null));
+  const read = (p: string, at: string | null, entries: Map<string, ProjectFileEntry>) => (at && entries.has(p) ? readConfigFileBytes(cv, p, { at }) : Promise.resolve(null));
   const pairs = await mapWithConcurrency(paths, DIFF_READ_CONCURRENCY, async (p) => ({ path: p, old: await read(p, from, before), new: await read(p, to, after) }));
   const out: VolumeDiff = { files: [], additions: 0, deletions: 0, patch: '' };
   for (const pair of pairs) {
@@ -391,7 +379,7 @@ export async function volumeCommitDetail(cv: ConfigVolume, projectId: string, id
     ? logEntry(id, record.author.label, record.message, record.createdAt, parent ? [parent] : [])
     : logEntry(id, version.on_behalf_of?.label ?? 'Kortix', version.message ?? '', version.created_at, parent ? [parent] : []);
   // The list only: no patch is kept, but the line counts read the changed files.
-  const diff = await diffVersions(cv, parent, id, null, await versionPaths(projectId, id)).catch((err: unknown) => {
+  const diff = await diffVersions(cv, parent, id, null, await versionPaths(projectId, [id])).catch((err: unknown) => {
     if (err instanceof VolumeDiffTooLargeError) return null;
     throw err;
   });
@@ -402,12 +390,40 @@ export async function volumeCommitDetail(cv: ConfigVolume, projectId: string, id
 /** One version's patch against the version before it, as `GET commits/:sha/diff` answers: git's first line names the commit. */
 export async function volumeCommitDiff(cv: ConfigVolume, projectId: string, id: string, path: string | null): Promise<{ hash: string; parent: string | null; patch: string }> {
   const { parent } = await withParent(cv, id);
-  const diff = await diffVersions(cv, parent, id, path, await versionPaths(projectId, id));
+  const diff = await diffVersions(cv, parent, id, path, await versionPaths(projectId, [id]));
   return { hash: id, parent, patch: `${id}\n${diff.patch}` };
 }
 
-/** The change from version `into` to version `from`, as the `version-diff` summary counts it. */
-export async function volumeVersionDiff(cv: ConfigVolume, into: string, from: string): Promise<{ files_changed: number; additions: number; deletions: number }> {
-  const diff = await diffVersions(cv, into, from);
+/**
+ * The versions after `older` up to and including `newer`, newest first, as
+ * Platinum lists the volume's line of versions: the versions whose changes a
+ * diff between the two holds. Null when `older` is not in the one page
+ * ({@link VERSION_PAGE}) of versions listed before `newer`.
+ */
+async function versionsAfter(cv: ConfigVolume, older: string, newer: string): Promise<string[] | null> {
+  let listed: Array<{ id: string }>;
+  try {
+    listed = await listConfigVersions(cv, { limit: VERSION_PAGE, before: newer });
+  } catch (err) {
+    throw unknownVersion(err, newer);
+  }
+  const end = listed.findIndex((v) => v.id === older);
+  return end < 0 ? null : [newer, ...listed.slice(0, end).map((v) => v.id)];
+}
+
+/**
+ * The change from version `into` to version `from`, as the `version-diff`
+ * summary counts it. It reads the paths the index recorded for every version
+ * between the two when each has rows; otherwise every file of both.
+ */
+export async function volumeVersionDiff(
+  cv: ConfigVolume,
+  projectId: string,
+  into: string,
+  from: string,
+): Promise<{ files_changed: number; additions: number; deletions: number }> {
+  // Either one may be the older. `into` first: a change is newer than the base it goes into.
+  const range = (await versionsAfter(cv, into, from)) ?? (await versionsAfter(cv, from, into));
+  const diff = await diffVersions(cv, into, from, null, range ? await versionPaths(projectId, range) : null);
   return { files_changed: diff.files.length, additions: diff.additions, deletions: diff.deletions };
 }

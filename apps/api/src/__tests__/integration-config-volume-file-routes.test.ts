@@ -20,10 +20,16 @@
  *   version ids (the fixtures reuse V1 on purpose) and path index rows never
  *   reach this workspace; a version id on a workspace with no config volume is
  *   a missing ref; a folder page cursor keeps the version its first page read.
+ * - Diffs: a listing never decides what is read (the fake lists every file
+ *   with one time, and a change can keep the size). A version's diff reads
+ *   the paths the path index recorded for it, else every file; `version-diff`
+ *   reads the union of the recorded paths of the versions between the two
+ *   when each has rows, else every file. Over the 64 MiB bound nothing is read.
  * - Bounds: a content search reads at most `SEARCH_MAX_BYTES` and skips a file
- *   with no listed size; a one-file change in a tree over the diff bound
- *   reads only that file.
- * - Storage down or the volume gone answers 503 `config_volume_unavailable`.
+ *   with no listed size.
+ * - Storage down, a file index still building, a read past its deadline, or
+ *   the volume gone answers 503 `config_volume_unavailable`; a name Platinum's
+ *   path rule refuses is a missing file, as on git.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -42,6 +48,7 @@ const { upsertResourceGrant, deleteResourceGrant } = await import('../iam/resour
 const { encodeDirectoryCursor } = await import('../projects/git/files');
 const { SEARCH_MAX_BYTES } = await import('../projects/lib/config-volume-files');
 const { DIFF_BLOB_FETCH_MAX_BYTES } = await import('../projects/git/commits');
+const { setConfigReadDeadlineTimer } = await import('../projects/config-source/volume');
 const { logger } = await import('../lib/logger');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
@@ -65,6 +72,18 @@ const B3 = { ...B1, 'agents/a.md': 'B.\n' };
 const B4 = { ...B3, 'agents/a.md': 'C.\n' };
 const B5 = { ...B4, 'zz/unsized.txt': 'needle\n' };
 
+// The diff rule's workspace: one small change per version. `same.md` changes
+// twice and keeps its size (and the fake lists every file with one time), so
+// only its bytes tell. V2 to V4 have path index rows; V5 has none here (the
+// other workspace's row for its own V5 must never count).
+const D1 = { 'kortix.yaml': MANIFEST, 'a.md': 'a1\n', 'b.md': 'b1\n', 'c.md': 'c1\n', 'same.md': 'one\n' };
+const D2 = { ...D1, 'same.md': 'two\n' };
+const D3 = { ...D2, 'a.md': 'a2\n' };
+const D4 = { ...D3, 'b.md': 'b2\n' };
+const D5 = { ...D4, 'same.md': 'six\n' };
+/** Every file of the diff workspace, read on both sides: what a diff with no index rows reads. */
+const EVERY_D_FILE_TWICE = Object.keys(D1).flatMap((p) => [p, p]).sort();
+
 const fake = fakePlatinum();
 const upstream = createLocalGitUpstream('config-volume-file-routes', GIT_FILES);
 const OWNER = crypto.randomUUID();
@@ -73,6 +92,7 @@ let secret = '';
 let gitSha = '';
 let memberSecret = '';
 let other = { projectId: '', secret: '' };
+let diffSpace = { projectId: '', secret: '' };
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-file-routes');
@@ -108,11 +128,27 @@ beforeAll(async () => {
   // Its path index: V1 touches `agents/` (sorting before this workspace's rows), V3 changed `agents/a.md`; V4 has no row.
   await recordVersionPaths(o.projectId, V1, Object.keys(B1), { kind: 'system', id: 'import', label: 'Other import' }, 'Other import', new Date('2026-01-01T00:05:00Z'));
   await recordVersionPaths(o.projectId, V(3), ['agents/a.md'], { kind: 'system', id: 'other', label: 'Other person' }, 'Other change', new Date('2026-01-01T00:06:00Z'));
+  await recordVersionPaths(o.projectId, V(5), ['zz/unsized.txt'], { kind: 'system', id: 'other', label: 'Other person' }, 'Other add', new Date('2026-01-01T00:07:00Z'));
+
+  const d = await workspaceWithVolume(fake, 'config-volume-file-routes-diff', { [V1]: D1, [V2]: D2, [V(3)]: D3, [V(4)]: D4, [V(5)]: D5 });
+  const [drow] = await db.select().from(projects).where(eq(projects.projectId, d.projectId));
+  await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, d.projectId));
+  const diffOwner = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, [{ userId: diffOwner, accountId: drow!.accountId, accountRole: 'owner', isSuperAdmin: false }]);
+  diffSpace = {
+    projectId: d.projectId,
+    secret: (await createAccountToken({ accountId: drow!.accountId, userId: diffOwner, projectId: d.projectId, name: 'config-volume-file-routes-diff', agentGrant: null as any })).secretKey,
+  };
+  const person = { kind: 'person' as const, id: diffOwner, label: 'Example Person' };
+  await recordVersionPaths(d.projectId, V1, Object.keys(D1), person, 'First', new Date('2026-01-01T00:01:00Z'));
+  await recordVersionPaths(d.projectId, V2, ['same.md'], person, 'Same size', new Date('2026-01-01T00:02:00Z'));
+  await recordVersionPaths(d.projectId, V(3), ['a.md'], person, 'Change a', new Date('2026-01-01T00:03:00Z'));
+  await recordVersionPaths(d.projectId, V(4), ['b.md'], person, 'Change b', new Date('2026-01-01T00:04:00Z'));
 });
 
 afterAll(async () => {
   fake.uninstall();
-  for (const id of [projectId, other.projectId].filter(Boolean)) {
+  for (const id of [projectId, other.projectId, diffSpace.projectId].filter(Boolean)) {
     await db.execute(sql`delete from kortix.account_tokens where project_id = ${id}`);
     await db.delete(projects).where(eq(projects.projectId, id));
   }
@@ -130,6 +166,7 @@ const jsonOf = async (res: Response) => ({ status: res.status, body: (await res.
 const getJson = async (path: string) => jsonOf(await call(path));
 const asMember = async (path: string) => jsonOf(await callAs(memberSecret, projectId, path));
 const asOther = async (path: string) => jsonOf(await callAs(other.secret, other.projectId, path));
+const asDiff = async (path: string) => jsonOf(await callAs(diffSpace.secret, diffSpace.projectId, path));
 const paths = (entries: Array<{ path: string }>) => entries.map((e) => e.path);
 /** The files the fake served content of since `from` (an index into `fake.reads`). */
 const contentReads = (from: number) => fake.reads.slice(from).filter((r) => r.route === 'content').map((r) => r.path.replace(/^\//, ''));
@@ -403,31 +440,73 @@ describe('file routes on a workspace served from its config volume', () => {
     }
   });
 
-  test('a one-file change in a tree over the diff bound reads only that file', async () => {
+  test('a one-file change in a tree over the diff bound reads only that file when the path index names it', async () => {
     expect(BIG_NAMES.length * MIB).toBeGreaterThan(DIFF_BLOB_FETCH_MAX_BYTES);
-    // V3: the path index names the change. The listing names no time for the
-    // big files, so only the index keeps them from being read.
-    for (const name of BIG_NAMES) fake.untimed.add(name);
+    // V3: the path index names the change, for the version's diff and for the range V1..V3.
     let from = fake.reads.length;
-    try {
-      const diff = await asOther(`/commits/${V(3)}/diff`);
-      expect(diff.status).toBe(200);
-      expect(diff.body.patch).toBe(`${V(3)}\ndiff --git a/agents/a.md b/agents/a.md\nindex ${blobId('A.\n').slice(0, 7)}..${blobId('B.\n').slice(0, 7)} 100644\n--- a/agents/a.md\n+++ b/agents/a.md\n@@ -1 +1 @@\n-A.\n+B.\n`);
-      expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
-      // Without the index, a file of unknown time is read: over the bound, the diff is refused.
-      expect((await asOther(`/version-diff?from=${V(3)}&into=${V1}`)).status).toBe(400);
-    } finally {
-      fake.untimed.clear();
-    }
-    // V4: no index row; the listings (same size, a new time) name it.
+    const diff = await asOther(`/commits/${V(3)}/diff`);
+    expect(diff.status).toBe(200);
+    expect(diff.body.patch).toBe(`${V(3)}\ndiff --git a/agents/a.md b/agents/a.md\nindex ${blobId('A.\n').slice(0, 7)}..${blobId('B.\n').slice(0, 7)} 100644\n--- a/agents/a.md\n+++ b/agents/a.md\n@@ -1 +1 @@\n-A.\n+B.\n`);
+    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+    from = fake.reads.length;
+    expect((await asOther(`/version-diff?from=${V(3)}&into=${V1}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 1 });
+    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+    // V4 has no row: its diff would read every file, which is over the bound. Nothing is read.
     from = fake.reads.length;
     const detail = await asOther(`/commits/${V(4)}`);
-    expect(detail.status).toBe(200);
-    expect(detail.body.files).toEqual([{ path: 'agents/a.md', old_path: null, status: 'modified', additions: 1, deletions: 1 }]);
-    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+    expect([detail.status, detail.body.files]).toEqual([200, []]);
+    expect((await asOther(`/commits/${V(4)}/diff`)).status).toBe(413);
+    const range = await asOther(`/version-diff?from=${V(4)}&into=${V1}`);
+    expect(range.status).toBe(400);
+    expect(range.body.error).toContain('MB of file content');
+    expect(contentReads(from)).toEqual([]);
+  });
+
+  test('a change that keeps the size and the listed time shows in a diff, with path index rows and without', async () => {
+    const blob = (text: string) => blobId(text).slice(0, 7);
+    const sameChanged = { path: 'same.md', old_path: null, status: 'modified', additions: 1, deletions: 1 };
+    const patch = (id: string, a: string, b: string) =>
+      `${id}\ndiff --git a/same.md b/same.md\nindex ${blob(`${a}\n`)}..${blob(`${b}\n`)} 100644\n--- a/same.md\n+++ b/same.md\n@@ -1 +1 @@\n-${a}\n+${b}\n`;
+    // V2 has a row: only the path it names is read.
+    let from = fake.reads.length;
+    expect((await asDiff(`/commits/${V2}`)).body.files).toEqual([sameChanged]);
+    expect(contentReads(from)).toEqual(['same.md', 'same.md']);
+    expect((await asDiff(`/commits/${V2}/diff`)).body.patch).toBe(patch(V2, 'one', 'two'));
+    expect((await asDiff(`/version-diff?from=${V2}&into=${V1}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 1 });
+    // V5 has no row: every file is read and compared byte for byte.
     from = fake.reads.length;
-    expect((await asOther(`/version-diff?from=${V(4)}&into=${V1}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 1 });
-    expect(contentReads(from)).toEqual(['agents/a.md', 'agents/a.md']);
+    expect((await asDiff(`/commits/${V(5)}`)).body.files).toEqual([sameChanged]);
+    expect(contentReads(from).sort()).toEqual(EVERY_D_FILE_TWICE);
+    expect((await asDiff(`/commits/${V(5)}/diff`)).body.patch).toBe(patch(V(5), 'two', 'six'));
+    expect((await asDiff(`/version-diff?from=${V(5)}&into=${V(4)}`)).body).toMatchObject({ files_changed: 1, additions: 1, deletions: 1 });
+  });
+
+  test('version-diff over three versions with path index rows reads only the union of their paths, in either direction', async () => {
+    for (const [fromRef, intoRef] of [[V(4), V1], [V1, V(4)]]) {
+      const from = fake.reads.length;
+      expect((await asDiff(`/version-diff?from=${fromRef}&into=${intoRef}`)).body).toMatchObject({ files_changed: 3, additions: 3, deletions: 3 });
+      // V2, V3 and V4 name same.md, a.md and b.md; c.md and kortix.yaml are never read.
+      expect(contentReads(from).sort()).toEqual(['a.md', 'a.md', 'b.md', 'b.md', 'same.md', 'same.md']);
+    }
+  });
+
+  test('one version without path index rows in the range makes version-diff compare every file', async () => {
+    const from = fake.reads.length;
+    // V3 to V5: V5 has no row, and its change (same.md) is in no row of V3 or V4.
+    expect((await asDiff(`/version-diff?from=${V(5)}&into=${V2}`)).body).toMatchObject({ files_changed: 3, additions: 3, deletions: 3 });
+    expect(contentReads(from).sort()).toEqual(EVERY_D_FILE_TWICE);
+  });
+
+  test('a name Platinum refuses (over 255 bytes) is a missing file on content and raw, as on git', async () => {
+    const path = `agents/${'a'.repeat(300)}.md`;
+    const notFound = { status: 404, body: { error: 'File not found' } };
+    const from = fake.reads.length;
+    expect(await getJson(`/files/content?path=${path}`)).toEqual(notFound);
+    expect(await jsonOf(await call(`/files/raw?path=${path}`))).toEqual(notFound);
+    // Platinum was asked and refused the name (its 400), for both reads.
+    expect(contentReads(from)).toEqual([path, path]);
+    expect(await getJson(`/files/content?path=${path}&ref=${gitSha}`)).toEqual(notFound);
+    expect(await jsonOf(await call(`/files/raw?path=${path}&ref=${gitSha}`))).toEqual(notFound);
   });
 
   test('storage down or the volume gone answers 503 config_volume_unavailable, never 500', async () => {
@@ -441,6 +520,21 @@ describe('file routes on a workspace served from its config volume', () => {
       expect(down.headers.get('Retry-After')).toBe('10');
       expect(await down.json()).toEqual(unavailable);
       fake.clearFaults();
+
+      // The file index is still building after the read's five waits (six reads).
+      fake.inject(/^content \/agents\/writer\.md$/, 409, 'index_pending', 6);
+      expect(await getJson('/files/content?path=agents/writer.md')).toEqual({ status: 503, body: unavailable });
+      fake.clearFaults();
+
+      // The read passed its deadline: a timer that has run out, and the read held at Platinum.
+      setConfigReadDeadlineTimer(() => ({ expired: Promise.resolve(), cancel: () => {} }));
+      const held = fake.gate();
+      try {
+        expect(await getJson('/files/raw?path=agents/writer.md')).toEqual({ status: 503, body: unavailable });
+      } finally {
+        held.release();
+        setConfigReadDeadlineTimer();
+      }
 
       // The volume is gone at Platinum.
       const volumeId = [...fake.volumes.keys()].find((id) => id.endsWith('configvolumefileroutes'))!;

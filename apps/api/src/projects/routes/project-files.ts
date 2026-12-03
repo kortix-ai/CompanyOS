@@ -52,7 +52,7 @@ import { normalizeString } from '../lib/serializers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { ConfigPathInvalidError, ConfigVersionInvalidError } from '../config-source';
-import { VOLUME_VERSION_ID } from '../config-source/volume';
+import { ConfigReadDeadlineError, VOLUME_VERSION_ID } from '../config-source/volume';
 import { RepoFileNotFoundError, rankFileNameMatches } from '../git/files';
 import {
   VersionWalkTooDeepError,
@@ -122,23 +122,41 @@ const DirectoryListingSchema = z
 export const CONFIG_VOLUME_SERVED_CODE = 'served_from_config_volume';
 
 /**
- * The code of a config volume read that failed in storage: Platinum down or
- * refusing (`503`, `429`), or the volume gone (`404 volume_not_found`).
- * Retryable, as the git routes answer a mirror that is down
- * (`git_mirror_unavailable`).
+ * The code of a config volume read that a retry can outlast: Platinum down
+ * or busy, the volume gone, or the read too slow (see
+ * {@link isVolumeUnavailable}). Retryable, as the git routes answer a mirror
+ * that is down (`git_mirror_unavailable`).
  */
 export const CONFIG_VOLUME_UNAVAILABLE_CODE = 'config_volume_unavailable';
 
 /**
- * The answer to a config volume read that failed in storage: 503
- * {@link CONFIG_VOLUME_UNAVAILABLE_CODE} with `Retry-After`, logged as a
- * warning (never a 500, never Sentry). Null for any other error. A missing
- * path or version is mapped before this, by the read that met it.
+ * A config volume read failed for a reason a retry can outlast: Platinum down
+ * or busy (`503`, `429`; `drives/volumes.ts` turns a `403` or `422` that is
+ * not a quota or size refusal into `503`), a file index still building after
+ * the read's waits (`409 index_pending`), the volume gone
+ * (`404 volume_not_found`), or the read deadline passed. A refusal the
+ * request caused (`400` for a name Platinum's path rule refuses, any other
+ * `409`, a `413`) is not one: a retry gets the same answer.
+ */
+function isVolumeUnavailable(error: unknown): boolean {
+  if (error instanceof ConfigReadDeadlineError) return true;
+  if (!(error instanceof DriveStorageError)) return false;
+  if (error.status === 503 || error.status === 429) return true;
+  return (error.status === 409 && error.code === 'index_pending') || (error.status === 404 && error.code === 'volume_not_found');
+}
+
+/**
+ * The answer to a config volume read that a retry can outlast
+ * ({@link isVolumeUnavailable}): 503 {@link CONFIG_VOLUME_UNAVAILABLE_CODE}
+ * with `Retry-After`, logged as a warning (never a 500, never Sentry). Null
+ * for any other error. A missing path or version is mapped before this, by
+ * the read that met it.
  */
 function volumeUnavailable(c: Context<AppEnv>, projectId: string, error: unknown): Response | null {
-  if (!(error instanceof DriveStorageError)) return null;
-  const gone = error.status === 404 && error.code === 'volume_not_found';
-  logger.warn('[projects] config volume read failed', { projectId, status: error.status, code: error.code ?? null });
+  if (!isVolumeUnavailable(error)) return null;
+  const storage = error instanceof DriveStorageError ? error : null;
+  const gone = storage?.status === 404;
+  logger.warn('[projects] config volume read failed', { projectId, status: storage?.status ?? null, code: storage ? (storage.code ?? null) : 'read_deadline' });
   c.header('Retry-After', '10');
   return c.json(
     {
@@ -155,10 +173,17 @@ function volumeFilesOf(store: Exclude<FileStore, { kind: 'git' }>, ref: string):
   return store.files;
 }
 
-/** A single-file read on the config volume that failed, answered as the git read answers it; any other failure throws. */
+/**
+ * A single-file read on the config volume that failed, answered as the git
+ * read answers it: an unknown version is a missing ref; a missing file, a
+ * path the seam refuses, or a name Platinum's path rule refuses (`400`: a NUL
+ * byte, a path over 4,096 bytes, a name over 255 bytes) is a missing file.
+ * Any other failure throws.
+ */
 function volumeReadFailure(error: unknown): { status: 404; error: string } {
   if (error instanceof ConfigVersionInvalidError) return { status: 404, error: 'ref not found' };
-  if (error instanceof RepoFileNotFoundError || error instanceof ConfigPathInvalidError) return { status: 404, error: 'File not found' };
+  const refusedName = error instanceof DriveStorageError && error.status === 400;
+  if (refusedName || error instanceof RepoFileNotFoundError || error instanceof ConfigPathInvalidError) return { status: 404, error: 'File not found' };
   throw error;
 }
 
@@ -1102,7 +1127,7 @@ export function registerProjectFilesRoutes(): void {
         const into = volumeFilesOf(intoStore, intoRef);
         const from = volumeFilesOf(fromStore, fromRef);
         // A config volume's history is one line: the two versions are compared directly, with no merge base.
-        const diff = from.at === into.at ? { files_changed: 0, additions: 0, deletions: 0 } : await volumeVersionDiff(into.cv, into.at, from.at);
+        const diff = from.at === into.at ? { files_changed: 0, additions: 0, deletions: 0 } : await volumeVersionDiff(into.cv, projectId, into.at, from.at);
         return c.json({
           from: fromRef,
           into: intoRef,

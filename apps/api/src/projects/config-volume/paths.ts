@@ -187,16 +187,18 @@ export async function versionRecords(projectId: string, versionIds: readonly str
 }
 
 /**
- * The paths the index recorded for one version (what it changed against the
- * version before it), in byte order; null when the version has no row. One
- * query. A diff reads only these files.
+ * The paths the index recorded for `versionIds` (what each changed against
+ * the version before it), as one list in byte order; null when one of them
+ * has no row. One query. A diff reads only these files.
  */
-export async function versionPaths(projectId: string, versionId: string): Promise<string[] | null> {
+export async function versionPaths(projectId: string, versionIds: readonly string[]): Promise<string[] | null> {
+  const ids = [...new Set(versionIds)];
+  if (ids.length === 0) return null;
   const t = configVersionPaths;
   const rows = await db
-    .select({ path: t.path })
+    .select({ versionId: t.versionId, path: t.path })
     .from(t)
-    .where(and(eq(t.projectId, projectId), eq(t.versionId, versionId)));
-  if (rows.length === 0) return null;
-  return rows.map((row) => row.path).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+    .where(and(eq(t.projectId, projectId), inArray(t.versionId, ids)));
+  if (new Set(rows.map((row) => row.versionId)).size < ids.length) return null;
+  return [...new Set(rows.map((row) => row.path))].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }

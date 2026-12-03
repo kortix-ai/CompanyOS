@@ -203,7 +203,7 @@ export function VaultItemDialog({
               }}
               autoComplete="off"
             >
-              <ModalBody className="max-h-[60vh] overflow-y-auto">
+              <ModalBody className="max-h-[60vh] overflow-y-auto pt-1">
                 <Tabs value={tab} onValueChange={setTab}>
                   <TabsList className="mb-4">
                     <TabsTrigger value="login">{t('vaultTabLogin')}</TabsTrigger>

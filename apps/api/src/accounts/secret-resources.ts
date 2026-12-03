@@ -7,7 +7,7 @@ import type { AppEnv } from '../types';
 import { auth, errors, json } from '../openapi';
 import { db } from '../shared/db';
 import { accountMemberRow } from '../iam/membership-read';
-import { clearAccountSecretCooldown, encryptAccountSecret, memberMayReadProject, probeAccountSecret, secretUsableInProject, setAccountSecretControls } from '../secrets/account-resource';
+import { clearAccountSecretCooldown, encryptAccountSecret, memberMayReadProject, probeAccountSecret, secretReachesOthers, secretUsableInProject, setAccountSecretControls } from '../secrets/account-resource';
 import { ACCOUNT_ACTIONS, actorOf, authorize, PROJECT_ACTIONS } from '../iam';
 import { personRequestUserId } from '../middleware/actor';
 import { analyticsSource } from '../middleware/analytics-source';
@@ -427,6 +427,16 @@ export function registerSecretResourceRoutes() {
     const row = await loadSecret(accountId, secretId);
     if (!row) return c.json({ error: 'Not found' }, 404);
     if (!(await mayManage(c, accountId, row.createdBy))) return c.json({ error: 'Forbidden' }, 403);
+    // A paused or limited account stops for everyone it serves. When that is more than its
+    // creator, the change is a project secret write, as sharing it is (`PUT …/access`): a
+    // creator demoted or removed from the project keeps no control over the shared account.
+    if (row.projectId) {
+      if (!(await memberMayReadProject(accountId, row.projectId, userId, { mfaAal: c.get('mfaAal') }))) return c.json({ error: 'Forbidden' }, 403);
+      if (await secretReachesOthers(row)) {
+        const verdict = await authorize(await actorOf(c, accountId), PROJECT_ACTIONS.PROJECT_SECRET_WRITE, { type: 'project', id: row.projectId });
+        if (!verdict.allowed) return c.json({ error: 'Workspace secret write access required' }, 403);
+      }
+    }
     if (parsed.data.usage_limit_percent != null && !SUBSCRIPTION_PROVIDERS.has(row.providerId ?? '')) {
       return c.json({ error: 'Only a ChatGPT or Claude account reports plan usage, so only it takes a usage limit' }, 400);
     }

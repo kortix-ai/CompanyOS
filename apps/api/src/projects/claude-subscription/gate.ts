@@ -63,10 +63,10 @@ export async function missingClaudeSubscription(input: {
   // named: a Space-shared private session still resolves its creator's private
   // accounts until a turn binds the prompter, and those are not the caller's to see.
   const nameable = personalUserId === null || personalUserId === input.userId;
-  // Paused or at their usage limit: the accounts are connected, and the reason names none of them.
-  const message = problem instanceof AccountsHeldError ? `${problem.message} ${problem.suggestion}`
-    : problem.code === 'provider_not_connected' || !nameable
-      ? CLAUDE_SUBSCRIPTION_REQUIRED_MESSAGE
-      : `${problem.message} ${problem.suggestion}`;
+  // Paused or at their usage limit: the accounts are connected, so say so, but only about
+  // accounts the caller may see. Another member's pause, limit and reset time stay theirs.
+  const message = !nameable || (problem.code === 'provider_not_connected' && !(problem instanceof AccountsHeldError))
+    ? CLAUDE_SUBSCRIPTION_REQUIRED_MESSAGE
+    : `${problem.message} ${problem.suggestion}`;
   return { model: input.model, message };
 }

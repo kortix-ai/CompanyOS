@@ -862,6 +862,7 @@ flow('SEC-POOL-11', {
     'PATCH /v1/accounts/:accountId/secret-resources/:secretId',
     'GET /v1/accounts/:accountId/secret-resources',
     'DELETE /v1/accounts/:accountId/secret-resources/:secretId',
+    'PATCH /v1/accounts/:accountId/members/:userId',
     'POST /v1/workspaces/:projectId/gateway/keys',
     'DELETE /v1/workspaces/:projectId/gateway/keys/:keyId',
     'POST /v1/llm/chat/completions',
@@ -872,6 +873,8 @@ flow('SEC-POOL-11', {
   const project = await team.project({ seed: true, allowAllSecrets: true });
   const owner = ctx.client.as(ctx.P.OWNER);
   const member = ctx.client.as(await team.addMember('member'));
+  const adminPrincipal = await team.addMember('admin');
+  const admin = ctx.client.as(adminPrincipal);
   const params = { projectId: project.id };
   const resourceParams = { accountId: team.id };
   const chat = { model: 'anthropic/claude-sonnet-4.6', max_tokens: 8, messages: [{ role: 'user', content: 'Reply with: pong' }] };
@@ -929,6 +932,33 @@ flow('SEC-POOL-11', {
         params: { ...resourceParams, secretId: '00000000-0000-4000-8000-000000000000' },
       })).status(404);
       if ((await listed())?.paused_at !== null) throw new Error("the member's refused pause changed the key");
+    });
+    await ctx.step('a member pauses their own private key; a creator demoted to member cannot pause the key they shared', async () => {
+      const own = await member.post('/v1/accounts/:accountId/secret-resources', {
+        project_id: project.id, access_mode: 'members', user_ids: [], label: 'My key', provider_id: 'anthropic',
+        name: 'ANTHROPIC_API_KEY', value: 'sk-ant-api03-kortix-e2e-own-key', consumer: 'llm_gateway', strategy: 'broker',
+      }, { params: resourceParams });
+      own.status(201);
+      const ownId = own.json<Resource>().secret_id;
+      (await member.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: { ...resourceParams, secretId: ownId } }))
+        .status(200).body().has('$.paused_by', (await member.get('/v1/me')).json<{ user_id: string }>().user_id);
+      const shared = await admin.post('/v1/accounts/:accountId/secret-resources', {
+        project_id: project.id, access_mode: 'project', label: 'Admin key', provider_id: 'anthropic',
+        name: 'ANTHROPIC_API_KEY', value: 'sk-ant-api03-kortix-e2e-admin-key', consumer: 'llm_gateway', strategy: 'broker',
+      }, { params: resourceParams });
+      shared.status(201);
+      const sharedParams = { ...resourceParams, secretId: shared.json<Resource>().secret_id };
+      // As an admin the creator controls it; demoted, the key still serves everyone, so they no longer do.
+      (await admin.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: true }, { params: sharedParams })).status(200);
+      (await owner.patch('/v1/accounts/:accountId/members/:userId', { role: 'member' }, {
+        params: { accountId: team.id, userId: adminPrincipal.userId! },
+      })).status(200);
+      (await admin.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: false }, { params: sharedParams })).status(403);
+      (await owner.patch('/v1/accounts/:accountId/secret-resources/:secretId', { paused: false }, { params: sharedParams }))
+        .status(200).body().has('$.paused_at', null);
+      for (const params of [{ ...resourceParams, secretId: ownId }, sharedParams]) {
+        (await owner.del('/v1/accounts/:accountId/secret-resources/:secretId', { params })).status([200, 404]);
+      }
     });
   } finally {
     (await owner.del('/v1/workspaces/:projectId/gateway/keys/:keyId', { params: { ...params, keyId } })).status([200, 404]);

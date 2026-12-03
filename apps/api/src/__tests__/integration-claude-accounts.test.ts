@@ -158,6 +158,12 @@ describe('the Claude account a request uses', () => {
       const gate = await missingClaudeSubscription({ accountId: ACCOUNT, projectId: PROJECT, userId: OTHER, model: 'claude-agent/opus' });
       expect(gate?.message).toBe('Your Claude accounts are paused. Resume one under Models → Providers, or choose another model.');
 
+      // OWNER prompts OTHER's private session, which reaches OTHER's own accounts: their pause stays OTHER's to see.
+      await db.update(projectSessions).set({ createdBy: OTHER }).where(eq(projectSessions.sessionId, SESSION));
+      const prompter = await missingClaudeSubscription({ accountId: ACCOUNT, projectId: PROJECT, sessionId: SESSION, userId: OWNER, model: 'claude-agent/opus' });
+      expect(prompter?.message).not.toContain('paused');
+      await db.update(projectSessions).set({ createdBy: OWNER }).where(eq(projectSessions.sessionId, SESSION));
+
       // The owner's own account at its limit: a shared account would serve, none does, so its own words.
       await set(OWN, { usage: usage(95), usageLimitPercent: 90 });
       expect((await refusal(principal(OWNER)))?.message).toMatch(/^Your Claude accounts reached the usage limit/);

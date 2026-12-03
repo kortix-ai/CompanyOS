@@ -118,6 +118,21 @@ export async function clearAccountSecretCooldown(secretId: string, accountId: st
 }
 
 /**
+ * Does the stored account serve anyone besides its creator: shared with the whole project, or
+ * granted to another member? Pausing or limiting such an account stops it for all of them.
+ */
+export async function secretReachesOthers(row: { secretId: string; accountId: string; accessMode: string; createdBy: string }): Promise<boolean> {
+  if (row.accessMode === 'project') return true;
+  const [other] = await db.select({ userId: accountSecretGrants.userId }).from(accountSecretGrants)
+    .where(and(
+      eq(accountSecretGrants.accountId, row.accountId),
+      eq(accountSecretGrants.secretId, row.secretId),
+      sql`${accountSecretGrants.userId} <> ${row.createdBy}`,
+    )).limit(1);
+  return Boolean(other);
+}
+
+/**
  * A person's controls on one stored account (`account-routing.ts` `accountHold`): pause or
  * resume it, and set or clear its usage limit (1–99, null clears). Fields left out stay.
  * Returns the updated row, or null when no row matched.

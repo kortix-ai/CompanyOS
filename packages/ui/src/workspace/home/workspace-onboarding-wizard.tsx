@@ -65,6 +65,7 @@ import {
   onboardingAppIds,
   pickOnboardingApps,
   profileToSave,
+  readOnboardingProfile,
   readOnboardingChat,
   useCases,
   visibleOnboardingSteps,
@@ -101,7 +102,7 @@ function WorkspaceOnboardingWizardState({
   onFinished: () => void;
 }) {
   const t = useTranslations("workspaceOnboarding");
-  const savedProfile = readProfile(project);
+  const savedProfile = readOnboardingProfile(project);
   const [step, setStep] = useState<OnboardingStep>(() =>
     firstOnboardingStep(savedProfile),
   );
@@ -263,12 +264,6 @@ function useFinish(projectId: string, onFinished: () => void): FinishView {
     }
   };
   return { run, busy, error };
-}
-
-function readProfile(project: KortixProject): OnboardingProfile {
-  const metadata = project.metadata as
-    { onboarding?: OnboardingProfile } | null | undefined;
-  return metadata?.onboarding ?? {};
 }
 
 function errorText(error: unknown): string {

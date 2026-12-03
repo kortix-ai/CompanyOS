@@ -1,14 +1,7 @@
 'use client';
 
-import {
-  AppWindowIcon,
-  BriefcaseIcon,
-  ChatsCircleIcon,
-  ClockIcon,
-  GrainsIcon,
-  PlugsConnectedIcon,
-  type Icon,
-} from '@phosphor-icons/react';
+import type { OnboardingUseCase } from '@kortix/sdk';
+import { ArrowElbowDownRightIcon } from '@phosphor-icons/react';
 import { useId, type ReactNode } from 'react';
 
 import { useUiViewer } from '../../providers/ui-provider';
@@ -19,37 +12,42 @@ import {
 import { SESSION_TRANSCRIPT_CLASS } from '../../session/thread/session-transcript-class';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
+import { Skeleton } from '../../primitives/skeleton';
 
 import { firstNameOf } from './first-chat-name';
 
-/** What Kortix does, in the order a new person meets it. Keys under `firstChat.can`. */
-const CAPABILITIES: ReadonlyArray<{ key: string; icon: Icon }> = [
-  { key: 'work', icon: BriefcaseIcon },
-  { key: 'memory', icon: GrainsIcon },
-  { key: 'tools', icon: PlugsConnectedIcon },
-  { key: 'chat', icon: ChatsCircleIcon },
-  { key: 'schedule', icon: ClockIcon },
-  { key: 'apps', icon: AppWindowIcon },
-];
+/** The first tasks of one use case. Keys under `firstChat.starters.<use case>`. */
+const TASKS = ['first', 'second', 'third'] as const;
+
+/**
+ * One leading slot for every row, so all the messages start on one x.
+ * `mt-0.5` centres a `size-4` glyph in a `text-sm` line.
+ */
+const LEAD = 'mt-0.5 flex w-5 shrink-0 justify-center';
 
 /**
  * "Your first chat with Kortix": what project home shows a new person instead
  * of its usual greeting, until they send their first message.
  *
- * It is laid out as a chat, not as the home hero. The welcome sits where the
- * first assistant message would, in the transcript column a session uses, and
- * the composer is docked at the bottom. Sending opens a real session with the
- * composer already where it stays, so nothing jumps.
+ * It is laid out as a chat, not as the home hero. The composer is docked at
+ * the bottom, where a session keeps it, so sending opens a real session and
+ * nothing jumps. The welcome sits directly on the composer, the way the first
+ * line of a conversation does: everything a new person reads and everything
+ * they can press is one group, and the empty part of the page is above it.
  *
- * The welcome is static text, and it stays: it is never replaced by a
- * session. Every send from here starts a new session and opens it; coming
- * back to project home shows this welcome again.
+ * The welcome is static, and it stays: it is never replaced by a session.
+ * Every send from here starts a new session and opens it; coming back to
+ * project home shows this welcome again.
  *
- * It reads as one short message: a greeting, one line of intro, then what
- * Kortix can do — six items to read, not to click — and one line that points
- * at the composer. A new project's composer holds "Onboard me" here
- * (`project-home.tsx`); the agent's guided setup does the connecting and
- * inviting the items describe.
+ * It reads as one short message: a greeting, one line, then the first
+ * messages a person can send. Each row is the exact message; pressing it puts
+ * that message in the composer, unsent, for the person to edit or send. The
+ * first row is the kickoff a new project's composer already holds
+ * (`project-home.tsx`): the agent's guided setup (the `kortix-onboarding`
+ * skill, whose stages the hint names). The other three are tasks for the use
+ * case the person chose in the workspace setup; with no answer they are the
+ * tasks of "Something else". Kortix itself is explained by the guided setup's
+ * first reply, not here.
  *
  * The "Connect ChatGPT" and "Connect Claude" tiles sit directly above the
  * composer (`ModelConnectionLayoutContext`). The composer's `ModelConnectionBar`
@@ -60,70 +58,133 @@ const CAPABILITIES: ReadonlyArray<{ key: string; icon: Icon }> = [
  * The welcome fades in once, over 300ms. It is opacity only, so reduced motion
  * needs no other variant.
  */
-export function FirstChat({ projectId, composer }: { projectId: string; composer: ReactNode }) {
+export function FirstChat({
+  projectId,
+  composer,
+  useCase,
+  profileLoading = false,
+  onPickStarter,
+}: {
+  projectId: string;
+  composer: ReactNode;
+  /** The use case saved by the workspace setup. None: the tasks of "Something else". */
+  useCase?: OnboardingUseCase;
+  /** The workspace row is still loading, so the use case is not known yet. */
+  profileLoading?: boolean;
+  /** Puts a row's message in the composer. */
+  onPickStarter: (text: string) => void;
+}) {
   const t = useTranslations('firstChat');
   const user = useUiViewer();
   const name = firstNameOf(user?.metadata);
   const headingId = useId();
-  const canId = useId();
 
   return (
     <ModelConnectionLayoutContext.Provider value="above">
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <section
-            aria-labelledby={headingId}
-            className={cn(
-              SESSION_TRANSCRIPT_CLASS,
-              // Below the floating sidebar toggle, and a little lower on wide
-              // screens where the column has room to breathe.
-              'flex flex-col gap-10 pt-16 pb-8 lg:pt-24',
-              'transition-opacity duration-(--duration-slow) ease-out starting:opacity-0',
-            )}
-          >
-            <div className="flex flex-col gap-3">
-              <h1
-                id={headingId}
-                className="text-foreground text-2xl font-medium tracking-tight text-balance"
-              >
-                {name ? t('greeting', { name }) : t('greetingNoName')}
-              </h1>
-              <p className="text-muted-foreground max-w-prose text-base leading-7 text-pretty">
-                {t('intro')}
-              </p>
-            </div>
+          {/* `min-h-full` + `justify-end`: the welcome rests on the composer. A
+              viewport shorter than the welcome scrolls it from the top. */}
+          <div className="flex min-h-full flex-col justify-end">
+            <section
+              aria-labelledby={headingId}
+              className={cn(
+                SESSION_TRANSCRIPT_CLASS,
+                // `pt-16` clears the floating sidebar toggle when the welcome
+                // is taller than the viewport.
+                'flex flex-col gap-6 pt-16 pb-6',
+                'transition-opacity duration-(--duration-slow) ease-out starting:opacity-0',
+              )}
+            >
+              <div className="flex flex-col gap-2">
+                <h1
+                  id={headingId}
+                  className="text-foreground text-2xl font-medium tracking-tight text-balance"
+                >
+                  {name ? t('greeting', { name }) : t('greetingNoName')}
+                </h1>
+                <p className="text-muted-foreground text-base text-pretty">{t('intro')}</p>
+              </div>
 
-            <div className="flex flex-col gap-4">
-              <h2 id={canId} className="text-foreground text-base font-medium">
-                {t('canTitle')}
-              </h2>
-              <ul aria-labelledby={canId} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {CAPABILITIES.map(({ key, icon: Glyph }) => (
-                  <li
-                    key={key}
-                    className="border-border bg-popover flex flex-col gap-3 rounded-md border p-4"
-                  >
-                    <span className="bg-muted text-foreground flex size-8 items-center justify-center rounded-sm">
-                      <Glyph className="size-4" aria-hidden />
-                    </span>
-                    <span className="flex flex-col gap-1">
-                      <span className="text-foreground text-sm leading-5 font-medium">
-                        {t(`can.${key}.title`)}
-                      </span>
-                      <span className="text-muted-foreground text-sm leading-5 text-pretty">
-                        {t(`can.${key}.body`)}
-                      </span>
-                    </span>
-                  </li>
-                ))}
+              {/* `-mx-3` puts the rows' glyphs on the heading's x and lets the
+                  hover fill run past the text on both sides. */}
+              <ul aria-label={t('startersLabel')} className="-mx-3 flex flex-col">
+                <Starter text={t('kickoff')} hint={t('setupHint')} onPick={onPickStarter} />
+                {TASKS.map((task) =>
+                  profileLoading ? (
+                    <li key={task} className="flex h-11 items-center gap-3 px-3">
+                      <span className="w-5 shrink-0" />
+                      <Skeleton className="h-3 w-56 py-0" />
+                    </li>
+                  ) : (
+                    <Starter
+                      key={task}
+                      text={t(`starters.${useCase ?? 'other'}.${task}`)}
+                      onPick={onPickStarter}
+                    />
+                  ),
+                )}
               </ul>
-              <p className="text-muted-foreground text-sm leading-5 text-pretty">{t('startHint')}</p>
-            </div>
-          </section>
+            </section>
+          </div>
         </div>
 
         <SubscriptionOfferContext.Provider value={projectId}>{composer}</SubscriptionOfferContext.Provider>
       </div>
     </ModelConnectionLayoutContext.Provider>
+  );
+}
+
+/**
+ * One message a person can start with. The row's name is the message itself;
+ * the hint says what sending it starts. The name is in name ink only on the
+ * row with a hint (the guided setup), so the eye goes there first.
+ */
+function Starter({
+  text,
+  hint,
+  onPick,
+}: {
+  text: string;
+  hint?: string;
+  onPick: (text: string) => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => onPick(text)}
+        className="group/starter hover:bg-hover active:bg-active focus-visible:ring-ring duration-fast flex min-h-11 w-full items-center rounded-md px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2"
+      >
+        {/* The button centres this line in the row; the line keeps the glyph
+            on the first words when the message wraps. */}
+        <span className="flex min-w-0 items-start gap-3">
+          <span className={LEAD}>
+            <ArrowElbowDownRightIcon className="text-muted-foreground size-4" aria-hidden />
+          </span>
+          {/* `text-sm` here sets one line height for the name and the smaller
+              hint, so a wrapped hint keeps the row's rhythm. */}
+          <span className="min-w-0 text-sm text-pretty">
+            <span
+              className={cn(
+                hint
+                  ? 'text-foreground'
+                  : 'text-muted-foreground group-hover/starter:text-foreground group-focus-visible/starter:text-foreground duration-fast transition-colors',
+              )}
+            >
+              {text}
+            </span>
+            {hint ? (
+              <>
+                <span aria-hidden className="text-muted-foreground px-1.5">
+                  ·
+                </span>
+                <span className="text-muted-foreground text-xs">{hint}</span>
+              </>
+            ) : null}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }

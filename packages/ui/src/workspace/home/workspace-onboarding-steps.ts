@@ -126,6 +126,14 @@ export interface OnboardingApp {
   name: string;
 }
 
+/** The setup answers saved on the workspace (`metadata.onboarding`). Empty before the first answer. */
+export function readOnboardingProfile(
+  project: { metadata?: unknown } | null | undefined,
+): OnboardingProfile {
+  const metadata = project?.metadata as { onboarding?: OnboardingProfile } | null | undefined;
+  return metadata?.onboarding ?? {};
+}
+
 /** Whether the workspace holds any profile answer the API keeps. */
 export function hasSavedProfile(profile: OnboardingProfile): boolean {
   return Boolean(profile.use_case || profile.use_case_note || profile.company_size || profile.company_domain);

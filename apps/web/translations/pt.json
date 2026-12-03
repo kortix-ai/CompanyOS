@@ -4171,35 +4171,56 @@
     "title": "Seu primeiro chat com Kortix",
     "greeting": "Boas-vindas, {name}. Eu sou o Kortix.",
     "greetingNoName": "Boas-vindas. Eu sou o Kortix.",
-    "intro": "Traga qualquer coisa: uma tarefa, um workflow ou uma ideia ainda em formação. Vamos resolver isso juntos.",
-    "canTitle": "O que você pode fazer com o Kortix",
-    "can": {
-      "work": {
-        "title": "Delegue trabalho de verdade",
-        "body": "Pesquisas, documentos, apresentações, planilhas e sites. Cada sessão tem sua própria máquina isolada."
+    "intro": "Comece pela configuração guiada, escolha uma primeira tarefa ou me conte no que você está trabalhando.",
+    "startersLabel": "Primeiras mensagens",
+    "setupHint": "Configuração guiada do seu perfil, empresa, equipe e ferramentas",
+    "starters": {
+      "founder": {
+        "first": "Escreva a atualização para investidores desta semana",
+        "second": "Pesquise nossos três principais concorrentes",
+        "third": "Resuma minha caixa de entrada toda manhã"
       },
-      "memory": {
-        "title": "Ele lembra",
-        "body": "O que aprende sobre você, sua equipe e sua empresa vai junto em cada sessão."
+      "engineering": {
+        "first": "Revise meus pull requests abertos",
+        "second": "Faça a triagem dos erros de produção desta semana",
+        "third": "Escreva as notas da nossa última versão"
       },
-      "tools": {
-        "title": "Trabalha nas suas ferramentas",
-        "body": "Mais de 3.000 apps em um clique. As credenciais dos conectores nunca entram na máquina."
+      "product_design": {
+        "first": "Escreva a especificação de uma funcionalidade que estou planejando",
+        "second": "Resuma o feedback recente dos nossos usuários",
+        "third": "Transforme uma ideia em um protótipo funcional"
       },
-      "chat": {
-        "title": "Entra no chat da equipe",
-        "body": "Mencione-o no Slack ou no Microsoft Teams com uma tarefa."
+      "sales": {
+        "first": "Pesquise as contas com que vou me reunir esta semana",
+        "second": "Escreva follow-ups para meus negócios em aberto",
+        "third": "Monte um relatório de pipeline para compartilhar"
       },
-      "schedule": {
-        "title": "Roda sozinho",
-        "body": "Gatilhos iniciam trabalho em um horário ou a partir de um webhook."
+      "marketing": {
+        "first": "Escreva um post para o nosso próximo lançamento",
+        "second": "Faça um relatório das campanhas do mês passado",
+        "third": "Planeje o calendário de conteúdo do próximo mês"
       },
-      "apps": {
-        "title": "Cria apps",
-        "body": "Ferramentas internas e painéis, hospedados com login."
+      "support": {
+        "first": "Escreva respostas para meus tickets de suporte abertos",
+        "second": "Resuma os principais problemas de suporte desta semana",
+        "third": "Escreva um artigo de ajuda a partir de um ticket resolvido"
+      },
+      "finance_ops": {
+        "first": "Monte um relatório mensal de receita",
+        "second": "Concilie os pagamentos do mês passado",
+        "third": "Liste as faturas vencidas e escreva lembretes"
+      },
+      "hr_recruiting": {
+        "first": "Escreva a descrição de uma vaga aberta",
+        "second": "Faça a triagem das candidaturas de uma vaga aberta",
+        "third": "Monte um plano de onboarding para uma nova contratação"
+      },
+      "other": {
+        "first": "Pesquise um tema e escreva um relatório",
+        "second": "Crie uma ferramenta interna para minha equipe",
+        "third": "Automatize uma tarefa que faço toda semana"
       }
     },
-    "startHint": "Diga ao Kortix abaixo no que você está trabalhando, ou envie “Me guie pelo Kortix” para uma configuração guiada.",
     "placeholder": "Conte ao Kortix no que você está trabalhando",
     "kickoff": "Me guie pelo Kortix"
   },

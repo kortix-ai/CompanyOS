@@ -4171,35 +4171,56 @@
     "title": "与 Kortix 的第一次聊天",
     "greeting": "欢迎，{name}。我是 Kortix。",
     "greetingNoName": "欢迎。我是 Kortix。",
-    "intro": "无论是任务、工作流，还是还没想清楚的点子，都可以带给我。我们一起理清楚。",
-    "canTitle": "你可以用 Kortix 做什么",
-    "can": {
-      "work": {
-        "title": "交给它真正的工作",
-        "body": "调研、文档、演示文稿、表格和网站。每个会话都有自己独立隔离的机器。"
+    "intro": "从引导式设置开始，选一个首个任务，或告诉我你在做什么。",
+    "startersLabel": "首条消息",
+    "setupHint": "引导式设置你的个人资料、公司、团队和工具",
+    "starters": {
+      "founder": {
+        "first": "起草本周的投资人更新",
+        "second": "调研我们的三大竞争对手",
+        "third": "每天早上为我总结收件箱"
       },
-      "memory": {
-        "title": "它会记住",
-        "body": "它对你、你的团队和公司的了解会带入每一个会话。"
+      "engineering": {
+        "first": "审查我未合并的 Pull Request",
+        "second": "分类处理本周的线上错误",
+        "third": "为我们的最新版本撰写发布说明"
       },
-      "tools": {
-        "title": "在你的工具里工作",
-        "body": "一键连接 3,000+ 应用。连接器凭据从不进入机器。"
+      "product_design": {
+        "first": "为我正在规划的功能写一份规格说明",
+        "second": "总结近期的用户反馈",
+        "third": "把一个想法做成可运行的原型"
       },
-      "chat": {
-        "title": "加入团队聊天",
-        "body": "在 Slack 或 Microsoft Teams 中提及它并交代任务。"
+      "sales": {
+        "first": "调研我本周要见的客户",
+        "second": "为我进行中的交易起草跟进邮件",
+        "third": "生成一份可分享的销售管道报告"
       },
-      "schedule": {
-        "title": "自动运行",
-        "body": "触发器按计划或通过 Webhook 启动工作。"
+      "marketing": {
+        "first": "为我们的下一次发布起草发布文案",
+        "second": "汇总上个月的营销活动效果",
+        "third": "规划下个月的内容日历"
       },
-      "apps": {
-        "title": "构建应用",
-        "body": "内部工具和仪表盘，带登录托管。"
+      "support": {
+        "first": "为我未处理的支持工单起草回复",
+        "second": "总结本周最常见的支持问题",
+        "third": "根据已解决的工单写一篇帮助文章"
+      },
+      "finance_ops": {
+        "first": "生成月度收入报告",
+        "second": "核对上个月的付款",
+        "third": "列出逾期发票并起草催款提醒"
+      },
+      "hr_recruiting": {
+        "first": "为一个招聘中的职位撰写职位描述",
+        "second": "筛选一个招聘中职位的申请",
+        "third": "为新员工起草入职计划"
+      },
+      "other": {
+        "first": "调研一个主题并写一份报告",
+        "second": "为我的团队搭建一个内部工具",
+        "third": "把我每周都做的一项任务自动化"
       }
     },
-    "startHint": "在下方告诉 Kortix 你在做什么，或发送“带我上手 Kortix”开始引导式设置。",
     "placeholder": "告诉 Kortix 您在做什么",
     "kickoff": "带我上手 Kortix"
   },

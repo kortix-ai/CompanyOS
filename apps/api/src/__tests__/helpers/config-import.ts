@@ -19,6 +19,7 @@
  * A running sandbox a test registers (`platinum.sandboxes`) answers its
  * volume mounts (`GET /v1/sandboxes/:id`), a hot attach and detach
  * (`POST`/`DELETE /v1/sandboxes/:id/volumes/:mount_path`) and an exec (exit 0).
+ * `onSandboxRequest` runs before each of those is answered.
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -80,7 +81,10 @@ export const platinum = {
   limits: null as Record<string, number> | null,
   /** Running sandboxes by id, each with its mounts by guest path. Kept by `reset()`. */
   sandboxes: new Map<string, Map<string, FakeSandboxMount>>(),
+  /** When set, awaited before a sandbox request (`/v1/sandboxes/…`) is answered: a test looks at the world at that moment. */
+  onSandboxRequest: null as ((method: string, path: string) => Promise<void>) | null,
   reset() {
+    this.onSandboxRequest = null;
     this.requests = [];
     this.plans = [];
     this.tamper = null;
@@ -263,7 +267,9 @@ export function installFakePlatinum(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
     platinum.requests.push(`${method} ${url.pathname}`);
     const body = init?.body as Uint8Array | string | undefined;
-    return url.pathname.startsWith('/v1/sandboxes/') ? serveSandbox(method, url, body) : serve(method, url, body);
+    if (!url.pathname.startsWith('/v1/sandboxes/')) return serve(method, url, body);
+    if (platinum.onSandboxRequest) await platinum.onSandboxRequest(method, url.pathname);
+    return serveSandbox(method, url, body);
   }) as typeof fetch;
 }
 

@@ -150,12 +150,10 @@ export async function helperAccount(w: World): Promise<string> {
 /**
  * A private session of `helper` started by `launcher`, its credential minted
  * as `mintSessionToken` mints it (`serviceAccountId`: a governed grant that
- * acts as the agent; without: folded, it acts as its launcher), and its
- * running box, brought in line: it holds `/drives/project` read-write.
+ * acts as the agent; without: folded, it acts as its launcher). It has no box yet.
  */
-export async function runningBox(w: World, launcher: Person, opts: { serviceAccountId?: string } = {}): Promise<Box> {
+export async function startSession(w: World, launcher: Person, opts: { serviceAccountId?: string } = {}): Promise<{ sessionId: string; tokenId: string }> {
   const sessionId = crypto.randomUUID();
-  const ext = `sbx-follow-${sessionId.slice(0, 8)}`;
   await db.insert(projectSessions).values({
     sessionId,
     accountId: w.accountId,
@@ -177,10 +175,17 @@ export async function runningBox(w: World, launcher: Person, opts: { serviceAcco
     serviceAccountId: opts.serviceAccountId ?? null,
     onBehalfOfUserId: launcher.userId,
   });
+  return { sessionId, tokenId: token.tokenId };
+}
+
+/** A session of {@link startSession} and its running box, brought in line: it holds `/drives/project` read-write. */
+export async function runningBox(w: World, launcher: Person, opts: { serviceAccountId?: string } = {}): Promise<Box> {
+  const { sessionId, tokenId } = await startSession(w, launcher, opts);
+  const ext = `sbx-follow-${sessionId.slice(0, 8)}`;
   await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, provider: 'platinum', externalId: ext, status: 'active' });
   platinum.sandboxes.set(ext, new Map());
   await enforceDriveMounts({ sandboxIds: [sessionId] });
-  const box = { sessionId, ext, tokenId: token.tokenId, mountRequest: `/v1/sandboxes/${ext}/volumes/${encodeURIComponent(MOUNT)}` };
+  const box = { sessionId, ext, tokenId, mountRequest: `/v1/sandboxes/${ext}/volumes/${encodeURIComponent(MOUNT)}` };
   expect(mountOf(box)).toMatchObject({ read_only: false, subdir: '/Project' });
   expect(await recordedProject(box)).toMatchObject({ readOnly: false, mountPath: MOUNT });
   platinum.reset();

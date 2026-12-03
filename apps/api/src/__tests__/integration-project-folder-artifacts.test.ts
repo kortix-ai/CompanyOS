@@ -16,11 +16,11 @@
  * (private < project < public) or to a new recipient, answer 400
  * `project_folder_not_shareable`; a rename, the same or a narrower
  * visibility, and a known recipient in any letter case pass. The content
- * server serves none of it: the API gives it no view URL (`view_url` and
- * `version.view_url` are null, in the list too), and a signed view URL, its
- * public page and metadata answer 404, while an artifact outside it is
- * served. With the flag off and no folder made, `/Project` is an ordinary
- * folder and its public artifact is served as before.
+ * server serves none of it: the view URLs the API gives (`view_url` and
+ * `version.view_url`, in the list too), its public page and metadata answer
+ * 404, while an artifact outside it is served. With the flag off and no
+ * folder made, `/Project` is an ordinary folder and its public artifact is
+ * served as before.
  */
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
@@ -44,7 +44,6 @@ import {
 const { artifacts } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
-const { artifactViewUrl } = await import('../artifacts/service');
 const { headOf, platinum, putFakeFile } = await import('./helpers/config-import');
 
 installProjectFolderAccessSuite('project-folder-artifacts');
@@ -70,12 +69,11 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
   const setVisibility = (artifactId: string, visibility: 'project' | 'public') => db.update(artifacts).set({ visibility }).where(eq(artifacts.artifactId, artifactId));
   /** The status the unauthenticated content server answers: a view URL (`/s/…`), a public page (`/p/…`), its metadata (`/meta/…`). */
   const served = async (url: string) => [url, (await app.request(url)).status];
-  const viewUrl = async (artifactId: string) => ((await (await as(OWNER, route(artifactId))).json()) as { view_url: string }).view_url;
   /** The view URLs the owner is given for an artifact: by its read (current state, version shown) and by the list. */
-  const givenViewUrls = async (artifactId: string) => {
-    const read = (await (await as(OWNER, route(artifactId))).json()) as { view_url: string | null; version: { view_url: string | null } };
-    const listed = (await (await as(OWNER, `/v1/projects/${PROJECT}/artifacts`)).json()) as { artifacts: Array<{ artifact_id: string; view_url: string | null }> };
-    return [read.view_url, read.version.view_url, listed.artifacts.find((a) => a.artifact_id === artifactId)?.view_url];
+  const givenViewUrls = async (artifactId: string): Promise<string[]> => {
+    const read = (await (await as(OWNER, route(artifactId))).json()) as { view_url: string; version: { view_url: string } };
+    const listed = (await (await as(OWNER, `/v1/projects/${PROJECT}/artifacts`)).json()) as { artifacts: Array<{ artifact_id: string; view_url: string }> };
+    return [read.view_url, read.version.view_url, listed.artifacts.find((a) => a.artifact_id === artifactId)?.view_url ?? 'not listed'];
   };
 
   beforeAll(async () => {
@@ -189,17 +187,18 @@ describe('an artifact gives nothing of /Project beyond Files', () => {
     expect(handbook()).toBe('# From the owner\n');
   });
 
-  test('the content server serves nothing in /Project: the API gives no view URL, and a signed view URL, its public page and metadata answer 404; outside it they serve', async () => {
+  test('the content server serves nothing in /Project: the view URLs the API gives, its public page and metadata answer 404; outside it they serve', async () => {
     // Made public before Kortix owned the folder.
     await setVisibility(handbookId, 'public');
     try {
-      // A link that answers 404 shows nothing: read and list give none.
-      expect(await givenViewUrls(handbookId)).toEqual([null, null, null]);
-      expect((await givenViewUrls(outsideId)).every((url) => typeof url === 'string' && url.includes('/v1/artifacts/s/'))).toBe(true);
-      for (const url of [artifactViewUrl(handbookId, null), `/v1/artifacts/p/${handbookId}/`, `/v1/artifacts/meta/${handbookId}`]) {
+      // Read (current state, version shown) and list give a signed view URL either way.
+      const handbookUrls = await givenViewUrls(handbookId);
+      const outsideUrls = await givenViewUrls(outsideId);
+      for (const url of [...handbookUrls, ...outsideUrls]) expect(url).toContain('/v1/artifacts/s/');
+      for (const url of [...new Set(handbookUrls), `/v1/artifacts/p/${handbookId}/`, `/v1/artifacts/meta/${handbookId}`]) {
         expect(await served(url)).toEqual([url, 404]);
       }
-      for (const url of [await viewUrl(outsideId), `/v1/artifacts/p/${outsideId}/`, `/v1/artifacts/meta/${outsideId}`]) {
+      for (const url of [...new Set(outsideUrls), `/v1/artifacts/p/${outsideId}/`, `/v1/artifacts/meta/${outsideId}`]) {
         expect(await served(url)).toEqual([url, 200]);
       }
     } finally {

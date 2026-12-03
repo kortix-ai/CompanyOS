@@ -29,6 +29,7 @@ import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region
 import { SYSTEM_ACTOR, assignRole, revokeAssignment } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
 import { config } from '../config';
+import { runAfterCommit } from '../shared/after-commit';
 import { db, withDbTransaction } from '../shared/db';
 import { driveVolumeName, skippedDrivesMessage } from './access';
 import {
@@ -1285,8 +1286,31 @@ async function liveSyncSandbox(sessionId: string) {
   return row;
 }
 
-const sameMount = (a: { subdir?: string; readOnly: boolean }, b: { subdir?: string; readOnly: boolean }) =>
-  (a.subdir ?? '/') === (b.subdir ?? '/') && a.readOnly === b.readOnly;
+const subdirOf = (subdir: string | undefined) => (subdir ?? '/').replace(/\/+$/, '') || '/';
+
+/**
+ * The same folder at the same access, reached the same way. Both sides are
+ * recorded mounts: a planned folder goes through `toRecorded` first (it names
+ * its folder `path`, a record `subdir`). The mount path is left out, because
+ * `placeNew` may number it; `role` and `viaPerson` count, because
+ * `detachPersonalDrives` reads them from the record.
+ */
+const sameMount = (a: RecordedDriveMount, b: RecordedDriveMount) =>
+  subdirOf(a.subdir) === subdirOf(b.subdir) &&
+  a.readOnly === b.readOnly &&
+  (a.role ?? 'drive') === (b.role ?? 'drive') &&
+  !!a.viaPerson === !!b.viaPerson;
+
+/** What a box holds of the drive against the plan: the held mounts it keeps or drops, and the planned folders it gains. */
+function compareMounts(drive: DriveRow, have: RecordedDriveMount[], plan: PlannedFolderMount[]) {
+  const wanted = plan.map((p) => ({ p, recorded: toRecorded(drive, p) }));
+  const stays = (h: RecordedDriveMount) => wanted.some((w) => sameMount(h, w.recorded));
+  return {
+    kept: have.filter(stays),
+    gone: have.filter((h) => !stays(h)),
+    fresh: wanted.filter((w) => !have.some((h) => sameMount(h, w.recorded))).map((w) => w.p),
+  };
+}
 
 /** Mount paths for the wanted mounts that are new, avoiding the ones kept. */
 function placeNew(drive: DriveRow, want: PlannedFolderMount[], kept: RecordedDriveMount[]): RecordedDriveMount[] {
@@ -1314,8 +1338,8 @@ async function applyDriveToSyncedSandbox(
   const plan = await planSessionDrives({ ...input, slots });
   const others = current.filter((m) => m.driveId !== plan.drive.driveId);
   const have = current.filter((m) => m.driveId === plan.drive.driveId);
-  const kept = have.filter((h) => plan.mounts.some((w) => sameMount(h, w)));
-  const added = placeNew(plan.drive, plan.mounts.filter((w) => !have.some((h) => sameMount(h, w))), [...others, ...kept]);
+  const { kept, fresh } = compareMounts(plan.drive, have, plan.mounts);
+  const added = placeNew(plan.drive, fresh, [...others, ...kept]);
   // A writable folder leaving the box or turning read-only: push what the box
   // has not sent yet while the record still allows it. If the push does not
   // complete, the daemon keeps the copy aside rather than delete it.
@@ -1338,13 +1362,18 @@ async function applyDriveToSyncedSandbox(
 /**
  * How many volume mounts a session's sandbox has for files: Platinum's
  * per-sandbox limit minus its volumes that are not files. A running sandbox
- * is asked; otherwise what its boot recorded.
+ * is asked, unless the caller already did (`held`: its mount paths, null when
+ * Platinum cannot say); otherwise what its boot recorded.
  */
-async function driveSlotsFor(box: { externalId: string | null; metadata: unknown } | null, live: boolean): Promise<number> {
+async function driveSlotsFor(
+  box: { externalId: string | null; metadata: unknown } | null,
+  live: boolean,
+  held?: string[] | null,
+): Promise<number> {
   const limit = await sandboxMountLimit();
   const recorded = Number((box?.metadata as Record<string, unknown> | null | undefined)?.[DRIVE_SLOTS_METADATA_KEY]);
   if (live && box?.externalId) {
-    const paths = await sandboxMountPaths(box.externalId);
+    const paths = held === undefined ? await sandboxMountPaths(box.externalId) : held;
     if (paths) {
       const drivePaths = new Set(recordedDriveMounts(box.metadata).map((m) => m.mountPath));
       return Math.max(0, limit - paths.filter((p) => !drivePaths.has(p)).length);
@@ -1352,8 +1381,6 @@ async function driveSlotsFor(box: { externalId: string | null; metadata: unknown
   }
   return Number.isFinite(recorded) && recorded >= 0 ? Math.min(recorded, limit) : limit;
 }
-
-const subdirOf = (subdir: string | undefined) => (subdir ?? '/').replace(/\/+$/, '') || '/';
 
 /**
  * Attach one folder at its path, resolving whatever already sits there rather
@@ -1387,8 +1414,10 @@ async function attachDriveMount(externalId: string, m: RecordedDriveMount, volum
 
 /**
  * Bring the running sandbox's folder mounts in line with what the session may
- * use now: detach what it lost (or what changed access), attach what it gained.
- * A session that is not running needs nothing: its next sandbox mounts the plan.
+ * use now: detach what it lost (or what changed access), attach what it gained,
+ * and attach again a folder it keeps that Platinum no longer holds. A folder
+ * that did not change is left alone. A session that is not running needs
+ * nothing: its next sandbox mounts the plan.
  */
 async function applyDriveToRunningSandbox(input: {
   accountId: string;
@@ -1403,21 +1432,27 @@ async function applyDriveToRunningSandbox(input: {
   const box = await liveSandbox(input.sessionId);
   if (!box) return { live: false };
   const current = recordedDriveMounts(box.metadata);
-  const slots = await driveSlotsFor(box, true);
+  // One read of the box's mounts (null when Platinum cannot say): it sizes the
+  // plan and shows which recorded folders Platinum still holds.
+  const held = await sandboxMountPaths(box.externalId);
+  const slots = await driveSlotsFor(box, true, held);
   const plan = await planSessionDrives({ ...input, slots });
   const others = current.filter((m) => m.driveId !== plan.drive.driveId);
   const have = current.filter((m) => m.driveId === plan.drive.driveId);
-  const gone = have.filter((h) => !plan.mounts.some((w) => sameMount(h, w)));
-  const fresh = plan.mounts.filter((w) => !have.some((h) => sameMount(h, w)));
-  if (!gone.length && !fresh.length) return { live: true };
-  let kept = have.filter((h) => !gone.includes(h));
+  const { gone, fresh } = compareMounts(plan.drive, have, plan.mounts);
+  // A folder the plan keeps that Platinum no longer holds (a VM resumed from
+  // memory, see `attachDriveMount`) leaves the record and is attached again at its path.
+  const lost = held ? have.filter((h) => !gone.includes(h) && !held.includes(h.mountPath)) : [];
+  if (!gone.length && !fresh.length && !lost.length) return { live: true };
+  if (lost.length) await writeRecordedMounts(box.sandboxId, [...others, ...have.filter((h) => !lost.includes(h))]);
+  let kept = have.filter((h) => !gone.includes(h) && !lost.includes(h));
   for (const m of gone) {
     await detachSandboxVolume(box.externalId, m.mountPath);
     kept = kept.filter((k) => k !== m);
     await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
   }
-  if (fresh.length) {
-    const placed = placeNew(plan.drive, fresh, [...others, ...kept]);
+  if (fresh.length || lost.length) {
+    const placed = [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept, ...lost])];
     // A box mounts only a volume of its own region, and none while a region
     // move copies it. A box that booted before the drive moved keeps running
     // without the new folders; its next box mounts them. Recorded, not
@@ -1558,13 +1593,18 @@ export async function followRepositoryAccess(sessionId: string, projectId: strin
  * box in `scope` that holds the folder above its session's level today is
  * brought in line now, running or stopped. Only a box that holds it can lose
  * it, so a scope where none does costs this one read. A box whose level did
- * not drop is left alone: bringing a running box in line attaches its folders
- * again. The caller runs this after its write and its IAM cache bust, and
- * waits for it: `enforceDriveMounts` answers once each box is in line or
- * recorded as a pending revocation, which the API fences and the drive worker
- * retries. Never throws.
+ * not drop is left alone. The caller runs this after its write and its IAM
+ * cache bust, and waits for it: `enforceDriveMounts` answers once each box is
+ * in line or recorded as a pending revocation, which the API fences and the
+ * drive worker retries. Inside a SCIM write's transaction it runs after the
+ * commit, outside the transaction and the directory lock, and the SCIM answer
+ * still waits for it (shared/after-commit.ts). Never throws.
  */
 export async function followAccessChange(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
+  await runAfterCommit(() => followAccessChangeNow(scope));
+}
+
+async function followAccessChangeNow(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
   const where =
     'sessionId' in scope
       ? eq(projectSessions.sessionId, scope.sessionId)
@@ -2177,7 +2217,11 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
   } catch (err) {
     logger.error(`[drives] releasing the folders of a removed member of ${accountId} failed:`, { error: err instanceof Error ? err.message : String(err) });
   } finally {
-    await enforceDriveMounts({ accountId });
+    // A SCIM deactivation runs this inside its write's transaction: the boxes
+    // follow after the commit, and the SCIM answer waits (shared/after-commit.ts).
+    await runAfterCommit(async () => {
+      await enforceDriveMounts({ accountId });
+    });
   }
 }
 

@@ -547,3 +547,10 @@ test('an agent key (no session) works in its agent\'s vault, not in its creator\
   expect(ring('agent', 'support')).toHaveLength(1);
   expect(ring('person', 'user-a')).toEqual([]);
 });
+
+test('a page on a subdomain picks the item saved for that subdomain over the parent site', async () => {
+  await call(account(), 'save_item', { url: 'https://example.test', login: 'root', password: 'p-root' });
+  await call(current(), 'save_item', { url: 'https://crm.example.test', login: 'ops', password: 'p-crm' });
+  expect((await call(current(), 'get_item', { url: 'https://crm.example.test/login' })).structuredContent.caller_only.password).toBe('p-crm');
+  expect((await call(current(), 'get_item', { url: 'https://shop.example.test/login' })).structuredContent.caller_only.password).toBe('p-root');
+});

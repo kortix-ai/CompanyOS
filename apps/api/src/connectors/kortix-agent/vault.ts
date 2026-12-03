@@ -214,7 +214,8 @@ function sameSite(e: VaultItem, site: string | null | undefined): boolean {
  * domain), every name given must match, and an exact value beats a partial
  * one: "Git" matches GitHub and GitLab, "GitHub" only GitHub; an issuer
  * written as a domain ("github.com") is exact for GitHub. A url matches an
- * item one of whose URLs has its origin or a parent of it. Pure.
+ * item one of whose URLs has its origin or a parent of it, and the closest
+ * saved host wins. Pure.
  */
 export function matchEntries(entries: readonly VaultItem[], args: Record<string, unknown>): VaultItem[] | null {
   const id = optStr(args, 'id');
@@ -238,11 +239,18 @@ export function matchEntries(entries: readonly VaultItem[], args: Record<string,
   const page = url ? originOf(url) : null;
   if (url && !page) throw new ToolInputError('url is not a web address or a domain');
   if (filters.length === 0 && !page) return null;
-  const onPage = (e: VaultItem) => !page || (e.urls ?? []).some((u) => {
-    const saved = originOf(u);
-    return !!saved && originMatches(page, saved);
-  });
-  const hits = entries.filter((e) => onPage(e) && filters.every((f) => f.partial(e)));
+  // How closely an item's saved origins fit the page: the longest matching host, 0 for none.
+  const fit = (e: VaultItem) =>
+    Math.max(0, ...(e.urls ?? []).map((u) => {
+      const saved = originOf(u);
+      return saved && page && originMatches(page, saved) ? saved.host.length : 0;
+    }));
+  let hits = entries.filter((e) => (!page || fit(e) > 0) && filters.every((f) => f.partial(e)));
+  // crm.example.com picks the item saved for crm.example.com over the one for example.com.
+  if (page && hits.length > 1) {
+    const best = Math.max(...hits.map(fit));
+    hits = hits.filter((e) => fit(e) === best);
+  }
   const exact = hits.filter((e) => filters.every((f) => f.exact(e)));
   return exact.length > 0 ? exact : hits;
 }

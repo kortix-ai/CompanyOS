@@ -17,7 +17,7 @@ const LABEL: Record<NativeConnectorApp, string> = {
   email: 'Email',
   phone: 'Phone',
   computer: 'Computer',
-  authenticator: 'Kortix Agent Authenticator',
+  vault: 'Kortix Vault',
 };
 
 /**

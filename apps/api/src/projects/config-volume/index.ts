@@ -136,6 +136,25 @@ export interface ConfigVolumeVersion {
 export interface ConfigFileBytes {
   path: string;
   bytes: Uint8Array;
+  /** Its permission bits: 0o644 (the default) or 0o755 (executable). */
+  mode?: ConfigFileMode;
+}
+
+/** The permission bits a config file may have: git's two file modes, `100644` and `100755`. */
+export type ConfigFileMode = 0o644 | 0o755;
+
+/** One config file's bytes at most, for every writer (plan decision D4). The tree bound of a save is plan task P4.1. */
+export const CONFIG_FILE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** A save named a file over {@link CONFIG_FILE_MAX_BYTES}; nothing was sent. */
+export class ConfigFileTooLargeError extends Error {
+  constructor(
+    readonly paths: string[],
+    readonly limitBytes: number,
+  ) {
+    super(`${paths.length} config file(s) are over the ${limitBytes}-byte limit of one config file: ${paths.slice(0, 5).join(', ')}`);
+    this.name = 'ConfigFileTooLargeError';
+  }
 }
 
 /** `kc-` plus the project id's 32 hex digits. */
@@ -250,8 +269,21 @@ function volumePath(path: string): string {
   return `/${normalized}`;
 }
 
+/**
+ * The volume path of a config path a READ names. It refuses only what can
+ * leave the config root: a leading `/` and a `..` segment. A `..` inside a
+ * name (`team/v1..2.yaml`) is a name like any other, as git reads it, so a
+ * version that holds such a file compiles as it does on git. Throws
+ * {@link ConfigPathInvalidError}.
+ */
+function volumeReadPath(path: string): string {
+  const segments = path.split('/').filter((segment) => segment !== '' && segment !== '.');
+  if (path.startsWith('/') || segments.length === 0 || segments.includes('..')) throw new ConfigPathInvalidError(path);
+  return `/${segments.join('/')}`;
+}
+
 /** Run a read, again while Platinum answers `409 index_pending` (right after a commit). */
-async function whileIndexPending<T>(read: () => Promise<T>): Promise<T> {
+export async function whileIndexPending<T>(read: () => Promise<T>): Promise<T> {
   for (const wait of INDEX_PENDING_WAITS_MS) {
     try {
       return await read();
@@ -280,7 +312,7 @@ function isMissingPath(err: unknown): boolean {
 /** One file's exact bytes at `at` (default: the head). Throws `RepoFileNotFoundError` only for Platinum's `path_not_found`, `ConfigVersionInvalidError` for an unknown version. */
 export async function readConfigFileBytes(cv: ConfigVolume, path: string, opts: { at?: string } = {}): Promise<Uint8Array> {
   const at = opts.at ?? cv.head ?? undefined;
-  const target = volumePath(path);
+  const target = volumeReadPath(path);
   try {
     return new Uint8Array(await whileIndexPending(async () => (await readVolumeFile(cv.volume, target, undefined, at)).arrayBuffer()));
   } catch (err) {
@@ -303,16 +335,17 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
 }
 
 /**
- * Every file at `at` (default: the head), as config-relative paths. `prefix`
- * names a folder: `agents` and `agents/` list everything under it; a partial
- * name matches nothing. `recursive: false` lists only the folder's own files.
+ * Every file at `at` (default: the head), as config-relative paths in byte
+ * order. `prefix` names a folder: `agents` and `agents/` list everything
+ * under it; a partial name matches nothing; a file throws Platinum's
+ * `409 not_a_directory`. `recursive: false` lists only the folder's own files.
  * Empty when the folder is not there (Platinum's `path_not_found`; any other
  * 404 throws). Throws `ConfigVersionInvalidError` for an unknown version.
  */
 export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; prefix?: string; recursive?: boolean } = {}): Promise<ProjectFileEntry[]> {
   const at = opts.at ?? cv.head ?? undefined;
   const prefix = opts.prefix?.replace(/\/+$/, '');
-  const root = prefix ? volumePath(prefix) : '/';
+  const root = prefix ? volumeReadPath(prefix) : '/';
   const files: ProjectFileEntry[] = [];
   let cursor: string | undefined;
   try {
@@ -328,7 +361,8 @@ export async function readConfigTree(cv: ConfigVolume, opts: { at?: string; pref
     if (isMissingPath(err)) return [];
     throw err;
   }
-  return files.sort((a, b) => a.path.localeCompare(b.path));
+  // Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`).
+  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
 }
 
 /** Versions, newest first: `limit` of them, older than `before` when given. */
@@ -383,9 +417,14 @@ interface PlannedFile {
   bytes: Uint8Array<ArrayBuffer>;
   size: number;
   blocks: string[];
+  mode?: ConfigFileMode;
 }
 
 function planFiles(files: ConfigFileBytes[], blocks: Map<string, Uint8Array<ArrayBuffer>>): PlannedFile[] {
+  const over = files.filter((f) => f.bytes.byteLength > CONFIG_FILE_MAX_BYTES).map((f) => f.path);
+  if (over.length) throw new ConfigFileTooLargeError(over, CONFIG_FILE_MAX_BYTES);
+  const badMode = files.find((f) => f.mode !== undefined && f.mode !== 0o644 && f.mode !== 0o755);
+  if (badMode) throw new Error(`A config file's mode is 0o644 or 0o755, not 0o${badMode.mode!.toString(8)} (${badMode.path})`);
   return files.map((f) => {
     const bytes = new Uint8Array(f.bytes);
     const shas: string[] = [];
@@ -395,7 +434,7 @@ function planFiles(files: ConfigFileBytes[], blocks: Map<string, Uint8Array<Arra
       blocks.set(sha, block);
       shas.push(sha);
     }
-    return { path: volumePath(f.path), bytes, size: bytes.byteLength, blocks: shas };
+    return { path: volumePath(f.path), bytes, size: bytes.byteLength, blocks: shas, ...(f.mode !== undefined ? { mode: f.mode } : {}) };
   });
 }
 
@@ -434,7 +473,11 @@ async function stageUpload(
   blocks: Map<string, Uint8Array<ArrayBuffer>>,
   said: VolumeAttribution,
 ): Promise<string> {
-  const body = (s: VolumeAttribution) => ({ files: files.map((f) => ({ path: f.path, size: f.size, blocks: f.blocks })), overwrite: true, ...s });
+  const body = (s: VolumeAttribution) => ({
+    files: files.map((f) => ({ path: f.path, size: f.size, blocks: f.blocks, ...(f.mode !== undefined ? { mode: f.mode } : {}) })),
+    overwrite: true,
+    ...s,
+  });
   let plan: { upload_id: string; missing?: string[] };
   try {
     plan = (await planVolumeUpload(cv.volume, body(said))) as typeof plan;
@@ -512,8 +555,11 @@ async function commitFiles(
  *   head, with a warning: only one writer may write a config volume until
  *   P2.3.
  * - Throws `ConfigPathInvalidError` before any call for a path that names
- *   no file, and `config_head_not_recorded` when the save landed but Postgres
- *   could not be moved to it.
+ *   no file, {@link ConfigFileTooLargeError} for a file over
+ *   {@link CONFIG_FILE_MAX_BYTES}, and `config_head_not_recorded` when the
+ *   save landed but Postgres could not be moved to it.
+ * - A file's `mode` (0o644 or 0o755) rides in the upload plan; without one
+ *   Platinum writes 0o644.
  *
  * A save that throws a code of {@link CONFIG_SAVE_MAY_HAVE_LANDED} landed or
  * will land at Platinum; the next write reconciles, and a caller must not

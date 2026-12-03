@@ -5619,9 +5619,17 @@ export const gatewayApiKeys = kortixSchema.table(
   ],
 );
 
+/**
+ * Who a gateway budget caps (KRTX-1843): the whole project, one member, every
+ * session of one agent (`subject_agent_name`), or the shared spend of one
+ * account group's members (`subject_group_id`). Every applicable budget binds;
+ * the gate checks them narrowest first (`apps/api/src/llm-gateway/budgets.ts`).
+ */
 export const gatewayBudgetScopeEnum = kortixSchema.enum('gateway_budget_scope', [
   'project',
   'member',
+  'agent',
+  'group',
 ]);
 export const gatewayBudgetPeriodEnum = kortixSchema.enum('gateway_budget_period', [
   'day',
@@ -5642,6 +5650,10 @@ export const gatewayBudgets = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     scope: gatewayBudgetScopeEnum('scope').notNull(),
     subjectUserId: uuid('subject_user_id'),
+    /** scope 'agent': the agent whose sessions (`project_sessions.agent_name`) this budget caps. */
+    subjectAgentName: text('subject_agent_name'),
+    /** scope 'group': the account group whose members' summed spend this budget caps. */
+    subjectGroupId: uuid('subject_group_id').references(() => accountGroups.groupId, { onDelete: 'cascade' }),
     limitUsd: numeric('limit_usd', { precision: 12, scale: 4 }).notNull(),
     period: gatewayBudgetPeriodEnum('period').default('month').notNull(),
     action: gatewayBudgetActionEnum('action').default('block').notNull(),
@@ -6976,49 +6988,6 @@ export const retentionErasures = kortixSchema.table(
     check(
       'retention_erasures_outcome_check',
       sql`${table.outcome} IN ('would_erase', 'erased', 'failed', 'skipped_live')`,
-    ),
-  ],
-);
-
-/**
- * Unused since 2026-12-03: the DPA is signed through a Documenso link and the
- * in-app signing that wrote these rows is gone. A later migration drops the
- * table, once no deployed API version reads it. The rows held personal data
- * (signer name and email), so they went with the account (FK cascade).
- */
-export const dpaAgreements = kortixSchema.table(
-  'dpa_agreements',
-  {
-    agreementId: uuid('agreement_id').defaultRandom().primaryKey().notNull(),
-    accountId: uuid('account_id')
-      .notNull()
-      .references(() => accounts.accountId, { onDelete: 'cascade' }),
-    /** The Documenso document (`envelope_…`) made from the template. */
-    envelopeId: text('envelope_id').notNull(),
-    /** The Documenso template (`envelope_…`) it was made from: the DPA version. */
-    templateId: text('template_id').notNull(),
-    status: text('status').default('pending').notNull(),
-    companyName: text('company_name').notNull(),
-    /** The member who started it. Null once that person is deleted. */
-    signerUserId: uuid('signer_user_id'),
-    signerName: text('signer_name').notNull(),
-    signerEmail: text('signer_email').notNull(),
-    /** The customer signed; the document completes when every signer has. */
-    customerSignedAt: timestamp('customer_signed_at', { withTimezone: true }),
-    completedAt: timestamp('completed_at', { withTimezone: true }),
-    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex('dpa_agreements_envelope_id_key').on(table.envelopeId),
-    // One open document per account: a second start replaces the first.
-    uniqueIndex('dpa_agreements_one_pending_key')
-      .on(table.accountId)
-      .where(sql`${table.status} = 'pending'`),
-    index('dpa_agreements_account_created_idx').on(table.accountId, table.createdAt),
-    check(
-      'dpa_agreements_status_check',
-      sql`${table.status} IN ('pending', 'signed', 'declined', 'cancelled')`,
     ),
   ],
 );

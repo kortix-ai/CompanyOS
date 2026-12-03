@@ -22,7 +22,7 @@ set statement_timeout = '30s';
 -- enum-value-checked: <how you verified every env, including any faked baseline, has this value>
 
 -- A new table and a nullable column on a table this branch also creates
--- (20261203025148000_phone_channel): no lock on a populated table. RLS is on
+-- (20261203135953000_phone_channel): no lock on a populated table. RLS is on
 -- with no policy and the default grants are revoked: only the API reads charges.
 CREATE TABLE "kortix"."phone_usage_charges" (
 	"record_id" text PRIMARY KEY NOT NULL,

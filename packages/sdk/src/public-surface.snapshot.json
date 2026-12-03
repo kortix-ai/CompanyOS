@@ -2183,6 +2183,7 @@
     "sessionSyncBusy",
     "setGlobalDefaultModel",
     "setProjectAgentPick",
+    "setWorkspaceAgentPick",
     "settleOptimisticPrompt",
     "shouldApplyProbeResult",
     "shouldCountProbeFailure",

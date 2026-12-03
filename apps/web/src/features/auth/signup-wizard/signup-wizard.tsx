@@ -114,9 +114,10 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
   );
 
   const channelName = channel === 'slack' ? 'Slack' : channel === 'teams' ? t('team.teams') : null;
+  // A team that named its chat app reads about that app, not the generic list.
   const description =
-    step === 'tools' && channelName
-      ? t('tools.channel', { channel: channelName })
+    (step === 'tools' || step === 'together') && channelName
+      ? t(`${step}.channel`, { channel: channelName })
       : t(`${step}.description`);
 
   return (
@@ -136,6 +137,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           {art ? (
             <OnboardingArt
               kind={art}
+              channel={channel === 'solo' ? null : channel}
               labels={
                 Object.fromEntries(
                   ART_LABELS.map((key) => [key, t(`art.${key}`)]),
@@ -151,7 +153,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
               </div>
             </div>
           ) : (
-            <div className={cn('w-full max-w-md', art && 'mt-8')}>
+            <div className={cn('w-full max-w-md sm:max-w-lg', art && 'mt-6')}>
               <h1
                 ref={headingRef}
                 tabIndex={-1}
@@ -166,7 +168,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
               {/* Every art step holds the longest description's lines, so
                   Continue sits at the same spot on each step and a repeated
                   click lands on it. */}
-              <p className={cn('text-muted-foreground mt-3 text-base text-pretty', art && 'min-h-[3lh] max-sm:min-h-[4lh]')}>
+              <p className={cn('text-muted-foreground mt-3 text-base text-pretty', art && 'min-h-[2lh] max-sm:min-h-[4lh]')}>
                 {description}
               </p>
 
@@ -194,7 +196,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                   <Button
                     type="button"
                     size="lg"
-                    className="hit-area-y-1 mt-8 w-full"
+                    className="hit-area-y-1 mt-6 w-full"
                     onClick={() => go(index + 1)}
                   >
                     {t('continue')}

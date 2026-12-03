@@ -4056,7 +4056,8 @@
     },
     "together": {
       "title": "面向人与智能体的工作区",
-      "description": "在Kortix工作区协作。团队可通过网页、Slack或CLI共享智能体、技能和公司记忆。"
+      "description": "在Kortix工作区协作。团队可通过网页、Slack或CLI共享智能体、技能和公司记忆。",
+      "channel": "团队直接在 {channel} 中向智能体布置任务。每个会话串都是共享 Kortix 工作区中的一个会话。"
     },
     "memory": {
       "title": "底层是框架，仓库属于你。",

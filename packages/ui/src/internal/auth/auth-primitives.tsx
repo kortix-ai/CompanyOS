@@ -200,12 +200,12 @@ export function StepNav({
                   aria-label={stepLabel(index)}
                   disabled={disabled}
                   onClick={() => onSelect(index)}
-                  className="group block w-full cursor-pointer py-2 disabled:cursor-default"
+                  className="group hit-area-y-5 block w-full cursor-pointer disabled:cursor-default"
                 >
                   <span className={cn(bar, 'group-hover:bg-muted-foreground group-disabled:bg-foreground')} />
                 </button>
               ) : (
-                <span className="block py-2">
+                <span className="block">
                   <span className={bar} />
                 </span>
               )}

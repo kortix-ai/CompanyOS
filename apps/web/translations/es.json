@@ -4056,7 +4056,8 @@
     },
     "together": {
       "title": "Un workspace para personas y agentes",
-      "description": "Trabaja en el workspace de Kortix. Tu equipo comparte agentes, skills y memoria de empresa desde la web, Slack o la CLI."
+      "description": "Trabaja en el workspace de Kortix. Tu equipo comparte agentes, skills y memoria de empresa desde la web, Slack o la CLI.",
+      "channel": "Tu equipo pide tareas a los agentes directamente en {channel}. Cada hilo es una sesión en tu workspace compartido de Kortix."
     },
     "memory": {
       "title": "Un framework debajo. Un repo que es tuyo.",

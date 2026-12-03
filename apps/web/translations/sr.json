@@ -4056,7 +4056,8 @@
     },
     "together": {
       "title": "Radni prostor za ljude i agente",
-      "description": "Radite zajedno u Kortix radnom prostoru. Tim deli agente, veštine i memoriju kompanije preko veba, Slacka ili CLI-ja."
+      "description": "Radite zajedno u Kortix radnom prostoru. Tim deli agente, veštine i memoriju kompanije preko veba, Slacka ili CLI-ja.",
+      "channel": "Tim zadaje zadatke agentima direktno u {channel}. Svaka nit je sesija u zajedničkom Kortix radnom prostoru."
     },
     "memory": {
       "title": "Framework u osnovi. Repozitorijum je vaš.",

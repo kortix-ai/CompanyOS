@@ -39,7 +39,7 @@ import {
   wantsSideband,
   type RefUpdate,
 } from './receive-pack';
-import { evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial } from './ref-policy';
+import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial } from './ref-policy';
 import { isRepositoryDisconnectedError } from '../shared/repository-health';
 import { joinChunks } from '../shared/join-chunks';
 import { annotateGitTransfer, bindGitProxyPrincipal, gitAuditOutcome, gitPushRefSummary } from './audit';
@@ -591,12 +591,18 @@ async function gateReceivePack(
   // upstream without one.
   const projectRef = { projectId: auth.project.projectId, accountId: auth.project.accountId };
   const refCaller = { agentGrant: getAgentGrant(c), ctx: deriveRequestContext(c) };
-  const denials: { ref: string; reason: string }[] = await denialsAfterScopes(
-    refCaller,
-    auth.principal,
-    projectRef,
-    evaluateRefUpdates(auth.principal, { defaultBranch: auth.project.defaultBranch }, parsed.updates),
-  );
+  // One ref named twice is refused before any other check: every check below
+  // reads the push by ref name.
+  const duplicates = duplicateRefDenials(parsed.updates);
+  const denials: { ref: string; reason: string }[] =
+    duplicates.length > 0
+      ? duplicates
+      : await denialsAfterScopes(
+          refCaller,
+          auth.principal,
+          projectRef,
+          evaluateRefUpdates(auth.principal, { defaultBranch: auth.project.defaultBranch }, parsed.updates),
+        );
   // A default-branch push skips the change-request grant diff: a governed agent
   // may land one only when nothing it writes can exceed its own grant.
   const defaultRef = `refs/heads/${auth.project.defaultBranch}`;
@@ -629,7 +635,9 @@ async function gateReceivePack(
   };
   // A workspace served from its config volume refuses a push that changes a
   // config path on any ref: its config lives on the volume, and changes go
-  // there with `kortix config push`. A push it cannot check is refused too.
+  // there with `kortix config push`. The default branch is the guard: a push
+  // that moves it and cannot be checked is refused. Other refs are best
+  // effort: unchecked, they are forwarded.
   if (denials.length === 0) denials.push(...(await servedConfigPushRefusals(auth, parsed.updates, readPack)));
   // A push that lands a kortix.yaml that is not YAML on the default branch is
   // refused: the project would run its last good version until a fix. Every
@@ -743,6 +751,9 @@ async function markedForeignSessionBranches(
   }
 }
 
+/** At most this many distinct moved refs of a push to a served workspace have their paths read. */
+const MAX_CHECKED_SERVED_REFS = 16;
+
 /**
  * The denials of a push to a workspace served from its config volume
  * (`servedConfigPushDenials`): every ref that changes a config path, by the
@@ -750,29 +761,47 @@ async function markedForeignSessionBranches(
  * content). On a ref other than the default branch only a change that also
  * differs from the default branch's current tip counts
  * (`pushedChangedPathsByRef`): a branch rebased onto, or merged with, a main
- * the git export moved is not refused for main's config. The merge and the
- * revert refuse a served config write on their own. None for a workspace git serves (flag `config_volume` off, or no
- * volume head) and for a push that only deletes refs: then the flag decision
- * is the only cost, with no pack read and no git call. A served workspace
- * reads the pack once, up to MAX_CHECKED_PUSH_BYTES, and lists the changed
- * paths of every ref from it.
+ * the git export moved is not refused for main's config.
+ *
+ * The default branch is the guard; other refs are best effort. A push that
+ * moves the default branch is refused whenever the gate cannot prove it
+ * leaves config alone: over MAX_CHECKED_PUSH_BYTES, over
+ * MAX_CHECKED_SERVED_REFS distinct moved refs, a pack it cannot read, or
+ * the check's time budget. Any other push the gate cannot check is
+ * forwarded: the merge and the revert refuse a served config write to the
+ * default branch on their own.
+ *
+ * None for a workspace git serves (flag `config_volume` off, or no volume
+ * head) and for a push that only deletes refs: then the flag decision is the
+ * only cost, with no pack read and no git call. Moved refs are deduplicated
+ * by (moves the default branch?, old commit, new commit). Over the ref cap
+ * no pack is read and no git runs. Under it the pack is read once and the
+ * paths of every distinct ref are listed from it.
  */
 async function servedConfigPushRefusals(
   auth: Extract<GitProxyAuth, { ok: true }>,
   updates: readonly RefUpdate[],
   readPack: () => Promise<Uint8Array | null | undefined>,
 ): Promise<RefDenial[]> {
+  const ctx = { defaultBranch: auth.project.defaultBranch };
   const moved = updates.filter((u) => !isDelete(u));
   if (moved.length === 0) return [];
   const rule = await servedConfigWriteRule(auth.project);
   if (!rule) return [];
+  const defaultRef = `refs/heads/${auth.project.defaultBranch}`;
+  const keyOf = (u: RefUpdate) => `${u.ref === defaultRef ? 'default' : 'other'} ${u.oldSha} ${u.newSha}`;
+  const distinct = new Map<string, RefUpdate>();
+  for (const u of moved) if (!distinct.has(keyOf(u))) distinct.set(keyOf(u), u);
+  if (distinct.size > MAX_CHECKED_SERVED_REFS) {
+    return servedConfigPushDenials(updates, { kind: 'too-many-refs', max: MAX_CHECKED_SERVED_REFS }, ctx);
+  }
   const pack = await readPack();
-  if (pack === undefined) return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES });
+  if (pack === undefined) return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES }, ctx);
   const project = await loadGitProject({ row: auth.project }).catch(() => null);
-  const byRef = project ? await pushedChangedPathsByRef(project, moved, pack) : null;
-  if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' });
-  const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(u.ref) ?? [])]));
-  return servedConfigPushDenials(updates, { kind: 'paths', refused });
+  const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], pack) : null;
+  if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' }, ctx);
+  const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(distinct.get(keyOf(u))!.ref) ?? [])]));
+  return servedConfigPushDenials(updates, { kind: 'paths', refused }, ctx);
 }
 
 /** The pack of a receive-pack body: after the commands and any push options. Null when there is none. */

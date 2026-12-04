@@ -8,8 +8,11 @@
  * (`kortix config push`) in the push report. A push that changes only paths
  * that are not config lands. A push with one refused ref moves no ref.
  *
- * It fails closed: a push the proxy cannot check (over the size it reads, or
- * a pack it cannot read) is refused with its own reason. With the flag off,
+ * The default branch is the guard: a push that moves it and that the proxy
+ * cannot check (over the size or the refs it reads, or a pack it cannot
+ * read) is refused with its own reason. Other refs are best effort: such a
+ * push is forwarded unchecked. A push that names one ref twice is refused
+ * before any other check. With the flag off,
  * or the flag on and no volume head, every push reaches git as before. The
  * commit writer and the merge have their own files:
  * `integration-config-volume-write-refusal.test.ts` and
@@ -256,7 +259,7 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     const before = tipOf(w.bare, 'session-own');
     const pushed = await gitPush(w, withMain(w, 'session-own', 'rebase', ['skills/own/SKILL.md']), '+HEAD:refs/heads/session-own');
     expect(pushed.ok).toBe(false);
-    expect(pushed.output).toContain(`${SERVED}: this workspace keeps its config on its config volume; change config with ${CONFIG_PUSH} (refused: skills/own/SKILL.md)`);
+    expect(pushed.output).toContain(`${SERVED}: config is on the config volume; use ${CONFIG_PUSH}, or rebase onto the current main if not your change (refused: skills/own/SKILL.md)`);
     expect(tipOf(w.bare, 'session-own')).toBe(before);
   });
 
@@ -275,7 +278,7 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     const before = tipOf(w.bare, 'session-stale');
     const refused = await gitPush(w, work, '+HEAD:refs/heads/session-stale');
     expect(refused.ok).toBe(false);
-    expect(refused.output).toContain(`${CONFIG_PUSH} (refused: kortix.yaml)`);
+    expect(refused.output).toContain(`${CONFIG_PUSH}, or rebase onto the current main if not your change (refused: kortix.yaml)`);
     expect(tipOf(w.bare, 'session-stale')).toBe(before);
 
     // Rebased onto the current main, the same branch lands.
@@ -321,14 +324,12 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
   });
 
   /**
-   * A receive-pack request that creates `ref` (or moves main from its tip)
-   * with `pack` after the commands, sent to the app. The report-status text
-   * of the answer.
+   * A receive-pack request with `lines` as its commands (the first carries
+   * the capabilities) and `pack` after them, sent to the app. The
+   * report-status text of the answer.
    */
-  async function rawPush(w: Workspace, ref: string, pack: Uint8Array): Promise<{ status: number; report: string }> {
-    const old = ref === 'refs/heads/main' ? tipOf(w.bare) : '0'.repeat(40);
-    const command = `${old} ${'1'.repeat(40)} ${ref}\0report-status\n`;
-    const commands = `${(command.length + 4).toString(16).padStart(4, '0')}${command}0000`;
+  async function rawCommands(w: Workspace, lines: string[], pack: Uint8Array): Promise<{ status: number; report: string }> {
+    const commands = lines.map((l) => `${(Buffer.byteLength(l) + 4).toString(16).padStart(4, '0')}${l}`).join('') + '0000';
     const res = await app.request(`/v1/git/${w.projectId}.git/git-receive-pack`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${w.token}`, 'Content-Type': 'application/x-git-receive-pack-request' },
@@ -337,23 +338,29 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     return { status: res.status, report: await res.text() };
   }
 
+  /** A push that creates `ref` (or moves main from its tip) to a made-up commit, with `pack` after the command. */
+  const rawPush = (w: Workspace, ref: string, pack: Uint8Array) =>
+    rawCommands(w, [`${ref === 'refs/heads/main' ? tipOf(w.bare) : '0'.repeat(40)} ${'1'.repeat(40)} ${ref}\0report-status\n`], pack);
+
   /** A pack that names one object and holds none: it does not index, so the proxy cannot read the paths a push changes. */
   const UNREADABLE_PACK = Buffer.from([...Buffer.from('PACK'), 0, 0, 0, 2, 0, 0, 0, 1]);
+  /** 33 MiB: more than MAX_CHECKED_PUSH_BYTES (32 MiB). */
+  const BIG_PACK = Buffer.concat([Buffer.from('PACK'), Buffer.alloc(33 * 1024 * 1024)]);
 
-  test(`flag on: a push the proxy cannot read (its pack does not index) is refused (${SERVED}); flag off forwards it to git`, async () => {
+  test(`flag on: a push of main the proxy cannot read (its pack does not index) is refused (${SERVED}); a session branch is forwarded; flag off forwards main`, async () => {
     const on = await workspace('on', { over: 'http' });
     const before = tipOf(on.bare);
-    for (const ref of ['refs/heads/main', 'refs/heads/session-unreadable']) {
-      const refused = await rawPush(on, ref, UNREADABLE_PACK);
-      expect(refused.status).toBe(200);
-      expect(refused.report).toContain(`ng ${ref} ${SERVED}`);
-      expect(refused.report).toContain('could not read this push');
-      expect(refused.report).toContain(CONFIG_PUSH);
-    }
+    const refused = await rawPush(on, 'refs/heads/main', UNREADABLE_PACK);
+    expect(refused.status).toBe(200);
+    expect(refused.report).toContain(`ng refs/heads/main ${SERVED}: the proxy could not check this push of main for config changes`);
     expect(tipOf(on.bare)).toBe(before);
+
+    // A session branch is best effort: forwarded unchecked, and git refuses the pack itself.
+    const session = await rawPush(on, 'refs/heads/session-unreadable', UNREADABLE_PACK);
+    expect(session.report).not.toContain(SERVED);
+    expect(session.report).toContain('ng refs/heads/session-unreadable');
     expect(hasBranch(on, 'session-unreadable')).toBe(false);
 
-    // The same push with the flag off reaches git, which refuses the pack itself.
     const off = await workspace('off', { over: 'http' });
     const offBefore = tipOf(off.bare);
     const forwarded = await rawPush(off, 'refs/heads/main', UNREADABLE_PACK);
@@ -362,15 +369,76 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     expect(tipOf(off.bare)).toBe(offBefore);
   });
 
-  test(`flag on: a session-branch push over the size the proxy reads is refused with its own reason (${SERVED})`, async () => {
+  test(`flag on: a push over the size the proxy reads is refused on main with its own reason (${SERVED}) and forwarded on a session branch`, async () => {
     const w = await workspace('on', { over: 'http' });
-    // 33 MiB: more than MAX_CHECKED_PUSH_BYTES (32 MiB).
-    const big = Buffer.concat([Buffer.from('PACK'), Buffer.alloc(33 * 1024 * 1024)]);
-    const refused = await rawPush(w, 'refs/heads/session-big', big);
+    const before = tipOf(w.bare);
+    const refused = await rawPush(w, 'refs/heads/main', BIG_PACK);
     expect(refused.status).toBe(200);
-    expect(refused.report).toContain(`ng refs/heads/session-big ${SERVED}`);
-    expect(refused.report).toContain('over the 32 MiB');
-    expect(refused.report).toContain(CONFIG_PUSH);
+    expect(refused.report).toContain(`ng refs/heads/main ${SERVED}: this push moves main and is over the 32 MiB`);
+    expect(tipOf(w.bare)).toBe(before);
+
+    // Forwarded unchecked: git reads the made-up pack and refuses it itself.
+    const session = await rawPush(w, 'refs/heads/session-big', BIG_PACK);
+    expect(session.report).not.toContain(SERVED);
+    expect(session.report).toContain('ng refs/heads/session-big');
     expect(hasBranch(w, 'session-big')).toBe(false);
+  });
+
+  test('a push that names one ref twice is refused whole before any other check', async () => {
+    const w = await workspace('on', { over: 'http' });
+    const before = tipOf(w.bare);
+    const one = '1'.repeat(40);
+    const twice = await rawCommands(w, [`${before} ${one} refs/heads/main\0report-status\n`, `${one} ${'2'.repeat(40)} refs/heads/main\n`], UNREADABLE_PACK);
+    expect(twice.status).toBe(200);
+    expect(twice.report).toContain('ng refs/heads/main this push names refs/heads/main more than once; push each ref once');
+    expect(tipOf(w.bare)).toBe(before);
+  });
+
+  test('flag on: a NEW session branch from an older main, after main moved with a config change, pushing content only, is forwarded', async () => {
+    const w = await workspace('on', { over: 'http' });
+    const work = checkout(w, []);
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    // `work` still sits on the older main: the new branch's merge base with main.
+    mkdirSync(join(work, 'notes'), { recursive: true });
+    writeFileSync(join(work, 'notes', 'new.txt'), 'new\n');
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'content on an older main');
+    const pushed = await gitPush(w, work, 'HEAD:refs/heads/session-older');
+    expect(pushed).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'notes/new.txt', 'session-older')).toBe('new');
+  });
+
+  /** A clone of main with `n` branches, each one commit that writes `path` (distinct tips), plus `extra` refspecs. */
+  function manyBranches(w: Workspace, n: number, path: string): { work: string; refspecs: string[] } {
+    const work = checkout(w, []);
+    const refspecs: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      git(work, 'checkout', '-q', '-B', `many-${i}`, 'origin/main');
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), `synthetic ${i}\n`);
+      git(work, 'add', '.');
+      git(work, 'commit', '-q', '-m', `many ${i}`);
+      refspecs.push(`refs/heads/many-${i}:refs/heads/many-${i}`);
+    }
+    return { work, refspecs };
+  }
+
+  test('flag on: over 16 distinct moved refs: forwarded unchecked when main does not move, refused when it does', async () => {
+    const w = await workspace('on', { over: 'http' });
+    const { work, refspecs } = manyBranches(w, 17, 'skills/many/SKILL.md');
+    const forwarded = await gitPush(w, work, ...refspecs);
+    expect(forwarded).toMatchObject({ ok: true });
+    expect(hasBranch(w, 'many-16')).toBe(true);
+
+    const before = tipOf(w.bare);
+    const withMain = manyBranches(w, 16, 'notes/many.txt');
+    git(withMain.work, 'checkout', '-q', '-B', 'main-move', 'origin/main');
+    writeFileSync(join(withMain.work, 'notes-main.txt'), 'main\n');
+    git(withMain.work, 'add', '.');
+    git(withMain.work, 'commit', '-q', '-m', 'main');
+    const refused = await gitPush(w, withMain.work, '--force', ...withMain.refspecs, 'refs/heads/main-move:refs/heads/main');
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain('more than the proxy checks for config changes; push main on its own');
+    expect(tipOf(w.bare)).toBe(before);
   });
 });

@@ -50,6 +50,14 @@ describe('configPathClass', () => {
     });
   });
 
+  test('a path that IS a fixed folder name (a file, symlink or gitlink named agents, skills, …) is a convention path', () => {
+    const exact = ['agents', 'skills', 'workflows', 'tools', 'evals', 'prompts', 'commands', 'connectors', 'triggers', 'harnesses/opencode', '.kortix/opencode'];
+    expect(classes(exact)).toEqual(Object.fromEntries(exact.map((p) => [p, 'convention'])));
+    expect(exact.every((p) => isConfigPath(p))).toBe(true);
+    // A longer name that only starts like one is not.
+    expect(notConfig(['agents2', 'skills.md', 'tools-old', 'harnesses/opencode2'])).toEqual([]);
+  });
+
   test('no reader needs a root yaml, a Dockerfile, or any other file that nothing names', () => {
     expect(
       notConfig([

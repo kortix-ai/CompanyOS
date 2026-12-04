@@ -101,13 +101,16 @@ let servedRule: { projectId: string; rules: { manifestPath: string } | null } | 
 let changedPaths: Map<string, string[]> | null = new Map();
 /** Every path read the gate asked for, as the refs it named. */
 let pathReads: string[][] = [];
+/** The ref updates of every path read, as the stand-in received them. */
+let pathReadUpdates: Array<Array<{ ref: string; oldSha: string; newSha: string }>> = [];
 const realSurface = await import('../projects/surface');
 mock.module('../projects/surface', () => ({
   ...realSurface,
   markForeignSessionBranchPush: async () => 0,
   servedConfigWriteRule: async () => servedRule,
-  pushedChangedPathsByRef: async (_project: unknown, updates: Array<{ ref: string }>) => {
+  pushedChangedPathsByRef: async (_project: unknown, updates: Array<{ ref: string; oldSha: string; newSha: string }>) => {
     pathReads.push(updates.map((u) => u.ref));
+    pathReadUpdates.push(updates.map(({ ref, oldSha, newSha }) => ({ ref, oldSha, newSha })));
     return changedPaths;
   },
 }));
@@ -119,6 +122,7 @@ mock.module('../projects/lib/git', () => ({
 }));
 
 const { gitProxyApp, __resetGitProxyMemosForTests } = await import('./index');
+const { parseReceivePackCommands } = await import('./receive-pack');
 
 const pkt = (s: string) => (Buffer.byteLength(s, 'utf8') + 4).toString(16).padStart(4, '0') + s;
 /** Stand-in tip for every ref the fake upstream advertises. */
@@ -166,10 +170,9 @@ beforeAll(async () => {
       }
       lockHeldAtUpstream.push(lockHeld);
       if (cutoverDuringPush) currentRepoUrl = 'https://gitlab.com/synthetic/destination.git';
-      const body = Buffer.from(await req.arrayBuffer()).toString('latin1');
-      const refs = [...body.matchAll(/[0-9a-f]{40} [0-9a-f]{40} (refs\/[^\0\n]+)/g)].map(
-        (m) => m[1]!,
-      );
+      // The proxy's own parser: git sends every command after the first without a newline.
+      const parsedBody = parseReceivePackCommands(new Uint8Array(await req.arrayBuffer()));
+      const refs = parsedBody.status === 'ok' ? parsedBody.updates.map((u) => u.ref) : [];
       upstreamReceived.push(...refs);
       const inner = pkt('unpack ok\n') + refs.map((r) => pkt(`ok ${r}\n`)).join('') + '0000';
       const framed = Buffer.concat([
@@ -501,7 +504,60 @@ describe('a workspace served from its config volume', () => {
     servedRule = { projectId: PROJECT_ID, rules: { manifestPath: 'kortix.yaml' } };
     changedPaths = paths ? new Map(Object.entries(paths)) : null;
     pathReads = [];
+    pathReadUpdates = [];
   };
+
+  test("the path read gets the push's real old and new commit of each ref", async () => {
+    principal = { kind: 'session', sessionId: SESSION_ID, branch: SESSION_ID, userId: 'user-1', tokenId: 'tok-1' };
+    serve({ [own]: ['notes.md'] });
+    const head = (await git(['rev-parse', 'HEAD'])).output.trim();
+    const { code } = await push('--force', 'origin', `HEAD:${own}`);
+    expect(code).toBe(0);
+    // The fake upstream advertises REMOTE_SHA for the session's branch: git sends it as the old tip.
+    expect(pathReadUpdates).toEqual([[{ ref: own, oldSha: REMOTE_SHA, newSha: head }]]);
+  });
+
+  /** `n` commits on top of HEAD that HEAD does not move to (`git commit-tree`): distinct new tips for one push. */
+  async function distinctTips(n: number): Promise<string[]> {
+    const tips: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const made = await git(['-c', 'user.email=t@k.ai', '-c', 'user.name=t', 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', `tip ${i}`]);
+      tips.push(made.output.trim());
+    }
+    return tips;
+  }
+
+  test('17 refs pushed from one commit read their paths once (deduplicated by old and new commit)', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({});
+    const refspecs = Array.from({ length: 17 }, (_, i) => `HEAD:refs/heads/same-${i}`);
+    const { code } = await push('origin', ...refspecs);
+    expect(code).toBe(0);
+    expect(pathReads).toHaveLength(1);
+    expect(pathReads[0]).toHaveLength(1);
+    expect(upstreamReceived).toHaveLength(17);
+  });
+
+  test('over 16 distinct moved refs and the default branch unmoved: forwarded with no pack read and no path read', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({});
+    const tips = await distinctTips(17);
+    const { code } = await push('origin', ...tips.map((sha, i) => `${sha}:refs/heads/many-${i}`));
+    expect(code).toBe(0);
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toHaveLength(17);
+  });
+
+  test('over 16 distinct moved refs with the default branch among them: refused with its own reason and no path read', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({});
+    const tips = await distinctTips(16);
+    const { code, output } = await push('--force', 'origin', ...tips.map((sha, i) => `${sha}:refs/heads/many-${i}`), `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(code).not.toBe(0);
+    expect(output).toContain('more than the proxy checks for config changes; push main on its own');
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toEqual([]);
+  });
 
   test("refuses a session's push of its own branch that changes kortix.yaml, naming `kortix config push`", async () => {
     principal = { kind: 'session', sessionId: SESSION_ID, branch: SESSION_ID, userId: 'user-1', tokenId: 'tok-1' };
@@ -510,7 +566,7 @@ describe('a workspace served from its config volume', () => {
     expect(code).not.toBe(0);
     expect(output).toContain('[remote rejected]');
     expect(output).toContain('served_from_config_volume');
-    expect(output).toContain('"kortix config push" (refused: kortix.yaml)');
+    expect(output).toContain('"kortix config push", or rebase onto the current main if not your change (refused: kortix.yaml)');
     expect(pathReads).toEqual([[own]]);
     expect(upstreamReceived).toEqual([]);
   });
@@ -545,13 +601,17 @@ describe('a workspace served from its config volume', () => {
     expect(upstreamReceived).toEqual([]);
   });
 
-  test('refuses a push whose paths could not be read, with a reason that says so', async () => {
+  test('paths that could not be read: a push of the default branch is refused with a reason that says so; a push of another branch is forwarded', async () => {
     principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
     serve(null);
-    const { code, output } = await push('--force', 'origin', 'HEAD:refs/heads/feature');
-    expect(code).not.toBe(0);
-    expect(output).toContain('could not read this push');
+    const refused = await push('--force', 'origin', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(refused.code).not.toBe(0);
+    expect(refused.output).toContain('could not check this push of main');
     expect(upstreamReceived).toEqual([]);
+
+    const forwarded = await push('--force', 'origin', 'HEAD:refs/heads/feature');
+    expect(forwarded.code).toBe(0);
+    expect(upstreamReceived).toEqual(['refs/heads/feature']);
   });
 
   test('forwards a push that only deletes a branch, without reading paths', async () => {
@@ -572,5 +632,39 @@ describe('a workspace served from its config volume', () => {
     expect(code).toBe(0);
     expect(pathReads).toEqual([]);
     expect(upstreamReceived).toEqual([own]);
+  });
+});
+
+// A git client never names one ref twice in a push. A request that does is
+// refused whole, on every workspace, before any other check: an upstream that
+// applies the commands one by one would otherwise land both.
+describe('a push that names one ref twice', () => {
+  beforeAll(() => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    agentGrant = null;
+    iamAllowsHuman = true;
+    servedRule = null;
+  });
+
+  async function rawPush(lines: string[]): Promise<{ status: number; report: string }> {
+    upstreamReceived = [];
+    __resetGitProxyMemosForTests();
+    const body = lines.map((l) => pkt(l)).join('') + '0000';
+    const basic = Buffer.from('x-access-token:kortix_test_token').toString('base64');
+    const res = await fetch(`${proxyBase}/git-receive-pack`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-git-receive-pack-request' },
+      body: Buffer.concat([Buffer.from(body, 'latin1'), Buffer.from('PACK'), Buffer.from([0, 0, 0, 2, 0, 0, 0, 0])]),
+    });
+    return { status: res.status, report: await res.text() };
+  }
+
+  test('is refused whole, nothing forwarded, on a workspace git serves', async () => {
+    const one = '1'.repeat(40);
+    const two = '2'.repeat(40);
+    const { status, report } = await rawPush([`${REMOTE_SHA} ${one} refs/heads/main\0report-status\n`, `${one} ${two} refs/heads/main\n`]);
+    expect(status).toBe(200);
+    expect(report).toContain('ng refs/heads/main this push names refs/heads/main more than once; push each ref once');
+    expect(upstreamReceived).toEqual([]);
   });
 });

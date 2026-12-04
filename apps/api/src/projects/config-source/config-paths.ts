@@ -13,7 +13,8 @@
  * - `convention`: the root `AGENTS.md` and `CLAUDE.md`, and every file under
  *   the fixed folders `agents/`, `skills/`, `workflows/`, `tools/`, `evals/`,
  *   `prompts/`, `commands/`, `connectors/`, `triggers/` and the legacy harness
- *   folders `harnesses/opencode/` and `.kortix/opencode/`.
+ *   folders `harnesses/opencode/` and `.kortix/opencode/`, and a path that is
+ *   one of those folder names itself (a file, symlink or gitlink).
  * - `reference`: a file, or every file under a folder, that the manifest or
  *   a row of the workspace names ({@link ConfigReferences}). The git half of
  *   the import (`git-import.ts`) collects them with each reader's own
@@ -116,7 +117,9 @@ export function configPathClass(path: string, rules: ConfigPathRules = {}): Conf
   const p = relative(path);
   if (!p) return null;
   if (manifestNames(rules.manifestPath).includes(p)) return 'manifest';
-  if (ROOT_FILES.has(p) || CONFIG_FOLDERS.some((folder) => p.startsWith(folder))) return 'convention';
+  // A path that IS a fixed folder's name (a file, symlink or gitlink named
+  // `agents`, `skills`, …) is config too: it stands where a reader looks.
+  if (ROOT_FILES.has(p) || CONFIG_FOLDERS.some((folder) => p.startsWith(folder) || p === folder.slice(0, -1))) return 'convention';
   const refs = rules.references ?? NO_CONFIG_REFERENCES;
   if (refs.files.has(p) || refs.folders.some((folder) => p.startsWith(`${folder}/`))) return 'reference';
   if (rules.closure?.has(p)) return 'closure';

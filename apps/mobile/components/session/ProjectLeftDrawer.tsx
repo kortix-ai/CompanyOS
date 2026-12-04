@@ -497,9 +497,15 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Shared and Automated wait too once the drawer wants them: their rows feed
   // Needs you at the top, so a late answer would push the list down. A read
   // paused offline does not hold the drawer: it may wait for a network for good.
+  // Once the list has shown, a side read that resumes (back online) does not
+  // hide it again behind the loader.
   const sideFirstRead = (query: typeof shared) => query.isPending && query.fetchStatus !== 'paused';
+  const [listShown, setListShown] = useState(false);
   const sessionsLoading =
-    projectSessionsPending || pinned.isPending || (sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
+    projectSessionsPending ||
+    pinned.isPending ||
+    (!listShown && sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
+  if (!sessionsLoading && !listShown) setListShown(true);
   // A side section with no row to show has no header, so no Show more: when
   // its loaded rows all sit in an earlier section or in Needs you and it has
   // a next page, read on once on its own (the same bounded read).

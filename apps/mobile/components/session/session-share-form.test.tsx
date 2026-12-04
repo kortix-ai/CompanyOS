@@ -1,7 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
-// @ts-ignore -- this app has no @types/react-test-renderer
-import { act, create } from 'react-test-renderer';
+import type { ProjectSession } from '@kortix/sdk';
 
 // The mobile Share view (KRTX-5414): Copy link and Share… hand out the
 // session's web link and never touch its access; the access options follow
@@ -9,7 +8,18 @@ import { act, create } from 'react-test-renderer';
 // link group, the shared access rule. Stubbed: React Native, the clipboard,
 // the rows (captured), the API client, React Query.
 
-const host = (name: string) => ({ children, ...props }: any) => React.createElement(name, props, children);
+// `react-test-renderer` ships no types in this workspace: type the part this test uses.
+type TestNode = { props: Record<string, unknown> };
+type ReactTestRenderer = {
+  root: { findByType: (type: string) => TestNode; findAllByType: (type: string) => TestNode[] };
+};
+const { act, create } = require('react-test-renderer') as {
+  act: (fn: () => void | Promise<void>) => Promise<void>;
+  create: (element: React.ReactElement) => ReactTestRenderer;
+};
+
+type HostProps = React.PropsWithChildren<Record<string, unknown>>;
+const host = (name: string) => ({ children, ...props }: HostProps) => React.createElement(name, props, children);
 
 type Row = { label: string; checked?: boolean; disabled?: boolean; onPress?: () => unknown };
 let rows: Row[] = [];
@@ -55,7 +65,7 @@ mock.module('@tanstack/react-query', () => ({
 
 let SessionShareForm: typeof import('./SessionShareForm').SessionShareForm;
 beforeAll(async () => {
-  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   SessionShareForm = (await import('./SessionShareForm')).SessionShareForm;
 });
 beforeEach(() => {
@@ -65,7 +75,7 @@ beforeEach(() => {
   sharingCalls = [];
 });
 
-const session = (over: Record<string, unknown> = {}) =>
+const session = (over: Partial<ProjectSession> = {}): ProjectSession =>
   ({
     session_id: 's-1',
     is_owner: true,
@@ -74,13 +84,15 @@ const session = (over: Record<string, unknown> = {}) =>
     visibility: 'private',
     sharing: { mode: 'private', ownerId: '' },
     ...over,
-  }) as any;
+  }) as Partial<ProjectSession> as ProjectSession;
 
-function render(over: Record<string, unknown> = {}) {
-  let tree: any;
-  act(() => {
-    tree = create(<SessionShareForm projectId="p-1" session={session(over)} onDone={() => {}} />);
+function render(over: Partial<ProjectSession> = {}) {
+  const box: { tree?: ReactTestRenderer } = {};
+  void act(() => {
+    box.tree = create(<SessionShareForm projectId="p-1" session={session(over)} onDone={() => {}} />);
   });
+  const tree = box.tree;
+  if (!tree) throw new Error('SessionShareForm did not render');
   const row = (label: string) => rows.find((r) => r.label === label);
   return { tree, row, labels: rows.map((r) => r.label) };
 }
@@ -123,7 +135,7 @@ describe('SessionShareForm', () => {
   test('saving members keeps the group grants', async () => {
     const { tree } = render({ visibility: 'restricted', sharing: { mode: 'members', memberIds: ['u-1'], groupIds: ['g-1'] } });
     await act(async () => {
-      await tree.root.findByType('Button').props.onPress();
+      await (tree.root.findByType('Button').props.onPress as () => Promise<void>)();
     });
     expect(sharingCalls).toEqual([['p-1', 's-1', { mode: 'members', memberIds: ['u-1'], groupIds: ['g-1'] }]]);
   });

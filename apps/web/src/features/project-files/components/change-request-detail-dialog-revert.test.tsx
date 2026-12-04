@@ -206,6 +206,26 @@ describe('Revert', () => {
     expect(labels('[role="dialog"]')).not.toContain('Revert');
   });
 
+  test('a viewer who may not revert gets no footer bar at all, not an empty one', () => {
+    // The footer bar holds only Revert on a merged request.
+    const footerBars = () =>
+      [...document.querySelectorAll('[role="dialog"] div')].filter(
+        (div) => div.classList.contains('border-t') && div.classList.contains('bg-sidebar/95'),
+      );
+    mount(READER, MERGED_AUTO);
+    expect(footerBars()).toHaveLength(0);
+    act(() => root?.unmount());
+    document.body.innerHTML = '';
+    mount(MANAGER, REVERTED);
+    expect(footerBars()).toHaveLength(0);
+    act(() => root?.unmount());
+    document.body.innerHTML = '';
+    // A manager on a merged request gets the bar, with Revert in it.
+    mount(MANAGER, MERGED_AUTO);
+    expect(footerBars()).toHaveLength(1);
+    expect(footerBars()[0].textContent).toContain('Revert');
+  });
+
   test('an already reverted request offers no Revert, even to a manager', () => {
     mount(MANAGER, REVERTED);
     expect(labels('[role="dialog"]')).not.toContain('Revert');

@@ -182,9 +182,9 @@ test('a 403 refusal keeps the server message', async () => {
 
 // An open detail (Review pane, dialog, link card) reads the request again by
 // itself: often while it is open (a push, a conflict, auto-merge change it),
-// now and then while it is merged and not reverted (a revert or a reopen can
-// come from another person or an agent), and never once it is reverted or
-// closed. Before the first read, and after a failed one, it polls.
+// now and then while it is merged and not reverted (another person or an
+// agent can revert it) or closed (they can reopen it), and never once it is
+// reverted. Before the first answer, and after a failed first read, it polls.
 test('the detail polls by the request\'s state', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Probe() {
@@ -209,8 +209,8 @@ test('the detail polls by the request\'s state', async () => {
   expect(intervalFor(undefined)).toBe(8_000);
   expect(intervalFor({ change_request: { ...merged, status: 'open' } })).toBe(8_000);
   expect(intervalFor({ change_request: merged })).toBe(60_000);
+  expect(intervalFor({ change_request: { ...merged, status: 'closed' } })).toBe(60_000);
   expect(intervalFor({ change_request: reverted })).toBe(false);
-  expect(intervalFor({ change_request: { ...merged, status: 'closed' } })).toBe(false);
   await act(async () => renderer?.unmount());
   client.clear();
 });

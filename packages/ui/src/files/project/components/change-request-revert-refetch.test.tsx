@@ -148,6 +148,17 @@ const click = (scope: ParentNode | null, label: string) => {
 };
 const alertDialog = () => document.querySelector('[role="alertdialog"]');
 
+/**
+ * The request reads reverted now, so the dialog's Revert sends nothing: a
+ * second click would only get the same 409.
+ */
+function expectConfirmDisabled() {
+  const confirm = buttons(alertDialog()!).find((b) => b.textContent?.trim() === 'Revert');
+  expect(confirm?.disabled).toBe(true);
+  act(() => confirm?.click());
+  expect(calls.filter((c) => c.startsWith('POST ')).length).toBe(1);
+}
+
 /** Revert, confirm, the 409, the read that comes back reverted. */
 async function revertRefusedThenRead() {
   click(document.body, 'Revert');
@@ -167,6 +178,7 @@ describe('a refused revert keeps its message after the request reads reverted', 
     expect(document.body.textContent).toContain('Reverted in commit 9f8e7d6.');
     // The confirm dialog and the server's message stay.
     expect(alertDialog()?.textContent ?? '(no confirm dialog on screen)').toContain(REFUSAL);
+    expectConfirmDisabled();
   });
 
   test('the Review detail pane', async () => {
@@ -181,5 +193,6 @@ describe('a refused revert keeps its message after the request reads reverted', 
     await revertRefusedThenRead();
     expect(document.body.textContent).toContain('Reverted in commit 9f8e7d6.');
     expect(alertDialog()?.textContent ?? '(no confirm dialog on screen)').toContain(REFUSAL);
+    expectConfirmDisabled();
   });
 });

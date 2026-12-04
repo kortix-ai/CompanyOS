@@ -84,6 +84,9 @@ export function ChangeRequestRevertButton({ cr, canRevert, size, renderTrigger }
         confirmLabel={t('revert')}
         onConfirm={onConfirm}
         isPending={revert.isPending}
+        // The read after a refusal can show the request reverted by another
+        // person: the message stays, and a second click sends nothing.
+        confirmDisabled={!canRevert}
       />
     </>
   );

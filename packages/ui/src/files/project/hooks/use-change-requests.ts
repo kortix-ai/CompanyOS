@@ -251,14 +251,16 @@ export function useSessionChangeRequests(
  * - No data yet (the first read has not answered, or it failed): 8 s.
  * - Open: 8 s. A push, a conflict or an auto-merge run changes it often.
  * - Merged and not reverted: 60 s. Another person or an agent can revert it
- *   or open it again; that is rare, so a slow read is enough.
- * - Reverted or closed: never. Nothing changes it without a write here,
- *   and a write here invalidates it.
+ *   from another client; that is rare, so a slow read is enough.
+ * - Closed: 60 s. Another client can reopen it (the reopen route takes only
+ *   a closed request).
+ * - Reverted: never. A revert happens once, and nothing reopens a merged
+ *   request.
  */
 function changeRequestPollMs(cr: ChangeRequest | undefined): number | false {
   if (!cr || cr.status === 'open') return 8_000;
-  if (cr.status === 'merged' && !cr.revert) return 60_000;
-  return false;
+  if (cr.status === 'merged' && cr.revert) return false;
+  return 60_000;
 }
 
 export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {

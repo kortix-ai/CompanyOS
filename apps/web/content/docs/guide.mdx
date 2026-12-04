@@ -1578,6 +1578,14 @@ Private sessions, private channels and each person's own folder in Drive are pri
 
 A workspace owner can turn on **Admins can open private sessions, channels and folders** under **Workspace settings** → **Settings** → **Security**. Then workspace owners and admins can open all of them and manage people's own logins. It is off by default, and only an owner can change it. Each change and each open is in the audit log.
 
+In another person's private session, this setting lets an admin read the chat and nothing more:
+
+- The admin reads the session, its messages and its log.
+- The admin cannot send a message, answer a question, or fork or start the session.
+- The admin cannot open the session's computer, files, terminal or preview.
+- The admin cannot share the session, or share or write the instructions of a private Space they did not create.
+- The admin can still rename, stop, restart or delete the session.
+
 ### EU data boundary
 
 The EU data boundary keeps a workspace's sandboxes and files inside the European Union. Owners and admins turn it on under **Workspace settings** → **Settings** → **Security** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.

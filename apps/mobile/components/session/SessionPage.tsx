@@ -20,6 +20,7 @@ import {
   Animated,
   Easing,
   Platform,
+  Pressable,
   RefreshControl,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
@@ -42,6 +43,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -77,7 +79,7 @@ import { playSound } from '@/lib/sounds';
 import { ReviewDetailSheet, type ReviewDetailSheetRef } from '@/components/review/ReviewDetailSheet';
 import { requestPushPermissionOnce } from '@/lib/notifications/registration';
 import { Icon } from '@/components/ui/icon';
-import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
+import { MOTION, THEME } from '@/lib/utils/theme';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 
@@ -611,10 +613,15 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const setQueueRows = useCallback((prompts: SessionPrompt[]) => {
     setQueuedMessages((prev) => (JSON.stringify(prev) === JSON.stringify(prompts) ? prev : prompts));
   }, []);
+  // The session the queue belongs to now. A read for a session the page has
+  // left (a fast A→B swap) lands late: its rows are A's, not B's.
+  const queueSessionRef = useRef(projectSessionId);
+  queueSessionRef.current = projectSessionId;
   const refreshQueue = useCallback(async () => {
     if (!projectId || !projectSessionId) { setQueueRows(EMPTY_PROMPTS); return; }
     try {
       const { prompts } = await listSessionPrompts(projectId, projectSessionId);
+      if (queueSessionRef.current !== projectSessionId) return;
       setQueueRows(prompts);
     } catch (error) {
       log.error('[SessionPage] Could not read prompt inbox:', error);
@@ -1129,6 +1136,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const handleTextChange = useCallback((t: string) => {
     inputTextRef.current = t;
   }, []);
+  // A thread swap mounts a new composer: the old thread's text is not this
+  // one's. Reset during render, before the new composer's effects report its text.
+  const inputTextSessionRef = useRef(sessionId);
+  if (inputTextSessionRef.current !== sessionId) {
+    inputTextSessionRef.current = sessionId;
+    inputTextRef.current = '';
+  }
 
   // Agent names for mention highlighting in user bubbles
   const agentNames = useMemo(() => resolvedAgents.map((a) => a.name), [resolvedAgents]);
@@ -1216,12 +1230,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // The change requests this session opened, each at the end of the turn that
   // opened it (web `anchorOutcomes`; KRTX-1678). The server filters the Review
-  // list to this session's changes (KRTX-2316); the 8 s poll shows a change
-  // the agent opens mid-session.
-  const { data: reviewItems } = useReviewItems(projectId ?? null, {
+  // list to this session's changes (KRTX-2316). Only the agent opens a change
+  // mid-session, so the 8 s poll runs only while a turn runs, and one read
+  // after the turn ends catches a change opened in its last step.
+  const { data: reviewItems, refetch: refetchReviewItems } = useReviewItems(projectId ?? null, {
     query: { sessionId: projectSessionId, kind: 'change', limit: SESSION_CHANGES_LIMIT },
     enabled: Boolean(projectSessionId),
+    poll: isBusy,
   });
+  const reviewWasBusyRef = useRef(isBusy);
+  useEffect(() => {
+    const wasBusy = reviewWasBusyRef.current;
+    reviewWasBusyRef.current = isBusy;
+    if (wasBusy && !isBusy && projectSessionId) void refetchReviewItems();
+  }, [isBusy, projectSessionId, refetchReviewItems]);
   const sessionChanges = useMemo(
     () => sessionChangeRequests(reviewItems, projectSessionId),
     [reviewItems, projectSessionId],
@@ -1900,9 +1922,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const handleContentSizeChange = useCallback(
     (_width: number, height: number) => {
       contentHeightRef.current = height;
+      // A reader resting a little above the end sees no scroll event when
+      // the thread grows under them: the chevron is judged here too.
+      if (!followRef.current && viewportHeightRef.current > 0) {
+        updateScrollButton(
+          distanceFromEnd({
+            offset: currentOffsetRef.current,
+            contentHeight: height + extentInsetRef.current,
+            viewportHeight: viewportHeightRef.current,
+          }),
+        );
+      }
       scheduleSettle();
     },
-    [scheduleSettle],
+    [scheduleSettle, updateScrollButton],
   );
 
   // The viewport shrinks when the keyboard opens.
@@ -2457,8 +2490,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         ) : null}
           <SessionChatInput
             // A new field per question: the draft typed before it waits (and
-            // comes back after), and the keyboard stays as it was.
-            key={activeQuestion ? `clarify-${activeQuestion.id}` : 'composer'}
+            // comes back after), and the keyboard stays as it was. A new field
+            // per session too: SessionPage is not remounted on an in-place
+            // thread swap, and a kept field would carry the old thread's text
+            // and attachments into the new one (and save them under its draft
+            // key). The old text is already scheduled under its own key.
+            key={activeQuestion ? `clarify-${activeQuestion.id}` : `composer-${sessionId}`}
             autoFocus={bottomSwap.keepKeyboard}
             inputNativeID={composerInputNativeID}
             onSend={hasQuestion ? handleQuestionClarify : handleSend}
@@ -2741,44 +2778,34 @@ function QueuePanel({
   onSendNow: (id: string) => void;
   isDark: boolean;
 }) {
-  const bgColor = isDark ? withAlpha(THEME.dark.foreground, 0.04) : withAlpha(THEME.light.foreground, 0.03);
-  const borderColor = isDark ? withAlpha(THEME.dark.foreground, 0.08) : withAlpha(THEME.light.foreground, 0.06);
   const mutedText = isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground;
-  const first = messages[0]?.text ?? '';
+  // Collapsed, a failed row would read as waiting: the header counts the
+  // failed rows and previews the first of them instead.
+  const failed = messages.filter((prompt) => prompt.state === 'failed');
+  const headerLabel = queueHeaderLabel(messages.length, expanded ? 0 : failed.length);
+  const preview = queueRowText((failed[0] ?? messages[0])?.text ?? '');
 
   return (
-    <View
-      style={{
-        borderRadius: 12,
-        backgroundColor: bgColor,
-        borderWidth: 1,
-        borderColor,
-        marginBottom: 8,
-        overflow: 'hidden',
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 4 }}>
-        <Button
-          variant="ghost"
-          onPress={onToggle}
-          accessibilityState={{ expanded }}
-          accessibilityLabel={`${queueHeaderLabel(messages.length)}. ${expanded ? 'Hide' : 'Show'} queued messages`}
-          className="h-auto w-auto flex-1 flex-row items-center justify-start gap-2 rounded-none active:opacity-70"
-          style={{ minHeight: 44, paddingLeft: 12, paddingRight: 4, paddingVertical: 10 }}
-        >
-          <Text variant="small" className="leading-5">
-            {queueHeaderLabel(messages.length)}
-          </Text>
-          <Text variant="muted" numberOfLines={1} className="flex-1">
-            {expanded ? '' : first}
-          </Text>
-          {expanded ? (
-            <CaretUpIcon size={14} color={mutedText} />
-          ) : (
-            <CaretDownIcon size={14} color={mutedText} />
-          )}
-        </Button>
-      </View>
+    <View className="mb-2 overflow-hidden rounded-xl bg-secondary">
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={`${headerLabel}. ${expanded ? 'Hide' : 'Show'} queued messages`}
+        className="min-h-11 flex-row items-center gap-2 py-2.5 pl-3 pr-4 active:opacity-70"
+      >
+        <Text variant="small" className="leading-5">
+          {headerLabel}
+        </Text>
+        <Text variant="muted" numberOfLines={1} className="flex-1">
+          {expanded ? '' : preview}
+        </Text>
+        {expanded ? (
+          <CaretUpIcon size={14} color={mutedText} />
+        ) : (
+          <CaretDownIcon size={14} color={mutedText} />
+        )}
+      </Pressable>
 
       {expanded && messages.length > 0 && (
         <View style={{ maxHeight: 176 }}>
@@ -2786,8 +2813,9 @@ function QueuePanel({
             {messages.map((qm) => {
               const actions = actionsOf?.(qm) ?? { own: true, removable: true };
               return (
+              <React.Fragment key={qm.prompt_id}>
+              <Separator />
               <View
-                key={qm.prompt_id}
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
@@ -2795,8 +2823,6 @@ function QueuePanel({
                   paddingLeft: 12,
                   paddingRight: 4,
                   paddingVertical: 2,
-                  borderTopWidth: 1,
-                  borderTopColor: borderColor,
                 }}
               >
                 {(() => {
@@ -2839,6 +2865,7 @@ function QueuePanel({
                   </Button>
                 )}
               </View>
+              </React.Fragment>
               );
             })}
           </ScrollView>

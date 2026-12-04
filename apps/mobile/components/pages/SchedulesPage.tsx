@@ -18,6 +18,7 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useColorScheme } from 'nativewind';
+import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { TRIGGER_CONTROL_ACTIONS, triggerControlsFrom } from '@kortix/sdk';
@@ -69,7 +70,9 @@ export function SchedulesPage({
   const addSheetRef = React.useRef<BottomSheetModal>(null);
   const detailSheetRef = React.useRef<BottomSheetModal>(null);
 
-  const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId);
+  // Polls only while this page is on screen (and a trigger is active).
+  const focused = useIsFocused();
+  const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId, { poll: focused });
   const controls = triggerControlsFrom(useCans({ projectId }, TRIGGER_CONTROL_ACTIONS));
 
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;

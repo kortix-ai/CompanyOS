@@ -8,6 +8,11 @@
  * either platform (PHPicker / Android photo picker). The camera does:
  * `onCameraDenied` fires when the user has refused it.
  *
+ * A photo or camera shot longer than `MAX_IMAGE_EDGE` on its long edge is
+ * scaled down to it before `onPick` (`downscaleImageAsset`): a full-size
+ * phone photo is several MB to upload for no visible gain. A GIF, a small
+ * image, or any manipulator failure keeps the original.
+ *
  * If Android kills the host activity mid-pick, this hook's in-flight call
  * never resolves; `useRecoverPendingPick` (`useRecoverPendingPick.ts`)
  * recovers the result on the next mount instead.
@@ -16,6 +21,7 @@ import { useCallback } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
 import { useToast } from '@/components/kortix/toast-provider';
@@ -23,8 +29,10 @@ import {
   documentAssetToFile,
   imageAssetToFile,
   type AttachSourceId,
+  type ImageAssetLike,
 } from '@/lib/session/attach-sources';
 import type { AttachedFile } from '@/lib/session/attachments';
+import { log } from '@/lib/logger';
 
 const OPEN_FAILED: Record<AttachSourceId, string> = {
   camera: 'Unable to open the camera. Try again.',
@@ -32,6 +40,75 @@ const OPEN_FAILED: Record<AttachSourceId, string> = {
   files: 'Unable to open your files. Try again.',
   paste: 'Unable to paste the image. Copy it again, then try again.',
 };
+
+/** The longest edge, in pixels, a picked photo uploads at. */
+export const MAX_IMAGE_EDGE = 2048;
+/** JPEG quality of a scaled-down photo. */
+const DOWNSCALED_JPEG_QUALITY = 0.85;
+
+/** A picked image with the pixel size the picker reports. */
+export interface SizedImageAsset extends ImageAssetLike {
+  width?: number | null;
+  height?: number | null;
+}
+
+/**
+ * How to scale `asset` down, or null to keep it as it is: a GIF (it may
+ * move), an unknown size, or a long edge at or under `MAX_IMAGE_EDGE`. A PNG
+ * or WebP stays lossless PNG (it may be transparent); anything else becomes
+ * JPEG.
+ */
+export function downscalePlan(
+  asset: SizedImageAsset,
+): { resize: { width: number } | { height: number }; format: 'png' | 'jpeg' } | null {
+  const mime = (asset.mimeType ?? '').toLowerCase();
+  const ext = (asset.fileName ?? asset.uri).split('?')[0].split('.').pop()?.toLowerCase() ?? '';
+  if (mime === 'image/gif' || ext === 'gif') return null;
+  const { width, height } = asset;
+  if (!width || !height || Math.max(width, height) <= MAX_IMAGE_EDGE) return null;
+  const lossless = mime === 'image/png' || mime === 'image/webp' || ext === 'png' || ext === 'webp';
+  return {
+    resize: width >= height ? { width: MAX_IMAGE_EDGE } : { height: MAX_IMAGE_EDGE },
+    format: lossless ? 'png' : 'jpeg',
+  };
+}
+
+/** `name` with the extension of `format` (`IMG_1.HEIC` -> `IMG_1.jpg`). */
+function renamed(name: string | null | undefined, format: 'png' | 'jpeg'): string | undefined {
+  if (!name) return undefined;
+  const base = name.replace(/\.[^./]+$/, '');
+  return `${base}.${format === 'png' ? 'png' : 'jpg'}`;
+}
+
+/** `asset` scaled down per `downscalePlan`; the original on any failure. */
+export async function downscaleImageAsset<T extends SizedImageAsset>(asset: T): Promise<T> {
+  const plan = downscalePlan(asset);
+  if (!plan) return asset;
+  try {
+    const context = ImageManipulator.manipulate(asset.uri).resize(plan.resize);
+    const image = await context.renderAsync();
+    const result = await image.saveAsync(
+      plan.format === 'png'
+        ? { format: SaveFormat.PNG }
+        : { format: SaveFormat.JPEG, compress: DOWNSCALED_JPEG_QUALITY },
+    );
+    context.release?.();
+    image.release?.();
+    return {
+      ...asset,
+      uri: result.uri,
+      width: result.width,
+      height: result.height,
+      mimeType: plan.format === 'png' ? 'image/png' : 'image/jpeg',
+      fileName: renamed(asset.fileName, plan.format) ?? asset.fileName,
+      // The new file's size is not known here; the upload reads it.
+      fileSize: undefined,
+    };
+  } catch (error) {
+    log.warn('[attach] could not scale the image down; attaching the original', error);
+    return asset;
+  }
+}
 
 /**
  * The clipboard's image as a cache file: the attachment pipeline reads a
@@ -71,7 +148,7 @@ export function useAttachmentPicker(
           }
           const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
           if (result.canceled) return;
-          onPick([imageAssetToFile(result.assets[0], `photo_${Date.now()}.jpg`)]);
+          onPick([imageAssetToFile(await downscaleImageAsset(result.assets[0]), `photo_${Date.now()}.jpg`)]);
           return;
         }
 
@@ -82,7 +159,8 @@ export function useAttachmentPicker(
             quality: 0.9,
           });
           if (result.canceled) return;
-          onPick(result.assets.map((asset) => imageAssetToFile(asset)));
+          const assets = await Promise.all(result.assets.map((asset) => downscaleImageAsset(asset)));
+          onPick(assets.map((asset) => imageAssetToFile(asset)));
           return;
         }
 

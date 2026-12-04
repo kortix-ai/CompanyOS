@@ -77,7 +77,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, View, type FlatList } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -122,6 +122,7 @@ import { haptics } from '@/lib/haptics';
 import { useRefetchOnOpen } from '@/components/session/use-refetch-on-open';
 import { useCans, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import { useProject, useProjectSessionsPaged } from '@/lib/projects/hooks';
+import { drawerRunningPollInterval } from '@/lib/projects/poll-policy';
 import { NAV_ACTIONS, REVIEW_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
 import { fetchUntilShownRowsGrow, sessionListState, shouldLoadMoreSessions } from '@/lib/session/session-pages';
 import type { ProjectSession } from '@/lib/projects/projects-client';
@@ -135,6 +136,7 @@ import {
 } from '@/lib/session/project-stack';
 import {
   buildDrawerItems,
+  childCountOf,
   isParentExpanded,
   rootRowsOnly,
   sessionsInView,
@@ -177,6 +179,10 @@ const SHOW_MORE_INSET = 'pl-10';
 const LIST_TOP_FADE_HEIGHT = 24;
 /** The open refetch waits out the drawer's 420ms slide (`DRAWER_OPEN`). */
 const DRAWER_REFETCH_DELAY_MS = 450;
+/** A section header's slop: its 36pt row (12 + 20 + 4) grows to the 44pt target. */
+const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
+/** The open thread's row, scrolled into view on open, sits this far down the list. */
+const ACTIVE_ROW_VIEW_POSITION = 0.3;
 /** Drawer progress at or below this counts as closed (fully off screen). */
 const DRAWER_CLOSED_PROGRESS = 0.01;
 
@@ -599,6 +605,18 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // slide (open is 420ms): a response landing mid-slide re-rendered the list
   // while it moved (Jay, 2026-09-27: "not smooth").
   useRefetchOnOpen(open, refetchAll, DRAWER_REFETCH_DELAY_MS);
+  // Pinned, Shared and Automated do not poll, and the own list polls only
+  // for rows still starting: a running mark would stay after its run ends.
+  // While the open drawer shows a running row, the lists refresh every 10 s.
+  const runningPollMs = useMemo(
+    () => drawerRunningPollInterval(open && isFocused, [...pinnedRows, ...mineRoots, ...sharedRoots, ...automatedRoots]),
+    [open, isFocused, pinnedRows, mineRoots, sharedRoots, automatedRoots]
+  );
+  useEffect(() => {
+    if (!runningPollMs) return;
+    const timer = setInterval(() => void refetchAll(), runningPollMs);
+    return () => clearInterval(timer);
+  }, [runningPollMs, refetchAll]);
   const handleRetrySessions = useCallback(() => {
     haptics.tap();
     void refetchAll();
@@ -758,6 +776,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${item.open ? 'collapse' : 'expand'}`}
             accessibilityState={{ expanded: item.open }}
+            // The 36pt row reaches the 44pt target without a layout change.
+            hitSlop={SECTION_HEADER_HIT_SLOP}
             className={`flex-row items-center gap-1 ${ROW_COLUMN} pb-1 pt-3`}>
             <Text variant="muted" className="pl-4">
               {item.title}
@@ -883,18 +903,34 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             <Text variant="muted" className="px-4 pb-1 pt-3">
               Needs you
             </Text>
-            {needsYouSessions.map((session) => (
-              <DrawerSessionNode
-                key={session.session_id}
-                session={session}
-                shown={session.session_id === activeProjectSessionId}
-                activeRuntimeId={session.session_id === activeProjectSessionId ? activeRuntimeSessionId : null}
-                needsYou={needsYouBySession.get(session.session_id)}
-                onPress={handleOpenProjectSession}
-                onLongPress={onSessionActions}
-                onPressSubsession={handleOpenSubsession}
-              />
-            ))}
+            {needsYouSessions.map((session) => {
+              // A parent here leaves its section, so its sub-agents list
+              // under it here, the same as in a section.
+              const expanded = isExpanded(session);
+              return (
+                <React.Fragment key={session.session_id}>
+                  <DrawerSessionNode
+                    session={session}
+                    shown={session.session_id === activeProjectSessionId}
+                    activeRuntimeId={session.session_id === activeProjectSessionId ? activeRuntimeSessionId : null}
+                    needsYou={needsYouBySession.get(session.session_id)}
+                    expanded={expanded}
+                    onToggleChildren={toggleParent}
+                    onPress={handleOpenProjectSession}
+                    onLongPress={onSessionActions}
+                    onPressSubsession={handleOpenSubsession}
+                  />
+                  {expanded && childCountOf(session) > 0 ? (
+                    <DrawerSessionChildren
+                      projectId={projectId}
+                      parent={session}
+                      renderChild={renderChild}
+                      moreInset={NESTED_SESSION_INDENT}
+                    />
+                  ) : null}
+                </React.Fragment>
+              );
+            })}
           </View>
         ) : null}
         {sessionsListState === 'rows' ? null : stateBlock}
@@ -924,7 +960,68 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       handleOpenProjectSession,
       onSessionActions,
       handleOpenSubsession,
+      isExpanded,
+      toggleParent,
+      renderChild,
+      projectId,
     ]
+  );
+
+  // ── Open thread into view (on open) ──
+  // The drawer keeps its scroll while closed. On open, the open thread's row
+  // (or its parent's, for a sub-agent) is scrolled into view when it sits
+  // outside the visible rows, before the page card slides off it.
+  const listRef = useRef<FlatList<DrawerItem>>(null);
+  const visibleKeysRef = useRef<Set<string> | null>(null);
+  const revealPendingRef = useRef(false);
+  const revealRetriedRef = useRef(false);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const activeIdsRef = useRef({ active: activeProjectSessionId, parent: activeParentSessionId });
+  activeIdsRef.current = { active: activeProjectSessionId, parent: activeParentSessionId };
+  const revealActiveRow = useCallback(() => {
+    const visible = visibleKeysRef.current;
+    const rows = itemsRef.current;
+    // Wait for the list to have rows and to know which of them show.
+    if (!visible || visible.size === 0 || rows.length === 0) return;
+    revealPendingRef.current = false;
+    const { active, parent } = activeIdsRef.current;
+    if (!active) return;
+    const rootIndex = (id: string | null) =>
+      id ? rows.findIndex((item) => item.kind === 'root' && item.session.session_id === id) : -1;
+    let index = rootIndex(active);
+    if (index < 0) index = rootIndex(parent);
+    if (index < 0 || visible.has(drawerItemKey(rows[index]))) return;
+    revealRetriedRef.current = false;
+    listRef.current?.scrollToIndex({ index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false });
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    revealPendingRef.current = true;
+    revealActiveRow();
+  }, [open, revealActiveRow]);
+  useEffect(() => {
+    if (open && revealPendingRef.current) revealActiveRow();
+  }, [open, items, revealActiveRow]);
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ReadonlyArray<{ key: string }> }) => {
+      visibleKeysRef.current = new Set(viewableItems.map((token) => token.key));
+      if (revealPendingRef.current) revealActiveRow();
+    },
+    [revealActiveRow]
+  );
+  // The row is past the rendered window: jump near it by the average row
+  // height, then try once more after that window renders.
+  const onScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+      if (revealRetriedRef.current) return;
+      revealRetriedRef.current = true;
+      requestAnimationFrame(() =>
+        listRef.current?.scrollToIndex({ index: info.index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false })
+      );
+    },
+    []
   );
 
   const handleNewSession = useCallback(() => {
@@ -982,6 +1079,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               mounted, so they stay expanded while the project is open. */}
           <SubsessionTreeMemory>
             <Animated.FlatList
+              ref={listRef}
               style={{ flex: 1 }}
               data={items}
               keyExtractor={drawerItemKey}
@@ -996,6 +1094,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               onEndReachedThreshold={0.6}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={mutedColor} />}
               ListFooterComponent={listFooter}
+              onViewableItemsChanged={onViewableItemsChanged}
+              onScrollToIndexFailed={onScrollToIndexFailed}
+              // Rows that arrive above the visible ones (a session joining
+              // Needs you, a new run, a sub-agent list loading) keep the rows
+              // under the finger in place. Near the top, the list stays at the top.
+              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 8 }}
             />
           </SubsessionTreeMemory>
         </DrawerOpenContext.Provider>

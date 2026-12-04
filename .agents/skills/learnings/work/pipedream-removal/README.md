@@ -1,6 +1,6 @@
 ---
 title: Pipedream removal
-status: step 1 (code) on branch `pipedream-removal`, PR into dev; step 2 (DB migration) waits until step 1 runs in prod
+status: step 1 (code) in PR #13725 into dev; step 2 (DB migration) waits until step 1 runs in prod, tracked in Linear KRTX-5431
 owner: Dimitrije (decisions), agent sessions (build)
 updated: 2026-12-04
 ---

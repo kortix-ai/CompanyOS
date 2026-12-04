@@ -185,7 +185,7 @@ function ImageGenFrame({
     ? { text: image.prompt, model, ...(image.sha256 && { sha256: image.sha256 }) }
     : undefined;
   const openFullScreen =
-    filePath && navigationEnabled
+    filePath && (navigationEnabled || embedded)
       ? () => {
           openPreview(filePath, undefined, caption);
           // Expand after the open, as the file actions' Full screen does: the

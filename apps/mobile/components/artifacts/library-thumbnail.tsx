@@ -135,7 +135,7 @@ export function ArtifactThumbnail({
   const key = artifactPreviewKey(artifact);
   const [snapshot, onSnapshot] = useSnapshot(key);
   return (
-    <Tile icon={icon} snapshot={snapshot}>
+    <Tile icon={icon} snapshot={url ? snapshot : undefined}>
       {!snapshot && live && url && !failed.has(key) ? (
         <ArtifactPreview
           key={key}
@@ -161,9 +161,11 @@ export function AppThumbnail({
 }: PreviewProps & { app: App; projectId: string; icon: AppIcon }) {
   const key = previewKey(app);
   const [snapshot, onSnapshot] = useSnapshot(key);
+  // A picture is shown only while the app may still be previewed.
+  const previewable = appPreviewState(app) === 'live';
   return (
-    <Tile icon={icon} snapshot={snapshot}>
-      {!snapshot && live && appPreviewState(app) === 'live' && !failed.has(key) ? (
+    <Tile icon={icon} snapshot={previewable ? snapshot : undefined}>
+      {!snapshot && live && previewable && !failed.has(key) ? (
         <AppPreview
           key={key}
           id={key}

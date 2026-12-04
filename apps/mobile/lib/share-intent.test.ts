@@ -34,6 +34,14 @@ describe('sharedDraftFromIntent', () => {
     });
   });
 
+  test('an Android share reads the granted content URI, not the resolved path', () => {
+    const draft = sharedDraftFromIntent({
+      files: [{ path: 'file:///storage/emulated/0/DCIM/a.jpg', contentUri: 'content://media/external/images/1', fileName: 'a.jpg', mimeType: 'image/jpeg' }],
+    });
+    expect(draft?.files[0].uri).toBe('content://media/external/images/1');
+    expect(draft?.files[0].name).toBe('a.jpg');
+  });
+
   test('a file without a path is skipped', () => {
     expect(sharedDraftFromIntent({ files: [{ path: null, fileName: 'x.png', mimeType: 'image/png' }] })).toBeNull();
   });

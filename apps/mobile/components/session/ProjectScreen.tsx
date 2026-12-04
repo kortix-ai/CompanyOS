@@ -544,6 +544,7 @@ export function ProjectScreen() {
       isHomeRef.current && (topRouteRef.current === null || topRouteRef.current === PROJECT_HOME_ROUTE),
     shownSessionId,
     openSessionById: handleOpenSessionById,
+    openPending: pushOpen !== null,
   });
 
   // A drawer row (the drawer has already closed itself) that targets one

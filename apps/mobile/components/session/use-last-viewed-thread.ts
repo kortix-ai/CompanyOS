@@ -31,6 +31,7 @@ export function useLastViewedThread({
   isHome,
   shownSessionId,
   openSessionById,
+  openPending,
 }: {
   projectId: string | undefined;
   /** The tab scope is on this project and the screen is focused. */
@@ -40,10 +41,16 @@ export function useLastViewedThread({
   /** The project session on screen (a thread or a connecting session), else null. */
   shownSessionId: string | null;
   openSessionById: (sessionId: string) => void;
+  /**
+   * A notification or link open was pending in this render. The open effect
+   * before this one takes it from the store in the same commit, so the store
+   * alone would no longer show it.
+   */
+  openPending: boolean;
 }) {
   const [decided, setDecided] = useState(false);
-  const latest = useRef({ isHome, openSessionById });
-  latest.current = { isHome, openSessionById };
+  const latest = useRef({ isHome, openSessionById, openPending });
+  latest.current = { isHome, openSessionById, openPending };
 
   useEffect(() => {
     if (decided || !projectId || !ready) return;
@@ -54,7 +61,7 @@ export function useLastViewedThread({
       setDecided(true);
       if (!coldStart) return;
       coldStart = false;
-      if (usePushStore.getState().pendingOpen) return;
+      if (latest.current.openPending || usePushStore.getState().pendingOpen) return;
       if (!latest.current.isHome()) return;
       const sessionId = threadToRestore(useTabStore.getState().lastViewed[projectId], Date.now());
       if (sessionId) latest.current.openSessionById(sessionId);

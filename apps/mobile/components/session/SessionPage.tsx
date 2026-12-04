@@ -1354,22 +1354,26 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // again if nothing answers (`transcriptPlaceholder`). The hero is only for
   // a read that answered with nothing.
   const [transcriptWaitedOut, setTranscriptWaitedOut] = useState(false);
+  // Each Try again starts a new wait.
+  const [transcriptAttempt, setTranscriptAttempt] = useState(0);
   useEffect(() => {
     if (!isFreshSession) return;
     setTranscriptWaitedOut(false);
     const timer = setTimeout(() => setTranscriptWaitedOut(true), TRANSCRIPT_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [isFreshSession, sessionId]);
+  }, [isFreshSession, sessionId, transcriptAttempt]);
   const placeholder = transcriptPlaceholder({
     turnCount: turns.length,
-    logAnswered: onLog,
+    // The log record is the root session's; a sub-agent's thread has loaded
+    // once its own thread is in the store.
+    logAnswered: isSubThread ? storeThread !== null : onLog,
     runtimeAnswered: !sync.isLoading,
     freshness: sync.freshness,
     waitedMs: transcriptWaitedOut ? TRANSCRIPT_LOAD_TIMEOUT_MS : 0,
   });
   const retryTranscriptLoad = useCallback(() => {
     haptics.tap();
-    setTranscriptWaitedOut(false);
+    setTranscriptAttempt((attempt) => attempt + 1);
     retryTranscript();
   }, [retryTranscript]);
   const showFreshHero =

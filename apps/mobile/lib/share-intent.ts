@@ -15,6 +15,8 @@ export interface ShareIntentLike {
 
 export interface ShareIntentFileLike {
   path?: string | null;
+  /** Android: the URI the sharing app granted access to. */
+  contentUri?: string | null;
   fileName?: string | null;
   mimeType?: string | null;
   size?: number | null;
@@ -40,11 +42,14 @@ export function sharedDraftFromIntent(intent: ShareIntentLike | null | undefined
   const text = intent.text?.trim() || intent.webUrl?.trim() || '';
   const files: AttachedFile[] = [];
   for (const file of intent.files ?? []) {
-    if (!file.path) continue;
+    // Android: read the granted content URI. The resolved file path may sit
+    // in shared storage that scoped storage does not let Kortix read.
+    const uri = file.contentUri || file.path;
+    if (!uri) continue;
     const mimeType = file.mimeType || 'application/octet-stream';
     files.push({
-      uri: file.path,
-      name: file.fileName || decodeName(file.path) || 'file',
+      uri,
+      name: file.fileName || decodeName(file.path || uri) || 'file',
       mimeType,
       size: file.size ?? undefined,
       isImage: mimeType.startsWith('image/'),

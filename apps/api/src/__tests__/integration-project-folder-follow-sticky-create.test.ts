@@ -9,6 +9,13 @@
  * A fork (`fork_from_session_id`) of a session that is marked, shared, or
  * reached carries the mark too: its log holds that session's turns, other
  * people's instructions. A fork of the person's own private session does not.
+ * A fork of another person's private session (an account admin reads it
+ * through session oversight) is marked too.
+ *
+ * A session an outside sender prompts (`metadata.source` email, telegram,
+ * discord, phone) is marked at its insert and plans no personal folder for
+ * its first box; one created before the mark existed plans none either. A
+ * session the person starts in the web app is not marked.
  *
  * Each create goes through a session's own credential, as a turn spawns: a
  * personal token creates `backend` sessions, which are never personal. The
@@ -23,10 +30,12 @@ mock.module('../llm-gateway/models/servable-catalog', () => ({ ...realCatalog, s
 mock.module('../projects/lib/session-callback-probe', () => ({ ...realProbe, sandboxCallbackUnreachableReason: () => null, sandboxCallbackDeadTunnelReason: async () => null }));
 
 const { eq, inArray } = await import('drizzle-orm');
-const { projectSessions, sessionLogThreads, sessionLogs, sessionSandboxes } = await import('@kortix/db');
+const { accounts, projectSessions, projects, sessionLogThreads, sessionLogs, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { sessionFilesScopeFor, sessionVolumeMounts } = await import('../drives/service');
 const { createAccountToken } = await import('../repositories/account-tokens');
+const { invalidateSessionOversight } = await import('../iam/session-oversight');
+const { createProjectSession } = await import('../projects/lib/sessions');
 const { cleanupFixtures, platinum } = await import('./helpers/config-import');
 const { MERGE_GRANT, call, installFollowSuite, person, startSession } = await import('./helpers/project-folder-follow');
 const { remintWorld } = await import('./helpers/project-folder-follow-remint');
@@ -151,6 +160,24 @@ describe("a fork of a reached session is reached", () => {
     }
   });
 
+  test("an account admin forks another person's private session, through session oversight: the fork is marked", async () => {
+    const w = await remintWorld('sticky-fork-foreign');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const admin = await person(w, 'admin', { accountRole: 'admin', projectRole: 'manager' });
+    const source = await startSession(w, launcher);
+    await withHistory(w, source.sessionId);
+    expect(await rowOf(source.sessionId)).toMatchObject({ visibility: 'private', reachedByOthersAt: null });
+    await db.update(accounts).set({ adminsSeeAllSessions: true }).where(eq(accounts.accountId, w.accountId));
+    invalidateSessionOversight();
+    try {
+      const f = await create(w, admin.key, { fork_from_session_id: source.sessionId });
+      expect(await rowOf(f)).toMatchObject({ reachedByOthersAt: expect.any(Date) });
+    } finally {
+      await db.update(accounts).set({ adminsSeeAllSessions: false }).where(eq(accounts.accountId, w.accountId));
+      invalidateSessionOversight();
+    }
+  });
+
   test("negative control: a fork of the person's own private session, no other person reached: not marked, plans their folder", async () => {
     const w = await remintWorld('sticky-fork-own');
     const launcher = await person(w, 'launcher', { projectRole: 'manager' });
@@ -159,5 +186,39 @@ describe("a fork of a reached session is reached", () => {
     const f = await fork(w, launcher, own.sessionId);
     expect(await rowOf(f)).toMatchObject({ visibility: 'private', origin: 'user', reachedByOthersAt: null });
     expect(await plansPersonalFolder(w, launcher, f)).toBe(true);
+  });
+});
+
+describe('a session an outside sender prompts is marked at its insert', () => {
+  /** The create a channel makes (channels/core/conversation.ts): a person's private session with `metadata.source`. */
+  async function channelSession(w: World, launcher: Person, source: string | null): Promise<string> {
+    const [project] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+    const created = await createProjectSession({
+      project: project!, userId: launcher.userId, requestingPrincipalType: 'human', visibility: 'private',
+      body: { agent_name: 'helper' }, ...(source ? { metadata: { source } } : {}),
+    });
+    expect(created.error).toBeUndefined();
+    return created.row!.sessionId;
+  }
+
+  test('email, telegram, discord and phone: marked, and the first box plans no personal folder', async () => {
+    const w = await remintWorld('sticky-create-outside');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    for (const source of ['email', 'telegram', 'discord', 'phone']) {
+      const s = await channelSession(w, launcher, source);
+      expect({ source, row: await rowOf(s) }).toMatchObject({ source, row: { visibility: 'private', origin: 'user', reachedByOthersAt: expect.any(Date) } });
+      expect({ source, plans: await plansPersonalFolder(w, launcher, s) }).toEqual({ source, plans: false });
+      // A session created before the mark existed (no mark): still never personal.
+      await db.update(projectSessions).set({ reachedByOthersAt: null }).where(eq(projectSessions.sessionId, s));
+      expect({ source, unmarked: await plansPersonalFolder(w, launcher, s) }).toEqual({ source, unmarked: false });
+    }
+  });
+
+  test('negative control: a session the person starts in the web app is not marked and plans their folder', async () => {
+    const w = await remintWorld('sticky-create-web');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const s = await channelSession(w, launcher, null);
+    expect(await rowOf(s)).toMatchObject({ visibility: 'private', origin: 'user', reachedByOthersAt: null });
+    expect(await plansPersonalFolder(w, launcher, s)).toBe(true);
   });
 });

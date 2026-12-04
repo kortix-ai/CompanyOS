@@ -144,10 +144,18 @@ export async function markSessionAndStarted(executor: Executor, sessionId: strin
 }
 
 /**
+ * The sources of a session that outside senders prompt (`metadata.source`):
+ * an email, a Telegram or Discord chat, a phone call. A sender is no Kortix
+ * identity, so the session is never one person's own, as a Slack chat is not.
+ */
+export const OUTSIDE_SENDER_SOURCES = ['email', 'telegram', 'discord', 'phone'] as const;
+
+/**
  * The create's last statements, in its transaction, before any box boots: the
  * new session is marked when it is born reachable (created shared, created in
  * a Space another person sees, started by a session that is reached or
- * marked: `REACHED_BY_OTHERS`), or when it is a fork (`forkSourceId`) of a
+ * marked: `REACHED_BY_OTHERS`), when outside senders prompt it
+ * (`OUTSIDE_SENDER_SOURCES`), or when it is a fork (`forkSourceId`) of a
  * session that is marked, not private, reached, or another person's: the
  * fork's log holds that session's turns, other people's instructions. First
  * one statement waits until no write that widens the project's reach is open
@@ -164,6 +172,7 @@ export async function markSessionReachedAtCreate(tx: Executor, projectId: string
        and (exists (select 1 from kortix.project_sessions s
                      where s.session_id = n.session_id
                        and (s.visibility <> 'private' or ${REACHED_BY_OTHERS}))
+            or n.metadata->>'source' in (${sql.join(OUTSIDE_SENDER_SOURCES.map((source) => sql`${source}`), sql`, `)})
             or exists (select 1 from kortix.project_sessions s
                         where s.session_id = ${forkSourceId}
                           and (s.reached_by_others_at is not null

@@ -77,7 +77,7 @@ import {
   type VolumeInfo,
 } from './volumes';
 import { isDriveSyncBox } from './sync';
-import { type ReachScope, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
+import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
 import { moveFolderGrants } from './queries';
@@ -996,13 +996,16 @@ async function sessionFacts(sessionId: string, lock = false): Promise<SessionFac
 }
 
 /**
- * Sources whose sessions are never one person's own: chat channels, and a
- * Bot's chat (`bot`, flag `kortix_bot`). A Bot chat is created by the Bot's
+ * Sources whose sessions are never one person's own: chat channels, the
+ * channels outside senders prompt (email, Telegram, Discord, phone: a session
+ * created from 2026-12 on also carries the reach mark from its insert,
+ * ./session-reach.ts `OUTSIDE_SENDER_SOURCES`), and a Bot's chat (`bot`, flag
+ * `kortix_bot`). A Bot chat is created by the Bot's
  * owner and can be shared with more people at any time while its box runs;
  * a box mounts its folders once, at boot, so the owner's folder never mounts
  * in it, not even while only the owner is in the chat.
  */
-const CHAT_SOURCES = new Set(['slack', 'teams', 'bot']);
+const CHAT_SOURCES = new Set(['slack', 'teams', 'bot', ...OUTSIDE_SENDER_SOURCES]);
 
 /**
  * A session a person started for themselves: started by a user (not a
@@ -2785,27 +2788,41 @@ export async function detachPersonalDrives(projectId: string, sessionId: string,
 }
 
 /**
- * A turn marked the session (projects/lib/on-behalf-of.ts
- * `bindSessionTurnIdentity`, `markSessionReachedByTurn`): when its box
- * records a folder of its creator and the session is no longer the creator's
- * own, the folder leaves the box under its mount lease before the turn. A box
- * with no such folder costs one read. False when a folder stays (a synced box,
- * a detach the provider refused): the drive worker's passes plan none for it
- * from now on. Never throws.
+ * A turn of another person, or of no person, runs in the session
+ * (projects/lib/on-behalf-of.ts `bindSessionTurnIdentity`,
+ * `markSessionReachedByTurn`): when its box records a folder of its creator
+ * and the session is no longer the creator's own, the folder leaves the box
+ * under its mount lease before the turn. A box with no such folder costs one
+ * read. It waits for the lease until the prompt's deadline
+ * (`withinPromptFollowBudget`; outside one, `promptFollowBudgetMs` from now).
+ * False when a folder stays (a synced box, a detach the provider refused, the
+ * lease still held at the deadline, a failed read): the box's mount pass is
+ * then queued due now (`queueMountPass`), so the sync routes fence the box
+ * and the drive worker's pass removes the folder; the caller refuses the
+ * turn. Never throws.
  */
 export async function dropPersonalFoldersOfReachedSession(sessionId: string): Promise<boolean> {
+  let sandboxId: string | null = null;
   try {
     const box = await sessionSandboxRow(sessionId);
     if (!box || !recordedDriveMounts(box.metadata).some(isPersonalMount)) return true;
+    sandboxId = box.sandboxId;
     const session = await sessionFacts(sessionId, true);
     if (isPersonalSession(session, session?.createdBy ?? null)) return true;
     let detached = true;
-    await withMountLease(box.sandboxId, async (leased) => {
-      detached = await detachPersonalMounts(sessionId, box.sandboxId, leased);
-    });
-    return detached;
+    const until = promptFollowDeadline.getStore()?.until ?? Date.now() + promptFollowBudgetMs;
+    const leased = await withMountLease(box.sandboxId, async (held) => {
+      detached = await detachPersonalMounts(sessionId, box.sandboxId, held);
+    }, until);
+    // False: the box row is gone, so nothing is mounted there.
+    if (leased === false || (leased === true && detached)) return true;
+    await queueMountPass(box.sandboxId, leased === 'late'
+      ? "a turn of another person waited past the prompt's deadline for the mount lease"
+      : "a folder of the session's creator did not leave the box before a turn of another person");
+    return false;
   } catch (err) {
     logger.warn(`[drives] the personal folders of session ${sessionId} did not leave its box before the turn:`, { error: err instanceof Error ? err.message : String(err) });
+    if (sandboxId) await queueMountPass(sandboxId, "the personal folders of the session's creator did not leave the box before a turn of another person");
     return false;
   }
 }

@@ -12,11 +12,20 @@
  * - An account admin (oversight) prompts it: the same.
  * - Negative control: the creator's own turn sets no mark and the box keeps
  *   `/drives/me`.
+ * - A session marked before, whose box still holds `/drives/me` and whose
+ *   token already acts as the member: the member's turn drops it before the
+ *   forward, though no token changes and no mark is set now.
+ * - The folder does not leave the box (a synced box, a detach the provider
+ *   refuses, another pass that holds the box's mount lease until the prompt's
+ *   deadline): the turn is refused with 502 and never reaches the box, and the
+ *   box's mount pass is queued due now. The drive worker's pass removes the
+ *   folder; the retried turn then runs. The creator's own turns on a synced
+ *   box run and queue nothing. The deadline runs on a fake clock.
  *
  * The box's transport (its ingress, its env push, its owner check) is stubbed;
  * the bind, the mark and the mount passes are real.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, setSystemTime, spyOn, test } from 'bun:test';
 import * as realRequestContext from '../lib/request-context';
 import * as realEnvSync from '../projects/lib/sandbox-env-sync';
 import * as realTitle from '../projects/session-title-generate';
@@ -45,14 +54,14 @@ mock.module('../sandbox-proxy/backend', () => ({
 const realSessionOpen = await import('../projects/session-open');
 mock.module('../projects/session-open', () => ({ ...realSessionOpen, resumeStoppedSandboxByExternalId: async () => true }));
 
-const { eq } = await import('drizzle-orm');
-const { projectSessions } = await import('@kortix/db');
+const { eq, sql } = await import('drizzle-orm');
+const { accountTokens, driveMountRevocations, projectSessions, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
-const { sessionFilesScopeFor, sessionVolumeMounts } = await import('../drives/service');
+const { DRIVE_MOUNTS_METADATA_KEY, recordedDriveMounts, retryMountRevocations, sessionFilesScopeFor, sessionVolumeMounts } = await import('../drives/service');
 const { forwardToSandbox } = await import('../sandbox-proxy/routes/preview');
 const { __resetPromptDedupe } = await import('../sandbox-proxy/prompt-dedupe');
 const { cleanupFixtures, platinum } = await import('./helpers/config-import');
-const { installFollowSuite, person, runningBox } = await import('./helpers/project-folder-follow');
+const { installFollowSuite, person, runningBox, startSession } = await import('./helpers/project-folder-follow');
 const { remintWorld } = await import('./helpers/project-folder-follow-remint');
 
 installFollowSuite('project-folder-follow-turn-reach');
@@ -86,8 +95,8 @@ type Person = Awaited<ReturnType<typeof person>>;
 
 let seq = 0;
 /** A turn of `prompter` through the proxy, as a person starts one (a JWT or a personal token: `bindTurnIdentity`). */
-function prompt(w: World, box: Box, prompter: Person): Promise<Response> {
-  record = { sandboxId: box.sessionId, externalId: box.ext, sessionId: box.sessionId, agentName: 'helper', projectId: w.projectId, accountId: w.accountId, provider: 'platinum', status: 'active', baseUrl: '', serviceKey: 'svc-key' };
+function prompt(w: World, box: Pick<Box, 'sessionId' | 'ext'>, prompter: Person, provider = 'platinum'): Promise<Response> {
+  record = { sandboxId: box.sessionId, externalId: box.ext, sessionId: box.sessionId, agentName: 'helper', projectId: w.projectId, accountId: w.accountId, provider, status: 'active', baseUrl: '', serviceKey: 'svc-key' };
   seq += 1;
   return forwardToSandbox(
     box.ext,
@@ -166,4 +175,121 @@ describe("a turn by a person other than the creator marks the session before the
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
     expect(await plansPersonalFolder(w, launcher, box.sessionId)).toBe(true);
   });
+});
+
+describe('a session marked before: the next turn of another person drops the folder the box still holds', () => {
+  test("no token changes and no mark is set now: /drives/me leaves the box before the forward", async () => {
+    const { w, launcher, box } = await creatorBox('turn-reach-marked');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    // An earlier turn of the member left the token acting as them and marked the session; the folder stayed.
+    await db.update(accountTokens).set({ userId: member.userId, onBehalfOfUserId: null }).where(eq(accountTokens.tokenId, box.tokenId));
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    expect((await prompt(w, box, member)).status).toBe(200);
+    await expectMarkedBeforeForward(w, launcher, box);
+  });
+});
+
+/** The box's pending mount pass: when it is due, or null when none is queued. */
+async function queuedPass(sandboxId: string): Promise<Date | null> {
+  const [row] = await db.select({ notBefore: driveMountRevocations.notBefore }).from(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, sandboxId));
+  return row?.notBefore ?? null;
+}
+
+/** The turn was refused before its box: 502, no forward, the folder is still there, and the box's mount pass is due now. */
+async function expectRefused(res: Response, sandboxId: string): Promise<void> {
+  expect(res.status).toBe(502);
+  expect(await res.json()).toMatchObject({ error: 'could not bind the session to the person starting this turn' });
+  expect(platinum.requests).not.toContain(FORWARD);
+  const due = await queuedPass(sandboxId);
+  expect(due).toBeInstanceOf(Date);
+  expect(due!.getTime()).toBeLessThanOrEqual(Date.now() + 1_000);
+}
+
+/** The creator's private session with a running box off Platinum whose daemon syncs its recorded folders (drives/sync.ts `isDriveSyncBox`). */
+async function syncedBox(label: string) {
+  const w = await remintWorld(label);
+  const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+  const { sessionId } = await startSession(w, launcher);
+  const plan = (await sessionVolumeMounts({ accountId: w.accountId, projectId: w.projectId, sessionId, bootingUserId: launcher.userId, agentName: 'helper' }))!;
+  const ext = `sbx-sync-${sessionId.slice(0, 8)}`;
+  await db.insert(sessionSandboxes).values({
+    sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, provider: 'daytona', externalId: ext, status: 'active',
+    metadata: { [DRIVE_MOUNTS_METADATA_KEY]: plan.mounts, driveSync: true },
+  });
+  expect(await recordsPersonal(sessionId)).toBe(true);
+  return { w, launcher, box: { sessionId, ext } };
+}
+
+async function recordsPersonal(sessionId: string): Promise<boolean> {
+  const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sessionId));
+  return recordedDriveMounts(row?.metadata).some((m) => m.role === 'me' || m.viaPerson);
+}
+
+describe("the creator's folder does not leave the box: another person's turn is refused, and runs once the folder is gone", () => {
+  test("a synced box: the creator's turns run and queue nothing; a member's turn answers 502; the drive worker's pass removes the folder from the record; the retried turn runs", async () => {
+    const { w, launcher, box } = await syncedBox('turn-refused-synced');
+    platinum.reset();
+    expect((await prompt(w, box, launcher, 'daytona')).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
+    expect(await queuedPass(box.sessionId)).toBeNull();
+    expect(await recordsPersonal(box.sessionId)).toBe(true);
+    const member = await person(w, 'member', { projectRole: 'member' });
+    platinum.reset();
+    await expectRefused(await prompt(w, box, member, 'daytona'), box.sessionId);
+    expect(await recordsPersonal(box.sessionId)).toBe(true);
+    await retryMountRevocations();
+    expect(await recordsPersonal(box.sessionId)).toBe(false);
+    platinum.reset();
+    expect((await prompt(w, box, member, 'daytona')).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
+  });
+
+  test("a detach the provider refuses: 502, the folder stays; the drive worker's pass detaches it; the retried turn runs", async () => {
+    const { w, box } = await creatorBox('turn-refused-detach');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(`/volumes/${ME}`)) throw new Error('storage refused the detach');
+    };
+    let refused: Response;
+    try {
+      refused = await prompt(w, box, member);
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    await expectRefused(refused, box.sessionId);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+    await retryMountRevocations();
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    platinum.reset();
+    expect((await prompt(w, box, member)).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
+  });
+
+  test("another pass holds the box's mount lease past the prompt's deadline (fake clock): 502 at the deadline, not after the lease", async () => {
+    const { w, box } = await creatorBox('turn-refused-deadline');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    // A holder that died: its lease runs out 60 s from now on the database's clock, which the fake clock does not move.
+    await db.execute(sql`update kortix.session_sandboxes set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('driveMountsLease', jsonb_build_object('id', 'holder-that-died', 'untilMs', floor(extract(epoch from now()) * 1000) + 60000)) where sandbox_id = ${box.sessionId}`);
+    const start = Date.now();
+    setSystemTime(new Date(start));
+    let waited = 0;
+    // Every wait of the lease poll moves the fake clock instead of sleeping.
+    const sleep = spyOn(Bun, 'sleep').mockImplementation(async (ms: number | Date) => {
+      const step = typeof ms === 'number' ? ms : ms.getTime() - Date.now();
+      waited += step;
+      setSystemTime(new Date(Date.now() + step));
+    });
+    let refused: Response;
+    try {
+      refused = await prompt(w, box, member);
+    } finally {
+      sleep.mockRestore();
+      setSystemTime();
+    }
+    await expectRefused(refused, box.sessionId);
+    // It waited the prompt's budget (10 s), not the 60 s lease.
+    expect(waited).toBeGreaterThanOrEqual(10_000);
+    expect(waited).toBeLessThan(11_000);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+  }, 15_000);
 });

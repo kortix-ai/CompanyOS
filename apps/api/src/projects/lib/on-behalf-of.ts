@@ -247,16 +247,19 @@ export async function clearSessionOnBehalfOfForPrompt(input: {
  * A prompter who is not the session's `created_by` (another member, an admin
  * through oversight, a Slack thread participant, a service account or an
  * API-key caller) sets the session's reach mark (drives/session-reach.ts): the
- * session never mounts its creator's personal folders again, and its box
- * loses them before this returns. The creator's own turn marks nothing.
+ * session never mounts its creator's personal folders again. Before each of
+ * their turns, not only the one that sets the mark, the box loses those
+ * folders. When a folder stays (a synced box, a refused detach, the mount
+ * lease held past the prompt's deadline), the box's mount pass is queued and
+ * this throws: the turn is refused (the proxy answers 502) and its delivery is
+ * retried. The creator's own turn marks nothing and drops nothing.
  *
  * One statement: the token UPDATE, then one UPDATE of the session row that
  * writes the stamp and the mark, so they land together and the prompt waits
  * for one round trip, not two. It writes nothing when the token already acts as the
  * prompter, which is every turn but the first after a change of hands.
- * A token whose user changed, or a session this turn marked, also re-plans the
- * session's box before this returns (`followTurnIdentity`). Returns true when
- * it changed a token.
+ * A token whose user changed also re-plans the session's box before this
+ * returns (`followTokenUser`). Returns true when it changed a token.
  */
 export async function bindSessionTurnIdentity(input: {
   accountId: string;
@@ -281,7 +284,7 @@ export async function bindSessionTurnIdentity(input: {
   // statement began is in that read, so `user_changed` compares the user this
   // update replaces, not an older one. A turn that rewrites nothing locks
   // nothing.
-  const rows = await db.execute<{ token_id: string | null; user_changed: boolean; reached: boolean; project_id: string | null }>(sql`
+  const rows = await db.execute<{ token_id: string | null; user_changed: boolean; foreign_turn: boolean; project_id: string | null }>(sql`
     with target as (select ${onBehalfOf} as on_behalf_of),
     locked as (
       select t.token_id, t.user_id from kortix.account_tokens t
@@ -324,45 +327,64 @@ export async function bindSessionTurnIdentity(input: {
              reached_by_others_at = case when (select marks from marks) then coalesce(s.reached_by_others_at, now()) else s.reached_by_others_at end
        where s.session_id = ${input.sessionId}
          and (exists (select 1 from changed) or (select marks from marks))
-      returning s.project_id, (select marks from marks) as reached
+      returning s.session_id
     )
-    select c.token_id, c.user_id is distinct from c.old_user_id as user_changed, false as reached,
+    select c.token_id, c.user_id is distinct from c.old_user_id as user_changed, false as foreign_turn,
            (select project_id from kortix.project_sessions where session_id = ${input.sessionId}) as project_id
       from changed c
     union all
-    select null, false, true, r.project_id from session r where r.reached
+    -- A turn of anyone but the creator: the session carries the mark (set now
+    -- or before), and its box must hold none of the creator's folders.
+    select null, false, true, s.project_id from kortix.project_sessions s
+     where s.session_id = ${input.sessionId} and s.created_by is distinct from ${prompter}
   `);
-  const tokens = rows.filter((row) => !row.reached);
+  const tokens = rows.filter((row) => row.token_id !== null);
+  // Every turn of another person drops the creator's personal folders first,
+  // not only the turn that sets the mark: an earlier turn's drop may have
+  // failed, or come before this rule.
+  const foreign = rows.find((row) => row.foreign_turn);
+  if (foreign) await dropCreatorFolders(input.sessionId);
   // Only the token's user is an input of the box's level: a change of
-  // `on_behalf_of` alone re-plans nothing. A session this turn marks loses its
-  // creator's personal folders before the turn reaches its box.
-  const follow = tokens.find((row) => row.user_changed) ?? rows.find((row) => row.reached);
-  if (follow) await followTurnIdentity(input.sessionId, follow.project_id);
+  // `on_behalf_of` alone re-plans nothing.
+  const follow = tokens.find((row) => row.user_changed);
+  if (follow?.project_id) await followTokenUser(input.sessionId, follow.project_id);
   return tokens.length > 0;
 }
 
 /**
- * The reach mark of a turn (drives/session-reach.ts): an UPDATE that marks
- * session `sessionId` when the turn's author is not its creator, and returns
- * its project id when it set the mark now. `author`: the person the turn runs
- * for, or null for a sender that is no person (a trigger fire, an email,
- * Telegram, Discord or phone sender, an unlinked Slack or Teams sender).
- * `viaSessionId`: the session whose agent wrote the turn (a peer message); a
- * session another person reached, or reaches now, marks the session it writes
- * to whoever the author is.
+ * The reach mark of a turn (drives/session-reach.ts): one statement that
+ * answers whether the turn reaches session `sessionId` for someone other than
+ * its creator (`applies`), and marks the session when it has no mark yet
+ * (`marked`). `author`: the person the turn runs for, or null for a sender
+ * that is no person (a trigger fire, an email, Telegram, Discord or phone
+ * sender, an unlinked Slack or Teams sender). `viaSessionIds`: the sessions
+ * whose agents wrote the turn's text (a peer message, a subagent's report, a
+ * notice batch); one that another person reached, or reaches now, reaches the
+ * session it writes to, whoever the author is.
  */
-function markReachedByTurnSql(sessionId: string, author: SQL | null, viaSessionId: string | null = null): SQL {
-  const via = viaSessionId === null
+function markReachedByTurnSql(sessionId: string, author: SQL | null, viaSessionIds: readonly string[]): SQL {
+  const via = viaSessionIds.length === 0
     ? sql`false`
     : sql`exists (select 1 from kortix.project_sessions s
-                   where s.session_id = ${viaSessionId}
+                   where s.session_id in (${sql.join(viaSessionIds.map((id) => sql`${id}`), sql`, `)})
                      and (s.reached_by_others_at is not null or s.visibility <> 'private' or ${REACHED_BY_OTHERS}))`;
+  const otherAuthor = author === null ? sql`true` : sql`n.created_by is distinct from ${author}`;
   return sql`
-    update kortix.project_sessions n
-       set reached_by_others_at = now()
-     where n.session_id = ${sessionId}
-       and (${turnMarksSql('n', author)} or (n.reached_by_others_at is null and ${via}))
-    returning n.project_id`;
+    with turn as (
+      select 1
+        from kortix.project_sessions n
+       where n.session_id = ${sessionId}
+         and (${otherAuthor} or ${via})
+    ),
+    marked as (
+      update kortix.project_sessions n
+         set reached_by_others_at = now()
+       where n.session_id = ${sessionId}
+         and n.reached_by_others_at is null
+         and exists (select 1 from turn)
+      returning n.session_id
+    )
+    select exists (select 1 from marked) as marked from turn t`;
 }
 
 /**
@@ -379,42 +401,75 @@ function turnMarksSql(alias: 'n' | 's', author: SQL | null): SQL {
  * A turn that no person starts reaches session `sessionId` (`author` null: a
  * trigger fire other than the session agent's own reminder, an email,
  * Telegram, Discord or phone sender, an unlinked Slack or Teams sender), or
- * another session (`viaSessionId`) writes to it for `author` (a peer message).
- * When `author` is not the session's creator, or the writing session is
- * reached by another person, the session carries the reach mark from now on
- * and its box loses the creator's personal folders before the turn. The
- * person turns of the prompt routes mark in `bindSessionTurnIdentity`.
- * Returns true when it set the mark now.
+ * other sessions (`viaSessionIds`) write to it for `author`. When `author` is
+ * not the session's creator, or a writing session is reached by another
+ * person, the session carries the reach mark from now on, and before this
+ * turn, and every such turn after it, its box loses the creator's personal
+ * folders. When a folder stays, the box's mount pass is queued and this
+ * throws: the delivery is retried. The person turns of the prompt routes mark
+ * in `bindSessionTurnIdentity`. Returns true when it set the mark now.
  */
-export async function markSessionReachedByTurn(input: { sessionId: string; author: string | null; viaSessionId?: string | null }): Promise<boolean> {
-  const rows = await db.execute<{ project_id: string | null }>(
-    markReachedByTurnSql(input.sessionId, input.author === null ? null : sql`${input.author}::uuid`, input.viaSessionId ?? null),
+export async function markSessionReachedByTurn(input: { sessionId: string; author: string | null; viaSessionIds?: readonly string[] }): Promise<boolean> {
+  const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);
+  const rows = await db.execute<{ marked: boolean }>(
+    markReachedByTurnSql(input.sessionId, input.author === null ? null : sql`${input.author}::uuid`, via),
   );
-  const marked = rows[0];
-  if (marked) await followTurnIdentity(input.sessionId, marked.project_id);
-  return !!marked;
+  const turn = rows[0];
+  if (turn) await dropCreatorFolders(input.sessionId);
+  return !!turn?.marked;
 }
 
 /**
- * The session's box follows the person its tokens act as now, both ways. A
- * session the turn marked loses its creator's personal folders first
- * (`dropPersonalFoldersOfReachedSession`), then the box follows the token's
- * user (`followRepositoryAccess`, drives/service.ts). The token's user decides the
- * level at which the box mounts the project folder `/Project`
- * (drives/project-folder.ts): a turn handed to a person who may land less
- * finds `/Project` read-only or gone, and a turn handed back finds it as a new
- * box would mount it. Both callers wait for the bind, so no turn starts while
- * the box holds `/Project` above the new person's level. With `config_volume`
- * off or no project folder made: one read of the project row. Never throws: a
- * box that is not brought in line is recorded for the drive worker to retry
- * (`enforceDriveMounts`); a failed read is logged.
+ * The sessions whose agents wrote a delivery's text, from the delivery itself:
+ * its author session (a peer message, a subagent's report, an agent's prompt)
+ * and every session a notice batch carries (`noticeAuthorSessionIds`). The
+ * session itself is left out.
  */
-async function followTurnIdentity(sessionId: string, projectId: string | null): Promise<void> {
-  if (!projectId) return;
+export function deliveryAuthorSessions(sessionId: string, delivery: { authorSessionId?: string | null; noticeAuthorSessionIds?: readonly string[] | null }): string[] {
+  const ids = [delivery.authorSessionId, ...(delivery.noticeAuthorSessionIds ?? [])];
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id !== sessionId))];
+}
+
+/**
+ * A folder of the session's creator stayed in its box before a turn of
+ * another person (`dropPersonalFoldersOfReachedSession` answered false; the
+ * box's mount pass is queued). The turn is refused: the proxy answers 502,
+ * and a queued delivery is retried.
+ */
+export class PersonalFoldersStayed extends Error {
+  constructor(sessionId: string) {
+    super(`a folder of the creator of session ${sessionId} is still in its box; the turn waits for the box's mount pass`);
+    this.name = 'PersonalFoldersStayed';
+  }
+}
+
+/**
+ * Before a turn of another person, or of no person: the session's box loses
+ * its creator's personal folders (`dropPersonalFoldersOfReachedSession`). A
+ * box with no such folder costs one read. When one stays, this throws
+ * `PersonalFoldersStayed`: no such turn runs while the folder is in the box.
+ */
+async function dropCreatorFolders(sessionId: string): Promise<void> {
+  // Loaded here: the drive service must not load with the session lifecycle modules.
+  const { dropPersonalFoldersOfReachedSession } = await import('../../drives/service');
+  if (!(await dropPersonalFoldersOfReachedSession(sessionId))) throw new PersonalFoldersStayed(sessionId);
+}
+
+/**
+ * The session's tokens act as another person from this turn on: its box
+ * follows the token's user (`followRepositoryAccess`, drives/service.ts). The
+ * token's user decides the level at which the box mounts the project folder
+ * `/Project` (drives/project-folder.ts): a turn handed to a person who may
+ * land less finds `/Project` read-only or gone, and a turn handed back finds
+ * it as a new box would mount it. Both callers wait for the bind, so no turn
+ * starts while the box holds `/Project` above the new person's level. With
+ * `config_volume` off or no project folder made: one read of the project row.
+ * Never throws: a box that is not brought in line is recorded for the drive
+ * worker to retry (`enforceDriveMounts`); a failed read is logged.
+ */
+async function followTokenUser(sessionId: string, projectId: string): Promise<void> {
   try {
-    // Loaded here: the drive service must not load with the session lifecycle modules.
-    const { dropPersonalFoldersOfReachedSession, followRepositoryAccess } = await import('../../drives/service');
-    await dropPersonalFoldersOfReachedSession(sessionId);
+    const { followRepositoryAccess } = await import('../../drives/service');
     await followRepositoryAccess(sessionId, projectId);
   } catch (error) {
     logger.error('[on-behalf-of] the session box did not follow the turn identity; its next mount pass brings it in line', {

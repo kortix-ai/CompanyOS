@@ -21,6 +21,7 @@ import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreac
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
+import { deliveryAuthorSessions, markSessionReachedByTurn } from '../lib/on-behalf-of';
 import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 
 
@@ -167,6 +168,7 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         // A Bot chat prompt names its sender in its own first line (`senderStamped`).
         authorUserId: payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
         ...(payload.authorSessionId ? { authorSessionId: payload.authorSessionId } : {}),
+        ...(payload.noticeAuthorSessionIds?.length ? { noticeAuthorSessionIds: payload.noticeAuthorSessionIds } : {}),
         ...(payload.clientMessageId ? {} : { queuedAt: row.createdAt }),
       }, attempt > 0 ? `${row.commandId}:r${attempt}` : row.commandId, tl,
       async () => {
@@ -248,7 +250,12 @@ async function steerWireMessageId(row: SessionLifecycleCommandRow, payload: Queu
  * - No placement repair: a steer sits below the running step's assistant
  *   until the next step reads it. That is the strand shape the repair removes.
  * - No turn-identity bind: anyone allowed to send to the session steers its
- *   live turn (2026-11-04); the steered message carries its own author.
+ *   live turn (2026-11-04); the steered message carries its own author. The
+ *   reach mark of text another session wrote runs as for a queued row
+ *   (`markSessionReachedByTurn`, before the box is asked): a steer from a
+ *   session another person reached marks the session, and its box loses the
+ *   creator's personal folders first. A folder that stays fails the steer, and
+ *   the row is retried.
  *
  * It keeps one step of placement: a row marked `remintOnDelivery` gets a new
  * id above the live transcript before the POST. That id is either minted
@@ -272,6 +279,10 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
   let promptText = text;
   try {
     if (payload.clientMessageId) await assertInboxDeliveryActive(row);
+    const fromSessions = deliveryAuthorSessions(sessionId, payload);
+    if (fromSessions.length > 0) {
+      await markSessionReachedByTurn({ sessionId, author: row.actorUserId ?? null, viaSessionIds: fromSessions });
+    }
     const target = await awakeDeliveryTarget(sessionId);
     if (!target?.externalId || !target.runtimeSessionId) throw new SteerNotTaken('turn_ended');
     // A producer that minted no wire id (a trigger, a first prompt) gets one

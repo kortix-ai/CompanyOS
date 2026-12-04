@@ -9,19 +9,31 @@
  *   member, an admin through oversight, a Bot chat participant;
  * - a turn no person starts: a trigger fire (`trigger:webhook`), an email;
  * - a peer message for another person, or from a session another person
- *   reaches.
+ *   reaches;
+ * - the notice of a finished subagent that another person reached;
+ * - text of a reached session that a notice batch carries behind an earlier
+ *   notice of another session (the batch row names every session it carries);
+ * - a peer message of a reached session steered into a live turn
+ *   (`deliverSteer`), before the box is asked.
  * Marks nothing:
  * - the creator's own turn;
  * - a platform notice with fixed text (`system:connector-connected`,
  *   `system:cr-merged`, `system:goal`) and the session agent's own reminder
  *   (`trigger:reminder`);
- * - a peer message for the creator from a session no other person reaches.
+ * - a peer message for the creator from a session no other person reaches;
+ * - the notice of a finished subagent of the creator that no other person
+ *   reached.
+ *
+ * A creator's folder that the box cannot drop (a synced box) refuses the
+ * delivery: it throws, so the queue retries it, and the box's mount pass is
+ * queued due now.
  *
  * `openSession` (the /start path) fails, so no box is reached: the mark lands
  * before the wake.
  */
 import { beforeAll, describe, expect, mock, test } from 'bun:test';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { sessionLifecycleCommands } from '@kortix/db';
 import * as realShared from '../projects/session-open';
 import * as realTitle from '../projects/session-title-generate';
 import { db } from '../shared/db';
@@ -34,6 +46,10 @@ mock.module('../projects/session-open', () => ({
 mock.module('../projects/session-title-generate', () => ({ ...realTitle, generateSessionTitleFromFirstPrompt: async () => undefined }));
 
 const { continueSession } = await import('../projects/session-lifecycle/continue-session');
+const { deliverSteer } = await import('../projects/session-lifecycle/queued-continue-delivery');
+const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle');
+const { enqueueSessionNotice, setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { ProvisionTimeline } = await import('../platform/services/provision-timeline');
 type Command = Parameters<typeof continueSession>[0];
 
 type Row = Record<string, unknown>;
@@ -58,6 +74,13 @@ async function privateSession(visibility: 'private' | 'project' = 'private'): Pr
     values
       (${sessionId}::uuid, ${sessionId}, ${project.account_id}::uuid, ${project.project_id}::uuid,
        ${`sbx_reach_${sessionId.slice(0, 8)}`}, 'daytona', 'stopped', '{}'::jsonb)`);
+  return sessionId;
+}
+
+/** A private session of `creator` that another person reached before (it carries the mark). */
+async function reachedSession(): Promise<string> {
+  const sessionId = await privateSession();
+  await db.execute(sql`update kortix.project_sessions set reached_by_others_at = now() where session_id = ${sessionId}`);
   return sessionId;
 }
 
@@ -117,5 +140,68 @@ describe('negative control: these turns mark nothing', () => {
 
   test('a peer message for the creator from a private session no other person reaches', async () => {
     expect(await deliver({ source: 'system:peer-message', userId: creator, authorSessionId: await privateSession() })).toBe(false);
+  });
+});
+
+describe("the creator's folder does not leave the box: the delivery is refused and retried", () => {
+  test("a trigger fire into a private session whose synced box records the creator's folder: the delivery throws, the box's mount pass is queued due now", async () => {
+    const sessionId = await privateSession();
+    const { DRIVE_MOUNTS_METADATA_KEY } = await import('../drives/service');
+    const record = { [DRIVE_MOUNTS_METADATA_KEY]: [{ driveId: crypto.randomUUID(), mountPath: '/drives/me', subdir: '/Users/synthetic', role: 'me' }], driveSync: true };
+    await db.execute(sql`update kortix.session_sandboxes set metadata = ${JSON.stringify(record)}::jsonb where session_id = ${sessionId}`);
+    const delivery = continueSession({ sessionId, projectId: project.project_id, text: 'hello', source: 'trigger:webhook', userId: creator } as Command);
+    await expect(delivery).rejects.toThrow('is still in its box');
+    expect(await marked(sessionId)).toBe(true);
+    const [queued] = rows(await db.execute(sql`select not_before <= now() as due from kortix.drive_mount_revocations where sandbox_id = ${sessionId}::uuid`));
+    expect(queued).toEqual({ due: true });
+  });
+});
+
+describe('text another session wrote marks the session on every delivery path', () => {
+  test('the notice of a finished subagent that another person reached marks its parent', async () => {
+    expect(await deliver({ source: 'system:subagent-finished', userId: creator, authorSessionId: await reachedSession() })).toBe(true);
+  });
+
+  test("negative control: the notice of the creator's finished subagent that no other person reached marks nothing", async () => {
+    expect(await deliver({ source: 'system:subagent-finished', userId: creator, authorSessionId: await privateSession() })).toBe(false);
+  });
+
+  /** Two notices for the creator into `sessionId`, batched into one row; answers the row's key. */
+  async function batch(sessionId: string, authors: [string, string]): Promise<string> {
+    let rowKey = '';
+    for (const [i, author] of authors.entries()) {
+      const queued = await enqueueSessionNotice({
+        source: 'system:subagent-finished', projectId: project.project_id, accountId: project.account_id, sessionId,
+        actorUserId: creator, text: `report ${i}`, key: `synthetic-notice:${sessionId}:${i}`, authorSessionId: author,
+      });
+      if (i === 0) rowKey = queued.rowKey;
+      else expect(queued.coalesced).toBe(true);
+    }
+    return rowKey;
+  }
+
+  test("a notice batch: a reached child's report behind an unreached child's report marks the session when the batch is delivered", async () => {
+    // The batch waits for the test, not for a timer.
+    setNoticeBatchHoldForTests(600_000);
+    const sessionId = await privateSession();
+    const rowKey = await batch(sessionId, [await privateSession(), await reachedSession()]);
+    await db.execute(sql`update kortix.session_lifecycle_commands set available_at = now() where idempotency_key = ${rowKey}`);
+    await drainSessionLifecycleQueue({ idempotencyKey: rowKey, burst: false });
+    expect(await marked(sessionId)).toBe(true);
+  });
+
+  test('a peer message of a reached session steered into a live turn of a private session marks it before the box is asked', async () => {
+    setNoticeBatchHoldForTests(600_000);
+    const sessionId = await privateSession();
+    const author = await reachedSession();
+    const { rowKey } = await enqueueSessionNotice({
+      source: 'system:peer-message', projectId: project.project_id, accountId: project.account_id, sessionId,
+      actorUserId: creator, text: 'a peer message', key: `synthetic-steer:${sessionId}`, authorSessionId: author,
+    });
+    const [row] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, rowKey));
+    const payload = row!.payload as unknown as Parameters<typeof deliverSteer>[1];
+    expect(payload.delivery).toBe('steer');
+    await deliverSteer(row!, payload, 'a peer message', 'msg_live_turn', new ProvisionTimeline('steer', 'deliver'));
+    expect(await marked(sessionId)).toBe(true);
   });
 });

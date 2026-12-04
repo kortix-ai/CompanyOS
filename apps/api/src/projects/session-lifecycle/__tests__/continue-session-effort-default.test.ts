@@ -106,6 +106,7 @@ mock.module('../../lib/on-behalf-of', () => ({
   clearSessionOnBehalfOfForPrompt: async () => true,
   bindSessionTurnIdentity: async () => true,
   markSessionReachedByTurn: async () => false,
+  deliveryAuthorSessions: () => [],
 }));
 
 mock.module('../actor', () => ({

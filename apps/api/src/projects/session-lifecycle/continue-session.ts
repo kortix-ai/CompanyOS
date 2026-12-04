@@ -14,6 +14,7 @@ import {
   bindSessionTurnIdentity,
   channelPrompterForOnBehalfOf,
   clearSessionOnBehalfOfForPrompt,
+  deliveryAuthorSessions,
   markSessionReachedByTurn,
 } from '../lib/on-behalf-of';
 import { logger } from '../../lib/logger';
@@ -33,9 +34,6 @@ import type { ContinueSessionCommand, SessionDeliveryOutcome } from './types';
 import { onDevTunnel, staleDevTunnelReason } from '../../platform/dev-tunnel-stamp';
 import { PromptNeverLandedError, postPrompt, readRuntimeMessage } from './runtime-client';
 import { deliveryCredentialBinding } from './delivery-credential';
-
-/** Another session's message (peer-messages/service.ts): it runs for the person that session acts for. */
-const PEER_MESSAGE_SOURCE = 'system:peer-message';
 
 export async function continueSession(
   command: ContinueSessionCommand,
@@ -137,15 +135,18 @@ export async function continueSession(
     await clearSessionOnBehalfOfForPrompt({ accountId: session.accountId, sessionId, prompterUserId: null });
   }
   // The reach mark (drives/session-reach.ts) of a turn no bind marks: a sender
-  // that is no person (`turnPrompter` null), or another session's message for
-  // a person (`system:peer-message`) who is not the session's creator, or
-  // from a session another person reached (its words may be theirs). A
-  // person's turn marks in `bindSessionTurnIdentity`. A platform notice with
-  // fixed text (a merge, a goal wake, a connector or a subagent notice) and
-  // the session agent's own reminder mark nothing.
-  const reachAuthor = turnPrompter === null ? null : command.source === PEER_MESSAGE_SOURCE ? (command.userId ?? null) : undefined;
+  // that is no person (`turnPrompter` null), or text another session wrote
+  // (the delivery names its author sessions: a peer message, a subagent's
+  // report, a notice batch, an agent's prompt) for a person who is not the
+  // session's creator, or from a session another person reached (its words
+  // may be theirs). A person's turn marks in `bindSessionTurnIdentity`. A
+  // platform notice with fixed text (a merge, a goal wake, a connector) and
+  // the session agent's own reminder mark nothing. A folder of the creator
+  // that does not leave the box throws here: the delivery is retried.
+  const fromSessions = deliveryAuthorSessions(sessionId, command);
+  const reachAuthor = turnPrompter === null ? null : fromSessions.length > 0 ? (command.userId ?? null) : undefined;
   if (reachAuthor !== undefined) {
-    await markSessionReachedByTurn({ sessionId, author: reachAuthor, viaSessionId: command.source === PEER_MESSAGE_SOURCE ? (command.authorSessionId ?? null) : null });
+    await markSessionReachedByTurn({ sessionId, author: reachAuthor, viaSessionIds: fromSessions });
   }
   // The bind runs alongside the wake (a re-mint mints for this same person) and
   // is awaited before the prompt is posted: a failed bind fails the delivery,

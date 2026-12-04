@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "作成すると、このワークスペースでイベントが記録されたときにエージェントが実行されます。",
       "textPhoneChannel": "電話",
       "triggerOnCall": "呼び出し時",
-      "triggerDueNow": "実行待ち"
+      "triggerDueNow": "実行待ち",
+      "connectorEventsTab": "イベント"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -29065,5 +29066,12 @@
       "app": "ライブアプリ",
       "appPort": "ポート {port} で実行中"
     }
+  },
+  "connectorEvents": {
+    "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
+    "createTrigger": "トリガーを作成",
+    "createTriggerFor": "{event} のトリガーを作成",
+    "appConnector": "アプリコネクタ",
+    "appConnectorWith": "アプリコネクタ · {app}"
   }
 }

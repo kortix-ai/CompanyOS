@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "创建一个，在此工作区记录到事件时运行智能体。",
       "textPhoneChannel": "电话",
       "triggerOnCall": "调用时",
-      "triggerDueNow": "即将运行"
+      "triggerDueNow": "即将运行",
+      "connectorEventsTab": "事件"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -29065,5 +29066,12 @@
       "app": "运行中的应用",
       "appPort": "运行在端口 {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "此连接器发出的事件。触发器可以在其中任何一个事件上运行智能体或应用。",
+    "createTrigger": "创建触发器",
+    "createTriggerFor": "为 {event} 创建触发器",
+    "appConnector": "应用连接器",
+    "appConnectorWith": "应用连接器 · {app}"
   }
 }

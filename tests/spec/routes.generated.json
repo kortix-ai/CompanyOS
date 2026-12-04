@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1939,
-  "aliases": 764,
+  "count": 1943,
+  "aliases": 766,
   "routes": [
     {
       "method": "GET",
@@ -2648,9 +2648,19 @@
       "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/agents"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/connector-account",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-account"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/apps/:appId/connector-events",
       "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/connector-subscriptions",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-subscriptions"
     },
     {
       "method": "GET",
@@ -5876,8 +5886,16 @@
       "path": "/v1/workspaces/:workspaceId/apps/:appId/agents"
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-account"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-subscriptions"
     },
     {
       "method": "GET",

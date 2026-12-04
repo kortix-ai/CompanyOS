@@ -12159,6 +12159,13 @@ const catalog = {
       "app": "Live app",
       "appPort": "Running on port {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
+    "createTrigger": "Create trigger",
+    "createTriggerFor": "Create a trigger on {event}",
+    "appConnector": "App connector",
+    "appConnectorWith": "App connector · {app}"
   }
 };
 

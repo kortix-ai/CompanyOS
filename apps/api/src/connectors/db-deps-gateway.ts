@@ -11,7 +11,6 @@ import {
   projectSessions,
 } from '@kortix/db';
 import { appAuthorizationForConnectorCall } from '../apps/connector-assertion';
-import { callAppTarget } from '../apps/app-call';
 import { appConnectorActionPath } from './app-connector';
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
@@ -453,6 +452,8 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     appAuthorizationFor: (input) => appAuthorizationForConnectorCall(input),
     // An App connector's action, run by the App with the account's credential for this call.
     callAppAction: async (input) => {
+      // Lazy: the App runtime loads only when an App connector's action runs.
+      const { callAppTarget } = await import('../apps/app-call');
       const answer = await callAppTarget({
         projectId: input.projectId, app: input.app, method: 'POST', path: appConnectorActionPath(input.action),
         payload: { input: input.args, account: input.account }, headers: {}, readJson: true,

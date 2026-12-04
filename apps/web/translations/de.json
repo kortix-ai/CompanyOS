@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "Erstelle einen, damit ein Agent läuft, wenn in diesem Workspace ein Ereignis aufgezeichnet wird.",
       "textPhoneChannel": "Telefon",
       "triggerOnCall": "Bei Aufruf",
-      "triggerDueNow": "Jetzt fällig"
+      "triggerDueNow": "Jetzt fällig",
+      "connectorEventsTab": "Ereignisse"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -29065,5 +29066,12 @@
       "app": "Live-App",
       "appPort": "Läuft auf Port {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
+    "createTrigger": "Trigger erstellen",
+    "createTriggerFor": "Trigger für {event} erstellen",
+    "appConnector": "App-Connector",
+    "appConnectorWith": "App-Connector · {app}"
   }
 }

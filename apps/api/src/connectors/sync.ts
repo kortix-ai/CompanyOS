@@ -1,5 +1,4 @@
 import { customMcpIconForSync } from './connector-icons-live';
-import { callAppTarget } from '../apps/app-call';
 import { APP_CONNECTOR_MANIFEST_PATH, parseAppConnectorManifest } from './app-connector';
 import type { ConnectorEventType } from './connector-events';
 import { hasPhoneNumbers } from '../channels/phone/numbers';
@@ -1561,6 +1560,8 @@ export async function resolveCatalog(
         return builtCatalog(spec)!;
       case 'app': {
         // A workspace App serving the connector contract: its manifest lists its actions and its events.
+        // Lazy: the App runtime stays out of every module graph that only loads the connector sync.
+        const { callAppTarget } = await import('../apps/app-call');
         const answer = await callAppTarget({
           projectId: project.projectId, app: spec.app!, method: 'GET', path: APP_CONNECTOR_MANIFEST_PATH,
           payload: {}, headers: { 'x-kortix-connector': spec.slug }, readJson: true,

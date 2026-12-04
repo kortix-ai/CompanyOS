@@ -484,8 +484,11 @@ export interface AdminConnector {
     | 'graphql'
     | 'http'
     | 'channel'
-    | 'computer';
+    | 'computer'
+    | 'app';
   platform?: 'slack' | 'email' | 'phone' | null;
+  /** App connector (`provider: app`) only: the workspace App that serves it. */
+  app?: string | null;
   /** Provider icon materialized during connector synchronization. */
   iconUrl?: string | null;
   status: 'active' | 'disabled' | 'needs_auth' | 'error';

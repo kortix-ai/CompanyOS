@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "Направите један да се агент покрене када се у овом радном простору забележи догађај.",
       "textPhoneChannel": "Telefon",
       "triggerOnCall": "Na poziv",
-      "triggerDueNow": "Na redu sada"
+      "triggerDueNow": "Na redu sada",
+      "connectorEventsTab": "Događaji"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -29065,5 +29066,12 @@
       "app": "Aplikacija uživo",
       "appPort": "Radi na portu {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
+    "createTrigger": "Napravi okidač",
+    "createTriggerFor": "Napravi okidač za {event}",
+    "appConnector": "Konektor aplikacije",
+    "appConnectorWith": "Konektor aplikacije · {app}"
   }
 }

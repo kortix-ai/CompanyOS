@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "Créez-en un pour lancer un agent quand un événement est enregistré dans cet espace de travail.",
       "textPhoneChannel": "Téléphone",
       "triggerOnCall": "À l'appel",
-      "triggerDueNow": "À exécuter"
+      "triggerDueNow": "À exécuter",
+      "connectorEventsTab": "Événements"
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -29065,5 +29066,12 @@
       "app": "App en direct",
       "appPort": "Tourne sur le port {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "Les événements émis par ce connecteur. Un déclencheur peut lancer un agent ou une app sur chacun d'eux.",
+    "createTrigger": "Créer un déclencheur",
+    "createTriggerFor": "Créer un déclencheur sur {event}",
+    "appConnector": "Connecteur d'app",
+    "appConnectorWith": "Connecteur d'app · {app}"
   }
 }

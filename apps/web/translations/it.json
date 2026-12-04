@@ -21702,7 +21702,8 @@
       "text3eca5ea78f9c": "Creane uno per far partire un agente quando in questo workspace viene registrato un evento.",
       "textPhoneChannel": "Telefono",
       "triggerOnCall": "Su chiamata",
-      "triggerDueNow": "In scadenza ora"
+      "triggerDueNow": "In scadenza ora",
+      "connectorEventsTab": "Eventi"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -29065,5 +29066,12 @@
       "app": "App attiva",
       "appPort": "In esecuzione sulla porta {port}"
     }
+  },
+  "connectorEvents": {
+    "intro": "Gli eventi che questo connettore emette. Un trigger può avviare un agente o un'app su ciascuno.",
+    "createTrigger": "Crea trigger",
+    "createTriggerFor": "Crea un trigger su {event}",
+    "appConnector": "Connettore app",
+    "appConnectorWith": "Connettore app · {app}"
   }
 }

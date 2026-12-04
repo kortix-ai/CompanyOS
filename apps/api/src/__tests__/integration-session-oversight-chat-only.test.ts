@@ -9,6 +9,10 @@
  * the session's folders) and changes nobody's reach (sharing): each answers
  * 403, the REST routes with `session_read_only`. A content-free admin action
  * (rename) works as before. The creator keeps full access.
+ *
+ * A private Space: oversight sees it but neither shares it (which would open
+ * every session in it to the admin) nor writes the instructions its sessions
+ * read at every turn. Its creator does both.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 
@@ -33,7 +37,7 @@ mock.module('../platform/providers', () => ({
   }),
 }));
 
-const { accountMembers, accounts, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, accounts, projectSessionGroups, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { eq, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { db } = await import('../shared/db');
@@ -48,12 +52,15 @@ const CREATOR = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
 const USERS = [CREATOR, ADMIN];
 const SESSION = crypto.randomUUID();
+const SPACE = crypto.randomUUID();
 const EXTERNAL_ID = `sbx_oversight_${run}`;
 const keys = { creator: '', admin: '' };
 const minted: string[] = [];
 
-async function rest(method: string, path: string, secret: string, body?: unknown) {
-  const res = await app.request(`/v1/projects/${PROJECT}/sessions/${SESSION}${path}`, {
+const rest = (method: string, path: string, secret: string, body?: unknown) => call(method, `/sessions/${SESSION}${path}`, secret, body);
+
+async function call(method: string, path: string, secret: string, body?: unknown) {
+  const res = await app.request(`/v1/projects/${PROJECT}${path}`, {
     method,
     headers: { Authorization: `Bearer ${secret}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -92,6 +99,16 @@ beforeAll(async () => {
     accountId: ACCOUNT,
     name: `oversight-${run}`,
     repoUrl: 'https://example.test/oversight.git',
+    metadata: { experimental: { session_groups: true } },
+  });
+  await db.insert(projectSessionGroups).values({
+    groupId: SPACE,
+    accountId: ACCOUNT,
+    projectId: PROJECT,
+    name: `creator space ${run}`,
+    position: 0,
+    visibility: 'private',
+    createdBy: CREATOR,
   });
   await db.insert(projectSessions).values({
     sessionId: SESSION,
@@ -176,5 +193,29 @@ describe('account session oversight reads the chat only', () => {
     expect((await rest('GET', '', keys.creator)).status).toBe(200);
     expect((await rest('GET', '/drives', keys.creator)).status).toBe(200);
     expect(await proxied(keys.creator)).toEqual({ status: 200, boxRequests: 1 });
+  });
+});
+
+describe("a private Space under account session oversight", () => {
+  const spaceVisibility = async () =>
+    (await db.select({ visibility: projectSessionGroups.visibility }).from(projectSessionGroups).where(eq(projectSessionGroups.groupId, SPACE)))[0]?.visibility;
+
+  test('the admin cannot share it: 403 group_manage_forbidden, and it stays private', async () => {
+    const res = await call('PUT', `/session-groups/${SPACE}/sharing`, keys.admin, { visibility: 'project' });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('group_manage_forbidden');
+    expect(await spaceVisibility()).toBe('private');
+  });
+
+  test('the admin cannot write the instructions its sessions read: 403 group_manage_forbidden', async () => {
+    const res = await call('PATCH', `/session-groups/${SPACE}`, keys.admin, { instructions: 'admin instructions' });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('group_manage_forbidden');
+  });
+
+  test('its creator writes the instructions and shares it (200)', async () => {
+    expect((await call('PATCH', `/session-groups/${SPACE}`, keys.creator, { instructions: 'creator instructions' })).status).toBe(200);
+    expect((await call('PUT', `/session-groups/${SPACE}/sharing`, keys.creator, { visibility: 'project' })).status).toBe(200);
+    expect(await spaceVisibility()).toBe('project');
   });
 });

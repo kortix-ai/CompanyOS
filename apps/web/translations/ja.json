@@ -23249,7 +23249,7 @@
     "connect": "接続",
     "connecting": "接続中…",
     "done": "完了",
-    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。リンクをコピーして開けます。",
+    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。",
     "connectFailed": "ブラウザーを接続できませんでした。もう一度お試しください。",
     "online": "オンライン",
     "offline": "オフライン",

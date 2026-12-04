@@ -8,7 +8,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { MANIFEST_WRITE_ACTIONS } from '../projects/change-request-policy';
-import { evaluateRefUpdates, principalLabel, type GitPrincipal } from './ref-policy';
+import { evaluateRefUpdates, principalLabel, servedConfigPushDenials, type GitPrincipal } from './ref-policy';
 import type { RefUpdate } from './receive-pack';
 
 const ZERO = '0'.repeat(40);
@@ -234,5 +234,66 @@ describe('principalLabel', () => {
     expect(principalLabel(user)).toBe('user:user-1');
     expect(principalLabel({ kind: 'user', userId: null })).toBe('user');
     expect(principalLabel(internal)).toBe('internal');
+  });
+});
+
+describe('servedConfigPushDenials: a push to a workspace served from its config volume', () => {
+  const own = `refs/heads/${SESSION_ID}`;
+  const paths = (entries: Record<string, string[]>) => ({ kind: 'paths' as const, refused: new Map(Object.entries(entries)) });
+
+  test('a session-branch push that changes a config path is refused, and the reason names "kortix config push" and the paths', () => {
+    const [denial, ...rest] = servedConfigPushDenials([update(own)], paths({ [own]: ['kortix.yaml'] }));
+    expect(rest).toEqual([]);
+    expect(denial).toEqual({
+      ref: own,
+      reason:
+        'served_from_config_volume: this workspace keeps its config on its config volume; change config with "kortix config push" (refused: kortix.yaml)',
+    });
+  });
+
+  test('a default-branch push that changes a config path is refused with the same reason', () => {
+    const [denial] = servedConfigPushDenials([update('refs/heads/main')], paths({ 'refs/heads/main': ['skills/a/SKILL.md'] }));
+    expect(denial!.reason).toContain('"kortix config push" (refused: skills/a/SKILL.md)');
+  });
+
+  test('a push that changes only content paths is not refused', () => {
+    expect(servedConfigPushDenials([update(own), create('refs/heads/main')], paths({ [own]: [], 'refs/heads/main': [] }))).toEqual([]);
+  });
+
+  test('one refused ref refuses every ref of the push, the deletion included', () => {
+    const denials = servedConfigPushDenials(
+      [update('refs/heads/main'), create(own), remove('refs/heads/old')],
+      paths({ 'refs/heads/main': [], [own]: ['kortix.yaml'] }),
+    );
+    expect(denials.map((d) => d.ref)).toEqual(['refs/heads/main', own, 'refs/heads/old']);
+    expect(denials[0]!.reason).toBe('not pushed: another ref of this push was refused');
+    expect(denials[1]!.reason).toContain('served_from_config_volume');
+    expect(denials[2]!.reason).toBe('not pushed: another ref of this push was refused');
+  });
+
+  test('names at most 5 refused paths', () => {
+    const many = ['a/1', 'a/2', 'a/3', 'a/4', 'a/5', 'a/6'].map((p) => `agents/${p}.md`);
+    const [denial] = servedConfigPushDenials([update(own)], paths({ [own]: many }));
+    expect(denial!.reason).toContain('(refused: agents/a/1.md, agents/a/2.md, agents/a/3.md, agents/a/4.md, agents/a/5.md, …)');
+    expect(denial!.reason).not.toContain('a/6');
+  });
+
+  test('a push over the size the gate reads is refused on every ref with its own reason', () => {
+    const denials = servedConfigPushDenials([update(own), update('refs/heads/main')], { kind: 'too-large', maxBytes: 32 * 1024 * 1024 });
+    expect(denials).toHaveLength(2);
+    for (const d of denials) {
+      expect(d.reason).toBe(
+        'served_from_config_volume: this push is over the 32 MiB the proxy checks for config changes; push fewer changes at once, and change config with "kortix config push"',
+      );
+    }
+  });
+
+  test('a push the gate could not read is refused on every ref with its own reason', () => {
+    const [denial] = servedConfigPushDenials([update(own)], { kind: 'unreadable' });
+    expect(denial).toEqual({
+      ref: own,
+      reason:
+        'served_from_config_volume: the proxy could not read this push to check it for config changes; push again, and change config with "kortix config push"',
+    });
   });
 });

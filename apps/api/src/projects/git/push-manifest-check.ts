@@ -1,11 +1,15 @@
 // The push gate's manifest check: does a push to the default branch land a
 // kortix.yaml that is not YAML? Such a file turns the project to its last good
-// version (`readManifest`), so the git proxy refuses it before it lands.
+// version (`readManifest`), so the git proxy refuses it before it lands. It
+// also lists the paths each ref of a push changes, for the refusal of config
+// changes on a workspace served from its config volume.
 //
 // The pack is indexed into a temporary bare repository whose
 // `objects/info/alternates` names the project's mirror, then the new file is
-// read from it. The pushed objects never enter the mirror. Every case the check cannot decide answers "no error": a push is never
-// refused because the check failed.
+// read from it. The pushed objects never enter the mirror. Every case the
+// manifest check cannot decide answers "no error": a push is never refused
+// because that check failed. The path list answers null instead, and its
+// caller refuses.
 
 import { isManifestSyntaxError, manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
 import { spawn } from 'node:child_process';
@@ -14,12 +18,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { logger } from '../../lib/logger';
 import { ensureCommitTrees, ensureStoreObjects, lsTreeBlobs, refreshMirror } from './mirror';
+import { resolveRefSha } from './read-cache';
 import { missingObjectIdsFromGitError } from './object-store';
 import { refDeltaBases } from './pack-ref-deltas';
 import type { GitBackedProject } from './types';
 import { traceGitCall } from '../../lib/git-trace';
 
-/** A push larger than this is not checked: it is forwarded as it is. */
+/**
+ * A push larger than this is not checked: the manifest check forwards it as
+ * it is; a workspace served from its config volume refuses it.
+ */
 export const MAX_CHECKED_PUSH_BYTES = 32 * 1024 * 1024;
 /** The whole check, indexing included. Past it the push is forwarded unchecked. */
 const CHECK_TIMEOUT_MS = 15_000;
@@ -95,12 +103,12 @@ type Quarantine = { path: string; mirror: string };
 /**
  * Index `pack` into a temporary bare repository over the project's mirror,
  * run `read` there, and remove it. `undecided` when the pack does not index.
- * Without a pack (a push of commits the upstream already holds) the new tip's
+ * Without a pack (a push of commits the upstream already holds) the new tips'
  * trees are fetched into the mirror instead.
  */
 async function inQuarantine<T>(
   project: GitBackedProject,
-  update: { oldSha: string; newSha: string },
+  updates: readonly { oldSha: string; newSha: string }[],
   pack: Uint8Array | null,
   undecided: T,
   read: (quarantine: Quarantine) => Promise<T>,
@@ -112,10 +120,11 @@ async function inQuarantine<T>(
     const init = await runGitWithInput(['init', '--bare', '--quiet', path], tmpdir(), null);
     if (init.exitCode !== 0) return undecided;
     await writeFile(join(path, 'objects', 'info', 'alternates'), `${join(repoPath, 'objects')}\n`);
-    // A thin pack's deltas name bases the client knew the server has: the old tip's trees and files.
-    if (!ZERO_SHA.test(update.oldSha)) await ensureCommitTrees(repoPath, [update.oldSha]).catch(() => {});
+    // A thin pack's deltas name bases the client knew the server has: the old tips' trees and files.
+    const oldTips = updates.map((u) => u.oldSha).filter((sha) => !ZERO_SHA.test(sha));
+    if (oldTips.length > 0) await ensureCommitTrees(repoPath, oldTips).catch(() => {});
     if (!pack) {
-      await ensureCommitTrees(repoPath, [update.newSha]).catch(() => {});
+      await ensureCommitTrees(repoPath, updates.map((u) => u.newSha)).catch(() => {});
       return await read(quarantine);
     }
     // The rest of a thin pack's bases: fetched into the mirror by id, so the pack indexes.
@@ -135,11 +144,27 @@ async function inQuarantine<T>(
   }
 }
 
-/** The paths the push changes on the branch: old tip to new tip, or every path of a new branch. Null when git cannot list them. */
-async function changedPaths(quarantine: Quarantine, update: { oldSha: string; newSha: string }): Promise<string[] | null> {
-  const listed = ZERO_SHA.test(update.oldSha)
-    ? await quarantineGit(quarantine, ['ls-tree', '-r', '-z', '--name-only', update.newSha])
-    : await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', update.oldSha, update.newSha]);
+/**
+ * The paths a push changes on a ref: old tip to new tip. A new ref is
+ * compared with where it left the default branch (`defaultTip`): their merge
+ * base, or the default tip itself when they share no commit. Never a listing
+ * of the whole tree. Null when git cannot list them, or a new ref has no
+ * default branch to compare with.
+ */
+async function changedPaths(
+  quarantine: Quarantine,
+  update: { oldSha: string; newSha: string },
+  defaultTip: string | null,
+): Promise<string[] | null> {
+  let base = update.oldSha;
+  if (ZERO_SHA.test(base)) {
+    if (!defaultTip) return null;
+    const merged = await quarantineGit(quarantine, ['merge-base', defaultTip, update.newSha]);
+    const mergeBase = merged.stdout.trim();
+    base = merged.exitCode === 0 && /^[0-9a-f]{40,64}$/.test(mergeBase) ? mergeBase : defaultTip;
+    await ensureCommitTrees(quarantine.mirror, [base]).catch(() => {});
+  }
+  const listed = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, update.newSha]);
   return listed.exitCode === 0 ? listed.stdout.split('\0').filter(Boolean) : null;
 }
 
@@ -149,7 +174,7 @@ async function check(
   pack: Uint8Array,
 ): Promise<PushedManifestError | null> {
   const candidates = manifestCandidatePaths(project.manifestPath);
-  return inQuarantine(project, update, pack, null, async (quarantine) => {
+  return inQuarantine(project, [update], pack, null, async (quarantine) => {
     const pushed = await manifestBlob(quarantine, update.newSha, candidates);
     if (pushed === null || pushed === 'unknown') return null;
     if (!ZERO_SHA.test(update.oldSha)) {
@@ -173,22 +198,36 @@ async function check(
 }
 
 /**
- * The paths a push to a branch changes, read from its pack, or null when the
- * check cannot decide (the pack does not index, git fails, or
- * `CHECK_TIMEOUT_MS` passes). A caller that refuses on a path refuses on null too.
+ * The paths each ref of a push changes (ref name to paths), read from its
+ * pack, which is indexed once for every ref. Null when the check cannot
+ * decide for any ref (the pack does not index, git fails, a new ref has no
+ * default branch to compare with, or `CHECK_TIMEOUT_MS` passes). A caller
+ * that refuses on a path refuses on null too.
  */
-export async function pushedChangedPaths(
+export async function pushedChangedPathsByRef(
   project: GitBackedProject,
-  update: { oldSha: string; newSha: string },
+  updates: readonly { ref: string; oldSha: string; newSha: string }[],
   pack: Uint8Array | null,
-): Promise<string[] | null> {
+): Promise<Map<string, string[]> | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), CHECK_TIMEOUT_MS);
   });
+  const read = async (quarantine: Quarantine): Promise<Map<string, string[]> | null> => {
+    const defaultTip = updates.some((u) => ZERO_SHA.test(u.oldSha))
+      ? await resolveRefSha(quarantine.mirror, project.defaultBranch).catch(() => null)
+      : null;
+    const byRef = new Map<string, string[]>();
+    for (const update of updates) {
+      const paths = await changedPaths(quarantine, update, defaultTip);
+      if (!paths) return null;
+      byRef.set(update.ref, paths);
+    }
+    return byRef;
+  };
   try {
     return await Promise.race([
-      inQuarantine(project, update, pack, null, (quarantine) => changedPaths(quarantine, update)).catch((error) => {
+      inQuarantine(project, updates, pack, null, read).catch((error) => {
         logger.warn('[git-proxy] push path check failed', {
           projectId: project.projectId,
           error: error instanceof Error ? error.message : String(error),

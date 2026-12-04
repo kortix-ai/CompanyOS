@@ -39,7 +39,7 @@ import {
   wantsSideband,
   type RefUpdate,
 } from './receive-pack';
-import { evaluateRefUpdates, principalLabel } from './ref-policy';
+import { evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial } from './ref-policy';
 import { isRepositoryDisconnectedError } from '../shared/repository-health';
 import { joinChunks } from '../shared/join-chunks';
 import { annotateGitTransfer, bindGitProxyPrincipal, gitAuditOutcome, gitPushRefSummary } from './audit';
@@ -66,11 +66,11 @@ import {
   autoMergeAfterPush,
   markForeignSessionBranchPush,
   recordSessionBranchMove,
-  pushedChangedPaths,
+  pushedChangedPathsByRef,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
   refusedServedConfigPaths,
-  volumeServedWriteRule,
+  servedConfigWriteRule,
 } from '../projects/surface';
 import { refreshMirror, runGit } from '../projects/git/mirror';
 import { logger } from '../lib/logger';
@@ -615,8 +615,9 @@ async function gateReceivePack(
       });
     }
   }
-  // The checks below read the pack, so only a push to the default branch is
-  // buffered (up to MAX_CHECKED_PUSH_BYTES). Undefined: larger, not read whole.
+  // The checks below read the pack: a push to the default branch, and any
+  // push to a workspace served from its config volume, is buffered (up to
+  // MAX_CHECKED_PUSH_BYTES). Undefined: larger, not read whole.
   const readPack = async (): Promise<Uint8Array | null | undefined> => {
     while (buffered <= MAX_CHECKED_PUSH_BYTES) {
       const { done, value } = await reader.read();
@@ -626,26 +627,10 @@ async function gateReceivePack(
     }
     return undefined;
   };
-  // A workspace served from its config volume refuses a push to its default
-  // branch that changes a config path: it would land in git while every reader
-  // serves the volume. A push it cannot check is refused too. Session branches
-  // are unchanged.
-  if (denials.length === 0 && toDefault.length === 1) {
-    const rule = await volumeServedWriteRule(auth.project, auth.project.defaultBranch);
-    if (rule) {
-      const pack = await readPack();
-      const project = pack === undefined ? null : await loadGitProject({ row: auth.project }).catch(() => null);
-      const paths = project ? await pushedChangedPaths(project, toDefault[0]!, pack ?? null) : null;
-      const refused = paths ? refusedServedConfigPaths(rule, paths) : null;
-      if (!refused || refused.length > 0) {
-        const reason =
-          `${CONFIG_VOLUME_SERVED_REASON}${refused ? ` (${refused.slice(0, 5).join(', ')}${refused.length > 5 ? ', …' : ''})` : ' (the push could not be checked)'}`;
-        for (const u of parsed.updates) {
-          denials.push({ ref: u.ref, reason: u.ref === defaultRef ? reason : `not pushed: ${auth.project.defaultBranch} was refused` });
-        }
-      }
-    }
-  }
+  // A workspace served from its config volume refuses a push that changes a
+  // config path on any ref: its config lives on the volume, and changes go
+  // there with `kortix config push`. A push it cannot check is refused too.
+  if (denials.length === 0) denials.push(...(await servedConfigPushRefusals(auth, parsed.updates, readPack)));
   // A push that lands a kortix.yaml that is not YAML on the default branch is
   // refused: the project would run its last good version until a fix. Every
   // case the check cannot decide is forwarded.
@@ -758,9 +743,33 @@ async function markedForeignSessionBranches(
   }
 }
 
-/** The reason git prints for a push refused on a workspace served from its config volume. */
-const CONFIG_VOLUME_SERVED_REASON =
-  'served_from_config_volume: this workspace is served from its config volume, so config changes to the default branch are not available yet';
+/**
+ * The denials of a push to a workspace served from its config volume
+ * (`servedConfigPushDenials`): every ref that changes a config path, by the
+ * served manifest's rules (with no readable manifest, every path that is not
+ * content). None for a workspace git serves (flag `config_volume` off, or no
+ * volume head) and for a push that only deletes refs: then the flag decision
+ * is the only cost, with no pack read and no git call. A served workspace
+ * reads the pack once, up to MAX_CHECKED_PUSH_BYTES, and lists the changed
+ * paths of every ref from it.
+ */
+async function servedConfigPushRefusals(
+  auth: Extract<GitProxyAuth, { ok: true }>,
+  updates: readonly RefUpdate[],
+  readPack: () => Promise<Uint8Array | null | undefined>,
+): Promise<RefDenial[]> {
+  const moved = updates.filter((u) => !isDelete(u));
+  if (moved.length === 0) return [];
+  const rule = await servedConfigWriteRule(auth.project);
+  if (!rule) return [];
+  const pack = await readPack();
+  if (pack === undefined) return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES });
+  const project = await loadGitProject({ row: auth.project }).catch(() => null);
+  const byRef = project ? await pushedChangedPathsByRef(project, moved, pack) : null;
+  if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' });
+  const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(u.ref) ?? [])]));
+  return servedConfigPushDenials(updates, { kind: 'paths', refused });
+}
 
 /** The pack of a receive-pack body: after the commands and any push options. Null when there is none. */
 function packOf(body: Uint8Array, parsed: { commandBytes: number; capabilities: string[] }): Uint8Array | null {

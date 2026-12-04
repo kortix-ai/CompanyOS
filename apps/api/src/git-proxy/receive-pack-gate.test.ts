@@ -88,8 +88,35 @@ mock.module('../projects', () => ({
 // A push to another branch marks the session that owns it, a database write.
 // This file has no database: the write is stood in for here and proven in
 // integration-change-request-automerge-foreign-push-http.test.ts.
+//
+// Whether the workspace is served from its config volume, and the paths each
+// ref of a push changes, are stood in for too (the volume head is a database
+// row, the paths come from the pack in a quarantine over the mirror): proven
+// against Postgres and `git http-backend` in
+// integration-config-volume-push-refusal.test.ts. The path classification
+// (`refusedServedConfigPaths`) stays real.
+/** The served rule the gate reads; null = git serves the workspace. */
+let servedRule: { projectId: string; rules: { manifestPath: string } | null } | null = null;
+/** The changed paths per ref the stand-in answers; null = the pack could not be read. */
+let changedPaths: Map<string, string[]> | null = new Map();
+/** Every path read the gate asked for, as the refs it named. */
+let pathReads: string[][] = [];
 const realSurface = await import('../projects/surface');
-mock.module('../projects/surface', () => ({ ...realSurface, markForeignSessionBranchPush: async () => 0 }));
+mock.module('../projects/surface', () => ({
+  ...realSurface,
+  markForeignSessionBranchPush: async () => 0,
+  servedConfigWriteRule: async () => servedRule,
+  pushedChangedPathsByRef: async (_project: unknown, updates: Array<{ ref: string }>) => {
+    pathReads.push(updates.map((u) => u.ref));
+    return changedPaths;
+  },
+}));
+const realGitLib = await import('../projects/lib/git');
+// Served tests only: every other test keeps the real load (no project in this fixture's database).
+mock.module('../projects/lib/git', () => ({
+  ...realGitLib,
+  loadGitProject: async (args: Parameters<typeof realGitLib.loadGitProject>[0]) => (servedRule ? args.row : realGitLib.loadGitProject(args)),
+}));
 
 const { gitProxyApp, __resetGitProxyMemosForTests } = await import('./index');
 
@@ -456,3 +483,94 @@ describe('the upstream connection of a push', () => {
   });
 });
 
+
+// A workspace served from its config volume keeps its config there: a push
+// that changes a config path on ANY ref is refused, and the reason names the
+// command to use instead. Content still flows through git.
+describe('a workspace served from its config volume', () => {
+  const own = `refs/heads/${SESSION_ID}`;
+  beforeAll(() => {
+    agentGrant = null;
+    iamAllowsHuman = true;
+  });
+  afterAll(() => {
+    servedRule = null;
+    changedPaths = new Map();
+  });
+  const serve = (paths: Record<string, string[]> | null) => {
+    servedRule = { projectId: PROJECT_ID, rules: { manifestPath: 'kortix.yaml' } };
+    changedPaths = paths ? new Map(Object.entries(paths)) : null;
+    pathReads = [];
+  };
+
+  test("refuses a session's push of its own branch that changes kortix.yaml, naming `kortix config push`", async () => {
+    principal = { kind: 'session', sessionId: SESSION_ID, branch: SESSION_ID, userId: 'user-1', tokenId: 'tok-1' };
+    serve({ [own]: ['kortix.yaml', 'notes.md'] });
+    const { code, output } = await push('--force', 'origin', `HEAD:${own}`);
+    expect(code).not.toBe(0);
+    expect(output).toContain('[remote rejected]');
+    expect(output).toContain('served_from_config_volume');
+    expect(output).toContain('"kortix config push" (refused: kortix.yaml)');
+    expect(pathReads).toEqual([[own]]);
+    expect(upstreamReceived).toEqual([]);
+  });
+
+  test("forwards a session's push of its own branch that changes only content", async () => {
+    principal = { kind: 'session', sessionId: SESSION_ID, branch: SESSION_ID, userId: 'user-1', tokenId: 'tok-1' };
+    serve({ [own]: ['notes.md', 'memory/today.md'] });
+    const { code, output } = await push('--force', 'origin', `HEAD:${own}`);
+    expect(output).not.toContain('[remote rejected]');
+    expect(code).toBe(0);
+    expect(upstreamReceived).toEqual([own]);
+  });
+
+  test("refuses a person's push of the default branch that changes a skill, with the same reason", async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({ 'refs/heads/main': ['skills/synthetic/SKILL.md'] });
+    const { code, output } = await push('--force', 'origin', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(code).not.toBe(0);
+    expect(output).toContain('"kortix config push" (refused: skills/synthetic/SKILL.md)');
+    expect(upstreamReceived).toEqual([]);
+  });
+
+  test('refuses a two-ref push whole when one ref changes config: nothing is forwarded', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({ 'refs/heads/feature': ['notes.md'], 'refs/heads/main': ['kortix.yaml'] });
+    const { code, output } = await push('--force', 'origin', 'HEAD:refs/heads/feature', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(code).not.toBe(0);
+    expect(output).toContain('feature (not pushed: another ref of this push was refused)');
+    expect(output).toContain('(refused: kortix.yaml)');
+    // One path read for the whole push, naming both refs (git chooses their order).
+    expect(pathReads.map((refs) => [...refs].sort())).toEqual([['refs/heads/feature', 'refs/heads/main']]);
+    expect(upstreamReceived).toEqual([]);
+  });
+
+  test('refuses a push whose paths could not be read, with a reason that says so', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve(null);
+    const { code, output } = await push('--force', 'origin', 'HEAD:refs/heads/feature');
+    expect(code).not.toBe(0);
+    expect(output).toContain('could not read this push');
+    expect(upstreamReceived).toEqual([]);
+  });
+
+  test('forwards a push that only deletes a branch, without reading paths', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({});
+    const { code } = await push('origin', '--delete', 'refs/heads/feature');
+    expect(code).toBe(0);
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toEqual(['refs/heads/feature']);
+  });
+
+  test('git serves the workspace (flag off, or no volume head): a config push of any branch is forwarded with no path read', async () => {
+    principal = { kind: 'session', sessionId: SESSION_ID, branch: SESSION_ID, userId: 'user-1', tokenId: 'tok-1' };
+    servedRule = null;
+    changedPaths = new Map([[own, ['kortix.yaml']]]);
+    pathReads = [];
+    const { code } = await push('--force', 'origin', `HEAD:${own}`);
+    expect(code).toBe(0);
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toEqual([own]);
+  });
+});

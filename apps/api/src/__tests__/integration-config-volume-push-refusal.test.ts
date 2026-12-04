@@ -2,25 +2,32 @@
  * Integration test (real Postgres, the real app over HTTP, Platinum faked at
  * `fetch`, `git http-backend` as the git proxy's upstream): a workspace
  * served from its config volume (flag `config_volume` on and a volume head)
- * refuses a push of its default branch through the git proxy that changes a
- * config path, with `served_from_config_volume` in the push report, until
- * plan task P4 writes to the volume. A push of another branch and a push that
- * changes only paths that are not config land.
+ * refuses a push through the git proxy that changes a config path on ANY
+ * ref, the default branch and session branches alike, with
+ * `served_from_config_volume` and the command to use instead
+ * (`kortix config push`) in the push report. A push that changes only paths
+ * that are not config lands. A push with one refused ref moves no ref.
  *
- * It fails closed: a push the proxy cannot check is refused. With the flag
- * off every push reaches git as before. The commit writer and the merge have
- * their own files: `integration-config-volume-write-refusal.test.ts` and
+ * It fails closed: a push the proxy cannot check (over the size it reads, or
+ * a pack it cannot read) is refused with its own reason. With the flag off,
+ * or the flag on and no volume head, every push reaches git as before. The
+ * commit writer and the merge have their own files:
+ * `integration-config-volume-write-refusal.test.ts` and
  * `integration-config-volume-merge-refusal.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { projects } from '@kortix/db';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { MANIFEST, SERVED, git, writeRefusalFixtures } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { app } = await import('../index');
+const { db } = await import('../shared/db');
+const { resetConfigSourceWarnings } = await import('../projects/config-source');
 
 const fake = fakePlatinum();
 // Points the API's mirror cache into a temporary directory for the whole file.
@@ -94,22 +101,34 @@ afterAll(() => {
   remove();
 });
 
+
+/** The command a refusal names: config changes go to the config volume through it. */
+const CONFIG_PUSH = '"kortix config push"';
+
 describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack', () => {
   /**
-   * A clone of `w`'s repository with `path` changed and committed; `git push`
-   * of HEAD to `ref` through the proxy. Async: the API serves the push from
-   * this process.
+   * A clone of `w`'s repository at `from`, with one commit per entry of
+   * `commits` (each writes its paths). The manifest stays valid YAML: the
+   * push gate refuses one that is not.
    */
-  async function push(w: Workspace, path: string, ref: string): Promise<{ ok: boolean; output: string }> {
+  function checkout(w: Workspace, commits: string[][], from = 'main'): string {
     const work = mkdtempSync(join(root, `${w.label}-client-`));
-    git(root, 'clone', '-q', '--branch', 'main', w.bare, work);
-    mkdirSync(dirname(join(work, path)), { recursive: true });
-    // The manifest stays valid YAML: the push gate refuses one that is not.
-    writeFileSync(join(work, path), path === 'kortix.yaml' ? `${MANIFEST}# synthetic ${ref}\n` : `synthetic ${ref}\n`);
-    git(work, 'add', '.');
-    git(work, 'commit', '-q', '-m', `synthetic ${path}`);
+    git(root, 'clone', '-q', '--branch', from, w.bare, work);
+    for (const paths of commits) {
+      for (const path of paths) {
+        mkdirSync(dirname(join(work, path)), { recursive: true });
+        writeFileSync(join(work, path), path === 'kortix.yaml' ? `${MANIFEST}# synthetic ${work}\n` : `synthetic ${path}\n`);
+      }
+      git(work, 'add', '.');
+      git(work, 'commit', '-q', '-m', `synthetic ${paths.join(' ')}`);
+    }
+    return work;
+  }
+
+  /** `git push <refspecs…>` from `work` through the proxy, as `w`'s owner. Async: the API serves the push from this process. */
+  async function gitPush(w: Workspace, work: string, ...refspecs: string[]): Promise<{ ok: boolean; output: string }> {
     const remote = `http://x-access-token:${w.token}@127.0.0.1:${apiServer.port}/v1/git/${w.projectId}.git`;
-    const proc = Bun.spawn(['git', 'push', remote, `HEAD:${ref}`], {
+    const proc = Bun.spawn(['git', 'push', remote, ...refspecs], {
       cwd: work,
       stdout: 'pipe',
       stderr: 'pipe',
@@ -119,40 +138,106 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     return { ok: code === 0, output: `${stdout}${stderr}` };
   }
 
-  test(`flag on: a push of main that changes kortix.yaml is refused (${SERVED}); a branch push and a plain-file push of main land`, async () => {
+  /** One commit that writes `path`, pushed to `ref` from a clone of `from`. */
+  const push = (w: Workspace, path: string, ref: string, from = 'main') => gitPush(w, checkout(w, [[path]], from), `HEAD:${ref}`);
+
+  const hasBranch = (w: Workspace, branch: string) => git(root, '--git-dir', w.bare, 'branch', '--list', branch) !== '';
+
+  test(`flag on: a push of main that changes kortix.yaml is refused (${SERVED}, names ${CONFIG_PUSH}); a content-only push of main lands`, async () => {
     const w = await workspace('on', { over: 'http' });
     const before = tipOf(w.bare);
     const refused = await push(w, 'kortix.yaml', 'refs/heads/main');
     expect(refused.ok).toBe(false);
-    expect(refused.output).toContain(SERVED);
+    expect(refused.output).toContain(`[remote rejected] HEAD -> main (${SERVED}`);
+    expect(refused.output).toContain(CONFIG_PUSH);
+    expect(refused.output).toContain('(refused: kortix.yaml)');
     expect(tipOf(w.bare)).toBe(before);
-
-    const branch = await push(w, 'kortix.yaml', 'refs/heads/session-synthetic');
-    expect(branch).toMatchObject({ ok: true });
-    expect(fileAt(w.bare, 'kortix.yaml', 'session-synthetic')).toContain('# synthetic refs/heads/session-synthetic');
 
     const plain = await push(w, 'notes/plain.txt', 'refs/heads/main');
     expect(plain).toMatchObject({ ok: true });
-    expect(fileAt(w.bare, 'notes/plain.txt')).toBe('synthetic refs/heads/main');
+    expect(fileAt(w.bare, 'notes/plain.txt')).toBe('synthetic notes/plain.txt');
   });
 
-  test('flag off: a push of main that changes kortix.yaml lands', async () => {
+  test('flag on: a push that creates a session branch with a kortix.yaml change is refused; a content-only one lands', async () => {
+    const w = await workspace('on', { over: 'http' });
+    const refused = await push(w, 'kortix.yaml', 'refs/heads/session-synthetic');
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(`[remote rejected] HEAD -> session-synthetic (${SERVED}`);
+    expect(refused.output).toContain(CONFIG_PUSH);
+    expect(refused.output).toContain('(refused: kortix.yaml)');
+    expect(hasBranch(w, 'session-synthetic')).toBe(false);
+
+    const plain = await push(w, 'notes/plain.txt', 'refs/heads/session-synthetic');
+    expect(plain).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'notes/plain.txt', 'session-synthetic')).toBe('synthetic notes/plain.txt');
+  });
+
+  test('flag on: a push that moves an existing session branch is refused for a config path (a skill too), and lands for content', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-existing': { 'notes/seed.txt': 'seed\n' } } });
+    const before = tipOf(w.bare, 'session-existing');
+    const refused = await gitPush(w, checkout(w, [['kortix.yaml', 'skills/synthetic/SKILL.md', 'notes/b.txt']], 'session-existing'), 'HEAD:refs/heads/session-existing');
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(SERVED);
+    expect(refused.output).toMatch(/\(refused: (kortix\.yaml, skills\/synthetic\/SKILL\.md|skills\/synthetic\/SKILL\.md, kortix\.yaml)\)/);
+    expect(tipOf(w.bare, 'session-existing')).toBe(before);
+
+    const plain = await push(w, 'notes/b.txt', 'refs/heads/session-existing', 'session-existing');
+    expect(plain).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'notes/b.txt', 'session-existing')).toBe('synthetic notes/b.txt');
+    // Only the content push moved the branch: it still holds the seed's kortix.yaml.
+    expect(fileAt(w.bare, 'kortix.yaml', 'session-existing')).toBe(MANIFEST.trimEnd());
+  });
+
+  test('flag on: a push of two refs where one changes config is refused whole: no ref moves', async () => {
+    const w = await workspace('on', { over: 'http' });
+    const before = tipOf(w.bare);
+    // HEAD~1 changes only content; HEAD adds a kortix.yaml change on top.
+    const work = checkout(w, [['notes/mixed.txt'], ['kortix.yaml']]);
+    const mixed = await gitPush(w, work, 'HEAD~1:refs/heads/main', 'HEAD:refs/heads/session-mixed');
+    expect(mixed.ok).toBe(false);
+    expect(mixed.output).toContain(`[remote rejected] HEAD -> session-mixed (${SERVED}`);
+    expect(mixed.output).toContain('[remote rejected] HEAD~1 -> main (not pushed: another ref of this push was refused)');
+    expect(tipOf(w.bare)).toBe(before);
+    expect(hasBranch(w, 'session-mixed')).toBe(false);
+  });
+
+  test('flag on: a push that only deletes a branch is forwarded', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-gone': { 'kortix.yaml': `${MANIFEST}# gone\n` } } });
+    const work = checkout(w, []);
+    const deleted = await gitPush(w, work, ':refs/heads/session-gone');
+    expect(deleted).toMatchObject({ ok: true });
+    expect(hasBranch(w, 'session-gone')).toBe(false);
+  });
+
+  test('flag off: a push of main and of a session branch that change kortix.yaml land', async () => {
     const w = await workspace('off', { over: 'http' });
     const landed = await push(w, 'kortix.yaml', 'refs/heads/main');
     expect(landed).toMatchObject({ ok: true });
-    expect(fileAt(w.bare, 'kortix.yaml')).toContain('# synthetic refs/heads/main');
+    expect(fileAt(w.bare, 'kortix.yaml')).toContain('# synthetic');
+    const branch = await push(w, 'kortix.yaml', 'refs/heads/session-synthetic');
+    expect(branch).toMatchObject({ ok: true });
+  });
+
+  test('flag on and no volume head (git serves it): a push of main and of a session branch that change kortix.yaml land', async () => {
+    const w = await workspace('off', { over: 'http' });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    resetConfigSourceWarnings();
+    const landed = await push(w, 'kortix.yaml', 'refs/heads/main');
+    expect(landed).toMatchObject({ ok: true });
+    const branch = await push(w, 'kortix.yaml', 'refs/heads/session-synthetic');
+    expect(branch).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'kortix.yaml', 'session-synthetic')).toContain('# synthetic');
   });
 
   /**
-   * The receive-pack request of a push of `main` from its tip to a new
-   * commit, whose pack names one object and holds none: it does not index,
-   * so the proxy cannot read the paths the push changes. The report-status
-   * text of the answer.
+   * A receive-pack request that creates `ref` (or moves main from its tip)
+   * with `pack` after the commands, sent to the app. The report-status text
+   * of the answer.
    */
-  async function pushUncheckable(w: Workspace): Promise<{ status: number; report: string }> {
-    const command = `${tipOf(w.bare)} ${'1'.repeat(40)} refs/heads/main\0report-status\n`;
+  async function rawPush(w: Workspace, ref: string, pack: Uint8Array): Promise<{ status: number; report: string }> {
+    const old = ref === 'refs/heads/main' ? tipOf(w.bare) : '0'.repeat(40);
+    const command = `${old} ${'1'.repeat(40)} ${ref}\0report-status\n`;
     const commands = `${(command.length + 4).toString(16).padStart(4, '0')}${command}0000`;
-    const pack = Buffer.from([...Buffer.from('PACK'), 0, 0, 0, 2, 0, 0, 0, 1]);
     const res = await app.request(`/v1/git/${w.projectId}.git/git-receive-pack`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${w.token}`, 'Content-Type': 'application/x-git-receive-pack-request' },
@@ -161,21 +246,40 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     return { status: res.status, report: await res.text() };
   }
 
-  test(`flag on: a push of main the proxy cannot check (its pack does not index) is refused (${SERVED}); flag off forwards it to git`, async () => {
+  /** A pack that names one object and holds none: it does not index, so the proxy cannot read the paths a push changes. */
+  const UNREADABLE_PACK = Buffer.from([...Buffer.from('PACK'), 0, 0, 0, 2, 0, 0, 0, 1]);
+
+  test(`flag on: a push the proxy cannot read (its pack does not index) is refused (${SERVED}); flag off forwards it to git`, async () => {
     const on = await workspace('on', { over: 'http' });
     const before = tipOf(on.bare);
-    const refused = await pushUncheckable(on);
-    expect(refused.status).toBe(200);
-    expect(refused.report).toContain(`ng refs/heads/main ${SERVED}`);
-    expect(refused.report).toContain('(the push could not be checked)');
+    for (const ref of ['refs/heads/main', 'refs/heads/session-unreadable']) {
+      const refused = await rawPush(on, ref, UNREADABLE_PACK);
+      expect(refused.status).toBe(200);
+      expect(refused.report).toContain(`ng ${ref} ${SERVED}`);
+      expect(refused.report).toContain('could not read this push');
+      expect(refused.report).toContain(CONFIG_PUSH);
+    }
     expect(tipOf(on.bare)).toBe(before);
+    expect(hasBranch(on, 'session-unreadable')).toBe(false);
 
     // The same push with the flag off reaches git, which refuses the pack itself.
     const off = await workspace('off', { over: 'http' });
     const offBefore = tipOf(off.bare);
-    const forwarded = await pushUncheckable(off);
+    const forwarded = await rawPush(off, 'refs/heads/main', UNREADABLE_PACK);
     expect(forwarded.report).not.toContain(SERVED);
     expect(forwarded.report).toContain('ng refs/heads/main');
     expect(tipOf(off.bare)).toBe(offBefore);
+  });
+
+  test(`flag on: a session-branch push over the size the proxy reads is refused with its own reason (${SERVED})`, async () => {
+    const w = await workspace('on', { over: 'http' });
+    // 33 MiB: more than MAX_CHECKED_PUSH_BYTES (32 MiB).
+    const big = Buffer.concat([Buffer.from('PACK'), Buffer.alloc(33 * 1024 * 1024)]);
+    const refused = await rawPush(w, 'refs/heads/session-big', big);
+    expect(refused.status).toBe(200);
+    expect(refused.report).toContain(`ng refs/heads/session-big ${SERVED}`);
+    expect(refused.report).toContain('over the 32 MiB');
+    expect(refused.report).toContain(CONFIG_PUSH);
+    expect(hasBranch(w, 'session-big')).toBe(false);
   });
 });

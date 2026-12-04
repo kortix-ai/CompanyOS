@@ -240,3 +240,53 @@ export function principalLabel(principal: GitPrincipal): string {
       return 'internal';
   }
 }
+
+// ── config changes on a workspace served from its config volume ──────────────
+
+/** The code every refusal of a config push to a served workspace starts with. */
+const SERVED = 'served_from_config_volume';
+/** The command that changes the config of a served workspace. */
+const CONFIG_PUSH = '"kortix config push"';
+/** At most this many refused paths are named in one reason. */
+const MAX_NAMED_PATHS = 5;
+
+/**
+ * What the push gate read from a push to a workspace served from its config
+ * volume: the config paths each ref changes (ref name to paths, refused ones
+ * only), or why it could not read them.
+ */
+export type ServedConfigPushCheck =
+  | { kind: 'paths'; refused: ReadonlyMap<string, readonly string[]> }
+  | { kind: 'too-large'; maxBytes: number }
+  | { kind: 'unreadable' };
+
+/**
+ * The denials of a push to a workspace served from its config volume. Its
+ * config lives on the volume, so a push that changes a config path on ANY
+ * ref is refused, and the reason names `kortix config push`. One refused
+ * ref refuses the whole push: the pack is one stream and no ref moves. A
+ * push the gate could not check is refused too, with a reason that says so.
+ * None when no ref changes a config path.
+ */
+export function servedConfigPushDenials(updates: readonly RefUpdate[], check: ServedConfigPushCheck): RefDenial[] {
+  if (check.kind === 'too-large') {
+    const mib = Math.floor(check.maxBytes / (1024 * 1024));
+    const reason = `${SERVED}: this push is over the ${mib} MiB the proxy checks for config changes; push fewer changes at once, and change config with ${CONFIG_PUSH}`;
+    return updates.map((u) => ({ ref: u.ref, reason }));
+  }
+  if (check.kind === 'unreadable') {
+    const reason = `${SERVED}: the proxy could not read this push to check it for config changes; push again, and change config with ${CONFIG_PUSH}`;
+    return updates.map((u) => ({ ref: u.ref, reason }));
+  }
+  const refusedRefs = updates.filter((u) => (check.refused.get(u.ref)?.length ?? 0) > 0);
+  if (refusedRefs.length === 0) return [];
+  return updates.map((u) => {
+    const paths = check.refused.get(u.ref) ?? [];
+    if (paths.length === 0) return { ref: u.ref, reason: 'not pushed: another ref of this push was refused' };
+    const named = `${paths.slice(0, MAX_NAMED_PATHS).join(', ')}${paths.length > MAX_NAMED_PATHS ? ', …' : ''}`;
+    return {
+      ref: u.ref,
+      reason: `${SERVED}: this workspace keeps its config on its config volume; change config with ${CONFIG_PUSH} (refused: ${named})`,
+    };
+  });
+}

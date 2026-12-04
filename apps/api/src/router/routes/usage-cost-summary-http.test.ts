@@ -10,6 +10,7 @@ const PROJECT_ID = '00000000-0000-4000-a000-000000000002';
 const SECONDARY_ACCOUNT_ID = '00000000-0000-4000-a000-000000000003';
 const USER_ID = '00000000-0000-4000-a000-000000000004';
 const SESSION_ID = 'session-cost-summary-test';
+const OTHER_MEMBER_ID = '00000000-0000-4000-a000-000000000005';
 
 let authType = 'supabase';
 let sandboxId: string | null = null;
@@ -79,6 +80,9 @@ mock.module('../../iam/authorize', () => ({
   assertAuthorized: async (_actor: unknown, action: string) => {
     authorizedActions.push(action);
   },
+  // `project.read`: an admin reads every project; a plain member only PROJECT_ID.
+  listAccessible: async () =>
+    directoryView === 'full' ? { mode: 'all' } : { mode: 'allow_only', allowed: new Set([PROJECT_ID]) },
 }));
 
 // Spread the real module: `mock.module` replaces it WHOLESALE, so a stub that
@@ -271,6 +275,36 @@ describe('GET /v1/usage/cost-summary', () => {
     );
     expect(response.status).toBe(200);
     expect(summaryInput?.sessionId).toBe(SESSION_ID);
+  });
+
+  test('a caller who reads only their own spend gets member rows narrowed to themselves and their readable projects, and 403 for another member_id', async () => {
+    directoryView = 'own-only';
+    const app = createTestApp();
+
+    expect((await app.request(`/v1/usage/cost-summary?account_id=${ACCOUNT_ID}`)).status).toBe(200);
+    expect(summaryInput?.memberUserIds).toEqual(new Set([USER_ID]));
+    expect(summaryInput?.memberProjectIds).toEqual(new Set([PROJECT_ID]));
+
+    summaryInput = null;
+    const refused = await app.request(`/v1/usage/cost-summary?account_id=${ACCOUNT_ID}&member_id=${OTHER_MEMBER_ID}`);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'You can read only your own spend' });
+    expect(summaryInput).toBeNull();
+
+    expect((await app.request(`/v1/usage/cost-summary?account_id=${ACCOUNT_ID}&member_id=${USER_ID}`)).status).toBe(200);
+    // Read through a cast: the reset above narrows the let to `null`.
+    const own = summaryInput as Record<string, unknown> | null;
+    expect(own?.memberId).toBe(USER_ID);
+    expect(own?.memberProjectIds).toEqual(new Set([PROJECT_ID]));
+  });
+
+  test('a caller who sees every member gets the whole member dimension and any member_id', async () => {
+    const response = await createTestApp().request(`/v1/usage/cost-summary?account_id=${ACCOUNT_ID}&member_id=${OTHER_MEMBER_ID}`);
+
+    expect(response.status).toBe(200);
+    expect(summaryInput?.memberId).toBe(OTHER_MEMBER_ID);
+    expect(summaryInput?.memberUserIds).toBeUndefined();
+    expect(summaryInput?.memberProjectIds).toBeUndefined();
   });
 
   test('rejects an inverted window with 400', async () => {

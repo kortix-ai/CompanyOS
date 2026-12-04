@@ -141,6 +141,8 @@ test('the account-led LLM cost scans are index-only on idx_gateway_logs_account_
     ['cost-summary grouped scan', costLlmGroupedQuery({ accountId }, window)],
     ['cost-summary prior-window scan', costLlmPriorQuery({ accountId }, window)],
     ['cost-by-project scan', costByProjectLlmQuery(accountId, window)],
+    // A caller who reads only some projects: member spend narrows to them.
+    ['cost-summary grouped scan, member spend narrowed', costLlmGroupedQuery({ accountId }, window, new Set([crypto.randomUUID()]))],
   ] as const) {
     const plan = await explainAnalyzed(query);
     expect(plan, name).toContain('Index Only Scan');

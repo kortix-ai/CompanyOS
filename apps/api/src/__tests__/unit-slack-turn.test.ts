@@ -10,7 +10,14 @@ const record = (fn: string) => (...args: unknown[]) => {
   slackCalls.push({ fn, args });
 };
 
+// conversations.replies: the thread as Slack returns it.
+let threadReply: unknown = [];
+
 mock.module('../channels/slack-api', () => ({
+  threadMessages: async (...a: unknown[]) => {
+    record('threadMessages')(...a);
+    return threadReply;
+  },
   addReaction: async (...a: unknown[]) => record('addReaction')(...a),
   appendStream: async (...a: unknown[]) => {
     record('appendStream')(...a);
@@ -124,6 +131,7 @@ mock.module('../shared/db', () => ({
 const {
   answerFooter,
   claimAnswerRescue,
+  closeTurnAnsweredInThread,
   finalizeTurn,
   repaintLivePlan,
   relayTurnAnswerDetailed,
@@ -647,5 +655,60 @@ describe('answerFooter', () => {
   test('without an agent author there is nothing to switch: only Open in Kortix', () => {
     const blocks = answerFooter(turn, null) as any[];
     expect(blocks[0].elements.map((e: any) => e.action_id)).toEqual(['session_open']);
+  });
+});
+
+// Dev 2026-12-04: the follow-up prompt names `slack send --channel C --thread T`.
+// That reply is a connector post, so the turn stayed open and its end posted
+// the same answer again, 3 s later.
+describe('a reply into the open turn\'s own thread answers the turn', () => {
+  const threadRow = () => streamRow({ triggerTs: '10.20', originatingEvent: { type: 'message', channel: 'C1', ts: '10.20', thread_ts: '10.10', user: 'U1' } });
+
+  test('closes the turn: plan closed, ✅ on the message, row deleted, nothing posted', async () => {
+    dbResults = [
+      [threadRow()], // loadTurn
+      [{ sessionId: 'sess-1' }], // claimFinalize
+      [], // deleteTurn
+    ];
+    expect(await closeTurnAnsweredInThread({ sessionId: 'sess-1', channel: 'C1', threadTs: '10.10' })).toBe(true);
+    expect(calls('postBlocks')).toEqual([]);
+    expect(calls('postMessage')).toEqual([]);
+    expect(calls('updateBlocks').map((c) => c.args[2])).toEqual(['11.11']);
+    expect(calls('addReaction').map((c) => [c.args[2], c.args[3]])).toEqual([['10.20', 'white_check_mark']]);
+    expect(dbWrites.some((w) => w.op === 'delete')).toBe(true);
+  });
+
+  test('a reply into another thread leaves the turn open', async () => {
+    dbResults = [[threadRow()]];
+    expect(await closeTurnAnsweredInThread({ sessionId: 'sess-1', channel: 'C1', threadTs: '99.99' })).toBe(false);
+    expect(await closeTurnAnsweredInThread({ sessionId: 'sess-1', channel: 'C2', threadTs: '10.10' })).toBe(false);
+    expect(slackCalls).toEqual([]);
+    expect(dbWrites).toEqual([]);
+  });
+
+  test('no open turn: nothing happens', async () => {
+    dbResults = [[]];
+    expect(await closeTurnAnsweredInThread({ sessionId: 'sess-1', channel: 'C1', threadTs: '10.10' })).toBe(false);
+    expect(slackCalls).toEqual([]);
+  });
+});
+
+describe('a repeated `slack send` of a delivered answer posts once', () => {
+  test('the second send finds the answer already posted', async () => {
+    dbResults = [
+      [streamRow()], // loadTurn
+      [{ sessionId: 'sess-1' }], // claimFinalize
+      [], // finalizeTurn: the agent persona read
+      [], // deleteTurn
+      [{ eventId: 'slack:answerrescue:sess-1' }], // the answer takes the rescue claim
+      [], // repeat: loadTurn finds no row
+      [{ projectId: 'proj-1', metadata: { slack: { channel: 'C1', thread_ts: '10.10' } } }], // sessionSlackThread
+      [], // claimAnswerRescue: already held
+    ];
+    expect(await relayTurnAnswerDetailed('sess-1', 'one')).toEqual({ ok: true });
+    expect(dbResults).toHaveLength(3); // the first send used exactly its five reads and writes
+    const writes = slackCalls.filter((c) => c.fn === 'postBlocks' || c.fn === 'updateBlocks' || c.fn === 'postMessage').length;
+    expect(await relayTurnAnswerDetailed('sess-1', 'one')).toEqual({ ok: false, reason: 'answer_already_posted' });
+    expect(slackCalls.filter((c) => c.fn === 'postBlocks' || c.fn === 'updateBlocks' || c.fn === 'postMessage')).toHaveLength(writes);
   });
 });

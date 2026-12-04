@@ -34,10 +34,12 @@
  * - One pass over two boxes: only the box that fails is recorded. Each box's
  *   lease reads its own pending revocation, not another box's.
  * - The lease of a holder that died: a pass waits until it expires, then runs.
- *   A resume's pass (`reconcileSessionDrives`) waits for a held lease too. No
- *   pass leaves its lease behind.
+ *   The reach drop of another person's turn never takes a lapsed lease over:
+ *   the turn is refused at its deadline, the follow after it reaps the lease,
+ *   and the retried turn runs. A resume's pass (`reconcileSessionDrives`)
+ *   waits for a held lease too. No pass leaves its lease behind.
  */
-import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import type { RecordedDriveMount } from '../drives/service';
 
@@ -75,6 +77,39 @@ function firstLeaseWait(): Promise<'waits'> {
     return realSleep(ms);
   });
   return waits;
+}
+
+/**
+ * A lease poll (`Bun.sleep` under 1 s) waits 5 ms and moves the clock by its
+ * full length: the lease waits of a prompt's 10 s budget end in about 200 ms,
+ * after a 50 ms lease lapsed. A sleep of 1 s or more (the deadline timer)
+ * waits until `restore()`, so only the lease wait's own deadline check ends
+ * the wait. `waits` resolves at the first sleep.
+ */
+function fastClock(): { waits: Promise<'waits'>; restore: () => void } {
+  sleepSpy?.mockRestore();
+  let waited!: (value: 'waits') => void;
+  const waits = new Promise<'waits'>((resolve) => (waited = resolve));
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  setSystemTime(new Date());
+  const spy = spyOn(Bun, 'sleep').mockImplementation(async (ms: number | Date) => {
+    waited('waits');
+    const step = typeof ms === 'number' ? ms : ms.getTime() - Date.now();
+    if (step >= 1_000) return opened;
+    await realSleep(5);
+    setSystemTime(new Date(Date.now() + step));
+  });
+  sleepSpy = spy;
+  return {
+    waits,
+    restore: () => {
+      open();
+      spy.mockRestore();
+      sleepSpy = null;
+      setSystemTime();
+    },
+  };
 }
 
 /** Holds the next attach of the box's `/drives/project` at the fake Platinum: `reached` when it arrives, `release()` answers it. */
@@ -413,12 +448,22 @@ describe('the lease of a holder that died', () => {
     await bindRole(w, { type: 'user', id: reader.userId }, await customRole(w, 'reader', READER_ACTIONS));
     const box = await runningBox(w, launcher);
     expect(await leaseOf(box)).toBeUndefined();
-    await holdLease(box, 300);
-    const waits = firstLeaseWait();
-    const lowering = bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: reader.userId });
-    expect(await Promise.race([waits, lowering.then(() => 'ran')])).toBe('waits');
-    expect(await lowering).toBe(true);
+    await holdLease(box, 50);
+    // The reader's turn: its drop never takes a lapsed lease over, so the turn
+    // is refused at the prompt's deadline. The follow that runs after the
+    // refusal is a mount pass: it takes the lapsed lease over and lowers the box.
+    const clock = fastClock();
+    try {
+      const lowering = bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: reader.userId });
+      expect(await Promise.race([clock.waits, lowering.then(() => 'ran', () => 'ran')])).toBe('waits');
+      expect(await lowering.then(() => 'ran', (err: Error) => err.name)).toBe('PersonalFoldersStayed');
+    } finally {
+      clock.restore();
+    }
     await expectReadOnly(box);
+    expect(await leaseOf(box)).toBeUndefined();
+    // The retried turn finds no lease entry: the drop runs and the turn goes on.
+    expect(await bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: reader.userId })).toBe(false);
     expect(await leaseOf(box)).toBeUndefined();
 
     await holdLease(box, 60_000);

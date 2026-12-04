@@ -43,6 +43,7 @@ import { raiseTriggerAlert } from './trigger-alerts';
 import { pauseTriggerIfAlwaysFailing } from './trigger-failure-pause';
 import { fireGitTrigger, markGitTriggerAttemptFailed, markGitTriggerFired } from './trigger-fire';
 import { isTerminalFireFailure } from './trigger-fire-failure';
+import { handlerPrompt } from './trigger-prompt';
 import { automaticFirePauseReason, triggerFireTimeoutMs, withTimeout } from './trigger-scheduler-state';
 import type { TriggerFireSource } from './trigger-webhook-auth';
 import { capabilityAudience } from '../events/capability-events';
@@ -65,9 +66,6 @@ export interface RunResult {
   /** Why it was skipped. */
   reason?: string;
 }
-
-export { changeRequestEventPreamble, connectorEventPreamble, handlerPrompt, logEventPreamble } from './trigger-prompt';
-import { handlerPrompt } from './trigger-prompt';
 
 /**
  * A connector provider redelivers an event we answer with a 500, so a failure

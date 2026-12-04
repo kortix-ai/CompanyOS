@@ -501,7 +501,7 @@
         },
         "computer": {
           "label": "My computer",
-          "description": "Let agents use files and apps on your computer."
+          "description": "Let agents use files and applications on your computer."
         },
         "personal-keys": {
           "label": "Personal keys",
@@ -751,7 +751,7 @@
       "enableDescriptionPush": "Shows notifications in this browser, also with every Kortix tab closed.",
       "enableDescriptionDesktop": "Shows notifications from the desktop app while its window is open.",
       "enableDescriptionBrowser": "Shows notifications in this browser while a Kortix tab is open.",
-      "notificationTypesDescription": "Applies on every phone and browser.",
+      "notificationTypesDescription": "These choices apply on every phone and in every browser. A phone also has its own switch for Turn finished, Turn failed, Question, and Permission request. It gets these only while both are on. The Inbox lists every notification, whatever these choices are. Email is off for most kinds until you turn it on.",
       "push": "Push",
       "email": "Email",
       "channelSwitch": "{kind}: {channel}",

@@ -440,7 +440,7 @@ const catalog = {
         },
         "computer": {
           "label": "My computer",
-          "description": "Let agents use files and apps on your computer."
+          "description": "Let agents use files and applications on your computer."
         },
         "personal-keys": {
           "label": "Personal keys",

@@ -648,7 +648,7 @@
         },
         "computer": {
           "label": "Mon ordinateur",
-          "description": "Laissez les agents utiliser les fichiers et apps de votre ordinateur."
+          "description": "Laissez les agents utiliser les fichiers et applications de votre ordinateur."
         },
         "personal-keys": {
           "label": "Clés personnelles",
@@ -931,7 +931,7 @@
       "enableDescriptionPush": "Affiche les notifications dans ce navigateur, même lorsque tous les onglets Kortix sont fermés.",
       "enableDescriptionDesktop": "Affiche les notifications de l'application de bureau tant que sa fenêtre est ouverte.",
       "enableDescriptionBrowser": "Affiche les notifications dans ce navigateur tant qu'un onglet Kortix est ouvert.",
-      "notificationTypesDescription": "S'applique sur chaque téléphone et navigateur.",
+      "notificationTypesDescription": "Ces choix s'appliquent sur chaque téléphone et dans chaque navigateur. Un téléphone a aussi son propre interrupteur pour Tour terminé, Tour en échec, Question et Demande d'autorisation. Il ne les reçoit que si les deux sont activés. La boîte de réception liste toutes les notifications, quels que soient ces choix. L'e-mail est désactivé pour la plupart des types jusqu'à ce que vous l'activiez.",
       "push": "Push",
       "email": "E-mail",
       "channelSwitch": "{kind} : {channel}",

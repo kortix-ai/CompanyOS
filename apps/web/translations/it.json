@@ -931,7 +931,7 @@
       "enableDescriptionPush": "Mostra le notifiche in questo browser, anche con tutte le schede di Kortix chiuse.",
       "enableDescriptionDesktop": "Mostra le notifiche dell'app desktop finché la sua finestra è aperta.",
       "enableDescriptionBrowser": "Mostra le notifiche in questo browser finché una scheda di Kortix è aperta.",
-      "notificationTypesDescription": "Vale su ogni telefono e browser.",
+      "notificationTypesDescription": "Queste scelte valgono su ogni telefono e in ogni browser. Un telefono ha anche un proprio interruttore per Turno terminato, Turno non riuscito, Domanda e Richiesta di autorizzazione. Li riceve solo quando entrambi sono attivi. La posta in arrivo elenca ogni notifica, qualunque siano queste scelte. L'email è disattivata per la maggior parte dei tipi finché non la attivi.",
       "push": "Push",
       "email": "Email",
       "channelSwitch": "{kind}: {channel}",

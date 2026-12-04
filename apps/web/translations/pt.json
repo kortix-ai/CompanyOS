@@ -648,7 +648,7 @@
         },
         "computer": {
           "label": "Meu computador",
-          "description": "Deixe os agentes usarem arquivos e apps do seu computador."
+          "description": "Deixe os agentes usarem arquivos e aplicativos do seu computador."
         },
         "personal-keys": {
           "label": "Chaves pessoais",
@@ -931,7 +931,7 @@
       "enableDescriptionPush": "Mostra notificações neste navegador, mesmo com todas as abas do Kortix fechadas.",
       "enableDescriptionDesktop": "Mostra notificações do aplicativo desktop enquanto a janela dele estiver aberta.",
       "enableDescriptionBrowser": "Mostra notificações neste navegador enquanto uma aba do Kortix estiver aberta.",
-      "notificationTypesDescription": "Vale em todo celular e navegador.",
+      "notificationTypesDescription": "Estas escolhas valem em todos os celulares e navegadores. Um celular também tem a própria chave para Turno concluído, Turno com falha, Pergunta e Pedido de permissão. Ele só os recebe quando as duas estão ligadas. A caixa de entrada lista todas as notificações, independentemente destas escolhas. O e-mail fica desligado para a maioria dos tipos até você ativá-lo.",
       "push": "Push",
       "email": "E-mail",
       "channelSwitch": "{kind}: {channel}",

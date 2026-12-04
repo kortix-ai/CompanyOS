@@ -648,7 +648,7 @@
         },
         "computer": {
           "label": "Mi ordenador",
-          "description": "Deja que los agentes usen archivos y apps de tu equipo."
+          "description": "Deja que los agentes usen archivos y aplicaciones de tu equipo."
         },
         "personal-keys": {
           "label": "Claves personales",
@@ -931,7 +931,7 @@
       "enableDescriptionPush": "Muestra notificaciones en este navegador, incluso con todas las pestañas de Kortix cerradas.",
       "enableDescriptionDesktop": "Muestra notificaciones de la app de escritorio mientras su ventana esté abierta.",
       "enableDescriptionBrowser": "Muestra notificaciones en este navegador mientras haya una pestaña de Kortix abierta.",
-      "notificationTypesDescription": "Se aplica en cada teléfono y navegador.",
+      "notificationTypesDescription": "Estas opciones se aplican en cada teléfono y en cada navegador. Un teléfono también tiene su propio interruptor para Turno terminado, Turno fallido, Pregunta y Solicitud de permiso. Solo los recibe mientras ambos están activados. La bandeja de entrada muestra todas las notificaciones, sean cuales sean estas opciones. El correo está desactivado para la mayoría de los tipos hasta que lo actives.",
       "push": "Push",
       "email": "Correo",
       "channelSwitch": "{kind}: {channel}",

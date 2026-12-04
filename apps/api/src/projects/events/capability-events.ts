@@ -58,8 +58,10 @@ export function capabilityAudience(type: CapabilityEventType): string[] {
  * field in a kortix.yaml trigger entry as `normalizeTriggerEntry` leaves it
  * (change-request-policy.ts `requiredManifestActions`). A PATCH or a merge
  * that changes only these skips the source check. `enabled` only when it does
- * not turn the trigger on (`triggerEntryEnabled`): turning a trigger on
- * starts what creating it does.
+ * not turn the trigger on: turning a trigger on starts what creating it does.
+ * Each path reads "on" as the trigger will hold it: the merge gate by
+ * kortix.yaml's reading (`triggerEntryEnabled`), a PATCH by the value it
+ * stores (`draftEnabled`, lib/trigger-draft.ts).
  */
 export const DELIVERY_SAFE_TRIGGER_FIELDS: ReadonlyArray<{ patchKey: string; manifestField: string; reason: string }> = [
   { patchKey: 'enabled', manifestField: 'enabled', reason: 'turns runs off; turning them on is checked as a create is' },

@@ -6,10 +6,11 @@
  * Its own module, not a route file: a route module never imports another one.
  */
 import type { Context } from 'hono';
-import { capabilitiesSourceNeeds, DELIVERY_SAFE_TRIGGER_FIELDS, triggerEntryEnabled } from '../events/capability-events';
+import { capabilitiesSourceNeeds, DELIVERY_SAFE_TRIGGER_FIELDS } from '../events/capability-events';
 import type { GitTriggerSpec } from '../triggers';
 import { assertProjectCapability, type loadProjectForUser } from './access';
 import { readableCr } from './change-request-read';
+import { draftEnabled } from './trigger-draft';
 
 type SourceSpec = Pick<GitTriggerSpec, 'type' | 'log' | 'changeRequest'>;
 
@@ -29,11 +30,13 @@ export const DELIVERY_SAFE_PATCH_KEYS: ReadonlySet<string> = new Set(DELIVERY_SA
 /**
  * True when a trigger PATCH with this body must check its source
  * (`triggerSourceProblem`): it sends a key outside `DELIVERY_SAFE_PATCH_KEYS`,
- * or it turns the `current` trigger on.
+ * or it turns the `current` trigger on. "On" is what the PATCH stores
+ * (`draftEnabled`), not kortix.yaml's reading: the draft stores "off", "no",
+ * "0" and 0 as on. The route takes only a boolean `enabled` too.
  */
 export function patchNeedsSourceCheck(body: Record<string, unknown>, current: Pick<GitTriggerSpec, 'enabled'>): boolean {
   return Object.keys(body).some(
-    (key) => !DELIVERY_SAFE_PATCH_KEYS.has(key) || (key === 'enabled' && !current.enabled && triggerEntryEnabled(body.enabled)),
+    (key) => !DELIVERY_SAFE_PATCH_KEYS.has(key) || (key === 'enabled' && !current.enabled && draftEnabled(body.enabled)),
   );
 }
 

@@ -590,6 +590,11 @@ export function registerTriggersRoutes(): void {
         projectId,
         PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
       );
+      // The schema's boolean, enforced: the draft stores "off", "no", "0" and 0
+      // as on (`draftEnabled`), the opposite of what the sender means.
+      if ('enabled' in body && typeof body.enabled !== 'boolean') {
+        return c.json({ error: 'enabled must be a boolean' }, 400);
+      }
 
       // Only commit the repo manifest when a manifest field actually changed; a
       // PATCH that touches none is a no-op that skips git entirely.

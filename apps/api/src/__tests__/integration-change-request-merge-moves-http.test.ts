@@ -15,6 +15,10 @@
  * - The stored list itself: appended per attempt, cleared per attempt, the
  *   newest `MERGE_PENDING_MAX` kept; a later merge reads every move, and the
  *   oldest one on the base wins.
+ * - A push that lands late, between two merges: the remote holds the first
+ *   merge's pack and commits it after the second merge read the stored moves.
+ *   The second merge's push meets that base, and its check again records the
+ *   first merge once. It merges nothing on top of it: no empty merge commit.
  *
  * Real HTTP routes, real PostgreSQL, real git. `authGitPush` is scripted per
  * call; `recordChangeRequestMerge` fails once when `failNextRecord` is set.
@@ -114,11 +118,11 @@ const branchRuleRefusal = (args: readonly string[]) =>
     stderr: ' ! [remote rejected] main -> main (protected branch hook declined)',
   });
 
-const post = (path: string, as = token) =>
+const post = (path: string, as = token, body: Record<string, unknown> = {}) =>
   app.request(`/v1/projects/${PROJECT}/change-requests/${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${as}`, 'content-type': 'application/json' },
-    body: '{}',
+    body: JSON.stringify(body),
   });
 
 async function rowOf(number: number) {
@@ -271,6 +275,56 @@ describe('two merges of one request at once', () => {
     // The person whose push landed, not the one who asked last.
     expect(row.mergedBy).toBe(MANAGER);
     expect(await storedMoves(2)).toEqual([]);
+  });
+});
+
+describe('a push that lands late, between two merges of one request', () => {
+  test("the second merge's push meets the base the late push moved: it records the first merge once, as its person; no second, empty merge commit", async () => {
+    const head = await openRequest(5);
+    // main moves on after the branch: the merge needs a merge commit.
+    const before = pushCommit('main', 'main', 'main-5.txt');
+    let held = '';
+    onPush = async (call, push, args) => {
+      if (call > 1) return push();
+      // The remote takes the pack and holds it: the commit is in its store,
+      // main has not moved yet. git loses the connection.
+      await push();
+      held = mainTip();
+      git(upstream.repoUrl, 'update-ref', 'refs/heads/main', before, held);
+      throw unknownOutcome(args);
+    };
+    pushCalls = 0;
+    const first = await post('5/merge');
+    const firstBody = (await first.json()) as { code?: string };
+    expect(first.status, JSON.stringify(firstBody)).toBe(503);
+    expect(firstBody.code).toBe('git_mirror_unavailable');
+    expect(mainTip()).toBe(before);
+    expect((await storedMoves(5)).map((move) => move.commit_sha)).toEqual([held]);
+
+    // The next merge reads the stored move while main is still `before`, so
+    // it merges. The remote commits the held pack before that merge's push.
+    // A message of its own: its merge commit is never the held one, whatever
+    // the clock says.
+    onPush = async (call, push) => {
+      if (call === 1) git(upstream.repoUrl, 'update-ref', 'refs/heads/main', held, before);
+      return push();
+    };
+    pushCalls = 0;
+    const second = await post('5/merge', otherToken, { message: 'Merge request 5 again' });
+    const merged = (await second.json()) as { merge: { merge_commit_sha: string; fast_forward: boolean; base_sha_before: string } };
+    expect(second.status, JSON.stringify(merged)).toBe(200);
+    expect(merged.merge).toMatchObject({ merge_commit_sha: held, fast_forward: false, base_sha_before: before });
+    // One push, refused by its lease; nothing merged on top of the held commit.
+    expect(pushCalls).toBe(1);
+    expect(mainTip()).toBe(held);
+    expect(commitsOnMainSince(before)).toBe('2');
+    const row = await rowOf(5);
+    expect(row.status).toBe('merged');
+    expect(row.mergeCommitSha).toBe(held);
+    expect(row.headCommitSha).toBe(head);
+    expect(row.baseCommitSha).toBe(before);
+    expect(row.mergedBy).toBe(MANAGER);
+    expect(await storedMoves(5)).toEqual([]);
   });
 });
 

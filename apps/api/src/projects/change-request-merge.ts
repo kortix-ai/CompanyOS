@@ -528,6 +528,12 @@ async function landMerge(
       }
       if (error instanceof HeadMovedError) {
         if (error.expected === change.baseSha && attempt < CR_MERGE_ATTEMPTS && Date.now() - startedAt < CR_MERGE_RETRY_WINDOW_MS) {
+          // The base can have moved by an earlier merge of this request: a
+          // push the remote committed after this call read the stored moves.
+          // That merge is recorded; the head is never merged again on top of
+          // it (a second, empty merge commit).
+          const late = await landedPendingMerge(input, projectForGit);
+          if (late) return late;
           logger.info('[cr-merge] the base branch moved during the check; checking again', { cr: cr.number, attempt });
           continue;
         }
@@ -724,6 +730,8 @@ interface LandedMerge {
   headSha: string;
   secrets: Record<string, unknown> | undefined;
   result: MergeResult;
+  /** Set on a move an earlier attempt stored (`landedPendingMerge`), found before the merge or after the base moved. */
+  storedMove?: true;
   /** A stored move: who started that merge, when it says. */
   mergedBy?: string;
   /** A stored move: the head branch's tip in the same refresh; null when it cannot be read (the branch is gone). */
@@ -737,7 +745,8 @@ interface LandedMerge {
  * failed). Every stored move is read; the oldest one on the base wins, since
  * a later move on the base too is the same commit pushed again or a commit
  * built on top of it. Null otherwise, also when git cannot answer: the merge
- * then runs as usual.
+ * then runs as usual. Asked before the merge, and again when the base moved
+ * during it (`landMerge`): a remote can commit a held push in between.
  */
 async function landedPendingMerge(
   input: MergeChangeRequestInput,
@@ -769,6 +778,7 @@ async function landedPendingMerge(
   }
   logger.info('[cr-merge] recording a merge whose push landed without its record', { projectId: input.project.projectId, cr: cr.number });
   return {
+    storedMove: true,
     headSha: pending.head_sha,
     secrets: pending.secrets,
     ...(pending.merged_by ? { mergedBy: pending.merged_by } : {}),
@@ -809,16 +819,16 @@ export async function mergeChangeRequest(input: MergeChangeRequestInput): Promis
   const { cr } = input;
   const projectId = input.project.projectId;
   const projectForGit = await withProjectGitAuth(input.project);
-  const stored = await landedPendingMerge(input, projectForGit);
-  const landed = stored ?? (await landMerge(input, projectForGit));
+  const landed = (await landedPendingMerge(input, projectForGit)) ?? (await landMerge(input, projectForGit));
   if (!('result' in landed)) return landed;
   const { headSha, secrets, result } = landed;
-  // A stored move on the base is always recorded, at the head it pushed, so a
-  // revert takes back all of it. A caller whose head is another (a push after
-  // that merge started) did not merge: it gets 409, and its own record (an
+  // A stored move on the base, found before the merge or after the base moved
+  // (`landMerge`), is always recorded, at the head it pushed, so a revert
+  // takes back all of it. A caller whose head is another (a push after that
+  // merge started) did not merge: it gets 409, and its own record (an
   // auto-merge run's `merged`) is not written.
   // A head that cannot be read is no other head: the answer is the merge of the stored head.
-  const laterHead = stored ? callerHead(input, stored) : null;
+  const laterHead = landed.storedMove ? callerHead(input, landed) : null;
   const otherHead = laterHead !== null && laterHead !== headSha;
   const mergedBy = landed.mergedBy ?? input.mergedBy;
   // The base branch moved. When it is a session's own branch, the move is

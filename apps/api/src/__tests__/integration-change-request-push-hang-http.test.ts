@@ -659,15 +659,28 @@ describe('a merge whose push the remote refused', () => {
     });
   }
 
-  test('with its own server error: clears the stored move', async () => {
+  // The remote's own server error is a transient git failure that git knows
+  // did not land: a person's merge answers the retryable 503 of a git mirror
+  // that is down, not a failed merge, and records nothing.
+  test('with its own server error: clears the stored move and answers the retryable 503 git_mirror_unavailable; a retry lands once', async () => {
     await openRequest(11, 'feature-11.txt');
     const before = mainTip();
     const { res } = await againstHangingRemote('refuses-5xx', () => post('11/merge'));
-    expect(res.status, await res.text()).not.toBe(200);
+    const body = (await res.json()) as { code?: string };
+    expect(res.status, JSON.stringify(body)).toBe(503);
+    expect(body.code).toBe('git_mirror_unavailable');
+    expect(res.headers.get('retry-after')).toBe('10');
     expect(mainTip()).toBe(before);
     const row = await rowOf(11);
     expect(row.status).toBe('open');
     expect(Object.keys(row.metadata ?? {})).not.toContain('merge_pending');
+
+    const retry = await post('11/merge');
+    const merged = (await retry.json()) as { merge: { merge_commit_sha: string } };
+    expect(retry.status, JSON.stringify(merged)).toBe(200);
+    expect(mainTip()).toBe(merged.merge.merge_commit_sha);
+    expect(git(upstream.repoUrl, 'rev-list', '--count', `${before}..main`).trim()).toBe('1');
+    expect((await rowOf(11)).status).toBe('merged');
   });
 
   test('with a branch rule: clears the stored move; a later direct push of the head to the base is not recorded as this merge', async () => {

@@ -14,6 +14,8 @@
  * and `enabled` only when it turns the trigger off: turning it on resumes
  * delivery. The prompt, the agent, the target, a session field and the filter
  * decide where a merge's payload goes: the trigger they leave is checked.
+ * PATCH takes only a boolean `enabled`: the draft stores "off", "no", "0" and
+ * 0 as on, so any other value answers 400.
  *
  * A trigger that lands in kortix.yaml through a change-request merge asks the
  * same actions at the merge gate (`requiredManifestActions`), from the same
@@ -458,6 +460,30 @@ describe('the delivery-safe fields of a capability trigger: PATCH and merge ask 
       expect(world.tip('main')).toBe(before);
       expect(enabledOnMain()).toBe(false);
     }
+  });
+
+  test('PATCH a paused trigger with enabled "off", "no", "0", 0 or "false": 400 for every caller, nothing written; true answers 403 naming the read, false 200', async () => {
+    await setEnabled(false);
+    const before = world.tip('main');
+    for (const value of ['off', 'no', '0', 0, 'false']) {
+      // The manager holds both reads: the value is refused, not the caller.
+      for (const token of [writer, noReads, manager]) {
+        const res = await send('PATCH', `/${slug}`, token, { enabled: value });
+        const body = await res.text();
+        expect(res.status, `${JSON.stringify(value)} ${body}`).toBe(400);
+        expect(body).toContain('enabled must be a boolean');
+      }
+    }
+    expect(world.tip('main')).toBe(before);
+    expect(enabledOnMain()).toBe(false);
+    const on = await send('PATCH', `/${slug}`, writer, { enabled: true });
+    const onBody = await on.text();
+    expect(on.status, onBody).toBe(403);
+    expect(onBody).toContain('project.trigger.read');
+    expect(world.tip('main')).toBe(before);
+    const off = await send('PATCH', `/${slug}`, writer, { enabled: false });
+    expect(off.status, await off.text()).toBe(200);
+    expect(enabledOnMain()).toBe(false);
   });
 
   test('merge without project.trigger.read: a request that only disables the trigger merges', async () => {

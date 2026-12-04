@@ -198,7 +198,7 @@ describe('deleteConnectorFromManifest connection cleanup', () => {
     storedConnectors = [
       {
         slug: 'mail-primary',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ];
@@ -226,7 +226,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const draft = {
       slug: 'mail-primary',
       name: 'Primary mail',
-      provider: 'pipedream' as const,
+      provider: 'composio' as const,
       app: 'gmail',
       create_only: true,
     };
@@ -254,7 +254,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Primary mail',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ]);
@@ -265,7 +265,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Old name',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
         authorization_strategy: 'user',
       },
@@ -274,7 +274,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
       name: 'New name',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -284,7 +284,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     expect(storedConnectors[0]).toEqual({
       slug: 'mail-primary',
       name: 'New name',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
       authorization_strategy: 'user',
     });
@@ -299,7 +299,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
 
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -318,7 +318,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
 
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
     });
 
@@ -339,7 +339,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
       {
         slug: 'mail-primary',
         name: 'Existing mail',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
       },
     ];
@@ -347,7 +347,7 @@ describe('upsertConnectorInManifest create-only requests', () => {
     const result = await upsertConnectorInManifest('project-1', 'account-1', {
       slug: 'mail-primary',
       name: 'Replacement mail',
-      provider: 'pipedream',
+      provider: 'composio',
       app: 'gmail',
       create_only: true,
     });
@@ -410,7 +410,7 @@ describe('every connector manifest mutation retries one revision conflict', () =
       storedConnectors = [
         {
           slug: 'mail-primary',
-          provider: 'pipedream',
+          provider: 'composio',
           app: 'gmail',
           authorization_strategy: 'project',
         },
@@ -430,7 +430,7 @@ describe('every connector manifest mutation retries one revision conflict', () =
     storedConnectors = [
       {
         slug: 'mail-primary',
-        provider: 'pipedream',
+        provider: 'composio',
         app: 'gmail',
         authorization_strategy: 'project',
       },
@@ -508,8 +508,8 @@ describe('entry mutation boundary characterization', () => {
 
   for (const [index, mutate] of mutations.entries()) {
     test(`mutation ${index} edits the fresh retry entry and syncs only its slug`, async () => {
-      storedConnectors = [{ slug: 'mail-primary', provider: 'pipedream', app: 'gmail', name: 'Old' }];
-      conflictEntry = { slug: 'mail-primary', provider: 'pipedream', app: 'gmail', name: 'Concurrent', sensitive: true };
+      storedConnectors = [{ slug: 'mail-primary', provider: 'composio', app: 'gmail', name: 'Old' }];
+      conflictEntry = { slug: 'mail-primary', provider: 'composio', app: 'gmail', name: 'Concurrent', sensitive: true };
       forcedCommitConflicts = 1;
       expect(await mutate()).toMatchObject({ ok: true });
       expect(storedConnectors[0]?.name).toBe(index === 3 ? 'Mail' : 'Concurrent');
@@ -543,7 +543,7 @@ describe('entry mutation boundary characterization', () => {
   });
 
   test('name trims, sensitive false deletes, and shared removes the legacy credential key', async () => {
-    storedConnectors = [{ slug: 'mail-primary', provider: 'pipedream', app: 'gmail', sensitive: true }];
+    storedConnectors = [{ slug: 'mail-primary', provider: 'composio', app: 'gmail', sensitive: true }];
     expect(await mutations[3]()).toMatchObject({ ok: true });
     expect(storedConnectors[0]?.name).toBe('Mail');
     expect(await mutations[2]()).toMatchObject({ ok: true });

@@ -94,7 +94,15 @@ export async function handlePhoneEvent(event: IntegrationEvent, run: { finalAtte
   await routeChannelMessage(
     phonePort,
     {
-      target: { platform: 'phone', workspaceId: data.number, threadId: data.from, projectId, messageId: data.message_id },
+      target: {
+        platform: 'phone',
+        workspaceId: data.number,
+        threadId: data.from,
+        projectId,
+        messageId: data.message_id,
+        // A call and a voicemail are their own events in the log, not texts.
+        ...(data.voicemail ? { eventType: 'phone.voicemail.received' } : data.call ? { eventType: 'phone.call.incoming' } : {}),
+      },
       keys: {
         followUp: `phone:${data.number}:${data.message_id}`,
         create: `phone:create:${data.number}:${data.from}:${data.message_id}`,

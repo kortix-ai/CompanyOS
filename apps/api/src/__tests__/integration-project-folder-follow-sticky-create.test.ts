@@ -9,8 +9,9 @@
  * A fork (`fork_from_session_id`) of a session that is marked, shared, or
  * reached carries the mark too: its log holds that session's turns, other
  * people's instructions. A fork of the person's own private session does not.
- * A fork of another person's private session (an account admin reads it
- * through session oversight) is marked too.
+ * A fork of a private session another principal created (a manager forks a
+ * trigger run) is marked too. Session oversight forks nothing: it reads the
+ * chat only.
  *
  * A session an outside sender prompts (`metadata.source` email, telegram,
  * discord, phone) is marked at its insert and plans no personal folder for
@@ -160,18 +161,36 @@ describe("a fork of a reached session is reached", () => {
     }
   });
 
-  test("an account admin forks another person's private session, through session oversight: the fork is marked", async () => {
+  test("a manager forks a private trigger run no person started: the fork is marked", async () => {
     const w = await remintWorld('sticky-fork-foreign');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const manager = await person(w, 'manager', { projectRole: 'manager' });
+    const source = await startSession(w, launcher);
+    await withHistory(w, source.sessionId);
+    // A trigger's run: its row names the agent's service account, never a person.
+    await db
+      .update(projectSessions)
+      .set({ createdBy: crypto.randomUUID(), initiatorType: 'trigger', origin: 'schedule' })
+      .where(eq(projectSessions.sessionId, source.sessionId));
+    expect(await rowOf(source.sessionId)).toMatchObject({ visibility: 'private', reachedByOthersAt: null });
+    const f = await create(w, manager.key, { fork_from_session_id: source.sessionId });
+    expect(await rowOf(f)).toMatchObject({ reachedByOthersAt: expect.any(Date) });
+  });
+
+  test("an account admin with session oversight cannot fork another person's private session: 404, nothing created", async () => {
+    const w = await remintWorld('sticky-fork-oversight');
     const launcher = await person(w, 'launcher', { projectRole: 'manager' });
     const admin = await person(w, 'admin', { accountRole: 'admin', projectRole: 'manager' });
     const source = await startSession(w, launcher);
     await withHistory(w, source.sessionId);
-    expect(await rowOf(source.sessionId)).toMatchObject({ visibility: 'private', reachedByOthersAt: null });
     await db.update(accounts).set({ adminsSeeAllSessions: true }).where(eq(accounts.accountId, w.accountId));
     invalidateSessionOversight();
     try {
-      const f = await create(w, admin.key, { fork_from_session_id: source.sessionId });
-      expect(await rowOf(f)).toMatchObject({ reachedByOthersAt: expect.any(Date) });
+      const before = await db.select({ id: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, w.projectId));
+      const res = await call(admin.key, 'POST', `/v1/workspaces/${w.projectId}/sessions`, { agent_name: 'helper', fork_from_session_id: source.sessionId });
+      expect(res.status).toBe(404);
+      const after = await db.select({ id: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.projectId, w.projectId));
+      expect(after.length).toBe(before.length);
     } finally {
       await db.update(accounts).set({ adminsSeeAllSessions: false }).where(eq(accounts.accountId, w.accountId));
       invalidateSessionOversight();

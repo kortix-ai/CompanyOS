@@ -53,7 +53,7 @@ import { accountMayUseManagedModels } from '../../billing/services/entitlements'
 import { DEFAULT_AGENT_SENTINEL } from '../agents';
 import { admitSessionSharingChange } from '../lib/session-model-keys';
 import { callerKortixSessionId } from '../../middleware/caller-session';
-import { loadLifecycleSession } from './lib/route-bindings';
+import { loadLifecycleSession, readOnlySessionResponse } from './lib/route-bindings';
 import { getImpersonationContext } from '../../shared/impersonation';
 import { peekSessionListPollEtag, storeSessionListPollEtag } from '../lib/session-list-poll-memo';
 import type { ProjectSessionListScope } from '../lib/session-inventory';
@@ -107,6 +107,7 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
     peerRead: true,
     triggerReaderRead: true,
     personRead: true,
+    oversight: true,
   });
   if (!visible) {
     const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
@@ -775,7 +776,7 @@ export function registerProjectSessionsRoutes(): void {
     if (!loaded) return c.json({ error: 'Not found' }, 404);
 
     const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
-    if (!visible) return c.json({ error: 'Not found' }, 404);
+    if (!visible) return (await readOnlySessionResponse(c, loaded, sessionId, 'change the sharing of')) ?? c.json({ error: 'Not found' }, 404);
     // Owner-governed, NOT manager-tier — see mayManageSessionSharing. A manager
     // cannot read another human's private session, so letting them rewrite its
     // visibility would hand them the content the read gate just denied.
@@ -1030,7 +1031,8 @@ export function registerProjectSessionsRoutes(): void {
         ? (body.metadata as Record<string, unknown>)
         : null;
 
-    const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c));
+    // Renaming and labelling expose no content: account session oversight opens it.
+    const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), { oversight: true });
     if (!visible) return c.json({ error: 'Not found' }, 404);
 
     // Seeing a session is not owning it: an owner-managed key changes what the

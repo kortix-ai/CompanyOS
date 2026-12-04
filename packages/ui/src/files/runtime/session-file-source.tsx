@@ -4,7 +4,7 @@ import { getProjectSession, getSandboxUrlForExternalId, readBlob, readFile } fro
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
-import type { FileOwner } from '../../internal/stores/file-preview-store';
+import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
 
 /** Read-only live bytes from an explicit session. Never starts or adopts its runtime. */
@@ -18,8 +18,10 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
       if (!externalId) throw new Error('This session has no available computer.');
       return getSandboxUrlForExternalId(externalId);
     }
+    const scope = fileOwnerScope({ projectId, sessionId });
     const source: FileSource = {
-      id: `session:${projectId}:${sessionId}`,
+      id: scope,
+      captionScope: scope,
       bytesOnly: true,
       editablePreview: false,
       useFileContent: (path) => useQuery({

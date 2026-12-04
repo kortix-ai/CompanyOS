@@ -11,7 +11,7 @@ import { TooltipProvider } from '../../../primitives/tooltip';
 import * as uiProvider from '../../../providers/ui-provider';
 import { IntlTestProvider } from '../../../test-utils/intl';
 import * as sdkReact from '@kortix/sdk/react';
-import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { fileCaptionKey, fileOwnerScope, useFilePreviewStore } from '../../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { ImageGenRunsContext, InTranscriptTurnContext, ReadOnlySessionContext, TurnLiveContext } from '../shared/infrastructure';
 import { SessionIdsProvider } from '../../../providers/session-ids';
@@ -335,8 +335,13 @@ describe('ImageGenTool', () => {
         await act(async () => tile.click());
       });
       expect(useFilePreviewStore.getState()).toMatchObject({ filePath: FOX, owner: { projectId: 'proj_test', sessionId: 'ses_child' } });
+      // The child's caption keys under the child, never the parent's caption at the same path.
+      const captions = useFilePreviewStore.getState().captions;
+      expect(captions[fileCaptionKey(FOX, fileOwnerScope({ projectId: 'proj_test', sessionId: 'ses_child' }))]).toMatchObject({ text: 'a fox' });
+      expect(captions[fileCaptionKey(FOX)]).toBeUndefined();
     } finally {
       embedded = false;
+      useFilePreviewStore.setState({ captions: {} });
       blob = { blobUrl: null, blob: null, isLoading: true, error: null };
       useKortixComputerStore.setState(previous);
       useFilePreviewStore.getState().closePreview();

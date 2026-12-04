@@ -18,14 +18,24 @@ export interface FileCaption {
   sha256?: string;
 }
 
-/** One key per sandbox file, with or without the `/workspace/` prefix. */
-export function fileCaptionKey(path: string): string {
-  return path.trim().replace(/^\/?workspace\//, '').replace(/^\/+/, '');
+/**
+ * One key per sandbox file, with or without the `/workspace/` prefix. A file
+ * of another session (`scope`, `fileOwnerScope`) keys apart from the same path
+ * of the active one.
+ */
+export function fileCaptionKey(path: string, scope?: string): string {
+  const key = path.trim().replace(/^\/?workspace\//, '').replace(/^\/+/, '');
+  return scope ? `${scope}:${key}` : key;
 }
 
 export interface FileOwner {
   projectId: string;
   sessionId: string;
+}
+
+/** One name per session whose files open beside another session. */
+export function fileOwnerScope({ projectId, sessionId }: FileOwner): string {
+  return `session:${projectId}:${sessionId}`;
 }
 
 interface FilePreviewState {
@@ -58,7 +68,7 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
   captions: {},
 
   openPreview: (filePath, lineNumber, caption, owner) => {
-    if (!owner && caption) set((s) => ({ captions: { ...s.captions, [fileCaptionKey(filePath)]: caption } }));
+    if (caption) set((s) => ({ captions: { ...s.captions, [fileCaptionKey(filePath, owner && fileOwnerScope(owner))]: caption } }));
     // Inside a session the file opens in the panel's detail layer — the THING,
     // not the file manager around it (see easy-panel.tsx's handleOpenOutput).
     // `…Silently` because Easy must never write `viewBySession`: that key is
@@ -83,8 +93,8 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
  * The live state on both snapshots: a static render (tests, a prerender)
  * reads what was opened, not the store's initial state.
  */
-export function useFileCaption(filePath: string): FileCaption | undefined {
-  const key = fileCaptionKey(filePath);
+export function useFileCaption(filePath: string, scope?: string): FileCaption | undefined {
+  const key = fileCaptionKey(filePath, scope);
   const read = () => useFilePreviewStore.getState().captions[key];
   return useSyncExternalStore(useFilePreviewStore.subscribe, read, read);
 }

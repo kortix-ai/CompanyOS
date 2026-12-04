@@ -159,12 +159,17 @@ function expectConfirmDisabled() {
   expect(calls.filter((c) => c.startsWith('POST ')).length).toBe(1);
 }
 
+/** Settle until `ready` holds, at most about 1 s: on a loaded runner a read answers after more than one settle. */
+async function until(ready: () => boolean) {
+  for (let i = 0; i < 100 && !ready(); i++) await settle();
+}
+
 /** Revert, confirm, the 409, the read that comes back reverted. */
 async function revertRefusedThenRead() {
+  await until(() => buttons(document.body).some((b) => b.textContent?.trim() === 'Revert'));
   click(document.body, 'Revert');
   click(alertDialog(), 'Revert');
-  await settle();
-  await settle();
+  await until(() => document.body.textContent?.includes('Reverted in commit') === true);
   // The read after the refusal ran and saw the request reverted.
   expect(calls.filter((c) => c === 'GET /v1/workspaces/p1/change-requests/cr-1').length).toBeGreaterThanOrEqual(2);
   expect(calls).toContain('POST /v1/workspaces/p1/change-requests/cr-1/revert');

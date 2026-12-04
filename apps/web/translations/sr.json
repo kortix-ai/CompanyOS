@@ -23249,7 +23249,7 @@
     "connect": "Повежи",
     "connecting": "Повезивање…",
     "done": "Готово",
-    "unsupported": "Отвори Kortix у Chrome-у, Edge-у, Brave-у или Arc-у да га повежеш. Копирај везу да га тамо отвориш.",
+    "unsupported": "Отвори Kortix у Chrome-у, Edge-у, Brave-у или Arc-у да га повежеш.",
     "connectFailed": "Повезивање прегледача није успело. Покушајте поново.",
     "online": "На мрежи",
     "offline": "Ван мреже",

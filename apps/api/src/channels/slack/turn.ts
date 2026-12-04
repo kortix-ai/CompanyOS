@@ -935,7 +935,33 @@ export async function relayTurnAnswerDetailed(
   // Every write failed: say so, so `slack send` exits non-zero instead of
   // claiming a reply the thread never got.
   if (!delivered) return { ok: false, reason: 'post_failed' };
+  // A repeat of this `slack send` (an agent retrying a slow call) finds no row
+  // and would post the same answer again through the rescue path below: two
+  // identical answers 3 s apart (dev, 2026-12-04). Take the rescue's claim now.
+  await claimAnswerRescue(sessionId, text, blocks);
   return { ok: true };
+}
+
+/**
+ * The agent answered its Slack turn with `slack send --channel C --thread T`
+ * (the follow-up prompt names that exact command) instead of a plain
+ * `slack send`. The reply is a connector post, not a turn relay, so the turn
+ * stayed open and its end posted the same last message again: two identical
+ * answers 3 s apart (dev, 2026-12-04). A reply into the open turn's own thread
+ * closes the turn quietly: the plan closes, the ⏳ clears, the end posts nothing.
+ * True when it closed the turn.
+ */
+export async function closeTurnAnsweredInThread(input: { sessionId: string; channel: string; threadTs: string }): Promise<boolean> {
+  const handle = await loadTurn(input.sessionId);
+  if (!handle || handle.finalized) return false;
+  const ev = handle.originatingEvent;
+  const threadRoot = ev.thread_ts ?? ev.ts ?? handle.triggerTs;
+  if (handle.channel !== input.channel || threadRoot !== input.threadTs) return false;
+  if (!(await claimFinalize(input.sessionId))) return false;
+  await finalizeTurn(handle, {});
+  await addReaction(handle.token, handle.channel, handle.triggerTs, 'white_check_mark').catch(() => {});
+  await deleteTurn(input.sessionId);
+  return true;
 }
 
 // ── Last-resort answer delivery, with no turn row left ────────────────────────

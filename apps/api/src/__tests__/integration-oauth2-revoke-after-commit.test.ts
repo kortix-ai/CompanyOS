@@ -19,7 +19,7 @@ import { ensureDefaultConnection, upsertConnectionCredential } from '../connecto
 import { createStoredDelegatedCredential } from '../connectors/oauth2-delegated';
 import { revokeConnectionOAuth2, saveOAuth2Application } from '../connectors/oauth2-store';
 import { logger } from '../lib/logger';
-import { db } from '../shared/db';
+import { db, withDbTransaction } from '../shared/db';
 import { seedAccount } from './helpers/integration-fixtures';
 
 const SUFFIX = crypto.randomUUID().slice(0, 8).toLowerCase();
@@ -87,6 +87,8 @@ async function committedState(connectionId: string) {
 }
 
 const tokenTypeHint = (init?: RequestInit) => new URLSearchParams(String(init?.body ?? '')).get('token_type_hint');
+const ok = () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+const REVOCATION_FAILED = '[oauth2] upstream token revocation failed after disconnect';
 
 beforeAll(async () => {
   observer = postgres(config.DATABASE_URL!, { max: 1, prepare: false, onnotice: () => {} });
@@ -149,10 +151,56 @@ describe('OAuth2 disconnect revokes upstream after the commit', () => {
     await revokeConnectionOAuth2(connectionId, { fetchImpl: fetchImpl as unknown as typeof fetch });
 
     expect(await committedState(connectionId)).toEqual({ status: 'revoked', credentials: 0 });
-    const logged = JSON.stringify(warn.mock.calls);
-    expect(warn.mock.calls.length).toBe(2);
+    const failures = warn.mock.calls.filter(([message]) => message === REVOCATION_FAILED);
+    const logged = JSON.stringify(failures);
+    expect(failures.length).toBe(2);
     expect(logged).toContain(connectionId);
     expect(logged).not.toContain(accessToken);
     expect(logged).not.toContain('synthetic-refresh');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(accessToken);
+  });
+
+  test('inside an outer transaction, revocation waits for that commit, refresh token first', async () => {
+    const { connectionId } = await oauthConnection('outer-commit');
+    const seen: Array<{ hint: string | null; state: unknown }> = [];
+    let bothCalled!: () => void;
+    const bothCalls = new Promise<void>((resolveCalls) => (bothCalled = resolveCalls));
+    const fetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ hint: tokenTypeHint(init), state: await committedState(connectionId) });
+      if (seen.length === 2) bothCalled();
+      return ok();
+    };
+
+    await withDbTransaction(async () => {
+      await revokeConnectionOAuth2(connectionId, { fetchImpl: fetchImpl as typeof fetch });
+      // The outer transaction is still open: nothing has gone upstream yet.
+      expect(seen).toEqual([]);
+    });
+    await bothCalls;
+
+    const committed = { status: 'revoked', credentials: 0 };
+    expect(seen).toEqual([
+      { hint: 'refresh_token', state: committed },
+      { hint: 'access_token', state: committed },
+    ]);
+  });
+
+  test('inside an outer transaction that rolls back, no revocation goes upstream and the connection stays active', async () => {
+    const { connectionId } = await oauthConnection('outer-rollback');
+    const hints: Array<string | null> = [];
+    const fetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
+      hints.push(tokenTypeHint(init));
+      return ok();
+    };
+
+    await expect(
+      withDbTransaction(async () => {
+        await revokeConnectionOAuth2(connectionId, { fetchImpl: fetchImpl as typeof fetch });
+        throw new Error('outer transaction rolls back');
+      }),
+    ).rejects.toThrow('outer transaction rolls back');
+
+    expect(hints).toEqual([]);
+    expect(await committedState(connectionId)).toEqual({ status: 'active', credentials: 1 });
   });
 });

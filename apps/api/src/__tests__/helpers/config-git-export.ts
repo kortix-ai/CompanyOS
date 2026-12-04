@@ -10,6 +10,12 @@
  *
  * Every git repository lives under one temporary directory, removed by
  * `remove()`; the API's mirror cache points into it too.
+ *
+ * The path index: production records each path a save writes or removes
+ * (the import, and every save through the API). `workspace(…, { indexed:
+ * true })`, `landSaved` and `recordSaved` record them the same way, as a
+ * `system` author with no message: the commit's author and message stay
+ * those Platinum names.
  */
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,6 +25,7 @@ import { eq, sql } from 'drizzle-orm';
 import { configGitExports, projects } from '@kortix/db';
 import { db } from '../../shared/db';
 import { setConfigExportBeforePush } from '../../projects/config-git-export/writer';
+import { recordVersionPaths } from '../../projects/config-volume/paths';
 import { fakePlatinum, workspaceWithVolume } from './fake-config-volume';
 import { createLocalGitUpstream } from './local-git-upstream';
 
@@ -84,14 +91,35 @@ export function bareRepo(label: string, files: Record<string, string> | null = {
   return bare;
 }
 
+/** Record in the path index that `version` wrote or removed `paths`, as its save does. */
+export const recordSaved = (projectId: string, version: string, paths: string[]) =>
+  recordVersionPaths(projectId, version, paths, { kind: 'system', id: null, label: 'Kortix' }, '', T0);
+
+/** Land a version as a save does: `fake.land`, and its written and removed paths in the path index. Answers its id. */
+export async function landSaved(w: { projectId: string; volumeId: string }, files: Record<string, string>, removes: string[] = [], modes: Record<string, number> = {}) {
+  const id = fake.land(w.volumeId, files, removes, modes);
+  await recordSaved(w.projectId, id, [...Object.keys(files), ...removes]);
+  return id;
+}
+
+/** The paths version `after` wrote or removed against `before`. */
+const changedPaths = (before: Record<string, string | Uint8Array>, after: Record<string, string | Uint8Array>) =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((path) => {
+    const was = before[path];
+    const is = after[path];
+    // A string or bytes: `Buffer.from` takes both.
+    return was === undefined || is === undefined || Buffer.compare(Buffer.from(was as Uint8Array), Buffer.from(is as Uint8Array)) !== 0;
+  });
+
 /**
  * A workspace whose volume holds `versions` (oldest first; the first is the
  * volume's creation commit and holds nothing), its git in a bare repository,
  * the flag `config_volume` on. `managed`: the repository is Kortix's.
+ * `indexed`: the path index names what each version wrote or removed.
  */
 export async function workspace(
   versions: Array<Record<string, string | Uint8Array>>,
-  opts: { managed?: boolean; repo?: boolean; flag?: boolean; gitFiles?: Record<string, string> | null; manifestPath?: string } = {},
+  opts: { managed?: boolean; repo?: boolean; flag?: boolean; gitFiles?: Record<string, string> | null; manifestPath?: string; indexed?: boolean } = {},
 ) {
   const label = `cvexp-${++labels}`;
   const bare = opts.repo === false ? '' : bareRepo(label, opts.gitFiles === undefined ? undefined : opts.gitFiles);
@@ -107,6 +135,7 @@ export async function workspace(
       },
     })
     .where(eq(projects.projectId, projectId));
+  if (opts.indexed) for (let i = 1; i < versions.length; i++) await recordSaved(projectId, v(i), changedPaths(versions[i - 1]!, versions[i]!));
   return { projectId, bare, volumeId: cv.volume.name };
 }
 

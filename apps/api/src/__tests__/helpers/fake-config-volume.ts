@@ -24,7 +24,8 @@
  * A listing names every file, in every version, with one modification time
  * ({@link LISTED_MTIME}): as two saves inside one time tick, or a writer that
  * sets the time itself, so a listed time never tells a change. A path in
- * `unsized` is listed with no size.
+ * `unsized` is listed with no size. `listPage` pages a listing as Platinum
+ * does, by its cursor: at most that many entries per page.
  *
  * Writes (the block upload of a config save, Platinum's P2.3 contract): `GET
  * /v1/volumes/:id` answers the head (the newest version); `POST …/files/upload`
@@ -93,6 +94,8 @@ export interface FakePlatinum {
   modesAt: Map<string, Map<string, number>>;
   /** Paths (no leading `/`) a listing names with no size. */
   unsized: Set<string>;
+  /** Entries per listing page, with a cursor to the next page; null: every entry in one page. */
+  listPage: number | null;
   /** Version id → the `on_behalf_of` its version answer names (on any volume); a version not here names none. Platinum types `kind` as any string. */
   onBehalfOf: Map<string, { kind: string; id: string; label: string }>;
   /** Every write call, in order: `plan`, `commit`, `cancel`, with the upload and what it named. */
@@ -241,7 +244,7 @@ export function fakePlatinum(): FakePlatinum {
   }
   let inFlight = 0;
   let maxInFlight = 0;
-  const state = { slow: false };
+  const state = { slow: false, listPage: null as number | null };
   let faults: Array<{ match: RegExp; status: number; code: string; times: number }> = [];
   let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean } | null = null;
   const realFetch = globalThis.fetch;
@@ -447,13 +450,15 @@ export function fakePlatinum(): FakePlatinum {
       const recursive = url.searchParams.get('recursive') === 'true';
       const inside = [...files].filter(([p]) => p.startsWith(under));
       if (folder && inside.length === 0) return refuse(404, 'path_not_found');
-      const entries = inside
-        .filter(([p]) => recursive || !p.slice(under.length).includes('/'))
-        .map(([p, body]) => {
-          const mode = knobs.listsNoMode ? undefined : (modesAt.get(at)?.get(p) ?? modes.get(p));
-          return { path: `/${p}`, type: 'file', ...(unsized.has(p) ? {} : { size: size(body) }), mtime: LISTED_MTIME, ...(mode !== undefined ? { mode } : {}) };
-        });
-      return Response.json({ entries, next_cursor: null });
+      const listed = inside.filter(([p]) => recursive || !p.slice(under.length).includes('/'));
+      // A page of `listPage` entries from the cursor (an offset here; opaque to the client).
+      const start = Number(url.searchParams.get('cursor') ?? 0);
+      const end = state.listPage === null ? listed.length : start + state.listPage;
+      const entries = listed.slice(start, end).map(([p, body]) => {
+        const mode = knobs.listsNoMode ? undefined : (modesAt.get(at)?.get(p) ?? modes.get(p));
+        return { path: `/${p}`, type: 'file', ...(unsized.has(p) ? {} : { size: size(body) }), mtime: LISTED_MTIME, ...(mode !== undefined ? { mode } : {}) };
+      });
+      return Response.json({ entries, next_cursor: end < listed.length ? String(end) : null });
     }
     return refuse(501, 'fake_route_missing');
   }
@@ -526,6 +531,12 @@ export function fakePlatinum(): FakePlatinum {
     set slow(value: boolean) {
       state.slow = value;
     },
+    get listPage() {
+      return state.listPage;
+    },
+    set listPage(value: number | null) {
+      state.listPage = value;
+    },
     get maxInFlight() {
       return maxInFlight;
     },
@@ -574,6 +585,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.listsNoMode = false;
       knobs.mergePending = false;
       knobs.diffsFolders = false;
+      state.listPage = null;
       diffs.clear();
       commitHold = null;
     },

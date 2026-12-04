@@ -12,13 +12,16 @@
  *
  * Folders in Platinum's diff: `integration-config-git-export-folders.test.ts`.
  * Paths git cannot keep: `…-skips.test.ts`. Which paths the export may
- * remove at all, and drift: `…-scope.test.ts`.
+ * remove at all, and drift: `…-scope.test.ts`. A branch path the volume
+ * never held: `…-rule.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const pathIndex = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, THREE, at, fake, fileAt, filesAt, install, log, out, remove, root, setHead, statusOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, GIT_FILES, THREE, at, fake, fileAt, filesAt, install, landSaved, log, out, recordSaved, remove, root, setHead, statusOf, trailerOf, v, workspace } = await import(
+  './helpers/config-git-export'
+);
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-paths');
@@ -28,17 +31,17 @@ afterAll(remove);
 
 describe('the config git export paths', () => {
   test('a file that becomes a folder, and back: each exported in one tick on the changed-path export', async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/foo': 'one file\n' }]);
+    const w = await workspace([{}, { ...BASE, 'skills/foo': 'one file\n' }], { indexed: true });
     await runConfigGitExportTick(at(0));
     expect(fileAt(w.bare, 'main', 'skills/foo').toString()).toBe('one file\n');
 
-    const folder = fake.land(w.volumeId, { 'skills/foo/SKILL.md': '# Foo\n', 'skills/foo/ref.md': 'Ref.\n' }, ['skills/foo']);
+    const folder = await landSaved(w, { 'skills/foo/SKILL.md': '# Foo\n', 'skills/foo/ref.md': 'Ref.\n' }, ['skills/foo']);
     await setHead(w.projectId, folder);
     await runConfigGitExportTick(at(1));
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(folder);
     expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/foo/SKILL.md', 'skills/foo/ref.md']);
 
-    const file = fake.land(w.volumeId, { 'skills/foo': 'a file again\n' }, ['skills/foo/SKILL.md', 'skills/foo/ref.md']);
+    const file = await landSaved(w, { 'skills/foo': 'a file again\n' }, ['skills/foo/SKILL.md', 'skills/foo/ref.md']);
     await setHead(w.projectId, file);
     await runConfigGitExportTick(at(2));
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(file);
@@ -46,10 +49,12 @@ describe('the config git export paths', () => {
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: file, lastErrorCode: null });
   });
 
-  test('a file that is a folder in the version, and a folder that is a file: one tick on the whole-tree export', async () => {
+  test('a file that is a folder in the version, and a folder that is a file (paths the volume held): one tick on the whole-tree export', async () => {
     const w = await workspace([{}, { ...BASE, 'skills/foo/SKILL.md': '# Foo\n', 'skills/bar': 'bar file\n' }], {
       gitFiles: { ...GIT_FILES, 'skills/foo': 'foo file\n', 'skills/bar/SKILL.md': '# Bar\n' },
     });
+    // Version 1 replaced git's two paths, so the path index names them for it (a save records each path it writes or removes).
+    await recordSaved(w.projectId, v(1), ['skills/foo', 'skills/foo/SKILL.md', 'skills/bar', 'skills/bar/SKILL.md']);
     await runConfigGitExportTick(at(0));
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v(1));
     expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/bar', 'skills/foo/SKILL.md']);

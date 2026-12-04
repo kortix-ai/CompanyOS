@@ -36,7 +36,8 @@ const under = (bare: string, folder: string) => filesAt(bare, 'main').filter((pa
 
 describe('the config git export and folders', () => {
   test('the diff names a folder that still exists (its mode changed): every file under it that the version did not change stays', async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/foo/a.md': 'A\n', 'skills/foo/b.md': 'B\n' }]);
+    // The path index names both files: what keeps a.md is the folder rule, not a missing row.
+    const w = await workspace([{}, { ...BASE, 'skills/foo/a.md': 'A\n', 'skills/foo/b.md': 'B\n' }], { indexed: true });
     await runConfigGitExportTick(at(0));
     const a = out(root, '--git-dir', w.bare, 'rev-parse', 'main:skills/foo/a.md');
 
@@ -57,7 +58,7 @@ describe('the config git export and folders', () => {
   });
 
   test("a file that became a folder is gone: next to the folder's files, and when the folder is empty", async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/foo': 'a file\n', 'tools/run': '#!/bin/sh\n' }]);
+    const w = await workspace([{}, { ...BASE, 'skills/foo': 'a file\n', 'tools/run': '#!/bin/sh\n' }], { indexed: true });
     await runConfigGitExportTick(at(0));
     expect(filesAt(w.bare, 'main')).toContain('tools/run');
 
@@ -80,7 +81,7 @@ describe('the config git export and folders', () => {
   });
 
   test('a read under a file answers 409 not_a_directory (a folder that became a file): the version exports, the file under the folder goes', async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/foo/SKILL.md': '# Foo\n' }]);
+    const w = await workspace([{}, { ...BASE, 'skills/foo/SKILL.md': '# Foo\n' }], { indexed: true });
     await runConfigGitExportTick(at(0));
     expect(under(w.bare, 'skills')).toEqual(['skills/foo/SKILL.md']);
 
@@ -99,7 +100,7 @@ describe('the config git export and folders', () => {
   });
 
   test('the diff names a removed folder once: every file under it goes from the branch', async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/dir/a.md': 'A\n', 'skills/dir/sub/b.md': 'B\n', 'skills/keep/SKILL.md': '# Keep\n' }]);
+    const w = await workspace([{}, { ...BASE, 'skills/dir/a.md': 'A\n', 'skills/dir/sub/b.md': 'B\n', 'skills/keep/SKILL.md': '# Keep\n' }], { indexed: true });
     await runConfigGitExportTick(at(0));
     expect(under(w.bare, 'skills')).toEqual(['skills/dir/a.md', 'skills/dir/sub/b.md', 'skills/keep/SKILL.md']);
 

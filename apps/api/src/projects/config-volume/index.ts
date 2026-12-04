@@ -535,6 +535,33 @@ function listedVersion(c: VolumeCommit): ConfigVersion {
 }
 
 /**
+ * The files of version `at`, one listing page at a time (Platinum's pages of
+ * up to 5,000 entries; a folder is an entry, never a file), for a reader that
+ * stops early: the config git export stops past its caps. Each page waits
+ * while Platinum builds an index, and stops at its own 60 s timeout. Ends at
+ * once when the version holds no file (`path_not_found`). Throws
+ * `ConfigVersionInvalidError` for an unknown version. A caller that stops
+ * iterating reads no further page.
+ */
+export async function* configTreePages(cv: ConfigVolume, at: string): AsyncGenerator<ConfigTreeEntry[]> {
+  let cursor: string | undefined;
+  do {
+    let page: { entries: VolumeEntry[]; next_cursor: string | null };
+    try {
+      page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
+    } catch (err) {
+      if (isUnknownVersion(err)) throw unknownVersionError(at, err);
+      if (isMissingPath(err)) return;
+      throw err;
+    }
+    yield (page.entries as Array<VolumeEntry & { mode?: unknown }>)
+      .filter((e) => e.type === 'file')
+      .map((e) => ({ path: e.path.replace(/^\/+/, ''), type: 'file' as const, size: Number(e.size), ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}) }));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
+}
+
+/**
  * Move Postgres from `from` to the head a write landed. Another writer that
  * recorded first is not an error: reconcile. An update that throws on every
  * try throws: the write landed, but the API would still serve the old head.

@@ -73,7 +73,7 @@ describe('the config git export', () => {
   });
 
   test('an own repository: the commits land on branch kortix, created from main; main is unchanged; a config file the volume never held stays', async () => {
-    const w = await workspace(THREE, { managed: false });
+    const w = await workspace(THREE, { managed: false, indexed: true });
     const seed = tipOf(w.bare);
     await runConfigGitExportTick(at(0));
     expect(tipOf(w.bare, 'main')).toBe(seed);
@@ -84,7 +84,7 @@ describe('the config git export', () => {
   });
 
   test('an own repository with no commit at all: branch kortix starts as a root commit', async () => {
-    const w = await workspace(THREE, { managed: false, gitFiles: null });
+    const w = await workspace(THREE, { managed: false, gitFiles: null, indexed: true });
     await runConfigGitExportTick(at(0));
     const commits = log(w.bare, 'kortix', 5).reverse();
     expect(commits.map((c) => c.body.match(/Kortix-Config-Version: (\S+)/)?.[1])).toEqual([v(1), v(2), v(3)]);

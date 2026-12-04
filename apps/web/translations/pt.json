@@ -2420,7 +2420,19 @@
       "mergeInto": "Mesclar em {branch}",
       "readyToMerge": "pronta para mesclar",
       "mergedInto": "Mesclada em {branch}",
-      "closedNote": "Fechada sem mesclar"
+      "closedNote": "Fechada sem mesclar",
+      "mergedAutomatically": "Mesclada automaticamente",
+      "reverted": "Revertida",
+      "checking": "Verificando",
+      "held": "Aguarda uma pessoa revisar e mesclar.",
+      "heldRetry": "Ainda não mesclada. Ela é verificada de novo no próximo push.",
+      "heldFix": "Não mesclada. Corrija e faça push: o push a verifica de novo.",
+      "revertedIn": "Revertida no commit {sha}.",
+      "revert": "Reverter",
+      "revertTitle": "Reverter a solicitação de alteração #{number}?",
+      "revertDescription": "Um novo commit em {branch} desfaz o que esta solicitação de alteração mesclou. Os commits posteriores permanecem.",
+      "revertedToast": "Solicitação de alteração #{number} revertida",
+      "revertFailed": "Não foi possível reverter a solicitação de alteração."
     }
   },
   "agents": {

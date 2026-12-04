@@ -2420,7 +2420,19 @@
       "mergeInto": "Fusionner dans {branch}",
       "readyToMerge": "prête à fusionner",
       "mergedInto": "Fusionnée dans {branch}",
-      "closedNote": "Fermée sans fusion"
+      "closedNote": "Fermée sans fusion",
+      "mergedAutomatically": "Fusionnée automatiquement",
+      "reverted": "Annulée",
+      "checking": "Vérification",
+      "held": "Attend qu’une personne la relise et la fusionne.",
+      "heldRetry": "Pas encore fusionnée. Elle est vérifiée à nouveau au prochain push.",
+      "heldFix": "Non fusionnée. Corrigez-la et faites un push : le push la vérifie à nouveau.",
+      "revertedIn": "Annulée dans le commit {sha}.",
+      "revert": "Annuler la fusion",
+      "revertTitle": "Annuler la demande de modification #{number} ?",
+      "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
+      "revertedToast": "Demande de modification #{number} annulée",
+      "revertFailed": "Impossible d’annuler la demande de modification."
     }
   },
   "agents": {

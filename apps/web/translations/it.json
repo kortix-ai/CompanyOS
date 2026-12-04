@@ -2420,7 +2420,19 @@
       "mergeInto": "Unisci in {branch}",
       "readyToMerge": "pronta da unire",
       "mergedInto": "Unita in {branch}",
-      "closedNote": "Chiusa senza unire"
+      "closedNote": "Chiusa senza unire",
+      "mergedAutomatically": "Unita automaticamente",
+      "reverted": "Annullata",
+      "checking": "Verifica in corso",
+      "held": "Attende che una persona la esamini e la unisca.",
+      "heldRetry": "Non ancora unita. Viene verificata di nuovo al prossimo push.",
+      "heldFix": "Non unita. Correggila e fai push: il push la verifica di nuovo.",
+      "revertedIn": "Annullata nel commit {sha}.",
+      "revert": "Annulla",
+      "revertTitle": "Annullare la richiesta di modifica #{number}?",
+      "revertDescription": "Un nuovo commit su {branch} annulla ciò che questa richiesta di modifica ha unito. I commit successivi restano.",
+      "revertedToast": "Richiesta di modifica #{number} annullata",
+      "revertFailed": "Impossibile annullare la richiesta di modifica."
     }
   },
   "agents": {

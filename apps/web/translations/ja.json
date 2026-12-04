@@ -27625,7 +27625,10 @@
       "title": "ワークスペースの設定",
       "groups": {
         "workspace": "ワークスペース",
-        "library": "ライブラリ",
+        "agents": "エージェント",
+        "automation": "自動化",
+        "data": "データとアクセス",
+        "infrastructure": "インフラ",
         "evals": "評価",
         "people": "メンバー",
         "billing": "請求",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "イベントによって開始",
     "pageTitle": "イベント",
     "pageDescription": "このワークスペースで起きたことと、それに反応したもの。",
-    "setUpTrigger": "トリガーを設定"
+    "setUpTrigger": "トリガーを設定",
+    "titleScheduleFired": "スケジュール実行",
+    "titleWebhookReceived": "Webhook を受信",
+    "titleFiredManually": "トリガーを手動実行",
+    "trigger": "トリガー"
   },
   "botPage": {
     "title": "ボット",

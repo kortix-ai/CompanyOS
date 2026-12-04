@@ -27625,7 +27625,10 @@
       "title": "工作区设置",
       "groups": {
         "workspace": "工作区",
-        "library": "资源库",
+        "agents": "智能体",
+        "automation": "自动化",
+        "data": "数据与访问",
+        "infrastructure": "基础设施",
         "evals": "评测",
         "people": "成员",
         "billing": "账单",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "由事件启动",
     "pageTitle": "事件",
     "pageDescription": "此工作区中发生了什么，以及什么对此作出了反应。",
-    "setUpTrigger": "设置触发器"
+    "setUpTrigger": "设置触发器",
+    "titleScheduleFired": "定时已触发",
+    "titleWebhookReceived": "已收到 Webhook",
+    "titleFiredManually": "手动运行触发器",
+    "trigger": "触发器"
   },
   "botPage": {
     "title": "机器人",

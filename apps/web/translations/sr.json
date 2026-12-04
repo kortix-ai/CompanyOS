@@ -27625,7 +27625,10 @@
       "title": "Подешавања радног простора",
       "groups": {
         "workspace": "Радни простор",
-        "library": "Библиотека",
+        "agents": "Агенти",
+        "automation": "Аутоматизација",
+        "data": "Подаци и приступ",
+        "infrastructure": "Инфраструктура",
         "evals": "Евалуације",
         "people": "Људи",
         "billing": "Наплата",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "Покренуо догађај",
     "pageTitle": "Događaji",
     "pageDescription": "Šta se desilo u ovom radnom prostoru i šta je na to reagovalo.",
-    "setUpTrigger": "Podesite okidač"
+    "setUpTrigger": "Podesite okidač",
+    "titleScheduleFired": "Распоред покренут",
+    "titleWebhookReceived": "Webhook примљен",
+    "titleFiredManually": "Окидач покренут ручно",
+    "trigger": "Окидач"
   },
   "botPage": {
     "title": "Ботови",

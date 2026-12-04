@@ -82,7 +82,10 @@ describe('Workspace settings rail — the shared registry', () => {
     expect(WORKSPACE_SETTINGS_GROUPS).toBe(REGISTRY_GROUPS);
     expect(WORKSPACE_SETTINGS_GROUPS.map((group) => [group.id, [...group.sections]])).toEqual([
       ['workspace', ['general', 'security', 'branding', 'api-keys', 'capture']],
-      ['library', ['agents', 'models', 'connectors', 'secrets', 'skills', 'drives', 'apps', 'triggers', 'events', 'sandbox', 'git', 'repo']],
+      ['agents', ['agents', 'models', 'skills', 'apps']],
+      ['automation', ['triggers', 'events']],
+      ['data', ['connectors', 'secrets', 'drives']],
+      ['infrastructure', ['sandbox', 'git', 'repo']],
       ['evals', ['evals', 'eval-datasets', 'eval-tasks', 'eval-jobs']],
       ['people', ['members', 'groups', 'roles', 'identity', 'audit']],
       ['billing', ['plan', 'usage']],

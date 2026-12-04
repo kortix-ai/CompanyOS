@@ -37,14 +37,17 @@ import { type ProjectSettingsSectionKey } from './project-settings-sections';
  * which pane renders a section, and the library rows' capability gates.
  *
  *  1. **Workspace** — General (name, icon, workspace id, Danger zone),
- *     Security (MFA, session policy, key policy, oversight), Branding, Git,
- *     Sandbox, Feature flags, API keys, Capture (while Capture is on).
- *  2. **Library** — the global variant of each library page.
+ *     Security (MFA, session policy, key policy, oversight), Branding,
+ *     API keys, Capture (while Capture is on).
+ *  2. **Agents** — Agents, Models, Skills, Apps.
+ *  3. **Automation** — Triggers, Events (the event log).
+ *  4. **Data & access** — Connectors, Secrets, Drives.
+ *  5. **Infrastructure** — Sandbox, Git, Repository.
  *     **Evals** (flag `evals`) — Overview, Datasets, Tasks, Jobs.
- *  3. **People** — Members (one roster, one role per person), Groups, Roles,
+ *  6. **People** — Members (one roster, one role per person), Groups, Roles,
  *     Identity, Audit log.
- *  4. **Billing** — Plan, Usage.
- *  5. **Support** — Help.
+ *  7. **Billing** — Plan, Usage.
+ *  8. **Support** — Help.
  *
  * A key IS its URL segment (`/admin/<key>`), so renaming one breaks live links:
  * rename it in the registry, which keeps the old id as an alias.

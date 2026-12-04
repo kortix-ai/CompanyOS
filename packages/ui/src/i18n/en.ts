@@ -10911,7 +10911,10 @@ const catalog = {
       "title": "Workspace settings",
       "groups": {
         "workspace": "Workspace",
-        "library": "Library",
+        "agents": "Agents",
+        "automation": "Automation",
+        "data": "Data & access",
+        "infrastructure": "Infrastructure",
         "evals": "Evals",
         "people": "People",
         "billing": "Billing",
@@ -11790,7 +11793,11 @@ const catalog = {
     "startedByEvent": "Started by an event",
     "pageTitle": "Events",
     "pageDescription": "What happened in this workspace, and what reacted to it.",
-    "setUpTrigger": "Set up a trigger"
+    "setUpTrigger": "Set up a trigger",
+    "titleScheduleFired": "Schedule fired",
+    "titleWebhookReceived": "Webhook received",
+    "titleFiredManually": "Trigger run by hand",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bots",

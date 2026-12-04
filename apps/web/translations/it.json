@@ -27625,7 +27625,10 @@
       "title": "Impostazioni del workspace",
       "groups": {
         "workspace": "Workspace",
-        "library": "Libreria",
+        "agents": "Agenti",
+        "automation": "Automazione",
+        "data": "Dati e accesso",
+        "infrastructure": "Infrastruttura",
         "evals": "Eval",
         "people": "Persone",
         "billing": "Fatturazione",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "Avviata da un evento",
     "pageTitle": "Eventi",
     "pageDescription": "Cosa è successo in questo workspace e cosa ha reagito.",
-    "setUpTrigger": "Configura un trigger"
+    "setUpTrigger": "Configura un trigger",
+    "titleScheduleFired": "Pianificazione attivata",
+    "titleWebhookReceived": "Webhook ricevuto",
+    "titleFiredManually": "Trigger eseguito a mano",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bot",

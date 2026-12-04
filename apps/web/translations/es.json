@@ -27625,7 +27625,10 @@
       "title": "Configuración del espacio de trabajo",
       "groups": {
         "workspace": "Espacio de trabajo",
-        "library": "Biblioteca",
+        "agents": "Agentes",
+        "automation": "Automatización",
+        "data": "Datos y acceso",
+        "infrastructure": "Infraestructura",
         "evals": "Evals",
         "people": "Personas",
         "billing": "Facturación",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "Iniciada por un evento",
     "pageTitle": "Eventos",
     "pageDescription": "Lo que pasó en este espacio de trabajo y qué reaccionó.",
-    "setUpTrigger": "Configurar un trigger"
+    "setUpTrigger": "Configurar un trigger",
+    "titleScheduleFired": "Programación activada",
+    "titleWebhookReceived": "Webhook recibido",
+    "titleFiredManually": "Disparador ejecutado a mano",
+    "trigger": "Disparador"
   },
   "botPage": {
     "title": "Bots",

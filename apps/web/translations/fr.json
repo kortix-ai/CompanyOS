@@ -27625,7 +27625,10 @@
       "title": "Paramètres de l'espace de travail",
       "groups": {
         "workspace": "Espace de travail",
-        "library": "Bibliothèque",
+        "agents": "Agents",
+        "automation": "Automatisation",
+        "data": "Données et accès",
+        "infrastructure": "Infrastructure",
         "evals": "Évals",
         "people": "Personnes",
         "billing": "Facturation",
@@ -28697,7 +28700,11 @@
     "startedByEvent": "Lancée par un événement",
     "pageTitle": "Événements",
     "pageDescription": "Ce qui s'est passé dans cet espace de travail, et ce qui y a réagi.",
-    "setUpTrigger": "Créer un déclencheur"
+    "setUpTrigger": "Créer un déclencheur",
+    "titleScheduleFired": "Planification déclenchée",
+    "titleWebhookReceived": "Webhook reçu",
+    "titleFiredManually": "Déclencheur lancé à la main",
+    "trigger": "Déclencheur"
   },
   "botPage": {
     "title": "Bots",

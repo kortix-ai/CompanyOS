@@ -365,6 +365,13 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const sectionOpen = (id: DrawerSectionId) =>
     choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned');
   const sharedOpen = sectionOpen('shared');
+  // Needs you is the list header, not a list section: its own key, open by default.
+  const needsYouKey = `${projectId}:section:needs-you`;
+  const needsYouOpen = choices[needsYouKey] ?? true;
+  const toggleNeedsYou = useCallback(() => {
+    haptics.selection();
+    setChoice(needsYouKey, !needsYouOpen);
+  }, [setChoice, needsYouKey, needsYouOpen]);
   const automatedOpen = sectionOpen('automated');
   // Polls only while the drawer is open: its content stays mounted while
   // closed, every poll result re-rendered it (~2 renders per 3 s), and the
@@ -917,10 +924,19 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         </View>
         {needsYouSessions.length > 0 ? (
           <View className={ROW_COLUMN} onLayout={onNeedsYouGroupLayout}>
-            <Text variant="muted" className="px-4 pb-1 pt-3">
-              Needs you
-            </Text>
-            {needsYouSessions.map((session) => {
+            <Pressable
+              onPress={toggleNeedsYou}
+              accessibilityRole="button"
+              accessibilityLabel={`Needs you, ${needsYouOpen ? 'collapse' : 'expand'}`}
+              accessibilityState={{ expanded: needsYouOpen }}
+              hitSlop={SECTION_HEADER_HIT_SLOP}
+              className="flex-row items-center gap-1 pb-1 pt-3">
+              <Text variant="muted" className="pl-4">
+                Needs you
+              </Text>
+              <Icon as={needsYouOpen ? CaretDownIcon : CaretRightIcon} size={12} className="text-muted-foreground" />
+            </Pressable>
+            {needsYouOpen ? needsYouSessions.map((session) => {
               // A parent here leaves its section, so its sub-agents list
               // under it here, the same as in a section.
               const expanded = isExpanded(session);
@@ -949,7 +965,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                   ) : null}
                 </React.Fragment>
               );
-            })}
+            }) : null}
           </View>
         ) : null}
         {sessionsListState === 'rows' ? null : stateBlock}
@@ -969,6 +985,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       reviewNeedsYouCount,
       needsYouSessions,
       needsYouBySession,
+      needsYouOpen,
+      toggleNeedsYou,
       sessionsListState,
       sidesSettled,
       mineLoadingMore,
@@ -1002,6 +1020,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   activeIdsRef.current = { active: activeProjectSessionId, parent: activeParentSessionId };
   const needsYouIdsRef = useRef(needsYouSessions);
   needsYouIdsRef.current = needsYouSessions;
+  const needsYouOpenRef = useRef(needsYouOpen);
+  needsYouOpenRef.current = needsYouOpen;
   // Stays pending until the row is found (it may arrive with the open's
   // refetch), the user scrolls, or the drawer closes.
   const listHeightRef = useRef(0);
@@ -1043,7 +1063,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     );
     if (needsYouId) {
       const groupY = needsYouGroupYRef.current;
-      const row = needsYouRowsRef.current.get(needsYouId);
+      // Collapsed: its header (the group's first 36pt) stands for the row.
+      const row = needsYouOpenRef.current
+        ? needsYouRowsRef.current.get(needsYouId)
+        : { y: 0, height: DRAWER_ROW_HEIGHT };
       // The pinned bottom bar covers the list's last rows.
       const viewport = listHeightRef.current - listBottomPaddingRef.current;
       // Wait for the header and the list to lay out.

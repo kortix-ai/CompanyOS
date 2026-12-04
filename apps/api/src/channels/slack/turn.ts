@@ -935,6 +935,10 @@ export async function relayTurnAnswerDetailed(
   // Every write failed: say so, so `slack send` exits non-zero instead of
   // claiming a reply the thread never got.
   if (!delivered) return { ok: false, reason: 'post_failed' };
+  // A repeat of this `slack send` (an agent retrying a slow call) finds no row
+  // and would post the same answer again through the rescue path below: two
+  // identical answers 3 s apart (dev, 2026-12-04). Take the rescue's claim now.
+  await claimAnswerRescue(sessionId, text, blocks);
   return { ok: true };
 }
 

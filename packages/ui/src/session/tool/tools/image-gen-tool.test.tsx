@@ -76,6 +76,8 @@ beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', get
   childReads.push(url);
   if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
   if (!childReady && url.includes('/p/child-box/8000/file/')) return new Response('Sandbox not ready', { status: 503 });
+  // A runaway reread loop stops here, so a test counts it instead of timing out.
+  if (childReads.filter((read) => read.includes('/file/raw')).length > 5) return new Response('read cap', { status: 503 });
   if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES');
   throw new Error(`Unexpected request: ${url}`);
 } }));
@@ -414,6 +416,25 @@ describe('ImageGenTool', () => {
     } finally {
       embedded = false;
       childReady = true;
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('an embedded child image whose bytes differ from the output digest is read again once, not forever', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    childReads.length = 0;
+    // The file was rewritten after the tool hashed it: the output names older bytes.
+    const output = JSON.stringify({ action: 'generate', model: 'codex/gpt-image-2', provider: 'openai-codex', images: [{ path: FOX, size: '1024x1024', prompt: 'a fox', sha256: '0'.repeat(64) }] });
+    try {
+      await inDom({ status: 'completed', output }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+        for (let i = 0; i < 20; i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+      });
+      expect(childReads.filter((url) => url.includes('/p/child-box/8000/file/raw')).length).toBe(2);
+    } finally {
+      embedded = false;
       useKortixComputerStore.setState(previous);
     }
   });

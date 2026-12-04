@@ -1,11 +1,12 @@
 'use client';
 
 import { getProjectSession, getSandboxUrlForExternalId, readBlob, readFile } from '@kortix/sdk';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
+import { keepBlobIfUnchanged } from './hooks/blob-identity';
 
 /** The query key of `owner`'s bytes at `path`. */
 export function sessionBlobKey({ projectId, sessionId }: FileOwner, path: string | null): readonly unknown[] {
@@ -39,11 +40,15 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
         retry: false,
       }),
       useBinaryBlob: (path) => {
+        const queryClient = useQueryClient();
+        const queryKey = sessionBlobKey({ projectId, sessionId }, path);
         const query = useQuery({
-          queryKey: sessionBlobKey({ projectId, sessionId }, path),
+          queryKey,
           queryFn: async () => {
             if (!path) throw new Error('No file selected.');
-            return readBlob(path, await runtimeUrl());
+            // Same bytes keep the same Blob, so a refetch redraws nothing and a
+            // digest check of these bytes runs once.
+            return keepBlobIfUnchanged(queryClient.getQueryData<Blob>(queryKey), await readBlob(path, await runtimeUrl()));
           },
           enabled: !!path,
           retry: false,

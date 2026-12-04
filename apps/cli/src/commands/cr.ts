@@ -21,6 +21,7 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
+import { hasEnvTokenHost } from '../api/config.ts';
 import { machineErrors, writeMachineError } from '../token-denial.ts';
 import {
   changeRequestWebUrl,
@@ -579,13 +580,15 @@ async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
 }
 
 /**
- * The revert's refusals that a person acts on. A 409 prints the server's
- * message and its stable `code` and exits 1; a 403 also names the permission
- * the server says it needs. Any other failure goes to the common printer.
+ * The revert's refusals that a person acts on. A 409 with a `CR_*` code prints
+ * the server's message, its stable `code`, the conflicting files and the
+ * server's `remediation`, and exits 1. A 403 also names the permission the
+ * server says it needs. Every other failure (a 409 `repository_disconnected`,
+ * a 404, a 5xx) goes to the common printer unchanged.
  */
 function surfaceRevertError(err: unknown): number {
-  if (!(err instanceof ApiError) || (err.status !== 409 && err.status !== 403)) return surfaceApiError(err);
-  const body = err.body as { code?: unknown; action?: unknown } | null;
+  if (!(err instanceof ApiError)) return surfaceApiError(err);
+  const body = err.body as { code?: unknown; action?: unknown; remediation?: unknown; conflicts?: unknown } | null;
   if (err.status === 403) {
     const exit = surfaceApiError(err);
     if (typeof body?.action === 'string' && body.action && !machineErrors()) {
@@ -594,14 +597,18 @@ function surfaceRevertError(err: unknown): number {
     return exit;
   }
   const code = typeof body?.code === 'string' ? body.code : null;
+  if (err.status !== 409 || !code?.startsWith('CR_')) return surfaceApiError(err);
   if (machineErrors()) {
-    writeMachineError({ kind: 'failed', status: 409, ...(code ? { code } : {}), message: err.message });
+    const conflicts = Array.isArray(body?.conflicts) ? body.conflicts.filter((file): file is string => typeof file === 'string') : [];
+    writeMachineError({ kind: 'failed', status: 409, code, message: err.message, ...(conflicts.length > 0 ? { conflicts } : {}) });
     return 1;
   }
-  process.stderr.write(`${status.err(err.message)}\n`);
-  if (code) process.stderr.write(`  code: ${code}\n`);
-  process.stderr.write(conflictLines(err));
-  if (code === 'CR_SECRET_DETECTED') {
+  process.stderr.write(`${status.err(err.message)}\n  code: ${code}\n${conflictLines(err)}`);
+  const remediation = typeof body?.remediation === 'string' && body.remediation ? body.remediation : null;
+  if (remediation) {
+    process.stderr.write(`  ${C.dim}${remediation}${C.reset}\n`);
+  } else if (code === 'CR_SECRET_DETECTED' && !hasEnvTokenHost()) {
+    // Fallback for a server that sends no remediation. An agent session may not override: it gets no hint.
     process.stderr.write('  Pass --allow-secrets to revert anyway after a person checked it.\n');
   }
   return 1;

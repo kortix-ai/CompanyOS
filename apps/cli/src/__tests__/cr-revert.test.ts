@@ -21,7 +21,7 @@ let server: ReturnType<typeof Bun.serve> | null = null;
 /** The request the stub serves on every read and in the list. */
 let current: Record<string, unknown> = {};
 /** The answer of POST <cr>/revert. */
-let revertAnswer: { status: number; body: Record<string, unknown> } = { status: 200, body: {} };
+let revertAnswer: { status: number; body: Record<string, unknown>; headers?: Record<string, string> } = { status: 200, body: {} };
 let revertBodies: unknown[] = [];
 
 function changeRequest(extra: Record<string, unknown> = {}) {
@@ -73,7 +73,7 @@ function startServer(): string {
       }
       if (url.pathname === `${base}/change-requests/${CR_ID}/revert` && req.method === 'POST') {
         revertBodies.push(await req.json());
-        return Response.json(revertAnswer.body, { status: revertAnswer.status });
+        return Response.json(revertAnswer.body, { status: revertAnswer.status, headers: revertAnswer.headers });
       }
       if (url.pathname === `${base}/change-requests/${CR_ID}/merge-preview`) {
         return Response.json({ base_sha: 'b', head_sha: 'h', merge_base: 'm', can_fast_forward: true, can_merge: true, conflicts: [], is_up_to_date: false });
@@ -140,6 +140,15 @@ async function runCli(args: string[], configFile: string, extraEnv: Record<strin
   return { code, stdout, stderr };
 }
 
+const SECRET_REMEDIATION =
+  'Store the value as a Kortix secret (`kortix secrets request <NAME>`) and read it from the environment. Then undo the change with a new change request that leaves the value out.';
+/** The body the secret check answers with (`SecretMergeRefusalBody`): findings name file, line and rule, never the value. */
+const SECRET_BODY = {
+  findings: [{ commit: 'abc1234', file: 'notes.md', line: 2, rule: 'generic-key', label: 'generic key' }],
+  findings_total: 1,
+  remediation: SECRET_REMEDIATION,
+};
+
 const REVERT_CMD = ['cr', 'revert', CR_ID, '--workspace', PROJECT];
 const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean);
 /** stderr without the one-line "host … · workspace …" banner every workspace command prints first. */
@@ -196,7 +205,7 @@ describe('kortix cr revert', () => {
     expect(JSON.parse(r.stdout)).toEqual(revertAnswer.body);
   });
 
-  // One row per 409 code the route answers.
+  // One row per code the route answers with 409.
   const CONFLICTS: Array<{ code: string; message: string; extra?: Record<string, unknown>; also?: string }> = [
     { code: 'CR_NOT_MERGED', message: 'Only a merged change request can be reverted. Change request #7 is open.' },
     { code: 'CR_ALREADY_REVERTED', message: 'Change request #7 is already reverted by commit abc1234def56. Nothing was reverted.' },
@@ -212,12 +221,11 @@ describe('kortix cr revert', () => {
     { code: 'CR_REVERT_CARRIED', message: 'The merge of change request #7 carried other requests you may not read. Nothing was reverted.' },
     { code: 'CR_HEAD_MOVED', message: 'The base branch moved during the revert. Nothing was reverted.' },
     { code: 'CR_REVERT_FAILED', message: 'The revert failed in git. Nothing was reverted.' },
-    { code: 'CR_GOVERNANCE_UNVERIFIED', message: 'The change could not be checked against the governance rules. Nothing was reverted.' },
     {
       code: 'CR_SECRET_DETECTED',
-      message: 'The revert adds back what looks like a key: notes.md:2 (generic key). Nothing was reverted.',
-      extra: { paths: ['notes.md'] },
-      also: 'Pass --allow-secrets',
+      message: 'Reverting change request #7 adds what looks like a secret: notes.md:2 (generic key). Nothing was reverted.',
+      extra: { ...SECRET_BODY },
+      also: SECRET_REMEDIATION,
     },
   ];
   for (const row of CONFLICTS) {
@@ -230,8 +238,65 @@ describe('kortix cr revert', () => {
       expect(err[0]).toBe(`✗  ${row.message}`);
       expect(err).toContain(`code: ${row.code}`);
       if (row.also) expect(r.stderr).toContain(row.also);
+      // The `--allow-secrets` hint is for the secret check only, and the server's remediation replaces it.
+      expect(r.stderr).not.toContain('Pass --allow-secrets');
     });
   }
+
+  test('503 CR_GOVERNANCE_UNVERIFIED (Retry-After) prints the HTTP line, no code line, exit 1', async () => {
+    revertAnswer = {
+      status: 503,
+      headers: { 'Retry-After': '5' },
+      body: { error: 'The change could not be checked against the governance rules. Nothing was reverted.', code: 'CR_GOVERNANCE_UNVERIFIED' },
+    };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()));
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe('');
+    expect(errLines(r.stderr)[0]).toStartWith('✗  HTTP 503: ');
+    expect(r.stderr).not.toContain('code:');
+  });
+
+  test('a 409 whose code does not start with CR_ goes to the common printer: the reconnect line, no code line', async () => {
+    revertAnswer = {
+      status: 409,
+      body: { error: 'The workspace repository cannot be reached.', code: 'repository_disconnected' },
+    };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()));
+    expect(r.code).toBe(1);
+    expect(errLines(r.stderr)[0]).toBe('✗  The workspace repository cannot be reached.');
+    expect(r.stderr).toContain('Run kortix workspaces info for the reconnect link.');
+    expect(r.stderr).not.toContain('code: repository_disconnected');
+  });
+
+  test('CR_SECRET_DETECTED without a remediation from the server falls back to the --allow-secrets hint for a person', async () => {
+    revertAnswer = { status: 409, body: { error: 'Reverting change request #7 adds what looks like a secret.', code: 'CR_SECRET_DETECTED' } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('Pass --allow-secrets to revert anyway after a person checked it.');
+  });
+
+  test('CR_SECRET_DETECTED without a remediation prints no --allow-secrets hint inside an agent session', async () => {
+    revertAnswer = { status: 409, body: { error: 'Reverting change request #7 adds what looks like a secret.', code: 'CR_SECRET_DETECTED' } };
+    const apiBase = startServer();
+    const r = await runCli(REVERT_CMD, writeConfig(apiBase), { KORTIX_TOKEN: 'tok_session', KORTIX_API_URL: apiBase, KORTIX_PROJECT_ID: PROJECT });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('code: CR_SECRET_DETECTED');
+    expect(r.stderr).not.toContain('--allow-secrets');
+  });
+
+  test('a number reference posts to the resolved cr_id', async () => {
+    const r = await runCli(['cr', 'revert', '7', '--workspace', PROJECT], writeConfig(startServer()));
+    expect(r.code).toBe(0);
+    expect(lines(r.stdout)).toEqual(['✓ Reverted CR #7 on main with commit abc1234.']);
+    expect(revertBodies).toEqual([{}]);
+  });
+
+  test('the line names the request\'s own base branch, not main', async () => {
+    revertAnswer = { status: 200, body: { ...successBody(), change_request: changeRequest({ base_ref: 'release/2026', revert: REVERT }) } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()));
+    expect(r.code).toBe(0);
+    expect(lines(r.stdout)).toEqual(['✓ Reverted CR #7 on release/2026 with commit abc1234.']);
+  });
 
   test('409 with KORTIX_ERROR_FORMAT=json writes one machine line with status, code and message', async () => {
     revertAnswer = { status: 409, body: { error: 'Change request #7 is already reverted. Nothing was reverted.', code: 'CR_ALREADY_REVERTED' } };
@@ -240,6 +305,25 @@ describe('kortix cr revert', () => {
     expect(JSON.parse(errLines(r.stderr).join(""))).toEqual({
       kortix_error: { kind: 'failed', status: 409, code: 'CR_ALREADY_REVERTED', message: 'Change request #7 is already reverted. Nothing was reverted.' },
     });
+  });
+
+  test('409 CR_REVERT_CONFLICT with KORTIX_ERROR_FORMAT=json carries the conflicting files', async () => {
+    revertAnswer = { status: 409, body: { error: 'Later commits changed the files in `conflicts`.', code: 'CR_REVERT_CONFLICT', conflicts: ['conflict.txt'] } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()), { KORTIX_ERROR_FORMAT: 'json' });
+    expect(r.code).toBe(1);
+    expect(JSON.parse(errLines(r.stderr).join(''))).toEqual({
+      kortix_error: { kind: 'failed', status: 409, code: 'CR_REVERT_CONFLICT', message: 'Later commits changed the files in `conflicts`.', conflicts: ['conflict.txt'] },
+    });
+  });
+
+  test('403 with KORTIX_ERROR_FORMAT=json adds no human "Needs the permission" line and ends with the machine denial line', async () => {
+    revertAnswer = { status: 403, body: { error: 'Forbidden', action: 'project.gitops.merge' } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()), { KORTIX_ERROR_FORMAT: 'json' });
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain('Needs the permission');
+    const machine = errLines(r.stderr).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l) as { kortix_error: { kind: string; action?: string } });
+    expect(machine.length).toBeGreaterThan(0);
+    expect(machine.some((m) => m.kortix_error.kind === 'denied')).toBe(true);
   });
 
   test('403 names the permission it needs, exit 1', async () => {

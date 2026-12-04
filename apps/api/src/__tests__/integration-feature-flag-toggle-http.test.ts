@@ -212,7 +212,7 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 
   test('an archived project is 404 and its metadata is NOT mutated', async () => {
     for (const path of [`/v1/projects/${ARCHIVED}/features`, `/v1/projects/${ARCHIVED}/experimental`]) {
-      const res = await patch(path, JSON.stringify({ feature: 'calendar', enabled: false }));
+      const res = await patch(path, JSON.stringify({ feature: 'review_swipe', enabled: false }));
       expect(res.status).toBe(404);
       expect((await res.json()).error).toBe('Not found');
       // The seed carries a leftover `apps: true` from before Apps went GA —
@@ -270,10 +270,10 @@ describe('PATCH /v1/projects/:projectId/features', () => {
   });
 });
 
-// `config_volume` and `change_request_automerge` are internal-only
-// (catalogHidden): `PATCH` refuses them to a project manager and the operator
-// route writes them. No code reads either flag yet.
-describe('operator-only flags: config_volume and change_request_automerge', () => {
+// `config_volume`, `change_request_automerge` and `change_request_lifecycle`
+// are internal-only (catalogHidden): `PATCH` refuses them to a project manager
+// and the operator route writes them.
+describe('operator-only flags: config_volume, change_request_automerge and change_request_lifecycle', () => {
   // `config_volume` is available only with a Platinum key and without the kill
   // switch: pin both so a developer's apps/api/.env.local does not change the result.
   const saved = { platinumKey: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES };
@@ -299,7 +299,7 @@ describe('operator-only flags: config_volume and change_request_automerge', () =
     return res.json();
   }
 
-  for (const feature of ['config_volume', 'change_request_automerge']) {
+  for (const feature of ['config_volume', 'change_request_automerge', 'change_request_lifecycle']) {
     test(`${feature}: a project manager's PATCH is 403 feature_operator_only; the operator's PUT is 200 and reads back; the Settings list shows it only while on`, async () => {
       for (const enabled of [true, false, null]) {
         const refused = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature, enabled }));
@@ -344,19 +344,19 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
   }
 
   test('a non-operator gets 403 and nothing is stored', async () => {
-    const res = await put(PROJECT, { feature: 'calendar', enabled: true }, secret);
+    const res = await put(PROJECT, { feature: 'review_swipe', enabled: true }, secret);
     expect(res.status).toBe(403);
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
   test('an operator sets and clears a flag; unknown or graduated flag 400; unknown or archived project 404', async () => {
-    const on = await put(PROJECT, { feature: 'calendar', enabled: true }, operatorSecret);
+    const on = await put(PROJECT, { feature: 'review_swipe', enabled: true }, operatorSecret);
     expect(on.status).toBe(200);
-    expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'calendar', override: true, enabled: true });
-    expect(await storedOverrides(PROJECT)).toEqual({ calendar: true });
+    expect(await on.json()).toMatchObject({ project_id: PROJECT, feature: 'review_swipe', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ review_swipe: true });
 
     // Cleared: the platform default, off.
-    const cleared = await put(PROJECT, { feature: 'calendar', enabled: null }, operatorSecret);
+    const cleared = await put(PROJECT, { feature: 'review_swipe', enabled: null }, operatorSecret);
     expect(cleared.status).toBe(200);
     expect(await cleared.json()).toMatchObject({ override: null, enabled: false });
     expect(await storedOverrides(PROJECT)).toBeUndefined();
@@ -368,8 +368,10 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
     expect((await put(PROJECT, { feature: 'session_log_restore', enabled: true }, operatorSecret)).status).toBe(400);
     expect((await put(PROJECT, { feature: 'workspace_volume', enabled: true }, operatorSecret)).status).toBe(400);
     expect((await put(PROJECT, { feature: 'chrome', enabled: false }, operatorSecret)).status).toBe(400);
-    expect((await put(crypto.randomUUID(), { feature: 'calendar', enabled: true }, operatorSecret)).status).toBe(404);
-    expect((await put(ARCHIVED, { feature: 'calendar', enabled: false }, operatorSecret)).status).toBe(404);
+    // Withdrawn 2026-12-04: the calendar was removed.
+    expect((await put(PROJECT, { feature: 'calendar', enabled: true }, operatorSecret)).status).toBe(400);
+    expect((await put(crypto.randomUUID(), { feature: 'review_swipe', enabled: true }, operatorSecret)).status).toBe(404);
+    expect((await put(ARCHIVED, { feature: 'review_swipe', enabled: false }, operatorSecret)).status).toBe(404);
     expect(await storedOverrides(ARCHIVED)).toEqual({ apps: true });
   });
 });

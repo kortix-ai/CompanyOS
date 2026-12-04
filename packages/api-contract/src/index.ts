@@ -24,7 +24,6 @@ export * from './memory';
 export * from './goals';
 export * from './bots';
 export * from './evals';
-export * from './calendar';
 export * from './config-change';
 export * from './wire-values';
 
@@ -78,7 +77,6 @@ export const FeatureFlagMapSchema = z.object({
   program_agents: z.boolean(),
   evals: z.boolean(),
   desktop_tabs: z.boolean(),
-  calendar: z.boolean(),
   review_swipe: z.boolean(),
   platinum_cache: z.boolean(),
   sidebar_rail: z.boolean(),
@@ -86,6 +84,7 @@ export const FeatureFlagMapSchema = z.object({
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
   change_request_automerge: z.boolean(),
+  change_request_lifecycle: z.boolean(),
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   agent_vault: z.boolean(),
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
@@ -2875,6 +2874,24 @@ export const ChangeRequestSchema = z.object({
       retryable: z.boolean().optional(),
     })
     .optional(),
+  /** The commit that undid this request's merge on `base_ref`
+   *  (`POST .../change-requests/:crId/revert`). The request keeps
+   *  `status: 'merged'`. Absent when it was not reverted. A revert of one
+   *  merge records itself on every request that merge carried. */
+  revert: z
+    .object({
+      commit_sha: z.string(),
+      /** The user who reverted it. */
+      reverted_by: z.string(),
+      reverted_at: z.string(),
+    })
+    .optional(),
+  /** Only in the answer of `POST /v1/projects/:id/change-requests`: `true`
+   *  when an agent session opened again while its request from the same
+   *  branch into the same base was open, and that request took the new
+   *  title (`200`, project flag `change_request_lifecycle`). Absent when the
+   *  create wrote a new request (`201`) and on every other read. */
+  updated: z.boolean().optional(),
 });
 export type ChangeRequest = z.infer<typeof ChangeRequestSchema>;
 

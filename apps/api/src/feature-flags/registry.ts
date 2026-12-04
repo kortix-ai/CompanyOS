@@ -107,8 +107,9 @@
  * The same state also serves INTERNAL-ONLY surfaces: not offered in Settings,
  * on by the operator default or per project by a Kortix operator on request.
  * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
- * see (gate.ts). `config_volume` and `change_request_automerge` are hidden today
- * (the Config Volume Plan, `.agents/skills/learnings/work/config-volume/README.md`);
+ * see (gate.ts). `config_volume`, `change_request_automerge` and
+ * `change_request_lifecycle` are hidden today (the Config Volume Plan,
+ * `.agents/skills/learnings/work/config-volume/README.md`);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -640,25 +641,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'apps/mobile/components/review/ReviewSwipeDeck.tsx). Every verdict goes through the routes the list already uses, ' +
       'so the server has nothing to refuse. Off, Needs you is the list.',
   },
-  {
-    key: 'calendar',
-    name: 'Calendar',
-    description:
-      'A shared calendar for people and agents: dated items with the people on them and comments, beside the scheduled triggers and Loops. Mention someone with @ to notify them. Agents use `kortix calendar`.',
-    stability: 'experimental',
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'routes',
-    enforcementNote:
-      'ROUTES: every /v1/workspaces/:id/calendar* route answers 403 `feature_disabled` when off (projects/routes/calendar.ts). ' +
-      'Nothing runs while it is off: no worker job, no hook on another write; the scheduled triggers on the page are computed in the browser ' +
-      'from GET /triggers/all. NOTIFICATIONS: only a calendar write sends the `mention` kind. Its settings row (web and mobile) hides while the flag is off in every workspace of the person, ' +
-      'from the cached workspace list with no request of its own (@kortix/sdk hiddenNotificationKinds). A mention row from a project whose flag is off again leaves the inbox, ' +
-      'the unread count and the digest (inbox-read.ts liveCalendarItems: the one query that runs only when mention rows exist). MCP: read_skill lists and serves kortix-calendar only with the project_id ' +
-      'of a workspace where the flag is on, from the /detail it already reads. SIDEBAR: off, the Calendar row and its query never mount. DOCS: the audit action reference leaves project.calendar.* out. BOX: off, a session box has no kortix-calendar skill and its CLI hides `kortix calendar` ' +
-      '(KORTIX_FEATURE_FLAGS → kortixd). WEB: no Calendar row and no palette entry; /workspaces/:id/calendar renders FeatureGateScreen. ' +
-      'The calendar_items and calendar_comments rows stay.',
-  },
+  // `calendar` withdrawn (2026-12-04, Marko): the shared calendar was removed.
+  // Its routes answer 410 (routes/retired.ts); the `mention` notification kind,
+  // its only writer gone, is retired with it (notifications/inbox-read.ts). The
+  // API no longer lists, resolves or accepts the key. A stored
+  // `experimental.calendar` override is inert. The calendar_items,
+  // calendar_item_people and calendar_comments tables are dropped one release
+  // later, once no live API reads them.
   {
     key: 'platinum_cache',
     name: 'Workspace cache',
@@ -781,6 +770,39 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(projects/change-request-automerge.ts), and giving an agent that action needs a caller who holds it ' +
       '(agent config save and change request merge). Off: none of this runs and responses carry no auto_merge field. ' +
       'The same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+  },
+  {
+    key: 'change_request_lifecycle',
+    name: 'Change request lifecycle',
+    description:
+      'Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time.',
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // The change request rules for agent sessions: a request an agent can fix
+    // itself is refused at create (plan task P1.4); a session keeps one open
+    // request, and a request a session opened itself closes after 7 days
+    // without activity (plan task P1.5). It graduates when the rollout of
+    // auto-merge ends (P1.10); after that the rules apply to every workspace.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL. ' + GENERIC_SURFACES_NOTE + ' On: a change request an agent session opens from its own branch is ' +
+      'refused before any row is written when its head conflicts with the base branch (409 MERGE_CONFLICT, ' +
+      '`conflicts`) or its kortix.yaml does not validate (422 MANIFEST_INVALID, `issues`) ' +
+      '(projects/change-request-lifecycle.ts). A check that cannot run lets the request through. The same ' +
+      'session opening again while a request it opened itself from that branch into that base is open updates ' +
+      'that request (200, `updated: true`) instead of writing a second one. The worker job change-request-expiry ' +
+      'closes an open request a session opened itself (metadata `opened_by_session`) after 7 days without ' +
+      'activity (an update in place, an edit, a request for changes, a reopen or an auto-merge hold; a read is ' +
+      'not one) unless an auto-merge run holds its lease, with the audit reason `expired` and a notice to the ' +
+      'session when the request\'s creator may prompt it now, as for a merge notice ' +
+      '(projects/change-request-expiry.ts). A person\'s create never changes, and a person\'s request ' +
+      'never expires, also one that names a session. Off: none of this runs.',
   },
   {
     key: 'agent_vault',

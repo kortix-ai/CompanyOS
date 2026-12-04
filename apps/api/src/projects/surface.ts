@@ -23,6 +23,7 @@ export {
   ConfigVolumeUnavailableError,
   configVolumeUnavailableBody,
   rethrowConfigVolumeUnavailable,
+  volumeReadUnavailable,
   configReaderAt,
   configSourceFor,
   configWriterFor,
@@ -57,6 +58,9 @@ export {
 // (consumed by ../git-proxy).
 export { autoMergeAfterPush } from './change-request-automerge';
 export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
+
+// The 7-day expiry of change requests agent sessions opened (consumed by worker/jobs/change-request-expiry).
+export { runChangeRequestExpiryTick } from './change-request-expiry';
 
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
@@ -316,7 +320,7 @@ export { turnOnChannels } from './lib/project-spaces';
 export { recordChannelsReenabled } from './lib/channels-onboarding';
 
 // Author names written into memory files (consumed by ../memory/layers.ts).
-export { resolveUserIdentities } from './lib/user-identity';
+export { resolveSessionOwnerIdentities, resolveUserIdentities } from './lib/user-identity';
 export { readPublicResponse } from './lib/public-response';
 // Shutdown: the Claude sign-ins this task runs (bootstrap.ts).
 export { drainClaudeLogins } from './claude-subscription/flows';
@@ -390,5 +394,6 @@ export function loadProjectFolderImport(): Promise<typeof import('./config-volum
   return import('./config-volume/project-folder-import');
 }
 
+export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
 // Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
 export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';

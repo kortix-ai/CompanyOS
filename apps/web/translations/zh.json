@@ -274,6 +274,7 @@
   },
   "common": {
     "cancel": "取消",
+    "clear": "清除",
     "save": "保存",
     "saving": "保存中...",
     "success": "成功",
@@ -290,6 +291,7 @@
     "retry": "重试",
     "send": "发送",
     "back": "返回",
+    "forward": "前进",
     "new": "新建",
     "create": "创建",
     "update": "更新",
@@ -373,7 +375,8 @@
       "ownerTypeOrg": "组织",
       "createPersonalAuthorize": "首次在个人账户中创建仓库时，Kortix 会请求你在 GitHub 上的授权。",
       "importHint": "Kortix 从此仓库的 kortix.yaml 读取代理。如果没有该文件,工作区会显示一个设置提示词,供你复制到编码代理中。"
-    }
+    },
+    "advanced": "高级"
   },
   "projectHome": {
     "welcome": {
@@ -578,6 +581,8 @@
     "rail": {
       "settings": "偏好设置",
       "backToApp": "返回应用",
+      "hideSidebar": "隐藏侧边栏",
+      "showSidebar": "显示侧边栏",
       "close": "关闭",
       "docs": "文档",
       "search": "搜索偏好设置",
@@ -599,7 +604,7 @@
         },
         "feature-flags": {
           "label": "功能开关",
-          "description": "可在正式发布前启用的功能。"
+          "description": "在正式发布前开启功能。"
         },
         "profile": {
           "label": "个人资料",
@@ -626,15 +631,15 @@
         },
         "chrome": {
           "label": "Chrome 中的 Kortix",
-          "description": "你的会话沿用登录状态使用 Chrome。每一步你都看得见。"
+          "description": "会话使用带有你登录状态的 Chrome。"
         },
         "tokens": {
           "label": "个人访问密钥",
-          "description": "以您的身份操作的 API 密钥 — 用于 CLI、脚本或 CI 作业。"
+          "description": "代表你的 API 密钥。"
         },
         "credits": {
           "label": "点数",
-          "description": "此工作区的剩余可用点数和本周期已用点数。"
+          "description": "此工作区的剩余额度与已用额度。"
         },
         "plan": {
           "label": "套餐",
@@ -642,15 +647,15 @@
         },
         "mcp": {
           "label": "MCP",
-          "description": "在 Claude、Claude Code、Cursor、Codex 或任何 MCP 客户端中使用 Kortix。只需登录一次，无需安装。"
+          "description": "在任意 MCP 客户端中使用 Kortix。"
         },
         "computer": {
           "label": "我的电脑",
-          "description": "让 Kortix 智能体使用你电脑上的文件、终端和应用。"
+          "description": "让代理使用你电脑上的文件和应用。"
         },
         "personal-keys": {
           "label": "个人密钥",
-          "description": "在每个工作区中以你的身份操作的密钥:CLI 登录和旧密钥。"
+          "description": "在所有工作区中代表你的密钥。"
         }
       }
     },
@@ -813,9 +818,9 @@
       "conversationDensity": "对话密度",
       "conversationDensityDescription": "选择智能体工作时在对话中显示多少细节。",
       "richAnswers": "丰富回答",
-      "richAnswersDescription": "在回答中以可视化方式显示对比、表格、图表和地图。关闭后，回答以文本显示相同内容。",
+      "richAnswersDescription": "以可视化方式显示表格、图表和地图。",
       "foldFinishedWork": "折叠已完成的工作",
-      "foldFinishedWorkDescription": "回复完成后，其步骤会折叠到一行“工作时长”下。答案和它生成的内容保持展开。",
+      "foldFinishedWorkDescription": "将已完成回复的步骤折叠为一行。",
       "wallpaper": "壁纸",
       "wallpaperDescription": "工作区背后的背景。",
       "defaultWallpaper": "默认",
@@ -980,7 +985,7 @@
       "secretsCommand": "密钥命令",
       "ownClientTitle": "使用自己的 Git 客户端",
       "ownClientDescription": "使用普通 <code>git</code> 克隆，而不是 Kortix 命令行。",
-      "ownClientHelp": "使用任意 Git 客户端从此地址克隆。git 询问时，输入任意用户名，并将 Kortix API 密钥作为密码。Kortix 命令行会通过其凭据助手自动完成这一步，普通 <code>git</code> 不会。",
+      "ownClientHelp": "使用任意 Git 客户端克隆，以 Kortix API 密钥作为密码。",
       "cloneAddressDescription": "可使用任何 Git 客户端从此地址克隆。Kortix 会为请求签名，因此无需创建、粘贴或保存访问令牌。",
       "cloneAddress": "克隆地址",
       "peopleTitle": "有权访问的人员",
@@ -1381,10 +1386,6 @@
           "name": "桌面标签页",
           "description": "桌面应用在标题栏中显示类似浏览器的标签页：每个会话、工件和页面都在各自的标签页中打开，⌘T、⌘W 和 ⌘1–9 的用法与浏览器相同。网页版保持不变。"
         },
-        "calendar": {
-          "name": "日历",
-          "description": "人与智能体共享的日历：带日期、参与者和评论的事项，与已排程的触发器和循环并列显示。用 @ 提及某人即可通知对方。智能体使用 `kortix calendar`。"
-        },
         "review_swipe": {
           "name": "审阅卡片",
           "description": "审阅页面的“待你处理”以卡片堆显示：每张卡片一项。向右滑动批准或合并，向左滑动附上修改意见退回给智能体。"
@@ -1404,6 +1405,10 @@
         "change_request_automerge": {
           "name": "变更请求自动合并",
           "description": "拥有 `project.config.automerge` 权限的智能体提交的变更请求会自动合并，无需等待审核。由 Kortix 按工作区逐个开启。"
+        },
+        "change_request_lifecycle": {
+          "name": "变更请求生命周期",
+          "description": "当智能体的变更请求中 kortix.yaml 未通过校验，或其分支与基础分支冲突时，Kortix 会拒绝该请求。每个智能体会话只保留一个打开的变更请求：再次打开会更新该请求，7 天无活动后由 Kortix 关闭。由 Kortix 按工作区逐个开启。"
         },
         "agent_rail": {
           "name": "智能体栏",
@@ -1438,7 +1443,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "暂不推荐：可能会更改或无法正常工作。",
-      "onCount": "已开启 {on}/{total}"
+      "onCount": "已开启 {on}/{total}",
+      "groups": {
+        "experience": {
+          "title": "体验",
+          "description": "应用的外观，以及你在其中的操作方式。"
+        },
+        "identity": {
+          "title": "智能体身份",
+          "description": "智能体以自己名义持有的东西：收件箱、电话号码、登录信息和卡片。"
+        },
+        "automation": {
+          "title": "自动化",
+          "description": "自己持续工作的智能体：循环、目标、团队和事件。"
+        },
+        "platform": {
+          "title": "平台",
+          "description": "存储、区域、会话准备和开发者工具。"
+        },
+        "other": {
+          "title": "其他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "由工作区管理员管理",
@@ -1572,7 +1598,7 @@
     },
     "mcp": {
       "serverTitle": "服务器",
-      "serverDescription": "一个 URL 适用于您可以打开的每个工作区。您的客户端首次连接时会通过 Kortix 登录。",
+      "serverDescription": "一个 URL 适用于你能打开的所有工作区。",
       "urlLabel": "服务器 URL",
       "clientsTitle": "客户端",
       "clientsDescription": "将 Kortix 添加到您使用的客户端。"
@@ -1582,7 +1608,7 @@
       "desktopLabel": "桌面应用",
       "download": "下载",
       "cliLabel": "命令行",
-      "otherComputerHint": "在另一台电脑上安装 Kortix 桌面应用并登录。一键即可连接。"
+      "otherComputerHint": "在那台电脑上安装桌面应用并登录。"
     }
   },
   "triggers": {
@@ -1734,6 +1760,7 @@
       "unpinTab": "隐藏标签页",
       "appsEmpty": "还没有工件",
       "goalsEmpty": "还没有目标",
+      "loadError": "无法加载此列表",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
       "bot": "机器人"
@@ -2005,7 +2032,6 @@
       "more": "更多",
       "title": "频道"
     },
-    "calendar": "日历",
     "running": "运行中",
     "runningCount": "{count, plural, other {# 个会话运行中}}",
     "runningTitle": "正在运行",
@@ -2366,6 +2392,7 @@
       "outputNew": "新",
       "outputUpdated": "已更新",
       "backgroundTasks": "后台任务",
+      "panelTitle": "会话",
       "finished": "已完成",
       "finishedCount": "已完成 {count} 个",
       "running": "进行中",
@@ -2600,6 +2627,13 @@
     "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
   },
   "billing": {
+    "ledger": {
+      "offTitle": "账单已关闭",
+      "emptyTitle": "还没有交易",
+      "emptyDescription": "你获得或使用的额度会显示在这里。",
+      "filterEmptyTitle": "没有匹配的交易",
+      "filterEmptyDescription": "请选择其他类型。"
+    },
     "plan": {
       "members": "成员",
       "unlimitedMembers": "成员数量不限",
@@ -3146,7 +3180,10 @@
       "allWorkspaces": "所有工作区",
       "usageDescriptionWorkspace": "此工作区的 Kortix 费用。积分是所有工作区共用的一个余额。",
       "usageDescriptionAll": "所有工作区的 Kortix 费用和积分明细。",
-      "planDescriptionAll": "所有工作区的套餐、积分和支出。"
+      "planDescriptionAll": "所有工作区的套餐、积分和支出。",
+      "breakdown": "明细",
+      "chartView": "图表视图",
+      "unattributed": "未归属"
     }
   },
   "ssoRequired": {
@@ -3689,7 +3726,6 @@
       "automation_recovered": "恢复提醒",
       "capture_device_down": "Capture 电脑已停止",
       "capture_device_recovered": "Capture 电脑恢复录制",
-      "mention": "提及",
       "channel_failed": "渠道故障",
       "channel_recovered": "渠道已恢复"
     },
@@ -3703,7 +3739,6 @@
       "automation_recovered": "失败的触发器或循环恢复正常。",
       "capture_device_down": "有一台 Kortix Capture 电脑未在录制。发送给管理 Capture 的人员。",
       "capture_device_recovered": "停止的 Kortix Capture 电脑已重新录制。",
-      "mention": "其他人提及你，或把你添加到日历中的事项。",
       "channel_failed": "某个邮件收件箱或聊天应用无法根据其消息启动会话。发送给管理工作区的人员。",
       "channel_recovered": "出现故障的渠道重新开始启动会话。"
     },
@@ -5198,13 +5233,11 @@
       "storyOutcomesDescription": "Kortix is built for the operator work that usually bounces between people, tabs, and tools. The result is something your team can use, not another answer to copy somewhere else.",
       "storyUseCasesEyebrow": "Use cases",
       "storyUseCasesTitle": "从工作已经等待的地方开始。",
-      "storyUseCasesDescription": "Kortix 可以帮助每个团队使用他们已在使用的工具。选择一个工作流程，通过 Pipedream 连接合适的应用，并展示一个可供大家审核、发送或进一步操作的完成结果。",
       "storyUseCasesTabGrowth": "Growth",
       "storyUseCasesTabPeopleLegal": "人力与法务",
       "storyUseCasesTabFinanceOps": "财务与运营",
       "storyUseCasesTabSupportData": "支持与数据",
       "storyUseCasesActiveLabel": "Active area",
-      "storyUseCasesPlatformLabel": "通过 Pipedream 连接",
       "storyUseCasesWorkflowLabel": "Workflow",
       "storyUseCasesStackLabel": "Connector stack",
       "storyUseCasesGrowthSummary": "对于销售和市场团队，Kortix 处理通常存在于会议、CRM 更新、电子表格和 Slack 线程之间的准备、清理、路由和报告工作。",
@@ -5498,9 +5531,7 @@
       "line269JsxAttrDescBringYourOwnApiKeysOrSubscriptionOr": "使用你自己的 API 密钥或订阅，或使用 Kortix 云计算。",
       "line278JsxTextConnectEverything": "连接一切",
       "line279JsxTextOneSecureLayerToYourWholeStack": "一个覆盖整个技术栈的安全层。",
-      "line280JsxTextConnectOnceViaOauthMcpRestOrPipedream": "通过 OAuth、MCP、REST 或 Pipedream 连接一次即可。Agent 通过单一的作用域层访问每个工具——凭据在运行时注入，绝不暴露，并由按用户和按 Agent 的策略治理。",
       "line285JsxAttrTitleAnyProtocol": "任意协议",
-      "line285JsxAttrDescOauthMcpRestPipedreamCli3000Connectors": "OAuth、MCP、REST、Pipedream、CLI——开箱即用的 3,000 多个连接器。",
       "line286JsxAttrTitleScopedInjected": "作用域限定并注入",
       "line286JsxAttrDescOneTokenToTheSandboxCredentialsInjectedAt": "一个通向沙箱的令牌；凭据在网络层注入，绝不暴露。",
       "line287JsxAttrDescAllowBlockOrRequireApprovalPerConnectorPer": "可按连接器、用户和 Agent 设置允许、阻止或需要审批。",
@@ -9852,8 +9883,6 @@
     "autoAppAppAccountsIdPageJsxTextMemberNoImplicit64132e74": "成员 — 无隐式工作区访问权限",
     "autoAppAppAccountsIdTokensTokenIdPageJsxAttrTitle403e73a7": "令牌权限",
     "autoAppAppAccountsIdTokensTokenIdPageJsxTextTokens36bb9aad": "令牌在请求时继承其创建者的工作区角色和组成员身份。要缩小令牌可以到达的范围，请将其范围限制为单个",
-    "autoAppAppConnectorsPageJsxTextCloseWindowa183ed6a": "关闭窗口",
-    "autoAppAppConnectorsPageJsxTextGoToProjectsfb39e5ad": "前往工作区",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxAttrTitlebf9bba8c": "订阅以开始会话",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxAttrMessage93bc2779": "此工作区还没有套餐。请选择每月积分金额以运行会话。所有成员共用一个积分池。",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxTextSubscribe40f5b8e1": "选择套餐",
@@ -9912,7 +9941,6 @@
     "autoAppPublicMarketingDevelopersPageJsxAttrLabelOnlyAfa7b37b0": "只有范围内的令牌离开盒子",
     "autoAppPublicMarketingDevelopersPageJsxTextKortixConnector80880ab2": "科尔蒂克斯执行者",
     "autoAppPublicMarketingDevelopersPageJsxTextConnectProxyGateway799c9a68": "连接代理·网关",
-    "autoAppPublicMarketingDevelopersPageJsxText3000Moree9562262": "+ 通过 Pipedream 获得的 3,000 多个",
     "autoAppPublicMarketingDevelopersPageJsxTextTheRepoIsf35cb375": "回购协议就是产品",
     "autoAppPublicMarketingDevelopersPageJsxTextDeclareItOnce7b7c95e7": "声明一次",
     "autoAppPublicMarketingDevelopersPageJsxTextOneKortixToml1138e741": "一个 kortix.yaml。一个 git 仓库。",
@@ -10264,7 +10292,6 @@
     "autoComponentsHomeInteractiveDemoPagesChatPageJsxTextTry70dc3164": "尝试另一个",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxText36d607807": "3,000 多个应用程序 · 连接一次，在整个组织中安全共享",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxAttrPlaceholder6a77c4eb": "搜索应用程序...",
-    "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxTextPipedreamf86d3760": "Pipedream、MCP、OpenAPI、GraphQL 和原始 HTTP — 一个执行器接口",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxTextNob06fedb2": "没有特色应用程序匹配“",
     "autoComponentsHomeInteractiveDemoPagesModelsPageJsxAttrSubb32ed537": "携带任何提供商 - 每个会话路由，密钥保留在 Secrets 中",
     "autoComponentsHomeInteractiveDemoPagesModelsPageJsxTextConnecting6d7cacee": "连接提供商会将其 API 密钥写入 Secrets - 会话在沙箱启动时拾取它。",
@@ -10285,7 +10312,6 @@
     "autoComponentsHomeInteractiveDemoSectionJsxTextBuildOutYour4428d562": "构建您的工作区",
     "autoComponentsHomeInteractiveDemoSectionJsxText3000Apps0dfb5b41": "3,000 多个应用程序 · 连接一次，在整个组织中安全共享",
     "autoComponentsHomeInteractiveDemoSectionJsxAttrPlaceholderSearchApps86c6a76e": "搜索应用程序...",
-    "autoComponentsHomeInteractiveDemoSectionJsxTextPipedreamMCPOpenAPI8368edb1": "Pipedream、MCP、OpenAPI、GraphQL 和原始 HTTP — 一个执行器接口",
     "autoComponentsHomeInteractiveDemoSectionJsxTextNoFeaturedAppe3ac15b4": "没有精选应用与“",
     "autoComponentsHomeInteractiveDemoSectionJsxTextConnectingAProvider652bae2b": "连接提供商会将其 API 密钥写入 Secrets - 会话在沙箱启动时拾取它。",
     "autoComponentsHomeInteractiveDemoSectionJsxAttrSubRunThisb0deafba": "通过聊天运行此工作区 - 连接 Slack 工作区，您的代理会在您邀请其加入的频道中做出响应。",
@@ -10580,7 +10606,6 @@
     "autoComponentsSetupLinksConnectorIntakeJsxTextSignInIn5b6c05ee": "在打开的窗口中登录。连接后，您可以关闭它并告诉代理“完成”。",
     "autoComponentsSetupLinksConnectorIntakeJsxTextReopenConnectWindowb7f822cd": "重新打开连接窗口",
     "autoComponentsSetupLinksConnectorIntakeJsxText1ClickConnect9e029325": "一键连接",
-    "autoComponentsSetupLinksConnectorIntakeJsxTextViaPipedreamNo5dadf477": "— 不会将密钥粘贴到聊天中或存储在仓库中。",
     "autoComponentsSetupLinksSecretIntakeFormJsxTextSavedSecurelyd63e94b1": "安全保存",
     "autoComponentsSetupLinksSecretIntakeFormJsxTextYouCand69604da": "你可以关闭这个。代理将接起它——告诉它“完成”以继续。",
     "autoComponentsTabsPreviewTabContentJsxAttrTitleEnterA2bdb9e26": "输入沙箱端口，例如3000",
@@ -10966,7 +10991,8 @@
       "text04a356d4f19f": "获取一台计算机",
       "text04b204d5535c": "已识别：{value0} 密钥",
       "text04b8dcba096f": "星云",
-      "text04d35c3117b5": "使用 Kortix 登录用户的应用。将客户端 ID 和密钥与",
+      "text04d35c3117b5": "使用 Kortix 登录用户的应用。",
+      "text6a0f3c2e91b4": "尚未注册应用。",
       "text04dba7c76354": "暂无条件——每次投递都会启动一次运行。",
       "text04dfac3671b4": "已断开连接",
       "text04e2a9728af7": "工作区",
@@ -11651,7 +11677,7 @@
       "text1996ba994792": "带有“Import from URL”选项的 PingOne SAML Configuration",
       "text1999ea7700a7": "选定的队友",
       "text19a4be984642": "停止此工作区自动运行任何触发器。您仍可手动启动触发器。适用于由其他环境负责执行任务的情况。",
-      "text19a79f3e7ac6": "自定义子集 — 具体权限请查看“高级”。",
+      "text19a79f3e7ac6": "部分授予。具体权限请查看“高级”。",
       "text19af3c59fefa": "“十一点前向我介绍 Northwind”",
       "text19c9c39fa297": "入职、转岗、离职",
       "text19e30fb401fa": "任意目录，任意机器",
@@ -12464,6 +12490,8 @@
       "text32017b8ca825": "你的智能体、它们的技能、公司记忆和所有连接器，尽在一个平台。支持任意模型、使用你的密钥，可自托管或使用托管云。",
       "text3206f60e481f": "Enterprise 审计访问包含所有允许和拒绝操作的完整历史记录。",
       "text320e00e73a7d": "面板",
+      "openDetailPanel": "打开详情面板",
+      "closeDetailPanel": "关闭详情面板",
       "text3213290df23e": "创建、共享并归档。",
       "text3228c7f267a6": "- 简写: stripe 提供者: http",
       "text3236aeec43e5": "推理力度",
@@ -12649,7 +12677,6 @@
       "text37e3f6c2697b": "网格——二维邻近",
       "text37fa6abce246": "回退到环境旋转。",
       "text380c0b05bcfc": "模式规则",
-      "text380ded41df15": "授权未完成。关闭此标签页，然后从终端或控制面板重新开始连接。",
       "text380efe8cc760": "清除筛选条件，或选择更大的时间范围。",
       "text381195b0a9b3": "点击即可连接 3,000+ 个应用，另支持 MCP、OpenAPI、Postman、GraphQL 和原始 HTTP",
       "text3822b0412ed7": "无备用",
@@ -12898,7 +12925,6 @@
       "text3f2d97c61a7e": "无法加载目录",
       "text3f3af1ecebbd": "会话",
       "text3f3d54f50e6f": "无法更新企业权利",
-      "text3f45cbce573b": "连接器已连接",
       "text3f4bc921bd3a": "等待健康检查",
       "text3f4bffb0238c": "批量导出——规格说明草稿",
       "text3f4f94c9ca11": "已标记为敏感 — 读取时现在会询问",
@@ -12971,7 +12997,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 长正文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "重新登录以继续。",
-      "text40f61622c4a4": "连接器 连接 pipedream mcp openapi postman 集合 连接器",
+      "texte3b9f31f9549": "连接器 连接 mcp openapi postman 集合 连接器",
       "text410083735735": "允许",
       "text41089bf34bc8": "同一个连接器，一个 agent 可读取，另一个 agent 不可见。",
       "text41112adcd22c": "配置",
@@ -13178,7 +13204,6 @@
       "text46aee81d0b69": "Product / Eng 负责强化平台，R&D 推动平台的发展方向。",
       "text46c0ee68c43d": "创建企业应用",
       "text46c307963f84": "无法撤销此链接",
-      "text46c38eba6711": "通过 Pipedream 提供 3,000 多个一键式应用——由我们为你处理 OAuth",
       "text46c541363b02": "运行中…",
       "text46c67c4b4a86": "面向 People 和招聘团队的 Kortix",
       "text46c6aec94116": "来自源配置。选择 Custom header 可进行更改。",
@@ -13691,7 +13716,6 @@
       "text5535245f3459": "搜索功能",
       "text553d1ec7c9e6": "您可能无权读取此文件。",
       "text55412336c1c2": "打开 CSV 操作",
-      "text554add02368e": "中选择一个直接接入点。Pipedream 不会参与其中。",
       "text5557acb8176b": "写入文件",
       "text555cd401b3c3": "ChatGPT 订阅已断开连接",
       "text5562d6d4c826": "查看者身份",
@@ -13821,7 +13845,6 @@
       "text593e3823343a": "将组分配给应用",
       "text594bdd4c19b2": "每次使用前询问",
       "text59611ccab0af": "无法轮换该密钥",
-      "text596c52f1eb65": "连接失败",
       "text5970362b52d5": "备用条件",
       "text59711e8b2cf8": "CLI 客户端",
       "text59845e809cc9": "分析请求失败。",
@@ -13978,7 +14001,6 @@
       "text5e2e76e79516": "时间表已更新",
       "text5e3de76869f3": "正在唤醒沙盒…",
       "text5e4efd91b927": "所有内容均已恢复",
-      "text5e4f6c67b8fe": "用于 3,000 多个应用目录的 Pipedream 凭据——可选，默认跳过——以及是否每晚自动更新。",
       "text5e5eba7f41ab": "打开工作区",
       "text5e74adcd4bfb": "应用 → Sign On 选项卡 →“Identity Provider metadata”链接",
       "text5e835fd4ee59": "所有配置都在 Cloudflare 的单个“Add an application”向导中完成（只有在之后编辑应用时，才会显示 Configuration / Authentication / Policies / Overview 选项卡）。首先，将 Kortix 的服务提供商值粘贴到 Cloudflare 的字段中。",
@@ -14108,7 +14130,6 @@
       "text623d982415d0": "目前可用",
       "text6250d5725dda": "未保存",
       "text6251a79326de": "域名及 api.<domain> 的 A 记录",
-      "text6257cc52416f": "已授权。你可以关闭此标签页，返回刚才的位置。你的智能体现在可以使用此连接。",
       "text625e6bf05289": "无法加载工作区费用",
       "text6261ccf529dc": "将这些内容粘贴到身份提供商的 SAML 配置中。",
       "text6264f3bfdd91": "克隆命令",
@@ -14603,7 +14624,7 @@
       "text70fc45d94c74": "沙箱中保存的是句柄。只有向获准主机发出请求时，Kortix 才会替换为真实值。",
       "text7102842054a4": "桌面应用",
       "text710942f28a0a": "正在唤醒代理",
-      "text710afdcc45d8": "为此工作区中的所有人设置你的徽标、图标、网站图标和产品名称。",
+      "text710afdcc45d8": "你的标志、图标和产品名称。",
       "text710e0dbdd422": "Bearer",
       "text7110008d300a": "在左侧导航菜单中选择“Users and groups”。只有已分配的用户才能通过此应用登录。",
       "text7114f5d2fafa": "将工作区复制到您的计算机",
@@ -14730,7 +14751,7 @@
       "text747e9e0e8e92": "正在准备会话",
       "text7482f09d1b13": "始终指向此模型的最新版本",
       "text7484ed6d3897": "深入的平台导览 — 全面介绍 Kortix，从工作区和会话到连接器、频道和变更请求。",
-      "text749f923c962d": "{value0} 可以做什么 - 授予检查的功能，对于分配给它的任何人来说，其他所有功能都将被停用。",
+      "text749f923c962d": "{value0} 可以做的事。未勾选的内容对拥有此角色的所有人关闭。",
       "text74a1a0f65906": "继承的路由",
       "text74a3978d1004": "尺寸",
       "text74a883a037bc": "设置",
@@ -14984,7 +15005,7 @@
       "text7c1885c365d9": "此时间范围内的每日网关流量",
       "text7c2771ec55be": "branch/36cd42b7",
       "text7c2e0b8b96cb": "“{value0}”上传成功",
-      "text7c30649a46d8": "选择此角色授予的功能。未勾选的功能将对分配了此角色的主体停用。",
+      "text7c30649a46d8": "勾选此角色可以查看和编辑的内容。其他内容对拥有此角色的所有人关闭。",
       "text7c425d3c0f37": "仓库还保存着连接器。一次接入 Slack、文档、工单、CRM、计费系统和代码，然后限定哪些智能体可以访问哪些资源。",
       "text7c4a3e7e2251": "没有记录此次调用将执行的操作，因此无法在此处进行审核——只能拒绝。",
       "text7c4e5224f9d4": "复制地址",
@@ -15357,7 +15378,6 @@
       "text878abd024f27": "输入端口，例如 3000",
       "text878fecea2993": "Basic SAML Configuration 面板，其中已填入 Identifier 和 Reply URL",
       "text8795b764ac98": "此 App 未配置 OAuth 客户端 — 成员无法使用“Continue with GitHub”将现有安装关联到自己的账户。请通过重新配置添加 Client ID 和密钥，或设置 KORTIX_GITHUB_APP_CLIENT_ID/KORTIX_GITHUB_APP_CLIENT_SECRET。",
-      "text87a46ec2620a": "Pipedream OAuth",
       "text87b42e40c2a2": "已批准",
       "text87b8a3923fbb": "快照构建在重试 3 次后失败。",
       "text87bb59ba2f92": "工作区",
@@ -15527,7 +15547,7 @@
       "text8cb650539ec8": "搜索会话",
       "text8cb710cc3e6b": "#131",
       "text8cc3665e5926": "从一个部门开始，连接它已在使用的工具，把工作流变成客户可以拥有的、基于 git 的工作区。",
-      "text8cc5134a8213": "上传的图片会替换此工作区所有成员看到的 Kortix 标识。深色版本为可选项 — 如果没有，将在两种主题中都使用浅色图片。",
+      "text8cc5134a8213": "为所有成员替换 Kortix 标识。深色版本可选。",
       "text8cc5e95eab10": "我已创建 SAML 应用集成",
       "text8cceadd3fb48": "审核中心 收件箱 审批 待处理 等待 需要你 结果 队列",
       "text8cd003e6301b": "⌘S",
@@ -15982,7 +16002,7 @@
       "text992854f5b35e": "已查看会话记录",
       "text9937c618d525": "有权访问此工作区的人员。",
       "text99452646e34b": "紧凑",
-      "text9949095feb15": "集中查看所有工作区的访问权限。选择一个工作区即可查看成员并进行管理。",
+      "text9949095feb15": "选择一个工作区查看成员。",
       "text994cfce0cc98": "扣除积分？",
       "text99528001baf3": "加载工作区失败",
       "text9961fdd19fe8": "确认 groups 属性",
@@ -17557,7 +17577,6 @@
       "textc614ae8886f0": "文件夹路径",
       "textc616e8ff6ba3": "会话 · {value0}",
       "textc618a193ffe9": "第三方",
-      "textc618c6bd416a": "通过 Pipedream 授权。",
       "textc61d3d5725a1": "工作区 · 设置",
       "textc6208e337ba1": "两个文件定义了这家公司。",
       "textc62da8a2d904": "尝试调整筛选条件或清除搜索。",
@@ -18320,7 +18339,6 @@
       "textdb13bf0f0045": "它按计划查询数据仓库，将结果与上周对比，生成图表，并在你熟睡时把完整报告发布到 Slack。",
       "textdb16253b2304": "选择这些 {count} 人加入的组。",
       "textdb1e359790c5": "你的应用叫什么？",
-      "textdb21fb39e064": "    provider: pipedream",
       "textdb2994c1db34": "ACS URL",
       "textdb41b06d8460": "没有与“{value0}”匹配的功能",
       "textdb482d99cacb": "值。",
@@ -19753,8 +19771,6 @@
       "text334e88b99fc4": "已批量检查有效权限",
       "text604c87003912": "已引导旧版沙盒运行时",
       "textb3492f3eb868": "已将会话绑定到 Slack 线程",
-      "text49698c402950": "已浏览 Pipedream 应用",
-      "texteade65b9fe9a": "已浏览 Pipedream 类别",
       "text41a15aa3b9c6": "已浏览连接器发现目录",
       "text73337d837687": "已浏览发现目录类别",
       "text6335c5f0e24b": "已浏览轻松连接应用",
@@ -20001,7 +20017,6 @@
       "text83ab3fb9b2a2": "已对会话审计事件限流",
       "text689b17c24936": "已重新激活订阅",
       "text9cb53a5e9417": "已接收 Daytona 沙盒生命周期事件",
-      "text0d6af7d6f1f4": "已接收 Pipedream 连接 Webhook",
       "text16fc1646649f": "已接收 Platinum 沙盒生命周期事件",
       "text195566b17137": "已接收 Slack 事件",
       "text3d6839e05f1c": "已接收 Slack 交互",
@@ -20365,7 +20380,7 @@
       "texte15f213fa506": "发布应用更新",
       "textcafd830fcf85": "已列出工作区代理身份",
       "text7f755292bf51": "无法下载附件",
-      "textd8b78d762ad0": "此处不显示超过 90 天的事件。导出会从归档中返回最长 365 天前的事件。",
+      "textd8b78d762ad0": "显示最近 90 天。导出可追溯 365 天。",
       "text87f9f3ba9b60": "私有频道",
       "textcd3e16057d09": "私信",
       "textcbe7c5d45160": "群组私信",
@@ -22408,14 +22423,14 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将此工作区的沙箱和文件保留在欧盟内，并关闭 Composio 和 Pipedream 连接器。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
+    "description": "将沙箱和文件保留在欧盟内。关闭 Composio 连接器。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 和 Pipedream 连接器都将关闭。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
+    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "Composio 和 Pipedream 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
+    "disableDescription": "Composio 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -22449,12 +22464,13 @@
       "workspace_config": {
         "name": "工作区配置",
         "in_eu": "存储在欧盟内。",
-        "open": "存储在美国的 GitHub 仓库中。"
+        "open": "由 Kortix 管理的 Git 托管。请将每个工作区迁移到你自己的 Git 仓库。",
+        "depends": "存储在你自己的 Git 仓库中。存储位置取决于你的 Git 提供商。"
       },
       "sandboxes": {
         "name": "沙箱和文件",
-        "in_eu": "每个沙箱都在欧盟内运行。",
-        "open": "沙箱可能在美国运行。"
+        "in_eu": "沙箱和文件在欧盟内运行。",
+        "open": "部分会话或文件位于欧盟以外，或者新会话在美国启动。"
       },
       "models": {
         "name": "AI 模型",
@@ -22467,24 +22483,24 @@
         "open": "在美国的语音服务上运行。"
       },
       "connectors": {
-        "name": "Composio 和 Pipedream 连接器",
-        "blocked": "Google 连接器仍可使用。",
-        "open": "在美国运行。"
+        "name": "Composio 连接器",
+        "blocked": "直接调用其服务的连接器（例如 Google）仍可使用。",
+        "open": "Composio 在美国运行。"
       },
       "channels": {
         "name": "频道",
-        "depends": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件仍可使用。其消息经过美国的服务。",
-        "open": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件在美国运行。"
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、电子邮件和电话仍可使用。消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。",
+        "open": "消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。"
       },
       "web_search": {
         "name": "网页搜索",
-        "depends": "智能体仍可通过美国的服务搜索网页和读取网页。",
-        "open": "通过美国的服务运行。"
+        "depends": "智能体仍可通过美国的 Tavily、Serper 和 Firecrawl 搜索网页和读取网页。",
+        "open": "由美国的 Tavily、Serper 和 Firecrawl 处理。"
       },
       "push_notifications": {
         "name": "推送通知",
-        "depends": "仍会通过美国的服务发送。",
-        "open": "通过美国的服务发送。"
+        "depends": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。",
+        "open": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。"
       }
     }
   },
@@ -22708,18 +22724,12 @@
     "noticeReconnectBody": "没有已授权的账户。请在“账户”选项卡中重新连接。",
     "noticeErrorTitle": "Kortix 无法加载 {name}",
     "noticeErrorBody": "上次读取其工具失败。请检查凭据和连接设置，然后重试。",
-    "moveTitle": "将 {app} 迁出 {provider}",
-    "moveBody": "Kortix 即将停用 {provider}。登录一次 {app}，此连接器即在 Kortix 上运行。智能体、触发器和 kortix.yaml 继续使用 {slug}。",
-    "moveNoneTitle": "{name} 通过 {provider} 运行",
-    "moveNoneBody": "Kortix 暂时没有 {name} 的直接连接。它会继续通过 {provider} 运行。",
     "moveAction": "迁移到 Kortix",
     "moveFinishAction": "完成迁移",
     "moveConfirmTitle": "迁移到 {app}？",
     "moveConfirmBody": "{count, plural, other {此连接器的其他 # 个账户在迁移后需要重新登录。}}在你完成登录之前，{provider} 会继续运行。",
     "moveNoSignIn": "在此部署上，{app} 不支持一键登录。",
     "moveDone": "{name} 现在在 Kortix 上运行。",
-    "movesBannerTitle": "{count, plural, other {# 个连接器可以迁移到 Kortix}}",
-    "movesBannerBody": "Kortix 正在停用 Pipedream。打开每一个并选择“迁移到 Kortix”：",
     "nameLabel": "名称",
     "toolsEmptyBody": "{name} 尚未报告任何工具。连接后会显示在这里。",
     "stripStatus": "状态",
@@ -22743,10 +22753,7 @@
     "infoRunsThrough": "提供方",
     "infoSignsInWith": "登录方式",
     "infoCategory": "类别",
-    "infoAppEvents": "事件",
-    "infoAppEventsYes": "支持",
     "authOAuth": "OAuth 登录",
-    "authApiKey": "API 密钥",
     "authNone": "无需登录",
     "providerInfoTitle": "谁管理什么",
     "providerInfoLogin": "登录",
@@ -23207,6 +23214,10 @@
     "promoLabel": "Chrome 中的 Kortix",
     "dismissPromo": "关闭",
     "steps": {
+      "open": {
+        "title": "在 Chrome 中打开",
+        "description": "使用 Chrome、Edge、Brave 或 Arc。复制链接并在其中打开。"
+      },
       "install": {
         "title": "添加扩展程序",
         "description": "来自 Chrome Web Store。",
@@ -23227,7 +23238,7 @@
     "connect": "连接",
     "connecting": "正在连接…",
     "done": "完成",
-    "unsupported": "请在 Chrome、Edge、Brave 或 Arc 中打开 Kortix 来连接。复制链接即可在那里打开。",
+    "unsupported": "请在 Chrome、Edge、Brave 或 Arc 中打开 Kortix 来连接。",
     "connectFailed": "无法连接浏览器，请重试。",
     "online": "在线",
     "offline": "离线",
@@ -25395,86 +25406,6 @@
     "search": "搜索目标",
     "noMatch": "没有匹配的目标"
   },
-  "calendar": {
-    "title": "日历",
-    "gateDescription": "人与智能体共享的日历：带日期、参与者和评论的事项，与已排程的触发器和循环并列显示。",
-    "newItem": "新建事项",
-    "today": "今天",
-    "previousWeek": "上一周",
-    "nextWeek": "下一周",
-    "previousMonth": "上个月",
-    "nextMonth": "下个月",
-    "week": "周",
-    "month": "月",
-    "view": "视图",
-    "triggers": "触发器",
-    "filter": {
-      "everyone": "所有人",
-      "me": "我的"
-    },
-    "people": "成员",
-    "agents": "智能体",
-    "searchPeople": "搜索成员和智能体",
-    "noDate": "无日期",
-    "noDateHint": "没有日期的事项在这里等候。",
-    "allDay": "全天",
-    "startTime": "开始时间",
-    "endTime": "结束时间",
-    "overdue": "已逾期",
-    "status": {
-      "done": "已完成"
-    },
-    "comments": "{count, plural, other {# 条评论}}",
-    "formerMember": "前成员",
-    "lastRun": "上次运行",
-    "lastRunFailed": "上次运行失败",
-    "loop": "循环",
-    "trigger": "触发器",
-    "addOn": "在 {day} 新建事项",
-    "dayEntries": "{day}，{count, plural, other {# 项}}",
-    "showWeekOf": "显示 {day} 所在的周",
-    "more": "另外 {count} 项",
-    "when": "时间",
-    "created": "创建",
-    "clearDate": "移除日期",
-    "saveFailed": "更改未保存。",
-    "close": "关闭",
-    "goneTitle": "事项已删除",
-    "goneBody": "此事项已不存在。",
-    "loadFailed": "日历未加载。",
-    "itemLoadFailed": "此事项未加载。",
-    "tryAgain": "重试",
-    "commentFailed": "评论未添加。",
-    "reopen": "重新打开",
-    "markDone": "标记为完成",
-    "moreActions": "更多操作",
-    "delete": "删除",
-    "deleteTitle": "删除此事项？",
-    "deleteBody": "“{title}”及其评论将为所有人删除。",
-    "deleteFailed": "事项未删除。",
-    "titleLabel": "标题",
-    "titlePlaceholder": "需要发生什么",
-    "openSession": "打开会话",
-    "notes": "备注",
-    "notesPlaceholder": "添加详情。输入 @ 提及某人。",
-    "commentsTitle": "评论",
-    "commentLabel": "评论",
-    "commentPlaceholder": "写评论。输入 @ 提及某人。",
-    "comment": "评论",
-    "kind": "类型",
-    "target": "运行",
-    "session": "会话",
-    "schedule": "排程",
-    "thisDay": "当天",
-    "nextRun": "下次运行",
-    "failed": "失败",
-    "succeeded": "成功",
-    "prompt": "提示词",
-    "openTriggers": "在触发器中打开",
-    "cancel": "取消",
-    "create": "创建",
-    "runs": "{capped, select, yes {{count}+ 次运行} other {{count, plural, other {# 次运行}}}}"
-  },
   "agentEditor": {
     "manage": "管理",
     "overviewTitle": "概览",
@@ -27547,7 +27478,7 @@
   },
   "accountDpa": {
     "rowLabel": "数据处理协议（DPA）",
-    "rowDescription": "可选。将打开 Documenso。你在那里填写公司信息并签署，然后下载已签署的副本。",
+    "rowDescription": "可选。在 Documenso 签署后下载。",
     "sign": "签署 DPA",
     "emailDescription": "可选。如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
     "email": "发邮件给 legal"
@@ -27703,7 +27634,7 @@
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
       "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 和 Pipedream 连接器将关闭。之后可以在“安全”中更改。"
+      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“安全”中更改。"
     },
     "settings": {
       "title": "工作区设置",
@@ -27860,6 +27791,7 @@
       "invitePeople": "邀请成员"
     },
     "roles": {
+      "count": "{count, plural, other {# 个角色}}",
       "owner": {
         "label": "所有者",
         "blurb": "完全控制:账单、成员和删除工作区。"
@@ -27885,6 +27817,7 @@
       "emailsHint": "用逗号或空格分隔地址。",
       "invalidEmail": "这不是邮箱地址。",
       "removeEmail": "移除 {email}",
+      "remove": "移除",
       "roleLabel": "角色",
       "ownerHint": "要让某人成为所有者,请在成员中转让所有权。",
       "expiresLabel": "访问结束",
@@ -28049,7 +27982,7 @@
     "noFiles": "还没有文件。",
     "suiteError": "无法解析",
     "unsupported": "Kortix 无法运行此任务",
-    "description": "用一组任务给你的智能体打分，看看改动让它们变好还是变差。",
+    "description": "按任务为代理评分并比较改动。",
     "titleInfo": "任务由指令、沙箱和写入分数的测试脚本组成（Harbor 格式）。套件写在 kortix.yaml 的 `evals:` 下；Kortix 也提供内置数据集。",
     "runBuiltin": "运行内置数据集",
     "changeUp": "上升 {points} 分",
@@ -28131,7 +28064,7 @@
     "cost": "费用",
     "datasetFilter": "来源",
     "datasetNotFound": "此数据集在这里不存在。",
-    "datasetsDescription": "作业可运行的所有数据集：你的套件、Kortix 内置数据集和 Harbor 注册表。",
+    "datasetsDescription": "任务可运行的数据集。",
     "datasetsInfo": "数据集是一组任务。你的套件写在 kortix.yaml 的 `evals:` 下。内置数据集随 Kortix 提供。Harbor 注册表收录 Terminal-Bench 等公开基准。",
     "datasetsTitle": "数据集",
     "defaultSandbox": "默认沙盒",
@@ -28146,7 +28079,7 @@
     "finishedOf": "已结束 {count} 个",
     "intervalHint": "基于 {n} 次已评分试验的 95% 区间。区间重叠的两个分数不构成明确变化。",
     "intervalLabel": "正负 {points} 分",
-    "jobsDescription": "此工作区的所有评测作业，最新的在前。选择两个或更多作业，可逐个任务比较。",
+    "jobsDescription": "评估任务，最新在前。选择两个进行比较。",
     "jobsInfo": "作业让智能体运行一个数据集的任务。每个 任务 × 智能体 × 尝试 组合是一次试验，在各自的沙盒中运行。",
     "jobsTitle": "作业",
     "linkCopied": "链接已复制",
@@ -28283,7 +28216,6 @@
     "settings": "设置",
     "pages": {
       "apps": "应用",
-      "calendar": "日历",
       "chat": "聊天",
       "drive": "云盘",
       "files": "文件",
@@ -28740,6 +28672,7 @@
     "factSubject": "主题",
     "factSource": "来源",
     "factActor": "执行者",
+    "customRange": "自定义范围",
     "factTime": "时间",
     "factSession": "会话",
     "factId": "事件 ID",
@@ -29151,5 +29084,44 @@
       "app": "运行中的应用",
       "appPort": "运行在端口 {port}"
     }
+  },
+  "gitHosting": {
+    "providerLabel": "Git 提供商",
+    "setupUnavailable": "此 Kortix 实例尚未设置 {provider}。需要平台管理员先添加其 OAuth 应用。",
+    "connectAfterCreate": "请先选择由 Kortix 管理来创建此工作区。之后连接 {provider}，并在工作区设置 › Git 中迁移。",
+    "connect": "连接 {provider}",
+    "connecting": "正在等待 {provider}…",
+    "connectError": "无法打开 {provider} 登录。请允许弹出窗口后重试。",
+    "connectedAs": "已连接为 {account}",
+    "loadProvidersError": "无法加载 Git 提供商。",
+    "retry": "重试",
+    "modeExisting": "现有仓库",
+    "modeNew": "新仓库",
+    "repositoryLabel": "仓库",
+    "loadRepositoriesError": "无法加载仓库。请重试。",
+    "newNameLabel": "仓库名称",
+    "newNameHint": "Kortix 会用此名称创建一个空仓库。",
+    "newNameInvalid": "请使用字母、数字、点、短横线和下划线。",
+    "managedTitle": "此工作区使用 Kortix 管理的 Git",
+    "managedDescription": "将其迁移到你自己的 GitHub、GitLab 或 Bitbucket 仓库。所有分支和提交都会一起迁移。",
+    "migrateAction": "迁移仓库",
+    "migrateTitle": "迁移仓库",
+    "migrateDescription": "Kortix 会将所有分支和提交复制到你的仓库，之后的新会话将使用它。",
+    "migrateRequirement": "请选择一个空仓库。先停止活动会话并关闭打开的变更请求。",
+    "migratedToast": "仓库已迁移",
+    "migrateError": "无法迁移仓库。请重试。",
+    "cancel": "取消",
+    "newNameHintGitHub": "Kortix 会在该安装的所有者下用此名称创建一个空仓库。",
+    "namespaceBitbucket": "Bitbucket 工作区",
+    "namespaceBitbucketHint": "bitbucket.org/<workspace> 中的工作区标识。",
+    "namespaceGitlab": "GitLab 群组 ID",
+    "namespaceGitlabHint": "可选。留空则在你自己的 GitLab 用户下创建仓库。",
+    "changeTitle": "更换仓库",
+    "changeDescription": "从你自己的仓库运行此工作区。",
+    "migrateRowTitle": "迁移到你自己的 Git 托管",
+    "migrateRowDescription": "将每个分支和提交复制到一个空的 GitHub、GitLab 或 Bitbucket 仓库，然后从那里运行。",
+    "connectRowTitle": "连接现有仓库",
+    "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
+    "connectAction": "连接"
   }
 }

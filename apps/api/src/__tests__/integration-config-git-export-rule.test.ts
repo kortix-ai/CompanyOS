@@ -12,8 +12,9 @@
  *   folder's own path, never at a path its name starts with.
  * - A folder of the version where the branch holds a file, a symlink or a
  *   gitlink the volume never held: the writes under it are left out the same
- *   way, and the branch entry stays. A file the volume held there is
- *   replaced by the folder.
+ *   way, and the branch entry stays. A write is under that entry only below
+ *   the entry's own path. A file the volume held there is replaced by the
+ *   folder.
  * - The path index counts only the versions up to the one exported: a branch
  *   file that only a newer version writes stays in the older version's
  *   commit.
@@ -129,10 +130,11 @@ describe('the config git export never removes or replaces a branch path the volu
     expect(lines.filter((line) => line.includes(w.projectId))).toContain(leftOut(w.projectId, 1));
   });
 
-  test('a folder of the version where the branch holds a file the volume never held: the write under it is left out, the file stays, ok with path_skipped; a file the volume held there is replaced by the folder', async () => {
+  test('a folder of the version where the branch holds a file the volume never held: the write under it is left out, the file stays, ok with path_skipped; a file the volume held there is replaced by the folder; the file prompts/newer.md next to it is written', async () => {
     await retireAll();
-    // v1 holds the file prompts/old; v2 turns it into a folder and adds the folder prompts/new, where the branch holds a person's file.
-    const w = await workspace([{}, { ...BASE, 'prompts/old': 'held\n' }, { ...BASE, 'prompts/old/b.md': 'B\n', 'prompts/new/a.md': 'A\n' }], {
+    // v1 holds the file prompts/old; v2 turns it into a folder and adds the folder prompts/new, where the branch holds a person's file,
+    // and the file prompts/newer.md, whose name starts with that file's name.
+    const w = await workspace([{}, { ...BASE, 'prompts/old': 'held\n' }, { ...BASE, 'prompts/old/b.md': 'B\n', 'prompts/new/a.md': 'A\n', 'prompts/newer.md': 'N\n' }], {
       gitFiles: { ...BASE, 'prompts/new': 'a file a person pushed\n' },
       indexed: true,
     });
@@ -140,8 +142,9 @@ describe('the config git export never removes or replaces a branch path the volu
 
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', attempts: 0, lastVersionId: v(2), lastErrorCode: 'path_skipped' });
     expect(log(w.bare, 'main', 2).map((c) => trailerOf(c.body))).toEqual([v(2), v(1)]);
-    expect(filesAt(w.bare, 'main').filter((path) => path.startsWith('prompts/'))).toEqual(['prompts/new', 'prompts/old/b.md']);
+    expect(filesAt(w.bare, 'main').filter((path) => path.startsWith('prompts/'))).toEqual(['prompts/new', 'prompts/newer.md', 'prompts/old/b.md']);
     expect(fileAt(w.bare, 'main', 'prompts/new').toString()).toBe('a file a person pushed\n');
+    expect(fileAt(w.bare, 'main', 'prompts/newer.md').toString()).toBe('N\n');
     expect(fileAt(w.bare, 'main', 'prompts/old/b.md').toString()).toBe('B\n');
     const mine = lines.filter((line) => line.includes(w.projectId));
     expect(mine).toContain(leftOut(w.projectId, 1));

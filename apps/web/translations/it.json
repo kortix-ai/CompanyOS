@@ -23229,6 +23229,10 @@
     "promoLabel": "Kortix in Chrome",
     "dismissPromo": "Chiudi",
     "steps": {
+      "open": {
+        "title": "Apri in Chrome",
+        "description": "Usa Chrome, Edge, Brave o Arc. Copia il link e aprilo lì."
+      },
       "install": {
         "title": "Aggiungi l'estensione",
         "description": "Dal Chrome Web Store.",

@@ -134,6 +134,8 @@ mock.module('../../projects/surface', () => ({
   refusesSelfMerge: () => false,
   repositoryAccessFromSessionMetadata: () => true,
   resolveChangeRequestBase: () => ({ ok: true, baseRef: 'main' }),
+  volumeReadUnavailable: () => null,
+  rethrowConfigVolumeUnavailable: () => undefined,
 }));
 
 let dbResults: unknown[][] = [];

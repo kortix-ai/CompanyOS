@@ -20,12 +20,14 @@ let records: ChangeRequest[] = [];
 const revertCalls: string[] = [];
 let revertAnswer: () => Promise<unknown> = async () => ({});
 let allowed: string[] = [];
+let listError: Error | null = null;
 
 const projectsClient = await import('@/lib/projects/projects-client');
 mock.module('@/lib/projects/projects-client', () => ({
   ...projectsClient,
   listChangeRequests: async (...args: unknown[]) => {
     listCalls.push(args);
+    if (listError) throw listError;
     return { change_requests: records, next_cursor: null };
   },
   revertChangeRequest: async (_projectId: string, crId: string) => {
@@ -95,6 +97,7 @@ afterEach(() => {
   revertCalls.length = 0;
   records = [];
   allowed = [];
+  listError = null;
   revertAnswer = async () => ({});
 });
 
@@ -168,5 +171,42 @@ describe('SessionChangeRequestsProvider', () => {
     expect(client.getQueryState(projectKeys.changeRequest('proj-1', 'cr-1'))?.isInvalidated).toBe(true);
     // The thread's rows read the session's list again (a second read).
     expect(listCalls).toHaveLength(2);
+  });
+
+  // The provider wraps the transcript list: no project, no session, a failed
+  // read or a read still in flight never stops its children from rendering.
+  describe('the transcript always renders', () => {
+    const child = () => tree.root.findAllByType('transcript');
+    const mountWith = async (props: { projectId: string | null; sessionId: string | null }) => {
+      client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        tree = create(
+          <QueryClientProvider client={client}>
+            <SessionChangeRequestsProvider projectId={props.projectId} sessionId={props.sessionId} busy={false}>
+              {React.createElement('transcript')}
+            </SessionChangeRequestsProvider>
+          </QueryClientProvider>,
+        );
+      });
+    };
+
+    test('without a project and a session, nothing is read', async () => {
+      await mountWith({ projectId: null, sessionId: null });
+      expect(child()).toHaveLength(1);
+      expect(listCalls).toHaveLength(0);
+    });
+
+    test('while the read is in flight', async () => {
+      await mountWith({ projectId: 'proj-1', sessionId: 'ps-1' });
+      expect(child()).toHaveLength(1);
+    });
+
+    test('when the read fails', async () => {
+      listError = new Error('network down');
+      await mountWith({ projectId: 'proj-1', sessionId: 'ps-1' });
+      await settle();
+      expect(listCalls).toHaveLength(1);
+      expect(child()).toHaveLength(1);
+    });
   });
 });

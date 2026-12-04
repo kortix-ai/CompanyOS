@@ -77,12 +77,10 @@ A change request (CR) is the only way to the default branch. Do every step:
    - `kortix cr diff <n>` shows your diff. Empty: push again and use the same request.
 6. Share the CR number, title and URL from `cr open` or `cr show <n> --json`; never infer the URL. The
    web reply shows **Review**. Name `kortix cr merge <n>` only to a CLI or channel user.
-7. Never wait, poll, sleep, open a second CR or merge your own CR to get past a wait. Never add a permission to
-   your own grant. A CR you opened that merges after `kortix cr open` answered wakes this session with a
-   `cr-merged` message: report it, or start the step that needs it, then. Add no trigger and no loop for it.
-   Merge your own CR only when the user asks (`403 CR_SELF_MERGE_REFUSED` without `workspace.gitops.merge`).
-   To undo a merged CR, run `kortix cr revert <n>` only when the user asks. It adds one commit to the base and needs
-   `workspace.gitops.merge`; a 409 prints its `code` (`CR_ALREADY_REVERTED`, `CR_REVERT_CONFLICT` and others): tell the user.
+7. Never wait, poll, sleep, open a second CR or merge your own CR to get past a wait. Never add a permission to your own grant.
+   A CR you opened that merges after `kortix cr open` answered wakes this session with a `cr-merged` message: report it, or start the step
+   that needs it, then. Add no trigger and no loop for it. Merge your own CR only when the user asks (`403 CR_SELF_MERGE_REFUSED` without
+   `workspace.gitops.merge`). Undo a merged CR with `kortix cr revert <n>` only when the user asks: it needs `workspace.gitops.merge`; a 409 prints its `code`: tell the user.
 8. A CR merges by itself only where an operator turned that on for the workspace and your agent holds
    `workspace.config.automerge`. No user or agent setting turns it on: never offer or promise it.
 - Never push to the default branch, even when your grant allows it (`workspace.gitops.ref.any`): it skips review.

@@ -15,19 +15,15 @@
  *   `CONFIG_COMPILE_MAX_LIST_PAGES`, and each compile (of the base, and of
  *   the change over it) reads at most `CONFIG_COMPILE_MAX_READ_BYTES` of
  *   files: 400 `config_change_too_large`, nothing saved.
- * - A version whose changed paths fill more than `VOLUME_DIFF_MAX_PAGES` pages
- *   of Platinum's diff: the list and the detail show it with `paths: []` and
- *   `paths_truncated: true`, every other version whole; its revert answers 400
- *   `config_change_too_large`. The changed paths are read in pages of
- *   `VOLUME_DIFF_PAGE_LIMIT`, as the sizes diff.
  * - The request deadline (a fake clock): a version list call or a version
  *   read held from 10 s into the request (each call's own timeout is 20 s)
  *   stops at the 503 `request_deadline`: the list's version list, the
  *   detail's and a revert's read of the parent, a restore's read of the head;
  *   so does a held stat of the write path (its own timeout is 30 s).
- * - A 400 for more changes than one request reads says what decides it: a
- *   version never changes (the detail); the changes on the head (a restore, a
- *   revert, a restore's guard).
+ * - A 400 for more changes than one request reads says the changes on the
+ *   head decide it (a restore, a revert, a restore's guard). The paths a
+ *   version names in the list and the detail, and their ceilings:
+ *   `integration-config-versions-ceilings.test.ts`.
  * - The detail's listing: pages of folders only stop after
  *   `FIRST_FILES_MAX_PAGES` pages, with `files_truncated`; a listing that
  *   stopped there holding few files says `files_truncated` too; a changed path
@@ -54,7 +50,7 @@ const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_FILE_MAX_BYTES, CONFIG_LIST_MAX_PAGES, CONFIG_LIST_PAGE_ENTRIES, FIRST_FILES_MAX_PAGES } = await import(
   '../projects/config-volume'
 );
-const { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } = await import('../drives/volumes');
+const { VOLUME_DIFF_MAX_PAGES } = await import('../drives/volumes');
 const { CONFIG_CHANGE_MAX_BYTES, CONFIG_VERSION_FILES_MAX } = await import('@kortix/api-contract');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
@@ -299,51 +295,6 @@ describe('the write path: what its checks read', () => {
   });
 });
 
-describe('a version whose changed paths fill more than one request reads', () => {
-  const versions = () => ({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, ...many('wide', 21, 'W\n') }, [V(3)]: { ...BASE, ...many('wide', 21, 'W\n'), 'docs/a.md': 'A3\n' } });
-
-  test(`the list answers 200: that version has no paths and paths_truncated after ${VOLUME_DIFF_MAX_PAGES} diff pages, every other version is whole`, async () => {
-    const w = await workspace(versions());
-    // 21 changes and 2 a page: V(2)'s changes fill 11 pages, and the eleventh is never asked.
-    fake.diffPageMax = 2;
-    w.mark();
-    const r = await w.call('GET', '/config/versions');
-    expect(r.status).toBe(200);
-    expect(r.body.versions.map((v: Record<string, unknown>) => [v.id, v.paths, v.paths_truncated])).toEqual([
-      [V(3), ['docs/a.md'], undefined],
-      [V(2), [], true],
-      [V(1), [], undefined],
-    ]);
-    expect(w.diffCalls().filter((d) => d.at === V(2))).toHaveLength(VOLUME_DIFF_MAX_PAGES);
-  });
-
-  test(`the changed paths of a version the path index lacks are read in pages of ${VOLUME_DIFF_PAGE_LIMIT}: 1,001 changes take one diff call`, async () => {
-    const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, ...many('wide', 1_001, 'W\n') } });
-    w.mark();
-    const r = await w.call('GET', '/config/versions');
-    expect(r.status).toBe(200);
-    const v2 = r.body.versions.find((v: { id: string }) => v.id === V(2));
-    expect([v2.paths.length, v2.paths_truncated]).toEqual([1_001, undefined]);
-    expect(w.diffCalls().filter((d) => d.at === V(2))).toHaveLength(1);
-  });
-
-  test('its detail answers 200 with paths_truncated and an empty diff; its revert answers 400 config_change_too_large, nothing saved', async () => {
-    const w = await workspace(versions());
-    fake.diffPageMax = 2;
-    const detail = await w.call('GET', `/config/versions/${V(2)}`);
-    expect(detail.status).toBe(200);
-    expect(detail.body.version).toMatchObject({ id: V(2), paths: [], paths_truncated: true });
-    expect(detail.body.diff).toEqual([]);
-    expect(detail.body.files.map((f: { path: string }) => f.path)).toContain('wide/00020.md');
-    w.mark();
-    const revert = await w.call('POST', `/config/versions/${V(2)}/revert`, {});
-    expect(revert.status).toBe(400);
-    expect(revert.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large', version: V(2) });
-    expect(revert.body.error).toContain('a version never changes');
-    expect({ plans: w.plans().length, reads: w.fileReads().length, head: w.head() }).toEqual({ plans: 0, reads: 0, head: V(3) });
-  });
-});
-
 describe('the request deadline (a fake clock)', () => {
   /** How long the first version call of a request is held: the next one starts 10 s in, so its own 20 s timeout ends after the deadline. */
   const FIRST_HELD_MS = 10_000;
@@ -405,28 +356,22 @@ describe('the request deadline (a fake clock)', () => {
 });
 
 describe('what a 400 for more changes than one request reads says', () => {
-  test('the detail: a retry gets the same answer, a version never changes; a restore and a revert: the changes on the head decide it', async () => {
+  test(`a restore and a revert whose diff with the head fills more than ${VOLUME_DIFF_MAX_PAGES} pages: the changes on the head decide it`, async () => {
     // V(3) adds 21 files, 2 a diff page: every diff that ends at V(3) fills 11 pages.
     const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' }, [V(3)]: { ...BASE, 'docs/a.md': 'A2\n', ...many('wide', 21, 'W\n') } });
-    // The path index names one path of V(3): its detail reads the diff of the sides, which fills more.
-    await w.indexPaths(V(3), ['wide/00000.md']);
     fake.diffPageMax = 2;
     const answers = [
-      ['detail', await w.call('GET', `/config/versions/${V(3)}`)],
       ['restore', await w.call('POST', '/config/restore', { version: V(1) })],
       // V(2) changed docs/a.md alone; the diff from V(2) to the head fills more.
       ['revert', await w.call('POST', `/config/versions/${V(2)}/revert`, {})],
     ] as const;
     expect(answers.map(([name, r]) => [name, r.status, r.body.code])).toEqual([
-      ['detail', 400, 'config_change_too_large'],
       ['restore', 400, 'config_change_too_large'],
       ['revert', 400, 'config_change_too_large'],
     ]);
-    const [detail, restore, revert] = answers.map(([, r]) => r.body.error as string);
-    expect(detail).toContain('A retry gets the same answer: a version never changes.');
-    for (const text of [restore, revert]) {
-      expect(text).toContain('The changes on the head decide it');
-      expect(text).not.toContain('a version never changes');
+    for (const [, r] of answers) {
+      expect(r.body.error).toContain('The changes on the head decide it');
+      expect(r.body.error).not.toContain('a version never changes');
     }
     expect(w.head()).toBe(V(3));
   });

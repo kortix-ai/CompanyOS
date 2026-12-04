@@ -118,8 +118,8 @@ export interface FakePlatinum {
   volumes: Map<string, Map<string, Map<string, string | Uint8Array>>>;
   /** Every call, as `<route> <path>` (`content /kortix.yaml`, `list /`). */
   calls: string[];
-  /** Every call with the version it named (`at`; a diff's `to`), in call order. */
-  reads: Array<{ route: string; path: string; at: string | null }>;
+  /** Every call with the version it named (`at`; a diff's `to`), in call order; a diff call also names its `from` and the `limit` it asked (null when absent). */
+  reads: Array<{ route: string; path: string; at: string | null; from?: string | null; limit?: number | null }>;
   /** Path (no leading `/`) → permission bits the listing names; a path not here is listed with no mode. */
   modes: Map<string, number>;
   /** Version id → path → permission bits a listing at that version names (on any volume), before `modes`. */
@@ -242,7 +242,7 @@ function commitsAnswer(
 export function fakePlatinum(): FakePlatinum {
   const volumes = new Map<string, Map<string, Map<string, string | Uint8Array>>>();
   const calls: string[] = [];
-  const reads: Array<{ route: string; path: string; at: string | null }> = [];
+  const reads: FakePlatinum['reads'] = [];
   const modes = new Map<string, number>();
   const modesAt = new Map<string, Map<string, number>>();
   const unsized = new Set<string>();
@@ -529,7 +529,8 @@ export function fakePlatinum(): FakePlatinum {
     const path = url.searchParams.get('path') ?? '/';
     const call = `${route} ${path}`;
     calls.push(call);
-    reads.push({ route, path, at: url.searchParams.get(route === 'diff' ? 'to' : 'at') });
+    const asked = route === 'diff' ? { from: url.searchParams.get('from'), limit: url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : null } : {};
+    reads.push({ route, path, at: url.searchParams.get(route === 'diff' ? 'to' : 'at'), ...asked });
     if (held && (!held.match || held.match.test(call)) && (held.volume === null || held.volume === volumeId)) await hold(held.queue, held.ignoreAbort ? undefined : signal);
     const fault = faults.find(
       (f) => f.times > 0 && f.match.test(call) && (f.at === undefined || f.at === url.searchParams.get('at')) && (f.volume === undefined || f.volume === volumeId),

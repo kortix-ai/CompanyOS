@@ -107,6 +107,37 @@ describe('VersionMemo', () => {
     expect(memo.bytes).toBe('second'.length);
     expect(await memo.get('k', async () => 'third')).toBe('second');
   });
+
+  test('an entry weighs `loading` while it loads: the bytes count it and evict the least recently used for it; once it settles, its own weight replaces it', async () => {
+    const memo = new VersionMemo<string>({ entries: 100, bytes: 100 }, (value) => value.length);
+    await memo.get('a', async () => 'a'.repeat(40));
+    await memo.get('b', async () => 'b'.repeat(40));
+    await flush();
+    const load = deferred<string>();
+    const got = memo.get('c', () => load.promise, undefined, undefined, 50);
+    // 40 + 40 + 50 passes 100: `a`, the least recently used, leaves while `c` loads.
+    expect({ bytes: memo.bytes, a: memo.has('a'), b: memo.has('b'), c: memo.has('c') }).toEqual({ bytes: 90, a: false, b: true, c: true });
+    load.resolve('c'.repeat(10));
+    expect(await got).toBe('c'.repeat(10));
+    await flush();
+    expect({ bytes: memo.bytes, b: memo.has('b'), c: memo.has('c') }).toEqual({ bytes: 50, b: true, c: true });
+  });
+
+  test('a load that rejects, or that its last caller stops waiting for, gives its `loading` weight back', async () => {
+    const memo = new VersionMemo<string>({ entries: 100, bytes: 1_000 }, (value) => value.length);
+    await memo.get('kept', async () => 'k'.repeat(10));
+    const failing = deferred<string>();
+    const failed = memo.get('failing', () => failing.promise, undefined, undefined, 300);
+    const stop = new AbortController();
+    const stopped = memo.get('stopped', () => new Promise<string>(() => {}), undefined, stop.signal, 400);
+    expect(memo.bytes).toBe(710);
+    failing.reject(new Error('the read failed'));
+    await expect(failed).rejects.toThrow('the read failed');
+    stop.abort(new Error('deadline'));
+    await expect(stopped).rejects.toThrow('deadline');
+    await flush();
+    expect({ bytes: memo.bytes, failing: memo.has('failing'), stopped: memo.has('stopped') }).toEqual({ bytes: 10, failing: false, stopped: false });
+  });
 });
 
 describe('VersionMemo: a shared load and the signal of each caller', () => {

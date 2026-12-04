@@ -19,9 +19,11 @@
  *   a config file another write adds or moves answers 409, and so does a mode
  *   change alone of a path it names; no file but the change's own is read.
  * - Platinum's diff is read in pages of 10,000 changes, at most 10 pages:
- *   changes that fill more answer 400 `config_change_too_large` on a restore
- *   and a revert, before any file read, nothing saved; the list and the
- *   detail show that version with `paths_truncated`. A page Platinum answers 409
+ *   changes that fill more answer 400 `config_change_too_large` on a restore,
+ *   before any file read, nothing saved. The list, the detail and a revert
+ *   read one page of the changes a version made: a revert of a version that
+ *   made more answers 400, and the list and the detail show it with
+ *   `paths_truncated`. A page Platinum answers 409
  *   `index_pending` is asked again. A change it names that cannot be read (a
  *   rename with no old path, a file with no size): 503 `diff_invalid`, before
  *   any file read, nothing saved.
@@ -508,7 +510,7 @@ describe('revert: a path the head changed since', () => {
 });
 
 describe("Platinum's diff: its page bound, an index being built, a change it cannot read", () => {
-  test('changes that fill more than 10 diff pages: restore and revert answer 400 config_change_too_large, the detail and the list 200 with paths_truncated, each after the tenth page; no diff read of a file, nothing saved', async () => {
+  test('changes that fill more than 10 diff pages: a restore answers 400 config_change_too_large after the tenth page, a revert after the one page of the paths the version changed; the detail and the list answer 200 with paths_truncated after one page each; nothing saved', async () => {
     // 21 changed files and 2 a page: the eleventh page is never asked.
     const w = await workspace({ [V(1)]: { ...BASE, ...many('paged', 21, 'A\n') }, [V(2)]: { ...BASE, ...many('paged', 21, 'B\n') } });
     fake.diffPageMax = 2;
@@ -526,16 +528,26 @@ describe("Platinum's diff: its page bound, an index being built, a change it can
       const r = await w.call(method, path, body);
       const truncated = r.body?.version?.paths_truncated ?? r.body?.versions?.find((v: { id: string }) => v.id === V(2))?.paths_truncated;
       const paged = w.fileReads((path) => path.startsWith('/paged/')).length;
-      answers.push({ name, status: r.status, code: r.body?.code ?? null, truncated: truncated ?? null, diff: r.body?.diff ?? null, diffPages: w.diffCalls().length, paged, plans: w.plans().length });
+      const diff = r.body?.diff?.map((d: { path: string; status: string }) => [d.path, d.status]) ?? null;
+      answers.push({ name, status: r.status, code: r.body?.code ?? null, truncated: truncated ?? null, diff, diffPages: w.diffCalls().length, paged, plans: w.plans().length });
     }
-    const refused = { status: 400, code: 'config_change_too_large', truncated: null, diff: null, diffPages: 10, paged: 0, plans: 0 };
-    const shown = { status: 200, code: null, truncated: true, diffPages: 10, plans: 0 };
+    const refused = { status: 400, code: 'config_change_too_large', truncated: null, diff: null, paged: 0, plans: 0 };
+    const shown = { status: 200, code: null, truncated: true, plans: 0 };
     expect(answers).toEqual([
-      { name: 'restore', ...refused },
-      { name: 'revert', ...refused },
-      // The detail hashes the 21 files it lists, one read each, and reads none for its diff, which is empty.
-      { name: 'detail', ...shown, diff: [], paged: 21 },
-      { name: 'list', ...shown, diff: null, paged: 0 },
+      { name: 'restore', ...refused, diffPages: 10 },
+      { name: 'revert', ...refused, diffPages: 1 },
+      // The paths of one page of 2 changes, the sides of one page of 2: the detail hashes the 21 files it lists and diffs those 2, both sides each.
+      {
+        name: 'detail',
+        ...shown,
+        diff: [
+          ['paged/00000.md', 'changed'],
+          ['paged/00001.md', 'changed'],
+        ],
+        diffPages: 2,
+        paged: 25,
+      },
+      { name: 'list', ...shown, diff: null, diffPages: 1, paged: 0 },
     ]);
     expect(w.head()).toBe(V(2));
   });
@@ -614,8 +626,7 @@ describe('the request deadline (a fake clock)', () => {
     try {
       // Nothing is kept yet: the detail's first diff call asks the paths the version changed.
       await stopAt('changed paths', /^diff /, 1);
-      // The list keeps those paths: the detail's one diff call is then the one of the two sides.
-      expect((await settledOnFakeClock(w.call('GET', '/config/versions'))).status).toBe(200);
+      // The detail stopped at its listing keeps those paths: the next detail's one diff call is the one of the two sides.
       await stopAt('listing', /^list \/$/, 1);
       await stopAt('sides', /^diff /, 1);
       // The hashes of the two files under held/.

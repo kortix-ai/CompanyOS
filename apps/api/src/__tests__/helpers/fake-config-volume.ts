@@ -85,6 +85,8 @@ export interface FakePlatinum {
   writes: Array<{ op: 'plan' | 'commit' | 'cancel'; upload: string; base_id?: string; removes?: string[]; files?: string[]; outcome?: string }>;
   /** Version id → the message its version answer names (on any volume). */
   messages: Map<string, string>;
+  /** Version id → the changes its diff answers instead of the computed ones (as Platinum may name a removed folder once). */
+  diffs: Map<string, Array<{ status: 'added' | 'modified' | 'deleted'; path: string }>>;
   /** A Platinum that predates the P2.3 contract: no `base_id` echo, no `removes` count. */
   legacy: { noBaseEcho: boolean; noRemovesCount: boolean };
   /** Runs before a commit lands (after its base check passes the plan): another writer acting in between. */
@@ -165,6 +167,7 @@ export function fakePlatinum(): FakePlatinum {
   const unsized = new Set<string>();
   const onBehalfOf: FakePlatinum['onBehalfOf'] = new Map();
   const messages: FakePlatinum['messages'] = new Map();
+  const diffs: FakePlatinum['diffs'] = new Map();
   const writes: FakePlatinum['writes'] = [];
   const legacy = { noBaseEcho: false, noRemovesCount: false };
   const hooks: { beforeCommit: FakePlatinum['beforeCommit'] } = { beforeCommit: null };
@@ -344,6 +347,11 @@ export function fakePlatinum(): FakePlatinum {
     const at = ids.indexOf(to);
     if (at < 0) return refuse(404, 'commit_not_found');
     if (at === 0) return refuse(400, 'bad_request');
+    const given = diffs.get(to);
+    if (given) {
+      const changes = given.map((c) => ({ status: c.status, path: `/${c.path}`, old_path: null, type: 'file', before: null, after: null }));
+      return Response.json({ from_commit_id: ids[at - 1], to_commit_id: to, changes, next_cursor: null });
+    }
     const older = versions.get(ids[at - 1]!)!;
     const newer = versions.get(to)!;
     const modeOf = (id: string, path: string) => modesAt.get(id)?.get(path) ?? modes.get(path);
@@ -420,6 +428,7 @@ export function fakePlatinum(): FakePlatinum {
     unsized,
     onBehalfOf,
     messages,
+    diffs,
     writes,
     legacy,
     get beforeCommit() {
@@ -519,6 +528,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.dropAttribution = false;
       knobs.listsNoMode = false;
       knobs.mergePending = false;
+      diffs.clear();
       commitHold = null;
     },
   };

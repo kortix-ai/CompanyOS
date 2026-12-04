@@ -47,6 +47,7 @@ export type ConfigExportErrorCode =
   | 'git_auth_failed'
   | 'volume_unavailable'
   | 'validator_present'
+  | 'path_invalid'
   | 'unexpected';
 
 export class ConfigExportError extends Error {
@@ -158,14 +159,48 @@ export async function changedPathsBetween(target: ExportTarget, from: string, to
 }
 
 /**
+ * A path git keeps in a tree: relative, no empty, `.` or `..` segment, no
+ * `.git` segment (any case). `update-index --index-info` skips any other path
+ * and exits 0, so the commit would silently lack it.
+ */
+export function isExportablePath(path: string): boolean {
+  if (!path || path.startsWith('/') || path.endsWith('/') || path.includes('\0')) return false;
+  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..' && segment.toLowerCase() !== '.git');
+}
+
+/** Pathspecs per `ls-tree` call when a removal is expanded. */
+const LS_TREE_CHUNK = 500;
+
+/**
+ * The files of `parent` that `deletes` name: a file path itself, and every
+ * file under a folder path (a mode-0 record on a folder removes nothing).
+ */
+async function expandDeletes(repoPath: string, parent: string | null, deletes: string[]): Promise<string[]> {
+  if (!parent || deletes.length === 0) return deletes;
+  const files = new Set<string>();
+  for (let i = 0; i < deletes.length; i += LS_TREE_CHUNK) {
+    const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', '--name-only', '--full-tree', parent, '--', ...deletes.slice(i, i + LS_TREE_CHUNK)], repoPath);
+    if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the paths to remove failed');
+    for (const path of listed.stdout.split('\0')) if (path) files.add(path);
+  }
+  return [...files];
+}
+
+/**
  * Build one commit on `parent` in the mirror: `deletes` then `writes` spliced
  * into the parent's tree through a throwaway index, in one `update-index
  * --index-info` (it replaces an entry a write conflicts with, so a file that
- * became a folder, or the reverse, builds). Returns its sha. Nothing is
+ * became a folder, or the reverse, builds). A removed folder removes every
+ * file under it. Throws `path_invalid` before any git call when a path is
+ * not one git keeps ({@link isExportablePath}). Returns its sha. Nothing is
  * pushed.
  */
 export async function buildExportCommit(target: ExportTarget, parent: string | null, commit: ExportCommit): Promise<string> {
   const { repoPath } = target;
+  if (![...commit.writes.map((file) => file.path), ...commit.deletes].every(isExportablePath)) {
+    throw new ConfigExportError('path_invalid', 'The version holds a path git does not keep');
+  }
+  const deletes = await expandDeletes(repoPath, parent, commit.deletes);
   const tempDir = await mkdtemp(join(repoPath, '.kortix-export-'));
   try {
     const indexEnv = { GIT_INDEX_FILE: join(tempDir, 'index') };
@@ -177,7 +212,7 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
     await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
     // Mode 0 removes a path; NUL-terminated records need no quoting.
     const records = [
-      ...commit.deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
+      ...deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
       ...blobs.map((blob, i) => `${commit.writes[i]!.mode} ${blob.sha}\t${blob.path}\0`),
     ];
     if (records.length > 0) {

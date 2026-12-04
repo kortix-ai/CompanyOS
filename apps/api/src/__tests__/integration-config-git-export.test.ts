@@ -23,9 +23,11 @@
  *   head, and the next tick does not look at them.
  *
  * Refusals, backoff and a moved tip: `integration-config-git-export-retries.test.ts`.
- * Which project goes first and skips: `…-schedule.test.ts`. Which paths a
- * commit writes and removes: `…-paths.test.ts`. The trailer anchor and the
- * workspace validator: `…-anchor.test.ts`.
+ * How failures count: `…-failures.test.ts`. Which project goes first and
+ * skips: `…-schedule.test.ts`. How a commit's paths are built:
+ * `…-paths.test.ts`. Which paths the export may touch, and drift:
+ * `…-scope.test.ts`. The trailer anchor and a landed push: `…-anchor.test.ts`.
+ * The workspace validator: `…-validator.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
@@ -166,7 +168,8 @@ describe('the config git export', () => {
     expect(tipOf(empty.bare)).toBe(seed);
     expect(await statusOf(empty.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(0), updatedAt: at(0).toISOString() });
     expect(trailerOf(log(lagging.bare, 'main', 1)[0]!.body)).toBe(v4);
-    expect(await statusOf(lagging.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3), lastCommitSha: tipOf(lagging.bare), updatedAt: at(0).toISOString() });
+    // The head names version 3, the newest export commit is version 4's: no commit is paired with the head.
+    expect(await statusOf(lagging.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3), lastCommitSha: null, updatedAt: at(0).toISOString() });
 
     await runConfigGitExportTick(at(1));
     expect(await statusOf(empty.projectId)).toMatchObject({ updatedAt: at(0).toISOString() });

@@ -9,7 +9,7 @@
  * remote, and a project that is not archived. Target: a managed
  * repository's default branch; the account's own repository's branch
  * `kortix`, created from the default branch, or as a root commit when the
- * repository has no commit yet. One commit per version, oldest unexported
+ * default branch is missing (an empty repository included). One commit per version, oldest unexported
  * first, at most {@link VERSIONS_PER_PROJECT} per project per tick, pushed
  * together with one lease on the tip read.
  *
@@ -22,9 +22,13 @@
  * config a push changed after the last export) writes every file it holds
  * and removes a path only when the parent commit holds it, the version does
  * not, and the path index (`config_version_paths`, which the import fills
- * with every path it saves) names it for this version or an earlier one: a
- * path the volume never held stays, whatever the workspace's `manifest_path`
- * says. App source and memory (`isContentPath`) are never written or removed.
+ * with every path it saves) names it for this version or an earlier one. So a
+ * removal needs the volume's path index, never the workspace's
+ * `manifest_path`, and a config file on the branch that the volume never held
+ * (a person's own file) stays. A removed folder removes every file under it.
+ * A path git does not keep (`..`, `.git`, absolute) fails the run with
+ * `path_invalid` before anything is built. App source and memory
+ * (`isContentPath`) are never written or removed.
  *
  * What was exported is read from git itself: the newest commit on the
  * branch's first-parent line, by the export's author, with a
@@ -35,7 +39,10 @@
  *
  * The default branch's workspace validator: a parent manifest that declares
  * `config_validator`, or a version whose manifest declares one, pushes
- * nothing (`failed`, `validator_present`) until a new head lands. A person's
+ * nothing (`failed`, `validator_present`) until a new head lands. Every file
+ * a reader could take as the manifest counts: the `manifest_path` candidates
+ * and the root `kortix.yaml` / `kortix.yml`; a file that does not parse only
+ * when it holds a top-level `config_validator:` line. A person's
  * reviewed git change owns that policy; the export cannot run the validator.
  * The own repository's `kortix` branch is not checked.
  *
@@ -306,9 +313,11 @@ interface ExportRun {
  * differs between the export commit and the parent, that is not content, and
  * that is config by the volume's path index or by the config rules.
  */
-async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, held: Set<string>): Promise<boolean> {
-  const changed = await changedPathsBetween(target, target.exported!.commit, parent);
-  return changed.some((path) => !isContentPath(path) && (held.has(path) || isConfigPath(path, { manifestPath })));
+async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: () => Promise<Set<string>>): Promise<boolean> {
+  const changed = (await changedPathsBetween(target, target.exported!.commit, parent)).filter((path) => !isContentPath(path));
+  if (changed.length === 0) return false;
+  const held = await heldAt();
+  return changed.some((path) => held.has(path) || isConfigPath(path, { manifestPath }));
 }
 
 /** Export the pending versions of one project to `branch`. Throws {@link ConfigExportError} when nothing could be pushed. */
@@ -329,12 +338,13 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   let failure: ConfigExportErrorCode | null = null;
   for (const commit of batch) {
     try {
-      // The path index up to this version: rows of the versions after it do not count.
-      const held = await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)));
+      // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
+      let held: Set<string> | undefined;
+      const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id))));
       // The branch's config changed after the last export: the first commit restores the whole version.
-      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, held))) previous = null;
+      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt))) previous = null;
       const change =
-        previous !== null && commit.parent_id === previous ? await changedSinceParent(cv, commit.id) : await wholeVersion(cv, commit.id, target, parent, held);
+        previous !== null && commit.parent_id === previous ? await changedSinceParent(cv, commit.id) : await wholeVersion(cv, commit.id, target, parent, await heldAt());
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
       const sha = await buildExportCommit(target, parent, {
@@ -427,7 +437,8 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
   } else {
     // Everything the volume lists is in git (or there was nothing to export): the candidate's head is covered,
     // also when git's newest export names an older or a newer version (the Postgres head lags Platinum's).
-    const covered = run.complete ? { lastVersionId: candidate.head } : {};
+    // The commit is named only when it is the head's own; else no commit is paired with the head.
+    const covered = run.complete ? { lastVersionId: candidate.head, lastCommitSha: run.last?.versionId === candidate.head ? run.last.commit : null } : {};
     await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode: null, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);

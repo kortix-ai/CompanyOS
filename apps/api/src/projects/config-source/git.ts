@@ -8,7 +8,7 @@
  * git call and no SQL.
  */
 import { manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
-import { listRepoDirectory, listRepoFiles, prefetchRepoFiles, readManifestFromRepo, readRepoFile, readRepoFileBytes, resolveCommitSha } from '../git';
+import { isRepoFileNotFoundError, listRepoDirectory, listRepoFiles, prefetchRepoFiles, readManifestFromRepo, readRepoFile, readRepoFileBytes, resolveCommitSha } from '../git';
 import { resolveCommitShaAt } from '../git/commits';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/commit-writer';
 import { normalizeTreePath, refreshMirror } from '../git/mirror';
@@ -104,22 +104,44 @@ function assertChangePaths(write: ConfigWrite): void {
   }
 }
 
+/** A top-level `config_validator:` key line (quoted or not), for a manifest that does not parse. */
+const VALIDATOR_KEY_LINE = /^["']?config_validator["']?\s*:/m;
+
 /**
- * Does the git manifest at `ref` declare `config_validator`? Read as
- * `validateWorkspaceCommit` reads it: the workspace's `manifestCandidatePaths`,
- * the root file (the key is root-only). A manifest that does not parse counts
- * as one: the caller cannot prove it has none. The config git export
- * (`config-git-export/`) uses it on the default branch it writes.
+ * Does any manifest at `ref` declare `config_validator`? Every file a reader
+ * could take as the manifest is read once: the workspace's
+ * `manifestCandidatePaths(manifestPath)` and the root `kortix.yaml` /
+ * `kortix.yml` (a `manifest_path` naming a missing file must not hide the
+ * root one). A file that parses declares one when it has the key; a file that
+ * does not parse only when its text holds a top-level key line for it. The
+ * config git export (`config-git-export/`) checks the default branch with it.
  */
 export async function gitManifestDeclaresValidator(project: GitBackedProject, manifestPath: string | null, ref: string): Promise<boolean> {
-  const manifest = await readManifestFromRepo(project, manifestCandidatePaths(manifestPath), ref, { strictRef: true, resolveImports: false });
-  if (!manifest) return false;
-  try {
-    const raw = parseManifestText(manifest.rootContent) as Record<string, unknown> | null;
-    return raw?.config_validator !== undefined;
-  } catch {
-    return true;
+  const paths = [...new Set([...manifestCandidatePaths(manifestPath), 'kortix.yaml', 'kortix.yml'])];
+  for (const path of paths) {
+    let text: string;
+    try {
+      if (!normalizeTreePath(path)) continue;
+      text = await readRepoFile(project, path, ref);
+    } catch (err) {
+      // Absent, or a path no file can have (`manifest_path` with `..`): it declares nothing.
+      if (isRepoFileNotFoundError(err) || (err instanceof Error && err.message === 'Invalid path')) continue;
+      throw err;
+    }
+    if (manifestTextDeclaresValidator(text)) return true;
   }
+  return false;
+}
+
+/** One manifest file's text: does it declare `config_validator`? */
+export function manifestTextDeclaresValidator(text: string): boolean {
+  let raw: unknown;
+  try {
+    raw = parseManifestText(text);
+  } catch {
+    return VALIDATOR_KEY_LINE.test(text);
+  }
+  return raw !== null && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).config_validator !== undefined;
 }
 
 /** Git refuses an author name with no usable character (`' '`, `'.'`): `commit-tree` exits 128. */

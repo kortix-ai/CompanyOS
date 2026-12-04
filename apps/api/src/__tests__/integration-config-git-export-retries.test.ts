@@ -5,19 +5,19 @@
  *
  * - The remote refuses the push: `retrying`, `push_rejected`, the retry after
  *   1 then 2 minutes; the run after the refusal ends exports.
- * - 24 h of failures turn it `failed`; only a new version retries it.
  * - The tip moves between the fetch and the push: the push is refused (no
  *   force), and the next tick commits on the new tip.
+ *
+ * How failures count (24 h to `failed`, skips are not failures):
+ * `integration-config-git-export-failures.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const { configGitExports } = await import('@kortix/db');
-const { db } = await import('../shared/db');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
 const { setConfigExportBeforePush } = await import('../projects/config-git-export/writer');
-const { THREE, at, fake, fileAt, git, install, log, out, remove, root, setHead, statusOf, tipOf, v, workspace } = await import('./helpers/config-git-export');
+const { THREE, at, fileAt, git, install, log, out, remove, root, statusOf, tipOf, v, workspace } = await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-retries');
@@ -50,30 +50,6 @@ describe('the config git export retries', () => {
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', attempts: 0, lastErrorCode: null, nextAttemptAt: null, lastVersionId: v(3) });
   });
 
-  test('24 hours of failures turn the export failed; only a new version retries it', async () => {
-    const w = await workspace(THREE);
-    const hook = join(w.bare, 'hooks', 'pre-receive');
-    writeFileSync(hook, '#!/bin/sh\nexit 1\n');
-    chmodSync(hook, 0o755);
-    // 28 failures in a row: 1+2+4+8+16+32 minutes, then 22 × 60 minutes = 1,383 minutes of failing.
-    await db.insert(configGitExports).values({ projectId: w.projectId, status: 'retrying', attempts: 28, nextAttemptAt: at(0), lastErrorCode: 'push_rejected' });
-
-    await runConfigGitExportTick(at(0));
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'retrying', attempts: 29, nextAttemptAt: at(60).toISOString() });
-    await runConfigGitExportTick(at(60));
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'failed', attempts: 30, nextAttemptAt: null, failedHeadVersionId: v(3) });
-
-    rmSync(hook);
-    await runConfigGitExportTick(at(600));
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'failed', attempts: 30 });
-
-    const v4 = fake.land(w.volumeId, { 'prompts/hello.md': 'Hello.\n' });
-    await setHead(w.projectId, v4);
-    await runConfigGitExportTick(at(601));
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', attempts: 0, lastVersionId: v4, failedHeadVersionId: null });
-    expect(log(w.bare, 'main', 1)[0]!.body).toContain(`Kortix-Config-Version: ${v4}`);
-  });
-
   test('a tip moved by a push that is not config: the push is refused, never forced, and the next tick commits on the new tip', async () => {
     const w = await workspace(THREE);
     const work = join(root, `${w.projectId}-other`);
@@ -101,5 +77,4 @@ describe('the config git export retries', () => {
     expect(fileAt(w.bare, 'main', 'notes/plan.txt').toString()).toBe('changed meanwhile\n');
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3) });
   });
-
 });

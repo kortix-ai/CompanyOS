@@ -9,10 +9,8 @@
  * - A trailer naming a version the volume does not list: the head alone is
  *   exported, as one whole tree.
  * - A push that reports a failure but landed: `ok`, and no second commit.
- * - The default branch declares `config_validator` (or the version adds
- *   one): nothing is pushed, `failed` / `validator_present`, until a new head
- *   lands after a person's git change removed it. An own repository's
- *   `kortix` branch is not checked.
+ *
+ * The workspace validator: `integration-config-git-export-validator.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -20,7 +18,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, MANIFEST, THREE, at, fake, fileAt, filesAt, git, install, log, out, rawPush, remoteHook, remove, root, setHead, statusOf, tipOf, trailerOf, v, workspace } =
+const { BASE, THREE, at, fake, fileAt, filesAt, git, install, log, out, rawPush, remoteHook, remove, root, setHead, statusOf, tipOf, trailerOf, v, workspace } =
   await import('./helpers/config-git-export');
 
 beforeAll(() => {
@@ -29,7 +27,6 @@ beforeAll(() => {
 });
 afterAll(remove);
 
-const VALIDATED = `${MANIFEST}config_validator: "true"\n`;
 /** The trailers of `ref`'s newest `n` commits, newest first. */
 const trailers = (bare: string, n: number) => log(bare, 'main', n).map((c) => trailerOf(c.body) ?? null);
 
@@ -103,39 +100,5 @@ describe('the config git export anchor', () => {
     rmSync(hook);
     await runConfigGitExportTick(at(1));
     expect(tipOf(w.bare)).toBe(landed);
-  });
-
-  test('the default branch declares a workspace validator: nothing is pushed until a new head lands after git removed it', async () => {
-    const w = await workspace(THREE, { gitFiles: { ...GIT_FILES, 'kortix.yaml': VALIDATED } });
-    const seed = tipOf(w.bare);
-    await runConfigGitExportTick(at(0));
-    expect(tipOf(w.bare)).toBe(seed);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'failed', lastErrorCode: 'validator_present', failedHeadVersionId: v(3), nextAttemptAt: null });
-
-    // Failed: no retry for the same head.
-    await runConfigGitExportTick(at(120));
-    expect(tipOf(w.bare)).toBe(seed);
-
-    // A person's reviewed change removes the validator from git; then a new version lands.
-    const reviewed = rawPush(w.bare, { 'kortix.yaml': MANIFEST }, 'Remove the config validator');
-    const v4 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
-    await setHead(w.projectId, v4);
-    await runConfigGitExportTick(at(121));
-    expect(trailers(w.bare, 5)).toEqual([v4, v(3), v(2), v(1), null]);
-    expect(out(root, '--git-dir', w.bare, 'rev-parse', 'main~4')).toBe(reviewed);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v4, lastErrorCode: null });
-  });
-
-  test("a version that adds a validator pushes nothing; an own repository's kortix branch is not checked", async () => {
-    const adds = await workspace([{}, { ...BASE, 'kortix.yaml': VALIDATED }]);
-    const seed = tipOf(adds.bare);
-    await runConfigGitExportTick(at(0));
-    expect(tipOf(adds.bare)).toBe(seed);
-    expect(await statusOf(adds.projectId)).toMatchObject({ status: 'failed', lastErrorCode: 'validator_present', failedHeadVersionId: v(1) });
-
-    const own = await workspace([{}, { ...BASE, 'kortix.yaml': VALIDATED }], { managed: false, gitFiles: { ...GIT_FILES, 'kortix.yaml': VALIDATED } });
-    await runConfigGitExportTick(at(1));
-    expect(trailerOf(log(own.bare, 'kortix', 1)[0]!.body)).toBe(v(1));
-    expect(await statusOf(own.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1) });
   });
 });

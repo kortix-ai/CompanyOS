@@ -17,7 +17,7 @@ import { declaredPromptFile, declaredSkillFiles, kortixSkillsBesides } from '../
 import { extractAgents } from '../agents';
 import { configSourceFor, type ConfigManifestFile, type ConfigSource } from '../config-source';
 import { VOLUME_VERSION_ID } from '../config-source/volume';
-import { findConfigVolume, listConfigVersions } from '../config-volume';
+import { CONFIG_LIST_MAX_PAGES, findConfigVolume, listConfigVersions } from '../config-volume';
 import { lastGoodManifestCommit, lastResolvedManifestCommit, parsedManifestFromFile, parsesAsYaml } from '../manifest-io';
 import { sessionReadRef } from './session-read-ref';
 
@@ -26,6 +26,16 @@ export type DeclaredResources = {
   agents?: ReadonlyArray<{ name: string; path?: string | null }>;
   skills?: ReadonlyArray<{ name: string; path: string }>;
 };
+
+/**
+ * How every manifest here is read: a version that does not exist throws, and
+ * a compile a config volume read starts is a compile on a request path (a
+ * scope read): it lists each folder in at most `CONFIG_LIST_MAX_PAGES` pages,
+ * all its folders in at most `CONFIG_COMPILE_MAX_LIST_PAGES`, and reads at
+ * most `CONFIG_COMPILE_MAX_READ_BYTES` of files; past one of them the read
+ * throws, and the caller hides that version's paths.
+ */
+const AT_VERSION = { strictRef: true, maxListPages: CONFIG_LIST_MAX_PAGES } as const;
 
 /** How many earlier config volume versions one walk reads at most: the git walk reads at most 20 versions of the file (`findLastGoodManifestCommit`). */
 const LAST_GOOD_VOLUME_VERSIONS = 20;
@@ -63,7 +73,7 @@ export async function declaredResourcesAt(
     declared = await resourcesAt(source, ref, {
       yamlRoot: (at) =>
         lastVolumeVersion(row.projectId, at, async (version) => {
-          const root = await source.readManifestAt(version, { strictRef: true, resolveImports: false });
+          const root = await source.readManifestAt(version, { ...AT_VERSION, resolveImports: false });
           return root && parsesAsYaml(root.content);
         }),
       resolved: (at) => lastVolumeVersion(row.projectId, at, (version) => volumeReadsWhole(source, version)),
@@ -130,11 +140,11 @@ async function withImports(
  */
 async function manifestAt(source: ConfigSource, at: string): Promise<ManifestAt | null> {
   try {
-    const found = await source.readManifestAt(at, { strictRef: true });
+    const found = await source.readManifestAt(at, AT_VERSION);
     return found && { found, resolved: true };
   } catch (err) {
     if (!(err instanceof ManifestImportError)) throw err;
-    const found = await source.readManifestAt(at, { strictRef: true, resolveImports: false });
+    const found = await source.readManifestAt(at, { ...AT_VERSION, resolveImports: false });
     return found && { found, resolved: false };
   }
 }
@@ -163,7 +173,7 @@ async function lastVolumeVersion(
 /** Whether the manifest at config volume version `at` reads whole: a YAML root with its imports resolved. Null when the version has none. */
 async function volumeReadsWhole(source: ConfigSource, at: string): Promise<boolean | null> {
   try {
-    const found = await source.readManifestAt(at, { strictRef: true });
+    const found = await source.readManifestAt(at, AT_VERSION);
     return found && parsesAsYaml(found.content);
   } catch (err) {
     // A version that does not compile: its imports fail, or its root does not parse.

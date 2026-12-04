@@ -800,10 +800,13 @@ export interface VolumeFileStat extends VolumeEntry {
   mode?: number;
 }
 
-/** A file's metadata; `at` stats it as it was at that commit. */
-export async function statVolumeFile(volume: DriveVolume, path: string, at?: string): Promise<VolumeFileStat> {
+/** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */
+const within = (ms: number, signal?: AbortSignal) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+
+/** A file's metadata (a folder's too: `type: 'dir'`); `at` stats it as it was at that commit. Stops with `signal` or after 30 s. */
+export async function statVolumeFile(volume: DriveVolume, path: string, at?: string, opts: { signal?: AbortSignal } = {}): Promise<VolumeFileStat> {
   const q = new URLSearchParams({ path, ...(at ? { at } : {}) });
-  const r = await callJson<VolumeFileStat>(volume, `${v(volume)}/files/stat?${q}`, { signal: AbortSignal.timeout(30_000) });
+  const r = await callJson<VolumeFileStat>(volume, `${v(volume)}/files/stat?${q}`, { signal: within(30_000, opts.signal) });
   return {
     path: r.path,
     type: r.type,
@@ -1168,9 +1171,13 @@ export interface VolumeCommit {
   stats?: { changed_paths?: number; deleted_paths?: number };
 }
 
-export async function listVolumeCommits(volume: DriveVolume, limit = 100, opts: { includeSide?: boolean; before?: string } = {}): Promise<VolumeCommit[]> {
+/** The default timeout of one Platinum call (`shared/platinum.ts`), kept when a caller passes its own `signal`. */
+const CALL_TIMEOUT_MS = 20_000;
+
+/** The newest `limit` commits, older than `before` when given. `signal` stops the call, as its 20 s timeout does. */
+export async function listVolumeCommits(volume: DriveVolume, limit = 100, opts: { includeSide?: boolean; before?: string; signal?: AbortSignal } = {}): Promise<VolumeCommit[]> {
   const query = new URLSearchParams({ limit: String(limit), ...(opts.includeSide ? { include_side: 'true' } : {}), ...(opts.before ? { before: opts.before } : {}) });
-  const r = await callJson<{ commits: VolumeCommit[] }>(volume, `${v(volume)}/commits?${query}`);
+  const r = await callJson<{ commits: VolumeCommit[] }>(volume, `${v(volume)}/commits?${query}`, opts.signal ? { signal: within(CALL_TIMEOUT_MS, opts.signal) } : {});
   return r.commits ?? [];
 }
 
@@ -1178,7 +1185,7 @@ export async function listVolumeCommits(volume: DriveVolume, limit = 100, opts: 
 export const VOLUME_DIFF_PAGE_LIMIT = 10_000;
 /** The most pages of one diff that {@link volumeChangesBetween} and {@link volumeCommitChangedPaths} read. */
 export const VOLUME_DIFF_MAX_PAGES = 10;
-/** The changes one page of {@link volumeCommitChangedPaths} asks for. */
+/** The changes one page of the path index fill asks for (`fillPathIndex`): 10 versions of 10 pages each in one reconcile. */
 export const VOLUME_CHANGED_PATHS_PAGE = 1_000;
 
 /**
@@ -1190,18 +1197,23 @@ export const VOLUME_CHANGED_PATHS_PAGE = 1_000;
  * The paths commit `to` changed against its parent, from Platinum's `GET
  * /diff` (compared from the two commits' indexes; no file data is read), as
  * volume paths with no leading `/`: each change's path, and the old path of a
- * rename. Follows the cursor up to `maxPages` pages of
- * {@link VOLUME_CHANGED_PATHS_PAGE} changes, each under a 30 s timeout and
- * `signal`; past them it throws `diff_too_large`.
+ * rename. Follows the cursor up to `maxPages` pages (default
+ * {@link VOLUME_DIFF_MAX_PAGES}) of `pageLimit` changes (default
+ * {@link VOLUME_DIFF_PAGE_LIMIT}), each under a 30 s timeout and `signal`;
+ * past them it throws `diff_too_large`.
  */
-export async function volumeCommitChangedPaths(volume: DriveVolume, to: string, maxPages = VOLUME_DIFF_MAX_PAGES, opts: { signal?: AbortSignal } = {}): Promise<string[]> {
+export async function volumeCommitChangedPaths(
+  volume: DriveVolume,
+  to: string,
+  opts: { pageLimit?: number; maxPages?: number; signal?: AbortSignal } = {},
+): Promise<string[]> {
+  const [pageLimit, maxPages] = [opts.pageLimit ?? VOLUME_DIFF_PAGE_LIMIT, opts.maxPages ?? VOLUME_DIFF_MAX_PAGES];
   const paths = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; page < maxPages; page++) {
-    const q = new URLSearchParams({ to, limit: String(VOLUME_CHANGED_PATHS_PAGE), ...(cursor ? { cursor } : {}) });
-    const timeout = AbortSignal.timeout(30_000);
+    const q = new URLSearchParams({ to, limit: String(pageLimit), ...(cursor ? { cursor } : {}) });
     const r = await callJson<{ changes?: Array<{ path: string; old_path?: string | null }>; next_cursor?: string | null }>(volume, `${v(volume)}/diff?${q}`, {
-      signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
+      signal: within(30_000, opts.signal),
     });
     for (const change of r.changes ?? []) {
       for (const path of [change.path, change.old_path]) if (path) paths.add(path.replace(/^\/+/, ''));
@@ -1209,7 +1221,7 @@ export async function volumeCommitChangedPaths(volume: DriveVolume, to: string, 
     cursor = r.next_cursor ?? null;
     if (!cursor) return [...paths];
   }
-  throw new DriveStorageError(503, `The changes of commit ${to} span more than ${maxPages} pages`, 'diff_too_large');
+  throw new DriveStorageError(503, `The changes of commit ${to} fill more than ${maxPages} pages of ${pageLimit}`, 'diff_too_large');
 }
 
 /** One side of a change in Platinum's diff: the entry's type, its size in bytes, its permission bits and its modification time (Unix ms). */
@@ -1258,12 +1270,7 @@ export async function* volumeChangesBetween(
   for (let page = 0; page < maxPages; page++) {
     if (page > 0) await new Promise<void>((resolve) => setImmediate(resolve));
     const q = new URLSearchParams({ from, to, limit: String(VOLUME_DIFF_PAGE_LIMIT), ...(cursor ? { cursor } : {}) });
-    const r = await eachPage(() => {
-      const timeout = AbortSignal.timeout(30_000);
-      return callJson<{ changes?: VolumeChange[]; next_cursor?: string | null }>(volume, `${v(volume)}/diff?${q}`, {
-        signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
-      });
-    });
+    const r = await eachPage(() => callJson<{ changes?: VolumeChange[]; next_cursor?: string | null }>(volume, `${v(volume)}/diff?${q}`, { signal: within(30_000, opts.signal) }));
     for (const change of r.changes ?? []) {
       yield { ...change, path: strip(change.path), old_path: change.old_path ? strip(change.old_path) : null, before: change.before ?? null, after: change.after ?? null };
     }
@@ -1277,8 +1284,9 @@ export async function commitVolume(volume: DriveVolume): Promise<void> {
   await call(volume, `${v(volume)}/commit`, { method: 'POST', body: '{}' });
 }
 
-export async function getVolumeCommit(volume: DriveVolume, commitId: string): Promise<VolumeCommit> {
-  return callJson<VolumeCommit>(volume, `${v(volume)}/commits/${encodeURIComponent(commitId)}`);
+/** One commit. `signal` stops the call, as its 20 s timeout does. */
+export async function getVolumeCommit(volume: DriveVolume, commitId: string, opts: { signal?: AbortSignal } = {}): Promise<VolumeCommit> {
+  return callJson<VolumeCommit>(volume, `${v(volume)}/commits/${encodeURIComponent(commitId)}`, opts.signal ? { signal: within(CALL_TIMEOUT_MS, opts.signal) } : {});
 }
 
 /**

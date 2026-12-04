@@ -218,10 +218,13 @@ export const CONFIG_VERSION_HASH_MAX_BYTES = 64 * 1024 * 1024;
 /**
  * The most bytes of files one `GET /config/versions/:id` reads to diff, by the
  * sizes of both sides of each changed path in Platinum's diff between the
- * parent and the version, in byte order. A path whose two sizes together pass
- * {@link CONFIG_VERSION_DIFF_TEXT_MAX_BYTES}, or that does not fit in what is
- * left, is not read: `patch_omitted: "too_large"`, its status from that diff.
- * A later path that fits is still read. The hash's reads are not counted here.
+ * parent and the version, in byte order; it reads at most
+ * {@link CONFIG_VERSION_FILES_MAX} paths. A path whose two sizes together pass
+ * {@link CONFIG_VERSION_DIFF_TEXT_MAX_BYTES}, that does not fit in what is
+ * left, or that comes after that many paths are read, is not read:
+ * `patch_omitted: "too_large"`, its status from that diff. A later path that
+ * fits is still read while the count allows. The hash's reads are not counted
+ * here.
  */
 export const CONFIG_VERSION_DIFF_READ_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -229,8 +232,15 @@ export const CONFIG_VERSION_DIFF_READ_MAX_BYTES = 64 * 1024 * 1024;
 export const ConfigVersionEntrySchema = ConfigVersionSchema.extend({
   /** The version before it; null for the volume's first version. */
   parent_id: z.string().nullable(),
-  /** The paths it changed against `parent_id`, in byte order. */
+  /** The paths it changed against `parent_id`, in byte order. Empty when `paths_truncated`. */
   paths: z.array(z.string()),
+  /**
+   * True when the version changed more than one request reads: its changes
+   * fill more pages of the storage diff than a request reads, so `paths` is
+   * empty. Absent means false. A revert of such a version answers 400
+   * `config_change_too_large`.
+   */
+  paths_truncated: z.boolean().optional(),
 });
 export type ConfigVersionEntry = z.infer<typeof ConfigVersionEntrySchema>;
 
@@ -261,7 +271,8 @@ export type ConfigVersionFile = z.infer<typeof ConfigVersionFileSchema>;
  * One path a version changed against its parent. `patch`: the unified diff
  * (git's format, 3 lines of context); null with `patch_omitted`: `binary`, or
  * `too_large` for a file over {@link CONFIG_VERSION_DIFF_TEXT_MAX_BYTES}, a
- * file the diff does not read ({@link CONFIG_VERSION_DIFF_READ_MAX_BYTES}), a
+ * file the diff does not read ({@link CONFIG_VERSION_DIFF_READ_MAX_BYTES} and
+ * its count of paths), a
  * patch that does not fit in what is left of
  * {@link CONFIG_VERSION_DIFF_MAX_BYTES}, or a line diff that did not finish in
  * the detail's time budget. A file the diff does not read is never `binary`.

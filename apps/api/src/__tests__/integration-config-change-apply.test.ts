@@ -26,8 +26,8 @@
  * - The guard (a restore's scope): after `head_moved`, a guarded file the
  *   diff between `base` and the new head names answers 409; under "every
  *   config path", workspace content and a path `except` names do not count.
- * - The request's signal: once it aborted, no save is sent (the write path
- *   throws its reason), and the guard's diff in flight stops.
+ * - The request's signal: once it aborted, no save is sent; a read of the
+ *   checks in flight stops at once, and so does the guard's diff.
  *
  * - A change that removes the agents map, a path with a control character,
  *   a change over the import bounds, a file that leaves the import set, a
@@ -667,11 +667,10 @@ describe('the guard (a restore\'s scope)', () => {
 });
 
 describe("the request's signal", () => {
-  test('it aborts while the checks run: the write path throws its reason before the save; no plan is sent', async () => {
+  test('it aborts while the checks read: the held read stops at once, the write path throws, no plan is sent', async () => {
     const w = await workspace();
     const stop = new AbortController();
-    const reason = new Error('synthetic: the request answered at its deadline');
-    // The first listing at the base takes no signal: the gate holds it, and the checks go on once it opens.
+    // The gate holds the checks' first listing at the base (the compile's); every read before the save takes the signal.
     const gate = fake.gate(/^list /, { volume: w.volumeId });
     const mark = fake.writes.length;
     try {
@@ -681,9 +680,10 @@ describe("the request's signal", () => {
         () => 'rejected',
       );
       await untilHeld(() => gate.pending(), settled);
-      stop.abort(reason);
-      gate.release();
-      await expect(r).rejects.toBe(reason);
+      stop.abort(new Error('synthetic: the request answered at its deadline'));
+      // The held listing stopped with the signal, not with a release: none is left in flight.
+      expect(gate.pending()).toBe(0);
+      await expect(r).rejects.toMatchObject({ code: 'drive_storage_unavailable' });
       expect(writesSince(mark)).toEqual([]);
       expect(headOf(w)).toBe(V1);
     } finally {

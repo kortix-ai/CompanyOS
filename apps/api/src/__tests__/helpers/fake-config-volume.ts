@@ -10,6 +10,7 @@
  * `kortix.yaml/x`, or a listing of a missing folder), `409 not_a_file` (a read
  * of a folder), `409 not_a_directory` (a listing of a file), `400 bad_request`
  * (its path rule: a NUL byte, a path over 4,096 bytes, a name over 255 bytes).
+ * A stat of a folder answers its entry, `type: "dir"`.
  * A route or method this fake does not serve answers `501 fake_route_missing`,
  * never a 400: the reader takes a 400 as Platinum's path rule ("no such path"),
  * and a test could pass for that wrong reason.
@@ -27,9 +28,13 @@
  * sets the time itself, so a listed time never tells a change. A path in
  * `unsized` is listed with no size. With `pagesListings`, a listing answers as
  * Platinum pages it: every entry, folders included, in path order, `limit`
- * entries a page (1 to 10,000; 1,000 by default) after the path `cursor`
- * names. `listings` logs each listing answer: its path, version, `limit` and
- * how many entries it named.
+ * entries a page (1 to 10,000; 1,000 by default; `listPageMax` lowers the cap)
+ * after the path `cursor` names. `listings` logs each listing answer: its
+ * path, version, whether it was recursive, `limit` and how many entries it
+ * named. `emptyFolders` names folders (no leading `/`) that every version
+ * holds with nothing in them, as a sandbox's `mkdir` leaves them: a paged
+ * listing names each as an entry, and a stat answers it. The version routes'
+ * calls are `commits /`.
  *
  * Writes (the block upload of a config save, Platinum's P2.3 contract): `GET
  * /v1/volumes/:id` answers the head (the newest version); `POST …/files/upload`
@@ -59,6 +64,8 @@
  *
  * Production shapes: `dropAttribution` makes the version answers name no
  * `on_behalf_of` and no message (production Platinum stores neither yet);
+ * `dropParentIds` makes them name no `parent_id` (a Platinum that predates
+ * it: the reader asks the version list for the one before);
  * `listsNoMode` makes listings name no mode (a host whose gateway sends none)
  * while `GET …/files/stat` still names it, as `0o100000 | bits` (0o644 when
  * the version names none). `mergePending` answers every plan that names
@@ -121,6 +128,8 @@ export interface FakePlatinum {
   noopWhenUnchanged: boolean;
   /** True: version answers name no `on_behalf_of` and no message, as production Platinum. */
   dropAttribution: boolean;
+  /** True: version answers name no `parent_id`. */
+  dropParentIds: boolean;
   /** True: listings name no mode; the stat route still does. */
   listsNoMode: boolean;
   /** True: a plan that names `base_id` answers `409 head_moved` with `merge_pending: true`. */
@@ -139,8 +148,12 @@ export interface FakePlatinum {
   diffPageMax: number;
   /** True: listings answer as Platinum pages them (folders included, path order, `limit` and `cursor`). */
   pagesListings: boolean;
-  /** Every listing answer, in order: the path and version it named, the `limit` it asked, and how many entries it answered. */
-  listings: Array<{ path: string; at: string | null; limit: number | null; entries: number }>;
+  /** The most entries one paged listing page holds (Platinum's cap: 10,000). */
+  listPageMax: number;
+  /** Every listing answer, in order: the path and version it named, whether it was recursive, the `limit` it asked, and how many entries it answered. */
+  listings: Array<{ path: string; at: string | null; recursive: boolean; limit: number | null; entries: number }>;
+  /** Empty folders every version holds (no leading `/`), named by paged listings and by stats. */
+  emptyFolders: string[];
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -174,6 +187,7 @@ function commitsAnswer(
   onBehalfOf: FakePlatinum['onBehalfOf'],
   messages: FakePlatinum['messages'],
   dropAttribution = false,
+  dropParentIds = false,
 ): Response {
   const commit = (i: number) => ({
     id: ids[i]!,
@@ -182,7 +196,7 @@ function commitsAnswer(
     on_behalf_of: dropAttribution ? null : (onBehalfOf.get(ids[i]!) ?? null),
     message: dropAttribution ? null : (messages.get(ids[i]!) ?? null),
     created_at: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(),
-    parent_id: i > 0 ? ids[i - 1]! : null,
+    ...(dropParentIds ? {} : { parent_id: i > 0 ? ids[i - 1]! : null }),
   });
   if (id !== undefined) {
     const i = ids.indexOf(id);
@@ -220,12 +234,23 @@ export function fakePlatinum(): FakePlatinum {
   /** Upload id → the answer a repeated commit call gets (the upload ended). */
   const ended = new Map<string, () => Response>();
   const commitFaults: Array<{ status: number; code: string; land: boolean; after?: (volumeId: string) => void }> = [];
-  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, opensByName: false, pairsRenames: false, pagesListings: false };
+  const knobs = {
+    noopWhenUnchanged: false,
+    dropAttribution: false,
+    dropParentIds: false,
+    listsNoMode: false,
+    mergePending: false,
+    opensByName: false,
+    pairsRenames: false,
+    pagesListings: false,
+  };
   const DIFF_PAGE_MAX = 10_000;
-  const counts = { diffPageMax: DIFF_PAGE_MAX };
+  const LIST_PAGE_MAX = 10_000;
+  const counts = { diffPageMax: DIFF_PAGE_MAX, listPageMax: LIST_PAGE_MAX };
   const listings: FakePlatinum['listings'] = [];
   /** Changes every diff answer adds to the ones it computes. */
   const diffAlso: DiffChange[] = [];
+  const emptyFolders: string[] = [];
   /** Volume name → the id `opensByName` gave it. */
   const named = new Map<string, string>();
   let createdSeq = 0;
@@ -446,7 +471,8 @@ export function fakePlatinum(): FakePlatinum {
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
     const [, , , volumeId, ...rest] = url.pathname.split('/').map(decodeURIComponent); // /v1/volumes/<id>/…
     const joined = rest.join('/');
-    const route = joined === 'files/content' ? 'content' : joined === 'files' ? 'list' : joined === 'files/stat' ? 'stat' : joined === 'diff' ? 'diff' : 'other';
+    const route =
+      joined === 'files/content' ? 'content' : joined === 'files' ? 'list' : joined === 'files/stat' ? 'stat' : joined === 'diff' ? 'diff' : rest[0] === 'commits' ? 'commits' : 'other';
     const path = url.searchParams.get('path') ?? '/';
     const call = `${route} ${path}`;
     calls.push(call);
@@ -464,7 +490,7 @@ export function fakePlatinum(): FakePlatinum {
     if (!versions) return refuse(404, 'volume_not_found');
     const written = upload(volumeId!, rest, method, body);
     if (written) return await written;
-    if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams, onBehalfOf, messages, knobs.dropAttribution);
+    if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams, onBehalfOf, messages, knobs.dropAttribution, knobs.dropParentIds);
     if (rest[0] === 'diff' && rest.length === 1 && method === 'GET') return diff(volumeId!, url.searchParams);
     const at = url.searchParams.get('at') ?? '';
     const files = versions.get(at);
@@ -474,7 +500,12 @@ export function fakePlatinum(): FakePlatinum {
     if (route === 'stat') {
       const name = path.replace(/^\//, '');
       const body = files.get(name);
-      if (body === undefined) return refuse(404, 'path_not_found');
+      if (body === undefined) {
+        // As Platinum: a folder is an entry of the version's index too.
+        const folder = emptyFolders.some((f) => f === name || f.startsWith(`${name}/`)) || [...files.keys()].some((p) => p.startsWith(`${name}/`));
+        if (!name || !folder) return refuse(404, 'path_not_found');
+        return Response.json({ path: `/${name}`, type: 'dir', size: 0, mtime: LISTED_MTIME, mode: 0o40755, uid: 0, gid: 0, symlink_target: null, version: null, commit_id: at });
+      }
       const bits = modesAt.get(at)?.get(name) ?? modes.get(name) ?? 0o644;
       return Response.json({ path: `/${name}`, type: 'file', size: size(body), mtime: LISTED_MTIME, mode: 0o100000 | bits, uid: 0, gid: 0, symlink_target: null, version: null, commit_id: at });
     }
@@ -499,7 +530,7 @@ export function fakePlatinum(): FakePlatinum {
           return { path: `/${p}`, type: 'file', ...(unsized.has(p) ? {} : { size: size(body) }), mtime: LISTED_MTIME, ...(mode !== undefined ? { mode } : {}) };
         });
       const asked = url.searchParams.get('limit');
-      const logged = { path, at, limit: asked === null ? null : Number(asked) };
+      const logged = { path, at, recursive, limit: asked === null ? null : Number(asked) };
       if (!knobs.pagesListings) {
         listings.push({ ...logged, entries: entries.length });
         return Response.json({ entries, next_cursor: null });
@@ -510,9 +541,13 @@ export function fakePlatinum(): FakePlatinum {
         const segments = p.slice(under.length).split('/').slice(0, -1);
         for (let depth = 1; depth <= (recursive ? segments.length : Math.min(1, segments.length)); depth++) folders.add(`/${under}${segments.slice(0, depth).join('/')}`);
       }
+      for (const empty of emptyFolders.filter((f) => f.startsWith(under))) {
+        const segments = empty.slice(under.length).split('/');
+        for (let depth = 1; depth <= (recursive ? segments.length : 1); depth++) folders.add(`/${under}${segments.slice(0, depth).join('/')}`);
+      }
       const byPath = (a: { path: string }, b: { path: string }) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
       const all = [...entries, ...[...folders].map((folderPath) => ({ path: folderPath, type: 'dir', size: 0, mtime: LISTED_MTIME }))].sort(byPath);
-      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 1_000, 1), 10_000);
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 1_000, 1), counts.listPageMax);
       const cursor = url.searchParams.get('cursor');
       const rest = cursor ? all.filter((e) => byPath(e, { path: cursor }) > 0) : all;
       const page = rest.slice(0, limit);
@@ -557,6 +592,12 @@ export function fakePlatinum(): FakePlatinum {
     set dropAttribution(value: boolean) {
       knobs.dropAttribution = value;
     },
+    get dropParentIds() {
+      return knobs.dropParentIds;
+    },
+    set dropParentIds(value: boolean) {
+      knobs.dropParentIds = value;
+    },
     get listsNoMode() {
       return knobs.listsNoMode;
     },
@@ -587,6 +628,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.opensByName = value;
     },
     diffAlso,
+    emptyFolders,
     get pairsRenames() {
       return knobs.pairsRenames;
     },
@@ -601,6 +643,12 @@ export function fakePlatinum(): FakePlatinum {
     },
     get pagesListings() {
       return knobs.pagesListings;
+    },
+    get listPageMax() {
+      return counts.listPageMax;
+    },
+    set listPageMax(value: number) {
+      counts.listPageMax = value;
     },
     set pagesListings(value: boolean) {
       knobs.pagesListings = value;
@@ -665,13 +713,16 @@ export function fakePlatinum(): FakePlatinum {
       commitFaults.length = 0;
       knobs.noopWhenUnchanged = false;
       knobs.dropAttribution = false;
+      knobs.dropParentIds = false;
       knobs.listsNoMode = false;
       knobs.mergePending = false;
       knobs.opensByName = false;
       knobs.pairsRenames = false;
       knobs.pagesListings = false;
       counts.diffPageMax = DIFF_PAGE_MAX;
+      counts.listPageMax = LIST_PAGE_MAX;
       diffAlso.length = 0;
+      emptyFolders.length = 0;
       commitHold = null;
     },
   };

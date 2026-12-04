@@ -11,7 +11,7 @@
  *   a write for certain: only its side to write is read. A folder change is no
  *   path to restore; a move is two; workspace content is left as it is. A
  *   given path the diff does not name is never read: equal at both (`noop`),
- *   or at neither (400 `config_path_not_found`), by the head's listing. A
+ *   or at neither (400 `config_path_not_found`), by one stat at the head. A
  *   file whose bytes are equal at one size (a mode change alone) is neither
  *   written nor counted as a write.
  * - A restore's message names how many paths it restores, never which.
@@ -19,14 +19,16 @@
  *   a config file another write adds or moves answers 409, and so does a mode
  *   change alone of a path it names; no file but the change's own is read.
  * - Platinum's diff is read in pages of 10,000 changes, at most 10 pages:
- *   changes that fill more answer 400 `config_change_too_large` on every
- *   route, before any file read, nothing saved. A page Platinum answers 409
+ *   changes that fill more answer 400 `config_change_too_large` on a restore
+ *   and a revert, before any file read, nothing saved; the list and the
+ *   detail show that version with `paths_truncated`. A page Platinum answers 409
  *   `index_pending` is asked again. A change it names that cannot be read (a
  *   rename with no old path, a file with no size): 503 `diff_invalid`, before
  *   any file read, nothing saved.
  * - The request deadline (a fake clock): at the 503 `request_deadline`, the
- *   reads of a detail, a restore and a revert, and a restore's guard diff,
- *   stop; no save is sent after it. The next detail reads the version again.
+ *   reads of a detail, a restore and a revert, a restore's guard diff, and
+ *   the write path's reads before its save, stop; no save is sent after it.
+ *   The next detail reads the version again.
  * - The detail lists the version in pages of `CONFIG_VERSION_FILES_MAX` + 1
  *   entries and stops one file past that bound (`files_truncated`): a config
  *   of more than 10,000 files is listed no further, and the parent is never
@@ -54,6 +56,7 @@ const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { fakePlatinum, workspaceWithVolume, LISTED_MTIME } = await import('./helpers/fake-config-volume');
+const { settledOnFakeClock, untilOnFakeClock } = await import('./helpers/fake-clock');
 type DiffChange = import('./helpers/fake-config-volume').DiffChange;
 const { RequestDeadlineHTTPException } = await import('../middleware/request-deadline');
 const service = await import('../projects/config-versions/service');
@@ -92,24 +95,24 @@ const fake = fakePlatinum();
 const created: string[] = [];
 let labels = 0;
 
-/** Yields an immediate at a time (no clock) until the gate holds `n` Platinum calls, or a request answered without waiting. */
+/** Waits on the fake clock (`untilOnFakeClock`) until the gate holds `n` Platinum calls, or a request answered without waiting. */
 async function untilHeld(gate: { pending: () => number }, n: number, requests: Array<Promise<unknown>>): Promise<void> {
   let answered = false;
   const done = () => {
     answered = true;
   };
   for (const request of requests) void request.then(done, done);
-  while (gate.pending() < n && !answered) await new Promise((resolve) => setImmediate(resolve));
+  await untilOnFakeClock(() => gate.pending() >= n || answered);
   expect(gate.pending()).toBe(n);
 }
 
-/** The promise of the first call `spy` passed through: the work a request's deadline left running, to its end. */
+/** The outcome of the first call `spy` passed through: the work a request's deadline left running, to its end (on the fake clock). */
 async function firstCall(spy: { mock: { results: Array<{ value: unknown }> } }): Promise<unknown> {
   for (let turn = 0; !spy.mock.results[0]; turn++) {
     if (turn === 1_000) throw new Error('the route never called the service');
     await new Promise((resolve) => setImmediate(resolve));
   }
-  return spy.mock.results[0]!.value;
+  return settledOnFakeClock(spy.mock.results[0]!.value as Promise<unknown>);
 }
 
 beforeAll(() => {
@@ -505,7 +508,7 @@ describe('revert: a path the head changed since', () => {
 });
 
 describe("Platinum's diff: its page bound, an index being built, a change it cannot read", () => {
-  test('changes that fill more than 10 diff pages: 400 config_change_too_large on restore, revert, detail and list after the tenth page; no file read, nothing saved', async () => {
+  test('changes that fill more than 10 diff pages: restore and revert answer 400 config_change_too_large, the detail and the list 200 with paths_truncated, each after the tenth page; no diff read of a file, nothing saved', async () => {
     // 21 changed files and 2 a page: the eleventh page is never asked.
     const w = await workspace({ [V(1)]: { ...BASE, ...many('paged', 21, 'A\n') }, [V(2)]: { ...BASE, ...many('paged', 21, 'B\n') } });
     fake.diffPageMax = 2;
@@ -517,12 +520,23 @@ describe("Platinum's diff: its page bound, an index being built, a change it can
     ];
     const answers: Array<Record<string, unknown>> = [];
     for (const [name, method, path, body] of requests) {
+      // Each request reads the version's changes itself: nothing is kept from the one before.
+      resetConfigVersionMemo();
       w.mark();
       const r = await w.call(method, path, body);
-      answers.push({ name, status: r.status, code: r.body?.code, diffPages: w.diffCalls().length, reads: w.fileReads().length, plans: w.plans().length });
+      const truncated = r.body?.version?.paths_truncated ?? r.body?.versions?.find((v: { id: string }) => v.id === V(2))?.paths_truncated;
+      const paged = w.fileReads((path) => path.startsWith('/paged/')).length;
+      answers.push({ name, status: r.status, code: r.body?.code ?? null, truncated: truncated ?? null, diff: r.body?.diff ?? null, diffPages: w.diffCalls().length, paged, plans: w.plans().length });
     }
-    const refused = { status: 400, code: 'config_change_too_large', diffPages: 10, reads: 0, plans: 0 };
-    expect(answers).toEqual(requests.map(([name]) => ({ name, ...refused })));
+    const refused = { status: 400, code: 'config_change_too_large', truncated: null, diff: null, diffPages: 10, paged: 0, plans: 0 };
+    const shown = { status: 200, code: null, truncated: true, diffPages: 10, plans: 0 };
+    expect(answers).toEqual([
+      { name: 'restore', ...refused },
+      { name: 'revert', ...refused },
+      // The detail hashes the 21 files it lists, one read each, and reads none for its diff, which is empty.
+      { name: 'detail', ...shown, diff: [], paged: 21 },
+      { name: 'list', ...shown, diff: null, paged: 0 },
+    ]);
     expect(w.head()).toBe(V(2));
   });
 
@@ -589,7 +603,7 @@ describe('the request deadline (a fake clock)', () => {
         const first = w.call('GET', `/config/versions/${V(2)}`);
         await untilHeld(gate, held, [first]);
         jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
-        const answered = await first;
+        const answered = await settledOnFakeClock(first);
         // Read before the gate opens: a held call that did not stop is still held.
         atDeadline.push({ phase, status: answered.status, code: answered.body.code, stillHeld: gate.pending() });
       } finally {
@@ -601,14 +615,14 @@ describe('the request deadline (a fake clock)', () => {
       // Nothing is kept yet: the detail's first diff call asks the paths the version changed.
       await stopAt('changed paths', /^diff /, 1);
       // The list keeps those paths: the detail's one diff call is then the one of the two sides.
-      expect((await w.call('GET', '/config/versions')).status).toBe(200);
+      expect((await settledOnFakeClock(w.call('GET', '/config/versions'))).status).toBe(200);
       await stopAt('listing', /^list \/$/, 1);
       await stopAt('sides', /^diff /, 1);
       // The hashes of the two files under held/.
       await stopAt('file reads', /^content \/held\//, 2);
       expect(atDeadline).toEqual(['changed paths', 'listing', 'sides', 'file reads'].map((phase) => ({ phase, status: 503, code: 'request_deadline', stillHeld: 0 })));
       w.mark();
-      const next = await w.call('GET', `/config/versions/${V(2)}`);
+      const next = await settledOnFakeClock(w.call('GET', `/config/versions/${V(2)}`));
       expect(next.status).toBe(200);
       expect(next.body.diff.map((d: { path: string; patch: string | null }) => [d.path, d.patch !== null])).toEqual([
         ['held/a.md', true],
@@ -633,7 +647,7 @@ describe('the request deadline (a fake clock)', () => {
       const first = w.call('POST', '/config/restore', { version: V(1) });
       await untilHeld(gate, 6, [first]);
       jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
-      const answered = await first;
+      const answered = await settledOnFakeClock(first);
       expect({ status: answered.status, code: answered.body.code }).toEqual({ status: 503, code: 'request_deadline' });
       const heldAfterDeadline = gate.pending();
       gate.release();
@@ -660,7 +674,7 @@ describe('the request deadline (a fake clock)', () => {
       await untilHeld(gate, 2, [first]);
       expect(w.fileReads().map((read) => read.at)).toEqual([V(1), V(1)]);
       jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
-      const answered = await first;
+      const answered = await settledOnFakeClock(first);
       expect({ status: answered.status, code: answered.body.code }).toEqual({ status: 503, code: 'request_deadline' });
       const heldAfterDeadline = gate.pending();
       gate.release();
@@ -690,7 +704,7 @@ describe('the request deadline (a fake clock)', () => {
       const first = w.call('POST', '/config/restore', { version: V(1), paths: ['docs/a.md'] });
       await untilHeld(guardDiff, 1, [first]);
       jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
-      const answered = await first;
+      const answered = await settledOnFakeClock(first);
       expect({ status: answered.status, code: answered.body.code }).toEqual({ status: 503, code: 'request_deadline' });
       const heldAfterDeadline = guardDiff.pending();
       hold.gate!.release();
@@ -704,18 +718,50 @@ describe('the request deadline (a fake clock)', () => {
     }
   });
 
+  test("a change: at the 503 the write path's reads before its save stop (the stat at the base, the compile's listing), and nothing is saved", async () => {
+    const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
+    const submit = spyOn(service, 'submitConfigChange');
+    const change = { files: [{ path: 'docs/a.md', content: 'A3\n' }], removes: [], base: V(2), message: 'An edit.' };
+    jest.useFakeTimers();
+    try {
+      const atDeadline: Array<Record<string, unknown>> = [];
+      for (const [phase, match] of [['stat', /^stat /], ['listing', /^list /]] as const) {
+        submit.mockClear();
+        const gate = fake.gate(match, { volume: w.volumeId });
+        try {
+          w.mark();
+          const first = w.call('POST', '/config/changes', change);
+          await untilHeld(gate, 1, [first]);
+          jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
+          const answered = await settledOnFakeClock(first);
+          // Read before the gate opens: a held call that did not stop is still held.
+          atDeadline.push({ phase, status: answered.status, code: answered.body.code, stillHeld: gate.pending() });
+          gate.release();
+          await expect(firstCall(submit)).rejects.toThrow();
+        } finally {
+          gate.release();
+        }
+      }
+      expect(atDeadline).toEqual(['stat', 'listing'].map((phase) => ({ phase, status: 503, code: 'request_deadline', stillHeld: 0 })));
+      expect({ plans: w.plans().length, head: w.head() }).toEqual({ plans: 0, head: V(2) });
+    } finally {
+      jest.useRealTimers();
+      submit.mockRestore();
+    }
+  });
+
   test('a change: the write path checks the deadline before its save; a save it reaches after the 503 is never sent', async () => {
     const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
     const submit = spyOn(service, 'submitConfigChange');
     jest.useFakeTimers();
-    // The write path's listing at the base takes no signal: the gate holds it past the deadline, and the checks go on once it opens.
-    const gate = fake.gate(/^list /, { volume: w.volumeId });
+    // The last read before the save, held past the deadline as a read that ignores its signal: the checks go on once it opens.
+    const gate = fake.gate(/^content \/kortix\.yaml$/, { volume: w.volumeId, ignoreAbort: true });
     try {
       w.mark();
       const first = w.call('POST', '/config/changes', { files: [{ path: 'docs/a.md', content: 'A3\n' }], removes: [], base: V(2), message: 'An edit.' });
       await untilHeld(gate, 1, [first]);
       jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
-      const answered = await first;
+      const answered = await settledOnFakeClock(first);
       expect({ status: answered.status, code: answered.body.code }).toEqual({ status: 503, code: 'request_deadline' });
       gate.release();
       await expect(firstCall(submit)).rejects.toBeInstanceOf(RequestDeadlineHTTPException);
@@ -744,8 +790,8 @@ describe('detail: what it keeps', () => {
     // Page 1: the folders agents/ and many/, and 999 files. Page 2 holds the 1,000th and the 1,001st file: the listing stops there. The parent is never listed.
     const page = CONFIG_VERSION_FILES_MAX + 1;
     expect(w.listings()).toEqual([
-      { path: '/', at: V(2), limit: page, entries: page },
-      { path: '/', at: V(2), limit: page, entries: 5 },
+      { path: '/', at: V(2), recursive: true, limit: page, entries: page },
+      { path: '/', at: V(2), recursive: true, limit: page, entries: 5 },
     ]);
   });
 
@@ -760,7 +806,7 @@ describe('detail: what it keeps', () => {
     expect(r.body.files_truncated).toBe(true);
     expect(r.body.files.map((f: { path: string }) => f.path)).toEqual(Object.keys(tiny).slice(0, CONFIG_VERSION_FILES_MAX));
     expect(r.body.diff).toEqual([{ path: 'zz/changed.md', status: 'added', patch: expect.stringContaining('+Changed.'), patch_omitted: null }]);
-    expect(w.listings()).toEqual([{ path: '/', at: V(2), limit: CONFIG_VERSION_FILES_MAX + 1, entries: CONFIG_VERSION_FILES_MAX + 1 }]);
+    expect(w.listings()).toEqual([{ path: '/', at: V(2), recursive: true, limit: CONFIG_VERSION_FILES_MAX + 1, entries: CONFIG_VERSION_FILES_MAX + 1 }]);
     // One read per file it shows (its hash), one for the diff: at the version, and no file past the first page.
     const reads = w.fileReads();
     expect(reads).toHaveLength(CONFIG_VERSION_FILES_MAX + 1);

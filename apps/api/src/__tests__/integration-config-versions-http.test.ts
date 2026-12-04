@@ -11,7 +11,11 @@
  *
  * - Reads hide a path by the scope at the head AND at the version read (and
  *   its parent): OUT never sees the V1 paths in the detail of V1 or V2 or in
- *   the list, nor the head paths; IN and OWNER see them.
+ *   the list, nor the head paths; IN and OWNER see them. The scope reads each
+ *   config by its manifest alone: OUT's list lists no folder recursively and
+ *   reads no file but `kortix.yaml`, and each compile lists a folder in at
+ *   most `CONFIG_LIST_MAX_PAGES` pages (past them OUT sees none of that
+ *   version's paths).
  * - Writes that touch a hidden path answer 404 naming no path; a restore of
  *   every path leaves hidden paths out.
  * - IAM: a member without `project.file.read` reads and writes nothing; a
@@ -19,6 +23,11 @@
  *   names `project.config.automerge` under a bound role that lacks it gets
  *   409 `config_change_needs_review`; an agent without `project.gitops.read`
  *   gets 403 `session_repository_access_denied`.
+ * - The repository gate of an agent session stored without repository access
+ *   reads the head config again: a grant that now allows it lets the session
+ *   read. When the head has no stored compile, the gate's compile lists each
+ *   folder in at most `CONFIG_LIST_MAX_PAGES` pages: past them the stored
+ *   answer stands (403) until a full compile of the head is stored.
  * - A restore whose already-equal path another write moves before the save:
  *   409 `config_conflict`, nothing saved. A path hidden from the caller that
  *   another write moves does not stop a restore of every path, and no answer
@@ -46,8 +55,12 @@ const { insertIntoView } = await import('./helpers/compat-views');
 const { seedProject } = await import('./helpers/integration-fixtures');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
 const { resetConfigVersionMemo } = await import('../projects/config-versions/service');
+const { CONFIG_LIST_MAX_PAGES, findConfigVolume } = await import('../projects/config-volume');
+const { compileConfigVersion } = await import('../projects/config-volume/compiled');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
+/** The fake's default cap of entries a listing page holds. */
+const LIST_PAGE_CAP = 10_000;
 const [V1, V2, V3] = [V(1), V(2), V(3)];
 const skill = `---\nname: notes\ndescription: Keep private notes.\n---\nBody.\n`;
 const AGENT_PERMS = '[project.read, project.file.read, project.file.write, project.gitops.read, project.gitops.push, project.config.automerge]';
@@ -246,6 +259,48 @@ describe('reads hide a path by the scope at the version, not only at the head', 
   });
 });
 
+describe('the scope reads each config by its manifest, never the whole tree', () => {
+  test("OUT's list: no recursive listing at any version, and no file read but kortix.yaml (no SKILL.md)", async () => {
+    const w = await workspace();
+    const seeded = new Set([V1, V2, V3]);
+    const [listed, read] = [fake.listings.length, fake.reads.length];
+    const out = await w.call('OUT', 'GET', '/config/versions');
+    expect(out.status).toBe(200);
+    const listings = fake.listings.slice(listed).filter((l) => l.at !== null && seeded.has(l.at));
+    const files = fake.reads.slice(read).filter((r) => r.route === 'content' && r.at !== null && seeded.has(r.at));
+    expect(listings.length).toBeGreaterThan(0);
+    expect(listings.filter((l) => l.recursive)).toEqual([]);
+    expect([...new Set(files.map((r) => r.path))]).toEqual(['/kortix.yaml']);
+  });
+
+  test(`a root that fills more than ${CONFIG_LIST_MAX_PAGES} listing pages: each compile of the scope stops after ${CONFIG_LIST_MAX_PAGES} pages, and OUT sees no path of those versions (fail closed); OWNER sees them`, async () => {
+    const w = await workspace();
+    // 2 entries a page: each version's root (its files' folders and 25 empty folders) fills more than 10 pages.
+    fake.pagesListings = true;
+    fake.listPageMax = 2;
+    fake.emptyFolders.push(...Array.from({ length: 25 }, (_, i) => `e${String(i).padStart(2, '0')}`));
+    try {
+      const listed = fake.listings.length;
+      const out = await w.call('OUT', 'GET', '/config/versions');
+      expect(out.status).toBe(200);
+      expect(out.body.versions.map((v: { id: string; paths: string[] }) => [v.id, v.paths])).toEqual([
+        [V3, []],
+        [V2, []],
+        [V1, []],
+      ]);
+      const pages = new Map<string, number>();
+      for (const l of fake.listings.slice(listed)) if (l.at && [V1, V2, V3].includes(l.at)) pages.set(l.at, (pages.get(l.at) ?? 0) + 1);
+      expect(Object.fromEntries(pages)).toEqual({ [V1]: CONFIG_LIST_MAX_PAGES, [V2]: CONFIG_LIST_MAX_PAGES, [V3]: CONFIG_LIST_MAX_PAGES });
+      const owner = await w.call('OWNER', 'GET', '/config/versions');
+      expect(owner.body.versions.find((v: { id: string }) => v.id === V3).paths).toEqual(['agents/writer.md', 'docs/guide.md']);
+    } finally {
+      fake.pagesListings = false;
+      fake.listPageMax = LIST_PAGE_CAP;
+      fake.emptyFolders.length = 0;
+    }
+  });
+});
+
 describe('writes respect the scope', () => {
   test('OUT: a change, a restore and a revert that touch a hidden path answer 404 naming no path; nothing saved', async () => {
     const w = await workspace();
@@ -321,6 +376,51 @@ describe('IAM', () => {
     expect(r.status).toBe(403);
     expect(r.body).toMatchObject({ code: 'session_repository_access_denied' });
     expect(w.head()).toBe(V3);
+  });
+});
+
+describe("an agent session's repository gate reads the head config within the listing bound", () => {
+  const PERMS = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push', 'project.config.automerge'];
+  /** The listings at the head since `from`, as [path, recursive]. */
+  const headListings = (from: number) => fake.listings.slice(from).filter((l) => l.at === V3).map((l) => [l.path, l.recursive]);
+
+  test("a session stored without repository access whose agent's grant now allows it: the gate reads the head config and lets it read (200)", async () => {
+    const w = await workspace();
+    // As a session created before its agent's grant named project.gitops.read.
+    const { secret } = await agentSession(w.accountId, w.projectId, w.ownerId, 'free', PERMS, { repository_access: false });
+    clearAuthorizeCaches();
+    const from = fake.listings.length;
+    const r = await w.callWith(secret, 'GET', '/config/versions?limit=1');
+    expect(r.status).toBe(200);
+    expect(headListings(from)).toContainEqual(['/', false]);
+  });
+
+  test(`the same session on a head whose folder fills more than ${CONFIG_LIST_MAX_PAGES} listing pages and has no stored compile: the gate stops after ${CONFIG_LIST_MAX_PAGES} pages and the stored answer stands (403); once a full compile of the head is stored, the gate reads it with no listing (200)`, async () => {
+    const w = await workspace();
+    const { secret } = await agentSession(w.accountId, w.projectId, w.ownerId, 'free', PERMS, { repository_access: false });
+    clearAuthorizeCaches();
+    // 2 entries a page: the head's root (4 entries and 25 empty folders) fills 15 pages.
+    fake.pagesListings = true;
+    fake.listPageMax = 2;
+    fake.emptyFolders.push(...Array.from({ length: 25 }, (_, i) => `e${String(i).padStart(2, '0')}`));
+    try {
+      const from = fake.listings.length;
+      const refused = await w.callWith(secret, 'GET', '/config/versions?limit=1');
+      expect(headListings(from)).toEqual(Array.from({ length: CONFIG_LIST_MAX_PAGES }, () => ['/', false]));
+      expect(refused.status).toBe(403);
+      expect(refused.body).toMatchObject({ code: 'session_repository_access_denied' });
+      // Another reader of the head (a session start, the publish after a save) runs the full compile and stores it.
+      const cv = (await findConfigVolume(w.projectId))!;
+      await compileConfigVersion(cv, V3, { manifestPath: 'kortix.yaml' });
+      const next = fake.listings.length;
+      const allowed = await w.callWith(secret, 'GET', '/config/versions?limit=1');
+      expect(allowed.status).toBe(200);
+      expect(headListings(next)).toEqual([]);
+    } finally {
+      fake.pagesListings = false;
+      fake.listPageMax = LIST_PAGE_CAP;
+      fake.emptyFolders.length = 0;
+    }
   });
 });
 

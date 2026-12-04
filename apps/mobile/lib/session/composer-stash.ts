@@ -41,4 +41,31 @@ export function takeComposerStash(key: string): ComposerStash | null {
 export function clearComposerStashes(): void {
   generation += 1;
   stashes.clear();
+  inFlight.clear();
+}
+
+/** A send that was still in flight when its composer unmounted: what to put back if it fails. */
+export interface InFlightSend {
+  text: string;
+  stash: ComposerStash;
+}
+
+// replica-local: sends of composers that left their thread, until each settles.
+const inFlight = new Map<string, InFlightSend>();
+
+/** The composer left while its send was in flight: hold its content until the send settles. */
+export function holdInFlight(key: string, send: InFlightSend): void {
+  inFlight.set(key, send);
+}
+
+/**
+ * The send settled. Returns what to put back for a failure after the
+ * composer left; null when the composer was still mounted or it succeeded.
+ */
+export function settleInFlight(key: string, ok: boolean): InFlightSend | null {
+  const held = inFlight.get(key) ?? null;
+  inFlight.delete(key);
+  if (!held || ok) return null;
+  if (!stashes.has(key)) stashComposer(key, held.stash);
+  return held;
 }

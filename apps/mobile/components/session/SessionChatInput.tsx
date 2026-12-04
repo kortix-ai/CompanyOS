@@ -30,8 +30,25 @@ import { Icon } from '@/components/ui/icon';
 import type { SessionPromptPart } from '@kortix/sdk';
 import { serializePromptWithPastes, splitPastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
-import { composerStashGeneration, stashComposer, takeComposerStash } from '@/lib/session/composer-stash';
-import { clearComposerDraftIfSent } from '@/stores/composer-draft-store';
+import {
+  composerStashGeneration,
+  holdInFlight,
+  settleInFlight,
+  stashComposer,
+  takeComposerStash,
+} from '@/lib/session/composer-stash';
+import { clearComposerDraftIfSent, readComposerDraft, scheduleComposerDraftWrite } from '@/stores/composer-draft-store';
+
+/**
+ * A send of a composer that already left its thread settled. A failure puts
+ * the text back as the thread's draft (unless a newer one was typed); the
+ * tiles and files wait in the stash (`settleInFlight`).
+ */
+function settleLeftSend(key: string | null, ok: boolean): void {
+  if (!key) return;
+  const held = settleInFlight(key, ok);
+  if (held && !readComposerDraft(key).trim()) scheduleComposerDraftWrite(key, held.text);
+}
 import { planComposerSend } from '@/lib/session/send-plan';
 import { uploadErrorMessage } from '@/lib/session/composer-uploads';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -276,8 +293,9 @@ function SessionChatInputImpl({
   // Leaving the thread keeps its tiles and staged files for a return.
   const stagedRef = useRef({ pastes: pasted.pastes, files: attachments.files });
   stagedRef.current = { pastes: pasted.pastes, files: attachments.files };
-  // A send still in flight when the thread is left counts as sent: its text,
-  // tiles and files are not kept for a return (the send delivers them).
+  // A send still in flight when the thread is left: a return finds an empty
+  // composer (no second send), and the content is held until the send
+  // settles; a failure puts it back (`settleLeftSend`).
   useEffect(() => {
     return () => {
       if (!draftKey) return;
@@ -287,6 +305,7 @@ function SessionChatInputImpl({
         return;
       }
       clearComposerDraftIfSent(draftKey, submitting);
+      holdInFlight(draftKey, { text: submitting, stash: stagedRef.current });
     };
   }, [draftKey, stashGeneration]);
   // The parent keeps the draft across an unmount (a question card): it gets the tiles inline.
@@ -491,11 +510,15 @@ function SessionChatInputImpl({
       try {
         inFlightTextRef.current = text;
         await onEnqueue(outgoing, options, trackedMentions);
+        settleLeftSend(draftKey, true);
         setText('');
         pasted.clear();
         mention.reset();
         skill.reset();
-      } catch { /* The queue handler reports the refusal. */ } finally {
+      } catch {
+        // The queue handler reports the refusal.
+        settleLeftSend(draftKey, false);
+      } finally {
         inFlightTextRef.current = null;
       }
       return;
@@ -520,11 +543,13 @@ function SessionChatInputImpl({
       sent = await attachments.takeForSend();
     } catch (err) {
       toast.error(uploadErrorMessage(err));
+      settleLeftSend(draftKey, false);
       setPreparing(false);
       return;
     } finally {
       inFlightTextRef.current = null;
     }
+    settleLeftSend(draftKey, true);
     setPreparing(false);
     setText('');
     pasted.clear();

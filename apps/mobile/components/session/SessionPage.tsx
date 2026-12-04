@@ -2811,10 +2811,10 @@ function QueuePanel({
         accessibilityLabel={`${headerLabel}. ${expanded ? 'Hide' : 'Show'} queued messages`}
         className="w-full justify-start rounded-none pl-3 pr-4"
       >
-        <Text variant="small" className="leading-5">
+        <Text variant="small" className="text-sm leading-5">
           {headerLabel}
         </Text>
-        <Text variant="muted" numberOfLines={1} className="flex-1">
+        <Text variant="muted" numberOfLines={1} className="flex-1 text-sm text-muted-foreground">
           {expanded ? '' : preview}
         </Text>
         {expanded ? (

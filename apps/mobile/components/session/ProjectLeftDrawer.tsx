@@ -1024,6 +1024,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   }, [needsYouSessions]);
   const onListLayout = useCallback((event: LayoutChangeEvent) => {
     listHeightRef.current = event.nativeEvent.layout.height;
+    // No viewability report a frame after layout: no list row shows (the
+    // header fills the screen), which the reveal reads as "none visible".
+    requestAnimationFrame(() => {
+      if (visibleKeysRef.current === null) visibleKeysRef.current = new Set();
+      revealOnLayoutRef.current();
+    });
   }, []);
   const revealActiveRow = useCallback(() => {
     const { active, parent } = activeIdsRef.current;

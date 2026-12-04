@@ -2,21 +2,16 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   AT_END_PX,
-  BOTTOM_GAP_PX,
   CHEVRON_PX,
   GLIDE_MIN_PX,
   QUEUED_TURN_GAP_PX,
   TURN_GAP_PX,
-  TURN_TOP_OFFSET,
-  anchorSpan,
   chevronVisible,
   distanceFromEnd,
   extentShortfall,
   isAtEnd,
   momentumFollows,
   nextFollow,
-  pickAnchorIndex,
-  roomUnderNewestTurn,
   scrollEnd,
   settleMotion,
   turnTopGap,
@@ -24,8 +19,6 @@ import {
 
 describe('constants mirror apps/web use-auto-scroll.ts and session-chat.tsx', () => {
   test('scroll physics values', () => {
-    expect(TURN_TOP_OFFSET).toBe(24);
-    expect(BOTTOM_GAP_PX).toBe(24);
     expect(AT_END_PX).toBe(4);
     expect(CHEVRON_PX).toBe(120);
     expect(GLIDE_MIN_PX).toBe(80);
@@ -91,139 +84,6 @@ describe('extentShortfall — the native scroll extent behind the laid-out conte
   });
 });
 
-describe('roomUnderNewestTurn — the spacer below the last turn', () => {
-  test('max(24, viewport − span − 24)', () => {
-    expect(roomUnderNewestTurn(800, 200, true)).toBe(576);
-  });
-
-  test('a turn taller than the viewport keeps the 24px floor', () => {
-    expect(roomUnderNewestTurn(800, 2000, true)).toBe(24);
-    expect(roomUnderNewestTurn(800, 760, true)).toBe(24);
-  });
-
-  test('no anchor turn: nothing to pin', () => {
-    expect(roomUnderNewestTurn(800, null, true)).toBe(0);
-  });
-
-  test('a larger top offset (floating chrome) pins the turn lower', () => {
-    expect(roomUnderNewestTurn(800, 200, true, 120)).toBe(480);
-  });
-});
-
-describe('completed mobile transcript geometry (KRTX-5413)', () => {
-  test('a completed short answer leaves only measured composer clearance', () => {
-    const viewport = 874;
-    const header = 131;
-    const composer = 116;
-    const safeArea = 22;
-    const clearance = composer + safeArea + 12;
-    const turnHeight = 180;
-    const room = roomUnderNewestTurn(viewport - clearance, turnHeight, false, header);
-    expect(room).toBe(0);
-    // In a long conversation, scrolling to its end puts the answer's last
-    // line exactly 12pt above the floating composer, not at the top.
-    const answerEnd = 2400;
-    const offset = scrollEnd(answerEnd + room + clearance, viewport);
-    expect(answerEnd - offset).toBe(viewport - composer - safeArea - 12);
-  });
-
-  test('completion removes sent-turn room without waiting for another turn layout', () => {
-    expect(roomUnderNewestTurn(700, 160, true, 120)).toBe(420);
-    expect(roomUnderNewestTurn(700, 160, false, 120)).toBe(0);
-    expect(roomUnderNewestTurn(700, null, false, 120)).toBe(0);
-  });
-
-  test('idle space stays zero through keyboard, composer and orientation changes', () => {
-    for (const viewport of [874, 538, 402]) {
-      for (const composer of [116, 200]) {
-        for (const safeArea of [0, 22]) {
-          for (const span of [100, 1400]) {
-            expect(roomUnderNewestTurn(viewport - composer - safeArea - 12, span, false, 120)).toBe(0);
-          }
-        }
-      }
-    }
-  });
-
-  test('a new working turn reserves room again, while long answers keep the floor', () => {
-    expect(roomUnderNewestTurn(700, 160, false, 120)).toBe(0);
-    expect(roomUnderNewestTurn(700, 160, true, 120)).toBe(420);
-    expect(roomUnderNewestTurn(700, 1400, true, 120)).toBe(BOTTOM_GAP_PX);
-  });
-});
-
-describe('pickAnchorIndex — same contract as web', () => {
-  const none = () => false;
-
-  test('empty transcript has no anchor', () => {
-    expect(pickAnchorIndex(0, none, null)).toBe(-1);
-  });
-
-  test('the last turn when nothing is pending', () => {
-    expect(pickAnchorIndex(3, none, null)).toBe(2);
-  });
-
-  test('the newest reached turn, skipping pending turns below it', () => {
-    expect(pickAnchorIndex(4, (i) => i >= 2, null)).toBe(1);
-  });
-
-  test('every turn pending falls back to the last turn', () => {
-    expect(pickAnchorIndex(2, () => true, null)).toBe(1);
-  });
-
-  test('a reached anchor never falls back to an older turn', () => {
-    expect(pickAnchorIndex(3, (i) => i === 2, { index: 2, reached: true })).toBe(2);
-  });
-
-  test('a fallback anchor yields once a turn above it is reached', () => {
-    expect(pickAnchorIndex(3, (i) => i === 2, { index: 2, reached: false })).toBe(1);
-  });
-
-  test('an anchor that left the transcript holds nothing', () => {
-    expect(pickAnchorIndex(2, none, { index: 5, reached: true })).toBe(1);
-  });
-});
-
-describe('anchorSpan — anchor top to content end (spacer excluded)', () => {
-  test('a single anchor turn is its own height plus the footer', () => {
-    expect(
-      anchorSpan({ anchorIndex: 1, count: 2, heightAt: () => 300, gapAt: () => 44, footerHeight: 0 }),
-    ).toBe(300);
-  });
-
-  test('turns below the anchor add their height and their top gap', () => {
-    const heights = [500, 300, 60, 60];
-    const gaps = [0, 44, 44, 11];
-    expect(
-      anchorSpan({
-        anchorIndex: 1,
-        count: 4,
-        heightAt: (i) => heights[i],
-        gapAt: (i) => gaps[i],
-        footerHeight: 50,
-      }),
-    ).toBe(300 + 44 + 60 + 11 + 60 + 50);
-  });
-
-  test('null while any turn from the anchor down is unmeasured', () => {
-    expect(
-      anchorSpan({
-        anchorIndex: 0,
-        count: 2,
-        heightAt: (i) => (i === 0 ? 100 : undefined),
-        gapAt: () => 44,
-        footerHeight: 0,
-      }),
-    ).toBeNull();
-  });
-
-  test('null with no anchor', () => {
-    expect(
-      anchorSpan({ anchorIndex: -1, count: 0, heightAt: () => 1, gapAt: () => 0, footerHeight: 0 }),
-    ).toBeNull();
-  });
-});
-
 describe('turnTopGap — web session-chat.tsx TurnViewport className', () => {
   test('the first turn has no gap', () => {
     expect(turnTopGap({ index: 0, working: true, pending: true, previousPending: true })).toBe(0);
@@ -248,18 +108,15 @@ describe('turnTopGap — web session-chat.tsx TurnViewport className', () => {
 
 describe('chevronVisible — scroll-to-bottom button', () => {
   test('hidden while following, whatever the distance', () => {
-    expect(chevronVisible({ following: true, distanceFromEnd: 5000, room: 0 })).toBe(false);
+    expect(chevronVisible({ following: true, distanceFromEnd: 5000 })).toBe(false);
   });
 
-  test('shows past 120px of content from the end (room excluded)', () => {
-    expect(chevronVisible({ following: false, distanceFromEnd: 121, room: 0 })).toBe(true);
-    expect(chevronVisible({ following: false, distanceFromEnd: 120, room: 0 })).toBe(false);
+  test('shows past 120px from the end', () => {
+    expect(chevronVisible({ following: false, distanceFromEnd: 121 })).toBe(true);
+    expect(chevronVisible({ following: false, distanceFromEnd: 120 })).toBe(false);
   });
 
-  test('the spacer does not count toward the distance', () => {
-    expect(chevronVisible({ following: false, distanceFromEnd: 600, room: 500 })).toBe(false);
-    expect(chevronVisible({ following: false, distanceFromEnd: 621, room: 500 })).toBe(true);
-  });
+
 });
 
 describe('nextFollow — follow on/off transitions', () => {
@@ -332,7 +189,6 @@ describe('settleMotion — how a following viewport reaches the end', () => {
   const base = {
     distance: 0,
     end: 1000,
-    anchorChanged: false,
     glideArmed: false,
     glideTarget: null as number | null,
     reduceMotion: false,
@@ -348,10 +204,6 @@ describe('settleMotion — how a following viewport reaches the end', () => {
 
   test('a send moves a whole turn in one glide', () => {
     expect(settleMotion({ ...base, distance: 400, glideArmed: true })).toBe('glide');
-  });
-
-  test('a new anchor turn glides', () => {
-    expect(settleMotion({ ...base, distance: 400, anchorChanged: true })).toBe('glide');
   });
 
   test('a turn-sized move shorter than 80px is a cut, not a glide', () => {
@@ -389,4 +241,9 @@ describe('momentumFollows — does a fling continue after the finger lifts?', ()
   test('a lift reports no velocity (onMomentumScrollEnd): at rest', () => {
     expect(momentumFollows({ offset: 100, velocityY: undefined, targetOffsetY: undefined })).toBe(false);
   });
+});
+
+test('a reader above the streaming tail can jump to the real end', () => {
+  const distance = distanceFromEnd({ contentHeight: 2200, viewportHeight: 540, offset: 1400 });
+  expect(chevronVisible({ following: false, distanceFromEnd: distance })).toBe(true);
 });

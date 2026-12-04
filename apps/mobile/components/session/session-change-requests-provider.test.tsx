@@ -21,12 +21,15 @@ const revertCalls: string[] = [];
 let revertAnswer: () => Promise<unknown> = async () => ({});
 let allowed: string[] = [];
 let listError: Error | null = null;
+// The read starts and never answers: the query stays fetching.
+let listHangs = false;
 
 const projectsClient = await import('@/lib/projects/projects-client');
 mock.module('@/lib/projects/projects-client', () => ({
   ...projectsClient,
   listChangeRequests: async (...args: unknown[]) => {
     listCalls.push(args);
+    if (listHangs) return new Promise(() => {});
     if (listError) throw listError;
     return { change_requests: records, next_cursor: null };
   },
@@ -98,6 +101,7 @@ afterEach(() => {
   records = [];
   allowed = [];
   listError = null;
+  listHangs = false;
   revertAnswer = async () => ({});
 });
 
@@ -197,7 +201,10 @@ describe('SessionChangeRequestsProvider', () => {
     });
 
     test('while the read is in flight', async () => {
+      listHangs = true;
       await mountWith({ projectId: 'proj-1', sessionId: 'ps-1' });
+      expect(listCalls).toHaveLength(1);
+      expect(client.getQueryState(projectKeys.sessionChangeRequests('proj-1', 'ps-1'))?.fetchStatus).toBe('fetching');
       expect(child()).toHaveLength(1);
     });
 
@@ -206,6 +213,7 @@ describe('SessionChangeRequestsProvider', () => {
       await mountWith({ projectId: 'proj-1', sessionId: 'ps-1' });
       await settle();
       expect(listCalls).toHaveLength(1);
+      expect(client.getQueryState(projectKeys.sessionChangeRequests('proj-1', 'ps-1'))?.status).toBe('error');
       expect(child()).toHaveLength(1);
     });
   });

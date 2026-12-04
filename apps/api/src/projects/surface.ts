@@ -381,5 +381,6 @@ export function loadConfigImport(): Promise<typeof import('./config-volume/impor
   return import('./config-volume/import');
 }
 
+export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
 // Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
 export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';

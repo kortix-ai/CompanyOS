@@ -692,3 +692,23 @@ describe('a reply into the open turn\'s own thread answers the turn', () => {
     expect(slackCalls).toEqual([]);
   });
 });
+
+describe('a repeated `slack send` of a delivered answer posts once', () => {
+  test('the second send finds the answer already posted', async () => {
+    dbResults = [
+      [streamRow()], // loadTurn
+      [{ sessionId: 'sess-1' }], // claimFinalize
+      [], // finalizeTurn: the agent persona read
+      [], // deleteTurn
+      [{ eventId: 'slack:answerrescue:sess-1' }], // the answer takes the rescue claim
+      [], // repeat: loadTurn finds no row
+      [{ projectId: 'proj-1', metadata: { slack: { channel: 'C1', thread_ts: '10.10' } } }], // sessionSlackThread
+      [], // claimAnswerRescue: already held
+    ];
+    expect(await relayTurnAnswerDetailed('sess-1', 'one')).toEqual({ ok: true });
+    expect(dbResults).toHaveLength(3); // the first send used exactly its five reads and writes
+    const writes = slackCalls.filter((c) => c.fn === 'postBlocks' || c.fn === 'updateBlocks' || c.fn === 'postMessage').length;
+    expect(await relayTurnAnswerDetailed('sess-1', 'one')).toEqual({ ok: false, reason: 'answer_already_posted' });
+    expect(slackCalls.filter((c) => c.fn === 'postBlocks' || c.fn === 'updateBlocks' || c.fn === 'postMessage')).toHaveLength(writes);
+  });
+});

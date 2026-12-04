@@ -63,7 +63,6 @@ import {
   listAccounts,
   listChangeRequests,
   listConnectors,
-  listPipedreamApps,
   listProjectAccess,
   getSessionParticipants,
   getSessionMessageAuthors,
@@ -197,10 +196,6 @@ export const projectKeys = {
   pendingInvites: (projectId: string | null | undefined) =>
     ['project-pending-invites', projectId] as const,
   policies: (projectId: string | null | undefined) => ['project-policies', projectId] as const,
-  pipedreamApps: (projectId: string | null | undefined, q: string) =>
-    ['pipedream-apps', projectId, q] as const,
-  pipedreamAppMeta: (projectId: string | null | undefined, slug: string | null | undefined) =>
-    ['pipedream-app-meta', projectId, slug] as const,
 };
 
 /**
@@ -607,32 +602,6 @@ export function useRevokeProjectInvite(projectId: string) {
     mutationFn: (inviteId: string) => revokePendingProjectInvite(projectId, inviteId),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: projectKeys.pendingInvites(projectId) }),
-  });
-}
-
-/** Resolve a single Pipedream app's display name + logo by its slug, for showing
- *  connected connectors with their real app branding. Cached; lazy per row. */
-export function usePipedreamAppMeta(projectId: string | null, slug: string | null, enabled = true) {
-  return useQuery({
-    queryKey: projectKeys.pipedreamAppMeta(projectId, slug),
-    queryFn: async () => {
-      const page = await listPipedreamApps(projectId!, slug || undefined);
-      return page.apps.find((a) => a.slug === slug) ?? page.apps[0] ?? null;
-    },
-    enabled: enabled && !!projectId && !!slug,
-    staleTime: 5 * 60_000,
-  });
-}
-
-/** Searchable, paginated Pipedream app catalogue (Easy Connect). */
-export function usePipedreamApps(projectId: string | null, q: string) {
-  return useInfiniteQuery({
-    queryKey: projectKeys.pipedreamApps(projectId, q),
-    queryFn: ({ pageParam }) => listPipedreamApps(projectId!, q || undefined, pageParam),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.hasMore ? last.nextCursor : undefined),
-    enabled: !!projectId,
-    staleTime: 60_000,
   });
 }
 

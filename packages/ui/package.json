@@ -268,8 +268,8 @@
     "./internal/hooks/channels/use-channels-installations": "./src/internal/hooks/channels/use-channels-installations.ts",
     "./internal/hooks/channels/use-email-inboxes": "./src/internal/hooks/channels/use-email-inboxes.ts",
     "./internal/hooks/connectors/use-add-managed-account": "./src/internal/hooks/connectors/use-add-managed-account.ts",
-    "./internal/hooks/connectors/use-pipedream-connect-member": "./src/internal/hooks/connectors/use-pipedream-connect-member.ts",
-    "./internal/hooks/connectors/use-pipedream-connect-project": "./src/internal/hooks/connectors/use-pipedream-connect-project.ts",
+    "./internal/hooks/connectors/use-connect-member-account": "./src/internal/hooks/connectors/use-connect-member-account.ts",
+    "./internal/hooks/connectors/use-connect-project-account": "./src/internal/hooks/connectors/use-connect-project-account.ts",
     "./internal/hooks/index": "./src/internal/hooks/index.ts",
     "./internal/hooks/projects/new-session-guard": "./src/internal/hooks/projects/new-session-guard.ts",
     "./internal/hooks/projects/use-new-project-session": "./src/internal/hooks/projects/use-new-project-session.ts",
@@ -1564,13 +1564,13 @@
         "types": "./dist/internal/hooks/connectors/use-add-managed-account.d.ts",
         "import": "./dist/internal/hooks/connectors/use-add-managed-account.js"
       },
-      "./internal/hooks/connectors/use-pipedream-connect-member": {
-        "types": "./dist/internal/hooks/connectors/use-pipedream-connect-member.d.ts",
-        "import": "./dist/internal/hooks/connectors/use-pipedream-connect-member.js"
+      "./internal/hooks/connectors/use-connect-member-account": {
+        "types": "./dist/internal/hooks/connectors/use-connect-member-account.d.ts",
+        "import": "./dist/internal/hooks/connectors/use-connect-member-account.js"
       },
-      "./internal/hooks/connectors/use-pipedream-connect-project": {
-        "types": "./dist/internal/hooks/connectors/use-pipedream-connect-project.d.ts",
-        "import": "./dist/internal/hooks/connectors/use-pipedream-connect-project.js"
+      "./internal/hooks/connectors/use-connect-project-account": {
+        "types": "./dist/internal/hooks/connectors/use-connect-project-account.d.ts",
+        "import": "./dist/internal/hooks/connectors/use-connect-project-account.js"
       },
       "./internal/hooks/index": {
         "types": "./dist/internal/hooks/index.d.ts",

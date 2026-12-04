@@ -606,7 +606,7 @@ Every action follows one of three rules:
 
 You can also mark a whole connector as sensitive. Then every action without its own rule needs approval, reads included. A workspace can also use a careful default: reads run, and writes or deletions wait for approval.
 
-The source of each action says whether it is a read: the HTTP method, the GraphQL operation, or the MCP server's own annotation. Composio and Pipedream apps say nothing, so Kortix counts an action as a read only when its name starts with a read verb (`list_`, `get_`, `fetch_`, `search_`) and neither its name nor its description names a change (send, create, update, delete, modify, move). Every other action counts as a write.
+The source of each action says whether it is a read: the HTTP method, the GraphQL operation, or the MCP server's own annotation. Composio apps say nothing, so Kortix counts an action as a read only when its name starts with a read verb (`list_`, `get_`, `fetch_`, `search_`) and neither its name nor its description names a change (send, create, update, delete, modify, move). Every other action counts as a write.
 
 #### Approving a held action
 
@@ -1584,12 +1584,12 @@ The EU data boundary keeps a workspace's sandboxes and files inside the European
 
 A new workspace can start with it on. Select **Keep this workspace's data in the EU** when you create the workspace; the box is not selected by default. The CLI is `kortix workspaces create "<name>" --eu-data-boundary`. The option applies to a workspace that Kortix hosts the configuration of; a workspace you connect to your own GitHub repository turns it on later in Security.
 
-While it is on, sandboxes and files stay in the EU, and Composio and Pipedream connectors are refused. A refused action says so and names the feature; nothing is changed or downgraded silently. Every other feature keeps working. Some of them send data through services in the United States: the table says which.
+While it is on, sandboxes and files stay in the EU, and Composio connectors are refused. A refused action says so and names the feature; nothing is changed or downgraded silently. Every other feature keeps working. Some of them send data through services in the United States: the table says which.
 
 | Part | With the EU data boundary on |
 | --- | --- |
 | Sandboxes and Files | Run on Platinum in the EU. The US region and other sandbox providers are refused. |
-| Connectors | Composio and Pipedream connectors are refused. Native Google connectors still work: they call Google directly. |
+| Connectors | Composio connectors are refused. Native Google connectors still work: they call Google directly. |
 | AI models | Every model and provider still works, with a warning when you set one up. Kortix models and Claude and ChatGPT subscription logins run in the United States. Your own Amazon Bedrock key in an `eu-*` region keeps data in the EU with a bare or `eu.` model id. Any other provider keeps data where that provider and your setup put it. |
 | Chat channels | Slack, Microsoft Teams, Telegram, Discord and the email inbox still work. Their messages pass through services in the United States. |
 | Web search and page fetch | Still work. They run in the United States. |
@@ -1598,7 +1598,7 @@ While it is on, sandboxes and files stay in the EU, and Composio and Pipedream c
 
 What to know:
 
-- The switch turns on only when nothing keeps data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), and Composio or Pipedream connections. Until then the switch is disabled, and the settings page lists what to delete or disconnect first. A session's sandbox keeps its files until you delete the session. Connected chat channels do not block it.
+- The switch turns on only when nothing keeps data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), and Composio connections. Until then the switch is disabled, and the settings page lists what to delete or disconnect first. A session's sandbox keeps its files until you delete the session. Connected chat channels do not block it.
 - Files stored in the US region cannot be moved from the product. Select **Contact us** next to them, or email support@kortix.com, and we move them to the EU for you.
 - **Delete sessions**, next to the sessions in that list, deletes every session whose sandbox runs outside the EU in one step. Running work in them stops. You can restore each one from **Recently deleted** for 30 days; a restored session starts on a new sandbox. A session whose files are stored in the US region restores only while the EU data boundary is off. A session is deleted only when you own it or manage its workspace; the others stay listed. The CLI is `kortix accounts data-boundary delete-sessions --yes`.
 - Only a person changes the switch: an owner or admin, signed in or with their own CLI key. Agents, bot keys, service accounts and connected apps cannot. Other members see the switch and its parts, but not the list of what blocks it.

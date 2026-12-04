@@ -219,6 +219,13 @@ export interface PrePromptEnvSyncDeps {
    * the box follows they wait for share one deadline, not one each.
    */
   withinFollowBudget?: <T>(run: () => Promise<T>) => Promise<T>;
+  /**
+   * The reach mark and the personal-folder drop of a turn that no bind marks
+   * (projects/lib/on-behalf-of.ts `markSessionReachedByTurn`): throws
+   * `PersonalFoldersStayed` when a folder of the session's creator stays in
+   * the box. Absent while `reachTurn` is set: the turn is refused.
+   */
+  markTurnReach?: (input: { sessionId: string; author: string | null; viaSessionIds: readonly string[] }) => Promise<unknown>;
 }
 
 /**
@@ -256,6 +263,12 @@ export async function runPrePromptEnvSync(
      *  (not the queue, which binds in `continueSession`, and not the sandbox's
      *  own token): the session token acts as them from this turn on. */
     bindTurnIdentity: boolean;
+    /** A session token (or the sandbox's own key) starts this turn: no bind
+     *  runs, so the reach mark and the drop run here, as for a queued delivery
+     *  (`continueSession`). `viaSessionId`: the session the token is bound to,
+     *  whose agent wrote the turn. Absent for a person's turn (the bind marks)
+     *  and for a server delivery (`continueSession` marked it). */
+    reachTurn?: { viaSessionId: string | null };
     body: ArrayBuffer | undefined;
     incomingHeaders: Headers;
   },
@@ -319,32 +332,41 @@ export async function runPrePromptEnvSync(
     // ride its trusted fast path with the previous person's personal secrets
     // (sandbox-env-push.ts). A failed bind refuses the turn like a failed grant
     // re-mint: no turn runs as the previous prompter.
+    // A turn that may not run beside a personal folder of the session's
+    // creator names that cause; any other failure is a failed bind or check.
+    // 502 for both: the SDK's prompt path retries every 5xx
+    // (`isTransientSendStatus`, 3 retries over ~3.4 s), and the drive worker's
+    // pass removes the folder in the meantime. The cause stays in the log; the
+    // client gets no SQL text.
+    const turnRefusal = (err: unknown, what: string, error: string): Response => {
+      console.warn(`[PREVIEW] ${what} failed for ${sandboxId}: ${errorMessage(err, `${what} failed`)}`);
+      // By name: a value import of projects/lib would load it into the proxy.
+      if (err instanceof Error && err.name === 'PersonalFoldersStayed') {
+        return jsonProxyError({
+          error: "the personal folders of the session's creator are leaving its box; retry the turn",
+          code: 'personal_folders_leaving',
+        }, 502, origin);
+      }
+      return jsonProxyError({ error }, 502, origin);
+    };
     const within = deps.withinFollowBudget ?? (<T,>(run: () => Promise<T>) => run());
     const refused = await within(async (): Promise<Response | null> => {
       if (input.bindTurnIdentity && userId) {
-        const bindFailed = await deps
+        const failed = await deps
           .bindTurnIdentity({ accountId: record.accountId, sessionId: record.sessionId, prompterUserId: userId })
-          .then(
-            () => null,
-            (err): 'bind' | 'folders' => {
-              // The cause stays in the log; the client gets no SQL text.
-              console.warn(`[PREVIEW] Turn identity bind failed for ${sandboxId}: ${errorMessage(err, 'bind failed')}`);
-              // By name: a value import of projects/lib would load it into the proxy.
-              return err instanceof Error && err.name === 'PersonalFoldersStayed' ? 'folders' : 'bind';
-            },
-          );
-        // 502 for both: the SDK's prompt path retries every 5xx
-        // (`isTransientSendStatus`, 3 retries over ~3.4 s), and the drive
-        // worker's pass removes the folder in the meantime.
-        if (bindFailed === 'folders') {
-          return jsonProxyError({
-            error: "the personal folders of the session's creator are leaving its box; retry the turn",
-            code: 'personal_folders_leaving',
-          }, 502, origin);
-        }
-        if (bindFailed === 'bind') {
-          return jsonProxyError({ error: 'could not bind the session to the person starting this turn' }, 502, origin);
-        }
+          .then(() => null, (err: unknown) => turnRefusal(err, 'Turn identity bind', 'could not bind the session to the person starting this turn'));
+        if (failed) return failed;
+      }
+      if (input.reachTurn) {
+        const reach = deps.markTurnReach;
+        const failed = reach
+          ? await reach({
+              sessionId: record.sessionId,
+              author: userId || null,
+              viaSessionIds: input.reachTurn.viaSessionId ? [input.reachTurn.viaSessionId] : [],
+            }).then(() => null, (err: unknown) => turnRefusal(err, 'Turn reach check', 'could not check who this turn reaches'))
+          : turnRefusal(new Error('no reach check is wired'), 'Turn reach check', 'could not check who this turn reaches');
+        if (failed) return failed;
       }
       await deps.syncEnv({
         projectId: record.projectId,

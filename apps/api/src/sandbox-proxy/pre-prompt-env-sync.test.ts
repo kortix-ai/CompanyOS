@@ -179,6 +179,43 @@ describe('runPrePromptEnvSync — a person starting a turn binds the session tok
   });
 });
 
+// A session token or sandbox key that starts a turn binds nobody. It passes the
+// same reach mark and drop as a person's turn, before anything else runs.
+describe('runPrePromptEnvSync — a sandbox-authored turn passes the reach mark and drop', () => {
+  const reachDeps = (log: string[], reachThrows?: Error): PrePromptEnvSyncDeps => ({
+    ...recordingDeps(log),
+    markTurnReach: async (input) => {
+      log.push(`markTurnReach:${input.sessionId}:${input.author}:${input.viaSessionIds.join(',')}`);
+      if (reachThrows) throw reachThrows;
+    },
+  });
+
+  test('the mark runs with the token session as the via session, before the env push', async () => {
+    const log: string[] = [];
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: 'sess-parent' } }), reachDeps(log));
+    expect(result).toBeNull();
+    expect(log.indexOf('markTurnReach:sess-1:user-1:sess-parent')).toBeGreaterThanOrEqual(0);
+    expect(log.indexOf('markTurnReach:sess-1:user-1:sess-parent')).toBeLessThan(log.indexOf('syncEnv:called'));
+  });
+
+  test("a folder that stays: 502 personal_folders_leaving, the turn is not forwarded", async () => {
+    const log: string[] = [];
+    const stayed = Object.assign(new Error('a folder of the creator is still in its box'), { name: 'PersonalFoldersStayed' });
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: null } }), reachDeps(log, stayed));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toMatchObject({ code: 'personal_folders_leaving' });
+    expect(log).not.toContain('syncEnv:called');
+  });
+
+  test('no reach check wired: the turn is refused, never forwarded unchecked', async () => {
+    const log: string[] = [];
+    const result = await runPrePromptEnvSync(baseInput({ reachTurn: { viaSessionId: null } }), recordingDeps(log));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toEqual({ error: 'could not check who this turn reaches' });
+    expect(log).not.toContain('syncEnv:called');
+  });
+});
+
 describe('isRetryableEnvSyncFailure — status and error class, never the body text', () => {
   const httpError = (status: number, body: string) =>
     Object.assign(new Error(`env sync failed: ${status} ${body}`), { name: 'EnvSyncHttpError', status });

@@ -133,6 +133,27 @@ function prompt(w: World, box: Pick<Box, 'sessionId' | 'ext'>, prompter: Person,
   );
 }
 
+/**
+ * A turn that a session token starts through the proxy, as `routes/preview.ts`
+ * classifies it: sandbox-authored, no identity bind. `credentialSessionId` is
+ * the session the token is bound to; `userId` the person it acts as.
+ */
+function agentPrompt(w: World, box: Pick<Box, 'sessionId' | 'ext'>, input: { userId: string; credentialSessionId: string }, provider = 'platinum'): Promise<Response> {
+  record = { sandboxId: box.sessionId, externalId: box.ext, sessionId: box.sessionId, agentName: 'helper', projectId: w.projectId, accountId: w.accountId, provider, status: 'active', baseUrl: '', serviceKey: 'svc-key' };
+  seq += 1;
+  return forwardToSandbox(
+    box.ext,
+    8000,
+    { kind: 'principal', userId: input.userId, callerSessionId: input.credentialSessionId, boundCredentialSessionId: input.credentialSessionId, sandboxAuthored: true, bindTurnIdentity: false },
+    'POST',
+    '/session/ses_1/prompt_async',
+    '',
+    new Headers({ 'content-type': 'application/json', 'idempotency-key': `agent-turn-${seq}-${crypto.randomUUID()}` }),
+    new TextEncoder().encode(JSON.stringify({ parts: [{ type: 'text', text: `agent turn ${seq}` }] })).buffer as ArrayBuffer,
+    'http://localhost:3000',
+  );
+}
+
 async function markOf(sessionId: string): Promise<Date | null> {
   const [row] = await db.select({ at: projectSessions.reachedByOthersAt }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
   return row?.at ?? null;
@@ -566,4 +587,130 @@ describe("the creator's turn on a session the backfill marked", () => {
     expect(await queuedPass(box.sessionId)).toBeNull();
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
   }, 5_000);
+});
+
+describe('a turn a session token starts through the proxy passes the same reach mark and drop', () => {
+  /** A session of the creator that another person reached (a share), whose token now acts as that person. */
+  async function reachedParent(w: World, creator: Person, other: Person): Promise<string> {
+    const { sessionId } = await startSession(w, creator);
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, sessionId));
+    await db.update(accountTokens).set({ userId: other.userId, onBehalfOfUserId: other.userId }).where(eq(accountTokens.sessionId, sessionId));
+    return sessionId;
+  }
+
+  test("a reached parent session's token starts a turn on the box of a session it spawned: the child is marked and /drives/me leaves before the forward", async () => {
+    const { w, launcher, box } = await creatorBox('agent-turn-parent');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    const parent = await reachedParent(w, launcher, member);
+    await db.update(projectSessions).set({ parentSessionId: parent, metadata: { spawned_by_session: parent } }).where(eq(projectSessions.sessionId, box.sessionId));
+    expect((await agentPrompt(w, box, { userId: member.userId, credentialSessionId: parent })).status).toBe(200);
+    await expectMarkedBeforeForward(w, launcher, box);
+  });
+
+  test('the same turn into a synced box: 502 personal_folders_leaving, and the box never receives it', async () => {
+    const { w, launcher, box } = await syncedBox('agent-turn-parent-synced');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    const parent = await reachedParent(w, launcher, member);
+    platinum.reset();
+    await expectRefused(await agentPrompt(w, box, { userId: member.userId, credentialSessionId: parent }, 'daytona'));
+    expect(await markOf(box.sessionId)).toBeInstanceOf(Date);
+  });
+
+  test("a session the backfill marked: its own token's turn drops the creator's folder first", async () => {
+    const { w, launcher, box } = await creatorBox('agent-turn-own-marked');
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    expect((await agentPrompt(w, box, { userId: launcher.userId, credentialSessionId: box.sessionId })).status).toBe(200);
+    await expectMarkedBeforeForward(w, launcher, box);
+  });
+
+  test("negative control: an unmarked session's own token, acting as its creator: no mark, the box keeps /drives/me", async () => {
+    const { w, launcher, box } = await creatorBox('agent-turn-own');
+    expect((await agentPrompt(w, box, { userId: launcher.userId, credentialSessionId: box.sessionId })).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
+    expect(await markOf(box.sessionId)).toBeNull();
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+  });
+});
+
+describe('a mount pass whose lease lapsed counts as a pass until it is released or reaped', () => {
+  /**
+   * The box under a pass that planned /drives/me and has not attached it yet:
+   * the record and the box hold no personal folder, and the pass's lease ran
+   * out 1 s ago on the database's clock (its renewal failed).
+   */
+  async function lapsedPass(box: Box) {
+    const mount = platinum.sandboxes.get(box.ext)!.get('/drives/me')!;
+    platinum.sandboxes.get(box.ext)!.delete('/drives/me');
+    const [r] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    const metadata = (r?.metadata ?? {}) as Record<string, unknown>;
+    const kept = recordedDriveMounts(metadata).filter((m) => !(m.role === 'me' || m.viaPerson));
+    await db.update(sessionSandboxes).set({ metadata: { ...metadata, [DRIVE_MOUNTS_METADATA_KEY]: kept } }).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    await db.execute(sql`update kortix.session_sandboxes set metadata = metadata || jsonb_build_object('driveMountsLease', jsonb_build_object('id', 'pass-with-lapsed-lease', 'untilMs', floor(extract(epoch from now()) * 1000) - 1000)) where sandbox_id = ${box.sessionId}`);
+    expect(await boxState(box.sessionId)).toEqual({ leased: true, personal: false });
+    return mount;
+  }
+
+  /** The lapsed pass ends: it attaches /drives/me, records it and releases its own lease. */
+  async function lapsedPassEnds(box: Box, recorded: unknown, mount: Awaited<ReturnType<typeof lapsedPass>>): Promise<void> {
+    platinum.sandboxes.get(box.ext)!.set('/drives/me', mount);
+    await db.update(sessionSandboxes).set({ metadata: sql`(metadata - 'driveMountsLease') || jsonb_build_object(${DRIVE_MOUNTS_METADATA_KEY}::text, ${JSON.stringify(recorded)}::jsonb)` }).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+  }
+
+  async function recordedMounts(box: Box): Promise<unknown> {
+    const [r] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    return recordedDriveMounts(r?.metadata);
+  }
+
+  // A queued turn of another person (`markSessionReachedByTurn`, as
+  // `continueSession` runs it): no follow of a token change runs after the
+  // drop, so the only wait is the drop's own.
+  const queuedTurn = (box: Box, author: Person) => markSessionReachedByTurn({ sessionId: box.sessionId, author: author.userId });
+
+  test("another person's queued turn (fake clock): refused at the deadline, the box's pass is queued; when the pass ends and releases its lease, the retried turn detaches what it attached", async () => {
+    const { w, box } = await creatorBox('turn-lapsed-lease');
+    const withPersonal = await recordedMounts(box);
+    const member = await person(w, 'member', { projectRole: 'member' });
+    const mount = await lapsedPass(box);
+    const clock = deadlineClock();
+    let refused: unknown;
+    let waited: number;
+    try {
+      refused = await queuedTurn(box, member).then(() => null, (err: unknown) => err);
+      waited = clock.waited();
+    } finally {
+      clock.open();
+      clock.restore();
+    }
+    expect((refused as Error | null)?.name).toBe('PersonalFoldersStayed');
+    expect(waited!).toBeGreaterThanOrEqual(10_000);
+    expect(waited!).toBeLessThan(11_000);
+    expect(await queuedPass(box.sessionId)).toBeInstanceOf(Date);
+    await lapsedPassEnds(box, withPersonal, mount);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+    platinum.reset();
+    await queuedTurn(box, member);
+    expect(platinum.requests.some((r) => r.startsWith('DELETE ') && r.endsWith(`/volumes/${ME}`))).toBe(true);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    expect(await boxState(box.sessionId)).toEqual({ leased: false, personal: false });
+  });
+
+  test("a holder that died: the box's next pass reaps the lapsed lease, and the retried turn runs", async () => {
+    const { w, box } = await creatorBox('turn-lapsed-lease-reaped');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    await lapsedPass(box);
+    const clock = deadlineClock();
+    let refused: unknown;
+    try {
+      refused = await queuedTurn(box, member).then(() => null, (err: unknown) => err);
+    } finally {
+      clock.open();
+      clock.restore();
+    }
+    expect((refused as Error | null)?.name).toBe('PersonalFoldersStayed');
+    // The box's next pass (the drive worker's, here run for this box alone) takes the lapsed lease over and releases it.
+    await reconcileSessionDrives(box.sessionId);
+    expect(await boxState(box.sessionId)).toEqual({ leased: false, personal: false });
+    await queuedTurn(box, member);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+  });
 });

@@ -2,7 +2,7 @@ import { isWireIdAheadOf } from '../../projects/wire-message-id';
 import type { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { syncSandboxEnvForPrompt } from '../../projects/lib/sandbox-env-sync';
 import { remintGrantForAgentSwitch } from '../../projects/lib/session-token-grant';
-import { bindSessionTurnIdentity } from '../../projects/lib/on-behalf-of';
+import { bindSessionTurnIdentity, markSessionReachedByTurn } from '../../projects/lib/on-behalf-of';
 import { generateSessionTitleFromFirstPrompt } from '../../projects/session-title-generate';
 import {
   convergeModelCatalogForTurnStart,
@@ -63,6 +63,7 @@ const REAL_PRE_PROMPT_DEPS: PrePromptEnvSyncDeps = {
   syncEnv: (...args) => syncSandboxEnvForPrompt(...args),
   remintGrant: (...args) => remintGrantForAgentSwitch(...args),
   bindTurnIdentity: (...args) => bindSessionTurnIdentity(...args),
+  markTurnReach: (input) => markSessionReachedByTurn(input),
   // Loaded on use: the drive service must not load with the proxy modules.
   followPendingMounts: (input) =>
     import('../../drives/service')
@@ -338,6 +339,13 @@ export async function syncEnvBeforeTurnStart(
       serviceKey,
       requestedAgent,
       bindTurnIdentity: access.kind === 'principal' && access.bindTurnIdentity === true,
+      // A session token or the sandbox's own key: no bind marks this turn, so
+      // the reach mark and the drop run before the forward, as for a queued
+      // delivery. A server delivery (`sandboxAuthored` false) marked in `continueSession`.
+      reachTurn:
+        access.kind === 'principal' && access.sandboxAuthored && access.bindTurnIdentity !== true
+          ? { viaSessionId: access.boundCredentialSessionId }
+          : undefined,
       body: state.requestBody,
       incomingHeaders,
     },

@@ -64,6 +64,8 @@ import {
   PATCH_SERVER_MANAGED_SESSION_METADATA_KEYS,
   SERVER_MANAGED_SESSION_METADATA_KEYS,
 } from '../lib/session-metadata-keys';
+import { mayPromptSessions } from '../../notifications/access';
+import { markSessionReachedByTurn } from '../lib/on-behalf-of';
 import { loadSessionUserStates } from '../lib/session-user-state';
 import { personUserId } from './session-watch';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
@@ -962,12 +964,12 @@ export function registerProjectSessionsRoutes(): void {
           body: { content: { 'application/json': { schema: lenientBody({
               name: z.string().optional().openapi({ description: 'New display name. Empty string or null clears the rename.' }),
               labels: z.array(z.string()).optional().openapi({ description: 'Replaces the session labels. Each is trimmed, 1..64 characters; at most 20; duplicates drop. [] clears them.' }),
-              metadata: z.record(z.string(), z.any()).optional().openapi({ description: 'Keys merged into the session metadata; a null value removes that key. Server-managed keys are rejected. At most 16,384 characters of JSON.' }),
+              metadata: z.record(z.string(), z.any()).optional().openapi({ description: 'Keys merged into the session metadata; a null value removes that key. Server-managed keys are rejected. `initial_prompt` needs the right to prompt the session (403 `session_prompt_forbidden`) and a session that has not started (409 `session_started`). At most 16,384 characters of JSON.' }),
             }) } } },
         },
       responses: {
           200: json(SessionSchema, 'The updated session'),
-          ...errors(400, 403, 404),
+          ...errors(400, 403, 404, 409, 502),
       },
     }),
     async (c) => {
@@ -1045,6 +1047,32 @@ export function registerProjectSessionsRoutes(): void {
     const ownerKey = metadata && OWNER_MANAGED_SESSION_METADATA_KEYS.find((key) => hasOwn(metadata, key));
     if (ownerKey && loaded.userId !== visible.row.createdBy && callerKortixSessionId(c) !== sessionId) {
       return c.json({ error: `metadata key ${ownerKey} can be set only by the session's owner or the session itself` }, 403);
+    }
+
+    // `initial_prompt` is the session's first user turn: its first box claims
+    // it at boot (session-open-provision.ts). Writing it is prompting the
+    // session, so it needs the right to prompt (`mayPromptSessions`: start
+    // rights and the session visible without oversight). A session whose
+    // runtime exists ran its first turn; the key would only rewrite what the
+    // transcript shows as that turn (sent-prompts.ts), so it is refused. The
+    // text runs for this caller: the reach mark applies before the write, and a
+    // folder of the creator that does not leave a box refuses it.
+    if (metadata && hasOwn(metadata, 'initial_prompt')) {
+      const mayPrompt = (await mayPromptSessions(loaded.userId, loaded.row.accountId, [sessionId])).has(sessionId);
+      if (!mayPrompt) {
+        return c.json({ error: "Only a person who may prompt this session can set its first prompt", code: 'session_prompt_forbidden' }, 403);
+      }
+      if (visible.row.runtimeSessionId !== null) {
+        return c.json({ error: 'This session has started: its first prompt is fixed', code: 'session_started' }, 409);
+      }
+      try {
+        await markSessionReachedByTurn({ sessionId, author: loaded.userId });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'PersonalFoldersStayed') {
+          return c.json({ error: "the personal folders of the session's creator are leaving its box; retry", code: 'personal_folders_leaving' }, 502);
+        }
+        throw err;
+      }
     }
 
     const updates: Partial<typeof projectSessions.$inferInsert> = { updatedAt: new Date() };

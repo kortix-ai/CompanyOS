@@ -1644,12 +1644,19 @@ const holdsMountLease = (leaseId: string) => sql`${sessionSandboxes.metadata} ->
  */
 type LeasedBox = { provider: string; externalId: string | null; status: string; metadata: unknown; pendingSince: string | null };
 
-/** Takes the box's lease when no pass holds it: the box as it is now, `held`, or `gone` without a box row. */
-async function takeMountLease(sandboxId: string, leaseId: string): Promise<LeasedBox | 'held' | 'gone'> {
+/**
+ * Takes the box's lease when no pass holds it: the box as it is now, `held`,
+ * or `gone` without a box row. `lapsedHolds`: a lease past its expiry still
+ * holds the box until its holder releases it or another pass takes it over.
+ */
+async function takeMountLease(sandboxId: string, leaseId: string, lapsedHolds = false): Promise<LeasedBox | 'held' | 'gone'> {
   const [box] = await db
     .update(sessionSandboxes)
     .set({ metadata: sql`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) || ${mountLeaseValue(leaseId)}` })
-    .where(and(eq(sessionSandboxes.sandboxId, sandboxId), sql`not ${mountLeaseLive}`))
+    .where(and(
+      eq(sessionSandboxes.sandboxId, sandboxId),
+      lapsedHolds ? sql`not (coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) ? ${MOUNT_LEASE_KEY}::text)` : sql`not ${mountLeaseLive}`,
+    ))
     .returning({
       provider: sessionSandboxes.provider,
       externalId: sessionSandboxes.externalId,
@@ -1669,12 +1676,12 @@ async function takeMountLease(sandboxId: string, leaseId: string): Promise<Lease
  * does not run. False when the box row is gone: nothing is mounted there.
  */
 async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>): Promise<boolean>;
-async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until: number | undefined): Promise<boolean | 'late'>;
-async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until?: number): Promise<boolean | 'late'> {
+async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until: number | undefined, opts?: { lapsedHolds?: boolean }): Promise<boolean | 'late'>;
+async function withMountLease(sandboxId: string, pass: (box: LeasedBox) => Promise<void>, until?: number, opts: { lapsedHolds?: boolean } = {}): Promise<boolean | 'late'> {
   const leaseId = crypto.randomUUID();
   let box: LeasedBox;
   for (let wait = MOUNT_LEASE_POLL_MS; ; wait = Math.min(wait * 2, MOUNT_LEASE_POLL_MAX_MS)) {
-    const taken = await takeMountLease(sandboxId, leaseId);
+    const taken = await takeMountLease(sandboxId, leaseId, opts.lapsedHolds === true);
     if (taken === 'gone') return false;
     if (taken !== 'held') {
       box = taken;
@@ -2814,8 +2821,10 @@ export async function detachPersonalDrives(projectId: string, sessionId: string,
  * runs under the box's mount lease: it waits for the pass, then reads the
  * record and the session (after the project's reach lock) and detaches what
  * the record holds. A pass that takes the lease after this reads the mark,
- * which the caller wrote before, and plans no personal folder. A box with no
- * such folder and no pass costs one read.
+ * which the caller wrote before, and plans no personal folder. A lease past
+ * its expiry counts as a pass until its holder releases it or another pass
+ * takes it over: the drop never takes over a lapsed lease. A box with no such
+ * folder and no lease entry costs one read.
  *
  * The prompt's deadline bounds the whole drop (`withinPromptFollowBudget`;
  * outside one, `promptFollowBudgetMs` from now): the lease wait, the reach
@@ -2851,18 +2860,28 @@ const DROP_REFUSAL = {
 async function dropUnderMountLease(sessionId: string, until: number): Promise<'dropped' | keyof typeof DROP_REFUSAL> {
   try {
     const [box] = await db
-      .select({ sandboxId: sessionSandboxes.sandboxId, metadata: sessionSandboxes.metadata, passRunning: mountLeaseLive })
+      .select({
+        sandboxId: sessionSandboxes.sandboxId,
+        metadata: sessionSandboxes.metadata,
+        leaseCarried: sql<boolean>`coalesce(${sessionSandboxes.metadata}, '{}'::jsonb) ? ${MOUNT_LEASE_KEY}::text`,
+      })
       .from(sessionSandboxes)
       .where(eq(sessionSandboxes.sessionId, sessionId))
       .limit(1);
-    // A box under a pass may be attaching a personal folder: its record is not the box yet.
-    if (!box || (!box.passRunning && !recordedDriveMounts(box.metadata).some(isPersonalMount))) return 'dropped';
+    // A box under a pass may be attaching a personal folder: its record is not
+    // the box yet. A lease past its expiry counts too: its holder's renewal
+    // failed, and the pass may still attach and record what it planned.
+    if (!box || (!box.leaseCarried && !recordedDriveMounts(box.metadata).some(isPersonalMount))) return 'dropped';
     let outcome: 'dropped' | 'stayed' = 'dropped';
+    // `lapsedHolds`: the drop waits for a lapsed lease to be released (its
+    // holder ends) or taken over (the drive worker's pass reaps it), never
+    // takes it over itself. At the deadline the turn is refused and the box's
+    // pass is queued: that pass reaps a lease whose holder died.
     const leased = await withMountLease(box.sandboxId, async (held) => {
       const session = await sessionFacts(sessionId, true);
       if (isPersonalSession(session, session?.createdBy ?? null)) return;
       if (!(await detachPersonalMounts(sessionId, box.sandboxId, held))) outcome = 'stayed';
-    }, until);
+    }, until, { lapsedHolds: true });
     // False: the box row is gone, so nothing is mounted there.
     if (leased === 'late') return 'late';
     return leased === false ? 'dropped' : outcome;

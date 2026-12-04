@@ -1838,6 +1838,8 @@ const catalog = {
       "reverted": "Reverted",
       "checking": "Checking",
       "held": "Waits for a person to review and merge it.",
+      "heldRetry": "Not merged yet. It is checked again on the next push.",
+      "heldFix": "Not merged. Fix it and push: the push checks it again.",
       "revertedIn": "Reverted in commit {sha}.",
       "revert": "Revert",
       "revertTitle": "Revert change request #{number}?",

@@ -46,6 +46,8 @@ const revertCalls: string[] = [];
 type RevertOptions = { onSuccess?: (data: unknown) => void; onError?: (error: Error) => void };
 /** What the next revert answers: nothing (pending), a success, or a refusal. */
 let revertOutcome: ((options: RevertOptions) => void) | null = null;
+/** The revert mutation runs (a request in flight). */
+let revertPending = false;
 
 const idleMutation = { mutate() {}, isPending: false, error: null, variables: undefined };
 const changeRequests = await import('@kortix/ui/files/project/hooks/use-change-requests');
@@ -74,6 +76,7 @@ mock.module('@kortix/ui/files/project/hooks/use-change-requests', () => ({
   useReopenChangeRequest: () => idleMutation,
   useRevertChangeRequest: () => ({
     ...idleMutation,
+    isPending: revertPending,
     mutate(crId: string, options: RevertOptions) {
       revertCalls.push(crId);
       revertOutcome?.(options);
@@ -123,24 +126,28 @@ const autoMerge = (status: 'held' | 'checking', reason: string | null) => ({
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 
+const queryClient = new QueryClient();
+const tree = () => (
+  <QueryClientProvider client={queryClient}>
+    <NextIntlClientProvider locale="en" messages={messages} onError={() => {}}>
+      <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
+        <ChangeRequestDetailDialog crId="cr-1" onClose={() => {}} />
+      </ProjectFilesProvider>
+    </NextIntlClientProvider>
+  </QueryClientProvider>
+);
+
 function mount(next: Record<string, { allowed: boolean }>, cr: Record_) {
   leaves = next;
   request = cr;
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  act(() => {
-    root!.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <NextIntlClientProvider locale="en" messages={messages} onError={() => {}}>
-          <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
-            <ChangeRequestDetailDialog crId="cr-1" onClose={() => {}} />
-          </ProjectFilesProvider>
-        </NextIntlClientProvider>
-      </QueryClientProvider>,
-    );
-  });
+  act(() => root!.render(tree()));
 }
+
+/** Render again, as the mutation's state change does. */
+const rerender = () => act(() => root!.render(tree()));
 
 afterEach(() => {
   act(() => root?.unmount());
@@ -150,6 +157,7 @@ afterEach(() => {
   request = {};
   revertCalls.length = 0;
   revertOutcome = null;
+  revertPending = false;
   document.body.innerHTML = '';
 });
 
@@ -210,6 +218,23 @@ describe('Revert', () => {
     expect(revertCalls).toEqual([]);
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('Revert change request #7?');
     click('[role="alertdialog"]', 'Revert');
+    expect(revertCalls).toEqual(['cr-1']);
+  });
+
+  test('while a revert runs, neither Revert sends a second one', () => {
+    // The request stays in flight: the mutation is pending until it answers.
+    revertOutcome = () => {
+      revertPending = true;
+    };
+    mount(MANAGER, MERGED_AUTO);
+    click('[role="dialog"]', 'Revert');
+    click('[role="alertdialog"]', 'Revert');
+    rerender();
+    const confirm = buttonsIn('[role="alertdialog"]').find((b) => /Revert/.test(b.textContent ?? ''));
+    expect(confirm?.disabled).toBe(true);
+    const opener = buttonsIn('[role="dialog"]:not([role="alertdialog"])').find((b) => b.textContent?.trim() === 'Revert');
+    expect(opener?.disabled).toBe(true);
+    act(() => confirm?.click());
     expect(revertCalls).toEqual(['cr-1']);
   });
 

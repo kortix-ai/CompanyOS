@@ -2425,6 +2425,8 @@
       "reverted": "Revertida",
       "checking": "Verificando",
       "held": "Aguarda uma pessoa revisar e mesclar.",
+      "heldRetry": "Ainda não mesclada. Ela é verificada de novo no próximo push.",
+      "heldFix": "Não mesclada. Corrija e faça push: o push a verifica de novo.",
       "revertedIn": "Revertida no commit {sha}.",
       "revert": "Reverter",
       "revertTitle": "Reverter a solicitação de alteração #{number}?",

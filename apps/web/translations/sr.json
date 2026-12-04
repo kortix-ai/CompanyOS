@@ -2421,16 +2421,18 @@
       "readyToMerge": "спреман за спајање",
       "mergedInto": "Спојен у {branch}",
       "closedNote": "Затворен без спајања",
-      "mergedAutomatically": "Automatski spojeno",
-      "reverted": "Poništeno",
-      "checking": "Provera u toku",
-      "held": "Čeka da je osoba pregleda i spoji.",
-      "revertedIn": "Poništeno u commit-u {sha}.",
-      "revert": "Poništi",
-      "revertTitle": "Poništiti zahtev za izmenu #{number}?",
-      "revertDescription": "Novi commit na {branch} vraća ono što je ovaj zahtev za izmenu spojio. Kasniji commit-ovi ostaju.",
-      "revertedToast": "Zahtev za izmenu #{number} je poništen",
-      "revertFailed": "Zahtev za izmenu nije moguće poništiti."
+      "mergedAutomatically": "Аутоматски спојен",
+      "reverted": "Поништен",
+      "checking": "Провера у току",
+      "held": "Чека да га особа прегледа и споји.",
+      "heldRetry": "Још није спојен. Поново се проверава при следећем слању.",
+      "heldFix": "Није спојен. Исправите га и пошаљите: слање га поново проверава.",
+      "revertedIn": "Поништен у комиту {sha}.",
+      "revert": "Поништи",
+      "revertTitle": "Поништити захтев за измену #{number}?",
+      "revertDescription": "Нови комит на {branch} враћа оно што је овај захтев за измену спојио. Каснији комитови остају.",
+      "revertedToast": "Захтев за измену #{number} је поништен",
+      "revertFailed": "Захтев за измену није могуће поништити."
     }
   },
   "agents": {

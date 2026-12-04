@@ -895,15 +895,17 @@ export function useSessionChangeRequestRecords(
 /**
  * Revert a merged change request (`POST …/revert`): one new commit on its
  * base branch. A refusal (409 with a stable `code`, 403 without the merge's
- * permission) rejects with the server's message. On success every change
- * request read and the Review list refetch.
+ * permission) rejects with the server's message. Either way every change
+ * request read, the request's own detail (an open `ReviewDetailSheet`) and
+ * the Review list refetch: a refusal can mean another person reverted it.
  */
 export function useRevertChangeRequest(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (crId: string) => revertChangeRequest(projectId, crId),
-    onSuccess: () => {
+    onSettled: (_data, _error, crId) => {
       invalidateChangeWorld(queryClient, projectId);
+      queryClient.invalidateQueries({ queryKey: projectKeys.changeRequest(projectId, crId) });
       invalidateReviewItems(queryClient, projectId);
     },
   });

@@ -44,7 +44,7 @@ export function ChangeRequestsCard({ requests, onOpen, onJump, jumping = false }
               </span>
             </button>
             <Hint label={t('jump', { number: cr.number })}>
-              <Button variant="ghost" size="icon" disabled={jumping} aria-label={t('jump', { number: cr.number })}
+              <Button variant="ghost" size="icon-sm" disabled={jumping} aria-label={t('jump', { number: cr.number })}
                 onClick={() => onJump(cr.cr_id)}>
                 <ArrowBendUpLeftIcon className="size-3.5 shrink-0" />
               </Button>

@@ -2425,6 +2425,8 @@
       "reverted": "Annullata",
       "checking": "Verifica in corso",
       "held": "Attende che una persona la esamini e la unisca.",
+      "heldRetry": "Non ancora unita. Viene verificata di nuovo al prossimo push.",
+      "heldFix": "Non unita. Correggila e fai push: il push la verifica di nuovo.",
       "revertedIn": "Annullata nel commit {sha}.",
       "revert": "Annulla",
       "revertTitle": "Annullare la richiesta di modifica #{number}?",

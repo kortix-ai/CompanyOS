@@ -66,13 +66,18 @@ describe('ChangeRequestLinkCard state chip', () => {
 
 // Config Volume P1.8: the card reads `merge_mode`, `auto_merge` and `revert`.
 describe('ChangeRequestLinkCard auto-merge and revert', () => {
-  const autoMerge = (status: 'held' | 'checking', reason: string | null) => ({
+  const autoMerge = (
+    status: 'held' | 'checking',
+    reason: string | null,
+    over: { code?: string | null; retryable?: boolean } = {},
+  ) => ({
     status,
     code: status === 'held' ? 'CR_AUTOMERGE_NOT_PERMITTED' : null,
     reason,
     agent: 'kortix',
     head_commit_sha: null,
     checked_at: '2026-12-04T08:01:00.000Z',
+    ...over,
   });
 
   test('a request auto-merge merged reads "Merged automatically"', () => {
@@ -94,5 +99,16 @@ describe('ChangeRequestLinkCard auto-merge and revert', () => {
     const held = render('open', { extra: { auto_merge: autoMerge('held', 'The agent may not merge configuration changes.') } });
     expect(held).toContain('Waits for a person to review and merge it. The agent may not merge configuration changes.');
     expect(chip(render('open', { extra: { auto_merge: autoMerge('checking', null) } })).text).toBe('Checking');
+  });
+
+  test('a held request says what happens next, in the CLI\'s words', () => {
+    const retry = render('open', { extra: { auto_merge: autoMerge('held', 'The check could not run.', { retryable: true }) } });
+    expect(retry).toContain('Not merged yet. It is checked again on the next push. The check could not run.');
+    const fix = render('open', { extra: { auto_merge: autoMerge('held', 'kortix.yaml does not parse.', { code: 'MANIFEST_INVALID' }) } });
+    expect(fix).toContain('Not merged. Fix it and push: the push checks it again. kortix.yaml does not parse.');
+  });
+
+  test('"Checking" has the neutral tint every other surface gives it', () => {
+    expect(chip(render('open', { extra: { auto_merge: autoMerge('checking', null) } })).className).toContain('bg-muted');
   });
 });

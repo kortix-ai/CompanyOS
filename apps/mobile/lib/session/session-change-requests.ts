@@ -88,9 +88,22 @@ function outcomeLabel(cr: ChangeRequest | undefined): string | null {
   if (cr.auto_merge?.status === 'checking') return 'Checking';
   if (cr.auto_merge?.status === 'held') {
     const reason = cr.auto_merge.reason ? ` ${cr.auto_merge.reason}` : '';
-    return `Waits for a person to review and merge it.${reason}`;
+    return `${heldSentence(cr.auto_merge)}${reason}`;
   }
   return null;
+}
+
+/**
+ * `auto_merge.code` values the author clears by pushing a fix: the CLI's
+ * `AUTHOR_FIXES` (apps/cli/src/commands/cr.ts), web `heldMessageKey`.
+ */
+const AUTHOR_FIXES = new Set(['MANIFEST_INVALID', 'MERGE_CONFLICT', 'CR_SECRET_DETECTED']);
+
+/** What happens to a held request next, in the CLI's and web's words. */
+function heldSentence(held: { code: string | null; retryable?: boolean }): string {
+  if (held.retryable) return 'Not merged yet. It is checked again on the next push.';
+  if (held.code && AUTHOR_FIXES.has(held.code)) return 'Not merged. Fix it and push: the push checks it again.';
+  return 'Waits for a person to review and merge it.';
 }
 
 /**

@@ -83,6 +83,23 @@ describe('changeRequestStatusLabel with the request', () => {
     ).toBe('Change request #8 · Waits for a person to review and merge it. Needs a person.');
   });
 
+  test('a held request says what happens next, as the CLI and web do', () => {
+    const held = (reason: string, over: { code?: string; retryable?: boolean }) =>
+      changeRequestStatusLabel(change('cr:a', { number: 8 }), record({ auto_merge: { ...autoMerge('held', reason)!, ...over } }));
+    expect(held('The check could not run.', { retryable: true })).toBe(
+      'Change request #8 · Not merged yet. It is checked again on the next push. The check could not run.',
+    );
+    expect(held('kortix.yaml does not parse.', { code: 'MANIFEST_INVALID' })).toBe(
+      'Change request #8 · Not merged. Fix it and push: the push checks it again. kortix.yaml does not parse.',
+    );
+    expect(held('Two edits meet.', { code: 'MERGE_CONFLICT' })).toBe(
+      'Change request #8 · Not merged. Fix it and push: the push checks it again. Two edits meet.',
+    );
+    expect(held('A key is in the diff.', { code: 'CR_SECRET_DETECTED' })).toBe(
+      'Change request #8 · Not merged. Fix it and push: the push checks it again. A key is in the diff.',
+    );
+  });
+
   test('a request a run checks now reads "Checking"', () => {
     expect(changeRequestStatusLabel(change('cr:a', { number: 8 }), record({ auto_merge: autoMerge('checking', null) }))).toBe(
       'Change request #8 · Checking',

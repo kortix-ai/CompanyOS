@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChangeRequest } from '@kortix/sdk';
 
-import { canRevertChangeRequest, changeRequestOutcome } from './change-request-outcome';
+import { canRevertChangeRequest, changeRequestOutcome, heldMessageKey } from './change-request-outcome';
 
 function cr(over: Partial<ChangeRequest>): ChangeRequest {
   return {
@@ -16,7 +16,10 @@ function cr(over: Partial<ChangeRequest>): ChangeRequest {
   } as ChangeRequest;
 }
 
-const held = (reason: string | null): ChangeRequest['auto_merge'] => ({
+const held = (
+  reason: string | null,
+  over: { code?: string | null; retryable?: boolean } = {},
+): ChangeRequest['auto_merge'] => ({
   status: 'held',
   code: 'CR_AUTOMERGE_NOT_PERMITTED',
   reason,
@@ -24,6 +27,7 @@ const held = (reason: string | null): ChangeRequest['auto_merge'] => ({
   head_commit_sha: null,
   checked_at: '2026-12-04T08:01:00.000Z',
   retryable: false,
+  ...over,
 });
 
 describe('changeRequestOutcome', () => {
@@ -44,12 +48,39 @@ describe('changeRequestOutcome', () => {
     });
   });
 
-  test('an open request auto-merge holds carries the reason', () => {
+  test('an open request auto-merge holds carries the reason, the code and whether a push retries it', () => {
     expect(changeRequestOutcome(cr({ auto_merge: held('The agent may not merge config.') }))).toEqual({
       kind: 'held',
       reason: 'The agent may not merge config.',
+      code: 'CR_AUTOMERGE_NOT_PERMITTED',
+      retryable: false,
     });
-    expect(changeRequestOutcome(cr({ auto_merge: held(null) }))).toEqual({ kind: 'held', reason: null });
+    expect(changeRequestOutcome(cr({ auto_merge: held(null, { code: null, retryable: true }) }))).toEqual({
+      kind: 'held',
+      reason: null,
+      code: null,
+      retryable: true,
+    });
+  });
+
+  // The CLI's `crOutcomeLine` (apps/cli/src/commands/cr.ts) says what happens
+  // next; the cards say the same sentence.
+  test('a held request says what happens next, as `kortix cr show` does', () => {
+    const next = (over: { code?: string | null; retryable?: boolean }) => {
+      const outcome = changeRequestOutcome(cr({ auto_merge: held('why', over) }));
+      if (outcome.kind !== 'held') throw new Error(`not held: ${outcome.kind}`);
+      return heldMessageKey(outcome);
+    };
+    // A retryable hold is checked again on the next push, whatever its code.
+    expect(next({ retryable: true })).toBe('heldRetry');
+    expect(next({ retryable: true, code: 'MERGE_CONFLICT' })).toBe('heldRetry');
+    // The author clears these by pushing a fix.
+    expect(next({ code: 'MANIFEST_INVALID' })).toBe('heldFix');
+    expect(next({ code: 'MERGE_CONFLICT' })).toBe('heldFix');
+    expect(next({ code: 'CR_SECRET_DETECTED' })).toBe('heldFix');
+    // Any other hold, and a hold with no code, waits for a person.
+    expect(next({ code: 'CR_AUTOMERGE_NOT_PERMITTED' })).toBe('held');
+    expect(next({ code: null })).toBe('held');
   });
 
   test('an open request a run checks now is "checking"', () => {

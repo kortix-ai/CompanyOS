@@ -2425,6 +2425,8 @@
       "reverted": "Revertida",
       "checking": "Comprobando",
       "held": "Espera a que una persona la revise y la fusione.",
+      "heldRetry": "Aún no fusionada. Se vuelve a comprobar en el próximo push.",
+      "heldFix": "No fusionada. Corrígelo y haz push: el push la vuelve a comprobar.",
       "revertedIn": "Revertida en el commit {sha}.",
       "revert": "Revertir",
       "revertTitle": "¿Revertir la solicitud de cambio #{number}?",

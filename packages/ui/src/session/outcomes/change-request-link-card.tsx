@@ -24,7 +24,7 @@ import {
   useCloseChangeRequest,
   useMergeChangeRequest,
 } from '../../files/project/hooks/use-change-requests';
-import { changeRequestOutcome, shortCommitSha } from '../../files/project/change-request-outcome';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../files/project/change-request-outcome';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { outcomeTint } from '../../internal/outcomes/outcome-vocabulary';
 import { cn } from '../../lib/utils';
@@ -96,7 +96,13 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
 
   const settled = cr.status === 'merged' || cr.status === 'closed';
   const chip = outcomeTint(
-    outcome.kind === 'closed' || outcome.kind === 'reverted' ? 'neutral' : hasConflicts ? 'warning' : 'success',
+    outcome.kind === 'closed' || outcome.kind === 'reverted'
+      ? 'neutral'
+      : hasConflicts
+        ? 'warning'
+        : outcome.kind === 'checking'
+          ? 'neutral'
+          : 'success',
   );
   const facts = [
     t('openedAgo', { time: relativeTime(cr.created_at, locale, undefined, { style: 'long' }) }),
@@ -109,7 +115,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
       : cr.status === 'merged'
       ? t('mergedInto', { branch: cr.base_ref })
       : outcome.kind === 'held'
-        ? [t('held'), outcome.reason].filter(Boolean).join(' ')
+        ? [t(heldMessageKey(outcome)), outcome.reason].filter(Boolean).join(' ')
       : cr.status === 'closed'
         ? t('closedNote')
         : hasConflicts

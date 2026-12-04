@@ -2425,6 +2425,8 @@
       "reverted": "Annulée",
       "checking": "Vérification",
       "held": "Attend qu’une personne la relise et la fusionne.",
+      "heldRetry": "Pas encore fusionnée. Elle est vérifiée à nouveau au prochain push.",
+      "heldFix": "Non fusionnée. Corrigez-la et faites un push : le push la vérifie à nouveau.",
       "revertedIn": "Annulée dans le commit {sha}.",
       "revert": "Annuler la fusion",
       "revertTitle": "Annuler la demande de modification #{number} ?",

@@ -4,14 +4,13 @@ import type { ChangeRequest } from '@kortix/sdk';
 
 import { useTranslations } from '../../../i18n';
 import { Alert, AlertDescription, AlertTitle } from '../../../primitives/alert';
-import { changeRequestOutcome, shortCommitSha } from '../change-request-outcome';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../change-request-outcome';
 
 /**
  * The one line auto-merge and revert add to a change request's detail:
  *
- * - held by auto-merge: a warning with the hold's reason, because a person
- *   has to review and merge it (the CLI's "Waits for a person to review and
- *   merge it. <reason>");
+ * - held by auto-merge: a warning that says what happens next, in the CLI's
+ *   words (`heldMessageKey`), with the hold's reason under it;
  * - reverted: the commit that undid the merge.
  *
  * Every other state renders nothing: the status badge already says it.
@@ -22,7 +21,7 @@ export function ChangeRequestOutcomeNote({ cr }: { cr: ChangeRequest }) {
   if (outcome.kind === 'held') {
     return (
       <Alert variant="warning">
-        <AlertTitle>{t('held')}</AlertTitle>
+        <AlertTitle>{t(heldMessageKey(outcome))}</AlertTitle>
         {outcome.reason ? <AlertDescription>{outcome.reason}</AlertDescription> : null}
       </Alert>
     );

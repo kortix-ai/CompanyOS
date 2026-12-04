@@ -255,7 +255,9 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    refetchInterval: 8_000,
+    // Only an open request changes by itself (a push, a conflict, auto-merge).
+    // A merged or closed one is read again when a write invalidates it.
+    refetchInterval: (query) => (query.state.data && query.state.data.change_request.status !== 'open' ? false : 8_000),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.
@@ -429,10 +431,11 @@ export function useRevertChangeRequest() {
       });
       invalidateAfterChangeRequestWrite(qc, projectId);
     },
-    // The revert dialog shows the refusal (409/403) itself. Without this
-    // no-op the QueryClient's default mutation `onError` adds a second,
-    // generic "Failed to perform action: …" toast.
-    onError: () => {},
+    // The revert dialog shows the refusal (409/403) itself. A handler here
+    // also keeps the QueryClient's default mutation `onError` from adding a
+    // second, generic "Failed to perform action: …" toast. A refusal can mean
+    // the request changed (another person reverted it), so read it again.
+    onError: () => invalidateChangeRequestReads(qc, projectId),
   });
 }
 

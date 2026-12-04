@@ -2425,6 +2425,8 @@
       "reverted": "Rückgängig gemacht",
       "checking": "Wird geprüft",
       "held": "Wartet darauf, dass eine Person sie prüft und zusammenführt.",
+      "heldRetry": "Noch nicht zusammengeführt. Beim nächsten Push wird sie erneut geprüft.",
+      "heldFix": "Nicht zusammengeführt. Behebe es und pushe: Der Push prüft sie erneut.",
       "revertedIn": "Rückgängig gemacht in Commit {sha}.",
       "revert": "Rückgängig machen",
       "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",

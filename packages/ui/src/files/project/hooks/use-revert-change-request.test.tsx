@@ -1,10 +1,11 @@
 import { afterAll, beforeEach, expect, test } from 'bun:test';
 import { configureKortix, type ChangeRequest } from '@kortix/sdk';
+import { qk } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, create } from 'react-test-renderer';
 
 import { ProjectFilesProvider } from '../context';
-import { changeRequestKeys, useRevertChangeRequest } from './use-change-requests';
+import { changeRequestKeys, useChangeRequest, useRevertChangeRequest } from './use-change-requests';
 
 // Config Volume P1.8: Revert calls `POST …/change-requests/:crId/revert`
 // through the SDK, and the request on screen refreshes to its `revert` record.
@@ -75,6 +76,8 @@ test('Revert posts to the revert route and the request on screen shows its rever
     });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(changeRequestKeys.detail('p1', 'cr-1'), { change_request: merged });
+  client.setQueryData(changeRequestKeys.list('p1', 'merged'), { change_requests: [merged] });
+  client.setQueryData(qk.project.reviewSummary('p1'), { needs_you: 0 });
   const hook = await mountHook(client);
 
   await act(async () => {
@@ -87,6 +90,9 @@ test('Revert posts to the revert route and the request on screen shows its rever
   expect(detail?.change_request.revert?.commit_sha).toBe('abcdef1234567890');
   // The project's change request reads are marked stale, so every list refetches.
   expect(client.getQueryState(changeRequestKeys.detail('p1', 'cr-1'))?.isInvalidated).toBe(true);
+  // The lists and the Review count read the request too.
+  expect(client.getQueryState(changeRequestKeys.list('p1', 'merged'))?.isInvalidated).toBe(true);
+  expect(client.getQueryState(qk.project.reviewSummary('p1'))?.isInvalidated).toBe(true);
   await hook.unmount();
   client.clear();
 });
@@ -107,6 +113,30 @@ test('a 409 refusal keeps the server message and code', async () => {
 
   expect(error?.message).toBe('Change request #4 is already reverted. Nothing was reverted.');
   expect(error?.status).toBe(409);
+  await hook.unmount();
+  client.clear();
+});
+
+test('a refused revert reads the request and the lists again, so the card shows what is true now', async () => {
+  // Another person reverted it first: the card must stop offering Revert.
+  answer = () =>
+    Response.json(
+      { error: 'Change request #4 is already reverted. Nothing was reverted.', code: 'CR_ALREADY_REVERTED' },
+      { status: 409 },
+    );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(changeRequestKeys.detail('p1', 'cr-1'), { change_request: merged });
+  client.setQueryData(changeRequestKeys.list('p1', 'merged'), { change_requests: [merged] });
+  client.setQueryData(qk.project.reviewSummary('p1'), { needs_you: 0 });
+  const hook = await mountHook(client);
+
+  await act(async () => {
+    await hook.get().mutateAsync('cr-1').catch(() => undefined);
+  });
+
+  expect(client.getQueryState(changeRequestKeys.detail('p1', 'cr-1'))?.isInvalidated).toBe(true);
+  expect(client.getQueryState(changeRequestKeys.list('p1', 'merged'))?.isInvalidated).toBe(true);
+  expect(client.getQueryState(qk.project.reviewSummary('p1'))?.isInvalidated).toBe(true);
   await hook.unmount();
   client.clear();
 });
@@ -147,5 +177,38 @@ test('a 403 refusal keeps the server message', async () => {
   expect(error?.message).toBe('You need project.gitops.merge to do this.');
   expect(error?.status).toBe(403);
   await hook.unmount();
+  client.clear();
+});
+
+// An open detail (Review pane, dialog, link card) reads the request every 8 s
+// only while it can still change by itself: open. A merged or closed request
+// is read again only when something invalidates it.
+test('the detail polls an open request and stops for a merged or closed one', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function Probe() {
+    useChangeRequest('cr-1');
+    return null;
+  }
+  let renderer: ReturnType<typeof create> | undefined;
+  await act(async () => {
+    renderer = create(
+      <QueryClientProvider client={client}>
+        <ProjectFilesProvider value={{ projectId: 'p1', ref: 'main' }}>
+          <Probe />
+        </ProjectFilesProvider>
+      </QueryClientProvider>,
+    );
+  });
+  const query = client.getQueryCache().find({ queryKey: changeRequestKeys.detail('p1', 'cr-1') })!;
+  const intervalFor = (status: ChangeRequest['status']) => {
+    query.setData({ change_request: { ...merged, status } });
+    // The observer's options: `refetchInterval` lives on the observer, not the query.
+    const interval = (query.observers[0]?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval;
+    return typeof interval === 'function' ? (interval as (q: unknown) => unknown)(query) : interval;
+  };
+  expect(intervalFor('open')).toBe(8_000);
+  expect(intervalFor('merged')).toBe(false);
+  expect(intervalFor('closed')).toBe(false);
+  await act(async () => renderer?.unmount());
   client.clear();
 });

@@ -296,19 +296,19 @@ test('a frame refuses to leave its artifact page; only exact content messages co
   expect(mounted('index.md').props.style.opacity).toBe(0);
 });
 
-test('Android: artifact previews never share the list with an App preview (incognito empties the shared cookie store)', async () => {
+// react-native-webview's Android `incognito` calls the process-wide
+// `CookieManager.removeAllCookies`: one artifact preview mounting would sign
+// out every App WebView. The content server's CSP sandbox isolates the page.
+test('Android: artifact and App previews load side by side; no frame empties the shared cookie store', async () => {
   platform.OS = 'android';
   await mount();
   await onScreen('app:app-1', 'doc-1', 'page-1');
-  expect(mounted('index.md').props.incognito).toBe(true);
-  expect(mounted('index.html').props.incognito).toBe(true);
-  // A free slot, and still no App frame: its row keeps the glyph.
-  expect(frame('Synthetic app')).toBeUndefined();
-  expect(glyph(tile('Synthetic app'))).toBe('app');
-  await post('index.md', 'content');
-  await post('index.html', 'content');
-  expect(frame('Synthetic app')).toBeUndefined();
-  expect(tree.root.findAll((node) => node.props.testID === 'frame')).toHaveLength(2);
+  const frames = ['Synthetic app', 'index.md', 'index.html'].map(mounted);
+  expect(frames.map((f) => f.props.incognito)).toEqual([false, false, false]);
+  // The artifact pages take no third-party cookie; the App frame keeps the Apps card's defaults.
+  expect(frames.map((f) => f.props.thirdPartyCookiesEnabled)).toEqual([true, false, false]);
+  await post('Synthetic app', 'content');
+  expect(mounted('Synthetic app').props.style.opacity).toBe(1);
 });
 
 test('iOS: artifact and App previews load side by side, each artifact in its own incognito store', async () => {

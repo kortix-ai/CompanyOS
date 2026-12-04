@@ -14,16 +14,19 @@
  * gives its slot to the next row and stays while its row is on screen.
  *
  * An artifact page loads from its signed `view_url` as the viewer does
- * (`ArtifactWebView`): no Authorization header, `incognito` so it sees no
- * cookie of the app's other WebViews, and only its own content directory. An
- * App loads through the same cached access session as its Apps card.
+ * (`ArtifactWebView`): no Authorization header and only its own content
+ * directory. An App loads through the same cached access session as its Apps
+ * card.
  *
- * Android has one process-wide cookie store, and `incognito` empties it
- * whenever a view mounts (react-native-webview's `setIncognito` calls
- * `CookieManager.removeAllCookies`). An artifact preview mounting while an App
- * preview follows its access redirects would drop that App's session cookie,
- * so on Android a Library App row keeps its glyph (the Apps page still
- * previews it). iOS gives every incognito view its own store.
+ * Cookies: on iOS an artifact preview is `incognito`, its own store. Android
+ * has one process-wide store and `incognito` empties it on every mount
+ * (react-native-webview calls `CookieManager.removeAllCookies`), which would
+ * sign out every App WebView while the list scrolls. So on Android the page
+ * shares the store and refuses third-party cookies; it still reaches no
+ * Kortix cookie: the content server sends every page as a CSP sandbox (an
+ * opaque origin on the API host, `artifacts/content-routes.ts`), and the API
+ * host's one cookie, `__preview_session`, is HttpOnly, SameSite=Lax and
+ * scoped to `/v1/p/`.
  */
 
 import * as React from 'react';
@@ -97,7 +100,7 @@ export function AppThumbnail({
   const key = previewKey(app);
   return (
     <Tile icon={icon}>
-      {live && Platform.OS !== 'android' && appPreviewState(app) === 'live' && !failed.has(key) ? (
+      {live && appPreviewState(app) === 'live' && !failed.has(key) ? (
         <AppPreview
           key={key}
           id={key}
@@ -257,9 +260,10 @@ function PreviewFrame({
         allowsLinkPreview={false}
         textInteractionEnabled={false}
         geolocationEnabled={false}
-        // An artifact page sees no cookie the app's other WebViews hold for
-        // the API host (the viewer's rule, `ArtifactWebView`).
-        incognito={artifact}
+        // Never `incognito` on Android: it empties the shared cookie store
+        // (the file comment says why the page stays isolated without it).
+        incognito={artifact && Platform.OS === 'ios'}
+        thirdPartyCookiesEnabled={!artifact}
         // `*`: every navigation reaches the guard, not `Linking.openURL`.
         originWhitelist={['*']}
         onShouldStartLoadWithRequest={(request) => allowed(request.url, request.isTopFrame)}

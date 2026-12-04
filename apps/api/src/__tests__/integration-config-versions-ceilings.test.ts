@@ -184,6 +184,28 @@ describe('the list names a fixed sample of each version', () => {
     expect(w.diffCalls().map((d) => [d.at, d.limit])).toEqual([[V(2), LIST_PATHS_PER_VERSION]]);
   });
 
+  test('paths sort as UTF-8 bytes: U+FF5E before a character past U+FFFF, which UTF-16 code units put first; in a sample from the diff, from the index, and in the files of a detail', async () => {
+    const [astral, tilde] = ['agents/\u{1F600}.md', 'agents/\uFF5E.md'];
+    const w = await workspace({
+      [V(1)]: { ...BASE },
+      [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' },
+      [V(3)]: { ...BASE, 'docs/a.md': 'A2\n', [astral]: 'x\n', [tilde]: 'y\n' },
+    });
+    // The fake names the diff's changes in UTF-16 order, as given: the astral path first.
+    fake.diffs.set(V(2), [
+      { status: 'added', path: astral, type: 'file' },
+      { status: 'added', path: tilde, type: 'file' },
+    ]);
+    await w.indexPaths(V(3), [astral, tilde]);
+    const list = await w.call('GET', '/config/versions');
+    expect(list.status).toBe(200);
+    const [v3, v2] = list.body.versions;
+    expect({ fromDiff: v2.paths, fromIndex: v3.paths }).toEqual({ fromDiff: [tilde, astral], fromIndex: [tilde, astral] });
+    const detail = await w.call('GET', `/config/versions/${V(3)}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.files.map((f: { path: string }) => f.path).filter((path: string) => path === astral || path === tilde)).toEqual([tilde, astral]);
+  });
+
   test(`a version the path index names more than ${LIST_PATHS_PER_VERSION} paths of shows ${LIST_PATHS_PER_VERSION} of them with paths_truncated; one it names ${LIST_PATHS_PER_VERSION} paths of is whole, in byte order; no diff read`, async () => {
     const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' }, [V(3)]: { ...BASE, 'docs/a.md': 'A3\n' } });
     const indexed = (n: number) => Array.from({ length: n }, (_, i) => `p/${String(i).padStart(5, '0')}.md`);

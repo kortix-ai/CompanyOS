@@ -1,7 +1,6 @@
 /**
  * The fixtures the config git export suites share
- * (`integration-config-git-export.test.ts`,
- * `integration-config-git-export-retries.test.ts`): Platinum faked at
+ * (`integration-config-git-export*.test.ts`): Platinum faked at
  * `fetch`, workspaces whose remote is a local bare repository, and readers
  * of that repository and of the status row.
  *
@@ -9,7 +8,7 @@
  * `remove()`; the API's mirror cache points into it too.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
@@ -63,13 +62,14 @@ export const BASE = { 'kortix.yaml': MANIFEST, 'agents/writer.md': 'You write.\n
 
 let labels = 0;
 
-/** A bare repository under `root` holding GIT_FILES (and a README) on `main`. */
-export function bareRepo(label: string): string {
+/** A bare repository under `root` holding `files` (GIT_FILES and a README by default) on `main`; `null`: no commit at all. */
+export function bareRepo(label: string, files: Record<string, string> | null = { ...GIT_FILES, 'README.md': '# synthetic\n' }): string {
   const bare = join(root, `${label}.git`);
   const work = join(root, `${label}-seed`);
   git(root, 'init', '-q', '--bare', '--initial-branch=main', bare);
+  if (files === null) return bare;
   git(root, 'init', '-q', '--initial-branch=main', work);
-  for (const [path, content] of Object.entries({ ...GIT_FILES, 'README.md': '# synthetic\n' })) {
+  for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(work, path)), { recursive: true });
     writeFileSync(join(work, path), content);
   }
@@ -84,16 +84,20 @@ export function bareRepo(label: string): string {
  * volume's creation commit and holds nothing), its git in a bare repository,
  * the flag `config_volume` on. `managed`: the repository is Kortix's.
  */
-export async function workspace(versions: Array<Record<string, string | Uint8Array>>, opts: { managed?: boolean; repo?: boolean } = {}) {
+export async function workspace(
+  versions: Array<Record<string, string | Uint8Array>>,
+  opts: { managed?: boolean; repo?: boolean; flag?: boolean; gitFiles?: Record<string, string> | null; manifestPath?: string } = {},
+) {
   const label = `cvexp-${++labels}`;
-  const bare = bareRepo(label);
+  const bare = opts.repo === false ? '' : bareRepo(label, opts.gitFiles === undefined ? undefined : opts.gitFiles);
   const { projectId, cv } = await workspaceWithVolume(fake, label, Object.fromEntries(versions.map((files, i) => [v(i), files])));
   await db
     .update(projects)
     .set({
-      repoUrl: opts.repo === false ? '' : bare,
+      repoUrl: bare,
+      ...(opts.manifestPath ? { manifestPath: opts.manifestPath } : {}),
       metadata: {
-        experimental: { config_volume: true },
+        experimental: { config_volume: opts.flag !== false },
         ...(opts.managed === false ? {} : { git: { managed: true, provider: 'generic', auth: { method: 'none' } } }),
       },
     })
@@ -138,3 +142,46 @@ export const THREE = [
   { ...BASE, 'agents/writer.md': 'You write well.\n', 'skills/notes/SKILL.md': '# Notes\n' },
   { ...BASE, 'agents/writer.md': 'You write well.\n' },
 ];
+
+/** Turn the workspace's `config_volume` flag on or off (its git settings stay). */
+export const setFlag = (projectId: string, on: boolean) =>
+  db.execute(sql`UPDATE kortix.projects SET metadata = jsonb_set(metadata, '{experimental,config_volume}', ${on ? 'true' : 'false'}::jsonb) WHERE project_id = ${projectId}::uuid`);
+export const archive = (projectId: string) => db.update(projects).set({ status: 'archived' }).where(eq(projects.projectId, projectId));
+/** Leave every earlier test's workspace out of the next ticks: their volume rows go. */
+export const retireAll = () => db.execute(sql`DELETE FROM kortix.config_volumes`);
+
+/** A push straight to the remote's `main` (a person's by default; `email` names another author): `files` written (null removes), committed as `message`. Answers the new tip. */
+export function rawPush(bare: string, files: Record<string, string | null>, message = 'a person edits the branch', email = 'test@kortix.invalid'): string {
+  const work = join(root, `raw-${++labels}`);
+  git(root, 'clone', '-q', bare, work);
+  for (const [path, content] of Object.entries(files)) {
+    if (content === null) git(work, 'rm', '-q', '-r', path);
+    else {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), content);
+      git(work, 'add', path);
+    }
+  }
+  git(work, '-c', `user.email=${email}`, 'commit', '-q', '--allow-empty', '-m', message);
+  git(work, 'push', '-q', 'origin', 'HEAD:main');
+  return out(work, 'rev-parse', 'HEAD');
+}
+
+/** A remote hook (`pre-receive`) with `script`; answers its path. */
+export function remoteHook(bare: string, script: string): string {
+  const hook = join(bare, 'hooks', 'pre-receive');
+  writeFileSync(hook, `#!/bin/sh\n${script}`);
+  chmodSync(hook, 0o755);
+  return hook;
+}
+
+/** The version a commit message's trailer names. */
+export const trailerOf = (body: string) => body.match(/Kortix-Config-Version: (\S+)/)?.[1];
+
+/** Move the remote's `main` by one commit that changes no file (a push that is not config), without a clone. */
+export function moveTip(bare: string, message = 'a push that is not config'): string {
+  const tip = tipOf(bare);
+  const moved = out(root, '--git-dir', bare, 'commit-tree', `${tip}^{tree}`, '-p', tip, '-m', message);
+  git(root, '--git-dir', bare, 'update-ref', 'refs/heads/main', moved, tip);
+  return moved;
+}

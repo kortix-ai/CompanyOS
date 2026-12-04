@@ -5,34 +5,53 @@
  * export: a workspace that turns `config_volume` off again finds its latest
  * config there.
  *
- * Which projects: flag `config_volume` on, a servable volume head, and a git
- * remote. Target: a managed repository's default branch; the account's own
- * repository's branch `kortix` (created from the default branch). One commit
- * per version, oldest unexported first, at most {@link VERSIONS_PER_PROJECT}
- * per project per tick, pushed together with one lease on the tip read.
+ * Which projects: flag `config_volume` on, a servable volume head, a git
+ * remote, and a project that is not archived. Target: a managed
+ * repository's default branch; the account's own repository's branch
+ * `kortix`, created from the default branch, or as a root commit when the
+ * repository has no commit yet. One commit per version, oldest unexported
+ * first, at most {@link VERSIONS_PER_PROJECT} per project per tick, pushed
+ * together with one lease on the tip read.
  *
  * What a commit holds: the version's config files as exact bytes, and the
- * removal of config paths the version no longer holds. A version whose parent
- * is the last exported version writes only the paths the volume says it
- * changed (Platinum's diff). Any other version (the first export, a gap)
- * writes every file it holds and removes each path of the parent commit that
- * is config by the manifest and convention rules (`config-paths.ts`) and is
- * not in the version. A path that is not config is never touched: app source
- * and memory (`isContentPath`) are never written or removed.
+ * removal of paths the version no longer holds. A version whose parent is
+ * the last exported version, on a branch whose config nobody changed since
+ * that export, writes only the paths the volume says it changed (Platinum's
+ * diff); a changed path the version does not hold (gone, or now a folder)
+ * is removed. Any other version (the first export, a gap, a branch whose
+ * config a push changed after the last export) writes every file it holds
+ * and removes a path only when the parent commit holds it, the version does
+ * not, and the path index (`config_version_paths`, which the import fills
+ * with every path it saves) names it for this version or an earlier one: a
+ * path the volume never held stays, whatever the workspace's `manifest_path`
+ * says. App source and memory (`isContentPath`) are never written or removed.
  *
- * What was exported is read from git itself: the newest commit with a
- * `Kortix-Config-Version` trailer. `kortix.config_git_exports` is the status
- * and the retry schedule, so a lost row never exports a version twice.
+ * What was exported is read from git itself: the newest commit on the
+ * branch's first-parent line, by the export's author, with a
+ * `Kortix-Config-Version` trailer. A trailer naming a version the volume does
+ * not list (the newest 200) exports the head alone, as one whole tree.
+ * `kortix.config_git_exports` is the status and the schedule, so a lost row
+ * never exports a version twice.
  *
- * Retries: a failed run waits 1, 2, 4, … minutes, at most 60, and turns
- * `failed` after 24 h of failures; a new volume head retries a failed
- * project. A tip that moved under the push (someone pushed meanwhile) is
- * tried again at the next tick, on the new tip. One project's failure never
- * stops another's.
+ * The default branch's workspace validator: a parent manifest that declares
+ * `config_validator`, or a version whose manifest declares one, pushes
+ * nothing (`failed`, `validator_present`) until a new head lands. A person's
+ * reviewed git change owns that policy; the export cannot run the validator.
+ * The own repository's `kortix` branch is not checked.
+ *
+ * Schedule: never-seen projects first, then the one whose next attempt (or,
+ * with none, last look) is oldest; every look writes the row, so a project
+ * the job just looked at goes to the back. A failed run waits 1, 2, 4, …
+ * minutes, at most 60, and turns `failed` after 24 h of failures; a new
+ * volume head retries a failed project. A tip that moved under the push is
+ * tried again at the next tick. A skip (`flag_off`, `no_head`, `no_remote`,
+ * `archived`) is looked at again after 10, 20, 40, then every 60 minutes;
+ * no head or flag change shortens that. A run that throws writes a failure
+ * row with its backoff. One project's failure never stops another's.
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
 import { configGitExports, configVolumes } from '@kortix/db';
-import { and, asc, eq, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { DriveStorageError, listVolumeCommits, volumeCommitChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -41,17 +60,19 @@ import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
 import { isConfigPath, isContentPath } from '../config-source/config-paths';
 import { configVolumeFlag } from '../config-source';
-import { gitAuthorName } from '../config-source/git';
+import { gitAuthorName, gitManifestDeclaresValidator } from '../config-source/git';
 import { servableVolumeHead } from '../config-source/volume';
 import { authorKindOf, findConfigVolume, readConfigFileBytes, readConfigTree, statConfigFileMode, type ConfigVolume } from '../config-volume';
-import { versionRecords, type ConfigPathChange } from '../config-volume/paths';
+import { indexedPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { RepoFileNotFoundError } from '../git/files';
+import type { GitBackedProject } from '../git/types';
 import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
 import {
   CONFIG_VERSION_TRAILER,
   ConfigExportError,
   buildExportCommit,
+  changedPathsBetween,
   openExportTarget,
   pushExport,
   treePaths,
@@ -75,19 +96,24 @@ const WALK_PAGES = 4;
 export const OWN_REPO_BRANCH = 'kortix';
 
 const MINUTE_MS = 60_000;
-/** A skipped project (flag off, no head, no remote) is looked at again after this. */
-const SKIP_RECHECK_MS = MINUTE_MS;
-/** The longest wait between two retries. */
+/** The first wait after a skip; it doubles per skip in a row up to the cap. */
+const SKIP_FIRST_MINUTES = 10;
+/** The longest wait between two retries, or two looks at a skipped project. */
 const BACKOFF_CAP_MINUTES = 60;
 /** Failing this long turns the status `failed`. */
 const FAILED_AFTER_MS = 24 * 60 * MINUTE_MS;
 
 export type ConfigExportStatus = 'ok' | 'retrying' | 'failed' | 'skipped';
-export type ConfigExportSkip = 'flag_off' | 'no_head' | 'no_remote';
+export type ConfigExportSkip = 'flag_off' | 'no_head' | 'no_remote' | 'archived';
 
 /** The wait after the `attempt`-th failure in a row: 1, 2, 4, … minutes, at most 60. */
 export function backoffMs(attempt: number): number {
   return Math.min(2 ** Math.max(0, attempt - 1), BACKOFF_CAP_MINUTES) * MINUTE_MS;
+}
+
+/** The wait after the `skip`-th skip in a row: 10, 20, 40, then 60 minutes. */
+export function skipWaitMs(skip: number): number {
+  return Math.min(SKIP_FIRST_MINUTES * 2 ** Math.max(0, skip - 1), BACKOFF_CAP_MINUTES) * MINUTE_MS;
 }
 
 /** How long a project has been failing at its `attempts`-th failure in a row: the waits before it. */
@@ -100,32 +126,43 @@ export function failingForMs(attempts: number): number {
 interface Candidate {
   projectId: string;
   head: string;
+  /** The row's status before this look; null for a project never looked at. */
+  status: ConfigExportStatus | null;
   attempts: number;
 }
 
 /**
- * The projects with a volume head the export has not covered, whose retry
- * time has come; a `failed` one only when its head moved since it failed.
- * One query, at most `limit` rows, the longest waiting first.
+ * The projects with a volume head the export has not covered, whose next
+ * attempt has come; a `failed` one only when its head moved since it failed;
+ * never an archived project. One query, at most `limit` rows: never-seen
+ * projects first, then the oldest `COALESCE(next_attempt_at, updated_at)`.
  */
 async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> {
   const e = configGitExports;
   const v = configVolumes;
+  const p = projectsView;
   const rows = await db
-    .select({ projectId: v.projectId, head: v.headVersionId, attempts: e.attempts })
+    .select({ projectId: v.projectId, head: v.headVersionId, status: e.status, attempts: e.attempts })
     .from(v)
+    .innerJoin(p, eq(p.projectId, v.projectId))
     .leftJoin(e, eq(e.projectId, v.projectId))
     .where(
       and(
+        ne(p.status, 'archived'),
         isNotNull(v.headVersionId),
         sql`${v.headVersionId} IS DISTINCT FROM ${e.lastVersionId}`,
         or(isNull(e.nextAttemptAt), lte(e.nextAttemptAt, now)),
         sql`(${e.status} IS DISTINCT FROM 'failed' OR ${v.headVersionId} IS DISTINCT FROM ${e.failedHeadVersionId})`,
       ),
     )
-    .orderBy(sql`${e.nextAttemptAt} ASC NULLS FIRST`, asc(v.projectId))
+    .orderBy(sql`(${e.projectId} IS NOT NULL) ASC`, sql`COALESCE(${e.nextAttemptAt}, ${e.updatedAt}) ASC`, asc(v.projectId))
     .limit(limit);
-  return rows.map((row) => ({ projectId: row.projectId, head: row.head!, attempts: row.attempts ?? 0 }));
+  return rows.map((row) => ({
+    projectId: row.projectId,
+    head: row.head!,
+    status: (row.status as ConfigExportStatus | null) ?? null,
+    attempts: row.attempts ?? 0,
+  }));
 }
 
 type StatusWrite = Partial<Omit<typeof configGitExports.$inferInsert, 'projectId' | 'updatedAt'>> & { status: ConfigExportStatus };
@@ -143,8 +180,17 @@ async function writeStatus(projectId: string, set: StatusWrite, now: Date): Prom
   }
 }
 
-/** The versions after the last exported one, oldest first; the volume's creation commit (no parent, no file) is never one. */
-async function unexportedVersions(cv: ConfigVolume, exported: string | null): Promise<{ pending: VolumeCommit[]; anchored: boolean }> {
+interface Unexported {
+  /** The versions to export, oldest first; the volume's creation commit (no parent, no file) is never one. */
+  pending: VolumeCommit[];
+  /** The walk found the last exported version. */
+  anchored: boolean;
+  /** Every version id the walk listed, newest first. */
+  listed: string[];
+}
+
+/** The versions after the last exported one, oldest first. */
+async function unexportedVersions(cv: ConfigVolume, exported: string | null): Promise<Unexported> {
   const newer: VolumeCommit[] = [];
   let anchored = false;
   let before: string | undefined;
@@ -160,25 +206,31 @@ async function unexportedVersions(cv: ConfigVolume, exported: string | null): Pr
     if (listed.length < WALK_PAGE) break;
     before = listed.at(-1)!.id;
   }
-  return { pending: newer.reverse().filter((commit) => commit.parent_id), anchored };
+  const listed = newer.map((commit) => commit.id);
+  // A trailer naming a version the volume does not list: export the head alone (a whole tree), not every listed version.
+  const wanted = exported !== null && !anchored ? newer.slice(0, 1) : newer;
+  return { pending: wanted.reverse().filter((commit) => commit.parent_id), anchored, listed };
 }
 
 const gitMode = (bits: number | null | undefined): ExportFile['mode'] => ((bits ?? 0) & 0o111 ? '100755' : '100644');
 
-/** One config file of version `at`, with its mode (the listing's, else Platinum's stat); null when the version does not hold it. */
+/** Platinum's answer to a read of a folder: the version holds no file at the path. */
+const isFolder = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_file';
+
+/** One config file of version `at`, with its mode (the listing's, else Platinum's stat); null when the version holds no file at `path` (gone, or a folder now). */
 async function readExportFile(cv: ConfigVolume, path: string, at: string, listedMode?: number): Promise<ExportFile | null> {
   let bytes: Uint8Array;
   try {
     bytes = await readConfigFileBytes(cv, path, { at });
   } catch (err) {
-    if (err instanceof RepoFileNotFoundError) return null;
+    if (err instanceof RepoFileNotFoundError || isFolder(err)) return null;
     throw err;
   }
   const mode = listedMode ?? (await statConfigFileMode(cv, path, at));
   return { path, bytes, mode: gitMode(mode) };
 }
 
-/** A version whose parent was exported: the paths Platinum says it changed, read at it; a path it no longer holds is removed. */
+/** A version whose parent was exported: the paths Platinum says it changed, read at it; a path it holds no file at is removed. */
 async function changedSinceParent(cv: ConfigVolume, at: string): Promise<{ writes: ExportFile[]; deletes: string[] }> {
   const paths = (await volumeCommitChangedPaths(cv.volume, at)).filter((path) => !isContentPath(path));
   const read = await mapWithConcurrency(paths, FILE_CONCURRENCY, (path) => readExportFile(cv, path, at));
@@ -189,22 +241,22 @@ async function changedSinceParent(cv: ConfigVolume, at: string): Promise<{ write
 }
 
 /**
- * Any other version: every file it holds; and every path of the parent
- * commit that is config by the manifest and convention rules and that the
- * version does not hold is removed.
+ * Any other version: every file it holds; and a path of the parent commit is
+ * removed only when the version does not hold it and the volume held it
+ * (`held`: the path index up to this version). Never from `manifest_path`.
  */
 async function wholeVersion(
   cv: ConfigVolume,
   at: string,
   target: ExportTarget,
   parent: string | null,
-  manifestPath: string | null,
+  held: Set<string>,
 ): Promise<{ writes: ExportFile[]; deletes: string[] }> {
   const tree = (await readConfigTree(cv, { at })).filter((entry) => !isContentPath(entry.path));
   const read = await mapWithConcurrency(tree, FILE_CONCURRENCY, (entry) => readExportFile(cv, entry.path, at, entry.mode));
   const writes = read.filter((file): file is ExportFile => file !== null);
-  const held = new Set(writes.map((file) => file.path));
-  const deletes = (await treePaths(target, parent)).filter((path) => !held.has(path) && isConfigPath(path, { manifestPath }));
+  const holds = new Set(writes.map((file) => file.path));
+  const deletes = (await treePaths(target, parent)).filter((path) => !holds.has(path) && !isContentPath(path) && held.has(path));
   return { writes, deletes };
 }
 
@@ -235,6 +287,9 @@ function errorCode(err: unknown): ConfigExportErrorCode {
   return 'git_failed';
 }
 
+const refuseValidator = () =>
+  new ConfigExportError('validator_present', 'The default branch declares a workspace validator: a reviewed git change owns the config');
+
 interface ExportRun {
   /** Versions pushed. */
   exported: number;
@@ -242,16 +297,30 @@ interface ExportRun {
   last: { versionId: string; commit: string } | null;
   /** Why the run stopped before it exported every pending version. */
   failure: ConfigExportErrorCode | null;
+  /** Every version the volume listed is in git now: the head is covered. */
+  complete: boolean;
+}
+
+/**
+ * Has a push changed the branch's config since the last export? A path that
+ * differs between the export commit and the parent, that is not content, and
+ * that is config by the volume's path index or by the config rules.
+ */
+async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, held: Set<string>): Promise<boolean> {
+  const changed = await changedPathsBetween(target, target.exported!.commit, parent);
+  return changed.some((path) => !isContentPath(path) && (held.has(path) || isConfigPath(path, { manifestPath })));
 }
 
 /** Export the pending versions of one project to `branch`. Throws {@link ConfigExportError} when nothing could be pushed. */
-async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: Awaited<ReturnType<typeof withProjectGitAuth>>): Promise<ExportRun> {
+async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
-  const { pending, anchored } = await unexportedVersions(cv, target.exported?.versionId ?? null);
+  const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
-    logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting from there`);
+    logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }
-  if (pending.length === 0) return { exported: 0, last: target.exported, failure: null };
+  if (pending.length === 0) return { exported: 0, last: target.exported, failure: null, complete: true };
+  const checkValidator = branch === authed.defaultBranch;
+  if (checkValidator && target.parent && (await gitManifestDeclaresValidator(authed, project.manifestPath, target.parent))) throw refuseValidator();
   const batch = pending.slice(0, VERSIONS_PER_PROJECT);
   const records = await versionRecords(project.projectId, batch.map((commit) => commit.id));
   const built: Array<{ versionId: string; commit: string }> = [];
@@ -260,10 +329,12 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   let failure: ConfigExportErrorCode | null = null;
   for (const commit of batch) {
     try {
+      // The path index up to this version: rows of the versions after it do not count.
+      const held = await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)));
+      // The branch's config changed after the last export: the first commit restores the whole version.
+      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, held))) previous = null;
       const change =
-        previous !== null && commit.parent_id === previous
-          ? await changedSinceParent(cv, commit.id)
-          : await wholeVersion(cv, commit.id, target, parent, project.manifestPath);
+        previous !== null && commit.parent_id === previous ? await changedSinceParent(cv, commit.id) : await wholeVersion(cv, commit.id, target, parent, held);
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
       const sha = await buildExportCommit(target, parent, {
@@ -273,11 +344,13 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
         authoredAt: record?.createdAt ?? commit.created_at,
         message: exportMessage(commit.id, author, record?.message ?? commit.message ?? ''),
       });
+      if (checkValidator && (await gitManifestDeclaresValidator(authed, project.manifestPath, sha))) throw refuseValidator();
       built.push({ versionId: commit.id, commit: sha });
       parent = sha;
       previous = commit.id;
     } catch (err) {
       failure = errorCode(err);
+      if (failure === 'validator_present') throw err;
       logger.warn(`[config-git-export] project ${project.projectId}: building the commit of version ${commit.id} failed (${failure})`, {
         error: err instanceof Error ? err.name : typeof err,
       });
@@ -286,14 +359,22 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   }
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
   await pushExport(target, built.at(-1)!.commit);
-  return { exported: built.length, last: built.at(-1)!, failure };
+  return { exported: built.length, last: built.at(-1)!, failure, complete: failure === null && built.length === pending.length };
 }
 
-/** The status after a failed run: back off, or `failed` after 24 h of failures. A moved tip is tried again at the next tick. */
+/** Failures in a row before this one: a skip or a success starts the count again. */
+const failuresSoFar = (candidate: Candidate) => (candidate.status === 'retrying' || candidate.status === 'failed' ? candidate.attempts : 0);
+
+/**
+ * The status after a failed run: back off, or `failed` after 24 h of
+ * failures. A moved tip is tried again at the next tick. A validator on the
+ * default branch is `failed` at once: only a new head retries it.
+ */
 function failureStatus(candidate: Candidate, code: ConfigExportErrorCode, now: Date): StatusWrite {
-  if (code === 'tip_moved') return { status: 'retrying', lastErrorCode: code, nextAttemptAt: now, failedHeadVersionId: null };
-  const attempts = candidate.attempts + 1;
-  const failed = failingForMs(attempts) >= FAILED_AFTER_MS;
+  const before = failuresSoFar(candidate);
+  if (code === 'tip_moved') return { status: 'retrying', attempts: before, lastErrorCode: code, nextAttemptAt: now, failedHeadVersionId: null };
+  const attempts = before + 1;
+  const failed = code === 'validator_present' || failingForMs(attempts) >= FAILED_AFTER_MS;
   return {
     status: failed ? 'failed' : 'retrying',
     attempts,
@@ -303,10 +384,12 @@ function failureStatus(candidate: Candidate, code: ConfigExportErrorCode, now: D
   };
 }
 
+/** Record a skip; the next look waits 10, 20, 40, then 60 minutes for skips in a row. */
 async function skip(candidate: Candidate, reason: ConfigExportSkip, now: Date): Promise<number> {
+  const skips = candidate.status === 'skipped' ? candidate.attempts + 1 : 1;
   await writeStatus(
     candidate.projectId,
-    { status: 'skipped', attempts: 0, lastErrorCode: reason, nextAttemptAt: new Date(now.getTime() + SKIP_RECHECK_MS), failedHeadVersionId: null },
+    { status: 'skipped', attempts: skips, lastErrorCode: reason, nextAttemptAt: new Date(now.getTime() + skipWaitMs(skips)), failedHeadVersionId: null },
     now,
   );
   return 0;
@@ -315,7 +398,9 @@ async function skip(candidate: Candidate, reason: ConfigExportSkip, now: Date): 
 /** One project: export what is pending and record the status. Answers the versions exported. */
 async function exportProject(candidate: Candidate, now: Date): Promise<number> {
   const [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, candidate.projectId)).limit(1);
-  if (!project || project.status === 'archived') return 0;
+  // Gone meanwhile: its volume row went with it (cascade), and no status row can be written.
+  if (!project) return 0;
+  if (project.status === 'archived') return skip(candidate, 'archived', now);
   if (!(await configVolumeFlag(project))) return skip(candidate, 'flag_off', now);
   const cv = servableVolumeHead(candidate.head) ? await findConfigVolume(project.projectId) : null;
   if (!cv) return skip(candidate, 'no_head', now);
@@ -340,9 +425,10 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
   if (run.failure) {
     await writeStatus(project.projectId, { ...progress, ...failureStatus(candidate, run.failure, now) }, now);
   } else {
-    // Nothing pending and nothing ever exported (a volume with only its creation commit): the head is covered.
-    const covered = run.last ? progress : { lastVersionId: candidate.head };
-    await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode: null, nextAttemptAt: null, failedHeadVersionId: null, ...covered }, now);
+    // Everything the volume lists is in git (or there was nothing to export): the candidate's head is covered,
+    // also when git's newest export names an older or a newer version (the Postgres head lags Platinum's).
+    const covered = run.complete ? { lastVersionId: candidate.head } : {};
+    await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode: null, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);
   return run.exported;
@@ -350,14 +436,20 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
 
 /**
  * One tick of the export job: at most {@link PROJECTS_PER_TICK} projects, two
- * at a time. Answers the versions exported. A project that throws is logged
- * and never stops the others.
+ * at a time. Answers the versions exported. A project whose run throws gets
+ * a failure row with its backoff, and never stops the others.
  */
 export async function runConfigGitExportTick(now: Date = new Date()): Promise<number> {
   const candidates = await selectCandidates(now, PROJECTS_PER_TICK);
   const exported = await mapWithConcurrency(candidates, PROJECT_CONCURRENCY, (candidate) =>
-    exportProject(candidate, now).catch((err: unknown) => {
+    exportProject(candidate, now).catch(async (err: unknown) => {
       logger.error(`[config-git-export] project ${candidate.projectId}: the export run threw`, { error: err instanceof Error ? err.name : typeof err });
+      const code = err instanceof ConfigExportError || err instanceof DriveStorageError ? errorCode(err) : 'unexpected';
+      await writeStatus(candidate.projectId, failureStatus(candidate, code, now), now).catch((writeErr: unknown) => {
+        logger.error(`[config-git-export] project ${candidate.projectId}: writing the failure row failed`, {
+          error: writeErr instanceof Error ? writeErr.name : typeof writeErr,
+        });
+      });
       return 0;
     }),
   );

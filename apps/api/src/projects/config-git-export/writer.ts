@@ -13,6 +13,7 @@
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { childProcessEnv } from '../../config';
 import { hashBlobs, authGitPush, readRemoteBranchTip } from '../git/commit-writer';
 import {
   ensureCommitTrees,
@@ -21,15 +22,19 @@ import {
   isRemotePushPolicyRejection,
   isTransientGitMirrorError,
   lsTreeBlobs,
+  noteSessionBranchPushed,
   refreshMirror,
   retryTransientGitMirror,
   runGit,
   runGitCapture,
 } from '../git/mirror';
+import { NO_LAZY_FETCH_ENV, runWithInput } from '../git/object-store';
 import type { GitBackedProject } from '../git/types';
 
 /** The trailer that names the config version a commit exports. */
 export const CONFIG_VERSION_TRAILER = 'Kortix-Config-Version';
+/** The author and committer email of every export commit: the anchor reads only commits with it. */
+export const EXPORT_EMAIL = 'noreply@kortix.ai';
 
 const TRAILER_LINE = new RegExp(`^${CONFIG_VERSION_TRAILER}: (vc_[A-Za-z0-9]+)\\s*$`, 'gm');
 
@@ -40,7 +45,9 @@ export type ConfigExportErrorCode =
   | 'remote_unavailable'
   | 'git_failed'
   | 'git_auth_failed'
-  | 'volume_unavailable';
+  | 'volume_unavailable'
+  | 'validator_present'
+  | 'unexpected';
 
 export class ConfigExportError extends Error {
   constructor(
@@ -94,12 +101,18 @@ async function branchTip(repoPath: string, branch: string): Promise<string | nul
 }
 
 /**
- * The version the newest commit reachable from `from` exports, and that
- * commit: the last `Kortix-Config-Version` line of the newest commit message
- * that has one. Read from the mirror's history (commits only, no file read).
+ * The version the newest export commit on `from`'s first-parent line
+ * exports, and that commit: the last `Kortix-Config-Version` line of the
+ * newest commit authored by {@link EXPORT_EMAIL} whose message has one. A
+ * merged side branch, a squash or a person's commit that copied the trailer
+ * is never the anchor. Read from the mirror's history (commits only, no file
+ * read).
  */
 export async function lastExportedVersion(repoPath: string, from: string): Promise<{ versionId: string; commit: string } | null> {
-  const log = await runGitCapture(['log', '-1', '-E', `--grep=^${CONFIG_VERSION_TRAILER}: vc_`, '--format=%H%n%B', from], repoPath);
+  const log = await runGitCapture(
+    ['log', '-1', '--first-parent', `--author=<${EXPORT_EMAIL.replace(/\./g, '\\.')}>`, '-E', `--grep=^${CONFIG_VERSION_TRAILER}: vc_`, '--format=%H%n%B', from],
+    repoPath,
+  );
   if (log.exitCode !== 0) throw new ConfigExportError('git_failed', 'Reading the export history failed');
   const commit = log.stdout.slice(0, 40);
   const versionId = [...log.stdout.slice(40).matchAll(TRAILER_LINE)].map((match) => match[1]!).at(-1);
@@ -133,9 +146,23 @@ export async function treePaths(target: ExportTarget, commit: string | null): Pr
 }
 
 /**
- * Build one commit on `parent` in the mirror: `writes` and `deletes` spliced
- * into the parent's tree through a throwaway index. Returns its sha. Nothing
- * is pushed.
+ * The paths that differ between two commits (both trees in the mirror; no
+ * file read). Empty when they are the same commit.
+ */
+export async function changedPathsBetween(target: ExportTarget, from: string, to: string): Promise<string[]> {
+  if (from === to) return [];
+  await ensureCommitTrees(target.repoPath, [from, to]);
+  const diff = await runGitCapture(['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to], target.repoPath);
+  if (diff.exitCode !== 0) throw new ConfigExportError('git_failed', 'Comparing the branch with the last export failed');
+  return diff.stdout.split('\0').filter(Boolean);
+}
+
+/**
+ * Build one commit on `parent` in the mirror: `deletes` then `writes` spliced
+ * into the parent's tree through a throwaway index, in one `update-index
+ * --index-info` (it replaces an entry a write conflicts with, so a file that
+ * became a folder, or the reverse, builds). Returns its sha. Nothing is
+ * pushed.
  */
 export async function buildExportCommit(target: ExportTarget, parent: string | null, commit: ExportCommit): Promise<string> {
   const { repoPath } = target;
@@ -148,22 +175,23 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
       repoPath,
     );
     await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
-    for (const [i, blob] of blobs.entries()) {
-      await runGit(['update-index', '--add', '--cacheinfo', `${commit.writes[i]!.mode},${blob.sha},${blob.path}`], repoPath, false, null, indexEnv);
-    }
-    // `--force-remove` needs a work tree; the empty temp dir is one (the path is absent there).
-    for (const path of commit.deletes) {
-      await runGit(['update-index', '--force-remove', '--', path], repoPath, false, null, { ...indexEnv, GIT_WORK_TREE: tempDir });
+    // Mode 0 removes a path; NUL-terminated records need no quoting.
+    const records = [
+      ...commit.deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
+      ...blobs.map((blob, i) => `${commit.writes[i]!.mode} ${blob.sha}\t${blob.path}\0`),
+    ];
+    if (records.length > 0) {
+      await runWithInput('git', ['update-index', '-z', '--index-info'], repoPath, records.join(''), childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV, ...indexEnv }), 60_000);
     }
     // `--missing-ok`: on a partial store the parent's unchanged files are not present; the remote holds them.
     const tree = (await runGit(['write-tree', '--missing-ok'], repoPath, false, null, indexEnv)).stdout.trim();
     if (!/^[0-9a-f]{40}$/.test(tree)) throw new ConfigExportError('git_failed', 'git write-tree did not return a tree');
     const ident = {
       GIT_AUTHOR_NAME: commit.authorName,
-      GIT_AUTHOR_EMAIL: 'noreply@kortix.ai',
+      GIT_AUTHOR_EMAIL: EXPORT_EMAIL,
       GIT_AUTHOR_DATE: commit.authoredAt,
       GIT_COMMITTER_NAME: commit.authorName,
-      GIT_COMMITTER_EMAIL: 'noreply@kortix.ai',
+      GIT_COMMITTER_EMAIL: EXPORT_EMAIL,
     };
     const args = ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', commit.message];
     const sha = (await runGit(args, repoPath, false, null, ident)).stdout.trim();
@@ -175,8 +203,8 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
 }
 
 /** For tests: runs after the commits are built, before the push (another writer moving the tip in between). */
-let beforePushHook: ((target: ExportTarget) => Promise<void>) | null = null;
-export function setConfigExportBeforePush(hook: ((target: ExportTarget) => Promise<void>) | null): void {
+let beforePushHook: ((target: ExportTarget, head: string) => Promise<void>) | null = null;
+export function setConfigExportBeforePush(hook: ((target: ExportTarget, head: string) => Promise<void>) | null): void {
   beforePushHook = hook;
 }
 
@@ -188,16 +216,20 @@ export function setConfigExportBeforePush(hook: ((target: ExportTarget) => Promi
  * the one read (the next run commits on the new tip), `push_rejected` when
  * the remote refused it by rule, `remote_unavailable` for a transient
  * failure, `git_failed` otherwise. A push that reported a failure but landed
- * resolves.
+ * resolves. After a push the mirror forgets what it proved: the default
+ * branch drops every proof (`invalidateProjectMirror`); another branch (the
+ * own repository's `kortix`) is marked as pushed the way a session branch
+ * is, so the default branch's proofs stand.
  */
 export async function pushExport(target: ExportTarget, head: string): Promise<void> {
   const { project, repoPath, branch, tip } = target;
-  await beforePushHook?.(target);
+  const forget = () => (branch === project.defaultBranch ? invalidateProjectMirror(project.projectId) : noteSessionBranchPushed(project.projectId));
+  await beforePushHook?.(target, head);
   const args = ['push', '--no-thin', `--force-with-lease=refs/heads/${branch}:${tip ?? ''}`, 'origin', `${head}:refs/heads/${branch}`];
   try {
     await retryTransientGitMirror({ run: () => authGitPush(project, repoPath, args) });
   } catch (err) {
-    invalidateProjectMirror(project.projectId);
+    forget();
     const remote = await readRemoteBranchTip(project, repoPath, branch, hostFromRepoUrl(project.repoUrl));
     if (remote === head) return;
     if (remote !== undefined && remote !== tip) throw new ConfigExportError('tip_moved', 'The branch moved after it was read', { cause: err });
@@ -205,5 +237,5 @@ export async function pushExport(target: ExportTarget, head: string): Promise<vo
     if (isTransientGitMirrorError(err) || remote === undefined) throw new ConfigExportError('remote_unavailable', 'The remote did not take the push', { cause: err });
     throw new ConfigExportError('git_failed', 'The push failed', { cause: err });
   }
-  invalidateProjectMirror(project.projectId);
+  forget();
 }

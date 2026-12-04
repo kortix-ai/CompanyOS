@@ -7,7 +7,7 @@
  * `gitCommitFiles` (the write path's read of its base), this file adds no
  * git call and no SQL.
  */
-import { manifestCandidatePaths } from '@kortix/manifest-schema';
+import { manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
 import { listRepoDirectory, listRepoFiles, prefetchRepoFiles, readManifestFromRepo, readRepoFile, readRepoFileBytes, resolveCommitSha } from '../git';
 import { resolveCommitShaAt } from '../git/commits';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/commit-writer';
@@ -101,6 +101,24 @@ function assertChangePaths(write: ConfigWrite): void {
       normalized = null;
     }
     if (normalized === null) throw new ConfigPathInvalidError(path);
+  }
+}
+
+/**
+ * Does the git manifest at `ref` declare `config_validator`? Read as
+ * `validateWorkspaceCommit` reads it: the workspace's `manifestCandidatePaths`,
+ * the root file (the key is root-only). A manifest that does not parse counts
+ * as one: the caller cannot prove it has none. The config git export
+ * (`config-git-export/`) uses it on the default branch it writes.
+ */
+export async function gitManifestDeclaresValidator(project: GitBackedProject, manifestPath: string | null, ref: string): Promise<boolean> {
+  const manifest = await readManifestFromRepo(project, manifestCandidatePaths(manifestPath), ref, { strictRef: true, resolveImports: false });
+  if (!manifest) return false;
+  try {
+    const raw = parseManifestText(manifest.rootContent) as Record<string, unknown> | null;
+    return raw?.config_validator !== undefined;
+  } catch {
+    return true;
   }
 }
 

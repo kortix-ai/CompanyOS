@@ -156,11 +156,16 @@ describe('the workspace region', () => {
     expect((await setRegion(w, 'eu')).status).toBe(200);
   });
 
-  test('Files stored in us-east decide the region, whatever the workspace chose', async () => {
-    const w = await workspace({ region: 'eu' });
+  test('Files stored in us-east decide the region, whatever the workspace chose; turning the flag on there only corrects it', async () => {
+    const w = await workspace({ region: 'eu', experimental: { us_region: false } });
     const drive = await ensureProjectDrive(w.accountId, w.projectId);
     await db.update(drives).set({ platinumVolumeRegion: 'us-east', platinumVolumeId: 'vol_synthetic' }).where(eq(drives.driveId, drive.driveId));
     expect(await region(w)).toEqual({ status: 200, json: { region: 'us', regions: BOTH, can_change: false, locked_by: 'in_use' } });
+
+    const on = await call(w.secret, 'PATCH', `/v1/projects/${w.projectId}/features`, { feature: 'us_region', enabled: true });
+    expect([on.status, on.json.experimental.us_region]).toEqual([200, true]);
+    const off = await call(w.secret, 'PATCH', `/v1/projects/${w.projectId}/features`, { feature: 'us_region', enabled: false });
+    expect([off.status, off.json.code]).toEqual([409, 'workspace_region_locked']);
   });
 
   test('the EU data boundary keeps the workspace in eu: us answers 403 data_boundary', async () => {

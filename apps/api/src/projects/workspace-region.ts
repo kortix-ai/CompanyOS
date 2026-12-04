@@ -77,6 +77,13 @@ async function regionFacts(projectId: string): Promise<RegionFacts> {
   return { filesRegion, inUse: filesRegion !== null || Boolean(config) || Boolean(session) };
 }
 
+/** True when `metadata.region` and the `us_region` override both name `region`. */
+function storedChoiceIs(metadata: unknown, region: WorkspaceRegionId): boolean {
+  const m = (metadata && typeof metadata === 'object' ? metadata : {}) as Record<string, unknown>;
+  const experimental = (m.experimental && typeof m.experimental === 'object' ? m.experimental : {}) as Record<string, unknown>;
+  return m[WORKSPACE_REGION_METADATA_KEY] === region && experimental.us_region === (region === 'us');
+}
+
 export async function readWorkspaceRegion(project: Pick<ProjectRow, 'projectId' | 'accountId' | 'metadata'>): Promise<WorkspaceRegionView> {
   const regions = offeredWorkspaceRegions();
   const [boundary, facts] = await Promise.all([accountDataBoundary(project.accountId), regionFacts(project.projectId)]);
@@ -99,7 +106,13 @@ export async function setWorkspaceRegion(
   if (!before.regions.some((r) => r.id === region)) {
     throw new WorkspaceRegionError(400, INVALID_WORKSPACE_REGION_CODE, `This deployment does not offer the region '${region}'.`);
   }
-  if (region === before.region && !options.clear) return { view: before, changed: false, before: before.region };
+  // The region it already has: nothing moves, so no lock applies. Return
+  // without a write only while both stored keys already say so; otherwise
+  // write them, so the flag shows where the workspace really runs (an old
+  // `us_region` override could say off while the Files live in us-east).
+  if (region === before.region && !options.clear && storedChoiceIs(project.metadata, region)) {
+    return { view: before, changed: false, before: before.region };
+  }
   if (region !== before.region && before.locked_by === 'data_boundary') throw new DataBoundaryError('sandbox_region');
   if (region !== before.region && before.locked_by === 'in_use') {
     throw new WorkspaceRegionError(

@@ -159,14 +159,18 @@ export interface CostLlmScope {
   sessionId?: string;
   /** One member's spend: the rows whose `actor_user_id` is this user. */
   memberId?: string;
-  /** Only these projects' rows; undefined = every project. */
+  /** Only these projects' rows, and the rows with no project; undefined = every row. */
   projectIds?: ReadonlySet<string>;
 }
 
-/** `column` is one of `projectIds`. An empty set matches nothing. */
-function inProjects(column: AnyColumn, projectIds: ReadonlySet<string>): SQL {
+/**
+ * `column` is one of `projectIds`, or NULL: spend with no project belongs to
+ * no project a caller could be denied, so it always counts. Without the
+ * `is null` arm, `= any(...)` is NULL for such a row and drops it.
+ */
+function inProjectsOrNone(column: AnyColumn, projectIds: ReadonlySet<string>): SQL {
   const ids = [...projectIds].map((id) => sql`${id}`);
-  return sql`${column} = any(array[${sql.join(ids, sql`, `)}]::uuid[])`;
+  return sql`(${column} is null or ${column} = any(array[${sql.join(ids, sql`, `)}]::uuid[]))`;
 }
 
 function llmScopeWhere(scope: CostLlmScope, w: CostWindow) {
@@ -181,7 +185,7 @@ function llmScopeWhere(scope: CostLlmScope, w: CostWindow) {
   // actor_user_id is in the covering index's INCLUDE list, so the filter keeps
   // the scan index-only.
   if (scope.memberId) conditions.push(eq(gatewayRequestLogs.actorUserId, scope.memberId));
-  if (scope.projectIds) conditions.push(inProjects(gatewayRequestLogs.projectId, scope.projectIds));
+  if (scope.projectIds) conditions.push(inProjectsOrNone(gatewayRequestLogs.projectId, scope.projectIds));
   return and(...conditions);
 }
 
@@ -228,7 +232,7 @@ export function costLlmGroupedQuery(scope: CostLlmScope, w: CostWindow, memberPr
       actorUserId: gatewayRequestLogs.actorUserId,
       llmCost: kortixBilledSpendSql,
       memberCost: memberProjectIds
-        ? sql<number>`coalesce(sum(${rowKortixBilledSpendSql}) filter (where ${inProjects(gatewayRequestLogs.projectId, memberProjectIds)}), 0)::float8`
+        ? sql<number>`coalesce(sum(${rowKortixBilledSpendSql}) filter (where ${inProjectsOrNone(gatewayRequestLogs.projectId, memberProjectIds)}), 0)::float8`
         : kortixBilledSpendSql,
       llmKortixCost: kortixBilledSpendSql,
       llmProviderCost: providerBilledSpendSql,
@@ -447,8 +451,8 @@ export async function getCostSummary(input: {
   memberUserIds?: ReadonlySet<string>;
   /**
    * The projects the caller may read. Member spend (the `members` rows and
-   * series, and every figure of a `memberId` read) counts only these.
-   * Undefined = every project. The account-wide figures never narrow.
+   * series, and every figure of a `memberId` read) counts only these and
+   * the spend with no project. Undefined = every project. The account-wide figures never narrow.
    */
   memberProjectIds?: ReadonlySet<string>;
   window: CostWindow;
@@ -481,7 +485,7 @@ export async function getCostSummary(input: {
     if (sessionId) conditions.push(eq(sandboxComputeSessions.sessionId, sessionId));
     if (projectId) conditions.push(eq(projectSessions.projectId, projectId));
     if (memberId) conditions.push(eq(sandboxComputeSessions.actorUserId, memberId));
-    if (scopeProjectIds) conditions.push(inProjects(projectSessions.projectId, scopeProjectIds));
+    if (scopeProjectIds) conditions.push(inProjectsOrNone(projectSessions.projectId, scopeProjectIds));
     return and(...conditions);
   };
 
@@ -495,11 +499,20 @@ export async function getCostSummary(input: {
   // builders are differently-typed chain objects, so the branch awaits
   // inside each arm rather than unifying them at a ternary.
   function loadComputePrior(w: CostWindow) {
-    if (projectId || scopeProjectIds) {
+    if (projectId) {
       return db
         .select({ cost: sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}), 0)::float8` })
         .from(sandboxComputeSessions)
         .innerJoin(projectSessions, eq(projectSessions.sessionId, sandboxComputeSessions.sessionId))
+        .where(computeScope(w));
+    }
+    // A member_id read narrowed to readable projects: a LEFT join keeps the
+    // compute with no project_sessions row (its project_id reads NULL).
+    if (scopeProjectIds) {
+      return db
+        .select({ cost: sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}), 0)::float8` })
+        .from(sandboxComputeSessions)
+        .leftJoin(projectSessions, eq(projectSessions.sessionId, sandboxComputeSessions.sessionId))
         .where(computeScope(w));
     }
     return db
@@ -544,7 +557,7 @@ export async function getCostSummary(input: {
         actorUserId: sandboxComputeSessions.actorUserId,
         computeCost: sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}), 0)::float8`,
         memberCost: memberProjectIds
-          ? sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}) filter (where ${inProjects(projectSessions.projectId, memberProjectIds)}), 0)::float8`
+          ? sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}) filter (where ${inProjectsOrNone(projectSessions.projectId, memberProjectIds)}), 0)::float8`
           : sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}), 0)::float8`,
         computeSeconds: sql<number>`coalesce(sum(${billedComputeSecondsExpression}), 0)::float8`,
         sessionCount: sql<number>`count(distinct ${sandboxComputeSessions.sessionId})::int`,

@@ -151,6 +151,19 @@ test('the account-led LLM cost scans are index-only on idx_gateway_logs_account_
   }
 });
 
+test('a member_id read narrowed to readable projects stays index-only', async () => {
+  const narrowed = { accountId, memberId: crypto.randomUUID(), projectIds: new Set([crypto.randomUUID()]) };
+  for (const [name, query] of [
+    ['cost-summary grouped scan, member_id narrowed', costLlmGroupedQuery(narrowed, window, narrowed.projectIds)],
+    ['cost-summary prior-window scan, member_id narrowed', costLlmPriorQuery(narrowed, window)],
+  ] as const) {
+    const plan = await explainAnalyzed(query);
+    // The planner may take the account or the project covering index: both hold every column read.
+    expect(plan, name).toContain('Index Only Scan');
+    expect(heapFetches(plan), `${name}: the scan must not touch the heap`).toBe(0);
+  }
+});
+
 test('a mass update degrades the index-only scan to heap fetches until vacuum (KRTX-4638)', async () => {
   // The backfill's shape: a mass UPDATE writing a column the covering index
   // does not carry. Every updated row moves, every touched page loses its

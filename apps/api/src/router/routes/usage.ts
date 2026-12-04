@@ -879,8 +879,8 @@ usageApp.openapi(
       '(no project_id / session_id) `totals.total_cost` covers ALL account spend in the ' +
       'window, including compute cost not attributable to any project. `members` and ' +
       '`member_series` list only the members the caller may see (member.read; otherwise ' +
-      'only themselves) and count only spend on projects the caller can read; a member_id ' +
-      'outside that set is refused with 403.',
+      'only themselves) and count only spend on projects the caller can read or with no ' +
+      'project; a member_id outside that set is refused with 403.',
     ...auth,
     request: {
       query: z
@@ -920,7 +920,8 @@ usageApp.openapi(
       const window = parseCostWindow({ from: c.req.query('from'), to: c.req.query('to') });
       const memberId = parseMemberId(c.req.query('member_id'));
       const memberUserIds = await visibleSpendMembers(c, accountId, memberId);
-      // Member spend counts only the projects the caller can read. A named
+      // Member spend counts only the projects the caller can read, and the
+      // spend with no project. A named
       // project was already checked by resolveSessionCostScope.
       const memberProjectIds = projectId ? undefined : await readableProjectIds(await actorOf(c, accountId));
       const summary = await withCostReadGuard(() =>

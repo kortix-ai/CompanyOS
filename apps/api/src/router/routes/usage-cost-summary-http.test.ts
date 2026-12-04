@@ -25,8 +25,12 @@ let projectCapabilityInput: {
 } | null = null;
 let projectCapabilityDenied = false;
 let summaryGate: Promise<void> | null = null;
-/** `visibleDirectory`: an admin sees every owner; a plain member only themselves. */
-let directoryView: 'full' | 'own-only' = 'full';
+/**
+ * `visibleDirectory` and `project.read`: an admin sees every member and project;
+ * a plain member only themselves and PROJECT_ID; `members-only` holds
+ * `member.read` but reads only PROJECT_ID.
+ */
+let directoryView: 'full' | 'own-only' | 'members-only' = 'full';
 /** The stored owner of SESSION_ID; undefined = no such session in the account. */
 let sessionOwner: string | null | undefined = USER_ID;
 
@@ -130,9 +134,9 @@ mock.module('../../shared/cost-rollups', () => ({
 mock.module('../../iam/directory-visibility', () => ({
   ...realDirectoryVisibility,
   visibleDirectory: async () =>
-    directoryView === 'full'
-      ? { userIds: null, groupIds: null, projectIds: null }
-      : { userIds: new Set([USER_ID]), groupIds: new Set(), projectIds: new Set() },
+    directoryView === 'own-only'
+      ? { userIds: new Set([USER_ID]), groupIds: new Set(), projectIds: new Set([PROJECT_ID]) }
+      : { userIds: null, groupIds: null, projectIds: null },
 }));
 
 // session-costs.ts is a real module usage.ts also imports (for the sibling
@@ -305,6 +309,35 @@ describe('GET /v1/usage/cost-summary', () => {
     expect(summaryInput?.memberId).toBe(OTHER_MEMBER_ID);
     expect(summaryInput?.memberUserIds).toBeUndefined();
     expect(summaryInput?.memberProjectIds).toBeUndefined();
+  });
+
+  test('a caller with member.read but a restricted project.read sees every member, narrowed to the projects they read', async () => {
+    directoryView = 'members-only';
+    const response = await createTestApp().request(`/v1/usage/cost-summary?account_id=${ACCOUNT_ID}&member_id=${OTHER_MEMBER_ID}`);
+
+    expect(response.status).toBe(200);
+    expect(summaryInput?.memberId).toBe(OTHER_MEMBER_ID);
+    expect(summaryInput?.memberUserIds).toBeUndefined();
+    expect(summaryInput?.memberProjectIds).toEqual(new Set([PROJECT_ID]));
+  });
+
+  test('a project token: only its own member row unless its directory shows every member (an owner whose sole workspace it is)', async () => {
+    tokenProjectId = PROJECT_ID;
+    directoryView = 'own-only';
+    const app = createTestApp();
+
+    expect((await app.request(`/v1/usage/cost-summary?project_id=${PROJECT_ID}`)).status).toBe(200);
+    expect(summaryInput?.projectId).toBe(PROJECT_ID);
+    expect(summaryInput?.memberUserIds).toEqual(new Set([USER_ID]));
+    // The named project was checked already: member spend is not narrowed again.
+    expect(summaryInput?.memberProjectIds).toBeUndefined();
+    expect((await app.request(`/v1/usage/cost-summary?project_id=${PROJECT_ID}&member_id=${OTHER_MEMBER_ID}`)).status).toBe(403);
+
+    directoryView = 'full';
+    summaryInput = null;
+    expect((await app.request(`/v1/usage/cost-summary?project_id=${PROJECT_ID}`)).status).toBe(200);
+    const all = summaryInput as Record<string, unknown> | null;
+    expect(all?.memberUserIds).toBeUndefined();
   });
 
   test('rejects an inverted window with 400', async () => {

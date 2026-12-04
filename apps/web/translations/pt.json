@@ -1441,9 +1441,10 @@
         "offBody": "Canais, memória, arquivos e links continuam salvos. A lista de sessões volta para todos.",
         "turnOff": "Desativar"
       },
-      "wip": "Work in progress",
-      "wipNote": "Ainda não recomendado: pode mudar ou parar de funcionar.",
       "onCount": "{on} de {total} ativadas",
+      "showExperimental": "Mostrar experimentais",
+      "experimentalNote": "Sinalizadores de recurso experimentais podem mudar ou parar de funcionar.",
+      "experimentalHidden": "{count, plural, one {# sinalizador de recurso experimental está oculto} other {# sinalizadores de recurso experimentais estão ocultos}}. Podem mudar ou parar de funcionar.",
       "groups": {
         "experience": {
           "title": "Experiência",

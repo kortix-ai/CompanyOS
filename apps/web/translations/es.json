@@ -1441,9 +1441,10 @@
         "offBody": "Los canales, la memoria, los archivos y los enlaces se conservan. La lista de sesiones vuelve para todos.",
         "turnOff": "Desactivar"
       },
-      "wip": "Work in progress",
-      "wipNote": "Aún no se recomienda: puede cambiar o fallar.",
       "onCount": "{on} de {total} activadas",
+      "showExperimental": "Mostrar experimentales",
+      "experimentalNote": "Los indicadores de función experimentales pueden cambiar o fallar.",
+      "experimentalHidden": "{count, plural, one {# indicador de función experimental está oculto} other {# indicadores de función experimentales están ocultos}}. Pueden cambiar o fallar.",
       "groups": {
         "experience": {
           "title": "Experiencia",

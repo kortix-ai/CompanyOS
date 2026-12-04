@@ -32,8 +32,12 @@
  *   `config_secret_detected` (git saves it; no writer here passes
  *   `allowSecrets`);
  * - a skill removal of more than 500 paths: 400 `config_change_too_large`.
- * The tests: `integration-config-volume-writers-rights.test.ts`, and the
- * file editor's secret in `integration-config-volume-writers-direct.test.ts`.
+ * The trigger writers (create, update, delete) ask the same
+ * `project.trigger.*` actions on both stores; on the volume a trigger prompt
+ * that looks like a secret answers the 422 above.
+ * The tests: `integration-config-volume-writers-rights.test.ts`, the file
+ * editor's secret in `integration-config-volume-writers-direct.test.ts`, and
+ * the trigger writers in `integration-config-volume-writers-triggers.test.ts`.
  *
  * A save that may have landed (`CONFIG_SAVE_MAY_HAVE_LANDED`:
  * `config_save_unknown`, `config_head_not_recorded`, …) returns before the

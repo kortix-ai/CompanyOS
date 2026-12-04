@@ -8,11 +8,14 @@
  * runs: a deleted trigger would keep firing.
  *
  * The refusal sits where every config write passes: the commit writer
- * (`commitMultipleFilesToBranch`). Since P4.2 every writer but the trigger
- * writer saves to the volume (`integration-config-volume-writers-*.test.ts`);
- * this file covers trigger delete and disable, and a skill removal that
- * reads the volume, never git. The merge and the git proxy have their own
- * files: `integration-config-volume-merge-refusal.test.ts` and
+ * (`commitMultipleFilesToBranch`). Since P4.2 every API writer saves to the
+ * volume (`integration-config-volume-writers-*.test.ts`, the trigger writer
+ * in `integration-config-volume-writers-triggers.test.ts`), so this file
+ * covers a manifest write that names no writer (`commitManifest` without
+ * one: the refusal is its safety net), trigger delete and disable (on the
+ * volume, never git), and a skill removal that reads the volume, never git.
+ * The merge and the git proxy have their own files:
+ * `integration-config-volume-merge-refusal.test.ts` and
  * `integration-config-volume-push-refusal.test.ts`.
  *
  * With the flag off every write lands as before.
@@ -23,6 +26,8 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { MANIFEST, SERVED, call, writeRefusalFixtures } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { loadRow } = await import('../connectors/manifest-mutation');
+const { commitManifest, loadManifestForEdit, removeTriggerFromManifest } = await import('../projects/lib/trigger-manifest');
 
 const fake = fakePlatinum();
 // Points the API's mirror cache into a temporary directory for the whole file.
@@ -44,19 +49,36 @@ afterAll(() => {
   remove();
 });
 
-/** The config writes that still go to git, each through its route (the trigger writer moves after P1). */
+/** The trigger writes: on the volume since the trigger writer moved (P4.2 follow-up), each through its route. */
 const WRITES: Array<{ name: string; run: (w: Workspace) => ReturnType<typeof call> }> = [
   { name: 'trigger delete', run: (w) => call(w, 'DELETE', `/v1/projects/${w.projectId}/triggers/side-hook`) },
   { name: 'trigger disable', run: (w) => call(w, 'PATCH', `/v1/projects/${w.projectId}/triggers/side-cron`, { enabled: false }) },
 ];
 
 describe('the commit writer: config writes to the default branch', () => {
+  test(`a manifest write that names no writer: flag on throws 409 ${SERVED} and git is unchanged; flag off commits`, async () => {
+    const write = async (w: Workspace) => {
+      const row = (await loadRow(w.projectId))!;
+      const manifest = removeTriggerFromManifest(await loadManifestForEdit(row), 'side-hook');
+      return commitManifest(row, manifest, 'chore: delete trigger side-hook');
+    };
+    const on = await workspace('on');
+    const before = tipOf(on.bare);
+    await expect(write(on)).rejects.toMatchObject({ code: SERVED });
+    expect(tipOf(on.bare)).toBe(before);
+
+    const off = await workspace('off');
+    const offBefore = tipOf(off.bare);
+    expect(await write(off)).toEqual({ ok: true });
+    expect(tipOf(off.bare)).not.toBe(offBefore);
+  });
+
   for (const write of WRITES) {
-    test(`${write.name}: flag on answers 409 ${SERVED} and git is unchanged; flag off commits`, async () => {
+    test(`${write.name}: flag on saves on the volume and git is unchanged; flag off commits`, async () => {
       const on = await workspace('on');
       const before = tipOf(on.bare);
-      const refused = await write.run(on);
-      expect(refused).toMatchObject({ status: 409, body: { code: SERVED } });
+      const saved = await write.run(on);
+      expect(saved.status).toBe(200);
       expect(tipOf(on.bare)).toBe(before);
 
       const off = await workspace('off');

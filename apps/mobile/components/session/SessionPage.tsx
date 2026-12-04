@@ -126,6 +126,7 @@ import {
   deleteSessionPrompt,
   latestPromptModel,
   listSessionPrompts,
+  notifyHostSignal,
   retrySessionPrompt,
   SESSION_LOG_MINOR,
   SESSION_LOG_SCHEMA,
@@ -1364,9 +1365,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [isFreshSession, sessionId, transcriptAttempt]);
   const placeholder = transcriptPlaceholder({
     turnCount: turns.length,
-    // The log record is the root session's; a sub-agent's thread has loaded
-    // once its own thread is in the store.
-    logAnswered: isSubThread ? storeThread !== null : onLog,
+    // The log record is the root session's: a sub-agent's thread counts as
+    // loaded only once it has turns or its runtime transcript answered.
+    logAnswered: isSubThread ? false : onLog,
     runtimeAnswered: !sync.isLoading,
     freshness: sync.freshness,
     waitedMs: transcriptWaitedOut ? TRANSCRIPT_LOAD_TIMEOUT_MS : 0,
@@ -1375,6 +1376,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     haptics.tap();
     setTranscriptAttempt((attempt) => attempt + 1);
     retryTranscript();
+    // `visible` re-reads the saved session log the thread draws from.
+    notifyHostSignal('visible');
   }, [retryTranscript]);
   const showFreshHero =
     isFreshSession && placeholder === 'none' && !hasQuestion && queuedMessages.length === 0 && !isBusy;

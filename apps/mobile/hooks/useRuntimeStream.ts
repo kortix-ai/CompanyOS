@@ -12,7 +12,7 @@ import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
 import { playSound } from '@/lib/sounds';
 import { useStreamHealthStore } from '@/lib/session/live-updates';
 import { createStreamSignalBridge } from '@/lib/session/runtime-stream';
-import { resumeSignal } from '@/lib/session/resume-signal';
+import { resumeSignals } from '@/lib/session/resume-signal';
 
 export function useRuntimeStream(): void {
   useEffect(() => {
@@ -32,8 +32,8 @@ export function useRuntimeStream(): void {
     const stopReconnect = health.registerReconnect(() => notifyHostSignal('retry'));
     // React Native has no `visibilitychange` or `online` event: report both.
     // The SDK reconnects on `visible` only after a minute of silence, so a
-    // longer stay in the background asks for a fresh connection
-    // (`resumeSignal`).
+    // longer stay in the background also asks for a fresh connection
+    // (`resumeSignals`).
     let backgroundedAtMs: number | null = null;
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'background') {
@@ -41,7 +41,7 @@ export function useRuntimeStream(): void {
         return;
       }
       if (next !== 'active') return;
-      notifyHostSignal(resumeSignal(backgroundedAtMs, Date.now()));
+      for (const signal of resumeSignals(backgroundedAtMs, Date.now())) notifyHostSignal(signal);
       backgroundedAtMs = null;
     });
     // The status source notifies only on a change, so `true` is always an

@@ -22432,14 +22432,14 @@
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "このワークスペースのサンドボックスとファイルをEU内に保ち、ComposioとPipedreamのコネクタをオフにします。モデル、チャンネル、ウェブ検索、音声入力、プッシュ通知は、米国のサービスを経由して引き続き使えます。",
+    "description": "サンドボックスとファイルをEU内に保ちます。Composioのコネクタをオフにします。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
     "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してComposioとPipedreamのコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、プッシュ通知は、米国のサービスを経由して引き続き使えます。",
+    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してComposioのコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
-    "disableDescription": "ComposioとPipedreamのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
+    "disableDescription": "Composioのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
     "disableConfirm": "オフにする",
     "enabledToast": "EUデータ境界をオンにしました",
     "disabledToast": "EUデータ境界をオフにしました",
@@ -22478,8 +22478,8 @@
       },
       "sandboxes": {
         "name": "サンドボックスとファイル",
-        "in_eu": "すべてのサンドボックスがEU内で稼働します。",
-        "open": "サンドボックスは米国で稼働することがあります。"
+        "in_eu": "サンドボックスとファイルはEU内で稼働しています。",
+        "open": "一部のセッションまたはファイルがEU外にあるか、新しいセッションが米国で開始されます。"
       },
       "models": {
         "name": "AIモデル",
@@ -22492,24 +22492,24 @@
         "open": "米国の音声サービスで動作します。"
       },
       "connectors": {
-        "name": "ComposioとPipedreamのコネクタ",
-        "blocked": "Googleコネクタは引き続き使えます。",
-        "open": "米国で稼働します。"
+        "name": "Composioのコネクタ",
+        "blocked": "Googleなど、サービスを直接呼び出すコネクタは引き続き使えます。",
+        "open": "Composioは米国で稼働しています。"
       },
       "channels": {
         "name": "チャンネル",
-        "depends": "Slack、Microsoft Teams、Telegram、Discord、メールは引き続き使えます。メッセージは米国のサービスを経由します。",
-        "open": "Slack、Microsoft Teams、Telegram、Discord、メールは米国で稼働します。"
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、メール、電話は引き続き使えます。メッセージは接続したサービスを経由します。保存場所はそのサービスとご契約のプランによって異なります。Kortixのメール受信箱と電話番号は米国で稼働しています。",
+        "open": "メッセージは接続したサービスを経由します。保存場所はそのサービスとご契約のプランによって異なります。Kortixのメール受信箱と電話番号は米国で稼働しています。"
       },
       "web_search": {
         "name": "ウェブ検索",
-        "depends": "エージェントは米国のサービスを経由して、引き続きウェブ検索とページの読み取りができます。",
-        "open": "米国のサービスを経由します。"
+        "depends": "エージェントは米国のTavily、Serper、Firecrawlを経由して、引き続きウェブ検索とページの読み取りができます。",
+        "open": "米国のTavily、Serper、Firecrawlが処理します。"
       },
       "push_notifications": {
         "name": "プッシュ通知",
-        "depends": "米国のサービスを経由して引き続き送信されます。",
-        "open": "米国のサービスを経由して送信されます。"
+        "depends": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。",
+        "open": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。"
       }
     }
   },
@@ -23232,6 +23232,10 @@
     "promoLabel": "Chrome の Kortix",
     "dismissPromo": "閉じる",
     "steps": {
+      "open": {
+        "title": "Chrome で開く",
+        "description": "Chrome、Edge、Brave、Arc のいずれかを使います。リンクをコピーして、そこで開いてください。"
+      },
       "install": {
         "title": "拡張機能を追加",
         "description": "Chrome Web Store から追加します。",
@@ -27728,7 +27732,7 @@
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
       "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
       "euDataBoundary": "このワークスペースのデータをEU内に保つ",
-      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
+      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。Composioのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",

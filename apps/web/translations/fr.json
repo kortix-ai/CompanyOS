@@ -22432,14 +22432,14 @@
   },
   "dataBoundary": {
     "label": "Frontière de données UE",
-    "description": "Garde les sandboxes et les fichiers de ce workspace dans l'UE et désactive les connecteurs Composio et Pipedream. Les modèles, les canaux, la recherche web, la dictée et les notifications push fonctionnent toujours, via des services aux États-Unis.",
+    "description": "Garde les sandboxes et les fichiers dans l'UE. Désactive les connecteurs Composio.",
     "noPermissionDescription": "Garde les données de ce workspace dans l'UE. Seuls les propriétaires et admins du workspace peuvent modifier ce réglage.",
     "modelsNoticeTitle": "La frontière de données UE est activée",
     "enableTitle": "Activer la frontière de données UE ?",
-    "enableDescription": "Les sandboxes et les fichiers restent dans l'UE, et les connecteurs Composio et Pipedream sont désactivés pour tous dans ce workspace. Les modèles, les canaux, la recherche web, la dictée et les notifications push fonctionnent toujours, via des services aux États-Unis.",
+    "enableDescription": "Les sandboxes et les fichiers restent dans l'UE, et les connecteurs Composio sont désactivés pour tous dans ce workspace. Les modèles, les canaux, la recherche web, la dictée et les notifications de l'app mobile fonctionnent toujours, via des services hors de l'UE.",
     "enableConfirm": "Activer",
     "disableTitle": "Désactiver la frontière de données UE ?",
-    "disableDescription": "Les connecteurs Composio et Pipedream fonctionnent de nouveau, et les sandboxes et fichiers créés ensuite peuvent se trouver hors de l'UE.",
+    "disableDescription": "Les connecteurs Composio fonctionnent de nouveau, et les sandboxes et fichiers créés ensuite peuvent se trouver hors de l'UE.",
     "disableConfirm": "Désactiver",
     "enabledToast": "Frontière de données UE activée",
     "disabledToast": "Frontière de données UE désactivée",
@@ -22478,8 +22478,8 @@
       },
       "sandboxes": {
         "name": "Sandboxes et fichiers",
-        "in_eu": "Chaque sandbox fonctionne dans l'UE.",
-        "open": "Les sandboxes peuvent fonctionner aux États-Unis."
+        "in_eu": "Les sandboxes et les fichiers fonctionnent dans l'UE.",
+        "open": "Certaines sessions ou certains fichiers sont hors de l'UE, ou les nouvelles sessions démarrent aux États-Unis."
       },
       "models": {
         "name": "Modèles d'IA",
@@ -22492,24 +22492,24 @@
         "open": "S'exécute sur un service vocal aux États-Unis."
       },
       "connectors": {
-        "name": "Connecteurs Composio et Pipedream",
-        "blocked": "Les connecteurs Google fonctionnent toujours.",
-        "open": "Fonctionnent aux États-Unis."
+        "name": "Connecteurs Composio",
+        "blocked": "Les connecteurs qui appellent directement leur service, comme Google, fonctionnent toujours.",
+        "open": "Composio fonctionne aux États-Unis."
       },
       "channels": {
         "name": "Canaux",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord et l'e-mail fonctionnent toujours. Leurs messages passent par des services aux États-Unis.",
-        "open": "Slack, Microsoft Teams, Telegram, Discord et l'e-mail fonctionnent aux États-Unis."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, l'e-mail et le téléphone fonctionnent toujours. Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis.",
+        "open": "Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis."
       },
       "web_search": {
         "name": "Recherche web",
-        "depends": "Les agents recherchent toujours sur le web et lisent des pages, via des services aux États-Unis.",
-        "open": "Passe par des services aux États-Unis."
+        "depends": "Les agents recherchent toujours sur le web et lisent des pages, via Tavily, Serper et Firecrawl aux États-Unis.",
+        "open": "Tavily, Serper et Firecrawl s'en chargent, aux États-Unis."
       },
       "push_notifications": {
         "name": "Notifications push",
-        "depends": "Toujours envoyées, via des services aux États-Unis.",
-        "open": "Envoyées via des services aux États-Unis."
+        "depends": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire.",
+        "open": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire."
       }
     }
   },
@@ -23232,6 +23232,10 @@
     "promoLabel": "Kortix dans Chrome",
     "dismissPromo": "Fermer",
     "steps": {
+      "open": {
+        "title": "Ouvrir dans Chrome",
+        "description": "Utilisez Chrome, Edge, Brave ou Arc. Copiez le lien et ouvrez-le là."
+      },
       "install": {
         "title": "Ajouter l’extension",
         "description": "Depuis le Chrome Web Store.",
@@ -27728,7 +27732,7 @@
       "restricted": "Ce serveur crée des espaces de travail uniquement pour les personnes invitées. Demandez à un administrateur d'inviter {email}.",
       "freeCreditsRule": "Seul votre premier espace de travail reçoit les crédits gratuits mensuels.",
       "euDataBoundary": "Garder les données de ce workspace dans l'UE",
-      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio et Pipedream sont désactivés. Vous pouvez changer cela plus tard dans Sécurité."
+      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio sont désactivés. Vous pouvez changer cela plus tard dans Sécurité."
     },
     "settings": {
       "title": "Paramètres de l'espace de travail",

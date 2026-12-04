@@ -22432,14 +22432,14 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将此工作区的沙箱和文件保留在欧盟内，并关闭 Composio 和 Pipedream 连接器。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
+    "description": "将沙箱和文件保留在欧盟内。关闭 Composio 连接器。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 和 Pipedream 连接器都将关闭。模型、频道、网页搜索、语音输入和推送通知仍可使用，它们通过美国的服务运行。",
+    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "Composio 和 Pipedream 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
+    "disableDescription": "Composio 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -22478,8 +22478,8 @@
       },
       "sandboxes": {
         "name": "沙箱和文件",
-        "in_eu": "每个沙箱都在欧盟内运行。",
-        "open": "沙箱可能在美国运行。"
+        "in_eu": "沙箱和文件在欧盟内运行。",
+        "open": "部分会话或文件位于欧盟以外，或者新会话在美国启动。"
       },
       "models": {
         "name": "AI 模型",
@@ -22492,24 +22492,24 @@
         "open": "在美国的语音服务上运行。"
       },
       "connectors": {
-        "name": "Composio 和 Pipedream 连接器",
-        "blocked": "Google 连接器仍可使用。",
-        "open": "在美国运行。"
+        "name": "Composio 连接器",
+        "blocked": "直接调用其服务的连接器（例如 Google）仍可使用。",
+        "open": "Composio 在美国运行。"
       },
       "channels": {
         "name": "频道",
-        "depends": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件仍可使用。其消息经过美国的服务。",
-        "open": "Slack、Microsoft Teams、Telegram、Discord 和电子邮件在美国运行。"
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、电子邮件和电话仍可使用。消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。",
+        "open": "消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。"
       },
       "web_search": {
         "name": "网页搜索",
-        "depends": "智能体仍可通过美国的服务搜索网页和读取网页。",
-        "open": "通过美国的服务运行。"
+        "depends": "智能体仍可通过美国的 Tavily、Serper 和 Firecrawl 搜索网页和读取网页。",
+        "open": "由美国的 Tavily、Serper 和 Firecrawl 处理。"
       },
       "push_notifications": {
         "name": "推送通知",
-        "depends": "仍会通过美国的服务发送。",
-        "open": "通过美国的服务发送。"
+        "depends": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。",
+        "open": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。"
       }
     }
   },
@@ -23232,6 +23232,10 @@
     "promoLabel": "Chrome 中的 Kortix",
     "dismissPromo": "关闭",
     "steps": {
+      "open": {
+        "title": "在 Chrome 中打开",
+        "description": "使用 Chrome、Edge、Brave 或 Arc。复制链接并在其中打开。"
+      },
       "install": {
         "title": "添加扩展程序",
         "description": "来自 Chrome Web Store。",
@@ -27728,7 +27732,7 @@
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
       "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 和 Pipedream 连接器将关闭。之后可以在“安全”中更改。"
+      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“安全”中更改。"
     },
     "settings": {
       "title": "工作区设置",

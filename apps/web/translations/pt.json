@@ -22432,14 +22432,14 @@
   },
   "dataBoundary": {
     "label": "Fronteira de dados da UE",
-    "description": "Mantém as sandboxes e os arquivos deste workspace na UE e desativa os conectores do Composio e do Pipedream. Os modelos, os canais, a busca na web, o ditado e as notificações push continuam funcionando por meio de serviços nos Estados Unidos.",
+    "description": "Mantém as sandboxes e os arquivos na UE. Desativa os conectores do Composio.",
     "noPermissionDescription": "Mantém os dados deste workspace na UE. Só os proprietários e admins do workspace podem mudar isso.",
     "modelsNoticeTitle": "A fronteira de dados da UE está ativada",
     "enableTitle": "Ativar a fronteira de dados da UE?",
-    "enableDescription": "As sandboxes e os arquivos ficam na UE, e os conectores do Composio e do Pipedream são desativados para todos neste workspace. Os modelos, os canais, a busca na web, o ditado e as notificações push continuam funcionando por meio de serviços nos Estados Unidos.",
+    "enableDescription": "As sandboxes e os arquivos ficam na UE, e os conectores do Composio são desativados para todos neste workspace. Os modelos, os canais, a busca na web, o ditado e as notificações do app móvel continuam funcionando por meio de serviços fora da UE.",
     "enableConfirm": "Ativar",
     "disableTitle": "Desativar a fronteira de dados da UE?",
-    "disableDescription": "Os conectores do Composio e do Pipedream voltam a funcionar, e novas sandboxes e novos arquivos podem ser criados fora da UE.",
+    "disableDescription": "Os conectores do Composio voltam a funcionar, e novas sandboxes e novos arquivos podem ser criados fora da UE.",
     "disableConfirm": "Desativar",
     "enabledToast": "Fronteira de dados da UE ativada",
     "disabledToast": "Fronteira de dados da UE desativada",
@@ -22478,8 +22478,8 @@
       },
       "sandboxes": {
         "name": "Sandboxes e arquivos",
-        "in_eu": "Cada sandbox funciona na UE.",
-        "open": "Os sandboxes podem funcionar nos Estados Unidos."
+        "in_eu": "As sandboxes e os arquivos funcionam na UE.",
+        "open": "Algumas sessões ou arquivos estão fora da UE, ou as novas sessões começam nos Estados Unidos."
       },
       "models": {
         "name": "Modelos de IA",
@@ -22492,24 +22492,24 @@
         "open": "Roda em um serviço de voz nos Estados Unidos."
       },
       "connectors": {
-        "name": "Conectores do Composio e do Pipedream",
-        "blocked": "Os conectores do Google continuam funcionando.",
-        "open": "Funcionam nos Estados Unidos."
+        "name": "Conectores do Composio",
+        "blocked": "Os conectores que chamam o serviço diretamente, como o Google, continuam funcionando.",
+        "open": "O Composio funciona nos Estados Unidos."
       },
       "channels": {
         "name": "Canais",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord e o e-mail continuam funcionando. As mensagens passam por serviços nos Estados Unidos.",
-        "open": "Slack, Microsoft Teams, Telegram, Discord e o e-mail funcionam nos Estados Unidos."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, e-mail e telefone continuam funcionando. As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos.",
+        "open": "As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos."
       },
       "web_search": {
         "name": "Busca na web",
-        "depends": "Os agentes continuam buscando na web e lendo páginas, por meio de serviços nos Estados Unidos.",
-        "open": "Funciona por meio de serviços nos Estados Unidos."
+        "depends": "Os agentes continuam buscando na web e lendo páginas, por meio do Tavily, do Serper e do Firecrawl nos Estados Unidos.",
+        "open": "O Tavily, o Serper e o Firecrawl cuidam disso, nos Estados Unidos."
       },
       "push_notifications": {
         "name": "Notificações push",
-        "depends": "Continuam sendo enviadas, por meio de serviços nos Estados Unidos.",
-        "open": "Enviadas por meio de serviços nos Estados Unidos."
+        "depends": "Notificações do app móvel do Kortix. As notificações de qualquer app chegam ao iPhone pela Apple e aos celulares Android pelo Google. As nossas chegam lá pelo Expo, nos Estados Unidos. As notificações do navegador são criptografadas: só o seu navegador pode lê-las.",
+        "open": "Notificações do app móvel do Kortix. As notificações de qualquer app chegam ao iPhone pela Apple e aos celulares Android pelo Google. As nossas chegam lá pelo Expo, nos Estados Unidos. As notificações do navegador são criptografadas: só o seu navegador pode lê-las."
       }
     }
   },
@@ -23232,6 +23232,10 @@
     "promoLabel": "Kortix no Chrome",
     "dismissPromo": "Dispensar",
     "steps": {
+      "open": {
+        "title": "Abrir no Chrome",
+        "description": "Use Chrome, Edge, Brave ou Arc. Copie o link e abra-o lá."
+      },
       "install": {
         "title": "Adicione a extensão",
         "description": "Pela Chrome Web Store.",
@@ -27728,7 +27732,7 @@
       "restricted": "Este servidor cria espaços de trabalho apenas para pessoas convidadas. Peça a um administrador para convidar {email}.",
       "freeCreditsRule": "Somente seu primeiro espaço de trabalho recebe os créditos gratuitos mensais.",
       "euDataBoundary": "Manter os dados deste workspace na UE",
-      "euDataBoundaryHint": "As sandboxes e os arquivos ficam na UE. Os conectores do Composio e do Pipedream ficam desativados. Você pode mudar isso depois em Segurança."
+      "euDataBoundaryHint": "As sandboxes e os arquivos ficam na UE. Os conectores do Composio ficam desativados. Você pode mudar isso depois em Segurança."
     },
     "settings": {
       "title": "Configurações do espaço de trabalho",

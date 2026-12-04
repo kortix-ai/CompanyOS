@@ -246,16 +246,21 @@ describe('migration-order guard', () => {
     // A refused name is printed with printf, never echo: dash and macOS sh expand
     // the C escapes git writes into a quoted name back into control bytes.
     for (const shell of ['sh', 'bash']) {
-      it(`${shell}: a newline in a name cannot forge a report line`, () => {
-        const { add, push } = repo();
-        const r = push(add('20261006182246238_a\nfuture 08 z.sql'), undefined, NOW, shell);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toContain('invalid migration file name');
-        expect(r.stderr).not.toContain('value too great');
-        expect(r.stderr).not.toContain('Illegal number');
-        const lines = r.stderr.split('\n');
-        expect(lines.filter((l) => l.startsWith('future') || l.includes('min ahead'))).toEqual([]);
-      });
+      // 99 is a number is_int accepts: only printf keeps the forged line out of the
+      // report. 08 is refused by is_int alone and would abort the arithmetic.
+      for (const n of ['99', '08']) {
+        it(`${shell}: a newline in a name cannot forge a report line (future ${n})`, () => {
+          const { add, push } = repo();
+          const r = push(add(`20261006182246238_a\nfuture ${n} forged.sql`), undefined, NOW, shell);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toContain('invalid migration file name');
+          expect(r.stderr).not.toContain('value too great');
+          expect(r.stderr).not.toContain('Illegal number');
+          const lines = r.stderr.split('\n');
+          expect(lines.filter((l) => l.startsWith('future') || l.includes('min ahead'))).toEqual([]);
+          expect(lines.filter((l) => /^\s*forged\.sql/.test(l))).toEqual([]);
+        });
+      }
 
       it(`${shell}: ESC and CR bytes in a name never reach the report`, () => {
         const { add, push } = repo();

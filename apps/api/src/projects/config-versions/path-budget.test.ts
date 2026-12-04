@@ -27,6 +27,24 @@ test('two loads over the budget: the second waits until the first gives its path
   expect(budget.inUse).toBe(0);
 });
 
+test('a give-back grants only the asks that then fit: of two asks of 60 that wait, one is granted and the other still waits', async () => {
+  const budget = new PathBudget(100);
+  const giveBackFirst = await budget.hold(60);
+  const granted: string[] = [];
+  const b = budget.hold(60).then((giveBack) => (granted.push('b'), giveBack));
+  const c = budget.hold(60).then((giveBack) => (granted.push('c'), giveBack));
+  await flush();
+  giveBackFirst();
+  const giveBackB = await b;
+  await flush();
+  expect({ granted, inUse: budget.inUse, waiting: budget.waiting }).toEqual({ granted: ['b'], inUse: 60, waiting: 1 });
+  giveBackB();
+  const giveBackC = await c;
+  expect({ granted, inUse: budget.inUse, waiting: budget.waiting }).toEqual({ granted: ['b', 'c'], inUse: 60, waiting: 0 });
+  giveBackC();
+  expect(budget.inUse).toBe(0);
+});
+
 test('first come, first served: a small ask behind a waiting large one waits too, and both are granted in order once they fit', async () => {
   const budget = new PathBudget(100);
   const giveBackFirst = await budget.hold(50);

@@ -584,8 +584,9 @@ async function applyToVolume(
       changed.push(...moved.files);
       more = moved.more;
     }
-    if (changed.length || more) {
-      const named = more ? `${changed.join(', ')}${changed.length ? ', ' : ''}and more (this names the first ${CONFIG_CHANGE_MAX_PATHS} files)` : changed.join(', ');
+    // `more` comes with `CONFIG_CHANGE_MAX_PATHS` files named.
+    if (changed.length) {
+      const named = more ? `${changed.join(', ')}, and more (this names the first ${CONFIG_CHANGE_MAX_PATHS} files)` : changed.join(', ');
       return refused(409, 'config_conflict', `Another write changed ${named} since ${change.base}; nothing was saved. Read the config again and redo the change.`, {
         files: changed,
       });

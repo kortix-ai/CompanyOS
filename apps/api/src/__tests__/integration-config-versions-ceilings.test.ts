@@ -284,7 +284,8 @@ describe('one per-process budget of paths in flight', () => {
     const ids = [2, 3, 4, 5, 6].map(V);
     const w = await workspace({ [V(1)]: { ...BASE }, ...Object.fromEntries(ids.map((id, i) => [id, { ...BASE, 'docs/a.md': `A${i}\n` }])) });
     const budget = () => (service as { configVersionPathsInFlight?: { inUse: number; waiting: number } }).configVersionPathsInFlight;
-    const fits = Math.floor(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX / DETAIL_CONTENT_PATHS);
+    // 23,002 paths each (1,000 changed paths, 2 × 1,001 of the listing, 2 × 10,000 of one diff page): 4 fit in 100,000.
+    const fits = 4;
     const gate = fake.gate(/^list \/$/, { volume: w.volumeId });
     let requests: Array<ReturnType<typeof w.call>> = [];
     try {
@@ -293,7 +294,7 @@ describe('one per-process budget of paths in flight', () => {
       expect({ listing: gate.pending(), waiting: budget()?.waiting ?? 0, inUse: budget()?.inUse ?? 0 }).toEqual({
         listing: fits,
         waiting: ids.length - fits,
-        inUse: fits * DETAIL_CONTENT_PATHS,
+        inUse: fits * 23_002,
       });
       // All 5 loads are in the memo while they wait or list: each weighs 4,273,152 (1,000 files with a hash, 1,000 diff entries, 2 MiB of patches).
       expect(configVersionMemoBytes().details).toBe(ids.length * 4_273_152);

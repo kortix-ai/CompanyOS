@@ -10,6 +10,7 @@ import { accountMemberRow } from '../iam/membership-read';
 import { clearAccountSecretCooldown, encryptAccountSecret, memberMayReadProject, probeAccountSecret, secretReachesOthers, secretUsableInProject, setAccountSecretControls } from '../secrets/account-resource';
 import { ACCOUNT_ACTIONS, actorOf, authorize, PROJECT_ACTIONS } from '../iam';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
+import { callerKortixSessionId } from '../middleware/caller-session';
 import { personRequestUserId } from '../middleware/actor';
 import { analyticsSource } from '../middleware/analytics-source';
 import { captureProductEvent } from '../shared/product-analytics';
@@ -93,10 +94,13 @@ async function loadSecret(accountId: string, secretId: string) {
  * A login whose creator left the account is nobody's: managers may see and
  * remove it.
  */
-async function personalLoginClosedTo(row: ResourceRow, userId: string): Promise<boolean> {
+async function personalLoginClosedTo(c: Context<AppEnv>, row: ResourceRow): Promise<boolean> {
+  const userId = c.get('userId');
   if (!SUBSCRIPTION_PROVIDERS.has(row.providerId ?? '') || row.accessMode !== 'members') return false;
   if (row.createdBy === userId) return false;
   if (!(await getMembership(row.createdBy, row.accountId))) return false;
+  // Oversight is a person's power: a session-bound credential never holds it.
+  if (callerKortixSessionId(c) !== null) return true;
   return !(await hasAccountSessionOversight(userId, row.accountId));
 }
 
@@ -112,12 +116,12 @@ const PERSONAL_LOGIN = {
 async function manageVerdict(c: Context<AppEnv>, accountId: string, row: ResourceRow): Promise<'ok' | 'forbidden' | 'personal'> {
   const userId = c.get('userId');
   if (row.createdBy === userId) return (await getMembership(userId, accountId)) ? 'ok' : 'forbidden';
-  if (await personalLoginClosedTo(row, userId)) return 'personal';
+  if (await personalLoginClosedTo(c, row)) return 'personal';
   return (await mayWriteAccount(c, accountId)) ? 'ok' : 'forbidden';
 }
 /** A manager reads a resource's metadata without a grant, but not someone else's own login. */
 async function managerReads(c: Context<AppEnv>, accountId: string, row: ResourceRow): Promise<boolean> {
-  return !(await personalLoginClosedTo(row, c.get('userId'))) && (await mayWriteAccount(c, accountId));
+  return !(await personalLoginClosedTo(c, row)) && (await mayWriteAccount(c, accountId));
 }
 async function mayWriteAccount(c: Context<AppEnv>, accountId: string) {
   return (await authorize(await actorOf(c, accountId), ACCOUNT_ACTIONS.ACCOUNT_WRITE)).allowed;
@@ -258,7 +262,7 @@ export function registerSecretResourceRoutes() {
     const views = await Promise.all(scoped.map((row) => view(row, userId, projectId)));
     // A manager lists every resource but other people's own logins not shared with them.
     const listed = await Promise.all(scoped.map(async (row, i) =>
-      views[i]!.can_use || (manager && !(await personalLoginClosedTo(row, userId)))));
+      views[i]!.can_use || (manager && !(await personalLoginClosedTo(c, row)))));
     return c.json({ secrets: views.filter((_, i) => listed[i]) });
   });
 

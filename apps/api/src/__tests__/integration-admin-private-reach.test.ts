@@ -13,28 +13,35 @@
  * - Gateway log: the admin reads the private session's spend, never its title.
  * - Audit log: the admin reads who did what in the private session, never the
  *   tool content; a text search finds none of it.
- * - With oversight on, each of these opens.
+ * - With oversight on, each of these opens, to a person only: never to a
+ *   session-bound token. An `audit.read` role that manages no project reads
+ *   no private trigger run's content.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, accountSecretGrants, accountSecretResources, accounts, gatewayRequestLogs, projectMembers, projectSessions, projects } from '@kortix/db';
+import { accountMembers, accountSecretGrants, accountSecretResources, accounts, gatewayRequestLogs, iamPolicies, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { applyAdminOverride } from '../billing/services/account-write-owner';
+import { ACCOUNT_ACTIONS } from '../iam';
 import { invalidateSessionOversight } from '../iam/session-oversight';
 import { createAccountToken } from '../repositories/account-tokens';
 import { encryptAccountSecret } from '../secrets/account-resource';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
-import { insertIntoView } from './helpers/compat-views';
+import { deleteFromView, insertIntoView } from './helpers/compat-views';
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
 const ALICE = crypto.randomUUID();
 const GONE = crypto.randomUUID();
-const USERS = [ADMIN, ALICE, GONE];
+const AUDITOR = crypto.randomUUID();
+const USERS = [ADMIN, ALICE, GONE, AUDITOR];
+const AUDITOR_ROLE = crypto.randomUUID();
 const PRIVATE_S = crypto.randomUUID();
 const SHARED_S = crypto.randomUUID();
+const TRIGGER_RUN = crypto.randomUUID();
+const ADMIN_S = crypto.randomUUID();
 const LOGIN = crypto.randomUUID();
 const KEY = crypto.randomUUID();
 const ORPHAN_LOGIN = crypto.randomUUID();
@@ -42,8 +49,8 @@ const WORD = `quokka${PROJECT.slice(0, 6)}`;
 const minted: string[] = [];
 const keys: Record<string, string> = {};
 
-async function mint(name: string, userId: string, projectId?: string): Promise<string> {
-  const t = await createAccountToken({ accountId: ACCOUNT, userId, name, agentGrant: null as any, ...(projectId ? { projectId } : {}) });
+async function mint(name: string, userId: string, projectId?: string, sessionId?: string): Promise<string> {
+  const t = await createAccountToken({ accountId: ACCOUNT, userId, name, agentGrant: null as any, ...(projectId ? { projectId } : {}), ...(sessionId ? { sessionId } : {}) });
   minted.push(t.tokenId);
   return t.secretKey;
 }
@@ -92,13 +99,23 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: ADMIN, accountId: ACCOUNT, accountRole: 'admin' as const, isSuperAdmin: false },
     { userId: ALICE, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
+    { userId: AUDITOR, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
   ]);
+  // A custom account role that reads the audit log and manages no project.
+  await db.insert(iamRoles).values({ roleId: AUDITOR_ROLE, accountId: ACCOUNT, key: `aud-${AUDITOR_ROLE.slice(0, 6)}`, name: 'Auditor', scopeType: 'account' });
+  await db.insert(iamRoleActions).values({ roleId: AUDITOR_ROLE, action: ACCOUNT_ACTIONS.AUDIT_READ });
+  await insertIntoView(db, iamPolicies, { accountId: ACCOUNT, principalType: 'member', principalId: AUDITOR, roleId: AUDITOR_ROLE, scopeType: 'account', scopeId: null });
   await insertIntoView(db, projectMembers, [{ accountId: ACCOUNT, projectId: PROJECT, userId: ALICE, projectRole: 'member' }]);
   const base = { accountId: ACCOUNT, projectId: PROJECT, agentName: 'kortix', createdBy: ALICE };
   await db.insert(projectSessions).values([
     { ...base, sessionId: PRIVATE_S, branchName: PRIVATE_S, visibility: 'private', metadata: { name: `${WORD} salary review` } },
     { ...base, sessionId: SHARED_S, branchName: SHARED_S, visibility: 'project', metadata: { name: 'Launch plan' } },
+    // ALICE's private trigger run: open to a project manager, as the session list shows it.
+    { ...base, sessionId: TRIGGER_RUN, branchName: TRIGGER_RUN, visibility: 'private', initiatorType: 'trigger', metadata: { name: 'Nightly digest' } },
+    { ...base, sessionId: ADMIN_S, branchName: ADMIN_S, createdBy: ADMIN, visibility: 'private', metadata: {} },
   ]);
+  // A session credential is valid only while its sandbox is live.
+  await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: ADMIN_S, accountId: ACCOUNT, projectId: PROJECT, externalId: `ar-${ADMIN_S.slice(0, 8)}`, status: 'active' as const });
   await db.insert(accountSecretResources).values([
     secretRow(LOGIN, ALICE, 'codex', 'CODEX_AUTH_JSON'),
     secretRow(KEY, ALICE, 'anthropic', 'ANTHROPIC_API_KEY'),
@@ -122,7 +139,7 @@ beforeAll(async () => {
     })),
   );
   await applyAdminOverride(ACCOUNT, { tier: 'enterprise' }, { action: 'test.enterprise_plan.set' });
-  for (const sessionId of [PRIVATE_S, SHARED_S]) {
+  for (const sessionId of [PRIVATE_S, SHARED_S, TRIGGER_RUN]) {
     await recordAuditEvent({
       accountId: ACCOUNT,
       projectId: PROJECT,
@@ -131,7 +148,7 @@ beforeAll(async () => {
       action: 'agent.tool.bash',
       resourceType: 'agent_event',
       resourceId: crypto.randomUUID(),
-      inputSummary: { path: `/Users/alice/${WORD}-${sessionId === PRIVATE_S ? 'private' : 'shared'}.md` },
+      inputSummary: { path: `/Users/alice/${WORD}-${sessionId === PRIVATE_S ? 'private' : sessionId === SHARED_S ? 'shared' : 'run'}.md` },
     } as any);
   }
   await flushAuditEvents({ waitMs: 2_000 });
@@ -139,11 +156,16 @@ beforeAll(async () => {
   keys.adminProject = await mint('admin-reach-admin-p', ADMIN, PROJECT);
   keys.alice = await mint('admin-reach-alice', ALICE);
   keys.aliceProject = await mint('admin-reach-alice-p', ALICE, PROJECT);
+  keys.auditor = await mint('admin-reach-auditor', AUDITOR);
+  keys.adminSession = await mint('admin-reach-admin-s', ADMIN, PROJECT, ADMIN_S);
   invalidateSessionOversight();
 });
 
 afterAll(async () => {
   for (const tokenId of minted) await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
+  await deleteFromView(db, iamPolicies, eq(iamPolicies.accountId, ACCOUNT));
+  await db.delete(iamRoleActions).where(eq(iamRoleActions.roleId, AUDITOR_ROLE));
+  await db.delete(iamRoles).where(eq(iamRoles.accountId, ACCOUNT));
   await db.delete(projects).where(eq(projects.accountId, ACCOUNT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
   for (const id of USERS) await db.execute(sql`delete from auth.users where id = ${id}::uuid`);
@@ -193,6 +215,20 @@ describe("a member's own ChatGPT login", () => {
       expect({ status: res.status, code: res.body.code }).toEqual({ status: 403, code: 'personal_login' });
     } finally {
       await db.delete(accountSecretGrants).where(and(eq(accountSecretGrants.secretId, LOGIN), eq(accountSecretGrants.userId, ADMIN)));
+    }
+  });
+
+  test("with session oversight on, the admin's session-bound token still neither lists nor changes it", async () => {
+    await setOversight(true);
+    try {
+      const listed = await call('GET', `/accounts/${ACCOUNT}/secret-resources`, keys.adminSession!);
+      if (listed.status === 200) expect(listed.body.secrets.map((s: any) => s.secret_id)).not.toContain(LOGIN);
+      else expect(listed.status).toBe(403);
+      const res = await call('PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/grants/${ADMIN}`, keys.adminSession!);
+      expect(res.status).toBe(403);
+      expect(await grantees(LOGIN)).toEqual([ALICE]);
+    } finally {
+      await setOversight(false);
     }
   });
 
@@ -256,6 +292,16 @@ describe('the audit log', () => {
       expect(ofSession(res.body.events, PRIVATE_S)[0].input_summary).toBeNull();
       expect(ofSession(res.body.events, SHARED_S)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-shared.md` });
     }
+  });
+
+  test('a private trigger run opens to a project manager, not to an audit.read role that manages no project', async () => {
+    const admin = await call('GET', `/accounts/${ACCOUNT}/audit?limit=200`, keys.admin!);
+    expect(ofSession(admin.body.events, TRIGGER_RUN)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-run.md` });
+    const auditor = await call('GET', `/accounts/${ACCOUNT}/audit?limit=200`, keys.auditor!);
+    expect(auditor.status).toBe(200);
+    expect(ofSession(auditor.body.events, TRIGGER_RUN)).toHaveLength(1);
+    expect(ofSession(auditor.body.events, TRIGGER_RUN)[0].input_summary).toBeNull();
+    expect(ofSession(auditor.body.events, PRIVATE_S)[0].input_summary).toBeNull();
   });
 
   test('a text search never finds the private session\'s content', async () => {

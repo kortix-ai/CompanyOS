@@ -85,13 +85,16 @@ type AuditLikeRow = {
  * Audit rows of sessions closed to the reader keep their metadata (who, what
  * action, when, outcome) and lose their content: tool input and output
  * summaries, before and after. With a free-text search the rows go entirely:
- * a match would say what the closed content holds. Both audit-log readers hold
- * manager standing (`audit.read`, `project.members.manage`).
+ * a match would say what the closed content holds.
+ *
+ * `managesProject`: does the reader hold manager standing in this project
+ * (`project.members.manage`)? It lists the project's trigger runs to them, as
+ * the session list does. `audit.read` alone is not that standing.
  */
 export async function redactPrivateAuditRows<T extends AuditLikeRow>(
   rows: T[],
   reader: PrivateWorkReader,
-  opts: { searching: boolean },
+  opts: { searching: boolean; managesProject: (projectId: string) => Promise<boolean> },
 ): Promise<T[]> {
   const byProject = new Map<string, { accountId: string; sessionIds: string[] }>();
   for (const row of rows) {
@@ -102,7 +105,8 @@ export async function redactPrivateAuditRows<T extends AuditLikeRow>(
   }
   const closed = new Set<string>();
   for (const [projectId, { accountId, sessionIds }] of byProject) {
-    for (const id of await sessionsClosedTo({ projectId, accountId, reader, canManageProject: true, sessionIds })) closed.add(id);
+    const canManageProject = await opts.managesProject(projectId);
+    for (const id of await sessionsClosedTo({ projectId, accountId, reader, canManageProject, sessionIds })) closed.add(id);
   }
   if (closed.size === 0) return rows;
   const isClosed = (row: T) => row.sessionId !== null && closed.has(row.sessionId);

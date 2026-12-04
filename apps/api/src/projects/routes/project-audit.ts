@@ -558,7 +558,8 @@ export function registerProjectAuditRoutes(): void {
       const rows = await redactPrivateAuditRows(
         page,
         { userId: loaded.userId, bound: callerKortixSessionId(c) },
-        { searching: Boolean(c.req.query('q')?.trim()) },
+        // `project.members.manage` was asserted above.
+        { searching: Boolean(c.req.query('q')?.trim()), managesProject: async () => true },
       );
       const names = await auditCredentialNames(rows);
       return c.json({

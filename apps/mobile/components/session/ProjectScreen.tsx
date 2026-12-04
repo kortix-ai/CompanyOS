@@ -836,6 +836,8 @@ export function ProjectScreen() {
     openActiveSessionActions,
     canRenameSession,
     renameActiveSession,
+    canShareSession,
+    shareActiveSession,
     threadTitle,
     activeSubAgentRelation,
     activeSubAgents,

@@ -1,5 +1,7 @@
 import { getActivePanelSessionId, openFileInSessionPanel } from './session-browser-store';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useSessionIds } from '../../providers/session-ids';
+import { useKortixComputerStore } from './kortix-computer-store';
 import { create } from 'zustand';
 
 /**
@@ -21,7 +23,14 @@ export function fileCaptionKey(path: string): string {
   return path.trim().replace(/^\/?workspace\//, '').replace(/^\/+/, '');
 }
 
+export interface FileOwner {
+  projectId: string;
+  sessionId: string;
+}
+
 interface FilePreviewState {
+  /** Explicit owner for a file opened from an embedded session. Never the active runtime. */
+  owner: FileOwner | null;
   /** Whether the preview dialog is open */
   isOpen: boolean;
   /** Path of the file currently being previewed */
@@ -36,19 +45,20 @@ interface FilePreviewState {
   captions: Record<string, FileCaption>;
 
   /** Open the preview dialog with the given file; `caption` shows under it in the viewer. */
-  openPreview: (filePath: string, lineNumber?: number, caption?: FileCaption) => void;
+  openPreview: (filePath: string, lineNumber?: number, caption?: FileCaption, owner?: FileOwner) => void;
   /** Close the preview dialog */
   closePreview: () => void;
 }
 
 export const useFilePreviewStore = create<FilePreviewState>((set) => ({
+  owner: null,
   isOpen: false,
   filePath: null,
   lineNumber: undefined,
   captions: {},
 
-  openPreview: (filePath, lineNumber, caption) => {
-    if (caption) set((s) => ({ captions: { ...s.captions, [fileCaptionKey(filePath)]: caption } }));
+  openPreview: (filePath, lineNumber, caption, owner) => {
+    if (!owner && caption) set((s) => ({ captions: { ...s.captions, [fileCaptionKey(filePath)]: caption } }));
     // Inside a session the file opens in the panel's detail layer — the THING,
     // not the file manager around it (see easy-panel.tsx's handleOpenOutput).
     // `…Silently` because Easy must never write `viewBySession`: that key is
@@ -56,15 +66,15 @@ export const useFilePreviewStore = create<FilePreviewState>((set) => ({
     // untouched. The modal below is the fallback for surfaces with no side
     // panel — the dashboard and project pages.
     const sessionId = getActivePanelSessionId();
-    if (sessionId) {
+    if (sessionId && !owner) {
       openFileInSessionPanel(sessionId, filePath, lineNumber);
       return;
     }
-    set({ isOpen: true, filePath, lineNumber });
+    set({ isOpen: true, filePath, lineNumber, owner: owner ?? null });
   },
 
   closePreview: () => {
-    set({ isOpen: false, filePath: null, lineNumber: undefined });
+    set({ isOpen: false, filePath: null, lineNumber: undefined, owner: null });
   },
 }));
 
@@ -77,4 +87,16 @@ export function useFileCaption(filePath: string): FileCaption | undefined {
   const key = fileCaptionKey(filePath);
   const read = () => useFilePreviewStore.getState().captions[key];
   return useSyncExternalStore(useFilePreviewStore.subscribe, read, read);
+}
+
+/** The transcript owns its file paths, even when it is embedded beside another session. */
+export function useFilePreview() {
+  const open = useFilePreviewStore((s) => s.openPreview);
+  const { projectId, sessionId } = useSessionIds();
+  const active = useKortixComputerStore((s) => s._activeProjectSessionId);
+  const embedded = !!projectId && !!sessionId && !!active && sessionId !== active;
+  const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {
+    open(path, line, caption, embedded ? { projectId, sessionId } : undefined);
+  }, [open, embedded, projectId, sessionId]);
+  return { openPreview, embedded };
 }

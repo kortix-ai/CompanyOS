@@ -2075,6 +2075,23 @@ async function queueMountPass(sandboxId: string, why: string): Promise<void> {
 }
 
 /**
+ * A refused turn queues its box's mount pass (`dropPersonalFoldersOfReachedSession`):
+ * due now when none is pending. A pending pass keeps its due time: the turn
+ * is retried (the client, the delivery queue), and each retry must not undo
+ * the backoff the drive worker set after a failed pass. Never throws.
+ */
+async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      insert into ${driveMountRevocations} (sandbox_id, last_error, not_before)
+      select b.sandbox_id, ${why}, now() from kortix.session_sandboxes b where b.session_id = ${sessionId}
+      on conflict (sandbox_id) do update set last_error = excluded.last_error`);
+  } catch (err) {
+    logger.error(`[drives] REVOCATION: queueing the mount pass of session ${sessionId} failed:`, { error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
  * Before a turn reaches the session's box: a box with a pending revocation (a
  * default-branch move, `queueProjectFolderRecheck`; a pass that failed or did
  * not end) runs its mount pass first, within `promptFollowBudgetMs`
@@ -2790,40 +2807,68 @@ export async function detachPersonalDrives(projectId: string, sessionId: string,
 /**
  * A turn of another person, or of no person, runs in the session
  * (projects/lib/on-behalf-of.ts `bindSessionTurnIdentity`,
- * `markSessionReachedByTurn`): when its box records a folder of its creator
- * and the session is no longer the creator's own, the folder leaves the box
- * under its mount lease before the turn. A box with no such folder costs one
- * read. It waits for the lease until the prompt's deadline
- * (`withinPromptFollowBudget`; outside one, `promptFollowBudgetMs` from now).
+ * `markSessionReachedByTurn`), or any turn of a session that carries the
+ * reach mark: when its box records a folder of its creator, or a mount pass
+ * changes the box now (it may be attaching one), and the session is no longer
+ * the creator's own, the folder leaves the box before the turn. The decision
+ * runs under the box's mount lease: it waits for the pass, then reads the
+ * record and the session (after the project's reach lock) and detaches what
+ * the record holds. A pass that takes the lease after this reads the mark,
+ * which the caller wrote before, and plans no personal folder. A box with no
+ * such folder and no pass costs one read.
+ *
+ * The prompt's deadline bounds the whole drop (`withinPromptFollowBudget`;
+ * outside one, `promptFollowBudgetMs` from now): the lease wait, the reach
+ * lock and the provider's detach. At the deadline the drop answers false and
+ * goes on by itself: a detach that ends later writes the record and frees the
+ * lease.
+ *
  * False when a folder stays (a synced box, a detach the provider refused, the
- * lease still held at the deadline, a failed read): the box's mount pass is
- * then queued due now (`queueMountPass`), so the sync routes fence the box
- * and the drive worker's pass removes the folder; the caller refuses the
- * turn. Never throws.
+ * deadline, a failed read): the box's mount pass is queued
+ * (`queuePassOfRefusedTurn`, which keeps the drive worker's backoff), so the sync
+ * routes fence the box and the drive worker's pass removes the folder; the
+ * caller refuses the turn. Never throws.
  */
 export async function dropPersonalFoldersOfReachedSession(sessionId: string): Promise<boolean> {
-  let sandboxId: string | null = null;
+  const until = promptFollowDeadline.getStore()?.until ?? Date.now() + promptFollowBudgetMs;
+  const drop = dropUnderMountLease(sessionId, until);
+  const left = until - Date.now();
+  // `Bun.sleep`, not a timer this function clears: the tests move a fake clock through it.
+  const deadline = left > 0 ? Bun.sleep(left).then(() => 'late' as const) : ('late' as const);
+  const outcome = await Promise.race([drop, deadline]);
+  if (outcome === 'dropped') return true;
+  await queuePassOfRefusedTurn(sessionId, DROP_REFUSAL[outcome]);
+  return false;
+}
+
+const DROP_REFUSAL = {
+  stayed: "a folder of the session's creator did not leave the box before a turn of another person",
+  late: "the personal folders of the session's creator did not leave the box within the prompt's deadline",
+  failed: "the personal folders of the session's creator did not leave the box before a turn of another person",
+} as const;
+
+/** `dropPersonalFoldersOfReachedSession` without its deadline. Never throws. */
+async function dropUnderMountLease(sessionId: string, until: number): Promise<'dropped' | keyof typeof DROP_REFUSAL> {
   try {
-    const box = await sessionSandboxRow(sessionId);
-    if (!box || !recordedDriveMounts(box.metadata).some(isPersonalMount)) return true;
-    sandboxId = box.sandboxId;
-    const session = await sessionFacts(sessionId, true);
-    if (isPersonalSession(session, session?.createdBy ?? null)) return true;
-    let detached = true;
-    const until = promptFollowDeadline.getStore()?.until ?? Date.now() + promptFollowBudgetMs;
+    const [box] = await db
+      .select({ sandboxId: sessionSandboxes.sandboxId, metadata: sessionSandboxes.metadata, passRunning: mountLeaseLive })
+      .from(sessionSandboxes)
+      .where(eq(sessionSandboxes.sessionId, sessionId))
+      .limit(1);
+    // A box under a pass may be attaching a personal folder: its record is not the box yet.
+    if (!box || (!box.passRunning && !recordedDriveMounts(box.metadata).some(isPersonalMount))) return 'dropped';
+    let outcome: 'dropped' | 'stayed' = 'dropped';
     const leased = await withMountLease(box.sandboxId, async (held) => {
-      detached = await detachPersonalMounts(sessionId, box.sandboxId, held);
+      const session = await sessionFacts(sessionId, true);
+      if (isPersonalSession(session, session?.createdBy ?? null)) return;
+      if (!(await detachPersonalMounts(sessionId, box.sandboxId, held))) outcome = 'stayed';
     }, until);
     // False: the box row is gone, so nothing is mounted there.
-    if (leased === false || (leased === true && detached)) return true;
-    await queueMountPass(box.sandboxId, leased === 'late'
-      ? "a turn of another person waited past the prompt's deadline for the mount lease"
-      : "a folder of the session's creator did not leave the box before a turn of another person");
-    return false;
+    if (leased === 'late') return 'late';
+    return leased === false ? 'dropped' : outcome;
   } catch (err) {
     logger.warn(`[drives] the personal folders of session ${sessionId} did not leave its box before the turn:`, { error: err instanceof Error ? err.message : String(err) });
-    if (sandboxId) await queueMountPass(sandboxId, "the personal folders of the session's creator did not leave the box before a turn of another person");
-    return false;
+    return 'failed';
   }
 }
 

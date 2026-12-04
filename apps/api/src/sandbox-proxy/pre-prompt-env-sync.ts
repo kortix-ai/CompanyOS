@@ -325,14 +325,24 @@ export async function runPrePromptEnvSync(
         const bindFailed = await deps
           .bindTurnIdentity({ accountId: record.accountId, sessionId: record.sessionId, prompterUserId: userId })
           .then(
-            () => false,
-            (err) => {
+            () => null,
+            (err): 'bind' | 'folders' => {
               // The cause stays in the log; the client gets no SQL text.
               console.warn(`[PREVIEW] Turn identity bind failed for ${sandboxId}: ${errorMessage(err, 'bind failed')}`);
-              return true;
+              // By name: a value import of projects/lib would load it into the proxy.
+              return err instanceof Error && err.name === 'PersonalFoldersStayed' ? 'folders' : 'bind';
             },
           );
-        if (bindFailed) {
+        // 502 for both: the SDK's prompt path retries every 5xx
+        // (`isTransientSendStatus`, 3 retries over ~3.4 s), and the drive
+        // worker's pass removes the folder in the meantime.
+        if (bindFailed === 'folders') {
+          return jsonProxyError({
+            error: "the personal folders of the session's creator are leaving its box; retry the turn",
+            code: 'personal_folders_leaving',
+          }, 502, origin);
+        }
+        if (bindFailed === 'bind') {
           return jsonProxyError({ error: 'could not bind the session to the person starting this turn' }, 502, origin);
         }
       }

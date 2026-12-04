@@ -5,6 +5,9 @@
  * route through the real handlers (access and lifecycle services mocked at
  * their module seams) so the five copies can become one helper unchanged.
  *
+ * Each of the five opens to account session oversight (`{ oversight: true }`):
+ * it shows no content of the session.
+ *
  * Restart, recover and stop also ask, for a session the caller cannot run,
  * whether the caller may read it (a trigger reader, a spawn ancestor, My
  * Kortix for its person): such a session answers 403 `session_read_only`
@@ -26,6 +29,8 @@ let loadedProject: { row: { accountId: string; projectId: string }; userId: stri
 let visibleSession: { row: Record<string, unknown>; canManageLifecycle: boolean } | null;
 /** The answer of the read-only lookup (`triggerReaderRead`, `spawnAncestorRead`, `personRead`). */
 let readableSession: { row: Record<string, unknown>; canManageLifecycle: boolean } | null;
+/** True: the caller sees the session only through account session oversight (`{ oversight: true }`). */
+let oversightOnly: boolean;
 let calls: string[];
 
 mock.module('../lib/access', () => ({
@@ -42,14 +47,14 @@ mock.module('../lib/access', () => ({
     _sessionId: string,
     _callerSessionId: unknown,
     _kortixSessionId: unknown,
-    options?: { triggerReaderRead?: boolean },
+    options?: { triggerReaderRead?: boolean; oversight?: boolean },
   ) => {
     if (options?.triggerReaderRead) {
       calls.push('readable');
       return readableSession;
     }
     calls.push('visible');
-    return visibleSession;
+    return oversightOnly && options?.oversight !== true ? null : visibleSession;
   },
 }));
 mock.module('../session-lifecycle', () => ({
@@ -99,6 +104,7 @@ beforeEach(() => {
   loadedProject = { row: { accountId: ACCOUNT_ID, projectId: PROJECT_ID }, userId: USER_ID };
   visibleSession = { row: { sessionId: SESSION_ID, metadata: {} }, canManageLifecycle: true };
   readableSession = null;
+  oversightOnly = false;
 });
 
 const tombstoned = () => ({
@@ -142,7 +148,8 @@ describe('the owner/manager session gate of restart, recover, stop, delete and r
           'load:session',
           ...(capability ? [`capability:${capability}`] : []),
           'visible',
-          ...(readOnlyAction ? ['readable'] : []),
+          // The read-only lookup, then whether oversight alone reads it (`readsThroughOversightOnly`).
+          ...(readOnlyAction ? ['readable', 'visible'] : []),
         ]);
       });
 
@@ -182,6 +189,12 @@ describe('the owner/manager session gate of restart, recover, stop, delete and r
         expect(response.status).toBe(403);
         expect(await response.json()).toEqual({ error: refusal });
         expect(calls).toEqual(['load:session', ...(capability ? [`capability:${capability}`] : []), 'visible']);
+      });
+
+      test("an account admin who sees another person's private session only through oversight reaches the service: a content-free action", async () => {
+        oversightOnly = true;
+        await request(method, suffix);
+        expect(calls).toContain(`service:${service}`);
       });
 
       test('an owner or manager reaches the service', async () => {

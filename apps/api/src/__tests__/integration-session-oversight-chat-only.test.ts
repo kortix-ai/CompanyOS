@@ -12,7 +12,23 @@
  *
  * A private Space: oversight sees it but neither shares it (which would open
  * every session in it to the admin) nor writes the instructions its sessions
- * read at every turn. Its creator does both.
+ * read at every turn. Its creator does both. Oversight files no new session
+ * in it either: 404 `group_not_found`, as for a Space the caller does not see.
+ *
+ * Oversight never counts as "may prompt" (notifications/access.ts
+ * `mayPromptSessions`): the admin, and the admin's agent, start no turn in the
+ * private session through any path that asks it. Each path answers its own
+ * refusal: a peer message is `refused` and `can_receive` is false, a held
+ * message approved later is `refused`, a request-changes note is recorded and
+ * not delivered, a calendar comment wakes nothing, a request names no origin
+ * it may not prompt (403 `CR_SESSION_CANNOT_PROMPT`), the peer and team routes
+ * load no session (404), and a merge notice of a request the admin opened
+ * skips the session. The creator and a person the session is shared with may
+ * still prompt.
+ *
+ * PATCH under oversight renames only: any other field answers 403
+ * `session_read_only` and changes nothing. `metadata.inbound` and
+ * `metadata.agent_handle` are set only by the creator or the session itself.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 
@@ -37,24 +53,50 @@ mock.module('../platform/providers', () => ({
   }),
 }));
 
-const { accountMembers, accounts, projectSessionGroups, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const {
+  accountMembers,
+  accounts,
+  calendarItems,
+  changeRequests,
+  projectSessionGrants,
+  projectSessionGroupMembers,
+  projectSessionGroups,
+  projectSessions,
+  projects,
+  sessionLifecycleCommands,
+  sessionPeerMessages,
+  sessionSandboxes,
+} = await import('@kortix/db');
 const { eq, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
 const { db } = await import('../shared/db');
 const { invalidateSessionOversight } = await import('../iam/session-oversight');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { insertIntoView } = await import('./helpers/compat-views');
+const { loadSessionAccessRows, mayPromptSessions, maySeeSessions } = await import('../notifications/access');
+const { noticesCreatorMayPrompt } = await import('../projects/lib/change-request-triggers');
+const { resolveRequestedSessionGroup } = await import('../projects/lib/session-create');
 
 const run = crypto.randomUUID().slice(0, 8);
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const CREATOR = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
-const USERS = [CREATOR, ADMIN];
+/** A member the creator shared a session with (`SHARED`), and a member of `SPACE_TWO`. */
+const MEMBER = crypto.randomUUID();
+const USERS = [CREATOR, ADMIN, MEMBER];
 const SESSION = crypto.randomUUID();
+/** The admin's own private session: its agent is the admin's agent. */
+const ADMIN_SESSION = crypto.randomUUID();
+/** A session of the creator shared with `MEMBER` alone (a grant). */
+const SHARED = crypto.randomUUID();
 const SPACE = crypto.randomUUID();
+/** A second private Space of the creator, with `MEMBER` in it. */
+const SPACE_TWO = crypto.randomUUID();
+const CR = crypto.randomUUID();
+const CALENDAR_ITEM = crypto.randomUUID();
 const EXTERNAL_ID = `sbx_oversight_${run}`;
-const keys = { creator: '', admin: '' };
+const keys = { creator: '', admin: '', member: '', adminAgent: '' };
 const minted: string[] = [];
 
 const rest = (method: string, path: string, secret: string, body?: unknown) => call(method, `/sessions/${SESSION}${path}`, secret, body);
@@ -93,13 +135,14 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: CREATOR, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
     { userId: ADMIN, accountId: ACCOUNT, accountRole: 'admin' as const, isSuperAdmin: false },
+    { userId: MEMBER, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
   ]);
   await db.insert(projects).values({
     projectId: PROJECT,
     accountId: ACCOUNT,
     name: `oversight-${run}`,
     repoUrl: 'https://example.test/oversight.git',
-    metadata: { experimental: { session_groups: true } },
+    metadata: { experimental: { session_groups: true, agent_teams: true, calendar: true } },
   });
   await db.insert(projectSessionGroups).values({
     groupId: SPACE,
@@ -110,6 +153,16 @@ beforeAll(async () => {
     visibility: 'private',
     createdBy: CREATOR,
   });
+  await db.insert(projectSessionGroups).values({
+    groupId: SPACE_TWO,
+    accountId: ACCOUNT,
+    projectId: PROJECT,
+    name: `creator space two ${run}`,
+    position: 1,
+    visibility: 'private',
+    createdBy: CREATOR,
+  });
+  await db.insert(projectSessionGroupMembers).values({ groupId: SPACE_TWO, userId: MEMBER, addedBy: CREATOR });
   await db.insert(projectSessions).values({
     sessionId: SESSION,
     accountId: ACCOUNT,
@@ -120,6 +173,53 @@ beforeAll(async () => {
     visibility: 'private',
     status: 'running',
     metadata: { name: 'creator plan' },
+  });
+  for (const [sessionId, createdBy, visibility] of [[ADMIN_SESSION, ADMIN, 'private'], [SHARED, CREATOR, 'restricted']] as const) {
+    await db.insert(projectSessions).values({
+      sessionId,
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      branchName: `session/${sessionId}`,
+      agentName: 'kortix',
+      createdBy,
+      visibility,
+      status: 'running',
+      metadata: { name: `${visibility} session` },
+    });
+  }
+  await db.insert(projectSessionGrants).values({ sessionId: SHARED, principalType: 'member', principalId: MEMBER });
+  // A live box: a session token is authority only while its box is active.
+  await db.insert(sessionSandboxes).values({
+    sandboxId: crypto.randomUUID(),
+    sessionId: ADMIN_SESSION,
+    accountId: ACCOUNT,
+    projectId: PROJECT,
+    externalId: `sbx_oversight_admin_${run}`,
+    provider: 'platinum',
+    status: 'active',
+    baseUrl: `http://127.0.0.1:${box.port}`,
+    config: { serviceKey: `sk_oversight_admin_${run}` },
+    deadlineAt: new Date(Date.now() + 60 * 60 * 1000),
+  });
+  // A request the creator's session opened, and a calendar item the creator's agent made.
+  await db.insert(changeRequests).values({
+    crId: CR,
+    accountId: ACCOUNT,
+    projectId: PROJECT,
+    number: 1,
+    title: 'From the creator session',
+    baseRef: 'main',
+    headRef: `cr-${run}`,
+    createdBy: CREATOR,
+    originSessionId: SESSION,
+  });
+  await db.insert(calendarItems).values({
+    itemId: CALENDAR_ITEM,
+    projectId: PROJECT,
+    title: 'Board prep',
+    createdByUserId: CREATOR,
+    createdByAgent: 'kortix',
+    createdBySessionId: SESSION,
   });
   await db.insert(sessionSandboxes).values({
     sandboxId: crypto.randomUUID(),
@@ -133,11 +233,15 @@ beforeAll(async () => {
     config: { serviceKey: `sk_oversight_${run}` },
     deadlineAt: new Date(Date.now() + 60 * 60 * 1000),
   });
-  for (const [who, userId] of [['creator', CREATOR], ['admin', ADMIN]] as const) {
+  for (const [who, userId] of [['creator', CREATOR], ['admin', ADMIN], ['member', MEMBER]] as const) {
     const token = await createAccountToken({ accountId: ACCOUNT, userId, projectId: PROJECT, name: `oversight-${run}` });
     keys[who] = token.secretKey;
     minted.push(token.tokenId);
   }
+  // The admin's agent: a token bound to the admin's own session.
+  const agent = await createAccountToken({ accountId: ACCOUNT, userId: ADMIN, projectId: PROJECT, sessionId: ADMIN_SESSION, name: `oversight-agent-${run}` });
+  keys.adminAgent = agent.secretKey;
+  minted.push(agent.tokenId);
   invalidateSessionOversight();
 });
 
@@ -217,5 +321,142 @@ describe("a private Space under account session oversight", () => {
     expect((await call('PATCH', `/session-groups/${SPACE}`, keys.creator, { instructions: 'creator instructions' })).status).toBe(200);
     expect((await call('PUT', `/session-groups/${SPACE}/sharing`, keys.creator, { visibility: 'project' })).status).toBe(200);
     expect(await spaceVisibility()).toBe('project');
+  });
+});
+
+/** Every delivery queued for the creator's private session. */
+async function queuedForSession(): Promise<string[]> {
+  const rows = await db.select({ payload: sessionLifecycleCommands.payload }).from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, SESSION));
+  return rows.map((row) => String((row.payload as { source?: unknown } | null)?.source ?? 'unknown'));
+}
+
+describe('oversight never counts as "may prompt": no path starts a turn in the private session', () => {
+  test('the access rule: oversight reads the session and may not prompt it; the creator and the person it is shared with may', async () => {
+    const rows = [SESSION, SHARED];
+    expect([...(await maySeeSessions(ADMIN, [...(await loadSessionAccessRows(rows)).values()]))].sort()).toEqual([SESSION, SHARED].sort());
+    expect([...(await mayPromptSessions(ADMIN, ACCOUNT, rows))]).toEqual([]);
+    expect([...(await mayPromptSessions(CREATOR, ACCOUNT, rows))].sort()).toEqual([SESSION, SHARED].sort());
+    expect([...(await mayPromptSessions(MEMBER, ACCOUNT, rows))]).toEqual([SHARED]);
+  });
+
+  test("the admin's agent sends a peer message to the session: refused, nothing queued", async () => {
+    const res = await call('POST', `/sessions/${ADMIN_SESSION}/peer-messages`, keys.adminAgent, { to: SESSION, message: 'from the admin agent' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.status).toBe('refused');
+    expect(await queuedForSession()).toEqual([]);
+  });
+
+  test("the admin sends one for their own session: refused, nothing queued; the session's row says it cannot receive", async () => {
+    const res = await call('POST', `/sessions/${ADMIN_SESSION}/peer-messages`, keys.admin, { to: SESSION, message: 'from the admin' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.status).toBe('refused');
+    expect(await queuedForSession()).toEqual([]);
+    const reachable = await call('GET', `/sessions/${ADMIN_SESSION}/reachable?scope=project`, keys.adminAgent);
+    expect(reachable.status, JSON.stringify(reachable.body)).toBe(200);
+    const row = (reachable.body.agents as Array<{ session_id: string; can_receive: boolean }>).find((agent) => agent.session_id === SESSION);
+    expect(row).toBeDefined();
+    expect(row!.can_receive).toBe(false);
+  });
+
+  test("a held message of the admin's session that the creator approves later: refused, nothing queued", async () => {
+    const id = `msg_${run}_held`;
+    await db.insert(sessionPeerMessages).values({
+      id,
+      projectId: PROJECT,
+      fromSessionId: ADMIN_SESSION,
+      fromHandle: 'admin',
+      toSessionId: SESSION,
+      toHandle: 'creator',
+      type: 'message',
+      message: 'held from the admin',
+      status: 'held',
+      actorUserId: ADMIN,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+    const res = await rest('POST', `/peer-messages/${id}/approve`, keys.creator);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.status).toBe('refused');
+    expect(await queuedForSession()).toEqual([]);
+  });
+
+  test('the admin speaks for the session on the peer and team routes: 404, as for a session they cannot see', async () => {
+    expect((await rest('POST', '/peer-messages', keys.admin, { to: ADMIN_SESSION, message: 'as the creator session' })).status).toBe(404);
+    expect((await rest('POST', '/tasks', keys.admin, { subject: 'a task from the admin' })).status).toBe(404);
+    expect(await queuedForSession()).toEqual([]);
+  });
+
+  test("the admin's request-changes note on the session's request: recorded, not delivered", async () => {
+    const res = await call('POST', '/change-requests/1/request-changes', keys.admin, { feedback: 'change this' });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.delivering).toBe(false);
+    expect(await queuedForSession()).toEqual([]);
+  });
+
+  test('the admin opens a request that names the session as its origin: 403 CR_SESSION_CANNOT_PROMPT', async () => {
+    const res = await call('POST', '/change-requests', keys.admin, { title: 'From the admin', head_ref: `admin-${run}`, session_id: SESSION });
+    expect(res.status, JSON.stringify(res.body)).toBe(403);
+    expect(res.body.code).toBe('CR_SESSION_CANNOT_PROMPT');
+  });
+
+  test("a merge notice of a request the admin opened skips the session; the creator's own request's notice goes", async () => {
+    const notices = [{ sessionId: SESSION, createdBy: ADMIN }, { sessionId: SESSION, createdBy: CREATOR }];
+    expect(await noticesCreatorMayPrompt(ACCOUNT, notices)).toEqual([{ sessionId: SESSION, createdBy: CREATOR }]);
+  });
+
+  test("the admin comments on a calendar item the session's agent made: the comment is saved, the session is not woken", async () => {
+    const res = await call('POST', `/calendar/${CALENDAR_ITEM}/comments`, keys.admin, { body: 'a comment from the admin' });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(await queuedForSession()).toEqual([]);
+  });
+});
+
+describe('PATCH under oversight renames only', () => {
+  const metadataOf = async (sessionId: string) =>
+    ((await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata ?? {}) as Record<string, unknown>;
+
+  test("metadata.inbound, metadata.agent_handle and labels answer 403 session_read_only, and nothing changes", async () => {
+    for (const body of [{ metadata: { inbound: 'refuse' } }, { metadata: { agent_handle: 'admin-handle' } }, { name: 'renamed again', labels: ['admin'] }]) {
+      const res = await rest('PATCH', '', keys.admin, body);
+      expect({ body, status: res.status, code: res.body.code }).toEqual({ body, status: 403, code: 'session_read_only' });
+    }
+    const metadata = await metadataOf(SESSION);
+    expect(metadata.inbound).toBeUndefined();
+    expect(metadata.agent_handle).toBeUndefined();
+    expect(metadata.custom_name).toBe('renamed by admin');
+  });
+
+  test('a person the session is shared with sets neither: 403', async () => {
+    for (const metadata of [{ inbound: 'refuse' }, { agent_handle: 'member-handle' }]) {
+      const res = await call('PATCH', `/sessions/${SHARED}`, keys.member, { metadata });
+      expect({ metadata, status: res.status }).toEqual({ metadata, status: 403 });
+    }
+    const metadata = await metadataOf(SHARED);
+    expect(metadata.inbound).toBeUndefined();
+    expect(metadata.agent_handle).toBeUndefined();
+  });
+
+  test('the creator sets both (200)', async () => {
+    const res = await rest('PATCH', '', keys.creator, { metadata: { inbound: 'hold', agent_handle: 'creator-handle' } });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await metadataOf(SESSION)).toMatchObject({ inbound: 'hold', agent_handle: 'creator-handle' });
+  });
+});
+
+describe('oversight files no session into a private Space', () => {
+  const resolveFor = (userId: string) =>
+    resolveRequestedSessionGroup({
+      project: { projectId: PROJECT, accountId: ACCOUNT, metadata: { experimental: { session_groups: true } } },
+      userId,
+      requestingPrincipalType: 'human',
+      body: { group_id: SPACE_TWO },
+    } as unknown as Parameters<typeof resolveRequestedSessionGroup>[0]);
+
+  test('the admin: 404 group_not_found, on the create route too; a member of the Space files there', async () => {
+    expect(await resolveFor(ADMIN)).toMatchObject({ error: { status: 404, body: { code: 'group_not_found' } } });
+    const res = await call('POST', '/sessions', keys.admin, { group_id: SPACE_TWO });
+    expect(res.status, JSON.stringify(res.body)).toBe(404);
+    expect(res.body.code).toBe('group_not_found');
+    expect(await resolveFor(MEMBER)).toEqual({ groupId: SPACE_TWO, privateGroup: true });
+    expect(await resolveFor(CREATOR)).toEqual({ groupId: SPACE_TWO, privateGroup: true });
   });
 });

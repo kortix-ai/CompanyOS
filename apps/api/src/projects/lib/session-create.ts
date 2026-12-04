@@ -116,7 +116,7 @@ import { FIRST_PROMPT_MAX_CHARS, SPACE_NOT_FOUND, ensureDefaultSpace, findForkSo
 import { liveTriggerSpace, triggerRunSpace } from './trigger-space';
 import { findSessionGroup } from './session-groups';
 import { canSeeGroup, groupMemberIds } from '../../shared/session-group-access';
-import { groupViewerFor, privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
+import { privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
 
 import {
 } from '../../git-proxy/project-snapshot';
@@ -484,13 +484,18 @@ export async function resolveRequestedSessionGroup(
   return { groupId: group.groupId, privateGroup: group.visibility === 'private' };
 }
 
-/** The group when it is a group of this project that the caller sees; else null. */
+/**
+ * The group when it is a group of this project that the caller sees as its
+ * creator or a member (or it is project-wide); else null. Account session
+ * oversight is left out: it reads a private session's chat and files no new
+ * session into a private Space, whose box would mount the Space's folder.
+ */
 async function visibleGroup(input: CreateProjectSessionInput, groupId: string): Promise<{ groupId: string; visibility: string } | null> {
   const { project } = input;
   const group = await findSessionGroup(project.projectId, groupId);
   if (!group || !input.userId) return null;
   const members = (await groupMemberIds([group.groupId])).get(group.groupId) ?? [];
-  return canSeeGroup(group, members, await groupViewerFor(input.userId, project.accountId)) ? { groupId: group.groupId, visibility: group.visibility } : null;
+  return canSeeGroup(group, members, { userId: input.userId, oversight: false }) ? { groupId: group.groupId, visibility: group.visibility } : null;
 }
 
 /** The session's sharing: explicit, or inherited from the spawning session. */

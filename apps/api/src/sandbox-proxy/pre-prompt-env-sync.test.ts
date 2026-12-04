@@ -162,6 +162,21 @@ describe('runPrePromptEnvSync — a person starting a turn binds the session tok
     expect(await result?.json()).toEqual({ error: 'could not bind the session to the person starting this turn' });
     expect(log).not.toContain('remintGrant:called');
   });
+
+  // The SDK's prompt path retries a 502 (`isTransientSendStatus`); the code tells
+  // a client the turn waits for the box's mount pass, not for a broken bind.
+  test("a folder of the session's creator that stays in the box: 502 personal_folders_leaving, nothing else runs", async () => {
+    const log: string[] = [];
+    const stayed = Object.assign(new Error('a folder of the creator is still in its box'), { name: 'PersonalFoldersStayed' });
+    const result = await runPrePromptEnvSync(baseInput({ bindTurnIdentity: true }), recordingDeps(log, { bindThrows: stayed }));
+    expect(result?.status).toBe(502);
+    expect(await result?.json()).toEqual({
+      error: "the personal folders of the session's creator are leaving its box; retry the turn",
+      code: 'personal_folders_leaving',
+    });
+    expect(log).not.toContain('syncEnv:called');
+    expect(log).not.toContain('remintGrant:called');
+  });
 });
 
 describe('isRetryableEnvSyncFailure — status and error class, never the body text', () => {

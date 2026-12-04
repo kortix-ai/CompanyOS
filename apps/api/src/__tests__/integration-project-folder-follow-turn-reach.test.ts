@@ -23,6 +23,16 @@
  *   the box in line at once (a synced box). The drive worker's pass removes a
  *   folder that stayed; the retried turn then runs. The creator's own turns on a synced
  *   box run and queue nothing. The deadline runs on a fake clock.
+ * - The refusal names its cause: 502 `personal_folders_leaving`.
+ * - A mount pass that planned `/drives/me` before the mark and attaches it
+ *   while the turn arrives: the drop waits for that pass's lease, then
+ *   detaches what the pass recorded, before the forward.
+ * - The deadline bounds the whole drop: a held project reach lock and a slow
+ *   detach each answer 502 at the deadline (fake clock). The detach that ends
+ *   after it leaves a correct record and frees the lease.
+ * - A refusal keeps the drive worker's backoff: a pending pass due later stays due later.
+ * - A session the backfill marked, whose box still records the creator's
+ *   folder: the creator's own turn drops it first, or answers 502 on a synced box.
  *
  * The box's transport (its ingress, its env push, its owner check) is stubbed;
  * the bind, the mark and the mount passes are real.
@@ -59,7 +69,17 @@ mock.module('../projects/session-open', () => ({ ...realSessionOpen, resumeStopp
 const { eq, sql } = await import('drizzle-orm');
 const { accountTokens, driveMountRevocations, projectSessions, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
-const { DRIVE_MOUNTS_METADATA_KEY, recordedDriveMounts, retryMountRevocations, sessionFilesScopeFor, sessionVolumeMounts } = await import('../drives/service');
+const {
+  DRIVE_MOUNTS_METADATA_KEY,
+  dropPersonalFoldersOfReachedSession,
+  reconcileSessionDrives,
+  recordedDriveMounts,
+  retryMountRevocations,
+  sessionFilesScopeFor,
+  sessionVolumeMounts,
+} = await import('../drives/service');
+const { sessionReachLockKey } = await import('../drives/session-reach');
+const { markSessionReachedByTurn } = await import('../projects/lib/on-behalf-of');
 const { forwardToSandbox } = await import('../sandbox-proxy/routes/preview');
 const { __resetPromptDedupe } = await import('../sandbox-proxy/prompt-dedupe');
 const { cleanupFixtures, platinum } = await import('./helpers/config-import');
@@ -200,7 +220,7 @@ async function queuedPass(sandboxId: string): Promise<Date | null> {
 /** The turn was refused before its box: 502, and no forward. */
 async function expectRefused(res: Response): Promise<void> {
   expect(res.status).toBe(502);
-  expect(await res.json()).toMatchObject({ error: 'could not bind the session to the person starting this turn' });
+  expect(await res.json()).toMatchObject({ code: 'personal_folders_leaving' });
   expect(platinum.requests).not.toContain(FORWARD);
 }
 
@@ -297,4 +317,228 @@ describe("the creator's folder does not leave the box: another person's turn is 
     expect(waited).toBeLessThan(11_000);
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
   }, 15_000);
+});
+
+/**
+ * A fake clock for a prompt's deadline. Each lease poll moves it at once; the
+ * prompt's deadline wait (1 s or more) moves it only once `open()` is called,
+ * so a test chooses the moment the deadline arrives. Never a real sleep.
+ */
+function deadlineClock() {
+  const start = Date.now();
+  setSystemTime(new Date(start));
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  let waited = 0;
+  const sleep = spyOn(Bun, 'sleep').mockImplementation(async (ms: number | Date) => {
+    const step = typeof ms === 'number' ? ms : ms.getTime() - Date.now();
+    if (step >= 1_000) await opened;
+    waited += step;
+    setSystemTime(new Date(Date.now() + step));
+  });
+  return {
+    open,
+    waited: () => waited,
+    restore: () => {
+      sleep.mockRestore();
+      setSystemTime();
+    },
+  };
+}
+
+/** The box row's mount lease and whether its record holds a personal folder. */
+async function boxState(sessionId: string): Promise<{ leased: boolean; personal: boolean }> {
+  const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sessionId));
+  const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+  return { leased: metadata.driveMountsLease !== undefined, personal: recordedDriveMounts(metadata).some((m) => m.role === 'me' || m.viaPerson) };
+}
+
+/** Reads the box until its lease is free (database round trips, no sleep). */
+async function leaseFreed(sessionId: string): Promise<{ leased: boolean; personal: boolean }> {
+  let state = await boxState(sessionId);
+  for (let i = 0; i < 2_000 && state.leased; i++) state = await boxState(sessionId);
+  return state;
+}
+
+describe('the drop decides under the box mount lease', () => {
+  // A queued turn no person starts (a trigger fire) marks and drops through
+  // `markSessionReachedByTurn`: no follow of a token change runs after it, so
+  // the drop alone must see a pass that is attaching the folder.
+  test("a mount pass that planned /drives/me before the mark attaches it while a trigger's turn arrives: the drop waits for the pass, then the folder leaves the box", async () => {
+    const { box } = await creatorBox('turn-reach-inflight-pass');
+    // The box holds no personal folder now: a pass is about to attach it.
+    platinum.sandboxes.get(box.ext)!.delete('/drives/me');
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    const kept = recordedDriveMounts(row!.metadata).filter((m) => !(m.role === 'me' || m.viaPerson));
+    await db.update(sessionSandboxes).set({ metadata: { ...(row!.metadata as object), [DRIVE_MOUNTS_METADATA_KEY]: kept } }).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    platinum.reset();
+
+    let attachSeen!: () => void;
+    const attaching = new Promise<void>((resolve) => (attachSeen = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'POST' && path.endsWith(`/volumes/${ME}`)) {
+        attachSeen();
+        await released;
+      }
+    };
+    // The pass reads the session while it is still the creator's own, and attaches /drives/me.
+    const pass = reconcileSessionDrives(box.sessionId);
+    await attaching;
+    // The drop's first wait (for the pass's lease) lets the attach finish.
+    const realSleep = Bun.sleep;
+    let waitedForLease!: () => void;
+    const leaseWait = new Promise<'lease-wait'>((resolve) => (waitedForLease = () => resolve('lease-wait')));
+    const sleep = spyOn(Bun, 'sleep').mockImplementation((ms: number | Date) => {
+      waitedForLease();
+      return realSleep(ms);
+    });
+    try {
+      const turn = markSessionReachedByTurn({ sessionId: box.sessionId, author: null });
+      const first = await Promise.race([turn.then(() => 'turn' as const), leaseWait]);
+      release();
+      expect(first).toBe('lease-wait');
+      expect(await turn).toBe(true);
+      await pass;
+    } finally {
+      release();
+      sleep.mockRestore();
+      platinum.onSandboxRequest = null;
+    }
+    const attach = platinum.requests.findIndex((r) => r.startsWith('POST ') && r.endsWith(`/volumes/${ME}`));
+    const drop = platinum.requests.findIndex((r) => r.startsWith('DELETE ') && r.endsWith(`/volumes/${ME}`));
+    expect(attach).toBeGreaterThan(-1);
+    expect(drop).toBeGreaterThan(attach);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    expect(await recordsPersonal(box.sessionId)).toBe(false);
+  }, 15_000);
+});
+
+describe("the prompt's deadline bounds the whole drop (fake clock)", () => {
+  test("the project's reach lock is held past the deadline: 502 at the deadline while it is still held; the drop that ends after it detaches and frees the lease", async () => {
+    const { w, box } = await creatorBox('turn-deadline-reach-lock');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    let unlock!: () => void;
+    const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    // A write that lets more people reach the project holds its reach lock.
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${sessionReachLockKey(sql`${w.projectId}::uuid::text`)})`);
+      locked();
+      await unlocked;
+    });
+    await isLocked;
+    const clock = deadlineClock();
+    let res: Response;
+    try {
+      const turn = prompt(w, box, member);
+      // The drop waits on the reach lock, under the box's lease.
+      let waiting = false;
+      for (let i = 0; i < 5_000 && !waiting; i++) {
+        const [row] = (await db.execute(sql`select exists (select 1 from pg_locks where locktype = 'advisory' and not granted) as waiting`)) as unknown as Array<{ waiting: boolean }>;
+        waiting = row!.waiting;
+      }
+      expect(waiting).toBe(true);
+      clock.open();
+      res = await turn;
+    } finally {
+      clock.restore();
+    }
+    await expectRefused(res);
+    expect(clock.waited()).toBeGreaterThanOrEqual(10_000);
+    expect(clock.waited()).toBeLessThan(11_000);
+    expect(await queuedPass(box.sessionId)).toBeInstanceOf(Date);
+    // Answered while the lock was still held.
+    unlock();
+    await holder;
+    expect(await leaseFreed(box.sessionId)).toEqual({ leased: false, personal: false });
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+  }, 15_000);
+
+  test('the detach runs past the deadline: 502 at the deadline; the detach that ends after it leaves a correct record and frees the lease', async () => {
+    const { w, box } = await creatorBox('turn-deadline-slow-detach');
+    const member = await person(w, 'member', { projectRole: 'member' });
+    let detachSeen!: () => void;
+    const detaching = new Promise<void>((resolve) => (detachSeen = resolve));
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(`/volumes/${ME}`)) {
+        detachSeen();
+        await finished;
+      }
+    };
+    const clock = deadlineClock();
+    let res: Response;
+    try {
+      const turn = prompt(w, box, member);
+      await detaching;
+      clock.open();
+      res = await turn;
+    } finally {
+      clock.restore();
+    }
+    await expectRefused(res);
+    expect(clock.waited()).toBeGreaterThanOrEqual(10_000);
+    expect(clock.waited()).toBeLessThan(11_000);
+    // The detach is still running: the box still holds the folder, under the drop's lease.
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+    finish();
+    try {
+      expect(await leaseFreed(box.sessionId)).toEqual({ leased: false, personal: false });
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+  }, 15_000);
+});
+
+describe("a refusal keeps the drive worker's backoff", () => {
+  test('a box whose pending pass is due in an hour: a refused drop leaves it due in an hour', async () => {
+    const { box } = await creatorBox('turn-refused-backoff');
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    const later = new Date(Date.now() + 60 * 60 * 1000);
+    await db.insert(driveMountRevocations).values({ sandboxId: box.sessionId, lastError: 'an earlier failed pass', notBefore: later, attempts: 3 });
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(`/volumes/${ME}`)) throw new Error('storage refused the detach');
+    };
+    try {
+      expect(await dropPersonalFoldersOfReachedSession(box.sessionId)).toBe(false);
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    expect((await queuedPass(box.sessionId))?.getTime()).toBe(later.getTime());
+  });
+
+  test('a box with no pending pass: the refusal queues one due now', async () => {
+    const { box } = await creatorBox('turn-refused-due-now');
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(`/volumes/${ME}`)) throw new Error('storage refused the detach');
+    };
+    try {
+      expect(await dropPersonalFoldersOfReachedSession(box.sessionId)).toBe(false);
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    expect((await queuedPass(box.sessionId))!.getTime()).toBeLessThanOrEqual(Date.now() + 1_000);
+  });
+});
+
+describe("the creator's turn on a session the backfill marked", () => {
+  test("the box still records the creator's folder: the creator's own turn takes it out before the forward", async () => {
+    const { w, launcher, box } = await creatorBox('turn-reach-backfilled');
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    expect((await prompt(w, box, launcher)).status).toBe(200);
+    await expectMarkedBeforeForward(w, launcher, box);
+  });
+
+  test("a synced box: the creator's own turn answers 502 personal_folders_leaving", async () => {
+    const { w, launcher, box } = await syncedBox('turn-reach-backfilled-synced');
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, box.sessionId));
+    platinum.reset();
+    await expectRefused(await prompt(w, box, launcher, 'daytona'));
+  });
 });

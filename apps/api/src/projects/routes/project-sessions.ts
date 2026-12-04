@@ -1031,9 +1031,14 @@ export function registerProjectSessionsRoutes(): void {
         ? (body.metadata as Record<string, unknown>)
         : null;
 
-    // Renaming and labelling expose no content: account session oversight opens it.
-    const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), { oversight: true });
-    if (!visible) return c.json({ error: 'Not found' }, 404);
+    // A rename exposes no content: account session oversight opens it, and
+    // nothing else. Labels and metadata change what the session's people see
+    // and what the server decides for it (`inbound`, `agent_handle`), so a
+    // caller who reaches the session only through oversight gets 403
+    // `session_read_only` for any field but `name`, and nothing changes.
+    const renameOnly = Object.keys(body).every((field) => field === 'name');
+    const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), { oversight: renameOnly });
+    if (!visible) return (await readOnlySessionResponse(c, loaded, sessionId, 'change the labels or metadata of')) ?? c.json({ error: 'Not found' }, 404);
 
     // Seeing a session is not owning it: an owner-managed key changes what the
     // server decides for this session, so only its creator or its own token may set it.

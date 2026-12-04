@@ -24,9 +24,16 @@
  * - the notice of a finished subagent of the creator that no other person
  *   reached.
  *
+ * A person's words that reach the session with no author session and no bind
+ * (an approval decision note, an answer to a question, a request-changes
+ * note, a reaction, a secret submitted through a link) mark it when that
+ * person is not its creator; the creator's own mark nothing.
+ *
  * A creator's folder that the box cannot drop (a synced box) refuses the
  * delivery: it throws, so the queue retries it, and the box's mount pass is
- * queued due now.
+ * queued due now. On a marked session (the backfill marks sessions whose
+ * boxes may still hold the folder) the creator's own delivery drops it too;
+ * an unmarked session's creator delivery queues nothing.
  *
  * `openSession` (the /start path) fails, so no box is reached: the mark lands
  * before the wake.
@@ -47,7 +54,7 @@ mock.module('../projects/session-title-generate', () => ({ ...realTitle, generat
 
 const { continueSession } = await import('../projects/session-lifecycle/continue-session');
 const { deliverSteer } = await import('../projects/session-lifecycle/queued-continue-delivery');
-const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle');
+const { drainSessionLifecycleQueue, enqueueContinueSessionCommand } = await import('../projects/session-lifecycle');
 const { enqueueSessionNotice, setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { ProvisionTimeline } = await import('../platform/services/provision-timeline');
 type Command = Parameters<typeof continueSession>[0];
@@ -154,6 +161,74 @@ describe("the creator's folder does not leave the box: the delivery is refused a
     expect(await marked(sessionId)).toBe(true);
     const [queued] = rows(await db.execute(sql`select not_before <= now() as due from kortix.drive_mount_revocations where sandbox_id = ${sessionId}::uuid`));
     expect(queued).toEqual({ due: true });
+  });
+});
+
+/** Gives the session's box a synced record that holds the creator's folder (drives/sync.ts `isDriveSyncBox`). */
+async function syncedCreatorFolder(sessionId: string): Promise<void> {
+  const { DRIVE_MOUNTS_METADATA_KEY } = await import('../drives/service');
+  const record = { [DRIVE_MOUNTS_METADATA_KEY]: [{ driveId: crypto.randomUUID(), mountPath: '/drives/me', subdir: '/Users/synthetic', role: 'me' }], driveSync: true };
+  await db.execute(sql`update kortix.session_sandboxes set metadata = ${JSON.stringify(record)}::jsonb where session_id = ${sessionId}`);
+}
+
+async function passQueued(sessionId: string): Promise<boolean> {
+  return rows(await db.execute(sql`select 1 from kortix.drive_mount_revocations where sandbox_id = ${sessionId}::uuid`)).length > 0;
+}
+
+describe("a person's words delivered with no author session and no bind", () => {
+  test('an approval decision note by a person other than the creator, through the queue: the session is marked', async () => {
+    const sessionId = await privateSession();
+    const idempotencyKey = `approval-resume:synthetic-${sessionId}`;
+    await enqueueContinueSessionCommand({
+      source: 'system:approval-resume',
+      projectId: project.project_id,
+      accountId: project.account_id,
+      sessionId,
+      actorUserId: other,
+      text: 'The call was approved. Note from the approver: go ahead.',
+      idempotencyKey,
+    });
+    await drainSessionLifecycleQueue({ idempotencyKey, burst: false });
+    expect(await marked(sessionId)).toBe(true);
+  });
+
+  test("the same note into a session whose synced box records the creator's folder: the folder must leave first, so the delivery is refused", async () => {
+    const sessionId = await privateSession();
+    await syncedCreatorFolder(sessionId);
+    const delivery = continueSession({ sessionId, projectId: project.project_id, text: 'approved', source: 'system:approval-resume', userId: other } as Command);
+    await expect(delivery).rejects.toThrow('is still in its box');
+    expect(await marked(sessionId)).toBe(true);
+    expect(await passQueued(sessionId)).toBe(true);
+  });
+
+  test('every other source that carries a person\'s words marks for another person', async () => {
+    for (const source of ['ui', 'mobile', 'cli', 'system:secret-submitted'] as const) {
+      expect({ source, marked: await deliver({ source, userId: other }) }).toEqual({ source, marked: true });
+    }
+  });
+
+  test("negative control: the creator's own note, answer or secret marks nothing", async () => {
+    for (const source of ['system:approval-resume', 'ui', 'system:secret-submitted'] as const) {
+      expect({ source, marked: await deliver({ source, userId: creator }) }).toEqual({ source, marked: false });
+    }
+  });
+});
+
+describe("the creator's delivery into a marked session", () => {
+  test("the backfill marked the session and its synced box still records the creator's folder: the creator's own answer is refused until it leaves", async () => {
+    const sessionId = await reachedSession();
+    await syncedCreatorFolder(sessionId);
+    const delivery = continueSession({ sessionId, projectId: project.project_id, text: 'my answer', source: 'ui', userId: creator } as Command);
+    await expect(delivery).rejects.toThrow('is still in its box');
+    expect(await passQueued(sessionId)).toBe(true);
+  });
+
+  test("negative control: an unmarked session's creator delivery queues nothing", async () => {
+    const sessionId = await privateSession();
+    await syncedCreatorFolder(sessionId);
+    await continueSession({ sessionId, projectId: project.project_id, text: 'my answer', source: 'ui', userId: creator } as Command);
+    expect(await marked(sessionId)).toBe(false);
+    expect(await passQueued(sessionId)).toBe(false);
   });
 });
 

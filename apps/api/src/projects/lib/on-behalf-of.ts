@@ -336,14 +336,17 @@ export async function bindSessionTurnIdentity(input: {
       from changed c
     union all
     -- A turn of anyone but the creator: the session carries the mark (set now
-    -- or before), and its box must hold none of the creator's folders.
+    -- or before), and its box must hold none of the creator's folders. A turn
+    -- of the creator on a marked session too: a box the mark found running
+    -- (the backfill, a share) may still hold a folder.
     select null, false, true, s.project_id from kortix.project_sessions s
-     where s.session_id = ${input.sessionId} and s.created_by is distinct from ${prompter}
+     where s.session_id = ${input.sessionId}
+       and (s.created_by is distinct from ${prompter} or s.reached_by_others_at is not null)
   `);
   const tokens = rows.filter((row) => row.token_id !== null);
-  // Every turn of another person drops the creator's personal folders first,
-  // not only the turn that sets the mark: an earlier turn's drop may have
-  // failed, or come before this rule.
+  // Every turn of another person, and every turn on a marked session, drops
+  // the creator's personal folders first, not only the turn that sets the
+  // mark: an earlier turn's drop may have failed, or come before this rule.
   const foreign = rows.find((row) => row.foreign_turn);
   // Only the token's user is an input of the box's level: a change of
   // `on_behalf_of` alone re-plans nothing. A turn of another person checks
@@ -363,9 +366,10 @@ export async function bindSessionTurnIdentity(input: {
 
 /**
  * The reach mark of a turn (drives/session-reach.ts): one statement that
- * answers whether the turn reaches session `sessionId` for someone other than
- * its creator (`applies`), and marks the session when it has no mark yet
- * (`marked`). `author`: the person the turn runs for, or null for a sender
+ * answers whether the turn must run without the creator's personal folders
+ * (a row): it reaches session `sessionId` for someone other than its creator,
+ * or the session already carries the mark. It marks the session when it has
+ * no mark yet (`marked`). `author`: the person the turn runs for, or null for a sender
  * that is no person (a trigger fire, an email, Telegram, Discord or phone
  * sender, an unlinked Slack or Teams sender). `viaSessionIds`: the sessions
  * whose agents wrote the turn's text (a peer message, a subagent's report, a
@@ -384,7 +388,7 @@ function markReachedByTurnSql(sessionId: string, author: SQL | null, viaSessionI
       select 1
         from kortix.project_sessions n
        where n.session_id = ${sessionId}
-         and (${otherAuthor} or ${via})
+         and (${otherAuthor} or ${via} or n.reached_by_others_at is not null)
     ),
     marked as (
       update kortix.project_sessions n
@@ -411,13 +415,15 @@ function turnMarksSql(alias: 'n' | 's', author: SQL | null): SQL {
  * A turn that no person starts reaches session `sessionId` (`author` null: a
  * trigger fire other than the session agent's own reminder, an email,
  * Telegram, Discord or phone sender, an unlinked Slack or Teams sender), or
- * other sessions (`viaSessionIds`) write to it for `author`. When `author` is
- * not the session's creator, or a writing session is reached by another
- * person, the session carries the reach mark from now on, and before this
- * turn, and every such turn after it, its box loses the creator's personal
- * folders. When a folder stays, the box's mount pass is queued and this
- * throws: the delivery is retried. The person turns of the prompt routes mark
- * in `bindSessionTurnIdentity`. Returns true when it set the mark now.
+ * other sessions (`viaSessionIds`) write to it for `author`, or `author`
+ * wrote its text with no bind (continue-session.ts `PERSON_TEXT_SOURCES`).
+ * When `author` is not the session's creator, or a writing session is reached
+ * by another person, the session carries the reach mark from now on. Before
+ * every turn on a marked session (the creator's too), its box loses the
+ * creator's personal folders. When a folder stays, the box's mount pass is
+ * queued and this throws: the delivery is retried. The person turns of the
+ * prompt routes mark in `bindSessionTurnIdentity`. Returns true when it set
+ * the mark now.
  */
 export async function markSessionReachedByTurn(input: { sessionId: string; author: string | null; viaSessionIds?: readonly string[] }): Promise<boolean> {
   const via = [...new Set(input.viaSessionIds ?? [])].filter((id) => id && id !== input.sessionId);

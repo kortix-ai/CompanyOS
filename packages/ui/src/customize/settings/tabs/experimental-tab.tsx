@@ -511,7 +511,7 @@ export function ExperimentalTabView({
                 {copy.onCount(features.filter((f) => f.enabled).length, features.length)}
               </span>
             </div>
-            <div className="space-y-8">
+            <div className="space-y-8 pt-3">
               {groupFeatures(features).map((section) => (
                 <section
                   key={section.group}

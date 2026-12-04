@@ -367,7 +367,7 @@ function DriveTreeColumn({ children }: { children: ReactNode }) {
   // The icon rail stays on screen collapsed: it is the first column then.
   const first = !!sidebar && !sidebar.isMobile && !sidebar.rail && sidebar.state === 'collapsed';
   return (
-    <div className="border-border hidden w-64 shrink-0 flex-col border-r md:flex">
+    <div className="kx-drive-tree-column border-border hidden w-64 shrink-0 flex-col border-r md:flex">
       {first ? (
         // `px-2.5`: the opener's glyph lines up with the tree's icons.
         <div className="kx-titlebar-row kx-drive-tree-band border-border flex h-11 shrink-0 items-center border-b px-2.5">

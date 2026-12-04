@@ -27,7 +27,7 @@ import { getProjectDetail } from '@kortix/sdk';
 import { isTextEntry } from './text-entry';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DesktopWindowNav, type DesktopHistory } from '@kortix/ui/internal/desktop/desktop-history-controls';
 import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
 import { isRailItemActive, railGroups } from '@kortix/ui/customize/settings/rail';
@@ -397,6 +397,15 @@ export function SettingsPanelShell({
   // the URL, so the window's history would move the page behind the dialog).
   const windowNav = desktopNav && !isMobile;
   const [railHidden, setRailHidden] = useState(false);
+  // The toggle moves between the rail and the main header, so a keyboard user
+  // who used it would lose focus to <body>: give it to the new toggle.
+  const railToggleRef = useRef<HTMLButtonElement>(null);
+  const refocusRailToggle = useRef(false);
+  useEffect(() => {
+    if (!refocusRailToggle.current) return;
+    refocusRailToggle.current = false;
+    railToggleRef.current?.focus();
+  }, [railHidden]);
   const [trail, setTrail] = useState<{ stack: SettingsTab[]; index: number }>(() =>
     // A pane that is not on screen yet (its list still loading) is not a step yet.
     activeItem ? { stack: [tab], index: 0 } : { stack: [], index: -1 },
@@ -432,7 +441,11 @@ export function SettingsPanelShell({
   const windowNavFor = (hidden: boolean) => (
     <DesktopWindowNav
       toggleLabel={(hidden ? chrome.showSidebar : chrome.hideSidebar) ?? ''}
-      onToggle={() => setRailHidden(!hidden)}
+      onToggle={() => {
+        refocusRailToggle.current = document.activeElement === railToggleRef.current;
+        setRailHidden(!hidden);
+      }}
+      toggleRef={railToggleRef}
       history={history}
     />
   );

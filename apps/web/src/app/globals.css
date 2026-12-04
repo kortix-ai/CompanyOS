@@ -978,6 +978,12 @@ html[data-desktop-titlebar='overlay'] .kx-project-sidebar-titlebar,
 html[data-desktop-platform='macos'] .kx-project-sidebar-titlebar {
   padding-left: var(--kx-titlebar-control-left);
 }
+/* Zoomed out on a narrow panel, the toolbar is wider than the room after the
+   window controls: `safe` keeps it from sliding under them. */
+html[data-desktop-titlebar='overlay'] .kx-project-sidebar-titlebar,
+html[data-desktop-platform='macos'] .kx-project-sidebar-titlebar {
+  justify-content: safe flex-end;
+}
 html[data-desktop-titlebar='overlay'][data-desktop-fullscreen='true'] .kx-titlebar-lead,
 html[data-desktop-platform='macos'][data-desktop-fullscreen='true'] .kx-titlebar-lead,
 html[data-desktop-titlebar='overlay'][data-desktop-fullscreen='true'] .kx-project-sidebar-titlebar,
@@ -1558,6 +1564,15 @@ html[data-desktop='true']
 /* Drive's folder tree tops itself with a band row while it is the window's
    first column (files-view.tsx, `DriveTreeColumn`). On the desktop app that
    row holds only the band; under the strip there is no band to hold. */
+/* Drive with the sidebar closed: the shell's toggle, Back and Forward sit on
+   the tree column's band. Zoomed out they outgrow 16rem, so the column grows
+   with them and never lets Forward cover the folder title. */
+html[data-desktop='true'] [data-kx-titlebar-nav] .kx-drive-tree-column:has(> .kx-drive-tree-band) {
+  width: max(16rem, calc(var(--kx-titlebar-content-left) + 2 * var(--kx-titlebar-control-size) + 12px));
+}
+html[data-desktop='true'] [data-kx-desktop-tabs-on] .kx-drive-tree-column:has(> .kx-drive-tree-band) {
+  width: 16rem;
+}
 html[data-desktop='true'] [data-kx-desktop-tabs-on] .kx-drive-tree-band {
   display: none;
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode, type Ref } from 'react';
 
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { Button } from '../../primitives/button';
@@ -125,6 +125,7 @@ export function DesktopWindowNav({
   onToggle,
   history,
   className,
+  toggleRef,
 }: {
   /** The toggle's accessible name: what a click does. */
   toggleLabel: string;
@@ -133,6 +134,8 @@ export function DesktopWindowNav({
   onToggle: () => void;
   history?: DesktopHistory;
   className?: string;
+  /** The toggle button, for a host that moves focus to it after a re-render. */
+  toggleRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <div className={cn('flex shrink-0 items-center gap-0.5', className)}>
@@ -140,6 +143,7 @@ export function DesktopWindowNav({
         <Button
           type="button"
           variant="ghost"
+          ref={toggleRef}
           aria-label={toggleLabel}
           onClick={onToggle}
           className={BAND_CONTROL}

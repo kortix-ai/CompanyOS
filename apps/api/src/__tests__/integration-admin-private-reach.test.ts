@@ -32,6 +32,8 @@ import { deleteFromView, insertIntoView } from './helpers/compat-views';
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
+// A second workspace: with two, project membership decides who reads PROJECT.
+const OTHER_PROJECT = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
 const ALICE = crypto.randomUUID();
 const GONE = crypto.randomUUID();
@@ -90,7 +92,10 @@ const secretRow = (secretId: string, createdBy: string, providerId: string, name
 
 beforeAll(async () => {
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'admin-private-reach', adminsSeeAllSessions: false });
-  await db.insert(projects).values({ projectId: PROJECT, accountId: ACCOUNT, name: 'Reach', repoUrl: 'https://example.test/r.git', metadata: {} });
+  await db.insert(projects).values([
+    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'Reach', repoUrl: 'https://example.test/r.git', metadata: {} },
+    { splitPending: true, projectId: OTHER_PROJECT, accountId: ACCOUNT, name: 'Other', repoUrl: 'https://example.test/o.git', metadata: {} },
+  ]);
   for (const id of USERS) {
     await db.execute(sql`
       insert into auth.users (id, email, instance_id, aud, role, raw_user_meta_data)
@@ -132,8 +137,10 @@ beforeAll(async () => {
       requestedModel: 'm',
       resolvedModel: 'm',
       provider: 'test',
-      status: 200,
-      ok: true,
+      // The private session's request failed: upstream error text can quote the request.
+      ...(sessionId === PRIVATE_S
+        ? { status: 502, ok: false, errorCode: 'upstream_error', errorMessage: `upstream refused: ${WORD} salary`, metadata: { attemptFailures: [{ code: 'upstream_error', message: `${WORD} salary` }] } }
+        : { status: 200, ok: true }),
       finalCost: '0.01',
       billingMode: 'credits',
     })),
@@ -173,7 +180,7 @@ afterAll(async () => {
 });
 
 const listedSecrets = async (secret: string): Promise<string[]> => {
-  const res = await call('GET', `/accounts/${ACCOUNT}/secret-resources`, secret);
+  const res = await call('GET', `/accounts/${ACCOUNT}/secret-resources?project_id=${PROJECT}`, secret);
   if (res.status !== 200) throw new Error(`secret-resources: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body.secrets.map((s: any) => s.secret_id);
 };
@@ -221,7 +228,7 @@ describe("a member's own ChatGPT login", () => {
   test("with session oversight on, the admin's session-bound token still neither lists nor changes it", async () => {
     await setOversight(true);
     try {
-      const listed = await call('GET', `/accounts/${ACCOUNT}/secret-resources`, keys.adminSession!);
+      const listed = await call('GET', `/accounts/${ACCOUNT}/secret-resources?project_id=${PROJECT}`, keys.adminSession!);
       if (listed.status === 200) expect(listed.body.secrets.map((s: any) => s.secret_id)).not.toContain(LOGIN);
       else expect(listed.status).toBe(403);
       const res = await call('PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/grants/${ADMIN}`, keys.adminSession!);
@@ -246,6 +253,28 @@ describe("a member's own ChatGPT login", () => {
   });
 });
 
+describe('a creator who loses the workspace', () => {
+  test('can no longer delete their key or end its rest, and their own login becomes nobody\'s: the admin lists it', async () => {
+    const membership = and(eq(projectMembers.projectId, PROJECT), eq(projectMembers.userId, ALICE));
+    await deleteFromView(db, projectMembers, membership!);
+    try {
+      // Neither route calls the provider, so a regression answers 200 here instead of hanging on the network.
+      for (const [method, path, body] of [
+        ['POST', `/accounts/${ACCOUNT}/secret-resources/${KEY}/retry`],
+        ['DELETE', `/accounts/${ACCOUNT}/secret-resources/${KEY}`],
+      ] as Array<[string, string, unknown?]>) {
+        const res = await call(method, path, keys.alice!, body);
+        expect({ method, path, status: res.status }).toEqual({ method, path, status: 403 });
+      }
+      expect((await db.select().from(accountSecretResources).where(eq(accountSecretResources.secretId, KEY))).length).toBe(1);
+      expect(await listedSecrets(keys.admin!)).toContain(LOGIN);
+    } finally {
+      await insertIntoView(db, projectMembers, [{ accountId: ACCOUNT, projectId: PROJECT, userId: ALICE, projectRole: 'member' }]);
+    }
+    expect(await listedSecrets(keys.admin!)).not.toContain(LOGIN);
+  });
+});
+
 describe('the gateway log', () => {
   const titleOf = (logs: any[], sessionId: string) => logs.find((l) => l.session_id === sessionId)?.session_title;
 
@@ -261,13 +290,14 @@ describe('the gateway log', () => {
     const privateLog = res.body.logs.find((l: any) => l.session_id === PRIVATE_S).log_id;
     const detail = await call('GET', `/projects/${PROJECT}/gateway/logs/${privateLog}`, keys.adminProject!);
     expect(detail.status).toBe(200);
-    expect(detail.body).toMatchObject({ session_id: PRIVATE_S, session_title: null, request: null, response: null });
+    expect(detail.body).toMatchObject({ session_id: PRIVATE_S, session_title: null, error_code: 'upstream_error', error_message: null, request: null, response: null, metadata: {} });
     expect(JSON.stringify([res.body, facets.body, detail.body])).not.toContain(WORD);
   });
 
   test('its creator reads the title; with session oversight on, so does the admin', async () => {
     const alice = await call('GET', `/projects/${PROJECT}/gateway/logs`, keys.aliceProject!);
     expect(titleOf(alice.body.logs, PRIVATE_S)).toBe(`${WORD} salary review`);
+    expect(alice.body.logs.find((l: any) => l.session_id === PRIVATE_S).error_message).toBe(`upstream refused: ${WORD} salary`);
     await setOversight(true);
     try {
       const admin = await call('GET', `/projects/${PROJECT}/gateway/logs`, keys.adminProject!);
@@ -320,3 +350,4 @@ describe('the audit log', () => {
     }
   });
 });
+

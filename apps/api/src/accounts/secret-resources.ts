@@ -91,14 +91,15 @@ async function loadSecret(accountId: string, secretId: string) {
  * its plan and its usage are its creator's. Only they change it, and a manager
  * sees it only when it was shared with them. The account's owner can open it
  * to admins with session oversight (Security, `hasAccountSessionOversight`).
- * A login whose creator left the account is nobody's: managers may see and
- * remove it.
+ * A login whose creator left the account, or can no longer read its
+ * workspace, is nobody's: managers may see and remove it.
  */
 async function personalLoginClosedTo(c: Context<AppEnv>, row: ResourceRow): Promise<boolean> {
   const userId = c.get('userId');
   if (!SUBSCRIPTION_PROVIDERS.has(row.providerId ?? '') || row.accessMode !== 'members') return false;
   if (row.createdBy === userId) return false;
   if (!(await getMembership(row.createdBy, row.accountId))) return false;
+  if (row.projectId && !(await memberMayReadProject(row.accountId, row.projectId, row.createdBy))) return false;
   // Oversight is a person's power: a session-bound credential never holds it.
   if (callerKortixSessionId(c) !== null) return true;
   return !(await hasAccountSessionOversight(userId, row.accountId));
@@ -110,12 +111,18 @@ const PERSONAL_LOGIN = {
 } as const;
 
 /**
- * May the caller manage this resource? Its creator may; anyone else needs
- * account.write, and for someone else's own login, session oversight too.
+ * May the caller manage this resource? Its creator may while they are in the
+ * account and, for a workspace's resource, may still read that workspace (this
+ * request's MFA level counts). Anyone else needs account.write, and for
+ * someone else's own login, session oversight too.
  */
 async function manageVerdict(c: Context<AppEnv>, accountId: string, row: ResourceRow): Promise<'ok' | 'forbidden' | 'personal'> {
   const userId = c.get('userId');
-  if (row.createdBy === userId) return (await getMembership(userId, accountId)) ? 'ok' : 'forbidden';
+  if (row.createdBy === userId) {
+    if (!(await getMembership(userId, accountId))) return 'forbidden';
+    if (!row.projectId || (await memberMayReadProject(accountId, row.projectId, userId, { mfaAal: c.get('mfaAal') }))) return 'ok';
+    // A creator who lost the workspace keeps only what account.write gives them.
+  }
   if (await personalLoginClosedTo(c, row)) return 'personal';
   return (await mayWriteAccount(c, accountId)) ? 'ok' : 'forbidden';
 }

@@ -127,19 +127,21 @@ function serializeLogRow(r: Record<string, any>) {
 }
 
 /**
- * Titles of the sessions a page of logs names, in one read. A deleted session
- * has none, and neither has one closed to the reader (another person's private
- * session, a private channel's thread): the full view reads its spend, never
- * its name, unless the account's owner turned on session oversight.
+ * Titles of the sessions a page of logs names, in one read, and the sessions
+ * closed to the reader (another person's private session, a private channel's
+ * thread). A deleted session has no title. A closed one has none either: the
+ * full view reads its spend, never its name or upstream error text, unless the
+ * account's owner turned on session oversight.
  */
-async function sessionTitles(
+async function sessionLabels(
   c: Context,
   loaded: LoadedProject,
   full: boolean,
   sessionIds: (string | null | undefined)[],
 ) {
   const ids = [...new Set(sessionIds.filter((id): id is string => !!id))];
-  if (ids.length === 0) return new Map<string, string | null>();
+  const titles = new Map<string, string | null>();
+  if (ids.length === 0) return { titles, closed: new Set<string>() };
   const { projectId, accountId } = loaded.row;
   const closed = await sessionsClosedTo({
     projectId,
@@ -149,12 +151,13 @@ async function sessionTitles(
     sessionIds: ids,
   });
   const open = ids.filter((id) => !closed.has(id));
-  if (open.length === 0) return new Map<string, string | null>();
+  if (open.length === 0) return { titles, closed };
   const rows = await db
     .select({ sessionId: projectSessions.sessionId, metadata: projectSessions.metadata })
     .from(projectSessions)
     .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, open)));
-  return new Map(rows.map((row) => [row.sessionId, sessionTitleFromMetadata(row.metadata)]));
+  for (const row of rows) titles.set(row.sessionId, sessionTitleFromMetadata(row.metadata));
+  return { titles, closed };
 }
 
 /** `%` and `_` match themselves in an ILIKE pattern. */
@@ -282,11 +285,13 @@ export function registerGatewayLogsRoutes(): void {
 
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
-      const titles = await sessionTitles(c, loaded, view.full, page.map((row) => row.sessionId));
+      const { titles, closed } = await sessionLabels(c, loaded, view.full, page.map((row) => row.sessionId));
       return c.json({
         logs: page.map((row) => ({
           ...serializeLogRow(row),
           session_title: row.sessionId ? (titles.get(row.sessionId) ?? null) : null,
+          // Upstream error text can quote the request: a closed session keeps only its error code.
+          ...(row.sessionId && closed.has(row.sessionId) ? { error_message: null } : {}),
         })),
         next_offset: hasMore ? offset + limit : null,
       });
@@ -369,7 +374,7 @@ export function registerGatewayLogsRoutes(): void {
         list.filter((row) => row.g_model === 1 && row.g_provider === 1 && row.g_error === 1 && row.session_id),
         (row) => Number(row.count),
       );
-      const titles = await sessionTitles(c, loaded, view.full, sessionRows.map((row) => row.session_id));
+      const { titles } = await sessionLabels(c, loaded, view.full, sessionRows.map((row) => row.session_id));
       return c.json({
         window_hours: hours,
         models: values((row) => row.model, (row) => row.g_model === 0),
@@ -433,16 +438,18 @@ export function registerGatewayLogsRoutes(): void {
         return c.json({ error: 'Not found' }, 404);
       }
 
-      const titles = await sessionTitles(c, loaded, view.full, [row.sessionId]);
-      // A session closed to the reader keeps its spend, never its content.
-      const closed = row.sessionId !== null && !titles.has(row.sessionId);
+      const labels = await sessionLabels(c, loaded, view.full, [row.sessionId]);
+      // A session closed to the reader keeps its spend, model and error code, never its content:
+      // no title, upstream error text, attempt failures, request or response.
+      const closed = row.sessionId !== null && labels.closed.has(row.sessionId);
       return c.json({
         ...serializeLogRow(row),
-        session_title: row.sessionId ? (titles.get(row.sessionId) ?? null) : null,
+        session_title: row.sessionId ? (labels.titles.get(row.sessionId) ?? null) : null,
+        ...(closed ? { error_message: null } : {}),
         candidates_tried: row.candidatesTried ?? [],
         request: closed ? null : (row.request ?? null),
         response: closed ? null : (row.response ?? null),
-        metadata: row.metadata ?? {},
+        metadata: closed ? {} : (row.metadata ?? {}),
       });
     },
   );

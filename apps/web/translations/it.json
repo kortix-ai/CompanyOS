@@ -25834,6 +25834,8 @@
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
     "openNewTab": "Apri in una nuova scheda",
+    "downloadOriginal": "Scarica originale",
+    "downloadFailed": "Impossibile scaricare “{title}”. Riprova.",
     "pin": "Fissa",
     "unpin": "Rimuovi",
     "share": "Condividi",

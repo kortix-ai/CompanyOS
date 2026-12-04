@@ -25834,6 +25834,8 @@
     "actions": "Ações",
     "actionsFor": "Ações para {name}",
     "openNewTab": "Abrir em nova guia",
+    "downloadOriginal": "Baixar original",
+    "downloadFailed": "Não foi possível baixar “{title}”. Tente novamente.",
     "pin": "Fixar",
     "unpin": "Desafixar",
     "share": "Compartilhar",

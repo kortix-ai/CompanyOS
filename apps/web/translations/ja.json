@@ -25834,6 +25834,8 @@
     "actions": "アクション",
     "actionsFor": "{name} の操作",
     "openNewTab": "新しいタブで開く",
+    "downloadOriginal": "元のファイルをダウンロード",
+    "downloadFailed": "「{title}」をダウンロードできませんでした。もう一度お試しください。",
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
     "share": "共有",

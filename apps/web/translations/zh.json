@@ -25834,6 +25834,8 @@
     "actions": "操作",
     "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
+    "downloadOriginal": "下载原始文件",
+    "downloadFailed": "无法下载“{title}”。请重试。",
     "pin": "置顶",
     "unpin": "取消置顶",
     "share": "分享",

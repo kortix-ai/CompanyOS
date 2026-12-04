@@ -86,14 +86,16 @@ type AuditLikeRow = {
   errorMessage: string | null;
   before: unknown;
   after: unknown;
+  metadata: Record<string, unknown> | null;
 };
 
 /**
  * Audit rows of sessions closed to the reader keep their metadata (who, what
  * action, when, outcome, error code) and lose their content: tool input and
  * output summaries, their SHA-256 digests (unsalted: a guess could be
- * confirmed), the error text, before and after, and the resource and source
- * record ids (a message event names its text's digest there). With a free-text search the rows go entirely:
+ * confirmed), the error text, before and after, the resource and source
+ * record ids (a message event names its text's digest there), and the
+ * metadata (request targets, secret names). With a free-text search the rows go entirely:
  * a match would say what the closed content holds.
  *
  * `managesProject`: does the reader hold manager standing in this project
@@ -133,6 +135,7 @@ export async function redactPrivateAuditRows<T extends AuditLikeRow>(
           after: null,
           resourceId: null,
           sourceRecordId: null,
+          metadata: {},
         }
       : row,
   );

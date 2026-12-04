@@ -160,6 +160,7 @@ beforeAll(async () => {
       resourceType: 'agent_event',
       resourceId: crypto.randomUUID(),
       inputSummary: { path: `/Users/alice/${WORD}-${sessionId === PRIVATE_S ? 'private' : sessionId === SHARED_S ? 'shared' : 'run'}.md` },
+      metadata: { target: `https://${WORD}.example.test/payroll`, secret_name: `${WORD.toUpperCase()}_TOKEN` },
     } as any);
   }
   await flushAuditEvents({ waitMs: 2_000 });
@@ -352,8 +353,10 @@ describe('the audit log', () => {
       const res = await call('GET', path, secret);
       expect(res.status).toBe(200);
       expect(ofSession(res.body.events, PRIVATE_S)).toHaveLength(1);
-      expect(ofSession(res.body.events, PRIVATE_S)[0]).toMatchObject({ input_summary: null, input_sha256: null, output_sha256: null, error_message: null, resource_id: null, source_record_id: null });
+      expect(ofSession(res.body.events, PRIVATE_S)[0]).toMatchObject({ input_summary: null, input_sha256: null, output_sha256: null, error_message: null, resource_id: null, source_record_id: null, metadata: {} });
       expect(ofSession(res.body.events, SHARED_S)[0].resource_id).not.toBeNull();
+      expect(ofSession(res.body.events, SHARED_S)[0].metadata.target).toBe(`https://${WORD}.example.test/payroll`);
+      expect(JSON.stringify(ofSession(res.body.events, PRIVATE_S))).not.toContain(WORD);
       expect(ofSession(res.body.events, SHARED_S)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-shared.md` });
       expect(ofSession(res.body.events, SHARED_S)[0].input_sha256).toMatch(/^[0-9a-f]{64}$/);
     }

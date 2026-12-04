@@ -36,9 +36,10 @@ import { type ProjectSettingsSectionKey } from './project-settings-sections';
  * My Kortix prompt read too. This file adds what only the web panel needs:
  * which pane renders a section, and the library rows' capability gates.
  *
- *  1. **Workspace** — General (name, icon, workspace id, Danger zone),
- *     Security (MFA, session policy, key policy, oversight), Branding, Git,
- *     Sandbox, Feature flags, API keys, Capture (while Capture is on).
+ *  1. **Workspace** — General (name, icon, workspace id, and for an account
+ *     admin the sign-in rules, key rules, compliance and legal documents:
+ *     Security folded into it on 2026-12-04), Branding, API keys, Capture
+ *     (while Capture is on).
  *  2. **Library** — the global variant of each library page.
  *     **Evals** (flag `evals`) — Overview, Datasets, Tasks, Jobs.
  *  3. **People** — Members (one roster, one role per person), Groups, Roles,
@@ -74,7 +75,7 @@ export type ProjectAdminSettingsKey = Exclude<ProjectSettingsSectionKey, 'review
 /** The sections whose pane is a host pane of the workspace's account (`apps/web`). */
 export type WorkspaceAccountSectionKey = Extract<
   WorkspaceSettingsSection,
-  'security' | 'branding' | 'api-keys' | 'members' | 'groups' | 'roles' | 'identity' | 'audit' | 'help' | 'plan' | 'usage'
+  'branding' | 'api-keys' | 'members' | 'groups' | 'roles' | 'identity' | 'audit' | 'help' | 'plan' | 'usage'
 >;
 
 export type WorkspaceSettingsGroupId = WorkspaceSettingsGroup;
@@ -90,7 +91,6 @@ export const WORKSPACE_SETTINGS_GROUPS: readonly {
  * that ALSO carries an account pane (the account's GitHub connections).
  */
 export const ACCOUNT_TAB_FOR_SECTION: Partial<Record<ProjectAdminSectionKey, AccountSection>> = {
-  security: 'settings',
   git: 'git',
   branding: 'branding',
   'api-keys': 'tokens',
@@ -106,10 +106,11 @@ export const ACCOUNT_TAB_FOR_SECTION: Partial<Record<ProjectAdminSectionKey, Acc
 
 /**
  * Old account hub link (`?accountTab=`) → the workspace section that took it
- * over. Access merged into Members; the account Settings pane is Security.
+ * over. Access merged into Members; the account Settings pane (Security) is
+ * part of General since 2026-12-04.
  */
 export const SECTION_FOR_ACCOUNT_TAB: Record<AccountSection, ProjectAdminSectionKey> = {
-  settings: 'security',
+  settings: 'general',
   git: 'git',
   branding: 'branding',
   tokens: 'api-keys',
@@ -125,7 +126,6 @@ export const SECTION_FOR_ACCOUNT_TAB: Record<AccountSection, ProjectAdminSection
 };
 
 const ACCOUNT_SECTION_KEYS: readonly WorkspaceAccountSectionKey[] = [
-  'security',
   'branding',
   'api-keys',
   'members',

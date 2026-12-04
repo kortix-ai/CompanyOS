@@ -3038,7 +3038,7 @@
         },
         "dpa": {
           "question": "データ処理契約（DPA）に署名できますか？",
-          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → セキュリティ」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「ワークスペースの設定 → 一般 → コンプライアンス」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -23739,14 +23739,14 @@
     "whoCanAccess": "アクセスできるユーザー",
     "whoCanAccessFolder": "{name} にアクセスできるユーザー",
     "accessPanelDescription": "アクセス権のあるエージェントは、このフォルダーとその中身すべてを受け取ります。それらを使えるすべての人も同様です。",
-    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーがセキュリティで管理者に許可した場合を除きます。",
+    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーが「ワークスペースの設定 → 一般」で管理者に許可した場合を除きます。",
     "audienceEveryoneDescription": "このワークスペースで作業する全員と、その中のすべてのセッション。",
     "audienceAdmins": "管理者のみ",
     "audienceAdminsShort": "ワークスペース管理者が開いて共有できます",
     "audienceAdminsDescription": "ワークスペース管理者が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "audienceOnlyYou": "自分のみ",
     "audienceOnlyOwner": "{name} のみ",
-    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーがセキュリティで許可した場合だけで、持ち主は開かれるたびに確認できます。",
+    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーが「ワークスペースの設定 → 一般」で許可した場合だけで、持ち主は開かれるたびに確認できます。",
     "audienceSpecific": "特定のエージェント",
     "audienceSpecificDescription": "選んだエージェントのすべてのセッションがマウントします。いずれかを使えるすべての人とワークスペース管理者が開けます。",
     "inheritedEveryoneNote": "このワークスペースの全員が {path} を通じてすでにアクセスできます。範囲を絞るにはそちらで変更してください。",
@@ -27574,6 +27574,34 @@
     "emailDescription": "任意です。署名済みの DPA は legal@kortix.com にご依頼ください。",
     "email": "legal にメール"
   },
+  "workspaceLegalDocuments": {
+    "title": "法的文書",
+    "open": "開く",
+    "terms": {
+      "label": "利用規約",
+      "description": "Kortix のご利用に適用される規約です。"
+    },
+    "privacy": {
+      "label": "プライバシーポリシー",
+      "description": "Kortix が個人データを収集、利用、保護する方法です。"
+    },
+    "subprocessors": {
+      "label": "サブプロセッサー",
+      "description": "顧客データを処理する第三者です。追加は30日前に通知します。"
+    },
+    "security": {
+      "label": "セキュリティ",
+      "description": "Kortix がセッションを分離し、認証情報を仲介し、承認を管理する方法です。"
+    },
+    "compliance": {
+      "label": "コンプライアンス",
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type I 検証済み。"
+    },
+    "imprint": {
+      "label": "運営者情報",
+      "description": "Kortix の運営会社と連絡先です。"
+    }
+  },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
     "pillRunning": "コンテキストを空けています…",
@@ -27725,7 +27753,7 @@
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
       "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
       "euDataBoundary": "このワークスペースのデータをEU内に保つ",
-      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
+      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「ワークスペースの設定 → 一般」で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",
@@ -27764,7 +27792,6 @@
         "apps": "アプリ",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "セキュリティ",
         "repo": "リポジトリ",
         "dangerZone": "危険な操作",
         "evalDatasets": "データセット",
@@ -27796,7 +27823,6 @@
       "keyPermissionsRetry": "再試行",
       "keyExpiryRenews": "使用するたびに更新",
       "personalKeysEmpty": "個人キーはありません。kortix login で作成されます。スクリプト用のキーはワークスペースの設定 › API キーで作成します。",
-      "securityDescription": "サインインのルール、誰が誰のセッションを開けるか、各 API キーのルール。",
       "rolesDescription": "組み込みロールとカスタムロール。メンバーから割り当てます。",
       "builtInRoles": "組み込みロール",
       "memberGroupsEnterprise": "グループは Enterprise の機能です。",

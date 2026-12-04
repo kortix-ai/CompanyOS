@@ -20,7 +20,7 @@ One switch per account: `kortix.accounts.data_boundary = 'eu'`.
 - Routes: `GET|PATCH /v1/accounts/:id/data-boundary` (`apps/api/src/accounts/core/data-boundary.ts`).
 - SDK: `getAccountDataBoundary`, `setAccountDataBoundary`, `isDataBoundaryRefusal`, `kortix.accounts.dataBoundary`.
 - CLI: `kortix accounts data-boundary [status|on|off]`.
-- Web: Workspace settings → Settings → Security → EU data boundary (one
+- Web: Workspace settings → General → Compliance → EU data boundary (one
   box: the switch, what blocks it, where each part's data goes).
 - Create: **Keep this workspace's data in the EU** on the new-workspace form
   (unchecked by default, managed config only), `data_boundary: 'eu'` on

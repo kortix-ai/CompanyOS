@@ -3038,7 +3038,7 @@
         },
         "dpa": {
           "question": "Can I sign a data processing addendum (DPA)?",
-          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Settings → Security and signs it on Documenso, which emails the signed copy."
+          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Workspace settings → General → Compliance and signs it on Documenso, which emails the signed copy."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",
@@ -23739,14 +23739,14 @@
     "whoCanAccess": "Who can access",
     "whoCanAccessFolder": "Who can access {name}",
     "accessPanelDescription": "Agents with access get this folder and everything in it, and so does everyone who may use them.",
-    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Security.",
+    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Workspace settings → General.",
     "audienceEveryoneDescription": "Everyone who works in this workspace, and every session in it.",
     "audienceAdmins": "Admins only",
     "audienceAdminsShort": "Workspace managers can open and share it",
     "audienceAdminsDescription": "Workspace managers can open it. No agent gets it until you add one.",
     "audienceOnlyYou": "Only you",
     "audienceOnlyOwner": "Only {name}",
-    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Security, and its owner sees each open.",
+    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Workspace settings → General, and its owner sees each open.",
     "audienceSpecific": "Specific agents",
     "audienceSpecificDescription": "Every session of the agents you pick mounts it. Everyone who may use one of them can open it, plus workspace managers.",
     "inheritedEveryoneNote": "Everyone in this workspace already has access through {path}. Change it there to narrow it.",
@@ -27574,6 +27574,34 @@
     "emailDescription": "Optional. Email legal@kortix.com for a signed DPA.",
     "email": "Email legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Legal documents",
+    "open": "Open",
+    "terms": {
+      "label": "Terms of Service",
+      "description": "The terms that govern your use of Kortix."
+    },
+    "privacy": {
+      "label": "Privacy Policy",
+      "description": "How Kortix collects, uses and protects personal data."
+    },
+    "subprocessors": {
+      "label": "Subprocessors",
+      "description": "Third parties that process customer data. New ones get 30 days' notice."
+    },
+    "security": {
+      "label": "Security",
+      "description": "How Kortix isolates sessions, brokers credentials and gates approvals."
+    },
+    "compliance": {
+      "label": "Compliance",
+      "description": "Single sign-on, directory sync, roles and an audit log. SOC 2 Type I verified."
+    },
+    "imprint": {
+      "label": "Imprint",
+      "description": "The company behind Kortix and how to reach it."
+    }
+  },
   "contextReset": {
     "pill": "Fresh context · full history kept",
     "pillRunning": "Freeing up context…",
@@ -27725,7 +27753,7 @@
       "restricted": "This server creates workspaces for invited people only. Ask an admin to invite {email}.",
       "freeCreditsRule": "Only your first workspace gets the monthly free credits.",
       "euDataBoundary": "Keep this workspace's data in the EU",
-      "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio and Pipedream connectors are off. You can change this later in Security."
+      "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio and Pipedream connectors are off. You can change this later in Workspace settings → General."
     },
     "settings": {
       "title": "Workspace settings",
@@ -27764,7 +27792,6 @@
         "apps": "Apps",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Security",
         "repo": "Repository",
         "dangerZone": "Danger zone",
         "evalDatasets": "Datasets",
@@ -27796,7 +27823,6 @@
       "keyPermissionsRetry": "Try again",
       "keyExpiryRenews": "Renews on use",
       "personalKeysEmpty": "No personal keys. kortix login makes one; keys for a script are made in a workspace's Settings › API keys.",
-      "securityDescription": "Sign-in, session access and API key rules.",
       "rolesDescription": "Built-in and custom roles. Assign them from Members.",
       "builtInRoles": "Built-in roles",
       "memberGroupsEnterprise": "Groups are part of Enterprise.",

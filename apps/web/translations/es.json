@@ -3038,7 +3038,7 @@
         },
         "dpa": {
           "question": "¿Puedo firmar un acuerdo de tratamiento de datos (DPA)?",
-          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo abre en Configuración → Seguridad y lo firma en Documenso, que envía la copia firmada por correo."
+          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo abre en Configuración del espacio de trabajo → General → Cumplimiento y lo firma en Documenso, que envía la copia firmada por correo."
         },
         "computer": {
           "question": "¿Cuándo consume créditos un ordenador en la nube?",
@@ -23739,14 +23739,14 @@
     "whoCanAccess": "Quién tiene acceso",
     "whoCanAccessFolder": "Quién puede acceder a {name}",
     "accessPanelDescription": "Los agentes con acceso reciben esta carpeta y todo su contenido, igual que quien pueda usarlos.",
-    "accessPanelRoot": "Abre una carpeta para elegir qué agentes la reciben. La carpeta propia de cada persona solo se abre para ella, salvo que un propietario del workspace lo permita a los admins en Seguridad.",
+    "accessPanelRoot": "Abre una carpeta para elegir qué agentes la reciben. La carpeta propia de cada persona solo se abre para ella, salvo que un propietario del workspace lo permita a los admins en Configuración del espacio de trabajo → General.",
     "audienceEveryoneDescription": "Todas las personas que trabajan en este espacio de trabajo y cada sesión en él.",
     "audienceAdmins": "Solo administradores",
     "audienceAdminsShort": "Los administradores del espacio de trabajo pueden abrirla y compartirla",
     "audienceAdminsDescription": "Los admins del espacio de trabajo pueden abrirla. Ningún agente la recibe hasta que añadas uno.",
     "audienceOnlyYou": "Solo tú",
     "audienceOnlyOwner": "Solo {name}",
-    "audienceOwnerDescription": "La carpeta propia de una persona solo se abre para ella. Los admins del workspace la abren solo si un propietario del workspace lo permite en Seguridad, y su propietario ve cada apertura.",
+    "audienceOwnerDescription": "La carpeta propia de una persona solo se abre para ella. Los admins del workspace la abren solo si un propietario del workspace lo permite en Configuración del espacio de trabajo → General, y su propietario ve cada apertura.",
     "audienceSpecific": "Agentes concretos",
     "audienceSpecificDescription": "Cada sesión de los agentes elegidos la monta. Quien pueda usar uno de ellos puede abrirla, además de los admins del espacio de trabajo.",
     "inheritedEveryoneNote": "Todos en este espacio de trabajo ya tienen acceso a través de {path}. Cámbialo allí para restringirlo.",
@@ -27574,6 +27574,34 @@
     "emailDescription": "Opcional. Escribe a legal@kortix.com para obtener un DPA firmado.",
     "email": "Escribir a legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Documentos legales",
+    "open": "Abrir",
+    "terms": {
+      "label": "Términos del servicio",
+      "description": "Los términos que rigen tu uso de Kortix."
+    },
+    "privacy": {
+      "label": "Política de privacidad",
+      "description": "Cómo Kortix recopila, usa y protege los datos personales."
+    },
+    "subprocessors": {
+      "label": "Subencargados",
+      "description": "Terceros que tratan datos de clientes. Los nuevos se anuncian con 30 días."
+    },
+    "security": {
+      "label": "Seguridad",
+      "description": "Cómo Kortix aísla sesiones, gestiona credenciales y controla aprobaciones."
+    },
+    "compliance": {
+      "label": "Cumplimiento",
+      "description": "Inicio de sesión único, directorio, roles y registro de auditoría. SOC 2 Tipo I."
+    },
+    "imprint": {
+      "label": "Aviso legal",
+      "description": "La empresa detrás de Kortix y cómo contactarla."
+    }
+  },
   "contextReset": {
     "pill": "Contexto nuevo · historial completo guardado",
     "pillRunning": "Liberando contexto…",
@@ -27725,7 +27753,7 @@
       "restricted": "Este servidor solo crea espacios de trabajo para personas invitadas. Pide a un administrador que invite a {email}.",
       "freeCreditsRule": "Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales.",
       "euDataBoundary": "Mantener los datos de este workspace en la UE",
-      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio y Pipedream están desactivados. Puedes cambiarlo más tarde en Seguridad."
+      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio y Pipedream están desactivados. Puedes cambiarlo más tarde en Configuración del espacio de trabajo → General."
     },
     "settings": {
       "title": "Configuración del espacio de trabajo",
@@ -27764,7 +27792,6 @@
         "apps": "Aplicaciones",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Seguridad",
         "repo": "Repositorio",
         "dangerZone": "Zona de peligro",
         "evalDatasets": "Conjuntos de datos",
@@ -27796,7 +27823,6 @@
       "keyPermissionsRetry": "Intentar de nuevo",
       "keyExpiryRenews": "Se renueva con el uso",
       "personalKeysEmpty": "No hay claves personales. kortix login crea una; las claves para un script se crean en Configuración › Claves de API de un espacio de trabajo.",
-      "securityDescription": "Reglas de inicio de sesión, quién puede abrir qué sesiones y las reglas de cada clave de API.",
       "rolesDescription": "Roles integrados y personalizados. Asígnalos desde Miembros.",
       "builtInRoles": "Roles integrados",
       "memberGroupsEnterprise": "Los grupos forman parte de Enterprise.",

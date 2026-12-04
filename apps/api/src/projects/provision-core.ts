@@ -202,7 +202,7 @@ export function dataBoundaryOnExistingAccount(body: Record<string, unknown>): Pr
   return {
     status: 400,
     body: {
-      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Security instead.',
+      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Workspace settings → General instead.',
       code: INVALID_DATA_BOUNDARY_CODE,
     },
   };

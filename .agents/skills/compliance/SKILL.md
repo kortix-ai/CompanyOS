@@ -1,6 +1,6 @@
 ---
 name: compliance
-description: "Customer-facing compliance duties that code runs: the subprocessor list and its automatic 30-day DPA notice, Terms of Service changes, customer logo use (publicity), and the audit evidence it leaves. Load WHENEVER you add, remove or change a subprocessor (a new model provider, host, email or analytics vendor), route customer data to a new third party, touch apps/web/.../legal/subprocessors, packages/shared/src/subprocessors.ts or apps/api/src/billing/services/subprocessor-notices.ts, the Terms of Service text or packages/shared/src/terms.ts, or need proof for an auditor that customers were notified. Load too for staff access to a customer account: act-as impersonation, 'Open as admin', and its audit trail; and for a penetration test report: the status of each finding and the risks Kortix accepts. Load too for the 90-day deletion of a terminated account's data (the retention backstop, kortix.retention_erasures, RETENTION_ERASURE_MODE) and its monthly evidence. Load too for the Google OAuth verification of the Kortix Google connectors: a Google scope change, the privacy policy's Google user data section, the demo video, the yearly CASA security assessment. Load too for DPA signing: the Documenso link in Workspace settings › Security, the DPA template and its direct link, a new DPA version."
+description: "Customer-facing compliance duties that code runs: the subprocessor list and its automatic 30-day DPA notice, Terms of Service changes, customer logo use (publicity), and the audit evidence it leaves. Load WHENEVER you add, remove or change a subprocessor (a new model provider, host, email or analytics vendor), route customer data to a new third party, touch apps/web/.../legal/subprocessors, packages/shared/src/subprocessors.ts or apps/api/src/billing/services/subprocessor-notices.ts, the Terms of Service text or packages/shared/src/terms.ts, or need proof for an auditor that customers were notified. Load too for staff access to a customer account: act-as impersonation, 'Open as admin', and its audit trail; and for a penetration test report: the status of each finding and the risks Kortix accepts. Load too for the 90-day deletion of a terminated account's data (the retention backstop, kortix.retention_erasures, RETENTION_ERASURE_MODE) and its monthly evidence. Load too for the Google OAuth verification of the Kortix Google connectors: a Google scope change, the privacy policy's Google user data section, the demo video, the yearly CASA security assessment. Load too for DPA signing: the Documenso link in Workspace settings › General › Compliance, the DPA template and its direct link, a new DPA version."
 ---
 
 # Compliance
@@ -105,9 +105,13 @@ give every account.
 
 Every plan may sign the DPA. Signing is optional.
 
-An owner or admin opens Workspace settings › Security
-(`/workspaces/<id>/admin/security`; the old `/admin/legal` redirects there).
-The DPA is the last row. "Sign the DPA" opens the public direct link of the
+An owner or admin opens Workspace settings › General
+(`/workspaces/<id>/admin/general`). The DPA is in Compliance, under the EU data
+boundary. The old `/admin/security` lands on General's Sign-in and the old
+`/admin/legal` on `#general-compliance`. Under the DPA, Legal documents links
+the Terms of Service, the Privacy Policy, `/legal/subprocessors`, `/security`,
+`/compliance` and the imprint, each in a new tab (Kortix cloud only, like the
+DPA). "Sign the DPA" opens the public direct link of the
 DPA template on Kortix's own Documenso, in a new tab. The signer enters the
 company's details, their name and email, and signs there. Kortix signed the
 template's PDF once, so nobody countersigns. The finished page offers
@@ -117,7 +121,7 @@ email delivery works. The white-label agreement works the same way
 (`WHITE-LABEL-LICENSE.md`).
 
 - Code: the row `apps/web/src/features/accounts/settings/dpa-card.tsx`, in
-  the Security pane (`account-hub-content.tsx`). The link is `DPA_SIGN_URL` in
+  General's account half (`workspace-security-sections.tsx`). The link is `DPA_SIGN_URL` in
   that file. With `null`, the row offers "Email legal"
   (mailto:legal@kortix.com). Self-host does not show the row. The command
   palette finds it as "Workspace · DPA".
@@ -133,6 +137,7 @@ email delivery works. The white-label agreement works the same way
   receives no workspace data. The first design (#13518: in-app form, API,
   webhook, `kortix.dpa_agreements`) was replaced by the link on 2026-12-03,
   and the row moved from its own Legal section into Security the same day.
+  Security folded into General on 2026-12-04.
 
 ### Publish the DPA, or a new version of it
 

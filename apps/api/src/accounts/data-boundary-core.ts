@@ -55,7 +55,7 @@ export function dataBoundaryRefusal(feature: DataBoundaryFeature): DataBoundaryR
   return {
     error:
       `${FEATURE_NAMES[feature]} would send data outside the EU, and this account keeps its data in the EU ` +
-      '(EU data boundary). An account admin can change this in Workspace settings → Settings → Security.',
+      '(EU data boundary). An account admin can change this in Workspace settings → General → Compliance.',
     code: DATA_BOUNDARY_CODE,
     boundary: 'eu',
     feature,

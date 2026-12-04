@@ -1025,7 +1025,7 @@ async function projectsCreate(argv: string[]): Promise<number> {
   }
   if (euDataBoundary && accountArg) {
     // The switch is per account and the existing account may already hold
-    // sandboxes or Files outside the EU: turn it on in Security instead.
+    // sandboxes or Files outside the EU: turn it on in Workspace settings → General instead.
     process.stderr.write(`${status.err('--eu-data-boundary starts a new workspace; it cannot be used with --account. Turn the switch on in the account\'s Security settings.')}\n`);
     return 2;
   }

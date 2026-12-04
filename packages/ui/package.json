@@ -536,7 +536,6 @@
     "./workspace/admin/project-admin-dashboard": "./src/workspace/admin/project-admin-dashboard.tsx",
     "./workspace/admin/workspace-settings-rail": "./src/workspace/admin/workspace-settings-rail.tsx",
     "./workspace/bots/bots-page": "./src/workspace/bots/bots-page.tsx",
-    "./workspace/calendar/calendar-page": "./src/workspace/calendar/calendar-page.tsx",
     "./workspace/home/access-requests-bell": "./src/workspace/home/access-requests-bell.tsx",
     "./workspace/home/first-chat": "./src/workspace/home/first-chat.tsx",
     "./workspace/home/mobile-app-promo": "./src/workspace/home/mobile-app-promo.tsx",
@@ -2617,10 +2616,6 @@
       "./workspace/bots/bots-page": {
         "types": "./dist/workspace/bots/bots-page.d.ts",
         "import": "./dist/workspace/bots/bots-page.js"
-      },
-      "./workspace/calendar/calendar-page": {
-        "types": "./dist/workspace/calendar/calendar-page.d.ts",
-        "import": "./dist/workspace/calendar/calendar-page.js"
       },
       "./workspace/home/access-requests-bell": {
         "types": "./dist/workspace/home/access-requests-bell.d.ts",

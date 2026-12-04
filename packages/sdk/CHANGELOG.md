@@ -5,6 +5,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Deprecated (the calendar was removed)
+- The workspace calendar was removed (2026-12-04). Every `/v1/workspaces/:id/calendar*` route
+  answers `410 ENDPOINT_RETIRED`. These names stay exported, marked `@deprecated`, and are
+  removed in the next major: `listWorkspaceCalendarItems`, `getWorkspaceCalendarItem`,
+  `createWorkspaceCalendarItem`, `updateWorkspaceCalendarItem`, `deleteWorkspaceCalendarItem`,
+  `addWorkspaceCalendarComment`, `listWorkspaceCalendarPeople`, the hooks
+  `useWorkspaceCalendarItems`, `useWorkspaceCalendarItem`, `useWorkspaceCalendarPeople`,
+  `useWorkspaceCalendarActions`, the `qk.project.calendar*` keys, and their types
+  (`CalendarItem`, `CalendarItemStatus`, `CalendarAuthor`, `CalendarParticipant`,
+  `CalendarParticipantInput`, `CalendarComment`, `CalendarPerson`, `CalendarPeople`,
+  `CalendarListQuery`, `CreateCalendarItemInput`, `UpdateCalendarItemInput`).
+- The `calendar` project flag is withdrawn. `FeatureFlagKey` keeps `'calendar'`, marked
+  `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it and the API no longer sends it.
+- The `mention` notification kind is retired with it: `INBOX_NOTIFICATION_KINDS` and
+  `DEFAULT_NOTIFICATION_PREFERENCES` no longer list it, and the API no longer sends a
+  `mention` row. `InboxNotificationKind` keeps `'mention'` and `InboxNotification` keeps
+  `calendar_item_id`, both marked `@deprecated`. `hiddenNotificationKinds` now returns only the
+  API's `hidden_kinds`: no kind is behind a flag.
+
 ### Added (one open change request per agent session; additive)
 - `ChangeRequest.updated`: `true` in the answer of `openChangeRequest` when an agent session
   opened again while its request from the same branch into the same base was open. The API

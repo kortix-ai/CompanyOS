@@ -20,8 +20,8 @@
  * diff names every changed entry, and a folder as an entry of its own (a
  * new or removed folder, one whose mode changed, a file that became a
  * folder). A changed path the version no longer holds (`path_not_found`, or
- * `not_a_directory`: a file holds a folder of its path) removes the file
- * there, or every file under it (a removed folder). A
+ * `not_a_directory`: a parent folder of the path is a file now) removes the
+ * file there, or every file under it (a removed folder). A
  * changed path that is a folder at the version (`not_a_file`) removes at
  * most a file at exactly that path (a file that became a folder), never a
  * file under it. Any other version (the first export, a gap, a branch whose

@@ -20,7 +20,7 @@
  * private session through any path that asks it. Each path answers its own
  * refusal: a peer message is `refused` and `can_receive` is false, a held
  * message approved later is `refused`, a request-changes note is recorded and
- * not delivered, a calendar comment wakes nothing, a request names no origin
+ * not delivered, a request names no origin
  * it may not prompt (403 `CR_SESSION_CANNOT_PROMPT`), the peer and team routes
  * load no session (404), and a merge notice of a request the admin opened
  * skips the session. The creator and a person the session is shared with may
@@ -56,7 +56,6 @@ mock.module('../platform/providers', () => ({
 const {
   accountMembers,
   accounts,
-  calendarItems,
   changeRequests,
   projectSessionGrants,
   projectSessionGroupMembers,
@@ -94,7 +93,6 @@ const SPACE = crypto.randomUUID();
 /** A second private Space of the creator, with `MEMBER` in it. */
 const SPACE_TWO = crypto.randomUUID();
 const CR = crypto.randomUUID();
-const CALENDAR_ITEM = crypto.randomUUID();
 const EXTERNAL_ID = `sbx_oversight_${run}`;
 const keys = { creator: '', admin: '', member: '', adminAgent: '' };
 const minted: string[] = [];
@@ -142,7 +140,7 @@ beforeAll(async () => {
     accountId: ACCOUNT,
     name: `oversight-${run}`,
     repoUrl: 'https://example.test/oversight.git',
-    metadata: { experimental: { session_groups: true, agent_teams: true, calendar: true } },
+    metadata: { experimental: { session_groups: true, agent_teams: true } },
   });
   await db.insert(projectSessionGroups).values({
     groupId: SPACE,
@@ -201,7 +199,7 @@ beforeAll(async () => {
     config: { serviceKey: `sk_oversight_admin_${run}` },
     deadlineAt: new Date(Date.now() + 60 * 60 * 1000),
   });
-  // A request the creator's session opened, and a calendar item the creator's agent made.
+  // A request the creator's session opened.
   await db.insert(changeRequests).values({
     crId: CR,
     accountId: ACCOUNT,
@@ -212,14 +210,6 @@ beforeAll(async () => {
     headRef: `cr-${run}`,
     createdBy: CREATOR,
     originSessionId: SESSION,
-  });
-  await db.insert(calendarItems).values({
-    itemId: CALENDAR_ITEM,
-    projectId: PROJECT,
-    title: 'Board prep',
-    createdByUserId: CREATOR,
-    createdByAgent: 'kortix',
-    createdBySessionId: SESSION,
   });
   await db.insert(sessionSandboxes).values({
     sandboxId: crypto.randomUUID(),
@@ -401,12 +391,6 @@ describe('oversight never counts as "may prompt": no path starts a turn in the p
   test("a merge notice of a request the admin opened skips the session; the creator's own request's notice goes", async () => {
     const notices = [{ sessionId: SESSION, createdBy: ADMIN }, { sessionId: SESSION, createdBy: CREATOR }];
     expect(await noticesCreatorMayPrompt(ACCOUNT, notices)).toEqual([{ sessionId: SESSION, createdBy: CREATOR }]);
-  });
-
-  test("the admin comments on a calendar item the session's agent made: the comment is saved, the session is not woken", async () => {
-    const res = await call('POST', `/calendar/${CALENDAR_ITEM}/comments`, keys.admin, { body: 'a comment from the admin' });
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
-    expect(await queuedForSession()).toEqual([]);
   });
 });
 

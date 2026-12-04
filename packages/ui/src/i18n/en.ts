@@ -941,9 +941,10 @@ const catalog = {
         "offBody": "Channels, memory, files and links stay saved. The session list comes back for everyone.",
         "turnOff": "Turn off"
       },
-      "wip": "Work in progress",
-      "wipNote": "Not recommended yet: it can change or break.",
       "onCount": "{on} of {total} on",
+      "showExperimental": "Show experimental",
+      "experimentalNote": "Experimental flags can change or break.",
+      "experimentalHidden": "{count, plural, one {# experimental flag is hidden} other {# experimental flags are hidden}}. They can change or break.",
       "groups": {
         "experience": {
           "title": "Experience",

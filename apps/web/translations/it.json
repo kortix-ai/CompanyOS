@@ -1441,9 +1441,10 @@
         "offBody": "Canali, memoria, file e link restano salvati. L’elenco delle sessioni torna per tutti.",
         "turnOff": "Disattiva"
       },
-      "wip": "Work in progress",
-      "wipNote": "Non ancora consigliato: può cambiare o smettere di funzionare.",
       "onCount": "{on} su {total} attive",
+      "showExperimental": "Mostra sperimentali",
+      "experimentalNote": "I feature flag sperimentali possono cambiare o smettere di funzionare.",
+      "experimentalHidden": "{count, plural, one {# feature flag sperimentale è nascosto} other {# feature flag sperimentali sono nascosti}}. Possono cambiare o smettere di funzionare.",
       "groups": {
         "experience": {
           "title": "Esperienza",

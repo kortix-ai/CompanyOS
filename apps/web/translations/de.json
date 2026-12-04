@@ -1441,9 +1441,10 @@
         "offBody": "Kanäle, Speicher, Dateien und Links bleiben gespeichert. Die Sitzungsliste kommt für alle zurück.",
         "turnOff": "Ausschalten"
       },
-      "wip": "Work in progress",
-      "wipNote": "Noch nicht empfohlen: Kann sich ändern oder ausfallen.",
       "onCount": "{on} von {total} an",
+      "showExperimental": "Experimentelle anzeigen",
+      "experimentalNote": "Experimentelle Feature-Flags können sich ändern oder ausfallen.",
+      "experimentalHidden": "{count, plural, one {# experimentelles Feature-Flag ist ausgeblendet} other {# experimentelle Feature-Flags sind ausgeblendet}}. Sie können sich ändern oder ausfallen.",
       "groups": {
         "experience": {
           "title": "Erlebnis",

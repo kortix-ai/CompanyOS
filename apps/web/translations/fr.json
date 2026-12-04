@@ -1441,9 +1441,10 @@
         "offBody": "Les canaux, la mémoire, les fichiers et les liens restent enregistrés. La liste des sessions revient pour tout le monde.",
         "turnOff": "Désactiver"
       },
-      "wip": "Work in progress",
-      "wipNote": "Pas encore recommandé : peut changer ou cesser de fonctionner.",
       "onCount": "{on} sur {total} activées",
+      "showExperimental": "Afficher les expérimentaux",
+      "experimentalNote": "Les indicateurs de fonctionnalité expérimentaux peuvent changer ou cesser de fonctionner.",
+      "experimentalHidden": "{count, plural, one {# indicateur de fonctionnalité expérimental est masqué} other {# indicateurs de fonctionnalité expérimentaux sont masqués}}. Ils peuvent changer ou cesser de fonctionner.",
       "groups": {
         "experience": {
           "title": "Expérience",

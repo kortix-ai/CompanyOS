@@ -32,9 +32,11 @@ import {
   useProjectDrive,
 } from '@kortix/ui/files';
 import Hint from '@kortix/ui/hint';
+import { SidebarToggle } from '@kortix/ui/workspace';
+import { sessionOversightQueryKey } from '@kortix/ui/access/iam/session-oversight-card';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
-import { type Drive, getProjectDetail } from '@kortix/sdk';
+import { type Drive, getProjectDetail, getSessionOversight } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import {
   FolderSimpleIcon,
@@ -96,9 +98,11 @@ export function FilesView({ projectId }: { projectId: string }) {
   }, [off, projectId, router]);
 
   let body: ReactNode;
+  // Loading and error have no action row, so the sidebar opener floats over
+  // them: on a phone it is the only way out of this page.
   if (availability.isLoading || (availability.enabled && drive.isLoading)) {
     body = (
-      <div className="space-y-2 p-4">
+      <div className="space-y-2 p-4 pt-12">
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>
@@ -121,7 +125,14 @@ export function FilesView({ projectId }: { projectId: string }) {
     body = <FilesBrowser drive={drive.data} projectId={projectId} projectName={detail.data?.project.name ?? t('driveLabel')} />;
   }
 
-  return <div className="bg-background flex h-full min-h-0 flex-1 flex-col">{body}</div>;
+  // The browser draws its own opener in its action row.
+  const browsing = availability.enabled && !drive.isLoading && !drive.isError && Boolean(drive.data);
+  return (
+    <div className="bg-background relative flex h-full min-h-0 flex-1 flex-col">
+      {browsing ? null : <SidebarToggle placement="floating" />}
+      {body}
+    </div>
+  );
 }
 
 function FilesBrowser({ drive, projectId, projectName }: { drive: Drive; projectId: string; projectName: string }) {
@@ -243,6 +254,9 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   // folder with who can open it.
   const leading = (
     <div className="flex min-w-0 items-center gap-1">
+      {/* Self-gating: drawn only where the sidebar is hidden (always on a
+          phone), so this page is never a dead end. */}
+      <SidebarToggle />
       <DriveJump drive={drive} projectName={projectName} onOpen={open} />
       {path === '/' ? (
         <PlaceTitle icon={HardDrivesIcon} title={projectName} />
@@ -261,7 +275,13 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
         {drive.sharedDrives ? (
         <Popover open={accessOpen} onOpenChange={setAccessOpen}>
           <PopoverTrigger asChild>
-            <Button type="button" variant="secondary" size="sm" className="gap-1.5 active:scale-[0.96]">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={t('shareFolder')}
+              className="gap-1.5 active:scale-[0.96]"
+            >
               <ShareNetworkIcon className="size-3.5 shrink-0" />
               <span className="hidden sm:inline">{t('shareFolder')}</span>
             </Button>
@@ -382,7 +402,7 @@ function DriveJump({ drive, projectName, onOpen }: { drive: Drive; projectName: 
     <div className="md:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="secondary" size="icon-sm" aria-label={t('folderTree')}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('folderTree')}>
             <ListIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -434,9 +454,16 @@ function FolderTitle({ drive, path, label, isDrive }: { drive: Drive; path: stri
   const audience = access.data ? folderAudience(access.data.grants) : null;
   const personal = drive.personalFolder;
   const inPeople = isUnder(path, PEOPLE_ROOT);
+  // Admins open a person's own folder only while an owner allows it (Security).
+  const oversight = useQuery({
+    queryKey: sessionOversightQueryKey(drive.accountId),
+    queryFn: () => getSessionOversight(drive.accountId),
+    enabled: !!personal && isUnder(path, personal),
+    staleTime: 30_000,
+  });
   let meta: ReactNode = null;
   if (path === PEOPLE_ROOT) return <PlaceTitle icon={UsersIcon} title={label} />;
-  if (personal && isUnder(path, personal)) meta = t('folderInfo.audienceYouAndAdmins');
+  if (personal && isUnder(path, personal)) meta = oversight.data?.enabled ? t('folderInfo.audienceYouAndAdmins') : t('audienceOnlyYou');
   else if (audience?.mode === 'specific' && audience.named.length > 0)
     meta = t('folderInfo.audienceAgentUsers', { agent: audience.named.map((n) => n.label).join(', ') });
   else if (inPeople) meta = (

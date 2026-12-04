@@ -1,11 +1,13 @@
 'use client';
 
-// The workspace's EU data boundary (`GET`/`PATCH /accounts/:id/data-boundary`).
-// While it is on, every Kortix feature that would send the workspace's data
-// outside the EU is refused by the API; AI models stay usable and their part
-// reads `depends` (where the data goes is the customer's setup). The switch
-// row says so in one sentence and the list under it shows where each part of
-// the data is.
+// The workspace's EU data boundary (`GET`/`PATCH /accounts/:id/data-boundary`),
+// drawn as ONE box: the switch row, then "Remove these first" (while anything
+// blocks the turn-on), then "Data locations". While it is on, sandboxes and
+// Files stay in the EU and the API refuses Composio and Pipedream connectors.
+// Models, channels, web search, dictation and push notifications keep working
+// through the United States; their parts read `depends`. The switch row says
+// so in one sentence and the list shows where each part of the data is. A
+// new workspace can start with it on (the create form's checkbox).
 //
 // The API owns every decision: which parts exist, their state, and what must
 // go before the switch can turn on (`blockers`). The card only renders them.
@@ -29,19 +31,25 @@ import { CheckCircleIcon, GlobeHemisphereWestIcon, ProhibitIcon, SlidersHorizont
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { getAccountDataBoundary, setAccountDataBoundary, deleteDataBoundarySessions, type DataBoundaryPart } from '@kortix/sdk';
+import { getProjectDetail, getAccountDataBoundary, setAccountDataBoundary, deleteDataBoundarySessions, type DataBoundaryPart } from '@kortix/sdk';
+
+import { contract, qk } from '@kortix/sdk/react';
 
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
-import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
+import { SettingsRow } from '../../primitives/settings-row';
 import { Skeleton } from '../../primitives/skeleton';
 import { STATUS_TEXT } from '../../primitives/status';
 import { Switch } from '../../primitives/switch';
 import { infoToast, successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
+import { useProjectCan } from '../../internal/lib/use-project-can';
+import { MigrateGitDialog } from '../../workspace/git/migrate-git-dialog';
+import { useViewerIsAccountAdmin } from '../../internal/account-hub/use-account-members';
 import { WORKSPACE_DATA_BOUNDARY_QUERY } from './data-boundary-query';
 
 export const dataBoundaryQueryKey = (accountId: string) => ['account-data-boundary', accountId] as const;
@@ -58,19 +66,26 @@ function moveFilesEmail(accountId: string): string {
 /** The API lists nine parts; the skeleton keeps that shape. */
 const SKELETON_ROWS = 9;
 
-const GROUP = 'divide-border border-border divide-y rounded-md border';
-const ROW = 'flex min-h-14 items-center gap-3 px-3 py-2';
+// One box for the whole boundary: the switch row, then each list as a
+// section under its own header. The box's hairlines separate the sections and
+// the rows; a header is ink, never a fill or a second outline.
+// The settings card (`SettingsRowGroup`): soft 60% edge and separators, hung
+// `sm:-mx-4` so each row's `px-4` text sits on the headings' keyline.
+const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-lg border sm:-mx-4';
+const LIST = 'divide-border/40 divide-y';
+const ROW = 'flex min-h-14 items-center gap-3 px-4 py-2';
+const HEADER = 'flex items-center gap-3 px-4 pt-3 pb-1.5';
 const LEADING = 'flex w-5 shrink-0 justify-center';
 
 const STATE_ICON = {
   in_eu: CheckCircleIcon,
   blocked: ProhibitIcon,
   open: GlobeHemisphereWestIcon,
-  // Allowed while on; where the data goes is the customer's setup (AI models).
+  // Allowed while on, outside the EU when used: models, channels, web search, dictation, push.
   depends: SlidersHorizontalIcon,
 } as const;
 
-export function DataBoundaryCard({ accountId }: { accountId: string }) {
+export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string; workspaceId?: string }) {
   const t = useTranslations('dataBoundary');
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -155,7 +170,7 @@ export function DataBoundaryCard({ accountId }: { accountId: string }) {
 
   return (
     <section className="space-y-5">
-      <SettingsRowGroup>
+      <div className={BOX} data-testid="data-boundary-box">
         <SettingsRow
           label={t.raw('label')}
           description={
@@ -191,77 +206,86 @@ export function DataBoundaryCard({ accountId }: { accountId: string }) {
             </>
           )}
         </SettingsRow>
-      </SettingsRowGroup>
 
-      {blocked ? (
-        <div className="space-y-2">
-          <h3 className="text-muted-foreground text-xs font-medium">{t.raw('blockersTitle')}</h3>
-          <ul className={GROUP} data-testid="data-boundary-blockers">
-            {blockers.map((blocker) => (
-              <li key={`${blocker.id}:${blocker.message}`} className={ROW}>
-                <span className={LEADING}>
-                  <WarningCircleIcon className={cn('size-4', STATUS_TEXT.warning)} aria-hidden />
-                </span>
-                <p className="text-foreground min-w-0 flex-1 text-sm">{blocker.message}</p>
-                {blocker.id === 'sandbox' && sessionsToDelete > 0 ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="shrink-0"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setDeleteOpen(true);
-                    }}
-                  >
-                    {t.raw('deleteAction')}
-                  </Button>
-                ) : null}
-                {blocker.id === 'files_region' ? (
-                  <Button variant="outline" size="sm" className="shrink-0" asChild>
-                    <a href={moveFilesEmail(accountId)}>{t.raw('contactAction')}</a>
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <div className="space-y-2">
-        <h3 className="text-muted-foreground text-xs font-medium">{t.raw('partsTitle')}</h3>
-        {on && openParts > 0 ? (
-          <p className="text-muted-foreground text-xs">{t('incomplete', { count: openParts })}</p>
-        ) : null}
-        <ul className={GROUP}>
-          {status
-            ? status.parts.map((part) => {
-                const Icon = STATE_ICON[part.state] ?? GlobeHemisphereWestIcon;
-                return (
-                  <li key={part.id} className={ROW}>
-                    <span className={LEADING}>
-                      <Icon className="text-muted-foreground size-4" aria-hidden />
-                    </span>
-                    <div className="min-w-0 flex-1 leading-tight">
-                      <p className="text-foreground text-sm">{partName(part)}</p>
-                      <p className="text-muted-foreground mt-0.5 text-xs">{partDetail(part)}</p>
-                    </div>
-                    <span className="text-muted-foreground shrink-0 text-xs">{stateLabel(part)}</span>
-                  </li>
-                );
-              })
-            : Array.from({ length: SKELETON_ROWS }, (_, index) => (
-                <li key={index} className={ROW}>
+        {blocked ? (
+          <div>
+            <div className={HEADER}>
+              <span className={LEADING} />
+              <h3 className="text-muted-foreground text-xs font-medium">{t.raw('blockersTitle')}</h3>
+            </div>
+            <ul className={LIST} data-testid="data-boundary-blockers">
+              {blockers.map((blocker) => (
+                <li key={`${blocker.id}:${blocker.message}`} className={ROW}>
                   <span className={LEADING}>
-                    <Skeleton className="size-4 rounded-full" />
+                    <WarningCircleIcon className={cn('size-4', STATUS_TEXT.warning)} aria-hidden />
                   </span>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <Skeleton className="h-3.5 w-40" />
-                    <Skeleton className="h-3 w-64 max-w-full" />
-                  </div>
-                  <Skeleton className="h-3 w-16 shrink-0" />
+                  <p className="text-foreground min-w-0 flex-1 text-sm">{blocker.message}</p>
+                  {blocker.id === 'sandbox' && sessionsToDelete > 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteOpen(true);
+                      }}
+                    >
+                      {t.raw('deleteAction')}
+                    </Button>
+                  ) : null}
+                  {blocker.id === 'files_region' ? (
+                    <Button variant="outline" size="sm" className="shrink-0" asChild>
+                      <a href={moveFilesEmail(accountId)}>{t.raw('contactAction')}</a>
+                    </Button>
+                  ) : null}
                 </li>
               ))}
-        </ul>
+            </ul>
+          </div>
+        ) : null}
+
+        <div>
+          <div className={HEADER}>
+            <span className={LEADING} />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-muted-foreground text-xs font-medium">{t.raw('partsTitle')}</h3>
+              {on && openParts > 0 ? (
+                <p className="text-muted-foreground mt-0.5 text-xs">{t('incomplete', { count: openParts })}</p>
+              ) : null}
+            </div>
+          </div>
+          <ul className={LIST} data-testid="data-boundary-parts">
+            {status
+              ? status.parts.map((part) => {
+                  const Icon = STATE_ICON[part.state] ?? GlobeHemisphereWestIcon;
+                  return (
+                    <li key={part.id} className={ROW}>
+                      <span className={LEADING}>
+                        <Icon className="text-muted-foreground size-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0 flex-1 leading-tight">
+                        <p className="text-foreground text-sm">{partName(part)}</p>
+                        <p className="text-muted-foreground mt-0.5 text-xs">{partDetail(part)}</p>
+                      </div>
+                      {part.id === 'workspace_config' && part.state === 'open' && workspaceId ? <MigrateWorkspaceAction workspaceId={workspaceId} /> : null}
+                      <span className="text-muted-foreground shrink-0 text-xs">{stateLabel(part)}</span>
+                    </li>
+                  );
+                })
+              : Array.from({ length: SKELETON_ROWS }, (_, index) => (
+                  <li key={index} className={ROW}>
+                    <span className={LEADING}>
+                      <Skeleton className="size-4 rounded-full" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <Skeleton className="h-3.5 w-40" />
+                      <Skeleton className="h-3 w-64 max-w-full" />
+                    </div>
+                    <Skeleton className="h-3 w-16 shrink-0" />
+                  </li>
+                ))}
+          </ul>
+        </div>
       </div>
 
       <ConfirmDialog
@@ -308,5 +332,28 @@ export function DataBoundaryCard({ accountId }: { accountId: string }) {
         onConfirm={() => deleteMutation.mutate()}
       />
     </section>
+  );
+}
+
+/** "Migrate repository" on the Workspace config row, for a workspace on Kortix-managed Git. */
+function MigrateWorkspaceAction({ workspaceId }: { workspaceId: string }) {
+  const t = useTranslations('gitHosting');
+  const [open, setOpen] = useState(false);
+  const canWrite = useProjectCan(workspaceId, PROJECT_ACTIONS.PROJECT_WRITE).allowed === true;
+  const detail = useQuery({
+    queryKey: qk.project.detail(workspaceId),
+    queryFn: () => getProjectDetail(workspaceId),
+    ...contract('config'),
+  });
+  const project = detail.data?.project;
+  const accountAdmin = useViewerIsAccountAdmin(project?.account_id);
+  if (!project || !canWrite || !accountAdmin || detail.data?.git_connection?.managed !== true) return null;
+  return (
+    <>
+      <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
+        {t('migrateAction')}
+      </Button>
+      <MigrateGitDialog project={project} open={open} onOpenChange={setOpen} />
+    </>
   );
 }

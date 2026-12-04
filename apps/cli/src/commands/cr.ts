@@ -6,6 +6,7 @@ import type {
   ChangeRequestStatus,
   ChangeRequestsListResponse,
 } from '../api/types.ts';
+import { ApiError, type ApiClient } from '../api/client.ts';
 import { type ReportArgError, rejectUnknownArgs, splitHelp } from '../command-argv.ts';
 import {
   emitJson,
@@ -47,6 +48,12 @@ Subcommands:
   diff <cr> [--no-color] [--json]        Show the CR's unified diff.
   open --head <ver> [--base <ver>]       Open a new CR.
        --title "<text>" [--description "<text>"]
+       [--session <id>]                  Prints what happens to it next.
+                                         With --json, prints the CR as
+                                         show --json does. --session (default:
+                                         $KORTIX_SESSION_ID) names the session
+                                         that made the changes: one you may
+                                         prompt, or the CR is refused (403).
   merge <cr> [--message "<text>"]        Merge an open CR into its base. A merge
         [--allow-secrets]                that adds what looks like a key or token
                                          is refused (409, file:line and rule);
@@ -62,8 +69,9 @@ Subcommands:
 <cr> can be a CR number (e.g. 3) or a CR uuid.
 
 request-changes records the note on the CR and delivers it to the originating
-session, booting its sandbox if it is asleep. It needs project.review.act —
-the same leaf the Review Center uses, not gitops.push.
+session when you may prompt that session, booting its sandbox if it is asleep.
+It needs project.review.act — the same leaf the Review Center uses, not
+gitops.push.
 
 Global options:
   --workspace <id>   Operate on this workspace id (default: linked).
@@ -122,7 +130,7 @@ export async function runCr(argv: string[]): Promise<number> {
     case 'open':
     case 'new':
     case 'create':
-      return crOpen(rest, ctxOpts);
+      return crOpen(rest, ctxOpts, json);
     case 'merge':
       return crMerge(rest, ctxOpts);
     case 'merge-preview':
@@ -147,6 +155,79 @@ export async function runCr(argv: string[]): Promise<number> {
 
 /** An argument error: one line and a help pointer on stderr, exit 2 (the full help is long). */
 const argError: ReportArgError = (message) => fail(`${message}. Run \`kortix cr --help\`.`);
+
+/**
+ * `auto_merge.code` values the author clears by pushing a fix: the request is
+ * checked again on every push. An unknown code prints the safe line "Waits for
+ * a person". `CR_SECRET_DETECTED` is here because the API tells the author to
+ * remove the key from every commit and force-push; the push is checked again.
+ */
+const AUTHOR_FIXES = new Set(['MANIFEST_INVALID', 'MERGE_CONFLICT', 'CR_SECRET_DETECTED']);
+
+/** A check runs 1 to 5 s. The CLI reads the request again every second, for at most 20 s. The env values are test seams. */
+const CHECK_POLL_MS = () => Number(process.env.KORTIX_CLI_CR_CHECK_POLL_MS) || 1000;
+const CHECK_DEADLINE_MS = () => Number(process.env.KORTIX_CLI_CR_CHECK_DEADLINE_MS) || 20_000;
+
+const isChecking = (cr: ChangeRequest) => cr.status === 'open' && cr.auto_merge?.status === 'checking';
+
+/**
+ * While a check of the request runs (`auto_merge.status` `checking`), read it
+ * again until the status changes or the deadline passes. The agent reads the
+ * result of its own push and never polls by itself. The last read is returned.
+ */
+async function waitForCheck(ctx: NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>, first: ChangeRequest): Promise<ChangeRequest> {
+  let cr = first;
+  const deadline = Date.now() + CHECK_DEADLINE_MS();
+  while (isChecking(cr) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, CHECK_POLL_MS()));
+    try {
+      cr = (await ctx.client.get<{ change_request: ChangeRequest }>(`/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}`)).change_request;
+    } catch {
+      break; // the read failed: print what the last read said
+    }
+  }
+  return cr;
+}
+
+/**
+ * The one line that says what happens to a change request next, and so what
+ * the agent does next. `null` for a closed request.
+ */
+function crOutcomeLine(cr: ChangeRequest): string | null {
+  const base = displayBranch(cr.base_ref);
+  if (cr.status === 'merged') {
+    return cr.merge_mode === 'auto' || cr.auto_merge?.status === 'merged'
+      ? `Merged automatically into ${base}.`
+      : `Merged into ${base}.`;
+  }
+  if (cr.status !== 'open') return null;
+  if (isChecking(cr)) return `Not merged yet. It is still being checked: run kortix cr show ${cr.number} again.`;
+  const held = cr.auto_merge?.status === 'held' ? cr.auto_merge : null;
+  const reason = held?.reason ? ` ${held.reason}` : '';
+  if (held?.retryable) return `Not merged yet.${reason} It is checked again on the next push.`;
+  if (held?.code && AUTHOR_FIXES.has(held.code)) return `Not merged.${reason} Fix it and push: the push checks it again.`;
+  return `Waits for a person to review and merge it.${reason}`;
+}
+
+function printOutcome(cr: ChangeRequest): void {
+  const line = crOutcomeLine(cr);
+  if (line) process.stdout.write(`  ${line}\n`);
+}
+
+/** What `--json` prints for one request, on `show` and on `open`. */
+async function crJsonPayload(ctx: NonNullable<Awaited<ReturnType<typeof resolveProjectContext>>>, cr: ChangeRequest) {
+  let merge_preview: ChangeRequestMergePreview | null = null;
+  if (cr.status === 'open') {
+    try {
+      merge_preview = await ctx.client.get<ChangeRequestMergePreview>(
+        `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge-preview`,
+      );
+    } catch {
+      merge_preview = null;
+    }
+  }
+  return { change_request: cr, merge_preview, url: await changeRequestWebUrl(ctx, cr.cr_id) };
+}
 
 function statusBadge(s: ChangeRequestStatus): string {
   if (s === 'open') return `${C.green}● open${C.reset}`;
@@ -262,28 +343,21 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
 async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Promise<number> {
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
-  const cr = await resolveCr(ctx, ref);
-  if (!cr) return 1;
+  const found = await resolveCr(ctx, ref);
+  if (!found) return 1;
+  const cr = await waitForCheck(ctx, found);
 
-  const url = await changeRequestWebUrl(ctx, cr.cr_id);
   if (json) {
-    let merge_preview: ChangeRequestMergePreview | null = null;
-    if (cr.status === 'open') {
-      try {
-        merge_preview = await ctx.client.get<ChangeRequestMergePreview>(
-          `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge-preview`,
-        );
-      } catch {
-        merge_preview = null;
-      }
-    }
-    emitJson({ change_request: cr, merge_preview, url });
+    emitJson(await crJsonPayload(ctx, cr));
     return 0;
   }
+  const url = await changeRequestWebUrl(ctx, cr.cr_id);
 
   process.stdout.write('\n');
   process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${cr.title}\n`);
-  process.stdout.write(`  ${statusBadge(cr.status)}\n\n`);
+  process.stdout.write(`  ${statusBadge(cr.status)}\n`);
+  printOutcome(cr);
+  process.stdout.write('\n');
   if (cr.description) {
     process.stdout.write(`  ${cr.description.replace(/\n/g, '\n  ')}\n\n`);
   }
@@ -323,7 +397,31 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   return 0;
 }
 
-async function crOpen(argv: string[], opts: CtxOpts): Promise<number> {
+/** The most tries of a create that answers 429 `CR_OPEN_BUSY`, and the most time they take together. */
+const OPEN_BUSY_TRIES = 3;
+const OPEN_BUSY_BUDGET_MS = 5_000;
+
+/**
+ * The create. A 429 `CR_OPEN_BUSY` (another create of this session holds its
+ * lock; the API wrote nothing) is sent again after the answer's `Retry-After`
+ * (1 s without one): at most 3 tries and 5 s in total. Then the last error
+ * goes to the caller.
+ */
+async function postOpen(client: ApiClient, path: string, body: Record<string, unknown>): Promise<ChangeRequest> {
+  const started = Date.now();
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await client.post<ChangeRequest>(path, body);
+    } catch (err) {
+      const busy = err instanceof ApiError && err.status === 429 && (err.body as { code?: unknown } | null)?.code === 'CR_OPEN_BUSY';
+      const wait = busy ? (err.retryAfterMs ?? 1_000) : null;
+      if (wait === null || attempt >= OPEN_BUSY_TRIES || Date.now() - started + wait > OPEN_BUSY_BUDGET_MS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+
+async function crOpen(argv: string[], opts: CtxOpts, json = false): Promise<number> {
   let headRef: string | undefined;
   let baseRef: string | undefined;
   let title: string | undefined;
@@ -361,22 +459,30 @@ async function crOpen(argv: string[], opts: CtxOpts): Promise<number> {
 
   let created: ChangeRequest;
   try {
-    created = await ctx.client.post<ChangeRequest>(
-      `/workspaces/${ctx.projectId}/change-requests`,
-      body,
-    );
+    created = await postOpen(ctx.client, `/workspaces/${ctx.projectId}/change-requests`, body);
   } catch (err) {
     return surfaceApiError(err);
   }
+  // 200 `updated: true`: this session's open request from the branch took the
+  // new title; no second request exists (project flag `change_request_lifecycle`).
+  // Read before the check reads below: a read of the request does not say it.
+  const updated = created.updated === true;
+  created = await waitForCheck(ctx, created);
 
-  process.stdout.write(
-    `\n  ${C.green}✓${C.reset} Opened ${C.bold}CR #${created.number}${C.reset}: ${created.title}\n`,
-  );
-  process.stdout.write(
-    `  ${C.dim}${displayBranch(created.head_ref)} → ${displayBranch(created.base_ref)}${C.reset}\n\n`,
-  );
-
-  process.stdout.write(`  ${await changeRequestWebUrl(ctx, created.cr_id)}\n\n`);
+  if (json) {
+    const payload = await crJsonPayload(ctx, created);
+    emitJson(updated ? { ...payload, change_request: { ...payload.change_request, updated: true } } : payload);
+  } else {
+    process.stdout.write(
+      `\n  ${C.green}✓${C.reset} ${updated ? 'Updated' : 'Opened'} ${C.bold}CR #${created.number}${C.reset}: ${created.title}\n`,
+    );
+    process.stdout.write(
+      `  ${C.dim}${displayBranch(created.head_ref)} → ${displayBranch(created.base_ref)}${C.reset}\n`,
+    );
+    printOutcome(created);
+    process.stdout.write('\n');
+    process.stdout.write(`  ${await changeRequestWebUrl(ctx, created.cr_id)}\n\n`);
+  }
 
   // A CR whose head tip equals base shows "No changes detected" in the
   // dashboard and can't be applied — by far the most common cause is a
@@ -514,12 +620,13 @@ async function crRequestChanges(argv: string[], opts: CtxOpts, json = false): Pr
     emitJson(resp);
     return 0;
   }
-  // `delivering` is the server saying it has an originating session to prompt.
-  // Delivery itself is fire-and-forget, so never claim the agent received it.
+  // `delivering` is the server saying it queued the note for the originating
+  // session. It is false when there is none, or when you may not prompt it.
+  // The agent reads it later, so never claim the agent received it.
   process.stdout.write(
     resp.delivering
       ? `${status.ok(`Delivering to the agent — it will revise ${C.bold}CR #${cr.number}${C.reset}`)}\n`
-      : `${status.ok(`Saved on ${C.bold}CR #${cr.number}${C.reset}`)} ${C.dim}(no originating session to deliver to)${C.reset}\n`,
+      : `${status.ok(`Saved on ${C.bold}CR #${cr.number}${C.reset}`)} ${C.dim}(not sent: no originating session you may prompt)${C.reset}\n`,
   );
   return 0;
 }

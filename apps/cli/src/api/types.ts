@@ -465,6 +465,22 @@ export interface ChangeRequest {
   merge_commit_sha: string | null;
   closed_at: string | null;
   closed_by: string | null;
+  /** `'auto'` when the request merged by itself. Absent on an older API. */
+  merge_mode?: 'manual' | 'auto';
+  /** What auto-merge did with a request an agent session opened. Absent when it
+   *  did not run (flag off, a person opened it) and on an older API. */
+  auto_merge?: {
+    /** `checking`: a check of the request is running now; `code` and `reason` are null. */
+    status: 'merged' | 'held' | 'checking';
+    code: string | null;
+    reason: string | null;
+    /** A hold that is checked again on the next push, not a hold for a person. */
+    retryable?: boolean;
+  };
+  /** Only in the create answer: `true` (HTTP 200) when the session's open
+   *  request from the same branch into the same base took the new title
+   *  instead of a second request being written. Absent on an older API. */
+  updated?: boolean;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;

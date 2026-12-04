@@ -16,6 +16,8 @@
 // round-trip; see its own comment for why it is not just a /scope call.
 
 import { createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import type { AppEnv } from '../../types';
 import { projectSecrets } from '@kortix/db';
 import { GrantSecretToAgentInputSchema, GrantSecretToAgentResultSchema } from '@kortix/api-contract';
 import { and, eq, isNull, or } from 'drizzle-orm';
@@ -32,12 +34,15 @@ import {
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { PROJECT_ACTIONS } from '../../iam';
-import { assertNoGrantEscalation, changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
 import { isValidIdentifier } from '../secrets';
 import { commitManifest, loadManifestForEdit } from '../lib/triggers';
+import { rethrowConfigVolumeUnavailable } from '../config-source';
 import { propagateProjectSecretsToActiveSandboxes } from '../lib/sandbox-env-sync';
 import { eagerlyProvisionAgentIdentities, type AgentIdentity } from '../../accounts/iam/custom-roles';
 import { listAgentServiceAccounts } from '../../repositories/service-accounts';
@@ -81,6 +86,28 @@ function pushGrantChange(projectId: string): void {
       error: err instanceof Error ? err.message : String(err),
     });
   });
+}
+
+/** True when the caller's agent scope hides `agentName` (the rule the file routes apply). */
+async function agentHiddenFrom(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+  agentName: string,
+): Promise<boolean> {
+  const hidden = await hiddenResourcesForRequest({
+    userId: loaded.userId,
+    accountId: loaded.row.accountId,
+    projectId,
+    actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+    row: loaded.row,
+  });
+  return hidden?.agent(agentName) ?? false;
+}
+
+/** The 404 body for an agent the manifest does not declare, as `applyAgentScopeV2` words it. */
+function agentNotFoundBody(manifest: { path?: string | null }, agentName: string) {
+  return { error: `No agent "${agentName}" declared in ${manifest.path || 'kortix.yaml'}`, code: 'agent_not_found' as const };
 }
 
 export function registerAgentScopeRoutes(): void {
@@ -165,6 +192,7 @@ export function registerAgentScopeRoutes(): void {
         manifest = await loadManifestForEdit(loaded.row);
       } catch (e) {
         rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -172,6 +200,8 @@ export function registerAgentScopeRoutes(): void {
       }
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
+      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
+      if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 
@@ -364,6 +394,7 @@ export function registerAgentScopeRoutes(): void {
         manifest = await loadManifestForEdit(loaded.row);
       } catch (e) {
         rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -383,6 +414,8 @@ export function registerAgentScopeRoutes(): void {
           .where(eq(projectSecrets.projectId, projectId))
       ).map((row) => row.identifier);
 
+      // An agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
+      if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_grant', ...boundedIssues(applied.issues) }, 400);

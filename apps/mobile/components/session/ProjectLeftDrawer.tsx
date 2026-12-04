@@ -495,9 +495,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // drawer under the loader. Pinned waits too: it lands above every row, and
   // arriving later it would push the list down under the finger.
   // Shared and Automated wait too once the drawer wants them: their rows feed
-  // Needs you at the top, so a late answer would push the list down.
+  // Needs you at the top, so a late answer would push the list down. A read
+  // paused offline does not hold the drawer: it may wait for a network for good.
+  const sideFirstRead = (query: typeof shared) => query.isPending && query.fetchStatus !== 'paused';
   const sessionsLoading =
-    projectSessionsPending || pinned.isPending || (sidesWanted && (shared.isPending || automated.isPending));
+    projectSessionsPending || pinned.isPending || (sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
   // A side section with no row to show has no header, so no Show more: when
   // its loaded rows all sit in an earlier section or in Needs you and it has
   // a next page, read on once on its own (the same bounded read).

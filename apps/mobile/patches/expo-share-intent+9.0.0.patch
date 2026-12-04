@@ -19,13 +19,15 @@ diff --git a/node_modules/expo-share-intent/android/src/main/java/expo/modules/s
 index ff5b100..781c282 100644
 --- a/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
 +++ b/node_modules/expo-share-intent/android/src/main/java/expo/modules/shareintent/ExpoShareIntentModule.kt
-@@ -122,7 +122,8 @@ class ExpoShareIntentModule : Module() {
+@@ -122,7 +122,10 @@ class ExpoShareIntentModule : Module() {
                  return
              }
              if (intent.type == null) return
 -            if (intent.type!!.startsWith("text/plain")) {
-+            // A shared .txt file is text/plain too: a stream extra makes it a file.
-+            if (intent.type!!.startsWith("text/plain") && !intent.hasExtra(Intent.EXTRA_STREAM)) {
++            // A shared .txt file is text/plain too: a non-null stream makes it a file.
++            val hasStream = intent.parcelable<Uri>(Intent.EXTRA_STREAM) != null ||
++                intent.parcelableArrayList<Uri>(Intent.EXTRA_STREAM)?.isNotEmpty() == true
++            if (intent.type!!.startsWith("text/plain") && !hasStream) {
                  // text / urls
                  if (intent.action == Intent.ACTION_SEND) {
                      notifyShareIntent(mapOf(

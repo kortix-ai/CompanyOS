@@ -31,7 +31,12 @@ export async function migrateProjectGit(input: {
       token = (await createInstallationToken(input.installationId, [parsed.repo])).token;
     } catch { throw new GitMigrationCopyError('Could not authorize GitHub App repository grant'); }
   }
-  if (!token && !input.connectionId) throw new GitMigrationCopyError('A Git provider connection is required');
+  // Resolve before the transaction: an OAuth refresh rotates the provider's
+  // refresh token, and a refused migration must not roll back the stored one.
+  if (input.connectionId) token = await resolveGitHostingCredential({ projectId: input.projectId, accountId: input.accountId,
+    provider: input.provider, connectionId: input.connectionId });
+  if (!token) throw new GitMigrationCopyError('A Git provider connection is required');
+  const credentialToken = token;
   const result = await withDbTransaction(async () => {
     // One migration pins one DB connection while Git transfers. Bound both the
     // quiet transaction and each DB statement; the whole transfer caps at 70 s.
@@ -41,16 +46,12 @@ export async function migrateProjectGit(input: {
     if (!locked[0]?.locked) throw new RepositoryChangedError('Repository has concurrent writers; retry later');
     const [project] = await db.select().from(projectsView).where(eq(projectsView.projectId, input.projectId)).for('update');
     if (!project || project.accountId !== input.accountId || project.status !== 'active') throw new RepositoryChangedError('Project is no longer available');
-    let credentialToken = token;
     if (input.connectionId) {
       const [sourceConnection] = await db.select({ id: connectorConnections.connectionId }).from(connectorConnections)
         .where(and(eq(connectorConnections.connectionId, input.connectionId), eq(connectorConnections.projectId, input.projectId),
-          eq(connectorConnections.accountId, input.accountId))).for('update');
+          eq(connectorConnections.accountId, input.accountId), eq(connectorConnections.status, 'active'))).for('update');
       if (!sourceConnection) throw new RepositoryChangedError('Git provider connection is no longer available');
-      credentialToken = await resolveGitHostingCredential({ projectId: input.projectId, accountId: input.accountId,
-        provider: input.provider, connectionId: input.connectionId });
     }
-    if (!credentialToken) throw new GitMigrationCopyError('A Git provider connection is required');
     const connection = await getProjectGitConnection(input.projectId);
     if (project.repoUrl === repoUrl && connection?.provider === input.provider && !connection.managed) return { project, connection };
     if (project.repoUrl !== input.expectedRepoUrl) throw new RepositoryChangedError('Project repository changed; reload and retry');

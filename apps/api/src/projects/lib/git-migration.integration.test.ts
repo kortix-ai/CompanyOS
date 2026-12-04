@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import { accounts, changeRequests, projectGitConnections, projectSessions } from '@kortix/db';
+import { accounts, changeRequests, connectorConnections, connectors, projectGitConnections, projectSessions } from '@kortix/db';
 import { sessionUsesCurrentRepository } from './repository-generation';
 import { eq } from 'drizzle-orm';
 import { db } from '../../shared/db';
@@ -27,11 +27,18 @@ let writable = true;
 const realHosting = await import('../git-hosting');
 mock.module('../git-hosting', () => ({ ...realHosting,
   gitHostingRepository: async () => ({ writable }),
+  // Like the real resolver, an OAuth refresh stores the rotated token in its own transaction.
+  resolveGitHostingCredential: async () => {
+    await db.transaction(tx => tx.update(accounts).set({ name: 'rotated refresh token' }).where(eq(accounts.accountId, accountId)));
+    return 'oauth-access-token';
+  },
 }));
 const { migrateProjectGit } = await import('./git-migration');
 const input = { projectId, accountId, actorId, provider: 'gitlab' as const,
   repoUrl: newUrl, expectedRepoUrl: oldUrl, token: 'test-secret-token' };
 async function cleanup() {
+  await db.delete(connectorConnections).where(eq(connectorConnections.projectId, projectId));
+  await db.delete(connectors).where(eq(connectors.projectId, projectId));
   await deleteProjectRows(eq(projectsView.projectId, projectId));
   await db.delete(accounts).where(eq(accounts.accountId, accountId));
 }
@@ -107,4 +114,18 @@ test('a credential that cannot push is refused before any copy or cutover, even 
   const [connection] = await db.select().from(projectGitConnections).where(eq(projectGitConnections.projectId, projectId));
   expect(project?.repoUrl).toBe(oldUrl);
   expect(connection?.managed).toBe(true);
+});
+
+test('an OAuth refresh made while resolving the credential is kept when the migration is refused', async () => {
+  const connectorId = '00000000-0000-4000-a000-000000005496';
+  const connectionId = '00000000-0000-4000-a000-000000005497';
+  await db.insert(connectors).values({ connectorId, projectId, accountId, slug: 'git-hosting-gitlab', name: 'Git hosting', providerType: 'http',
+    config: { baseUrl: 'https://gitlab.com/api/v4', gitHostingProvider: 'gitlab' } });
+  await db.insert(connectorConnections).values({ connectionId, connectorId, projectId, accountId, ownerType: 'project', label: 'Git hosting', status: 'active' });
+  await db.insert(projectSessions).values({ sessionId: '00000000-0000-4000-a000-000000005498',
+    accountId, projectId, branchName: 'session', status: 'running' });
+  await expect(migrateProjectGit({ ...input, token: undefined, connectionId })).rejects.toThrow('Stop active sessions');
+  const [account] = await db.select({ name: accounts.name }).from(accounts).where(eq(accounts.accountId, accountId));
+  expect(account?.name).toBe('rotated refresh token');
+  expect(copies).toBe(0);
 });

@@ -8,7 +8,8 @@ import type { GitHostBackend, UpstreamGit, SeedFile } from './git-backends';
 import { gitHostingRepositories, gitHostingRepository, resolveGitHostingCredential } from './git-hosting';
 import { resolveCanonicalWorkspace } from '../workspaces/resolve';
 import { connectorConnections } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { HTTPException } from 'hono/http-exception';
 import { db, withDbTransaction } from '../shared/db';
 import { accountRoleFor } from '../iam/read-models';
 import { getAccountMembership } from './lib/user-identity';
@@ -154,9 +155,12 @@ export async function prepareOwnGit(value: unknown, userId: string, authorizeSou
       provider: source.provider,
       delegationDenial: async (targetAccount, targetRole) => ownGitDelegationDenial(workspace.accountId, sourceRole ?? '', targetAccount, targetAccount && targetAccount !== workspace.accountId ? (await accountRoleFor(targetAccount, userId)) ?? '' : targetRole),
       async bind(write) {
+        // Refresh outside the transaction: a failed bind must not roll back a rotated refresh token.
+        token = await credential();
         await withDbTransaction(async () => {
-          await db.select({ id: connectorConnections.connectionId }).from(connectorConnections).where(eq(connectorConnections.connectionId, source.connection_id)).for('update');
-          token = await credential();
+          const [live] = await db.select({ id: connectorConnections.connectionId }).from(connectorConnections)
+            .where(and(eq(connectorConnections.connectionId, source.connection_id), eq(connectorConnections.status, 'active'))).for('update');
+          if (!live) throw new HTTPException(404, { message: 'Git hosting connection not found' });
           await write();
         });
       },

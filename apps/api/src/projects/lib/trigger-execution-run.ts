@@ -123,8 +123,8 @@ async function connectorFailureAlerts(projectId: string, key: string): Promise<b
  * names it (a replay's run names the event of the run it replays, not its own
  * `trigger.fired_manually`). Every handler, whatever its source, reacts to a
  * private event only when it may read it (`privateEventRefusal`): a private
- * App's events and a private session's change request reach their owner's
- * handlers, never a kortix.yaml one. A stored reference is rebuilt into the
+ * session's events reach its owner's handlers; the workspace's own App
+ * events also reach its kortix.yaml handlers. A stored reference is rebuilt into the
  * source's payload from the event.
  */
 async function matchedRunEvent(

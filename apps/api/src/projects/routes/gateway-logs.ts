@@ -11,8 +11,13 @@ import { projectReadView } from '../lib/project-read-view';
 import { splitLlmSpend } from '../../shared/llm-spend';
 import { normalizeString } from '../lib/serializers';
 import { sessionTitleFromMetadata } from '../lib/session-title-placeholder';
+import { sessionsClosedTo } from '../lib/private-work';
+import { callerKortixSessionId } from '../../middleware/caller-session';
+import type { Context } from 'hono';
 import { classifyGatewayLogReference } from './gateway-log-reference';
 import { workspaceIdParam } from '../../shared/route-params';
+
+type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
 const LIST_LIMIT_DEFAULT = 50;
 const LIST_LIMIT_MAX = 100;
@@ -121,14 +126,34 @@ function serializeLogRow(r: Record<string, any>) {
   };
 }
 
-/** Titles of the sessions a page of logs names, in one read. A deleted session has none. */
-async function sessionTitles(projectId: string, sessionIds: (string | null | undefined)[]) {
+/**
+ * Titles of the sessions a page of logs names, in one read. A deleted session
+ * has none, and neither has one closed to the reader (another person's private
+ * session, a private channel's thread): the full view reads its spend, never
+ * its name, unless the account's owner turned on session oversight.
+ */
+async function sessionTitles(
+  c: Context,
+  loaded: LoadedProject,
+  full: boolean,
+  sessionIds: (string | null | undefined)[],
+) {
   const ids = [...new Set(sessionIds.filter((id): id is string => !!id))];
   if (ids.length === 0) return new Map<string, string | null>();
+  const { projectId, accountId } = loaded.row;
+  const closed = await sessionsClosedTo({
+    projectId,
+    accountId,
+    reader: { userId: loaded.userId, bound: callerKortixSessionId(c) },
+    canManageProject: full,
+    sessionIds: ids,
+  });
+  const open = ids.filter((id) => !closed.has(id));
+  if (open.length === 0) return new Map<string, string | null>();
   const rows = await db
     .select({ sessionId: projectSessions.sessionId, metadata: projectSessions.metadata })
     .from(projectSessions)
-    .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, ids)));
+    .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, open)));
   return new Map(rows.map((row) => [row.sessionId, sessionTitleFromMetadata(row.metadata)]));
 }
 
@@ -257,7 +282,7 @@ export function registerGatewayLogsRoutes(): void {
 
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
-      const titles = await sessionTitles(projectId, page.map((row) => row.sessionId));
+      const titles = await sessionTitles(c, loaded, view.full, page.map((row) => row.sessionId));
       return c.json({
         logs: page.map((row) => ({
           ...serializeLogRow(row),
@@ -344,7 +369,7 @@ export function registerGatewayLogsRoutes(): void {
         list.filter((row) => row.g_model === 1 && row.g_provider === 1 && row.g_error === 1 && row.session_id),
         (row) => Number(row.count),
       );
-      const titles = await sessionTitles(projectId, sessionRows.map((row) => row.session_id));
+      const titles = await sessionTitles(c, loaded, view.full, sessionRows.map((row) => row.session_id));
       return c.json({
         window_hours: hours,
         models: values((row) => row.model, (row) => row.g_model === 0),
@@ -408,13 +433,15 @@ export function registerGatewayLogsRoutes(): void {
         return c.json({ error: 'Not found' }, 404);
       }
 
-      const titles = await sessionTitles(projectId, [row.sessionId]);
+      const titles = await sessionTitles(c, loaded, view.full, [row.sessionId]);
+      // A session closed to the reader keeps its spend, never its content.
+      const closed = row.sessionId !== null && !titles.has(row.sessionId);
       return c.json({
         ...serializeLogRow(row),
         session_title: row.sessionId ? (titles.get(row.sessionId) ?? null) : null,
         candidates_tried: row.candidatesTried ?? [],
-        request: row.request ?? null,
-        response: row.response ?? null,
+        request: closed ? null : (row.request ?? null),
+        response: closed ? null : (row.response ?? null),
         metadata: row.metadata ?? {},
       });
     },

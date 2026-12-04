@@ -3,7 +3,7 @@
  * endpoint, and the per-session reconstruction timeline.
  */
 
-import { redactHiddenChannelAuditRows } from '../../shared/space-access';
+import { redactPrivateAuditRows } from '../lib/private-work';
 import { RuntimeAuditBatchSchema } from '@kortix/api-contract/runtime-relay';
 import { auditCredentialNames } from '../../shared/audit-credential-names';
 import { createRoute, z } from '@hono/zod-openapi';
@@ -458,8 +458,9 @@ export function registerProjectAuditRoutes(): void {
   // GET /v1/projects/:projectId/audit
   // Canonical project slice. It returns the same event contract and cursor as
   // the account log, with project_id bound server-side to the authorized project.
-  // This aggregate oversight surface can include private-session metadata, so it
-  // requires the project-members management capability instead of session read.
+  // It names other people's sessions, so it requires the project-members
+  // management capability instead of session read. The content of a session
+  // closed to the reader is blanked (`redactPrivateAuditRows`).
   projectsApp.openapi(
     createRoute({
       method: 'get',
@@ -553,8 +554,8 @@ export function registerProjectAuditRoutes(): void {
       const hasMore = fetched.length > limit;
       const page = hasMore ? fetched.slice(0, limit) : fetched;
       const last = page.at(-1);
-      // A private channel's threads the manager is not in: metadata only.
-      const rows = await redactHiddenChannelAuditRows(
+      // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
+      const rows = await redactPrivateAuditRows(
         page,
         { userId: loaded.userId, bound: callerKortixSessionId(c) },
         { searching: Boolean(c.req.query('q')?.trim()) },

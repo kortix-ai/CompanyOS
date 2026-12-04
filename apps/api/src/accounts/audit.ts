@@ -13,7 +13,7 @@
 //   - DELETE /:accountId/audit/webhooks/:id
 
 import { callerKortixSessionId } from '../middleware/caller-session';
-import { redactHiddenChannelAuditRows } from '../shared/space-access';
+import { redactPrivateAuditRows } from '../projects/surface';
 import { createRoute, z } from '@hono/zod-openapi';
 import { auditEventsAll, auditWebhookDeliveries, auditWebhooks } from '@kortix/db';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
@@ -233,8 +233,8 @@ auditRouter.openapi(
     const fetchedPage = hasMore ? rows.slice(0, limit) : rows;
     const last = fetchedPage[fetchedPage.length - 1];
     const nextCursor = hasMore && last ? `${last.occurredAt.toISOString()}|${last.eventId}` : null;
-    // A private channel's threads the reader is not in: metadata only.
-    const page = await redactHiddenChannelAuditRows(
+    // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
+    const page = await redactPrivateAuditRows(
       fetchedPage,
       { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
       { searching: Boolean(q) },
@@ -527,7 +527,7 @@ auditRouter.openapi(
         },
       },
     );
-    const rows = await redactHiddenChannelAuditRows(
+    const rows = await redactPrivateAuditRows(
       page.rows,
       { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
       { searching: Boolean(q) },

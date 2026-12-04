@@ -11,8 +11,8 @@
  *   other sandbox providers are refused (platform/services/session-sandbox.ts).
  *
  * Refused while on:
- * - Composio and Pipedream connectors: they hold the customer's account
- *   tokens and run in the United States (decision 2026-12-04). Native
+ * - Composio connectors: Composio holds the customer's account
+ *   tokens and runs in the United States (decision 2026-12-04). Native
  *   connectors that call their service directly still work.
  *
  * Still works while on, through services in the United States (decisions
@@ -38,7 +38,7 @@
  * Turning the switch on is refused while the account still uses a non-EU
  * part that a refusal at use time would not stop: Files in a non-EU region,
  * session sandboxes or /workspace volumes outside the EU (they hold workspace
- * data, and the session's next box starts there), and Composio or Pipedream
+ * data, and the session's next box starts there), and Composio
  * connections (their events arrive on their own).
  *
  * A new workspace can start with the switch on: `data_boundary: 'eu'` on its
@@ -46,7 +46,7 @@
  * Files or sandbox, so nothing can block it.
  */
 import { connectorConnections, connectors, drives, projectGitConnections, projectSessions, sessionSandboxes } from '@kortix/db';
-import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
 import { db } from '../shared/db';
@@ -253,23 +253,23 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
     });
   }
 
-  // Composio and Pipedream deliver connector events (triggers) on their own,
+  // Composio delivers connector events (triggers) on its own,
   // so a refusal at call time does not stop them: the connection must go.
   const thirdPartyConnections = await db
-    .select({ name: connectors.name, provider: connectors.providerType })
+    .select({ name: connectors.name })
     .from(connectorConnections)
     .innerJoin(connectors, eq(connectors.connectorId, connectorConnections.connectorId))
     .where(
       and(
         eq(connectors.accountId, accountId),
-        inArray(connectors.providerType, ['composio', 'pipedream']),
+        eq(connectors.providerType, 'composio'),
         ne(connectorConnections.status, 'revoked'),
       ),
     );
-  for (const connection of new Map(thirdPartyConnections.map((c) => [c.name, c])).values()) {
+  for (const name of new Set(thirdPartyConnections.map((c) => c.name))) {
     blockers.push({
       id: 'connector',
-      message: `The connector "${await connectorDisplayName(connection.name)}" is connected through ${connection.provider === 'composio' ? 'Composio' : 'Pipedream'}, which runs outside the EU. Disconnect it first.`,
+      message: `The connector "${await connectorDisplayName(name)}" is connected through Composio, which runs outside the EU. Disconnect it first.`,
     });
   }
 
@@ -329,7 +329,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
     },
     {
       id: 'connectors',
-      name: 'Composio and Pipedream connectors',
+      name: 'Composio connectors',
       state: off ? 'open' : 'blocked',
       detail: off ? 'Run in the United States.' : 'Refused. Native connectors still work: they call their service directly.',
     },

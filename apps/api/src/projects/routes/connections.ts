@@ -421,8 +421,8 @@ export function registerConnectionsRoutes(): void {
           409,
         );
       }
-      // Composio and Pipedream run in the United States (accounts/data-boundary.ts).
-      if (connector.providerType === 'composio' || connector.providerType === 'pipedream') {
+      // Composio runs in the United States (accounts/data-boundary.ts).
+      if (connector.providerType === 'composio') {
         await assertNoAccountDataBoundary(loaded.row.accountId, 'connectors');
       }
       // No connector-level gate: every connector can hold both a shared project
@@ -543,8 +543,8 @@ export function registerConnectionsRoutes(): void {
           409,
         );
       }
-      // Composio and Pipedream run in the United States (accounts/data-boundary.ts).
-      if (connector.providerType === 'composio' || connector.providerType === 'pipedream') {
+      // Composio runs in the United States (accounts/data-boundary.ts).
+      if (connector.providerType === 'composio') {
         await assertNoAccountDataBoundary(loaded.row.accountId, 'connectors');
       }
       const normalizedOwnerId = ownerType === 'project' ? null : ownerId;

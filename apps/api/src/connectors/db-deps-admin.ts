@@ -43,6 +43,7 @@ import {
   baseUrlOf,
   channelPlatform,
   headersOf,
+  isRetiredProvider,
   loadConnectorPoliciesFor,
   loadConnectorPolicySetFor,
   policiesOfStoredSet,
@@ -379,7 +380,7 @@ export async function getConnectorConfig(
     .from(connectors)
     .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
     .limit(1);
-  if (!row) return null;
+  if (!row || isRetiredProvider(row.providerType)) return null;
   const cfg = (row.config ?? {}) as Record<string, any>;
   const { auth } = authOf(row);
   return {

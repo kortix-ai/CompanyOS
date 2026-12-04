@@ -215,7 +215,6 @@ export async function listCatalog(
         path: a.path,
         description: a.description,
         risk: a.risk as Risk,
-        bindingKind: (a.binding as { kind?: string } | null)?.kind ?? null,
       }),
     }));
     // The same set layer the gateway applies: the catalog never advertises a

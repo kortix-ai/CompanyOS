@@ -100,7 +100,7 @@ function connectorPlatform(config: Record<string, unknown>): string | null {
 }
 
 function connectorRequiresAuthorization(connector: ConnectorRequirementRow): boolean {
-  if (connector.providerType === 'pipedream' || connector.providerType === 'channel') return true;
+  if (connector.providerType === 'channel') return true;
   const auth = connector.config.auth;
   if (!auth || typeof auth !== 'object') return false;
   return (auth as Record<string, unknown>).type !== 'none';

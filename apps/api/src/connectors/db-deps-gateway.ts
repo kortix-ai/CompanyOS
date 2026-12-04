@@ -61,7 +61,6 @@ import { CredentialNotSharedError } from './gateway';
 import type { ExecutionRecord, GatewayAction, GatewayConnector, GatewayDeps, HeldApprovalVerdict } from './gateway';
 import { HELD_RUN_CEILING_MS, sealHeldInput } from './held-call-store';
 import { graphToken } from '../channels/teams-auth';
-import { runPipedreamAction, runPipedreamProxy } from './pipedream';
 import type { ConnectorPrincipal } from './router-contract';
 import { closestActionPaths } from './action-suggest';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
@@ -77,6 +76,7 @@ import {
   composioConnectedAccountId,
   composioConnectionIsNoAuth,
   headersOf,
+  isRetiredProvider,
   loadConnectorPoliciesFor,
   loadConnectorPolicySetFor,
   loadDefaultModeFor,
@@ -324,7 +324,8 @@ export function toGatewayConnector(
     label?: string;
     ownerType?: ConnectionOwnerType;
   } | null,
-): GatewayConnector {
+): GatewayConnector | null {
+  if (isRetiredProvider(row.providerType)) return null;
   const { auth, hasAuth: configuredHasAuth } = authOf(row);
   const hasAuth = row.providerType === 'composio'
     ? !composioConnectionIsNoAuth(connection?.metadata)
@@ -463,6 +464,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       const connection = await resolveActiveConnectorConnection(principal, row);
       if (!connection) return null;
       const connector = toGatewayConnector(row, connection);
+      if (!connector) return null;
       if (row.providerType === 'computer') {
         const [machine] = await db
           .select({ tunnelId: connectorConnections.tunnelId })
@@ -642,13 +644,12 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         path: a.path,
         relPath: a.path,
         inputSchema: a.inputSchema ?? null,
-        // Composio and Pipedream store a fallback `write`; the reviewed
-        // classifier decides for them (action-risk.ts).
+        // Composio stores a fallback `write`; the reviewed
+        // classifier decides for it (action-risk.ts).
         risk: unannotatedActionRisk(providerType, {
           path: a.path,
           description: a.description,
           risk: a.risk as Risk,
-          bindingKind: (a.binding as { kind?: string } | null)?.kind ?? null,
         }),
         binding: a.binding as unknown as ActionBinding,
       } satisfies GatewayAction;
@@ -827,10 +828,6 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     isPendingApprovalExecution: isPendingApprovalExecution,
     verifyHeldApproval,
     findOpenHeldExecution,
-    executePipedream: ({ projectId, connectorSlug, app, actionKey, args, accountId, userId }) =>
-      runPipedreamAction(projectId, connectorSlug, app, actionKey, args, accountId, userId),
-    executePipedreamProxy: ({ projectId, connectorSlug, args, accountId, userId }) =>
-      runPipedreamProxy(projectId, connectorSlug, args, accountId, userId),
     // Computer connectors relay to the resolved account's machine through the
     // shared tunnel RPC core (wire permission → relay → audit).
     executeComputerCall,

@@ -124,6 +124,25 @@ export function ownGitDelegationDenial(sourceAccount: string, sourceRole: string
   return { status: 403, body: { error: 'Owner role on both workspaces required to share a Git sign-in across workspaces', code: 'git_delegation_owner_required' } };
 }
 
+const SOURCE_CLOSING = 'The source workspace is being deleted. Choose a Git sign-in from another workspace.';
+
+/**
+ * Call inside the bind's transaction. Locks the source connection, then reads
+ * the source workspace again. Every close path (closeWorkspace, an account
+ * deletion request, a legacy project archive) locks the source project's
+ * connections in the transaction that marks it closing, so a close that
+ * commits first is seen here, and a close that runs after this lock waits and
+ * then sees the new dependency (409). No project-row lock: archiveProjectRow
+ * locks connections before the project row, so one could deadlock.
+ */
+export async function lockOwnGitSource(source: { workspaceId: string; projectId: string; connectionId: string }): Promise<void> {
+  const [live] = await db.select({ id: connectorConnections.connectionId }).from(connectorConnections)
+    .where(and(eq(connectorConnections.connectionId, source.connectionId), eq(connectorConnections.status, 'active'))).for('update');
+  if (!live) throw new HTTPException(404, { message: 'Git hosting connection not found' });
+  const current = await resolveCanonicalWorkspace(source.workspaceId);
+  if (current?.projectId !== source.projectId || current.lifecycle === 'closing') throw new HTTPException(409, { message: SOURCE_CLOSING });
+}
+
 export interface PreparedOwnGit {
   provider: OwnGitSource['provider'];
   backend: GitHostBackend;
@@ -142,6 +161,7 @@ export async function prepareOwnGit(value: unknown, userId: string, authorizeSou
   if (!workspace?.projectId || !membership || !['owner', 'admin'].includes(membership.accountRole) || !(await authorizeSource(workspace.accountId, workspace.projectId))) {
     return { result: { status: 403, body: { error: 'Owner or admin of the source workspace required' } } };
   }
+  if (workspace.lifecycle === 'closing') return { result: { status: 409, body: { error: SOURCE_CLOSING } } };
   try {
     const sourceRole = await accountRoleFor(workspace.accountId, userId);
     const credential = () => resolveGitHostingCredential({ projectId: sourceProjectId, accountId: workspace.accountId, provider: source.provider, connectionId: source.connection_id });
@@ -158,9 +178,7 @@ export async function prepareOwnGit(value: unknown, userId: string, authorizeSou
         // Refresh outside the transaction: a failed bind must not roll back a rotated refresh token.
         token = await credential();
         await withDbTransaction(async () => {
-          const [live] = await db.select({ id: connectorConnections.connectionId }).from(connectorConnections)
-            .where(and(eq(connectorConnections.connectionId, source.connection_id), eq(connectorConnections.status, 'active'))).for('update');
-          if (!live) throw new HTTPException(404, { message: 'Git hosting connection not found' });
+          await lockOwnGitSource({ workspaceId: source.source_workspace_id, projectId: sourceProjectId, connectionId: source.connection_id });
           await write();
         });
       },

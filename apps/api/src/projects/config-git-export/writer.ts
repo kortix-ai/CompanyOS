@@ -214,8 +214,10 @@ function pathspecChunks(paths: readonly string[]): string[][] {
   return chunks;
 }
 
-/** One `ls-tree -r -z` entry. */
+/** One `ls-tree -z` entry (with or without `-r`). */
 const LS_TREE_ENTRY = /^(\d+) \w+ ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t([\s\S]+)$/;
+/** The mode `ls-tree` prints for a folder. */
+const FOLDER_MODE = '040000';
 
 /** The entries of `treeish` at or under `paths` (literal pathspecs, in chunks), by path. */
 async function listTreeAt(repoPath: string, treeish: string, paths: readonly string[]): Promise<Map<string, { mode: string; sha: string }>> {
@@ -241,7 +243,56 @@ export async function filesUnder(target: ExportTarget, commit: string | null, pa
   return [...(await listTreeAt(target.repoPath, commit, paths)).keys()];
 }
 
-/** A built commit: its sha, how many writes git did not keep, and how many were left out because the parent holds a folder at their path. */
+/**
+ * The paths of `paths` where `commit` holds an entry that is not a folder (a
+ * file, a symlink or a gitlink): `ls-tree` without `-r`, so no listing holds
+ * what a folder holds, and a large repository folder never passes the output
+ * cap of one git call. One call per path depth (in chunks): a call that
+ * names a path and a path under it lists every entry of the first one. Empty
+ * for no commit.
+ */
+export async function entriesAt(target: ExportTarget, commit: string | null, paths: readonly string[]): Promise<string[]> {
+  if (!commit || paths.length === 0) return [];
+  const byDepth = new Map<number, string[]>();
+  for (const path of new Set(paths)) {
+    const depth = path.split('/').length;
+    const level = byDepth.get(depth);
+    if (level) level.push(path);
+    else byDepth.set(depth, [path]);
+  }
+  const found: string[] = [];
+  for (const level of byDepth.values()) {
+    const wanted = new Set(level);
+    for (const chunk of pathspecChunks(level)) {
+      const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', commit, '--', ...chunk], target.repoPath);
+      if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the export tree failed');
+      for (const record of listed.stdout.split('\0')) {
+        const match = LS_TREE_ENTRY.exec(record);
+        if (match && match[1] !== FOLDER_MODE && wanted.has(match[3]!)) found.push(match[3]!);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The index of the first of sorted `paths` at or after `key` (`paths.length`
+ * when none is). The paths that start with a prefix are one run of sorted
+ * paths, from that index: the paths under a folder are found with no folder
+ * of any path built.
+ */
+function firstAtOrAfter(paths: readonly string[], key: string): number {
+  let low = 0;
+  let high = paths.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (paths[middle]! < key) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+/** A built commit: its sha, how many writes git did not keep, and how many were left out because the parent holds a branch entry the commit keeps at their path or at a folder of it. */
 export interface BuiltCommit {
   sha: string;
   dropped: number;
@@ -253,22 +304,65 @@ export interface BuiltCommit {
  * commit does not remove. Git would replace that folder with the file and
  * drop every file under it, so such a write is left out and the folder
  * stays. A folder whose every file the commit removes takes the file (a
- * folder that became a file).
+ * folder that became a file). A write is over a folder when a file that
+ * stays starts with the write's path and `/`: one search of the sorted files
+ * per write ({@link firstAtOrAfter}).
  */
 async function writesOverFolders(repoPath: string, parent: string, commit: ExportCommit): Promise<Set<string>> {
-  const writes = new Set(commit.writes.map((file) => file.path));
+  const writes = commit.writes.map((file) => file.path);
+  const written = new Set(writes);
   const removes = new Set(commit.deletes);
-  const over = new Set<string>();
-  for (const path of (await listTreeAt(repoPath, parent, [...writes])).keys()) {
-    if (writes.has(path) || removes.has(path)) continue;
-    // A file under a written path: that path is a folder of the parent.
-    const segments = path.split('/');
-    for (let i = 1; i < segments.length; i++) {
-      const folder = segments.slice(0, i).join('/');
-      if (writes.has(folder)) over.add(folder);
-    }
+  // The parent's files at or under the written paths that stay: each one that is not at a written path is under one.
+  const staying = [...(await listTreeAt(repoPath, parent, writes)).keys()].filter((path) => !written.has(path) && !removes.has(path)).sort();
+  return new Set(writes.filter((path) => staying[firstAtOrAfter(staying, `${path}/`)]?.startsWith(`${path}/`)));
+}
+
+/**
+ * The writes under a branch entry the built tree lost: a path the parent
+ * holds as a file, a symlink or a gitlink, that the commit does not remove,
+ * and that git replaced with the folder of a write (`update-index` replaces
+ * an entry a write conflicts with). That is a folder of the version where the
+ * branch holds an entry the volume never held: the commit removes only paths
+ * the volume held. An entry the commit removes gives way to the folder (a
+ * file that became a folder). Read from the comparison of the built tree
+ * with its parent (`D`), so no folder of a written path is listed or built:
+ * one search of the sorted writes per lost entry ({@link firstAtOrAfter}).
+ */
+function writesUnderLost(changes: ReadonlyArray<{ status: string; path: string }>, writes: readonly ExportFile[], removed: ReadonlySet<string>): Set<string> {
+  const lost = changes.filter((change) => change.status === 'D' && !removed.has(change.path));
+  if (lost.length === 0) return new Set();
+  const sorted = writes.map((file) => file.path).sort();
+  const under = new Set<string>();
+  for (const { path } of lost) {
+    const prefix = `${path}/`;
+    for (let i = firstAtOrAfter(sorted, prefix); i < sorted.length && sorted[i]!.startsWith(prefix); i++) under.add(sorted[i]!);
   }
-  return over;
+  return under;
+}
+
+/**
+ * The tree of `parent` (empty for none) with `deletes` and `writes` spliced
+ * in through the throwaway index of `indexEnv`, in one `update-index
+ * --index-info`. `blobs[i]` is the blob of `writes[i]`.
+ */
+async function writeExportTree(
+  repoPath: string,
+  indexEnv: Record<string, string>,
+  parent: string | null,
+  deletes: readonly string[],
+  writes: readonly ExportFile[],
+  blobs: ReadonlyArray<{ path: string; sha: string }>,
+): Promise<string> {
+  await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
+  // Mode 0 removes a path; NUL-terminated records need no quoting.
+  const records = [...deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`), ...blobs.map((blob, i) => `${writes[i]!.mode} ${blob.sha}\t${blob.path}\0`)];
+  if (records.length > 0) {
+    await runWithInput('git', ['update-index', '-z', '--index-info'], repoPath, records.join(''), childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV, ...indexEnv }), 60_000);
+  }
+  // `--missing-ok`: on a partial store the parent's unchanged files are not present; the remote holds them.
+  const tree = (await runGit(['write-tree', '--missing-ok'], repoPath, false, null, indexEnv)).stdout.trim();
+  if (!/^[0-9a-f]{40}$/.test(tree)) throw new ConfigExportError('git_failed', 'git write-tree did not return a tree');
+  return tree;
 }
 
 /**
@@ -295,9 +389,13 @@ async function treeChanges(repoPath: string, parent: string | null, tree: string
  * into the parent's tree through a throwaway index, in one `update-index
  * --index-info` (it replaces an entry a write conflicts with, so a file that
  * became a folder, or the reverse, builds). A delete is a mode-0 record: it
- * removes the file at exactly its path, and nothing under a folder path. A
+ * removes the file at exactly its path, and nothing under a folder path. Two
+ * kinds of write are left out (`shadowed`), and the branch entry stays. A
  * write at a path the parent holds as a folder with a file the commit does
- * not remove is left out first (`shadowed`): the folder stays.
+ * not remove is left out before the build. A write under a path the parent
+ * holds as a file, a symlink or a gitlink the commit does not remove shows
+ * in the build: git replaced that entry with the write's folder, so the
+ * built tree lost it. Such writes are left out, and the tree is built again.
  *
  * Then two checks of the built tree. Every write is there with its mode and
  * blob, and no delete left a file at its path (`--literal-pathspecs ls-tree`,
@@ -312,25 +410,25 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
   const tempDir = await mkdtemp(join(repoPath, '.kortix-export-'));
   try {
     const indexEnv = { GIT_INDEX_FILE: join(tempDir, 'index') };
-    const over = parent && commit.writes.length > 0 ? await writesOverFolders(repoPath, parent, commit) : new Set<string>();
-    const writes = commit.writes.filter((file) => !over.has(file.path));
-    const blobs = await hashBlobs(
+    const overFolders = parent && commit.writes.length > 0 ? await writesOverFolders(repoPath, parent, commit) : new Set<string>();
+    let writes = commit.writes.filter((file) => !overFolders.has(file.path));
+    let blobs = await hashBlobs(
       writes.map((file) => ({ path: file.path, content: file.bytes })),
       tempDir,
       repoPath,
     );
-    await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
-    // Mode 0 removes a path; NUL-terminated records need no quoting.
-    const records = [
-      ...commit.deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
-      ...blobs.map((blob, i) => `${writes[i]!.mode} ${blob.sha}\t${blob.path}\0`),
-    ];
-    if (records.length > 0) {
-      await runWithInput('git', ['update-index', '-z', '--index-info'], repoPath, records.join(''), childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV, ...indexEnv }), 60_000);
+    const removed = new Set(commit.deletes);
+    let tree = await writeExportTree(repoPath, indexEnv, parent, commit.deletes, writes, blobs);
+    let changes = await treeChanges(repoPath, parent, tree);
+    // A branch entry git replaced with the folder of a write: those writes are left out, and the tree is built again.
+    const underLost = writesUnderLost(changes, writes, removed);
+    if (underLost.size > 0) {
+      const keep = writes.map((file) => !underLost.has(file.path));
+      writes = writes.filter((_, i) => keep[i]);
+      blobs = blobs.filter((_, i) => keep[i]);
+      tree = await writeExportTree(repoPath, indexEnv, parent, commit.deletes, writes, blobs);
+      changes = await treeChanges(repoPath, parent, tree);
     }
-    // `--missing-ok`: on a partial store the parent's unchanged files are not present; the remote holds them.
-    const tree = (await runGit(['write-tree', '--missing-ok'], repoPath, false, null, indexEnv)).stdout.trim();
-    if (!/^[0-9a-f]{40}$/.test(tree)) throw new ConfigExportError('git_failed', 'git write-tree did not return a tree');
     const built = await listTreeAt(repoPath, tree, [...writes.map((file) => file.path), ...commit.deletes]);
     if (commit.deletes.some((path) => built.has(path))) throw new ConfigExportError('git_failed', 'A removal git did not apply');
     const dropped = blobs.filter((blob, i) => {
@@ -338,8 +436,7 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
       return entry?.sha !== blob.sha || entry.mode !== writes[i]!.mode;
     }).length;
     const written = new Set(writes.map((file) => file.path));
-    const removed = new Set(commit.deletes);
-    for (const change of await treeChanges(repoPath, parent, tree)) {
+    for (const change of changes) {
       const named = change.status === 'D' ? removed.has(change.path) && commit.held.has(change.path) : written.has(change.path);
       if (!named) throw new ConfigExportError('git_failed', 'The built tree changes a path this commit neither writes nor may remove');
     }
@@ -353,7 +450,7 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
     const args = ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', commit.message];
     const sha = (await runGit(args, repoPath, false, null, ident)).stdout.trim();
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new ConfigExportError('git_failed', 'git commit-tree did not return a commit');
-    return { sha, dropped, shadowed: over.size };
+    return { sha, dropped, shadowed: overFolders.size + underLost.size };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }

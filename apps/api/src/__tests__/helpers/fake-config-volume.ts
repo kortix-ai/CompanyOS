@@ -50,7 +50,8 @@
  * that changes no byte. `GET …/diff?to=` answers the paths a version changed
  * against the version before it: the files, and with `diffsFolders` the
  * folders as Platinum's gateway lists them (below). `diffs` answers given
- * changes for a version instead.
+ * changes for a version instead. `diffPage` pages a diff as Platinum does,
+ * by its cursor: at most that many changes per page.
  *
  * Platinum's diff (`hosts/host-agent/internal/volgw/diff.go` in the Platinum
  * repository) walks the two versions' indexes, which hold every entry, a
@@ -96,6 +97,8 @@ export interface FakePlatinum {
   unsized: Set<string>;
   /** Entries per listing page, with a cursor to the next page; null: every entry in one page. */
   listPage: number | null;
+  /** Changes per diff page, with a cursor to the next page; null: every change in one page. */
+  diffPage: number | null;
   /** Version id → the `on_behalf_of` its version answer names (on any volume); a version not here names none. Platinum types `kind` as any string. */
   onBehalfOf: Map<string, { kind: string; id: string; label: string }>;
   /** Every write call, in order: `plan`, `commit`, `cancel`, with the upload and what it named. */
@@ -244,7 +247,7 @@ export function fakePlatinum(): FakePlatinum {
   }
   let inFlight = 0;
   let maxInFlight = 0;
-  const state = { slow: false, listPage: null as number | null };
+  const state = { slow: false, listPage: null as number | null, diffPage: null as number | null };
   let faults: Array<{ match: RegExp; status: number; code: string; times: number }> = [];
   let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean } | null = null;
   const realFetch = globalThis.fetch;
@@ -377,15 +380,15 @@ export function fakePlatinum(): FakePlatinum {
     const at = ids.indexOf(to);
     if (at < 0) return refuse(404, 'commit_not_found');
     if (at === 0) return refuse(400, 'bad_request');
-    const answer = (changes: FakeDiffChange[]) =>
-      Response.json({
-        from_commit_id: ids[at - 1],
-        to_commit_id: to,
-        changes: [...changes]
-          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-          .map((c) => ({ status: c.status, path: `/${c.path}`, old_path: c.old_path ? `/${c.old_path}` : null, type: c.type, before: null, after: null })),
-        next_cursor: null,
-      });
+    const answer = (changes: FakeDiffChange[]) => {
+      const sorted = [...changes]
+        .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+        .map((c) => ({ status: c.status, path: `/${c.path}`, old_path: c.old_path ? `/${c.old_path}` : null, type: c.type, before: null, after: null }));
+      // A page of `diffPage` changes from the cursor (an offset here; opaque to the client).
+      const start = Number(query.get('cursor') ?? 0);
+      const end = state.diffPage === null ? sorted.length : start + state.diffPage;
+      return Response.json({ from_commit_id: ids[at - 1], to_commit_id: to, changes: sorted.slice(start, end), next_cursor: end < sorted.length ? String(end) : null });
+    };
     const given = diffs.get(to);
     if (given) return answer(given);
     const older = versions.get(ids[at - 1]!)!;
@@ -537,6 +540,12 @@ export function fakePlatinum(): FakePlatinum {
     set listPage(value: number | null) {
       state.listPage = value;
     },
+    get diffPage() {
+      return state.diffPage;
+    },
+    set diffPage(value: number | null) {
+      state.diffPage = value;
+    },
     get maxInFlight() {
       return maxInFlight;
     },
@@ -586,6 +595,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.mergePending = false;
       knobs.diffsFolders = false;
       state.listPage = null;
+      state.diffPage = null;
       diffs.clear();
       commitHold = null;
     },

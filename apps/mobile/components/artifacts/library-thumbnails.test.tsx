@@ -35,9 +35,10 @@ let apps: Array<Record<string, unknown>> = [];
 let viewable: ((info: { viewableItems: Array<{ key: string }> }) => void) | undefined;
 let listRefresh: (() => Promise<unknown>) | undefined;
 
+const platform = { OS: 'ios' };
 mock.module('react-native', () => ({
   View: host('view'),
-  Platform: { OS: 'ios' },
+  Platform: platform,
   BackHandler: { addEventListener: () => ({ remove: noop }) },
   StyleSheet: { absoluteFill: { position: 'absolute' } },
 }));
@@ -172,6 +173,7 @@ beforeAll(async () => {
   ({ ArtifactsPage } = await import('./ArtifactsPage'));
 });
 beforeEach(() => {
+  platform.OS = 'ios';
   artifacts = [
     view('doc-1', 'index.md'),
     view('page-1', 'index.html'),
@@ -292,4 +294,26 @@ test('a frame refuses to leave its artifact page; only exact content messages co
   expect(guard({ url: 'tel:123', isTopFrame: true })).toBe(false);
   await post('index.md', 'hello');
   expect(mounted('index.md').props.style.opacity).toBe(0);
+});
+
+test('Android: artifact previews never share the list with an App preview (incognito empties the shared cookie store)', async () => {
+  platform.OS = 'android';
+  await mount();
+  await onScreen('app:app-1', 'doc-1', 'page-1');
+  expect(mounted('index.md').props.incognito).toBe(true);
+  expect(mounted('index.html').props.incognito).toBe(true);
+  // A free slot, and still no App frame: its row keeps the glyph.
+  expect(frame('Synthetic app')).toBeUndefined();
+  expect(glyph(tile('Synthetic app'))).toBe('app');
+  await post('index.md', 'content');
+  await post('index.html', 'content');
+  expect(frame('Synthetic app')).toBeUndefined();
+  expect(tree.root.findAll((node) => node.props.testID === 'frame')).toHaveLength(2);
+});
+
+test('iOS: artifact and App previews load side by side, each artifact in its own incognito store', async () => {
+  await mount();
+  await onScreen('app:app-1', 'doc-1');
+  expect(mounted('Synthetic app').props.incognito).toBe(false);
+  expect(mounted('index.md').props.incognito).toBe(true);
 });

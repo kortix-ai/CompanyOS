@@ -17,10 +17,17 @@
  * (`ArtifactWebView`): no Authorization header, `incognito` so it sees no
  * cookie of the app's other WebViews, and only its own content directory. An
  * App loads through the same cached access session as its Apps card.
+ *
+ * Android has one process-wide cookie store, and `incognito` empties it
+ * whenever a view mounts (react-native-webview's `setIncognito` calls
+ * `CookieManager.removeAllCookies`). An artifact preview mounting while an App
+ * preview follows its access redirects would drop that App's session cookie,
+ * so on Android a Library App row keeps its glyph (the Apps page still
+ * previews it). iOS gives every incognito view its own store.
  */
 
 import * as React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { App, Artifact } from '@kortix/sdk';
 import { useAppAccess } from '@kortix/sdk/react';
@@ -90,7 +97,7 @@ export function AppThumbnail({
   const key = previewKey(app);
   return (
     <Tile icon={icon}>
-      {live && appPreviewState(app) === 'live' && !failed.has(key) ? (
+      {live && Platform.OS !== 'android' && appPreviewState(app) === 'live' && !failed.has(key) ? (
         <AppPreview
           key={key}
           id={key}

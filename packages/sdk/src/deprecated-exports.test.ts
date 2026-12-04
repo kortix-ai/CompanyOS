@@ -79,6 +79,26 @@ const REMOVED_V1_TRANSCRIPT_EXPORTS = [
   'pruneIDBCache',
 ];
 
+/**
+ * Removed with Pipedream (2026-12-04): the API serves no Pipedream catalogue
+ * route and no Pipedream connect. The two connection functions that were misnamed
+ * after Pipedream (they serve every managed and MCP account) are `connectionConnect`
+ * and `connectionFinalize`. A name that comes back fails this file.
+ */
+const REMOVED_PIPEDREAM_EXPORTS = [
+  'listPipedreamApps',
+  'listPipedreamSections',
+  'pipedreamConnect',
+  'pipedreamFinalize',
+  'pipedreamConnectConnection',
+  'pipedreamFinalizeConnection',
+  'PipedreamApp',
+  'PipedreamCatalogPage',
+  'PipedreamCatalogQuery',
+  'PipedreamCategory',
+  'PipedreamSection',
+];
+
 /** The marketplace was removed (2026-11-20): every `/v1/marketplace/**` route
  *  and `POST /workspaces/:id/marketplace/install-session` answer
  *  `410 ENDPOINT_RETIRED`. The client names stay exported until the next major. */
@@ -217,6 +237,14 @@ describe('deprecated exports', () => {
 
   test.each(REMOVED_V1_TRANSCRIPT_EXPORTS)('%s is not exported (removed with the v1 transcript)', (name) => {
     expect(surface.has(name)).toBe(false);
+  });
+
+  test.each(REMOVED_PIPEDREAM_EXPORTS)('%s is not exported (removed with Pipedream)', (name) => {
+    expect(surface.has(name)).toBe(false);
+  });
+
+  test.each(['connectionConnect', 'connectionFinalize'])('%s, the connection sign-in name, is current', (name) => {
+    expect(isDeprecated(name)).toBe(false);
   });
 
   test.each(MARKETPLACE_EXPORTS)(

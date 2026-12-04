@@ -24,6 +24,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `calendar_item_id`, both marked `@deprecated`. `hiddenNotificationKinds` now returns only the
   API's `hidden_kinds`: no kind is behind a flag.
 
+### Removed (Pipedream; breaking)
+Kortix no longer runs Pipedream connectors. The API serves no Pipedream catalogue,
+connect or webhook route, so these names are removed:
+- `listPipedreamApps`, `listPipedreamSections`, `PipedreamApp`, `PipedreamCatalogPage`,
+  `PipedreamCatalogQuery`, `PipedreamCategory`, `PipedreamSection`, and the facade
+  `project.connectors.pipedream.*`. Browse apps with `listDiscoverConnectors`
+  (`project.connectors.discover.list`).
+- `pipedreamConnect` and `pipedreamFinalize`: use `connectorConnect` and `connectorFinalize`
+  (same routes). The facade has them as `project.connectors.connect` and `.finalize`.
+- `pipedreamConnectConnection` and `pipedreamFinalizeConnection` are renamed to
+  `connectionConnect` and `connectionFinalize` (same routes; they serve every managed and MCP
+  account). The facade has them as `project.connectors.connections.connect` and `.finalize`.
+- `'pipedream'` is no longer a member of `AdminConnector['provider']`,
+  `ConnectorConnectProvider` or `ConnectorMove['provider']`.
+
 ### Added (one open change request per agent session; additive)
 - `ChangeRequest.updated`: `true` in the answer of `openChangeRequest` when an agent session
   opened again while its request from the same branch into the same base was open. The API

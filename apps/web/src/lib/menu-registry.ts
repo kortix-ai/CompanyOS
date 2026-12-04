@@ -619,7 +619,7 @@ export const menuRegistry: MenuItemDef[] = [
     // 'apps' removed: it is the label of `proj-apps` (deployments), so the
     // one-word query for that page returned Connectors as well. 'connector' /
     // 'connectors' / 'connections' still cover everything this row is called.
-    keywords: 'connectors connections pipedream mcp openapi postman collections connector',
+    keywords: 'connectors connections mcp openapi postman collections connector',
   },
   {
     // The person's notification inbox, across projects: the workspace menu's

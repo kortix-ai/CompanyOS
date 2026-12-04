@@ -30,7 +30,7 @@ export {
 /**
  * Connect a labelled project-owned account under one connector.
  */
-export function usePipedreamConnectProject(
+export function useConnectProjectAccount(
   projectId: string,
   slug: string,
   onConnected: () => void,

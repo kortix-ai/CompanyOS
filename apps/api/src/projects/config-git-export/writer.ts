@@ -1,0 +1,398 @@
+/**
+ * The git half of the config export (Config Volume Plan P7.1): reads the
+ * target branch, finds the last exported version from git itself (the
+ * `Kortix-Config-Version` trailer), builds one commit per version in the
+ * project's mirror, and pushes them with one lease on the tip it read.
+ *
+ * Built from the commit writer's lower-level steps (`hashBlobs`,
+ * `authGitPush`, `readRemoteBranchTip`), not from
+ * `commitMultipleFilesToBranch`: that one refuses a config write to the
+ * default branch of a workspace served from its volume, which is exactly
+ * what this export writes. It never force-pushes: the lease names the tip it
+ * read (or "no branch"), and every commit it pushes descends from that tip.
+ */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { childProcessEnv } from '../../config';
+import { hashBlobs, authGitPush, readRemoteBranchTip } from '../git/commit-writer';
+import {
+  ensureCommitTrees,
+  hostFromRepoUrl,
+  invalidateProjectMirror,
+  isRemotePushPolicyRejection,
+  isTransientGitMirrorError,
+  lsTreeBlobs,
+  noteSessionBranchPushed,
+  refreshMirror,
+  retryTransientGitMirror,
+  runGit,
+  runGitCapture,
+} from '../git/mirror';
+import { NO_LAZY_FETCH_ENV, runWithInput } from '../git/object-store';
+import type { GitBackedProject } from '../git/types';
+
+/** The trailer that names the config version a commit exports. */
+export const CONFIG_VERSION_TRAILER = 'Kortix-Config-Version';
+/** The author and committer email of every export commit: the anchor reads only commits with it. */
+export const EXPORT_EMAIL = 'noreply@kortix.ai';
+
+const TRAILER_LINE = new RegExp(`^${CONFIG_VERSION_TRAILER}: (vc_[A-Za-z0-9]+)\\s*$`, 'gm');
+
+/** Why an export run stopped: a class, never a remote's message or repository content. */
+export type ConfigExportErrorCode =
+  | 'push_rejected'
+  | 'tip_moved'
+  | 'remote_unavailable'
+  | 'git_failed'
+  | 'git_auth_failed'
+  | 'volume_unavailable'
+  | 'validator_present'
+  | 'manifest_unreadable'
+  | 'version_too_large'
+  | 'deadline_exceeded'
+  | 'unexpected';
+
+export class ConfigExportError extends Error {
+  constructor(
+    readonly code: ConfigExportErrorCode,
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'ConfigExportError';
+  }
+}
+
+/** Where the export commits: the branch, the tip it read, and the commit the next export commit descends from. */
+export interface ExportTarget {
+  project: GitBackedProject;
+  repoPath: string;
+  branch: string;
+  /** The remote branch's tip as the mirror read it; null when the branch does not exist yet. */
+  tip: string | null;
+  /** The parent of the next commit: the tip, or (new branch) the default branch's tip; null for an empty repository. */
+  parent: string | null;
+  /** The newest commit with the trailer, and the version it exports; null when no commit has one. */
+  exported: { versionId: string; commit: string } | null;
+}
+
+/** One config file of a version, as exact bytes and git's mode. */
+export interface ExportFile {
+  path: string;
+  bytes: Uint8Array;
+  /** `100644` or `100755`. */
+  mode: '100644' | '100755';
+}
+
+/** One commit of the export: the files it writes, the paths it removes, and who and why. */
+export interface ExportCommit {
+  versionId: string;
+  writes: ExportFile[];
+  /** Each removes the file at exactly that path, never a file under it (a folder path removes nothing). */
+  deletes: string[];
+  /** The paths the volume held up to this version (its path index): the only paths the commit may remove. */
+  held: ReadonlySet<string>;
+  /** Git author and committer name. */
+  authorName: string;
+  /** The version's time (ISO 8601): the author date. */
+  authoredAt: string;
+  /** The full commit message, trailers included. */
+  message: string;
+}
+
+async function branchTip(repoPath: string, branch: string): Promise<string | null> {
+  const tip = await runGitCapture(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], repoPath);
+  const sha = tip.stdout.trim();
+  return tip.exitCode === 0 && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+}
+
+/**
+ * The version the newest export commit on `from`'s first-parent line
+ * exports, and that commit: the last `Kortix-Config-Version` line of the
+ * newest commit authored by {@link EXPORT_EMAIL} whose message has one. A
+ * merged side branch, a squash or a person's commit that copied the trailer
+ * is never the anchor. Read from the mirror's history (commits only, no file
+ * read).
+ */
+export async function lastExportedVersion(repoPath: string, from: string): Promise<{ versionId: string; commit: string } | null> {
+  const log = await runGitCapture(
+    ['log', '-1', '--first-parent', `--author=<${EXPORT_EMAIL.replace(/\./g, '\\.')}>`, '-E', `--grep=^${CONFIG_VERSION_TRAILER}: vc_`, '--format=%H%n%B', from],
+    repoPath,
+  );
+  if (log.exitCode !== 0) throw new ConfigExportError('git_failed', 'Reading the export history failed');
+  const commit = log.stdout.slice(0, 40);
+  const versionId = [...log.stdout.slice(40).matchAll(TRAILER_LINE)].map((match) => match[1]!).at(-1);
+  return versionId && /^[0-9a-f]{40}$/.test(commit) ? { versionId, commit } : null;
+}
+
+/**
+ * Fetch the remote and read the export target: `branch`'s tip, the parent of
+ * the next commit (a branch that does not exist yet starts from the default
+ * branch), and the last exported version from the trailer.
+ */
+export async function openExportTarget(project: GitBackedProject, branch: string): Promise<ExportTarget> {
+  let repoPath: string;
+  try {
+    repoPath = await refreshMirror(project, true);
+  } catch (err) {
+    throw new ConfigExportError(isTransientGitMirrorError(err) ? 'remote_unavailable' : 'git_failed', 'Fetching the repository failed', { cause: err });
+  }
+  const tip = await branchTip(repoPath, branch);
+  const parent = tip ?? (branch === project.defaultBranch ? null : await branchTip(repoPath, project.defaultBranch));
+  if (parent) await ensureCommitTrees(repoPath, [parent]);
+  return { project, repoPath, branch, tip, parent, exported: parent ? await lastExportedVersion(repoPath, parent) : null };
+}
+
+/** Every file path of `commit`'s tree (blobs only), as git stores them. */
+export async function treePaths(target: ExportTarget, commit: string | null): Promise<string[]> {
+  if (!commit) return [];
+  const listed = await runGitCapture(['ls-tree', '-r', '-z', '--full-tree', commit], target.repoPath);
+  if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the export parent failed');
+  return lsTreeBlobs(listed.stdout).map((entry) => entry.path);
+}
+
+/**
+ * The paths that differ between two commits (both trees in the mirror; no
+ * file read). Empty when they are the same commit.
+ */
+export async function changedPathsBetween(target: ExportTarget, from: string, to: string): Promise<string[]> {
+  if (from === to) return [];
+  await ensureCommitTrees(target.repoPath, [from, to]);
+  const diff = await runGitCapture(['diff-tree', '-r', '-z', '--name-only', '--no-renames', from, to], target.repoPath);
+  if (diff.exitCode !== 0) throw new ConfigExportError('git_failed', 'Comparing the branch with the last export failed');
+  return diff.stdout.split('\0').filter(Boolean);
+}
+
+/** Code points HFS+ ignores in a name: git strips them before it compares a name with `.git` (`is_hfs_dotgit`). */
+const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+/** `.git` or its NTFS short name `git~1` (ASCII, any case), then only dots and spaces up to the end or a `:` stream name (`is_ntfs_dotgit`). */
+const NTFS_DOTGIT = /^(?:\.git|git~1)[. ]*(?::|$)/i;
+/** A lone UTF-16 surrogate: written as UTF-8 it becomes U+FFFD, another name than the volume's. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
+/**
+ * A path git keeps in a tree, by git's own rules (`verify_path`) with the
+ * NTFS and HFS protection that git turns on by host (NTFS everywhere, HFS on
+ * macOS), so the answer is the same on every host: relative; no empty, `.`
+ * or `..` segment; no segment that names `.git` on NTFS (`.git` or `git~1`
+ * in any case, then dots or spaces, or a `:` stream name; checked after each
+ * `\` too) or on HFS+ (`.git` once its ignorable code points are gone).
+ * `update-index --index-info` skips any other path and exits 0, so the
+ * export leaves such a path out first and never reads it. The check after
+ * the build ({@link buildExportCommit}) catches what this one misses.
+ */
+export function isExportablePath(path: string): boolean {
+  if (!path || path.includes('\0') || LONE_SURROGATE.test(path)) return false;
+  return path
+    .split('/')
+    .every(
+      (segment) =>
+        segment !== '' &&
+        segment !== '.' &&
+        segment !== '..' &&
+        !/^\.git$/i.test(segment.replace(HFS_IGNORED, '')) &&
+        segment.split('\\').every((part) => !NTFS_DOTGIT.test(part)),
+    );
+}
+
+/** Pathspec bytes per `ls-tree` call: a quarter of the smallest `ARG_MAX` (1 MiB on macOS), whatever the paths' length (up to 4 KiB each). */
+const LS_TREE_CHUNK_BYTES = 256 * 1024;
+
+/** `paths` in runs of at most {@link LS_TREE_CHUNK_BYTES} bytes each. */
+function pathspecChunks(paths: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  let bytes = Infinity;
+  for (const path of paths) {
+    const size = Buffer.byteLength(path) + 1;
+    if (bytes + size > LS_TREE_CHUNK_BYTES) {
+      chunks.push([]);
+      bytes = 0;
+    }
+    chunks.at(-1)!.push(path);
+    bytes += size;
+  }
+  return chunks;
+}
+
+/** One `ls-tree -r -z` entry. */
+const LS_TREE_ENTRY = /^(\d+) \w+ ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t([\s\S]+)$/;
+
+/** The entries of `treeish` at or under `paths` (literal pathspecs, in chunks), by path. */
+async function listTreeAt(repoPath: string, treeish: string, paths: readonly string[]): Promise<Map<string, { mode: string; sha: string }>> {
+  const entries = new Map<string, { mode: string; sha: string }>();
+  for (const chunk of pathspecChunks(paths)) {
+    const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', treeish, '--', ...chunk], repoPath);
+    if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the export tree failed');
+    for (const record of listed.stdout.split('\0')) {
+      const match = LS_TREE_ENTRY.exec(record);
+      if (match) entries.set(match[3]!, { mode: match[1]!, sha: match[2]! });
+    }
+  }
+  return entries;
+}
+
+/**
+ * The files of `commit` that `paths` name: the file at a path, and every file
+ * under a path that is a folder there. For a path a version no longer holds
+ * (a removed file or folder). Empty for no commit.
+ */
+export async function filesUnder(target: ExportTarget, commit: string | null, paths: readonly string[]): Promise<string[]> {
+  if (!commit || paths.length === 0) return [];
+  return [...(await listTreeAt(target.repoPath, commit, paths)).keys()];
+}
+
+/** A built commit: its sha, how many writes git did not keep, and how many were left out because the parent holds a folder at their path. */
+export interface BuiltCommit {
+  sha: string;
+  dropped: number;
+  shadowed: number;
+}
+
+/**
+ * The writes at a path that `parent` holds as a folder with a file the
+ * commit does not remove. Git would replace that folder with the file and
+ * drop every file under it, so such a write is left out and the folder
+ * stays. A folder whose every file the commit removes takes the file (a
+ * folder that became a file).
+ */
+async function writesOverFolders(repoPath: string, parent: string, commit: ExportCommit): Promise<Set<string>> {
+  const writes = new Set(commit.writes.map((file) => file.path));
+  const removes = new Set(commit.deletes);
+  const over = new Set<string>();
+  for (const path of (await listTreeAt(repoPath, parent, [...writes])).keys()) {
+    if (writes.has(path) || removes.has(path)) continue;
+    // A file under a written path: that path is a folder of the parent.
+    const segments = path.split('/');
+    for (let i = 1; i < segments.length; i++) {
+      const folder = segments.slice(0, i).join('/');
+      if (writes.has(folder)) over.add(folder);
+    }
+  }
+  return over;
+}
+
+/**
+ * Every path where `tree` differs from `parent` (every path of `tree` when
+ * there is no parent), with git's status (`A`, `D`, `M`, `T`): the whole
+ * trees, compared by `diff-tree -r` (no pathspec), without reading a file.
+ */
+async function treeChanges(repoPath: string, parent: string | null, tree: string): Promise<Array<{ status: string; path: string }>> {
+  if (!parent) {
+    const listed = await runGitCapture(['ls-tree', '-r', '-z', '--full-tree', tree], repoPath);
+    if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the built tree failed');
+    return lsTreeBlobs(listed.stdout).map((entry) => ({ status: 'A', path: entry.path }));
+  }
+  const diff = await runGitCapture(['diff-tree', '-r', '-z', '--no-renames', '--name-status', `${parent}^{tree}`, tree], repoPath);
+  if (diff.exitCode !== 0) throw new ConfigExportError('git_failed', 'Comparing the built tree with its parent failed');
+  const fields = diff.stdout.split('\0');
+  const changes: Array<{ status: string; path: string }> = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) changes.push({ status: fields[i]!, path: fields[i + 1]! });
+  return changes;
+}
+
+/**
+ * Build one commit on `parent` in the mirror: `deletes` then `writes` spliced
+ * into the parent's tree through a throwaway index, in one `update-index
+ * --index-info` (it replaces an entry a write conflicts with, so a file that
+ * became a folder, or the reverse, builds). A delete is a mode-0 record: it
+ * removes the file at exactly its path, and nothing under a folder path. A
+ * write at a path the parent holds as a folder with a file the commit does
+ * not remove is left out first (`shadowed`): the folder stays.
+ *
+ * Then two checks of the built tree. Every write is there with its mode and
+ * blob, and no delete left a file at its path (`--literal-pathspecs ls-tree`,
+ * in chunks): a write git did not keep counts in `dropped`; a delete still
+ * there throws `git_failed`. And every path where the built tree differs from
+ * the parent's is a write of this commit, or a delete of a path the volume
+ * held (`held`): any other change (a file git dropped under a written folder,
+ * a removal the volume never held) throws `git_failed`. Nothing is pushed.
+ */
+export async function buildExportCommit(target: ExportTarget, parent: string | null, commit: ExportCommit): Promise<BuiltCommit> {
+  const { repoPath } = target;
+  const tempDir = await mkdtemp(join(repoPath, '.kortix-export-'));
+  try {
+    const indexEnv = { GIT_INDEX_FILE: join(tempDir, 'index') };
+    const over = parent && commit.writes.length > 0 ? await writesOverFolders(repoPath, parent, commit) : new Set<string>();
+    const writes = commit.writes.filter((file) => !over.has(file.path));
+    const blobs = await hashBlobs(
+      writes.map((file) => ({ path: file.path, content: file.bytes })),
+      tempDir,
+      repoPath,
+    );
+    await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
+    // Mode 0 removes a path; NUL-terminated records need no quoting.
+    const records = [
+      ...commit.deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
+      ...blobs.map((blob, i) => `${writes[i]!.mode} ${blob.sha}\t${blob.path}\0`),
+    ];
+    if (records.length > 0) {
+      await runWithInput('git', ['update-index', '-z', '--index-info'], repoPath, records.join(''), childProcessEnv({ GIT_TERMINAL_PROMPT: '0', ...NO_LAZY_FETCH_ENV, ...indexEnv }), 60_000);
+    }
+    // `--missing-ok`: on a partial store the parent's unchanged files are not present; the remote holds them.
+    const tree = (await runGit(['write-tree', '--missing-ok'], repoPath, false, null, indexEnv)).stdout.trim();
+    if (!/^[0-9a-f]{40}$/.test(tree)) throw new ConfigExportError('git_failed', 'git write-tree did not return a tree');
+    const built = await listTreeAt(repoPath, tree, [...writes.map((file) => file.path), ...commit.deletes]);
+    if (commit.deletes.some((path) => built.has(path))) throw new ConfigExportError('git_failed', 'A removal git did not apply');
+    const dropped = blobs.filter((blob, i) => {
+      const entry = built.get(blob.path);
+      return entry?.sha !== blob.sha || entry.mode !== writes[i]!.mode;
+    }).length;
+    const written = new Set(writes.map((file) => file.path));
+    const removed = new Set(commit.deletes);
+    for (const change of await treeChanges(repoPath, parent, tree)) {
+      const named = change.status === 'D' ? removed.has(change.path) && commit.held.has(change.path) : written.has(change.path);
+      if (!named) throw new ConfigExportError('git_failed', 'The built tree changes a path this commit neither writes nor may remove');
+    }
+    const ident = {
+      GIT_AUTHOR_NAME: commit.authorName,
+      GIT_AUTHOR_EMAIL: EXPORT_EMAIL,
+      GIT_AUTHOR_DATE: commit.authoredAt,
+      GIT_COMMITTER_NAME: commit.authorName,
+      GIT_COMMITTER_EMAIL: EXPORT_EMAIL,
+    };
+    const args = ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', commit.message];
+    const sha = (await runGit(args, repoPath, false, null, ident)).stdout.trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new ConfigExportError('git_failed', 'git commit-tree did not return a commit');
+    return { sha, dropped, shadowed: over.size };
+  } finally {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** For tests: runs after the commits are built, before the push (another writer moving the tip in between). */
+let beforePushHook: ((target: ExportTarget, head: string) => Promise<void>) | null = null;
+export function setConfigExportBeforePush(hook: ((target: ExportTarget, head: string) => Promise<void>) | null): void {
+  beforePushHook = hook;
+}
+
+/**
+ * Push `head` (a descendant of `target.tip`) to `target.branch`, with a lease
+ * on the tip the target read (`--force-with-lease=<ref>:<tip>`; an empty
+ * value for a branch that must not exist yet). Never a plain force. Throws
+ * {@link ConfigExportError}: `tip_moved` when the remote's tip is no longer
+ * the one read (the next run commits on the new tip), `push_rejected` when
+ * the remote refused it by rule, `remote_unavailable` for a transient
+ * failure, `git_failed` otherwise. A push that reported a failure but landed
+ * resolves. After a push the mirror forgets what it proved: the default
+ * branch drops every proof (`invalidateProjectMirror`); another branch (the
+ * own repository's `kortix`) is marked as pushed the way a session branch
+ * is, so the default branch's proofs stand.
+ */
+export async function pushExport(target: ExportTarget, head: string): Promise<void> {
+  const { project, repoPath, branch, tip } = target;
+  const forget = () => (branch === project.defaultBranch ? invalidateProjectMirror(project.projectId) : noteSessionBranchPushed(project.projectId));
+  await beforePushHook?.(target, head);
+  const args = ['push', '--no-thin', `--force-with-lease=refs/heads/${branch}:${tip ?? ''}`, 'origin', `${head}:refs/heads/${branch}`];
+  try {
+    await retryTransientGitMirror({ run: () => authGitPush(project, repoPath, args) });
+  } catch (err) {
+    forget();
+    const remote = await readRemoteBranchTip(project, repoPath, branch, hostFromRepoUrl(project.repoUrl));
+    if (remote === head) return;
+    if (remote !== undefined && remote !== tip) throw new ConfigExportError('tip_moved', 'The branch moved after it was read', { cause: err });
+    if (isRemotePushPolicyRejection(err)) throw new ConfigExportError('push_rejected', 'The remote refused the push', { cause: err });
+    if (isTransientGitMirrorError(err) || remote === undefined) throw new ConfigExportError('remote_unavailable', 'The remote did not take the push', { cause: err });
+    throw new ConfigExportError('git_failed', 'The push failed', { cause: err });
+  }
+  forget();
+}

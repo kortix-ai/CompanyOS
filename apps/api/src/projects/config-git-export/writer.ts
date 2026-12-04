@@ -47,6 +47,7 @@ export type ConfigExportErrorCode =
   | 'git_auth_failed'
   | 'volume_unavailable'
   | 'validator_present'
+  | 'manifest_unreadable'
   | 'unexpected';
 
 export class ConfigExportError extends Error {

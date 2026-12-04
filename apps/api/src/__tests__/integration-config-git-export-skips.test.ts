@@ -8,8 +8,11 @@
  *   without reading them, exports every other file, and is `ok` with
  *   `path_skipped`. Names that only look alike (`.gitkeep`, `git~10.md`)
  *   are exported.
- * - The next version exports; its removal of such a path is left out too; a
- *   later run that leaves nothing out clears the code.
+ * - `path_skipped` describes the head: a next version that changes another
+ *   file keeps the code, and so does a run with nothing to export (a lost
+ *   row); the version that removes the path clears it, and a version that
+ *   adds it back after a clean run sets it again. Each such run lists the
+ *   head once. The log names counts, never a path.
  * - A write git did not keep although every path passed (a file and a file
  *   under it, which no file system holds at once): the check of the built
  *   tree counts it, `ok` with `path_skipped`.
@@ -17,11 +20,15 @@
  *   parent that holds it (git on Linux keeps HFS+ aliases of `.git`) keeps
  *   its copy, also when the path index names it.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
+const { eq } = await import('drizzle-orm');
+const { configGitExports } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { logger } = await import('../lib/logger');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, at, fake, fileAt, filesAt, install, log, remove, setHead, statusOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, GIT_FILES, at, fake, fileAt, filesAt, install, log, remove, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-skips');
@@ -48,6 +55,12 @@ const KEPT = { 'skills/k/.gitkeep': '', 'skills/k/git~10.md': 'ten\n', 'skills/k
 
 /** The paths the export read from the volume (file content or stat). */
 const readPaths = () => new Set(fake.reads.filter((r) => r.route === 'content' || r.route === 'stat').map((r) => r.path.replace(/^\//, '')));
+/** Run the tick at `minute`: the listings of a whole version it made. */
+async function listingsOf(minute: number) {
+  const seen = fake.reads.length;
+  await runConfigGitExportTick(at(minute));
+  return fake.reads.slice(seen).filter((r) => r.route === 'list');
+}
 
 describe('the config git export and paths git cannot keep', () => {
   test('a version with paths git cannot keep: never read, left out; every other file is exported; ok with path_skipped', async () => {
@@ -60,26 +73,61 @@ describe('the config git export and paths git cannot keep', () => {
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), attempts: 0, lastErrorCode: 'path_skipped' });
   });
 
-  test('the next version exports, its removal of such a path is left out too; a later run that leaves nothing out clears the code', async () => {
+  test('path_skipped describes the head: a next version that changes another file keeps it, so does a run with nothing to export (a lost row); each lists the head once; the log names counts only', async () => {
     const w = await workspace([{}, { ...BASE, 'skills/notes/SKILL.md': '# Notes\n', 'skills/x/.git/config': '[core]\n' }]);
+    const lines: string[] = [];
+    const spies = (['info', 'warn'] as const).map((level) => spyOn(logger, level).mockImplementation((message: unknown) => void lines.push(String(message))));
+    try {
+      await runConfigGitExportTick(at(0));
+      expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: 'path_skipped' });
+
+      // The next version changes another file only: exported from its changed paths.
+      const v2 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
+      await setHead(w.projectId, v2);
+      let listed = await listingsOf(1);
+      expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
+      expect(filesAt(w.bare, 'main')).toContain('prompts/a.md');
+      expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: 'path_skipped' });
+      expect(listed).toEqual([{ route: 'list', path: '/', at: v2 }]);
+
+      // The row is lost: git already holds the head, nothing is exported, and the head still holds the path.
+      const tip = tipOf(w.bare);
+      await db.delete(configGitExports).where(eq(configGitExports.projectId, w.projectId));
+      listed = await listingsOf(2);
+      expect(tipOf(w.bare)).toBe(tip);
+      expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: 'path_skipped' });
+      expect(listed).toEqual([{ route: 'list', path: '/', at: v2 }]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const mine = lines.filter((line) => line.includes(w.projectId));
+    const held = `[config-git-export] project ${w.projectId}: the newest exported version holds 1 path(s) git cannot keep`;
+    expect(mine.filter((line) => line.includes('git cannot keep'))).toEqual([held, held, held]);
+    expect(mine.filter((line) => line.includes('skills/') || line.includes('.git/'))).toEqual([]);
+  });
+
+  test('the version that removes the path git cannot keep clears path_skipped; a version that adds it back after a clean run sets it again (each lists that version once)', async () => {
+    const bad = 'skills/x/.git/config';
+    const w = await workspace([{}, { ...BASE, [bad]: '[core]\n' }]);
     await runConfigGitExportTick(at(0));
-    expect(filesAt(w.bare, 'main')).toContain('skills/notes/SKILL.md');
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastErrorCode: 'path_skipped' });
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: 'path_skipped' });
 
-    // The next version drops the path git cannot keep (Platinum's diff names it, and its folders) and adds a prompt.
-    const v2 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' }, ['skills/x/.git/config']);
+    // Platinum's diff names the path and its folders.
+    const v2 = fake.land(w.volumeId, {}, [bad]);
     await setHead(w.projectId, v2);
-    await runConfigGitExportTick(at(1));
+    let listed = await listingsOf(1);
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
-    expect(filesAt(w.bare, 'main')).toContain('prompts/a.md');
-    expect(readPaths().has('skills/x/.git/config')).toBe(false);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: 'path_skipped' });
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null });
+    expect(listed).toEqual([{ route: 'list', path: '/', at: v2 }]);
 
-    const v3 = fake.land(w.volumeId, { 'prompts/b.md': 'B.\n' });
+    // After that clean run, a version adds it back: exported from its changed paths.
+    const v3 = fake.land(w.volumeId, { [bad]: '[core]\n' });
     await setHead(w.projectId, v3);
-    await runConfigGitExportTick(at(2));
+    listed = await listingsOf(2);
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v3);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: null });
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: 'path_skipped' });
+    expect(listed).toEqual([{ route: 'list', path: '/', at: v3 }]);
+    expect(readPaths().has(bad)).toBe(false);
   });
 
   test('a write git did not keep although its path passed: the check of the built tree counts it, ok with path_skipped', async () => {

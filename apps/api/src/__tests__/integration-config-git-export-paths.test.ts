@@ -7,7 +7,8 @@
  *   in one tick, on the changed-path export and on the whole-tree export.
  * - A version whose paths add up to more than `ARG_MAX` bytes exports: the
  *   tree listings run in chunks bounded by bytes.
- * - Versions exported from their changed paths never read the path index.
+ * - Versions exported from their changed paths after a clean run never read
+ *   the path index and never list a version.
  *
  * Folders in Platinum's diff: `integration-config-git-export-folders.test.ts`.
  * Paths git cannot keep: `…-skips.test.ts`. Which paths the export may
@@ -68,17 +69,21 @@ describe('the config git export paths', () => {
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null });
   });
 
-  test('versions exported from their changed paths never read the path index', async () => {
+  test('versions exported from their changed paths after a clean run never read the path index and never list a version', async () => {
     const w = await workspace(THREE);
     await runConfigGitExportTick(at(0));
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3), lastErrorCode: null });
     const a = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
     const b = fake.land(w.volumeId, { 'prompts/b.md': 'B.\n' });
     await setHead(w.projectId, b);
     const spy = spyOn(pathIndex, 'indexedPaths');
+    const seen = fake.reads.length;
     try {
       await runConfigGitExportTick(at(1));
       expect(log(w.bare, 'main', 2).map((c) => trailerOf(c.body))).toEqual([b, a]);
       expect(spy).toHaveBeenCalledTimes(0);
+      expect(fake.reads.slice(seen).filter((r) => r.route === 'list')).toEqual([]);
+      expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: b, lastErrorCode: null });
     } finally {
       spy.mockRestore();
     }

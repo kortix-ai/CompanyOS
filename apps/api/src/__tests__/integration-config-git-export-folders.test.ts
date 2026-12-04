@@ -14,6 +14,9 @@
  * - A path the version no longer holds (`path_not_found`) that is a folder
  *   in git: every file under it goes, also when the diff names only the
  *   folder.
+ * - A read of a path under a file (`409 not_a_directory`, a folder that
+ *   became a file) is a path the version no longer holds: the version
+ *   exports, and the file under the old folder goes.
  *
  * App source and memory under a removed folder:
  * `integration-config-git-export-scope.test.ts`.
@@ -73,6 +76,25 @@ describe('the config git export and folders', () => {
     expect(under(w.bare, 'skills')).toEqual(['skills/foo/SKILL.md']);
     expect(filesAt(w.bare, 'main')).not.toContain('tools/run');
     expect(fake.calls).toContain('content /tools/run');
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null });
+  });
+
+  test('a read under a file answers 409 not_a_directory (a folder that became a file): the version exports, the file under the folder goes', async () => {
+    const w = await workspace([{}, { ...BASE, 'skills/foo/SKILL.md': '# Foo\n' }]);
+    await runConfigGitExportTick(at(0));
+    expect(under(w.bare, 'skills')).toEqual(['skills/foo/SKILL.md']);
+
+    const v2 = fake.land(w.volumeId, { 'skills/foo': 'a file now\n' }, ['skills/foo/SKILL.md']);
+    // Platinum's file-system answer for a path under a file.
+    fake.inject(/^content \/skills\/foo\/SKILL\.md$/, 409, 'not_a_directory');
+    await setHead(w.projectId, v2);
+    const seen = fake.calls.length;
+    await runConfigGitExportTick(at(1));
+
+    expect(fake.calls.slice(seen)).toContain('content /skills/foo/SKILL.md');
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
+    expect(filesAt(w.bare, 'main').filter((path) => path.startsWith('skills/'))).toEqual(['skills/foo']);
+    expect(fileAt(w.bare, 'main', 'skills/foo').toString()).toBe('a file now\n');
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null });
   });
 

@@ -19,8 +19,9 @@
  * that export, writes only the paths the volume says it changed. Platinum's
  * diff names every changed entry, and a folder as an entry of its own (a
  * new or removed folder, one whose mode changed, a file that became a
- * folder). A changed path the version no longer holds (`path_not_found`)
- * removes the file there, or every file under it (a removed folder). A
+ * folder). A changed path the version no longer holds (`path_not_found`, or
+ * `not_a_directory`: a file holds a folder of its path) removes the file
+ * there, or every file under it (a removed folder). A
  * changed path that is a folder at the version (`not_a_file`) removes at
  * most a file at exactly that path (a file that became a folder), never a
  * file under it. Any other version (the first export, a gap, a branch whose
@@ -38,8 +39,14 @@
  * `.git` and its NTFS and HFS+ aliases) is left out before it is read: never
  * written, and never removed while the version holds it. The rest of the
  * version is exported; a check of each built tree counts a write git did not
- * keep. Such a run is `ok` with `path_skipped` (the log names how many
- * paths, never which); the next run that leaves nothing out clears the code.
+ * keep. `path_skipped` describes the head, not one run: the run is `ok` with
+ * it while the newest exported version holds such a path, or when git
+ * dropped a write of the run (the log names how many, never which). A whole
+ * tree counts its own paths. A version exported from its changed paths keeps
+ * its parent's count while its diff names no such path. When neither gives
+ * the count (a diff names such a path, added or removed, or the run before
+ * left no `ok` row free of the code), one listing of the newest exported
+ * version counts it, before the push.
  *
  * What was exported is read from git itself: the newest commit on the
  * branch's first-parent line, by the export's author, with a
@@ -52,11 +59,12 @@
  * `config_validator`, or a version whose manifest declares one, pushes
  * nothing (`failed`, `validator_present`) until a new head lands. Every file
  * a reader could take as the manifest counts: the `manifest_path` candidates
- * and the root `kortix.yaml` / `kortix.yml`; a file that does not parse when
- * `config_validator` appears anywhere in its text. A manifest read that fails
- * for any other reason than a missing file fails the run (`git_failed`). A
- * person's reviewed git change owns that policy; the export cannot run the
- * validator.
+ * and the root `kortix.yaml` / `kortix.yml`. A file that does not parse and
+ * names `config_validator` anywhere in its text pushes nothing too (`failed`,
+ * `manifest_unreadable`): the export cannot tell whether it declares one. A
+ * manifest read that fails for any other reason than a missing file fails
+ * the run (`git_failed`). A person's reviewed git change owns that policy;
+ * the export cannot run the validator.
  * The own repository's `kortix` branch is not checked.
  *
  * Schedule: never-seen projects first, then the one whose next attempt (or,
@@ -80,7 +88,7 @@ import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
 import { isConfigPath, isContentPath } from '../config-source/config-paths';
 import { configVolumeFlag } from '../config-source';
-import { gitAuthorName, gitManifestDeclaresValidator } from '../config-source/git';
+import { gitAuthorName, gitManifestValidator, type ManifestValidator } from '../config-source/git';
 import { servableVolumeHead } from '../config-source/volume';
 import { authorKindOf, findConfigVolume, readConfigFileBytes, readConfigTree, statConfigFileMode, type ConfigVolume } from '../config-volume';
 import { indexedPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
@@ -127,7 +135,7 @@ const FAILED_AFTER_MS = 24 * 60 * MINUTE_MS;
 
 export type ConfigExportStatus = 'ok' | 'retrying' | 'failed' | 'skipped';
 export type ConfigExportSkip = 'flag_off' | 'no_head' | 'no_remote' | 'archived';
-/** The code of an `ok` run that left out a path git cannot keep (the log names how many, never which). */
+/** The code of an `ok` run whose newest exported version holds a path git cannot keep, or whose write git dropped (the log names how many, never which). */
 export const PATH_SKIPPED = 'path_skipped';
 
 /** The wait after the `attempt`-th failure in a row: 1, 2, 4, … minutes, at most 60. */
@@ -153,6 +161,8 @@ interface Candidate {
   /** The row's status before this look; null for a project never looked at. */
   status: ConfigExportStatus | null;
   attempts: number;
+  /** The row's code before this look. */
+  lastErrorCode: string | null;
 }
 
 /**
@@ -166,7 +176,7 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
   const v = configVolumes;
   const p = projectsView;
   const rows = await db
-    .select({ projectId: v.projectId, head: v.headVersionId, status: e.status, attempts: e.attempts })
+    .select({ projectId: v.projectId, head: v.headVersionId, status: e.status, attempts: e.attempts, lastErrorCode: e.lastErrorCode })
     .from(v)
     .innerJoin(p, eq(p.projectId, v.projectId))
     .leftJoin(e, eq(e.projectId, v.projectId))
@@ -186,6 +196,7 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
     head: row.head!,
     status: (row.status as ConfigExportStatus | null) ?? null,
     attempts: row.attempts ?? 0,
+    lastErrorCode: row.lastErrorCode ?? null,
   }));
 }
 
@@ -240,19 +251,21 @@ const gitMode = (bits: number | null | undefined): ExportFile['mode'] => ((bits 
 
 /** Platinum's answer to a read of a folder (or a link): an entry that is not a regular file. */
 const isNotAFile = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_file';
+/** Platinum's file-system answer to a read under a file (a folder that became a file): no entry there. */
+const isNotADirectory = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_directory';
 
 /**
  * What version `at` holds at `path`: the file with its mode (the listing's,
  * else Platinum's stat); `gone` when it holds nothing there (Platinum's
- * `path_not_found`); `not_a_file` when it holds a folder there (`409
- * not_a_file`).
+ * `path_not_found`, or `409 not_a_directory` for a path under a file);
+ * `not_a_file` when it holds a folder there (`409 not_a_file`).
  */
 async function readExportFile(cv: ConfigVolume, path: string, at: string, listedMode?: number): Promise<ExportFile | 'gone' | 'not_a_file'> {
   let bytes: Uint8Array;
   try {
     bytes = await readConfigFileBytes(cv, path, { at });
   } catch (err) {
-    if (err instanceof RepoFileNotFoundError) return 'gone';
+    if (err instanceof RepoFileNotFoundError || isNotADirectory(err)) return 'gone';
     if (isNotAFile(err)) return 'not_a_file';
     throw err;
   }
@@ -262,11 +275,16 @@ async function readExportFile(cv: ConfigVolume, path: string, at: string, listed
 
 const isFile = (read: ExportFile | 'gone' | 'not_a_file'): read is ExportFile => typeof read !== 'string';
 
-/** One version's commit content: the files to write, the exact paths to remove, and the paths left out because git cannot keep them. */
+/** One version's commit content: the files to write, the exact paths to remove, and what it holds that git cannot keep. */
 interface VersionChange {
   writes: ExportFile[];
   deletes: string[];
-  skipped: number;
+  /**
+   * The paths git cannot keep that the version holds: counted on a whole
+   * tree; `carried` when its diff names none (its parent's count stands);
+   * null when its diff names one (added or removed: a listing decides).
+   */
+  unkeepable: number | 'carried' | null;
 }
 
 /**
@@ -290,7 +308,7 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
   return {
     writes: read.filter(isFile),
     deletes: [...new Set([...gone.filter((path) => !isContentPath(path)), ...folders])],
-    skipped: changed.length - paths.length,
+    unkeepable: paths.length < changed.length ? null : 'carried',
   };
 }
 
@@ -307,7 +325,12 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
   const read = await mapWithConcurrency(kept, FILE_CONCURRENCY, (entry) => readExportFile(cv, entry.path, at, entry.mode));
   const holds = new Set(tree.map((entry) => entry.path));
   const deletes = (await treePaths(target, parent)).filter((path) => !holds.has(path) && !isContentPath(path) && held.has(path));
-  return { writes: read.filter(isFile), deletes, skipped: tree.length - kept.length };
+  return { writes: read.filter(isFile), deletes, unkeepable: tree.length - kept.length };
+}
+
+/** The config paths git cannot keep that version `at` holds: one listing. */
+async function countUnkeepable(cv: ConfigVolume, at: string): Promise<number> {
+  return (await readConfigTree(cv, { at })).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
 }
 
 /** Who made the version: the path index first (production Platinum stores no author), then Platinum's own, then Kortix. */
@@ -337,8 +360,14 @@ function errorCode(err: unknown): ConfigExportErrorCode {
   return 'git_failed';
 }
 
-const refuseValidator = () =>
-  new ConfigExportError('validator_present', 'The default branch declares a workspace validator: a reviewed git change owns the config');
+/** The codes of a default branch manifest that keeps the export off it: `failed` at once; only a new head retries. */
+const REFUSALS: ReadonlySet<ConfigExportErrorCode> = new Set(['validator_present', 'manifest_unreadable']);
+
+function refuseValidator(found: Exclude<ManifestValidator, null>): ConfigExportError {
+  return found === 'declared'
+    ? new ConfigExportError('validator_present', 'The default branch declares a workspace validator: a reviewed git change owns the config')
+    : new ConfigExportError('manifest_unreadable', 'A default branch manifest does not parse and names config_validator: it may declare a validator');
+}
 
 interface ExportRun {
   /** Versions pushed. */
@@ -349,8 +378,10 @@ interface ExportRun {
   failure: ConfigExportErrorCode | null;
   /** Every version the volume listed is in git now: the head is covered. */
   complete: boolean;
-  /** Paths the pushed commits left out because git cannot keep them (writes and removals). */
-  skipped: number;
+  /** Paths git cannot keep that the newest exported version holds; null: not counted (the run stopped on a failure). */
+  unkeepable: number | null;
+  /** Writes of this run git dropped (a path its own rules refuse). */
+  dropped: number;
 }
 
 /**
@@ -365,23 +396,37 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
   return changed.some((path) => held.has(path) || isConfigPath(path, { manifestPath }));
 }
 
-/** Export the pending versions of one project to `branch`. Throws {@link ConfigExportError} when nothing could be pushed. */
-async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject): Promise<ExportRun> {
+/**
+ * Export the pending versions of one project to `branch`. Throws
+ * {@link ConfigExportError} when nothing could be pushed. `known`: how many
+ * paths git cannot keep are in the version git holds, when the status row
+ * answers it (0: an `ok` row without `path_skipped`); null: unknown, so a
+ * whole tree of this run counts them, else one listing does.
+ */
+async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, known: number | null): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
   const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }
-  if (pending.length === 0) return { exported: 0, last: target.exported, failure: null, complete: true, skipped: 0 };
+  if (pending.length === 0) {
+    const unkeepable = target.exported ? (known ?? (await countUnkeepable(cv, target.exported.versionId))) : 0;
+    return { exported: 0, last: target.exported, failure: null, complete: true, unkeepable, dropped: 0 };
+  }
   const checkValidator = branch === authed.defaultBranch;
-  if (checkValidator && target.parent && (await gitManifestDeclaresValidator(authed, project.manifestPath, target.parent))) throw refuseValidator();
+  if (checkValidator && target.parent) {
+    const found = await gitManifestValidator(authed, project.manifestPath, target.parent);
+    if (found) throw refuseValidator(found);
+  }
   const batch = pending.slice(0, VERSIONS_PER_PROJECT);
   const records = await versionRecords(project.projectId, batch.map((commit) => commit.id));
   const built: Array<{ versionId: string; commit: string }> = [];
   let parent = target.parent;
   let previous = anchored ? target.exported!.versionId : null;
   let failure: ConfigExportErrorCode | null = null;
-  let skipped = 0;
+  // How many paths git cannot keep are in the version at `parent`; null: unknown.
+  let unkeepable = known;
+  let dropped = 0;
   for (const commit of batch) {
     try {
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
@@ -395,7 +440,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
           : await wholeVersion(cv, commit.id, target, parent, await heldAt());
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
-      const { sha, dropped } = await buildExportCommit(target, parent, {
+      const next = await buildExportCommit(target, parent, {
         versionId: commit.id,
         writes: change.writes,
         deletes: change.deletes,
@@ -403,14 +448,16 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
         authoredAt: record?.createdAt ?? commit.created_at,
         message: exportMessage(commit.id, author, record?.message ?? commit.message ?? ''),
       });
-      if (checkValidator && (await gitManifestDeclaresValidator(authed, project.manifestPath, sha))) throw refuseValidator();
-      built.push({ versionId: commit.id, commit: sha });
-      skipped += change.skipped + dropped;
-      parent = sha;
+      const found = checkValidator ? await gitManifestValidator(authed, project.manifestPath, next.sha) : null;
+      if (found) throw refuseValidator(found);
+      built.push({ versionId: commit.id, commit: next.sha });
+      if (change.unkeepable !== 'carried') unkeepable = change.unkeepable;
+      dropped += next.dropped;
+      parent = next.sha;
       previous = commit.id;
     } catch (err) {
       failure = errorCode(err);
-      if (failure === 'validator_present') throw err;
+      if (REFUSALS.has(failure)) throw err;
       logger.warn(`[config-git-export] project ${project.projectId}: building the commit of version ${commit.id} failed (${failure})`, {
         error: err instanceof Error ? err.name : typeof err,
       });
@@ -418,8 +465,11 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
     }
   }
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
-  await pushExport(target, built.at(-1)!.commit);
-  return { exported: built.length, last: built.at(-1)!, failure, complete: failure === null && built.length === pending.length, skipped };
+  const last = built.at(-1)!;
+  // Still unknown (a diff named such a path, or the run began without an `ok` row free of the code): one listing counts them.
+  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(cv, last.versionId);
+  await pushExport(target, last.commit);
+  return { exported: built.length, last, failure, complete: failure === null && built.length === pending.length, unkeepable: failure ? null : unkeepable, dropped };
 }
 
 /** Failures in a row before this one: a skip or a success starts the count again. */
@@ -428,13 +478,14 @@ const failuresSoFar = (candidate: Candidate) => (candidate.status === 'retrying'
 /**
  * The status after a failed run: back off, or `failed` after 24 h of
  * failures. A moved tip is tried again at the next tick. A validator on the
- * default branch is `failed` at once: only a new head retries it.
+ * default branch (or a manifest there that may declare one) is `failed` at
+ * once: only a new head retries it.
  */
 function failureStatus(candidate: Candidate, code: ConfigExportErrorCode, now: Date): StatusWrite {
   const before = failuresSoFar(candidate);
   if (code === 'tip_moved') return { status: 'retrying', attempts: before, lastErrorCode: code, nextAttemptAt: now, failedHeadVersionId: null };
   const attempts = before + 1;
-  const failed = code === 'validator_present' || failingForMs(attempts) >= FAILED_AFTER_MS;
+  const failed = REFUSALS.has(code) || failingForMs(attempts) >= FAILED_AFTER_MS;
   return {
     status: failed ? 'failed' : 'retrying',
     attempts,
@@ -474,7 +525,9 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
       throw new ConfigExportError('git_auth_failed', 'Resolving the repository credential failed', { cause: err });
     }
     const managed = getProjectGitRemote(project, await getProjectGitConnection(project.projectId)).managed;
-    run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed);
+    // An `ok` row without the code: the version git holds keeps every path.
+    const known = candidate.status === 'ok' && candidate.lastErrorCode === null ? 0 : null;
+    run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed, known);
   } catch (err) {
     const code = errorCode(err);
     logger.warn(`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: err instanceof Error ? err.name : typeof err });
@@ -482,7 +535,8 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     return 0;
   }
   const progress = run.last ? { lastVersionId: run.last.versionId, lastCommitSha: run.last.commit } : {};
-  if (run.skipped > 0) logger.warn(`[config-git-export] project ${project.projectId}: left out ${run.skipped} path(s) git cannot keep`);
+  if (run.dropped > 0) logger.warn(`[config-git-export] project ${project.projectId}: git dropped ${run.dropped} write(s) of this run`);
+  if (run.unkeepable) logger.warn(`[config-git-export] project ${project.projectId}: the newest exported version holds ${run.unkeepable} path(s) git cannot keep`);
   if (run.failure) {
     await writeStatus(project.projectId, { ...progress, ...failureStatus(candidate, run.failure, now) }, now);
   } else {
@@ -490,7 +544,7 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     // also when git's newest export names an older or a newer version (the Postgres head lags Platinum's).
     // The commit is named only when it is the head's own; else no commit is paired with the head.
     const covered = run.complete ? { lastVersionId: candidate.head, lastCommitSha: run.last?.versionId === candidate.head ? run.last.commit : null } : {};
-    const lastErrorCode = run.skipped > 0 ? PATH_SKIPPED : null;
+    const lastErrorCode = (run.unkeepable ?? 0) > 0 || run.dropped > 0 ? PATH_SKIPPED : null;
     await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);

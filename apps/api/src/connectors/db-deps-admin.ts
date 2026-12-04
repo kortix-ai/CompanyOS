@@ -43,13 +43,13 @@ import {
   baseUrlOf,
   channelPlatform,
   headersOf,
-  isRetiredProvider,
   loadConnectorPoliciesFor,
   loadConnectorPolicySetFor,
   policiesOfStoredSet,
   loadDefaultModeFor,
   loadProjectPoliciesFor,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
 
 /** Which policy scope decided an action — surfaced so the editor can say so. */
 type EffectiveSource = EffectiveResolveResult['source'];

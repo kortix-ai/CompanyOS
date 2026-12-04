@@ -29,7 +29,7 @@ import { requestAgentPrincipalReach } from '../lib/personal-resources';
 import { readJsonObject } from '../../shared/http-body';
 import { canonicalConnectorAlias } from '../lib/session-connector-bindings';
 import { connectionIdsWithCredentials } from '../../connectors/credentials';
-import { isRetiredProvider } from '../../connectors/db-deps-rows';
+import { isRetiredProvider } from '../../connectors/retired-provider';
 import { provisionKortixAgentAccountIfOwn } from '../../connectors/kortix-agent/provision';
 import {
   ConnectionViewSchema,

@@ -31,7 +31,7 @@ completely.
 
 - API: the Pipedream routes (apps, sections, webhook), the connect and gateway
   branches and the `PIPEDREAM_*` config are gone. A leftover `pipedream` row
-  reads as absent (`isRetiredProvider`, `apps/api/src/connectors/db-deps-rows.ts`).
+  reads as absent (`isRetiredProvider`, `apps/api/src/connectors/retired-provider.ts`): the connector list, the agent catalogue, the accounts list, config, the gateway and session bindings skip it.
 - The next sync of a workspace prunes its Pipedream rows: the reader drops the
   entries, so the rows are not desired. A row a session binds is disabled, not
   deleted (`apps/api/src/connectors/sync.ts`, the `removed` loop), because

@@ -76,13 +76,13 @@ import {
   composioConnectedAccountId,
   composioConnectionIsNoAuth,
   headersOf,
-  isRetiredProvider,
   loadConnectorPoliciesFor,
   loadConnectorPolicySetFor,
   loadDefaultModeFor,
   loadProjectPoliciesFor,
   resolveActiveConnectorConnection,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
 import { accountDataBoundary, dataBoundaryRefusal } from '../accounts/data-boundary';
 
 /**

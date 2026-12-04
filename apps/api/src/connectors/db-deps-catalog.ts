@@ -48,12 +48,12 @@ import {
   authOf,
   channelPlatform,
   connectorConnected,
-  isRetiredProvider,
   loadConnectorPoliciesForMany,
   loadConnectorPolicySetsForMany,
   loadDefaultModeFor,
   loadProjectPoliciesFor,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
 
 /** A session's connection visibility, defaulting to `private` (also the no-session default). */
 async function sessionVisibility(

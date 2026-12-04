@@ -811,10 +811,12 @@ flow(
     requires: ['database'],
     timeoutMs: 180_000,
     routes: [
+      'PUT /v1/projects/:projectId/agents/:agentName/config',
       'GET /v1/connectors/projects/:projectId/connectors',
       'GET /v1/connectors/projects/:projectId/connectors/:slug/config',
       'GET /v1/projects/:projectId/connections',
       'POST /v1/projects/:projectId/connections/me',
+      'PUT /v1/projects/:projectId/sessions/:sessionId/scope',
       'POST /v1/connectors/projects/:projectId/connectors/sync',
     ],
   },
@@ -827,6 +829,7 @@ flow(
     const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
     const db = new PgClient({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
     const slug = 'old-mail';
+    let connectionId = '';
     const leftover = async () =>
       Number(
         (
@@ -838,17 +841,24 @@ flow(
       );
     try {
       await db.connect();
-      await ctx.step('setup: a leftover pipedream connector with a shared account, seeded in Postgres', async () => {
+      await ctx.step('setup: the default agent may use every connector; a leftover pipedream connector with a shared account, seeded in Postgres', async () => {
+        // A Git commit and a sync: it runs before the seed, or the sync would delete the row.
+        (await owner.put(
+          '/v1/projects/:projectId/agents/:agentName/config',
+          { connectors: 'all' },
+          { params: { projectId: p.id, agentName: 'kortix' }, timeoutMs: 60_000 },
+        )).status(200);
         const inserted = await db.query<{ connector_id: string }>(
           `INSERT INTO kortix.connectors (account_id, project_id, slug, name, provider_type, config)
            VALUES ($1, $2, $3, 'Old mail', 'pipedream', '{"app":"gmail"}'::jsonb) RETURNING connector_id`,
           [team.id, p.id, slug],
         );
-        await db.query(
+        const account = await db.query<{ connection_id: string }>(
           `INSERT INTO kortix.connector_connections (account_id, project_id, connector_id, owner_type, label)
-           VALUES ($1, $2, $3, 'project', 'Old account')`,
+           VALUES ($1, $2, $3, 'project', 'Old account') RETURNING connection_id`,
           [team.id, p.id, inserted.rows[0]!.connector_id],
         );
+        connectionId = account.rows[0]!.connection_id;
         if ((await leftover()) !== 1) throw new Error('the seeded pipedream row is missing');
       });
 
@@ -869,6 +879,25 @@ flow(
       await ctx.step('adding an account to it → 404', async () => {
         (await owner.post('/v1/projects/:projectId/connections/me', { connector_alias: slug, label: 'Mine' }, { params: { projectId: p.id } }))
           .status(404);
+      });
+
+      await ctx.step('binding a session to its account → 403 CONNECTOR_CONNECTION_INACTIVE', async () => {
+        const { randomUUID } = await import('node:crypto');
+        const sessionId = randomUUID();
+        await db.query(
+          `INSERT INTO kortix.project_sessions
+             (session_id, account_id, project_id, branch_name, agent_name, status, created_by, visibility)
+           VALUES ($1, $2, $3, 'main', 'kortix', 'running', $4, 'project')`,
+          [sessionId, team.id, p.id, ctx.P.OWNER.userId],
+        );
+        (await owner.put(
+          '/v1/projects/:projectId/sessions/:sessionId/scope',
+          { connector_bindings: { [slug]: { connection_id: connectionId } } },
+          { params: { projectId: p.id, sessionId } },
+        ))
+          .status(403)
+          .body()
+          .has('$.code', 'CONNECTOR_CONNECTION_INACTIVE');
       });
 
       await ctx.step('the next sync deletes the row and reports no error', async () => {

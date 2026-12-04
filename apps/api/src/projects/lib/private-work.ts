@@ -77,14 +77,18 @@ type AuditLikeRow = {
   sessionId: string | null;
   inputSummary: unknown;
   outputSummary: unknown;
+  inputSha256: string | null;
+  outputSha256: string | null;
+  errorMessage: string | null;
   before: unknown;
   after: unknown;
 };
 
 /**
  * Audit rows of sessions closed to the reader keep their metadata (who, what
- * action, when, outcome) and lose their content: tool input and output
- * summaries, before and after. With a free-text search the rows go entirely:
+ * action, when, outcome, error code) and lose their content: tool input and
+ * output summaries, their SHA-256 digests (unsalted: a guess could be
+ * confirmed), the error text, before and after. With a free-text search the rows go entirely:
  * a match would say what the closed content holds.
  *
  * `managesProject`: does the reader hold manager standing in this project
@@ -111,5 +115,9 @@ export async function redactPrivateAuditRows<T extends AuditLikeRow>(
   if (closed.size === 0) return rows;
   const isClosed = (row: T) => row.sessionId !== null && closed.has(row.sessionId);
   if (opts.searching) return rows.filter((row) => !isClosed(row));
-  return rows.map((row) => (isClosed(row) ? { ...row, inputSummary: null, outputSummary: null, before: null, after: null } : row));
+  return rows.map((row) =>
+    isClosed(row)
+      ? { ...row, inputSummary: null, outputSummary: null, inputSha256: null, outputSha256: null, errorMessage: null, before: null, after: null }
+      : row,
+  );
 }

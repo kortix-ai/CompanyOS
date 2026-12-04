@@ -46,6 +46,7 @@ const TRIGGER_RUN = crypto.randomUUID();
 const ADMIN_S = crypto.randomUUID();
 const LOGIN = crypto.randomUUID();
 const KEY = crypto.randomUUID();
+const SHARED_KEY = crypto.randomUUID();
 const ORPHAN_LOGIN = crypto.randomUUID();
 const WORD = `quokka${PROJECT.slice(0, 6)}`;
 const minted: string[] = [];
@@ -125,6 +126,8 @@ beforeAll(async () => {
     secretRow(LOGIN, ALICE, 'codex', 'CODEX_AUTH_JSON'),
     secretRow(KEY, ALICE, 'anthropic', 'ANTHROPIC_API_KEY'),
     secretRow(ORPHAN_LOGIN, GONE, 'codex', 'CODEX_AUTH_JSON'),
+    // Shared with the whole workspace while ALICE could; she is a plain member now.
+    { ...secretRow(SHARED_KEY, ALICE, 'anthropic', 'ANTHROPIC_API_KEY'), accessMode: 'project' },
   ]);
   await db.insert(accountSecretGrants).values([LOGIN, KEY].map((secretId) => ({ accountId: ACCOUNT, secretId, userId: ALICE, grantedBy: ALICE })));
   await db.insert(gatewayRequestLogs).values(
@@ -254,6 +257,19 @@ describe("a member's own ChatGPT login", () => {
 });
 
 describe('a creator who loses the workspace', () => {
+  test('a plain member cannot delete or reset a key they shared with the whole workspace', async () => {
+    for (const [method, path] of [
+      ['POST', `/accounts/${ACCOUNT}/secret-resources/${SHARED_KEY}/retry`],
+      ['DELETE', `/accounts/${ACCOUNT}/secret-resources/${SHARED_KEY}`],
+    ] as Array<[string, string]>) {
+      const res = await call(method, path, keys.alice!);
+      expect({ method, path, status: res.status }).toEqual({ method, path, status: 403 });
+    }
+    expect((await db.select().from(accountSecretResources).where(eq(accountSecretResources.secretId, SHARED_KEY))).length).toBe(1);
+    // Her key kept to herself stays hers.
+    expect((await call('POST', `/accounts/${ACCOUNT}/secret-resources/${KEY}/retry`, keys.alice!)).status).toBe(200);
+  });
+
   test('can no longer delete their key or end its rest, and their own login becomes nobody\'s: the admin lists it', async () => {
     const membership = and(eq(projectMembers.projectId, PROJECT), eq(projectMembers.userId, ALICE));
     await deleteFromView(db, projectMembers, membership!);
@@ -319,8 +335,9 @@ describe('the audit log', () => {
       const res = await call('GET', path, secret);
       expect(res.status).toBe(200);
       expect(ofSession(res.body.events, PRIVATE_S)).toHaveLength(1);
-      expect(ofSession(res.body.events, PRIVATE_S)[0].input_summary).toBeNull();
+      expect(ofSession(res.body.events, PRIVATE_S)[0]).toMatchObject({ input_summary: null, input_sha256: null, output_sha256: null, error_message: null });
       expect(ofSession(res.body.events, SHARED_S)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-shared.md` });
+      expect(ofSession(res.body.events, SHARED_S)[0].input_sha256).toMatch(/^[0-9a-f]{64}$/);
     }
   });
 
@@ -345,6 +362,7 @@ describe('the audit log', () => {
     try {
       const res = await call('GET', `/accounts/${ACCOUNT}/audit?limit=200`, keys.admin!);
       expect(ofSession(res.body.events, PRIVATE_S)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-private.md` });
+      expect(ofSession(res.body.events, PRIVATE_S)[0].input_sha256).toMatch(/^[0-9a-f]{64}$/);
     } finally {
       await setOversight(false);
     }

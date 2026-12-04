@@ -113,15 +113,19 @@ const PERSONAL_LOGIN = {
 /**
  * May the caller manage this resource? Its creator may while they are in the
  * account and, for a workspace's resource, may still read that workspace (this
- * request's MFA level counts). Anyone else needs account.write, and for
- * someone else's own login, session oversight too.
+ * request's MFA level counts); a workspace resource that serves others needs
+ * `project.secret.write` too, as sharing it does. Anyone else needs
+ * account.write, and for someone else's own login, session oversight too.
  */
 async function manageVerdict(c: Context<AppEnv>, accountId: string, row: ResourceRow): Promise<'ok' | 'forbidden' | 'personal'> {
   const userId = c.get('userId');
   if (row.createdBy === userId) {
     if (!(await getMembership(userId, accountId))) return 'forbidden';
-    if (!row.projectId || (await memberMayReadProject(accountId, row.projectId, userId, { mfaAal: c.get('mfaAal') }))) return 'ok';
-    // A creator who lost the workspace keeps only what account.write gives them.
+    if (!row.projectId) return 'ok';
+    const mayRead = await memberMayReadProject(accountId, row.projectId, userId, { mfaAal: c.get('mfaAal') });
+    if (mayRead && !(await secretReachesOthers(row))) return 'ok';
+    if (mayRead && (await authorize(await actorOf(c, accountId), PROJECT_ACTIONS.PROJECT_SECRET_WRITE, { type: 'project', id: row.projectId })).allowed) return 'ok';
+    // A creator who lost the workspace, or the standing to change what others use, keeps only what account.write gives them.
   }
   if (await personalLoginClosedTo(c, row)) return 'personal';
   return (await mayWriteAccount(c, accountId)) ? 'ok' : 'forbidden';

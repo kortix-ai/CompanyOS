@@ -107,12 +107,23 @@ export async function redactPrivateAuditRows<T extends AuditLikeRow>(
   reader: PrivateWorkReader,
   opts: { searching: boolean; managesProject: (projectId: string) => Promise<boolean> },
 ): Promise<T[]> {
+  // A row can name a session and no project: its session's project decides.
+  const unplaced = [...new Set(rows.filter((row) => row.sessionId && !row.projectId).map((row) => row.sessionId!))];
+  const projectOfSession = new Map<string, string>();
+  if (unplaced.length > 0) {
+    const placed = await db
+      .select({ sessionId: projectSessions.sessionId, projectId: projectSessions.projectId })
+      .from(projectSessions)
+      .where(inArray(projectSessions.sessionId, unplaced));
+    for (const row of placed) projectOfSession.set(row.sessionId, row.projectId);
+  }
   const byProject = new Map<string, { accountId: string; sessionIds: string[] }>();
   for (const row of rows) {
-    if (!row.accountId || !row.projectId || !row.sessionId) continue;
-    const entry: { accountId: string; sessionIds: string[] } = byProject.get(row.projectId) ?? { accountId: row.accountId, sessionIds: [] };
+    const projectId = row.projectId ?? (row.sessionId ? projectOfSession.get(row.sessionId) : undefined);
+    if (!row.accountId || !projectId || !row.sessionId) continue;
+    const entry: { accountId: string; sessionIds: string[] } = byProject.get(projectId) ?? { accountId: row.accountId, sessionIds: [] };
     entry.sessionIds.push(row.sessionId);
-    byProject.set(row.projectId, entry);
+    byProject.set(projectId, entry);
   }
   const closed = new Set<string>();
   for (const [projectId, { accountId, sessionIds }] of byProject) {

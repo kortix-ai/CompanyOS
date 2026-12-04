@@ -150,6 +150,16 @@ beforeAll(async () => {
     })),
   );
   await applyAdminOverride(ACCOUNT, { tier: 'enterprise' }, { action: 'test.enterprise_plan.set' });
+  // A row that names the private session and no project.
+  await recordAuditEvent({
+    accountId: ACCOUNT,
+    sessionId: PRIVATE_S,
+    actorType: 'agent',
+    action: 'agent.tool.read',
+    resourceType: 'agent_event',
+    resourceId: crypto.randomUUID(),
+    inputSummary: { path: `/Users/alice/${WORD}-unplaced.md` },
+  } as any);
   for (const sessionId of [PRIVATE_S, SHARED_S, TRIGGER_RUN]) {
     await recordAuditEvent({
       accountId: ACCOUNT,
@@ -244,17 +254,25 @@ describe("a member's own ChatGPT login", () => {
     }
   });
 
-  test('with session oversight on, the admin lists it and may grant it to themself', async () => {
+  test('with session oversight on, the admin lists and pauses it, but never grants or shares its use: only its creator does', async () => {
     await setOversight(true);
     try {
       expect(await listedSecrets(keys.admin!)).toContain(LOGIN);
-      const res = await call('PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/grants/${ADMIN}`, keys.admin!);
-      expect(res.status).toBe(200);
-      expect(await grantees(LOGIN)).toEqual([ADMIN, ALICE].sort());
+      for (const [method, path, body] of [
+        ['PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/grants/${ADMIN}`],
+        ['PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/access`, { mode: 'project', user_ids: [] }],
+        ['PUT', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}/access`, { mode: 'members', user_ids: [ADMIN] }],
+      ] as Array<[string, string, unknown?]>) {
+        const res = await call(method, path, keys.admin!, body);
+        expect({ method, path, status: res.status, code: res.body.code }).toEqual({ method, path, status: 403, code: 'login_share_creator_only' });
+      }
+      expect(await grantees(LOGIN)).toEqual([ALICE]);
+      expect((await call('PATCH', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}`, keys.admin!, { paused: true })).status).toBe(200);
+      expect((await call('PATCH', `/accounts/${ACCOUNT}/secret-resources/${LOGIN}`, keys.admin!, { paused: false })).status).toBe(200);
     } finally {
-      await db.delete(accountSecretGrants).where(and(eq(accountSecretGrants.secretId, LOGIN), eq(accountSecretGrants.userId, ADMIN)));
       await setOversight(false);
     }
+    // A creator sharing their own login: flow SEC-CLAUDE-1.
   });
 });
 
@@ -370,6 +388,13 @@ describe('the audit log', () => {
     expect(ofSession(auditor.body.events, TRIGGER_RUN)).toHaveLength(1);
     expect(ofSession(auditor.body.events, TRIGGER_RUN)[0].input_summary).toBeNull();
     expect(ofSession(auditor.body.events, PRIVATE_S)[0].input_summary).toBeNull();
+  });
+
+  test('a row that names the private session and no project is redacted too', async () => {
+    const res = await call('GET', `/accounts/${ACCOUNT}/audit?limit=200`, keys.admin!);
+    const unplaced = res.body.events.filter((e: any) => e.session_id === PRIVATE_S && e.action === 'agent.tool.read');
+    expect(unplaced).toHaveLength(1);
+    expect(unplaced[0].input_summary).toBeNull();
   });
 
   test('a text search never finds the private session\'s content', async () => {

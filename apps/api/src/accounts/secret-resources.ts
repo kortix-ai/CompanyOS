@@ -105,6 +105,16 @@ async function personalLoginClosedTo(c: Context<AppEnv>, row: ResourceRow): Prom
   return !(await hasAccountSessionOversight(userId, row.accountId));
 }
 
+/**
+ * A ChatGPT or Claude login spends its creator's own plan. Oversight lets an
+ * admin see and manage one (pause, revoke, remove), never use or share it:
+ * only its creator gives anyone use of it, so no grant outlives the setting.
+ */
+const LOGIN_SHARE_CREATOR_ONLY = {
+  error: 'Only the person who connected this login can share it.',
+  code: 'login_share_creator_only',
+} as const;
+
 const PERSONAL_LOGIN = {
   error: "This is another person's own login. Only they can change it. A workspace owner can let admins manage people's logins in Security.",
   code: 'personal_login',
@@ -401,6 +411,13 @@ export function registerSecretResourceRoutes() {
     const creatorStillEligible = Boolean(await getMembership(row.createdBy, accountId)) &&
       await memberMayReadProject(accountId, row.projectId, row.createdBy);
     const userIds = [...new Set([...parsed.data.user_ids, ...(creatorStillEligible ? [row.createdBy] : [])])];
+    if (SUBSCRIPTION_PROVIDERS.has(row.providerId ?? '') && row.createdBy !== actorId) {
+      const granted = new Set((await db.select({ userId: accountSecretGrants.userId }).from(accountSecretGrants)
+        .where(eq(accountSecretGrants.secretId, row.secretId))).map((grant) => grant.userId));
+      const widens = (parsed.data.mode === 'project' && row.accessMode !== 'project') ||
+        userIds.some((id) => id !== row.createdBy && !granted.has(id));
+      if (widens) return c.json(LOGIN_SHARE_CREATOR_ONLY, 403);
+    }
     if (parsed.data.mode === 'project' || userIds.some((id) => id !== row.createdBy)) {
       const verdict = await authorize(await actorOf(c, accountId), PROJECT_ACTIONS.PROJECT_SECRET_WRITE, { type: 'project', id: row.projectId });
       if (!verdict.allowed) return c.json({ error: 'Workspace secret write access required' }, 403);
@@ -582,6 +599,7 @@ export function registerSecretResourceRoutes() {
     if (!row) return c.json({ error: 'Not found' }, 404);
     const may = await manageVerdict(c, accountId, row);
     if (may !== 'ok') return c.json(may === 'personal' ? PERSONAL_LOGIN : { error: 'Forbidden' }, 403);
+    if (SUBSCRIPTION_PROVIDERS.has(row.providerId ?? '') && row.createdBy !== actorId) return c.json(LOGIN_SHARE_CREATOR_ONLY, 403);
     const [member] = await accountMemberRow(accountId, userId);
     if (!member) return c.json({ error: 'Member not found' }, 404);
     // Same checks as `PUT .../access`: a project key is shared only by someone

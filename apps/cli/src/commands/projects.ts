@@ -68,7 +68,7 @@ Subcommands:
                        workspaces use <id> to select it.
                        --eu-data-boundary starts it inside the EU data
                        boundary: sandboxes and Files stay in the EU,
-                       Composio and Pipedream connectors are refused.
+                       Composio connectors are refused.
                        --region <eu|us> chooses where its Files and
                        sessions run (default: the host's default region).
                        --account <id>: Deprecated. Adds a second project to

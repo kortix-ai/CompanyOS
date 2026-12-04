@@ -69,7 +69,9 @@ describe('SessionParticipantsSheet', () => {
   test('a viewer who may change access gets Add people, Copy link and Share… above the people', async () => {
     const onAddPeople = () => events.push('add-people');
     expect(render(onAddPeople)).toEqual(['Add people', 'Copy link', 'Share…', 'Ada']);
-    await act(async () => rows.find((r) => r.label === 'Add people')!.onPress!());
+    await act(async () => {
+      await rows.find((r) => r.label === 'Add people')?.onPress?.();
+    });
     expect(events).toEqual(['dismiss', 'add-people']);
   });
 

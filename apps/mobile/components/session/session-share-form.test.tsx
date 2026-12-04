@@ -89,8 +89,8 @@ describe('SessionShareForm', () => {
   test('Copy link and Share… hand out the session web link and change no access', async () => {
     const { row } = render();
     await act(async () => {
-      await row('Copy link')!.onPress!();
-      await row('Share…')!.onPress!();
+      await row('Copy link')?.onPress?.();
+      await row('Share…')?.onPress?.();
     });
     const url = 'https://kortix.test/workspaces/p-1/sessions/s-1';
     expect(clipboard).toEqual([url]);
@@ -101,15 +101,15 @@ describe('SessionShareForm', () => {
   test('the owner picks every mode and saves', () => {
     const { tree, row, labels } = render();
     expect(labels).toEqual(['Copy link', 'Share…', 'Only you', 'Whole workspace', 'Specific people']);
-    expect(row('Only you')!.disabled).toBe(false);
+    expect(row('Only you')?.disabled).toBe(false);
     expect(tree.root.findAllByType('Button')).toHaveLength(1);
   });
 
   test("a manager who does not own it cannot pick or save the owner's private mode", () => {
     const { tree, row } = render({ is_owner: false });
     expect(row('Only you')).toBeUndefined();
-    expect(row('Only Ada')!.disabled).toBe(true);
-    expect(row('Whole workspace')!.disabled).toBe(false);
+    expect(row('Only Ada')?.disabled).toBe(true);
+    expect(row('Whole workspace')?.disabled).toBe(false);
     // The session opened on "Only Ada": Save stays off until another mode.
     expect(tree.root.findByType('Button').props.disabled).toBe(true);
   });
@@ -122,7 +122,9 @@ describe('SessionShareForm', () => {
 
   test('saving members keeps the group grants', async () => {
     const { tree } = render({ visibility: 'restricted', sharing: { mode: 'members', memberIds: ['u-1'], groupIds: ['g-1'] } });
-    await act(async () => tree.root.findByType('Button').props.onPress());
+    await act(async () => {
+      await tree.root.findByType('Button').props.onPress();
+    });
     expect(sharingCalls).toEqual([['p-1', 's-1', { mode: 'members', memberIds: ['u-1'], groupIds: ['g-1'] }]]);
   });
 });

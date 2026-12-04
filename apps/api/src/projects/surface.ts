@@ -60,7 +60,7 @@ export { autoMergeAfterPush } from './change-request-automerge';
 export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
 
 // The 7-day expiry of change requests agent sessions opened (consumed by worker/jobs/change-request-expiry).
-export { runChangeRequestExpiryTick } from './change-request-expiry';
+export { recordChangeRequestLifecycleOn, runChangeRequestExpiryTick } from './change-request-expiry';
 
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
@@ -97,6 +97,14 @@ export async function runWorkspaceCacheBuilderTick(now?: Date): Promise<number> 
 
 export async function runEvalRunnerTick(now?: Date): Promise<number> {
   const { runEvalRunnerTick: tick } = await import('./evals/runner');
+  return tick(now);
+}
+
+// The config git export's tick (consumed by worker/jobs/config-git-export).
+// Loaded on the first tick, as the eval runner: the export reaches the git
+// writer and the config volume, which no other surface reader needs.
+export async function runConfigGitExportTick(now?: Date): Promise<number> {
+  const { runConfigGitExportTick: tick } = await import('./config-git-export/export');
   return tick(now);
 }
 

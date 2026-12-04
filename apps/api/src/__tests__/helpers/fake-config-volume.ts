@@ -29,12 +29,13 @@
  * `unsized` is listed with no size. With `pagesListings`, a listing answers as
  * Platinum pages it: every entry, folders included, in path order, `limit`
  * entries a page (1 to 10,000; 1,000 by default; `listPageMax` lowers the cap)
- * after the path `cursor` names. `listings` logs each listing answer: its
- * path, version, whether it was recursive, `limit` and how many entries it
- * named. `emptyFolders` names folders (no leading `/`) that every version
- * holds with nothing in them, as a sandbox's `mkdir` leaves them: a paged
- * listing names each as an entry, and a stat answers it. The version routes'
- * calls are `commits /`.
+ * after the path `cursor` names. Without it, `listPage` pages the files by
+ * the cursor (an offset here): at most that many entries per page.
+ * `listings` logs each listing answer: its path, version, whether it was
+ * recursive, `limit` and how many entries it named. `emptyFolders` names
+ * folders (no leading `/`) that every version holds with nothing in them, as
+ * a sandbox's `mkdir` leaves them: a paged listing names each as an entry,
+ * and a stat answers it. The version routes' calls are `commits /`.
  *
  * Writes (the block upload of a config save, Platinum's P2.3 contract): `GET
  * /v1/volumes/:id` answers the head (the newest version); `POST …/files/upload`
@@ -59,8 +60,23 @@
  * that changes no byte. `GET …/diff?from=&to=` answers the changes between
  * two versions (`from` defaults to the version before `to`), each side's
  * type, size and mode, paged as Platinum pages it (`diffPageMax` lowers its
- * 10,000 cap); `diffAlso` adds changes it never computes (a folder), and
- * `pairsRenames` pairs a move into `renamed`. Its calls are `diff /`.
+ * 10,000 cap): the files, and with `diffsFolders` the folders as Platinum's
+ * gateway lists them (below). `diffs` answers given changes for a version
+ * against the version before it instead of the computed ones; `diffAlso`
+ * adds changes to every answer, and `pairsRenames` pairs a move into
+ * `renamed`. Its calls are `diff /`.
+ *
+ * Platinum's diff (`hosts/host-agent/internal/volgw/diff.go` in the Platinum
+ * repository) walks the two versions' indexes, which hold every entry, a
+ * folder too. A new folder is `added` with `type: 'dir'` next to every entry
+ * under it; a removed folder is `deleted` with `type: 'dir'` next to every
+ * entry under it; a folder in both versions is listed (`modified`, `dir`)
+ * only when its own mode, owner or attributes changed, never because a child
+ * changed; a file that became a folder is `modified` with the new side's
+ * type (`dir`), and the reverse `modified` with `file`; a move is `renamed`
+ * with `old_path`. The fake's folders come from its file paths, so a folder
+ * here has no mode of its own: `diffs` gives such a change, and a move needs
+ * `pairsRenames` or `diffs`.
  *
  * Production shapes: `dropAttribution` makes the version answers name no
  * `on_behalf_of` and no message (production Platinum stores neither yet);
@@ -110,12 +126,18 @@ export interface FakePlatinum {
   modesAt: Map<string, Map<string, number>>;
   /** Paths (no leading `/`) a listing names with no size. */
   unsized: Set<string>;
+  /** Without `pagesListings`: files per listing page, with a cursor to the next page; null: every file in one page. */
+  listPage: number | null;
   /** Version id → the `on_behalf_of` its version answer names (on any volume); a version not here names none. Platinum types `kind` as any string. */
   onBehalfOf: Map<string, { kind: string; id: string; label: string }>;
   /** Every write call, in order: `plan`, `commit`, `cancel`, with the upload and what it named. */
   writes: Array<{ op: 'plan' | 'commit' | 'cancel'; upload: string; base_id?: string; removes?: string[]; files?: string[]; outcome?: string }>;
   /** Version id → the message its version answer names (on any volume). */
   messages: Map<string, string>;
+  /** Version id → the changes its diff answers instead of the computed ones, in Platinum's shape (no leading `/` here). */
+  diffs: Map<string, FakeDiffChange[]>;
+  /** True: the computed diff lists folders as Platinum's does (a new or removed folder, a file that became a folder, or the reverse). */
+  diffsFolders: boolean;
   /** A Platinum that predates the P2.3 contract: no `base_id` echo, no `removes` count. */
   legacy: { noBaseEcho: boolean; noRemovesCount: boolean };
   /** Runs before a commit lands (after its base check passes the plan): another writer acting in between. */
@@ -174,6 +196,14 @@ export interface FakePlatinum {
   uninstall(): void;
 }
 
+/** One change of Platinum's `GET …/diff`: `type` is the new side's (the old side's for `deleted`); `old_path` names a `renamed` entry's old path. */
+export interface FakeDiffChange {
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  path: string;
+  type: 'file' | 'dir' | 'symlink';
+  old_path?: string;
+}
+
 /**
  * Platinum's version routes over `ids` (oldest first): `GET …/commits?limit&before`
  * lists newest first, older than `before`; `GET …/commits/:id` answers one.
@@ -218,6 +248,7 @@ export function fakePlatinum(): FakePlatinum {
   const unsized = new Set<string>();
   const onBehalfOf: FakePlatinum['onBehalfOf'] = new Map();
   const messages: FakePlatinum['messages'] = new Map();
+  const diffs: FakePlatinum['diffs'] = new Map();
   const writes: FakePlatinum['writes'] = [];
   const legacy = { noBaseEcho: false, noRemovesCount: false };
   const hooks: { beforeCommit: FakePlatinum['beforeCommit'] } = { beforeCommit: null };
@@ -243,6 +274,7 @@ export function fakePlatinum(): FakePlatinum {
     opensByName: false,
     pairsRenames: false,
     pagesListings: false,
+    diffsFolders: false,
   };
   const DIFF_PAGE_MAX = 10_000;
   const LIST_PAGE_MAX = 10_000;
@@ -262,6 +294,9 @@ export function fakePlatinum(): FakePlatinum {
   const headOf = (versions: Map<string, Map<string, string | Uint8Array>>) => [...versions.keys()].at(-1)!;
   const sameBytes = (a: string | Uint8Array | undefined, b: string | Uint8Array | undefined) =>
     a !== undefined && b !== undefined && Buffer.compare(Buffer.from(a as Uint8Array), Buffer.from(b as Uint8Array)) === 0;
+  /** The folders of a version: every parent folder of its files. */
+  const foldersOf = (files: Map<string, unknown>) => new Set([...files.keys()].flatMap((path) => path.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const isFolderIn = (files: Map<string, unknown>, path: string) => [...files.keys()].some((p) => p.startsWith(`${path}/`));
   function landOn(volumeId: string, files: Map<string, string | Uint8Array>, removes: string[], modes: Map<string, number | undefined> = new Map()): string {
     const versions = volumes.get(volumeId)!;
     const head = headOf(versions);
@@ -283,7 +318,7 @@ export function fakePlatinum(): FakePlatinum {
   }
   let inFlight = 0;
   let maxInFlight = 0;
-  const state = { slow: false };
+  const state = { slow: false, listPage: null as number | null };
   let faults: Array<{ match: RegExp; status: number; code: string; times: number; at?: string; volume?: string }> = [];
   let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean; volume: string | null } | null = null;
   const realFetch = globalThis.fetch;
@@ -413,10 +448,12 @@ export function fakePlatinum(): FakePlatinum {
    * default the version before `to`) to `to`, as Platinum's diff answers them:
    * a path whose bytes or mode differ, each side `{type, size, mode, mtime}`
    * (null where the version lacks the path), sorted by path, `limit` per page
-   * (1,000 by default, at most `diffPageMax`) after the path `cursor` names. It
-   * computes no folder change (Platinum can name one: `diffAlso` adds changes
-   * to every answer), and pairs a removed and an added file of the same bytes
-   * into one `renamed` change only when `pairsRenames` is on.
+   * (1,000 by default, at most `diffPageMax`) after the path `cursor` names.
+   * It computes a folder change only with `diffsFolders` (with no sides), and
+   * pairs a removed and an added file of the same bytes into one `renamed`
+   * change only when `pairsRenames` is on. `diffs` answers given changes (with
+   * no sides) for a version against the version before it; `diffAlso` adds
+   * changes to every answer.
    */
   function diff(volumeId: string, query: URLSearchParams): Response {
     const versions = volumes.get(volumeId)!;
@@ -424,11 +461,24 @@ export function fakePlatinum(): FakePlatinum {
     const to = query.get('to') ?? '';
     const at = ids.indexOf(to);
     if (at < 0) return refuse(404, 'commit_not_found');
-    const from = query.get('from') ?? (at > 0 ? ids[at - 1]! : null);
+    const parent = at > 0 ? ids[at - 1]! : null;
+    const from = query.get('from') ?? parent;
     if (from === null) return refuse(400, 'bad_request');
     if (!versions.has(from)) return refuse(404, 'commit_not_found');
-    const older = versions.get(from)!;
-    const newer = versions.get(to)!;
+    const given = from === parent ? diffs.get(to) : undefined;
+    const changes = given
+      ? given.map((c): DiffChange => ({ status: c.status, path: `/${c.path}`, old_path: c.old_path ? `/${c.old_path}` : null, type: c.type, before: null, after: null }))
+      : computedDiff(versions.get(from)!, versions.get(to)!, from, to);
+    const all = [...changes, ...diffAlso].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const limit = Math.min(Number(query.get('limit')) || 1_000, counts.diffPageMax);
+    const cursor = query.get('cursor');
+    const rest = cursor ? all.filter((c) => c.path > `/${cursor.replace(/^\/+/, '')}`) : all;
+    const page = rest.slice(0, limit);
+    return Response.json({ from_commit_id: from, to_commit_id: to, changes: page, next_cursor: rest.length > limit ? page.at(-1)!.path : null });
+  }
+
+  /** The changes {@link diff} computes from version `from` (files `older`) to `to` (files `newer`), unsorted. */
+  function computedDiff(older: Map<string, string | Uint8Array>, newer: Map<string, string | Uint8Array>, from: string, to: string): DiffChange[] {
     const modeOf = (id: string, path: string) => modesAt.get(id)?.get(path) ?? modes.get(path);
     const side = (id: string, files: Map<string, string | Uint8Array>, path: string) => {
       const body = files.get(path);
@@ -436,6 +486,8 @@ export function fakePlatinum(): FakePlatinum {
     };
     let changes: DiffChange[] = [...new Set([...older.keys(), ...newer.keys()])]
       .filter((path) => !sameBytes(older.get(path), newer.get(path)) || modeOf(from, path) !== modeOf(to, path))
+      // With `diffsFolders`, a file that became a folder (or the reverse) is one change of the folder's path, below.
+      .filter((path) => !(knobs.diffsFolders && (older.has(path) ? isFolderIn(newer, path) : isFolderIn(older, path))))
       .map((path): DiffChange => {
         const [before, after] = [side(from, older, path), side(to, newer, path)];
         return { status: !before ? 'added' : !after ? 'deleted' : 'modified', path: `/${path}`, old_path: null, type: 'file', before, after };
@@ -448,12 +500,13 @@ export function fakePlatinum(): FakePlatinum {
         changes.push({ status: 'renamed', path: moved.path, old_path: gone.path, type: 'file', before: gone.before, after: moved.after });
       }
     }
-    const all = [...changes, ...diffAlso].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const limit = Math.min(Number(query.get('limit')) || 1_000, counts.diffPageMax);
-    const cursor = query.get('cursor');
-    const rest = cursor ? all.filter((c) => c.path > `/${cursor.replace(/^\/+/, '')}`) : all;
-    const page = rest.slice(0, limit);
-    return Response.json({ from_commit_id: from, to_commit_id: to, changes: page, next_cursor: rest.length > limit ? page.at(-1)!.path : null });
+    if (knobs.diffsFolders) {
+      const folder = (path: string, status: DiffChange['status'], type: DiffChange['type']): DiffChange => ({ status, path: `/${path}`, old_path: null, type, before: null, after: null });
+      const [before, after] = [foldersOf(older), foldersOf(newer)];
+      for (const f of after) if (!before.has(f)) changes.push(folder(f, older.has(f) ? 'modified' : 'added', 'dir'));
+      for (const f of before) if (!after.has(f)) changes.push(newer.has(f) ? folder(f, 'modified', 'file') : folder(f, 'deleted', 'dir'));
+    }
+    return changes;
   }
 
   /** `PUT /v1/volumes/<name>`: the volume of that name, created with one empty version (its creation commit) on first use. */
@@ -532,8 +585,12 @@ export function fakePlatinum(): FakePlatinum {
       const asked = url.searchParams.get('limit');
       const logged = { path, at, recursive, limit: asked === null ? null : Number(asked) };
       if (!knobs.pagesListings) {
-        listings.push({ ...logged, entries: entries.length });
-        return Response.json({ entries, next_cursor: null });
+        // A page of `listPage` files from the cursor (an offset here; opaque to the client); every file when it is null.
+        const start = Number(url.searchParams.get('cursor') ?? 0);
+        const end = state.listPage === null ? entries.length : start + state.listPage;
+        const page = entries.slice(start, end);
+        listings.push({ ...logged, entries: page.length });
+        return Response.json({ entries: page, next_cursor: end < entries.length ? String(end) : null });
       }
       // As Platinum: each folder under the listed one is an entry too, every entry in path order, one page of `limit` after `cursor`.
       const folders = new Set<string>();
@@ -566,6 +623,7 @@ export function fakePlatinum(): FakePlatinum {
     unsized,
     onBehalfOf,
     messages,
+    diffs,
     writes,
     legacy,
     get beforeCommit() {
@@ -609,6 +667,12 @@ export function fakePlatinum(): FakePlatinum {
     },
     set mergePending(value: boolean) {
       knobs.mergePending = value;
+    },
+    get diffsFolders() {
+      return knobs.diffsFolders;
+    },
+    set diffsFolders(value: boolean) {
+      knobs.diffsFolders = value;
     },
     holdCommitAnswer() {
       let landed!: (id: string) => void;
@@ -668,6 +732,12 @@ export function fakePlatinum(): FakePlatinum {
     set slow(value: boolean) {
       state.slow = value;
     },
+    get listPage() {
+      return state.listPage;
+    },
+    set listPage(value: number | null) {
+      state.listPage = value;
+    },
     get maxInFlight() {
       return maxInFlight;
     },
@@ -719,10 +789,13 @@ export function fakePlatinum(): FakePlatinum {
       knobs.opensByName = false;
       knobs.pairsRenames = false;
       knobs.pagesListings = false;
+      knobs.diffsFolders = false;
       counts.diffPageMax = DIFF_PAGE_MAX;
       counts.listPageMax = LIST_PAGE_MAX;
+      state.listPage = null;
       diffAlso.length = 0;
       emptyFolders.length = 0;
+      diffs.clear();
       commitHold = null;
     },
   };

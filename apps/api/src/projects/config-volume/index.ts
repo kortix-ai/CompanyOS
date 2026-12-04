@@ -249,6 +249,17 @@ export async function configFileExistsAt(cv: ConfigVolume, path: string, at: str
   return (await statConfigPath(cv, path, at, signal))?.type === 'file';
 }
 
+/**
+ * The permission bits of `path` at version `at`, from Platinum's stat (a
+ * listing names the mode only from hosts whose gateway sends it); null when
+ * the stat names none (`0`). One Platinum call.
+ */
+export async function statConfigFileMode(cv: ConfigVolume, path: string, at: string): Promise<number | null> {
+  const stat = await statVolumeFile(cv.volume, volumePath(path), at);
+  const bits = (stat.mode ?? 0) & 0o7777;
+  return bits === 0 ? null : bits;
+}
+
 /** Open (create when missing) a block volume by name in `region`. */
 async function openBlockVolume(name: string, region: string | null): Promise<{ volume: DriveVolume; head: string | null }> {
   const info = await openDriveVolume({ name, region, unfenced: true }, AbortSignal.timeout(30_000), { create: CONFIG_VOLUME_CREATE });
@@ -697,6 +708,33 @@ function listedVersion(c: VolumeCommit): ConfigVersion {
     message: c.message ?? '',
     created_at: c.created_at,
   };
+}
+
+/**
+ * The files of version `at`, one listing page at a time (Platinum's pages of
+ * up to 5,000 entries; a folder is an entry, never a file), for a reader that
+ * stops early: the config git export stops past its caps. Each page waits
+ * while Platinum builds an index, and stops at its own 60 s timeout. Ends at
+ * once when the version holds no file (`path_not_found`). Throws
+ * `ConfigVersionInvalidError` for an unknown version. A caller that stops
+ * iterating reads no further page.
+ */
+export async function* configTreePages(cv: ConfigVolume, at: string): AsyncGenerator<ConfigTreeEntry[]> {
+  let cursor: string | undefined;
+  do {
+    let page: { entries: VolumeEntry[]; next_cursor: string | null };
+    try {
+      page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
+    } catch (err) {
+      if (isUnknownVersion(err)) throw unknownVersionError(at, err);
+      if (isMissingPath(err)) return;
+      throw err;
+    }
+    yield (page.entries as Array<VolumeEntry & { mode?: unknown }>)
+      .filter((e) => e.type === 'file')
+      .map((e) => ({ path: e.path.replace(/^\/+/, ''), type: 'file' as const, size: Number(e.size), ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}) }));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor);
 }
 
 /**

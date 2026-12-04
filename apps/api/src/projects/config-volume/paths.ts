@@ -12,7 +12,7 @@
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
 import { configVersionPaths } from '@kortix/db';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { ConfigPathInvalidError } from '../config-source/types';
@@ -180,6 +180,20 @@ export async function listVersionsTouching(
     .limit(limit)
     .offset(skip);
   return rows.map(changeOf);
+}
+
+/**
+ * Every path the index names for the project: each path a version wrote or
+ * removed, so a path the volume held at some version. Rows of `skipVersions`
+ * (versions newer than the one being read) do not count. One query.
+ */
+export async function indexedPaths(projectId: string, skipVersions: readonly string[] = []): Promise<Set<string>> {
+  const t = configVersionPaths;
+  const rows = await db
+    .selectDistinct({ path: t.path })
+    .from(t)
+    .where(and(eq(t.projectId, projectId), skipVersions.length ? notInArray(t.versionId, [...skipVersions]) : undefined));
+  return new Set(rows.map((row) => row.path));
 }
 
 /** Who made each of `versionIds` and why, as the index recorded it; a version with no row is absent. One query. */

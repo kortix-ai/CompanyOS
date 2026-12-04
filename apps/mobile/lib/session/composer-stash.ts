@@ -1,0 +1,35 @@
+/**
+ * The pasted-text tiles and staged files of a thread's composer, kept in
+ * memory while another thread shows. The draft store keeps only the text; an
+ * in-place thread swap remounts the composer (`composer-${sessionId}`), and
+ * without this the tiles and files of the thread left would be lost.
+ */
+
+import type { PastedContent } from '@kortix/shared';
+
+import type { AttachedFile } from '@/lib/session/attachments';
+
+export interface ComposerStash {
+  pastes: PastedContent[];
+  files: AttachedFile[];
+}
+
+// replica-local: one composer per draft key on this device, cleared on sign-out.
+const stashes = new Map<string, ComposerStash>();
+
+/** Keeps `stash` under `key`; an empty one removes it. */
+export function stashComposer(key: string, stash: ComposerStash): void {
+  if (stash.pastes.length === 0 && stash.files.length === 0) stashes.delete(key);
+  else stashes.set(key, stash);
+}
+
+/** The stash under `key`, removed from the map; null when none. */
+export function takeComposerStash(key: string): ComposerStash | null {
+  const stash = stashes.get(key) ?? null;
+  stashes.delete(key);
+  return stash;
+}
+
+export function clearComposerStashes(): void {
+  stashes.clear();
+}

@@ -20,7 +20,6 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   RefreshControl,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
@@ -1236,16 +1235,22 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // list to this session's changes (KRTX-2316). Only the agent opens a change
   // mid-session, so the 8 s poll runs only while a turn runs, and one read
   // after the turn ends catches a change opened in its last step.
-  const { data: reviewItems, refetch: refetchReviewItems } = useReviewItems(projectId ?? null, {
+  const { data: reviewItems, refetch: refetchReviewItems, isFetching: reviewFetching } = useReviewItems(projectId ?? null, {
     query: { sessionId: projectSessionId, kind: 'change', limit: SESSION_CHANGES_LIMIT },
     enabled: Boolean(projectSessionId),
     poll: isBusy,
   });
   const reviewWasBusyRef = useRef(isBusy);
+  const reviewFetchingRef = useRef(reviewFetching);
+  reviewFetchingRef.current = reviewFetching;
   useEffect(() => {
     const wasBusy = reviewWasBusyRef.current;
     reviewWasBusyRef.current = isBusy;
-    if (wasBusy && !isBusy && projectSessionId) void refetchReviewItems();
+    if (!wasBusy || isBusy || !projectSessionId) return;
+    // A read already in flight began before the turn ended (a first read
+    // joins it rather than restarting): read once more after it.
+    const inFlight = reviewFetchingRef.current;
+    void refetchReviewItems().then(() => (inFlight ? refetchReviewItems() : undefined));
   }, [isBusy, projectSessionId, refetchReviewItems]);
   const sessionChanges = useMemo(
     () => sessionChangeRequests(reviewItems, projectSessionId),
@@ -2790,12 +2795,12 @@ function QueuePanel({
 
   return (
     <View className="mb-2 overflow-hidden rounded-xl bg-secondary">
-      <Pressable
+      <Button
+        variant="ghost"
         onPress={onToggle}
-        accessibilityRole="button"
         accessibilityState={{ expanded }}
         accessibilityLabel={`${headerLabel}. ${expanded ? 'Hide' : 'Show'} queued messages`}
-        className="min-h-11 flex-row items-center gap-2 py-2.5 pl-3 pr-4 active:opacity-70"
+        className="h-auto min-h-11 w-full flex-row items-center justify-start gap-2 rounded-none py-2.5 pl-3 pr-4 active:opacity-70"
       >
         <Text variant="small" className="leading-5">
           {headerLabel}
@@ -2808,7 +2813,7 @@ function QueuePanel({
         ) : (
           <CaretDownIcon size={14} color={mutedText} />
         )}
-      </Pressable>
+      </Button>
 
       {expanded && messages.length > 0 && (
         <View style={{ maxHeight: 176 }}>

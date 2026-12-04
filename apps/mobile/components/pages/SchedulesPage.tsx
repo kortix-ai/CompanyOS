@@ -73,6 +73,12 @@ export function SchedulesPage({
   // Polls only while this page is on screen (and a trigger is active).
   const focused = useIsFocused();
   const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId, { poll: focused });
+  // Back on this page after another screen: a run may have fired meanwhile.
+  const wasFocused = React.useRef(focused);
+  React.useEffect(() => {
+    if (focused && !wasFocused.current) void refetch();
+    wasFocused.current = focused;
+  }, [focused, refetch]);
   const controls = triggerControlsFrom(useCans({ projectId }, TRIGGER_CONTROL_ACTIONS));
 
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;

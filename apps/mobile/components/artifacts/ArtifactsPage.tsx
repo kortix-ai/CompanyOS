@@ -289,18 +289,17 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   const appsFailed = wantsApps && apps.isError;
   // Child folders are content too: they stay on screen while a source loads or fails.
   const hasRows = items.length > 0 || childFolders.length > 0;
-  const toastedFailure = React.useRef({ artifacts: false, apps: false });
+  // One latch for both sources: the toast says the same for either.
+  const anySourceFailed = artifactsFailed || appsFailed;
+  const toastedFailure = React.useRef(false);
   React.useEffect(() => {
-    const sources = { artifacts: artifactsFailed, apps: appsFailed };
-    for (const source of ['artifacts', 'apps'] as const) {
-      if (!sources[source]) {
-        toastedFailure.current[source] = false;
-      } else if (focused && hasRows && !toastedFailure.current[source]) {
-        toastedFailure.current[source] = true;
-        toast.error(t('library.loadError'));
-      }
+    if (!anySourceFailed) {
+      toastedFailure.current = false;
+    } else if (focused && hasRows && !toastedFailure.current) {
+      toastedFailure.current = true;
+      toast.error(t('library.loadError'));
     }
-  }, [appsFailed, artifactsFailed, focused, hasRows, t, toast]);
+  }, [anySourceFailed, focused, hasRows, t, toast]);
 
   const empty = artifactsEmptyState({ query: debouncedQuery, scope });
   // Child folders are content: an empty level still lists them (PageList
@@ -389,7 +388,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   // Sessions page's filter chip.
   const filterSummary = [
     scope !== 'all' ? t(`artifacts.scope.${scope}`) : null,
-    kind !== 'all' ? kindLabel : null,
+    // The Kind pill says its own value while it shows.
+    kind !== 'all' && bottomSearch && query.length > 0 ? kindLabel : null,
   ]
     .filter(Boolean)
     .join(' · ');

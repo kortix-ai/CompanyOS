@@ -85,7 +85,10 @@ export const DiffRowView = React.memo(function DiffRowView({
   );
 });
 
-function DiffFile({
+// Memoized: each frame's batch re-renders the list, not the files already shown.
+const DiffFile = React.memo(DiffFileView);
+
+function DiffFileView({
   file,
   parsed,
   isDark,

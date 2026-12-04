@@ -163,10 +163,8 @@ export function useAttachmentPicker(
           });
           if (result.canceled) return;
           // One decode at a time: a batch of full-size photos decoded at once
-          // can exhaust native memory.
-          const files: AttachedFile[] = [];
-          for (const asset of result.assets) files.push(imageAssetToFile(await downscaleImageAsset(asset)));
-          onPick(files);
+          // can exhaust native memory. Each tile shows as its photo is ready.
+          for (const asset of result.assets) onPick([imageAssetToFile(await downscaleImageAsset(asset))]);
           return;
         }
 

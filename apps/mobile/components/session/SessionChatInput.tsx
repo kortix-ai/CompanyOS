@@ -30,6 +30,8 @@ import { Icon } from '@/components/ui/icon';
 import type { SessionPromptPart } from '@kortix/sdk';
 import { serializePromptWithPastes, splitPastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
+import { stashComposer, takeComposerStash } from '@/lib/session/composer-stash';
+import { clearComposerDraftIfSent } from '@/stores/composer-draft-store';
 import { planComposerSend } from '@/lib/session/send-plan';
 import { uploadErrorMessage } from '@/lib/session/composer-uploads';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -195,6 +197,8 @@ function SessionChatInputImpl({
 }: SessionChatInputProps) {
   // `initialText` is what `onTextChange` handed out: the draft with its tiles inline.
   const [initial] = useState(() => splitPastedContent(initialText));
+  // Tiles and files this thread's composer held when another thread showed.
+  const [stash] = useState(() => (draftKey ? takeComposerStash(draftKey) : null));
   const [text, setText] = useState(initial.text);
   useComposerDraft(draftKey, text, setText);
   // The rendered text, for handlers that must keep one identity across
@@ -252,12 +256,28 @@ function SessionChatInputImpl({
   // A file starts uploading the moment it is picked; Send waits for the
   // uploads still in flight (`preparing`), then posts their handles.
   const toast = useToast();
-  const attachments = useComposerAttachments(projectId);
+  const attachments = useComposerAttachments(projectId, { initialFiles: stash?.files });
   const [preparing, setPreparing] = useState(false);
   useRecoverPendingPick(attachments.add);
   // A long paste leaves the field as a tile; a send carries it inline.
-  const pasted = usePastedTiles(attachments.add, initial.pastes);
+  // A question's saved input already carries its tiles inline: no tile twice.
+  const [initialPastes] = useState(() => [
+    ...initial.pastes,
+    ...(stash?.pastes ?? []).filter((paste) => !initial.pastes.some((p) => p.id === paste.id)),
+  ]);
+  const pasted = usePastedTiles(attachments.add, initialPastes);
   const { takePaste, getPastes, onSelectionChange: trackPasteSelection } = pasted;
+  // Leaving the thread keeps its tiles and staged files for a return.
+  const stagedRef = useRef({ pastes: pasted.pastes, files: attachments.files });
+  stagedRef.current = { pastes: pasted.pastes, files: attachments.files };
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (draftKey) stashComposer(draftKey, stagedRef.current);
+    };
+  }, [draftKey]);
   // The parent keeps the draft across an unmount (a question card): it gets the tiles inline.
   const emitText = useCallback(
     (t: string) => {
@@ -459,6 +479,11 @@ function SessionChatInputImpl({
       // Keep the draft on a refused write; server acceptance is the durability boundary.
       try {
         await onEnqueue(outgoing, options, trackedMentions);
+        if (!mountedRef.current && draftKey) {
+          // Accepted after the user left the thread: the saved draft is this message.
+          clearComposerDraftIfSent(draftKey, text);
+          takeComposerStash(draftKey);
+        }
         setText('');
         pasted.clear();
         mention.reset();
@@ -495,7 +520,7 @@ function SessionChatInputImpl({
     skill.reset();
     attachments.clearAfterSend();
     onSend(outgoing, options, trackedMentions, { fileParts: sent.fileParts, files: sent.files });
-  }, [text, disabled, preparing, onSend, agent, modelKey, variant, mention, skill, isBusy, onEnqueue, canAttach, modelUnavailable, onConnectModel, toast, slashFilter, filteredCommands, slashIndex, handleSelectCommand, stagedCommand, onCommand, auto, attachments, pasted]);
+  }, [text, disabled, preparing, onSend, agent, modelKey, variant, mention, skill, isBusy, onEnqueue, canAttach, modelUnavailable, onConnectModel, toast, slashFilter, filteredCommands, slashIndex, handleSelectCommand, stagedCommand, onCommand, auto, attachments, pasted, draftKey]);
 
   // One submission at a time: two taps inside one frame both read the same
   // draft (the cleared text has not rendered yet), so the second would send

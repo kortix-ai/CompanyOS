@@ -77,7 +77,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent } from 'react-native';
+import { Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -177,6 +177,8 @@ const SHOW_MORE_INSET = 'pl-10';
  * never dimmed, fully shown once a row has scrolled under the switcher row.
  */
 const LIST_TOP_FADE_HEIGHT = 24;
+/** A session row's height (44pt touch target), to estimate the rows the bottom bar covers. */
+const DRAWER_ROW_HEIGHT = 44;
 /** The open refetch waits out the drawer's 420ms slide (`DRAWER_OPEN`). */
 const DRAWER_REFETCH_DELAY_MS = 450;
 /** A section header's slop: its 36pt row (12 + 20 + 4) grows to the 44pt target. */
@@ -1003,6 +1005,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Stays pending until the row is found (it may arrive with the open's
   // refetch), the user scrolls, or the drawer closes.
   const listHeightRef = useRef(0);
+  const lastVisibleIndexRef = useRef(-1);
+  const sectionRowsRef = useRef<Record<DrawerSectionId, readonly ProjectSession[]>>({
+    pinned: pinnedRows,
+    sessions: mineRoots,
+    shared: sharedRoots,
+    automated: automatedRoots,
+  });
+  sectionRowsRef.current = { pinned: pinnedRows, sessions: mineRoots, shared: sharedRoots, automated: automatedRoots };
   const listBottomPaddingRef = useRef(listBottomPadding);
   listBottomPaddingRef.current = listBottomPadding;
   // A row that leaves Needs you drops its measurement: when it rejoins, the
@@ -1035,7 +1045,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       revealPendingRef.current = false;
       const top = groupY + row.y;
       const scrollY = listScrollY.value;
-      if (top >= scrollY && top + row.height <= scrollY + viewport) return;
+      // The top fade covers the first rows too.
+      if (top >= scrollY + LIST_TOP_FADE_HEIGHT && top + row.height <= scrollY + viewport) return;
       listRef.current?.scrollToOffset({
         offset: Math.max(0, top - viewport * ACTIVE_ROW_VIEW_POSITION),
         animated: false,
@@ -1050,9 +1061,18 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       id ? rows.findIndex((item) => item.kind === 'root' && item.session.session_id === id) : -1;
     let index = rootIndex(active);
     if (index < 0) index = rootIndex(parent);
+    if (index < 0) {
+      // In a collapsed section: its header stands for the row.
+      const section = (Object.keys(sectionRowsRef.current) as DrawerSectionId[]).find((id) =>
+        sectionRowsRef.current[id].some((session) => session.session_id === active || session.session_id === parent)
+      );
+      if (section) index = rows.findIndex((item) => item.kind === 'header' && item.section === section);
+    }
     if (index < 0) return;
     revealPendingRef.current = false;
-    if (visible.has(drawerItemKey(rows[index]))) return;
+    // The pinned bottom bar covers about this many of the last visible rows.
+    const coveredRows = Math.ceil(listBottomPaddingRef.current / DRAWER_ROW_HEIGHT);
+    if (visible.has(drawerItemKey(rows[index])) && index <= lastVisibleIndexRef.current - coveredRows) return;
     revealRetriedRef.current = false;
     listRef.current?.scrollToIndex({ index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false });
   }, []);
@@ -1070,8 +1090,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     if (open && revealPendingRef.current) revealActiveRow();
   }, [open, items, revealActiveRow]);
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: ReadonlyArray<{ key: string }> }) => {
+    ({ viewableItems }: { viewableItems: ListViewToken[] }) => {
       visibleKeysRef.current = new Set(viewableItems.map((token) => token.key));
+      lastVisibleIndexRef.current = Math.max(-1, ...viewableItems.map((token) => token.index ?? -1));
       if (revealPendingRef.current) revealActiveRow();
     },
     [revealActiveRow]

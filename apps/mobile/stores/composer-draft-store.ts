@@ -14,6 +14,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
+import { clearComposerStashes } from '@/lib/session/composer-stash';
+
 import {
   applyDraftWrite,
   createKeyedDebouncer,
@@ -82,6 +84,7 @@ export const useComposerDraftStore = create<ComposerDraftState>()(
         }),
       reset: () => {
         debouncer.cancelAll();
+        clearComposerStashes();
         set({ drafts: {}, consumedDictation: {} });
       },
     }),

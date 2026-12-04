@@ -711,6 +711,8 @@ export function useProjectTriggers(projectId: string | null, { poll = false }: {
     enabled: !!projectId,
     staleTime: 5_000,
     refetchInterval: (query) => (poll ? triggersPollInterval(query.state.data?.triggers, Date.now()) : false),
+    // Back in the foreground on the page: a run may have fired meanwhile.
+    refetchOnWindowFocus: poll,
   });
 }
 

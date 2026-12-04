@@ -236,24 +236,31 @@ export function PushNotificationsBridge() {
 
   // The session on screen: its pushes leave Notification Center (Android's
   // shade). A build without the calls (web, Expo Go) logs and moves on.
+  // Also on each return to the foreground: a push that arrived while the app
+  // was in the background is for the thread still on screen.
   useEffect(() => {
     if (!viewingSessionId || !signedIn) return;
     const Notifications = getNotifications();
     if (!Notifications) return;
     let cancelled = false;
-    Promise.resolve()
-      .then(() => Notifications.getPresentedNotificationsAsync())
-      .then((presented) => {
-        if (cancelled) return;
-        for (const id of presentedForSession(presented, viewingSessionId)) {
-          Promise.resolve()
-            .then(() => Notifications.dismissNotificationAsync(id))
-            .catch((error: unknown) => log.warn('[PUSH] Could not clear a notification:', error));
-        }
-      })
-      .catch((error: unknown) => log.warn('[PUSH] Presented notifications not read:', error));
+    const dismiss = () => {
+      Promise.resolve()
+        .then(() => Notifications.getPresentedNotificationsAsync())
+        .then((presented) => {
+          if (cancelled) return;
+          for (const id of presentedForSession(presented, viewingSessionId)) {
+            Promise.resolve()
+              .then(() => Notifications.dismissNotificationAsync(id))
+              .catch((error: unknown) => log.warn('[PUSH] Could not clear a notification:', error));
+          }
+        })
+        .catch((error: unknown) => log.warn('[PUSH] Presented notifications not read:', error));
+    };
+    dismiss();
+    const removeResume = addResumeListener(dismiss, 0);
     return () => {
       cancelled = true;
+      removeResume();
     };
   }, [viewingSessionId, signedIn]);
 

@@ -115,12 +115,11 @@ test('a large photo uploads scaled to 2048 px on its long edge as JPEG; small an
   ];
   const picked = await pick('photos');
   expect(manipulations).toEqual([{ uri: 'file:///picked/IMG_1.HEIC', resize: { width: 2048 }, save: { format: 'jpeg', compress: 0.85 } }]);
+  // Each photo is handed over as soon as it is ready, in pick order.
   expect(picked).toEqual([
-    [
-      { uri: 'file:///synthetic/cache/scaled.jpg', name: 'IMG_1.jpg', mimeType: 'image/jpeg', size: undefined, isImage: true },
-      { uri: 'file:///picked/small.jpg', name: 'small.jpg', mimeType: 'image/jpeg', size: 200_000, isImage: true },
-      { uri: 'file:///picked/loop.gif', name: 'loop.gif', mimeType: 'image/gif', size: 9_000_000, isImage: true },
-    ],
+    [{ uri: 'file:///synthetic/cache/scaled.jpg', name: 'IMG_1.jpg', mimeType: 'image/jpeg', size: undefined, isImage: true }],
+    [{ uri: 'file:///picked/small.jpg', name: 'small.jpg', mimeType: 'image/jpeg', size: 200_000, isImage: true }],
+    [{ uri: 'file:///picked/loop.gif', name: 'loop.gif', mimeType: 'image/gif', size: 9_000_000, isImage: true }],
   ]);
 });
 

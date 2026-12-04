@@ -61,10 +61,12 @@ import {
   statVolumeFile,
   type DriveVolume,
   type VolumeAttribution,
+  type VolumeDiffSide,
   type VolumeEntry,
   type VolumeCommit,
   type VolumeType,
   type VolumeWriteCommit,
+  volumeChangesBetween,
   volumeCommitChangedPaths,
 } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
@@ -513,6 +515,62 @@ export async function readConfigTree(
   }
   // Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`).
   return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+}
+
+/** A config file's side of a change: its size in bytes and its permission bits, as Platinum's diff names them. */
+export interface ConfigFileSide {
+  size: number;
+  mode: number;
+}
+
+/** One config file that differs between two versions: its side at `from` and at `to`, null where that version holds no file at the path. */
+export interface ConfigFileChange {
+  path: string;
+  from: ConfigFileSide | null;
+  to: ConfigFileSide | null;
+}
+
+/** A diff side as a file side: null for no entry, a folder, a symlink or any other entry; 503 for a file with no size. */
+function fileSide(side: VolumeDiffSide | null): ConfigFileSide | null {
+  if (side?.type !== 'file') return null;
+  if (!Number.isFinite(side.size) || side.size < 0) throw new DriveStorageError(503, 'Drive storage named a changed file with no size', 'diff_invalid');
+  return { size: side.size, mode: side.mode };
+}
+
+/**
+ * Every config file that differs between versions `from` and `to`, from
+ * Platinum's diff ({@link volumeChangesBetween}: compared from the two
+ * versions' indexes, no file is read). A path it does not name holds the same
+ * entry at both versions. Files only: a side that is a folder, a symlink or
+ * any other entry counts as no file, and a change with no file side (a folder
+ * Platinum names) is skipped. A rename is two changes: its old path, which
+ * `to` lacks, and its new path, which `from` lacks. Each page waits while
+ * Platinum builds an index (`index_pending`), and stops with `signal`. Throws
+ * `ConfigVersionInvalidError` naming `from` for an unknown version, and 503
+ * `diff_too_large` past 10 pages of 1,000 changes. A caller that stops
+ * iterating stops the paging.
+ */
+export async function* configFileChanges(cv: ConfigVolume, from: string, to: string, opts: { signal?: AbortSignal } = {}): AsyncGenerator<ConfigFileChange> {
+  const changes = volumeChangesBetween(cv.volume, from, to, {
+    ...(opts.signal ? { signal: opts.signal } : {}),
+    eachPage: (call) => whileIndexPending(call, opts.signal),
+  });
+  try {
+    for await (const change of changes) {
+      if (change.status === 'renamed' && !change.old_path) throw new DriveStorageError(503, 'Drive storage named a rename with no old path', 'diff_invalid');
+      const sides =
+        change.status === 'renamed'
+          ? [
+              { path: change.old_path!, from: fileSide(change.before), to: null },
+              { path: change.path, from: null, to: fileSide(change.after) },
+            ]
+          : [{ path: change.path, from: fileSide(change.before), to: fileSide(change.after) }];
+      for (const file of sides) if (file.from || file.to) yield file;
+    }
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(from, err);
+    throw err;
+  }
 }
 
 /** Versions, newest first: `limit` of them, older than `before` when given. */

@@ -98,10 +98,14 @@
  * and never undoes the save. A `noop` answer (the change equals the head) writes
  * nothing; the outcome says so (`noop: true`).
  *
- * `guardPaths` (volume only): paths the change relies on without naming them
- * (a restore's paths that already match). A retry after `head_moved` compares
- * them with the change's own paths, so a write that moved one answers 409
- * `config_conflict`. Their states at `base` are read on the first retry only.
+ * `guard` (volume only): the paths the change relies on without naming them,
+ * a restore's scope: its given paths (at most the 500 its request takes), or
+ * every config path but workspace content and the paths the caller's scope
+ * hides. A retry after `head_moved` asks Platinum's diff between `base` and
+ * the new head once (metadata, no file read): a file of the scope that it
+ * names, other than the change's own, answers 409 `config_conflict` naming
+ * it, with the change's own paths that moved. The diff compares entries, so a
+ * file another write rewrote with the same bytes counts too.
  *
  * Platinum reads (the volume client; Postgres reads are not counted):
  * - the first attempt: per distinct folder of the changed paths, one listing
@@ -117,7 +121,8 @@
  *   what the new head's compile needs beyond its stored record (none when a
  *   write through here saved it); per changed path with the same bytes whose
  *   mode a listing does not name, one stat at the new head (and one at `base`
- *   when the first attempt did not stat it).
+ *   when the first attempt did not stat it); with a `guard`, one diff between
+ *   `base` and the new head (at most 10 pages of 1,000 changes).
  *
  * Git reads: one fetch when the mirror does not hold `base` yet, one
  * `ls-tree` of `base`, one read per changed file present at `base`, and the
@@ -158,6 +163,7 @@ import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
 import { requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
+  configFileChanges,
   findConfigVolume,
   readConfigTree,
   readLiveConfigHead,
@@ -203,6 +209,9 @@ export interface ConfigChange {
   allowSecrets?: boolean;
 }
 
+/** The paths a change relies on without naming them: listed, or every config path (never workspace content) but the ones `except` names. */
+export type ConfigChangeGuard = { paths: readonly string[] } | { all: true; except?: (path: string) => boolean };
+
 /**
  * What the caller knows about the request beyond the actor. A caller that
  * passes `authType` passes `sessionPrincipal` too: the type requires it, so
@@ -214,12 +223,15 @@ export type ApplyConfigChangeOptions = {
   /** The clock of the stored compile record (tests). */
   now?: Date;
   /**
-   * Volume only: paths the change does not name but relies on (a restore's
-   * paths that already match the version it restores). A retry after
-   * `head_moved` compares them as it compares the change's own paths: one that
-   * moved since `base` answers 409 `config_conflict` naming it, nothing saved.
+   * Volume only: the paths the change relies on without naming them (a
+   * restore's scope): `paths` (a restore's given paths, at most the 500 its
+   * request takes), or `all` config paths (workspace content never;
+   * `except`: the paths the caller's scope hides). A retry after `head_moved`
+   * asks Platinum's diff between `base` and the new head once, and reads no
+   * file for it: a file of the scope that the diff names, other than the
+   * change's own, answers 409 `config_conflict` naming it, nothing saved.
    */
-  guardPaths?: string[];
+  guard?: ConfigChangeGuard;
 } & (
   | {
       /** `c.get('authType')`: with the actor, decides whether the caller is the person (`actsAsFullIdentity`). */
@@ -529,13 +541,10 @@ async function applyToVolume(
     const head = await reconcileConfigHead(cv);
     if (!head) throw new Error(`The config volume ${cv.volume.name} has no head after a head_moved answer`);
     const next = await volumeVersionView(cv, head);
-    const watched = [...changedPaths(planned), ...guardsOf(planned, opts)];
-    // The guard paths' states at `base` are read once, on the first retry: a change with no race reads none.
-    const unread = guardsOf(planned, opts).filter((path) => !atBase.has(path));
-    if (unread.length) for (const [path, state] of await statesAt(base, unread)) atBase.set(path, state);
-    const atHead = await statesAt(next, watched);
+    const own = changedPaths(planned);
+    const atHead = await statesAt(next, own);
     const changed: string[] = [];
-    for (const path of watched) {
+    for (const path of own) {
       let [was, now] = [atBase.get(path) ?? null, atHead.get(path) ?? null];
       // A listing that names no mode on either side cannot show a mode change: the stat of both sides does.
       if (was !== null && now !== null && was[1] === now[1] && (was[2] === null || now[2] === null)) {
@@ -544,6 +553,7 @@ async function applyToVolume(
       }
       if (!sameState(was, now)) changed.push(path);
     }
+    if (opts.guard) changed.push(...(await guardMoved(cv, change.base, head, opts.guard, new Set(own))));
     if (changed.length) {
       return refused(409, 'config_conflict', `Another write changed ${changed.join(', ')} since ${change.base}; nothing was saved. Read the config again and redo the change.`, {
         files: changed,
@@ -555,11 +565,20 @@ async function applyToVolume(
 }
 
 const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
-/** The guard paths of `opts` the change does not name itself. */
-const guardsOf = (planned: PlannedChange, opts: ApplyConfigChangeOptions) => {
-  const own = new Set(changedPaths(planned));
-  return [...new Set(opts.guardPaths ?? [])].filter((path) => !own.has(path));
-};
+
+/**
+ * The files of `guard`, other than the change's `own`, that differ between
+ * `base` and `head`, in path order: one Platinum diff between the two (paged,
+ * metadata only), no file read. A same-bytes rewrite the diff names counts:
+ * the guard compares entries, not bytes.
+ */
+async function guardMoved(cv: ConfigVolume, base: string, head: string, guard: ConfigChangeGuard, own: Set<string>): Promise<string[]> {
+  const listed = 'paths' in guard ? new Set(guard.paths) : null;
+  const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
+  const moved: string[] = [];
+  for await (const file of configFileChanges(cv, base, head)) if (!own.has(file.path) && covers(file.path)) moved.push(file.path);
+  return moved;
+}
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const sameState = (a: FileState | null, b: FileState | null) => (a === null || b === null ? a === b : a[1] === b[1] && a[2] === b[2]);
 

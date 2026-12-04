@@ -47,8 +47,10 @@
  * listing at the new version names it (`modesAt`), a file written without
  * one is 0o644 when its old copy had a mode, and the other files keep
  * theirs. `noopWhenUnchanged` answers `noop` (no new version) for a commit
- * that changes no byte. `GET …/diff?to=` answers the paths a version changed
- * against the version before it.
+ * that changes no byte. `GET …/diff?from=&to=` answers the changes between
+ * two versions (`from` defaults to the version before `to`), each side's
+ * type, size and mode, paged as Platinum pages it; `diffAlso` adds changes it
+ * never computes (a folder), and `pairsRenames` pairs a move into `renamed`.
  *
  * Production shapes: `dropAttribution` makes the version answers name no
  * `on_behalf_of` and no message (production Platinum stores neither yet);
@@ -72,6 +74,16 @@ const PT = 'https://api.platinum.test';
 
 /** The modification time a listing names for every file. */
 export const LISTED_MTIME = Date.UTC(2026, 0, 1);
+
+/** One change of a diff answer, as Platinum names it (paths with a leading `/`). */
+export interface DiffChange {
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  path: string;
+  old_path: string | null;
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  before: { type: string; size: number; mode: number; mtime: number } | null;
+  after: { type: string; size: number; mode: number; mtime: number } | null;
+}
 
 export interface FakePlatinum {
   /** Volume id → version id → path (no leading `/`) → content. */
@@ -114,6 +126,10 @@ export interface FakePlatinum {
   slow: boolean;
   /** True: `PUT /v1/volumes/kc-<…>` opens a config volume by name, created with one empty version on first use. */
   opensByName: boolean;
+  /** Changes every diff answer names besides the ones it computes: a folder change, which this fake never computes. */
+  diffAlso: DiffChange[];
+  /** True: a diff pairs a removed and an added file of the same bytes into one `renamed` change, as Platinum pairs a move. */
+  pairsRenames: boolean;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -192,7 +208,9 @@ export function fakePlatinum(): FakePlatinum {
   /** Upload id → the answer a repeated commit call gets (the upload ended). */
   const ended = new Map<string, () => Response>();
   const commitFaults: Array<{ status: number; code: string; land: boolean; after?: (volumeId: string) => void }> = [];
-  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, opensByName: false };
+  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, opensByName: false, pairsRenames: false };
+  /** Changes every diff answer adds to the ones it computes. */
+  const diffAlso: DiffChange[] = [];
   /** Volume name → the id `opensByName` gave it. */
   const named = new Map<string, string>();
   let createdSeq = 0;
@@ -350,22 +368,52 @@ export function fakePlatinum(): FakePlatinum {
     return null;
   }
 
-  /** `GET …/diff?to=<id>`: the paths `to` changed against the version before it (Platinum's diff, one page). */
+  /**
+   * `GET …/diff?from=&to=&limit=&cursor=`: the changes from version `from` (by
+   * default the version before `to`) to `to`, as Platinum's diff answers them:
+   * a path whose bytes or mode differ, each side `{type, size, mode, mtime}`
+   * (null where the version lacks the path), sorted by path, `limit` per page
+   * (1,000 by default, at most 10,000) after the path `cursor` names. It
+   * computes no folder change (Platinum can name one: `diffAlso` adds changes
+   * to every answer), and pairs a removed and an added file of the same bytes
+   * into one `renamed` change only when `pairsRenames` is on.
+   */
   function diff(volumeId: string, query: URLSearchParams): Response {
     const versions = volumes.get(volumeId)!;
     const ids = [...versions.keys()];
     const to = query.get('to') ?? '';
     const at = ids.indexOf(to);
     if (at < 0) return refuse(404, 'commit_not_found');
-    if (at === 0) return refuse(400, 'bad_request');
-    const older = versions.get(ids[at - 1]!)!;
+    const from = query.get('from') ?? (at > 0 ? ids[at - 1]! : null);
+    if (from === null) return refuse(400, 'bad_request');
+    if (!versions.has(from)) return refuse(404, 'commit_not_found');
+    const older = versions.get(from)!;
     const newer = versions.get(to)!;
     const modeOf = (id: string, path: string) => modesAt.get(id)?.get(path) ?? modes.get(path);
-    const changes = [...new Set([...older.keys(), ...newer.keys()])]
-      .sort()
-      .filter((path) => !sameBytes(older.get(path), newer.get(path)) || modeOf(ids[at - 1]!, path) !== modeOf(to, path))
-      .map((path) => ({ status: !older.has(path) ? 'added' : !newer.has(path) ? 'deleted' : 'modified', path: `/${path}`, old_path: null, type: 'file', before: null, after: null }));
-    return Response.json({ from_commit_id: ids[at - 1], to_commit_id: to, changes, next_cursor: null });
+    const side = (id: string, files: Map<string, string | Uint8Array>, path: string) => {
+      const body = files.get(path);
+      return body === undefined ? null : { type: 'file', size: size(body), mode: modeOf(id, path) ?? 0o644, mtime: LISTED_MTIME };
+    };
+    let changes: DiffChange[] = [...new Set([...older.keys(), ...newer.keys()])]
+      .filter((path) => !sameBytes(older.get(path), newer.get(path)) || modeOf(from, path) !== modeOf(to, path))
+      .map((path): DiffChange => {
+        const [before, after] = [side(from, older, path), side(to, newer, path)];
+        return { status: !before ? 'added' : !after ? 'deleted' : 'modified', path: `/${path}`, old_path: null, type: 'file', before, after };
+      });
+    if (knobs.pairsRenames) {
+      for (const gone of changes.filter((c) => c.status === 'deleted')) {
+        const moved = changes.find((c) => c.status === 'added' && sameBytes(older.get(gone.path.slice(1)), newer.get(c.path.slice(1))));
+        if (!moved) continue;
+        changes = changes.filter((c) => c !== gone && c !== moved);
+        changes.push({ status: 'renamed', path: moved.path, old_path: gone.path, type: 'file', before: gone.before, after: moved.after });
+      }
+    }
+    const all = [...changes, ...diffAlso].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const limit = Math.min(Number(query.get('limit')) || 1_000, 10_000);
+    const cursor = query.get('cursor');
+    const rest = cursor ? all.filter((c) => c.path > `/${cursor.replace(/^\/+/, '')}`) : all;
+    const page = rest.slice(0, limit);
+    return Response.json({ from_commit_id: from, to_commit_id: to, changes: page, next_cursor: rest.length > limit ? page.at(-1)!.path : null });
   }
 
   /** `PUT /v1/volumes/<name>`: the volume of that name, created with one empty version (its creation commit) on first use. */
@@ -502,6 +550,13 @@ export function fakePlatinum(): FakePlatinum {
     set opensByName(value: boolean) {
       knobs.opensByName = value;
     },
+    diffAlso,
+    get pairsRenames() {
+      return knobs.pairsRenames;
+    },
+    set pairsRenames(value: boolean) {
+      knobs.pairsRenames = value;
+    },
     async respond(request) {
       const url = new URL(request.url);
       const [, v1, segment, volumeId = '', ...rest] = url.pathname.split('/').map(decodeURIComponent);
@@ -564,6 +619,8 @@ export function fakePlatinum(): FakePlatinum {
       knobs.listsNoMode = false;
       knobs.mergePending = false;
       knobs.opensByName = false;
+      knobs.pairsRenames = false;
+      diffAlso.length = 0;
       commitHold = null;
     },
   };

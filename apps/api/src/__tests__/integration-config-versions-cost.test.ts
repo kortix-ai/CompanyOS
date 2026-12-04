@@ -3,14 +3,19 @@
  * `fetch`): what the config version routes read and hold (Config Volume Plan
  * P4.3), counted by the fake's reads.
  *
- * - Restore and revert count their writes as they find them: past the bounds
- *   of one change, 400 `config_change_too_large` before they read the rest,
- *   nothing saved. A path whose listed sizes differ is a write for certain:
- *   counted before any read, and only its side to write is read. Files equal
- *   at both sides never count, however large the tree.
+ * - Restore and revert decide from Platinum's diff between the two versions:
+ *   a path it does not name is never read, however large the tree. Every
+ *   path it names, every byte to write and every byte to compare is counted
+ *   from the diff's sizes before any file read: past the bounds of one change,
+ *   400 `config_change_too_large`, nothing saved. A path whose sizes differ is
+ *   a write for certain: only its side to write is read. A folder change is no
+ *   path to restore; a move is two; workspace content is left as it is. A
+ *   given path the diff does not name is never read: equal at both (`noop`),
+ *   or at neither (400 `config_path_not_found`), by the head's listing.
  * - A restore's message names how many paths it restores, never which.
- * - A restore guards the paths it found equal: a file another write adds
- *   before the save stays; a mode change alone of a guarded path answers 409.
+ * - A restore guards its scope without reading a file: after `head_moved`,
+ *   a config file another write adds or moves answers 409, and so does a mode
+ *   change alone of a path it names; no file but the change's own is read.
  * - The detail lists at most `CONFIG_VERSION_FILES_MAX` files
  *   (`files_truncated`), and a detail in which a file hit a time bound of its
  *   diff is read again the next time (the clock is injected).
@@ -34,11 +39,12 @@ const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { insertIntoView } = await import('./helpers/compat-views');
-const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
+const { fakePlatinum, workspaceWithVolume, LISTED_MTIME } = await import('./helpers/fake-config-volume');
 const { resetConfigVersionMemo } = await import('../projects/config-versions/service');
 const { __setDetailDiffClockForTests } = await import('../projects/config-versions/detail-diff');
 const {
   CONFIG_CHANGE_MAX_BYTES,
+  CONFIG_CHANGE_MAX_PATHS,
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
   CONFIG_VERSION_DIFF_TEXT_MAX_BYTES,
   CONFIG_VERSION_FILES_MAX,
@@ -49,8 +55,6 @@ const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const MiB = 1024 * 1024;
 /** The most 1 MiB files one change writes. */
 const FIT = Math.floor(CONFIG_CHANGE_MAX_BYTES / MiB);
-/** Paths a restore or a revert compares at once (`READ_CONCURRENCY`). */
-const WINDOW = 8;
 const A = new Uint8Array(MiB).fill(0x61);
 /** The size of `A`, other bytes. */
 const B = new Uint8Array(MiB).fill(0x62);
@@ -136,7 +140,7 @@ async function workspace(versions: Record<string, Files>) {
 const underBig = (path: string) => path.startsWith('/big/');
 
 describe('restore: what it reads and holds', () => {
-  test('every path, a tree past the byte bound whose differing files fit: 200; equal files are read and dropped, a file whose sizes differ is read on the version side only', async () => {
+  test('every path, 30 equal files of 1 MiB and 2 that differ: 200; a path Platinum\'s diff does not name is never read, a file whose sizes differ is read on the version side only, one at equal sizes on both', async () => {
     const w = await workspace({
       [V(1)]: { ...BASE, ...big(30, A), 'docs/guide.md': 'Old guide.\n', 'docs/sized.md': 'short\n' },
       [V(2)]: { ...BASE, ...big(30, A), 'docs/guide.md': 'New guide.\n', 'docs/sized.md': 'a longer text\n' },
@@ -148,8 +152,8 @@ describe('restore: what it reads and holds', () => {
     expect(w.fileAtHead('docs/guide.md')).toBe('Old guide.\n');
     expect(w.fileAtHead('docs/sized.md')).toBe('short\n');
     expect(w.plans().map((p) => p.files)).toEqual([['docs/guide.md', 'docs/sized.md']]);
-    // 30 MiB at each side: every equal file read once per side, never kept.
-    expect(w.fileReads(underBig)).toHaveLength(60);
+    // The diff names docs/guide.md and docs/sized.md only: no file under big/ is read.
+    expect(w.fileReads(underBig)).toEqual([]);
     // docs/guide.md has equal sizes: the restore reads both sides. docs/sized.md's sizes differ: the restore reads the
     // version's side only. The write path then reads each written file at the head once, for its own checks.
     const readsOf = (path: string) => w.fileReads((p) => p === path).map((read) => read.at).sort();
@@ -157,7 +161,7 @@ describe('restore: what it reads and holds', () => {
     expect(readsOf('/docs/sized.md')).toEqual([V(1), V(2)]);
   });
 
-  test(`every path, ${FIT + 15} files of 1 MiB whose bytes differ at equal sizes: 400 config_change_too_large once the writes pass the bound, reading fewer files than the trees hold; nothing saved`, async () => {
+  test(`every path, ${FIT + 15} files of 1 MiB whose bytes differ at equal sizes: 400 config_change_too_large before any file read, as comparing them passes the byte bound; nothing saved`, async () => {
     const w = await workspace({ [V(1)]: { ...BASE, ...big(FIT + 15, A) }, [V(2)]: { ...BASE, ...big(FIT + 15, B) } });
     w.mark();
     const r = await w.call('POST', '/config/restore', { version: V(1) });
@@ -165,13 +169,39 @@ describe('restore: what it reads and holds', () => {
     expect(r.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large' });
     expect(w.head()).toBe(V(2));
     expect(w.plans()).toEqual([]);
-    const reads = w.fileReads(underBig).length;
-    // The trees hold 2 × (FIT + 15) files under big/: the restore stopped after FIT + 1 writes, with at most WINDOW paths in flight.
-    expect(reads).toBeLessThan(2 * (FIT + 15));
-    expect(reads).toBeLessThanOrEqual(2 * (FIT + 1 + WINDOW));
+    expect(w.fileReads()).toEqual([]);
   });
 
-  test('every path, 30 files of 1 MiB whose listed sizes differ: 400 config_change_too_large before any file read; nothing saved', async () => {
+  test('every path, 30 files of 1 MiB another version rewrote with the same bytes: 400 config_change_too_large before any file read, as comparing them passes the byte bound; nothing saved', async () => {
+    // Platinum names a path whose entry changed, here its mode: the bytes are equal, and only a compare of both sides shows it.
+    const w = await workspace({ [V(1)]: { ...BASE, ...big(30, A) }, [V(2)]: { ...BASE, ...big(30, A) } });
+    fake.modesAt.set(w.head(), new Map(Object.keys(big(30, A)).map((path) => [path, 0o755])));
+    try {
+      w.mark();
+      const r = await w.call('POST', '/config/restore', { version: V(1) });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large' });
+      expect(w.fileReads()).toEqual([]);
+      expect(w.plans()).toEqual([]);
+      expect(w.head()).toBe(V(2));
+    } finally {
+      fake.modesAt.delete(w.head());
+    }
+  });
+
+  test(`every path, ${CONFIG_CHANGE_MAX_PATHS + 1} files changed at equal sizes: 400 config_change_too_large before any file read; nothing saved`, async () => {
+    const files = (text: string) => Object.fromEntries(Array.from({ length: CONFIG_CHANGE_MAX_PATHS + 1 }, (_, i) => [`many/${String(i).padStart(3, '0')}.md`, text]));
+    const w = await workspace({ [V(1)]: { ...BASE, ...files('A\n') }, [V(2)]: { ...BASE, ...files('B\n') } });
+    w.mark();
+    const r = await w.call('POST', '/config/restore', { version: V(1) });
+    expect(r.status).toBe(400);
+    expect(r.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large' });
+    expect(w.fileReads()).toEqual([]);
+    expect(w.plans()).toEqual([]);
+    expect(w.head()).toBe(V(2));
+  });
+
+  test('every path, 30 files of 1 MiB whose sizes differ: 400 config_change_too_large before any file read; nothing saved', async () => {
     const w = await workspace({ [V(1)]: { ...BASE, ...big(30, A) }, [V(2)]: { ...BASE, ...big(30, B_LONGER) } });
     w.mark();
     const r = await w.call('POST', '/config/restore', { version: V(1) });
@@ -213,33 +243,94 @@ describe('restore: what it reads and holds', () => {
 describe('restore: the paths it guards', () => {
   const versions = () => ({ [V(1)]: { ...BASE, 'docs/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
 
-  test('every path: a file another write adds between the read and the save stays at the head after the 200', async () => {
-    const w = await workspace(versions());
+  test('every path: a config file another write adds between the read and the save: 409 config_conflict naming it; after head_moved no file but the change\'s own is read; nothing saved', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, ...big(10, A), 'docs/a.md': 'A1\n' }, [V(2)]: { ...BASE, ...big(10, A), 'docs/a.md': 'A2\n' } });
     let other: string | null = null;
     fake.beforeCommit = (volumeId) => {
       if (other || volumeId !== w.volumeId) return;
-      other = fake.land(volumeId, { 'docs/added.md': 'Added by another write.\n' });
+      other = fake.land(volumeId, { 'prompts/added.md': 'Added by another write.\n' });
+      // The retry after head_moved is counted from here.
+      w.mark();
     };
     const r = await w.call('POST', '/config/restore', { version: V(1) });
-    expect(r.status).toBe(200);
-    expect(other).not.toBeNull();
-    expect(w.fileAtHead('docs/a.md')).toBe('A1\n');
-    expect(w.fileAtHead('docs/added.md')).toBe('Added by another write.\n');
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['prompts/added.md'] });
+    // The change's own path, read at the new head for its own check; no file the restore found equal.
+    expect(w.fileReads().map((read) => [read.path, read.at])).toEqual([['/docs/a.md', other]]);
+    expect(w.head()).toBe(other!);
+    expect(w.fileAtHead('docs/a.md')).toBe('A2\n');
   });
 
-  test('a guarded path whose mode alone another write changes: 409 config_conflict naming it, nothing saved', async () => {
+  test('a given path whose mode alone another write changes: 409 config_conflict naming it; after head_moved no file but the change\'s own is read; nothing saved', async () => {
     const w = await workspace(versions());
     let other: string | null = null;
     fake.beforeCommit = (volumeId) => {
       if (other || volumeId !== w.volumeId) return;
       other = fake.land(volumeId, { 'kortix.yaml': BASE['kortix.yaml'] }, [], { 'kortix.yaml': 0o755 });
+      w.mark();
     };
     // kortix.yaml is equal at V1 and V2: the restore writes docs/a.md and guards kortix.yaml.
     const r = await w.call('POST', '/config/restore', { version: V(1), paths: ['docs/a.md', 'kortix.yaml'] });
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['kortix.yaml'] });
+    expect(w.fileReads().map((read) => [read.path, read.at])).toEqual([['/docs/a.md', other]]);
     expect(w.head()).toBe(other!);
     expect(w.fileAtHead('docs/a.md')).toBe('A2\n');
+  });
+});
+
+describe('restore: the paths its diff does not name', () => {
+  test('a given path both versions hold equal is read nowhere (200 noop); a given path neither holds: 400 config_path_not_found naming it', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, ...big(3, A) }, [V(2)]: { ...BASE, ...big(3, A), 'docs/b.md': 'B\n' } });
+    w.mark();
+    const same = await w.call('POST', '/config/restore', { version: V(1), paths: ['big/000.md'] });
+    expect(same.status).toBe(200);
+    expect(same.body).toMatchObject({ status: 'applied', noop: true, version: { id: V(2) } });
+    expect(w.fileReads()).toEqual([]);
+    const missing = await w.call('POST', '/config/restore', { version: V(1), paths: ['big/000.md', 'docs/none.md'] });
+    expect(missing.status).toBe(400);
+    expect(missing.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_path_not_found', paths: ['docs/none.md'] });
+    expect(w.fileReads()).toEqual([]);
+    expect(w.plans()).toEqual([]);
+  });
+
+  test('every path: workspace content the diff names is left as it is; the config file is restored', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, 'docs/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'docs/a.md': 'A2, longer\n', 'memory/note.md': 'A note.\n' } });
+    const r = await w.call('POST', '/config/restore', { version: V(1) });
+    expect(r.status).toBe(200);
+    expect(w.plans().map((p) => [p.files, p.removes])).toEqual([[['docs/a.md'], []]]);
+    expect(w.fileAtHead('docs/a.md')).toBe('A1\n');
+    expect(w.fileAtHead('memory/note.md')).toBe('A note.\n');
+  });
+});
+
+describe('restore: what Platinum\'s diff names', () => {
+  test('a folder change is no path to restore: the restore saves the file the diff names only', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, 'docs/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'docs/a.md': 'A2, longer\n' } });
+    const folder = { type: 'dir', size: 0, mode: 0o755, mtime: LISTED_MTIME };
+    fake.diffAlso.push({ status: 'added', path: '/docs/sub', old_path: null, type: 'dir', before: null, after: folder });
+    try {
+      const r = await w.call('POST', '/config/restore', { version: V(1) });
+      expect(r.status).toBe(200);
+      expect(w.plans().map((p) => [p.files, p.removes])).toEqual([[['docs/a.md'], []]]);
+      expect(w.fileAtHead('docs/a.md')).toBe('A1\n');
+    } finally {
+      fake.diffAlso.length = 0;
+    }
+  });
+
+  test('a move the diff names as one rename: the restore writes the old path back and removes the new one', async () => {
+    const w = await workspace({ [V(1)]: { ...BASE, 'prompts/old.md': 'Moved.\n' }, [V(2)]: { ...BASE, 'prompts/new.md': 'Moved.\n' } });
+    fake.pairsRenames = true;
+    try {
+      const r = await w.call('POST', '/config/restore', { version: V(1) });
+      expect(r.status).toBe(200);
+      expect(w.plans().map((p) => [p.files, p.removes])).toEqual([[['prompts/old.md'], ['prompts/new.md']]]);
+      expect(w.fileAtHead('prompts/old.md')).toBe('Moved.\n');
+      expect(w.fileAtHead('prompts/new.md')).toBeNull();
+    } finally {
+      fake.pairsRenames = false;
+    }
   });
 });
 
@@ -265,7 +356,7 @@ describe('revert: what it reads and holds', () => {
     expect(w.head()).toBe(V(2));
   });
 
-  test(`a version under the head that changed ${FIT + 15} files of 1 MiB at equal sizes: 400 once the writes pass the bound, reading fewer files than the trees hold; nothing saved`, async () => {
+  test(`a version under the head that changed ${FIT + 15} files of 1 MiB at equal sizes: 400 config_change_too_large before any file read, as the parent's bytes to write pass the bound; nothing saved`, async () => {
     const n = FIT + 15;
     const w = await workspace({
       [V(1)]: { ...BASE, ...big(n, B) },
@@ -278,10 +369,8 @@ describe('revert: what it reads and holds', () => {
     expect(r.body).toMatchObject({ code: 'config_change_too_large' });
     expect(w.plans()).toEqual([]);
     expect(w.head()).toBe(V(3));
-    const reads = w.fileReads(underBig).length;
-    // Each path reads the version, the head and the parent: the revert stopped after FIT + 1 writes, with at most WINDOW paths in flight.
-    expect(reads).toBeLessThan(3 * n);
-    expect(reads).toBeLessThanOrEqual(3 * (FIT + 1 + WINDOW));
+    // The diff between the version and the head names docs/other.md only: the head still holds what the version wrote.
+    expect(w.fileReads()).toEqual([]);
   });
 
   test('a version within the bounds reverts as before: 200, the head equals the parent for every path it changed', async () => {
@@ -296,7 +385,7 @@ describe('revert: what it reads and holds', () => {
 });
 
 describe('revert: a path the head changed since', () => {
-  test('a later version wrote it at another size: 409 config_conflict naming it; nothing saved, the head unchanged', async () => {
+  test('a later version wrote it at another size: 409 config_conflict naming it, no file read (the sizes tell); nothing saved, the head unchanged', async () => {
     const w = await workspace({
       [V(1)]: { ...BASE, 'a.md': 'zero\n' },
       [V(2)]: { ...BASE, 'a.md': 'one\n' },
@@ -306,9 +395,27 @@ describe('revert: a path the head changed since', () => {
     const r = await w.call('POST', `/config/versions/${V(2)}/revert`, {});
     expect(r.status).toBe(409);
     expect(r.body).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['a.md'] });
+    expect(w.fileReads()).toEqual([]);
     expect(w.plans()).toEqual([]);
     expect(w.head()).toBe(V(3));
     expect(w.fileAtHead('a.md')).toBe('a longer text than one\n');
+  });
+
+  test('a later version rewrote it at the same size with other bytes: 409 config_conflict naming it; a path the diff does not name is never read; nothing saved', async () => {
+    const w = await workspace({
+      [V(1)]: { ...BASE, 'a.md': 'zero\n', 'b.md': 'one\n' },
+      [V(2)]: { ...BASE, 'a.md': 'ZERO\n', 'b.md': 'ONE\n' },
+      [V(3)]: { ...BASE, 'a.md': 'Zero\n', 'b.md': 'ONE\n' },
+    });
+    w.mark();
+    const r = await w.call('POST', `/config/versions/${V(2)}/revert`, {});
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['a.md'] });
+    // a.md: equal sizes at the version and the head, so both sides are compared. b.md: the head holds what V(2) wrote, by the diff.
+    expect(w.fileReads((path) => path === '/a.md').map((read) => read.at).sort()).toEqual([V(2), V(3)]);
+    expect(w.fileReads((path) => path === '/b.md')).toEqual([]);
+    expect(w.plans()).toEqual([]);
+    expect(w.head()).toBe(V(3));
   });
 });
 

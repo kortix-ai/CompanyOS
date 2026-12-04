@@ -1202,6 +1202,64 @@ export async function volumeCommitChangedPaths(volume: DriveVolume, to: string, 
   throw new DriveStorageError(503, `The changes of commit ${to} span more than ${maxPages} pages`, 'diff_too_large');
 }
 
+/** One side of a change in Platinum's diff: the entry's type, its size in bytes, its permission bits and its modification time (Unix ms). */
+export interface VolumeDiffSide {
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  size: number;
+  mode: number;
+  mtime: number;
+}
+
+/** One change between two commits, as Platinum's diff names it, with volume paths that have no leading `/`. */
+export interface VolumeChange {
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  /** The path at `to` (at `from` for a delete). */
+  path: string;
+  /** The path at `from` of a rename; null for every other change. */
+  old_path: string | null;
+  type: 'file' | 'dir' | 'symlink' | 'other';
+  /** The entry at `from`; null where `from` holds none. A rename's is the entry at `old_path`. */
+  before: VolumeDiffSide | null;
+  /** The entry at `to`; null where `to` holds none. */
+  after: VolumeDiffSide | null;
+}
+
+/**
+ * The changes between commits `from` and `to`, from Platinum's `GET /diff`
+ * (compared from the two commits' indexes; no file data is read), in path
+ * order. A path it does not name holds the same entry at both commits. Pages
+ * of 1,000 changes, each under a 30 s timeout and `signal`; each page's call
+ * runs through `eachPage` (the config volume waits there while Platinum builds
+ * an index). Past `maxPages` pages it throws 503 `diff_too_large`. A caller
+ * that stops iterating stops the paging.
+ */
+export async function* volumeChangesBetween(
+  volume: DriveVolume,
+  from: string,
+  to: string,
+  opts: { signal?: AbortSignal; maxPages?: number; eachPage?: <T>(call: () => Promise<T>) => Promise<T> } = {},
+): AsyncGenerator<VolumeChange> {
+  const maxPages = opts.maxPages ?? 10;
+  const eachPage: <T>(call: () => Promise<T>) => Promise<T> = opts.eachPage ?? ((call) => call());
+  const strip = (path: string) => path.replace(/^\/+/, '');
+  let cursor: string | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const q = new URLSearchParams({ from, to, limit: '1000', ...(cursor ? { cursor } : {}) });
+    const r = await eachPage(() => {
+      const timeout = AbortSignal.timeout(30_000);
+      return callJson<{ changes?: VolumeChange[]; next_cursor?: string | null }>(volume, `${v(volume)}/diff?${q}`, {
+        signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
+      });
+    });
+    for (const change of r.changes ?? []) {
+      yield { ...change, path: strip(change.path), old_path: change.old_path ? strip(change.old_path) : null, before: change.before ?? null, after: change.after ?? null };
+    }
+    cursor = r.next_cursor ?? null;
+    if (!cursor) return;
+  }
+  throw new DriveStorageError(503, `The changes between ${from} and ${to} span more than ${maxPages} pages`, 'diff_too_large');
+}
+
 export async function commitVolume(volume: DriveVolume): Promise<void> {
   await call(volume, `${v(volume)}/commit`, { method: 'POST', body: '{}' });
 }

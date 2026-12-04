@@ -23,6 +23,9 @@
  *   version; the writer's own row wins over a fill that ran first.
  * - `kortix.yaml` and its imports take only the section actions.
  * - A `head_moved` with `merge_pending` waits for the head, at most 5 s.
+ * - The guard (a restore's scope): after `head_moved`, a guarded file the
+ *   diff between `base` and the new head names answers 409; under "every
+ *   config path", workspace content and a path `except` names do not count.
  *
  * - A change that removes the agents map, a path with a control character,
  *   a change over the import bounds, a file that leaves the import set, a
@@ -564,8 +567,8 @@ describe('a merge pending on the volume', () => {
   });
 });
 
-describe('guard paths (a restore\'s paths that already match)', () => {
-  test('another write moves a guard path between plan and commit: 409 config_conflict naming it, nothing saved', async () => {
+describe('the guard (a restore\'s scope)', () => {
+  test('another write moves a guarded path between plan and commit: 409 config_conflict naming it, nothing saved', async () => {
     const w = await workspace();
     let other: string | null = null;
     fake.beforeCommit = (volumeId) => {
@@ -573,7 +576,7 @@ describe('guard paths (a restore\'s paths that already match)', () => {
       other = fake.land(volumeId, { 'agents/b.md': 'Agent B, moved by another write.\n' });
     };
     const mark = fake.writes.length;
-    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guardPaths: ['agents/b.md'] });
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] } });
     expect(r).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['agents/b.md'] });
     // The one commit Platinum refused with head_moved; no retry was sent.
     expect(commitOutcomes(mark)).toEqual(['head_moved']);
@@ -581,14 +584,40 @@ describe('guard paths (a restore\'s paths that already match)', () => {
     expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
   });
 
-  test('another write moves a path that is no guard: the retry saves on the new head', async () => {
+  test('another write moves a path the guard does not list: the retry saves on the new head', async () => {
     const w = await workspace();
     let other: string | null = null;
     fake.beforeCommit = (volumeId) => {
       if (other) return;
       other = fake.land(volumeId, { 'team/helper.yaml': HELPER.replace('helper', 'helper2') });
     };
-    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guardPaths: ['agents/b.md'] });
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] } });
+    expect(r).toMatchObject({ status: 'applied', noop: false });
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, restored.\n');
+  });
+
+  test('every config path: another write adds one: 409 config_conflict naming it; workspace content and a path `except` names do not count', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'prompts/added.md': 'Added.\n', 'memory/note.md': 'A note.\n', 'agents/b.md': 'Agent B, moved by another write.\n' });
+    };
+    const except = (path: string) => path === 'agents/b.md';
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { all: true, except } });
+    expect(r).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['prompts/added.md'] });
+    expect(headOf(w)).toBe(other!);
+  });
+
+  test('every config path: another write moves only workspace content and a path `except` names: the retry saves on the new head', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'memory/note.md': 'A note.\n', 'agents/b.md': 'Agent B, moved by another write.\n' });
+    };
+    const except = (path: string) => path === 'agents/b.md';
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { all: true, except } });
     expect(r).toMatchObject({ status: 'applied', noop: false });
     expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, restored.\n');
   });

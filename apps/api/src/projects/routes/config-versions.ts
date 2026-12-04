@@ -23,6 +23,8 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  CONFIG_CHANGE_MAX_BYTES,
+  CONFIG_CHANGE_MAX_PATHS,
   CONFIG_VERSION_DIFF_MAX_BYTES,
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
   CONFIG_VERSION_DIFF_TEXT_MAX_BYTES,
@@ -41,6 +43,7 @@ import {
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../middleware/actor';
+import { requestDeadlineSignal } from '../../middleware/request-deadline';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { auth, errors, json } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -291,8 +294,9 @@ export function registerConfigVersionRoutes(): void {
       summary: 'Restore files, or the whole config, to an older version',
       description:
         'Makes the head equal to `version` for `paths` (every path when omitted) as one new version, with the message `Restore <N paths or all> to <version>` (it names no path) and the caller\'s `message` after it. ' +
-        'Every check of a change applies. Paths that already match: 200 with `noop`. More paths to write or remove, or more bytes to write, than one change holds: 400 `config_change_too_large`, nothing saved. ' +
-        "Without `paths`, the paths the caller's agent and skill scope hides are left out. A path that already matched and that another write moves before the save: 409 `config_conflict`, nothing saved. " +
+        "It decides from Platinum's diff between `version` and the head, so a path the diff does not name is never read: a file one side lacks is written or removed, a file whose sizes differ is written, and only a file of one size at both is read on both sides and compared. " +
+        `Every check of a change applies. Paths that already match: 200 with \`noop\`. More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diff's sizes count all three before any file is read, and a compare that finds other bytes adds its write then. ` +
+        "Without `paths`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (`paths`, or every config path it may restore) that another write moves before the save: 409 `config_conflict`, nothing saved. " +
         WRITE_ANSWERS,
       ...auth,
       request: {
@@ -305,7 +309,8 @@ export function registerConfigVersionRoutes(): void {
       const ready = await forWrite(c);
       if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
-      return (await answering(c, ready.projectId, async () => send(c, await restoreConfig(ready.writer, ready.loaded.row, ready.cv, body)))) as never;
+      const deadline = requestDeadlineSignal(c);
+      return (await answering(c, ready.projectId, async () => send(c, await restoreConfig(ready.writer, ready.loaded.row, ready.cv, body, deadline)))) as never;
     },
   );
 
@@ -317,7 +322,9 @@ export function registerConfigVersionRoutes(): void {
       summary: 'Undo one config version',
       description:
         'Undoes the version on the current head as one new version (`Revert <version>`): each path it changed goes back to its parent\'s content, or is removed when the version added it. ' +
-        'A path the head changed since: 409 `config_conflict` naming it, nothing saved. The first version: 400 `config_version_no_parent`. More paths or bytes than one change holds: 400 `config_change_too_large`, nothing saved. ' +
+        "It decides from Platinum's diffs between the parent and the version and between the version and the head, so the head is never read at a path the second diff does not name: the head still holds what the version wrote there. " +
+        'A path the head changed since: 409 `config_conflict` naming it, nothing saved (a size that differs tells it; at one size the bytes are compared). The first version: 400 `config_version_no_parent`. ' +
+        `More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diffs' sizes count all three before any file is read. ` +
         WRITE_ANSWERS,
       ...auth,
       request: {
@@ -333,7 +340,10 @@ export function registerConfigVersionRoutes(): void {
       const invalid = versionIdRefusal(versionId);
       if (invalid) return refuse(c, invalid) as never;
       const body = (c.req.valid('json') as { message?: string } | undefined) ?? {};
-      return (await answering(c, ready.projectId, async () => send(c, await revertConfigVersion(ready.writer, ready.loaded.row, ready.cv, versionId, body.message)))) as never;
+      const deadline = requestDeadlineSignal(c);
+      return (await answering(c, ready.projectId, async () =>
+        send(c, await revertConfigVersion(ready.writer, ready.loaded.row, ready.cv, versionId, body.message, deadline)),
+      )) as never;
     },
   );
 }

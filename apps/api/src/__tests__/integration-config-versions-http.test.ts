@@ -20,7 +20,9 @@
  *   409 `config_change_needs_review`; an agent without `project.gitops.read`
  *   gets 403 `session_repository_access_denied`.
  * - A restore whose already-equal path another write moves before the save:
- *   409 `config_conflict`, nothing saved.
+ *   409 `config_conflict`, nothing saved. A path hidden from the caller that
+ *   another write moves does not stop a restore of every path, and no answer
+ *   names it.
  * - Fail closed: when the config at a version (or its parent) cannot be read,
  *   OUT sees none of that version's paths in the list or the detail, and a
  *   write that touches a path answers 404; OWNER reads as before.
@@ -337,6 +339,26 @@ describe('the restore race', () => {
       expect(r.body).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['kortix.yaml'] });
       expect(w.head()).toBe(other!);
       expect(w.fileAtHead('docs/guide.md')).toBe(V3_FILES['docs/guide.md']);
+    } finally {
+      fake.beforeCommit = null;
+    }
+  });
+
+  test('OUT restores every path while another write moves a path hidden from OUT: the save lands on the new head, and the answer names no hidden path', async () => {
+    const w = await workspace();
+    const moved = 'You write. Moved by another write.\n';
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other || volumeId !== w.volumeId) return;
+      other = fake.land(volumeId, { 'agents/writer.md': moved });
+    };
+    try {
+      const r = await w.call('OUT', 'POST', '/config/restore', { version: V2 });
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ status: 'applied', noop: false });
+      for (const path of HIDDEN) expect(r.text).not.toContain(path);
+      expect(w.fileAtHead('docs/guide.md')).toBe(V2_FILES['docs/guide.md']);
+      expect(w.fileAtHead('agents/writer.md')).toBe(moved);
     } finally {
       fake.beforeCommit = null;
     }

@@ -471,7 +471,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
         ) : isPhone ? (
           // A phone: the controls get a row of their own above the scroll
           // region, clear of its scroll bar, and stay put while it scrolls.
-          <div className="flex justify-end pr-1 pl-3">{controls}</div>
+          <div className="flex justify-end pr-1">{controls}</div>
         ) : null}
 
         {/* One scroll region for the question and its answers: a long question

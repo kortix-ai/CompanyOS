@@ -9,7 +9,7 @@
 // read from it. The pushed objects never enter the mirror. Every case the
 // manifest check cannot decide answers "no error": a push is never refused
 // because that check failed. The path list answers null instead, and its
-// caller refuses.
+// caller decides (it refuses a push that moves the default branch).
 
 import { isManifestSyntaxError, manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
 import { spawn } from 'node:child_process';
@@ -17,8 +17,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { logger } from '../../lib/logger';
-import { ensureCommitTrees, ensureStoreObjects, lsTreeBlobs, refreshMirror } from './mirror';
-import { resolveRefSha } from './read-cache';
+import { ensureCommitTrees, ensureStoreObjects, lsTreeBlobs, provenMirrorTip, refreshMirror } from './mirror';
 import { missingObjectIdsFromGitError } from './object-store';
 import { refDeltaBases } from './pack-ref-deltas';
 import type { GitBackedProject } from './types';
@@ -82,7 +81,7 @@ async function quarantineGit(
     const result = await runGitWithInput(args, quarantine.path, input, quarantine.signal);
     if (result.exitCode === 0 || round >= MAX_BASE_FETCH_ROUNDS || quarantine.signal?.aborted) return result;
     const missing = missingObjectIdsFromGitError(result.stderr);
-    if (missing.length === 0) return result;
+    if (missing.length === 0 || quarantine.signal?.aborted) return result;
     await ensureStoreObjects(quarantine.mirror, missing);
   }
 }
@@ -128,19 +127,24 @@ async function inQuarantine<T>(
     await writeFile(join(path, 'objects', 'info', 'alternates'), `${join(repoPath, 'objects')}\n`);
     // A thin pack's deltas name bases the client knew the server has: the old
     // tips' commits (by id: a branch the mirror did not fetch), trees and files.
+    // Each mirror fetch takes no signal: none starts after the abort.
+    const aborted = () => opts.signal?.aborted === true;
     const oldTips = updates.map((u) => u.oldSha).filter((sha) => !ZERO_SHA.test(sha));
     if (oldTips.length > 0) {
+      if (aborted()) return undecided;
       await ensureStoreObjects(repoPath, oldTips).catch(() => {});
+      if (aborted()) return undecided;
       await ensureCommitTrees(repoPath, oldTips).catch(() => {});
     }
-    if (opts.signal?.aborted) return undecided;
+    if (aborted()) return undecided;
     if (!pack) {
       await ensureCommitTrees(repoPath, updates.map((u) => u.newSha)).catch(() => {});
-      return await read(quarantine);
+      return aborted() ? undecided : await read(quarantine);
     }
     // The rest of a thin pack's bases: fetched into the mirror by id, so the pack indexes.
     const bases = refDeltaBases(pack);
     if (bases && bases.length > 0) await ensureStoreObjects(repoPath, bases).catch(() => {});
+    if (aborted()) return undecided;
     const indexed = await quarantineGit(quarantine, ['index-pack', '--stdin', '--fix-thin'], pack);
     if (indexed.exitCode !== 0) {
       logger.warn('[git-proxy] push check skipped: the pack did not index', {
@@ -173,6 +177,7 @@ async function changedPaths(
     const merged = await quarantineGit(quarantine, ['merge-base', defaultTip, update.newSha]);
     const mergeBase = merged.stdout.trim();
     base = merged.exitCode === 0 && /^[0-9a-f]{40,64}$/.test(mergeBase) ? mergeBase : defaultTip;
+    if (quarantine.signal?.aborted) return null;
     await ensureCommitTrees(quarantine.mirror, [base]).catch(() => {});
   }
   const listed = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, update.newSha]);
@@ -221,13 +226,15 @@ async function check(
  * `diff-tree` per moved ref that changes a path; never a whole-tree listing.
  *
  * Fetches the default branch tip only (bounded by `CHECK_TIMEOUT_MS`), plus
- * the old tips a thin pack needs, by id. The check then has its own
- * `CHECK_TIMEOUT_MS`; past it the git children are killed. The caller bounds
- * the number of refs.
+ * the old tips a thin pack needs, by id. A push that moves another ref reads
+ * the default tip only when the mirror proves it fresh (`provenMirrorTip`): a
+ * failed fetch leaves the old mirror and no proof. The check then has its own
+ * `CHECK_TIMEOUT_MS`; past it no git child or mirror fetch starts and the
+ * running git children are killed. The caller bounds the number of refs.
  *
- * Null when the check cannot decide for any ref (the fetch fails, the pack
- * does not index, git fails, a new ref has no default branch to compare
- * with, or a budget passes). The caller decides what null means.
+ * Null when the check cannot decide for any ref: the fetch misses its
+ * deadline, the default tip has no fresh proof, the pack does not index, git
+ * fails, or the budget passes. The caller decides what null means.
  */
 export async function pushedChangedPathsByRef(
   project: GitBackedProject,
@@ -249,14 +256,21 @@ export async function pushedChangedPathsByRef(
   });
   if (!repoPath) return null;
   const defaultRef = `refs/heads/${project.defaultBranch}`;
+  // Another ref is compared with the default tip, so a stale tip (a failed
+  // fetch returns the old mirror) would hide or invent config changes.
+  let defaultTip: string | null = null;
+  if (updates.some((u) => u.ref !== defaultRef)) {
+    defaultTip = await provenMirrorTip(project, project.defaultBranch).catch(() => null);
+    if (!defaultTip) {
+      logger.warn('[git-proxy] push path check: the default branch tip is not proven fresh', { projectId: project.projectId });
+      return null;
+    }
+  }
   // The check's budget starts after the fetch. Past it every git child is
-  // killed, the loop stops, and the answer is null (a mirror object fetch
-  // already in flight ends on its own timeout).
+  // killed, no git child or mirror fetch starts, the loop stops, and the
+  // answer is null (a mirror fetch already in flight ends on its own timeout).
   const abort = new AbortController();
   const read = async (quarantine: Quarantine): Promise<Map<string, string[]> | null> => {
-    const defaultTip = updates.some((u) => u.ref !== defaultRef)
-      ? await resolveRefSha(quarantine.mirror, project.defaultBranch).catch(() => null)
-      : null;
     const byRef = new Map<string, string[]>();
     for (const update of updates) {
       if (abort.signal.aborted) return null;

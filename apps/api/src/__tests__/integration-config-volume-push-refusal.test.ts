@@ -384,6 +384,34 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     expect(hasBranch(w, 'session-big')).toBe(false);
   });
 
+  test('flag on: a pack with a 16 MiB file of zeros (a few KiB on the wire, over the 8 MiB the in-process walk inflates) is still checked: content on a session branch lands, config on a session branch or main is refused by path', async () => {
+    const w = await workspace('on', { over: 'http' });
+    /** A clone of main with notes/zeros.bin (16 MiB of zeros) and `paths`, committed. */
+    const withZeros = (paths: string[]) => {
+      const work = checkout(w, []);
+      mkdirSync(join(work, 'notes'), { recursive: true });
+      writeFileSync(join(work, 'notes/zeros.bin'), Buffer.alloc(16 * 1024 * 1024));
+      for (const path of paths) writeFileSync(join(work, path), path === 'kortix.yaml' ? `${MANIFEST}# synthetic zeros\n` : `synthetic ${path}\n`);
+      git(work, 'add', '.');
+      git(work, 'commit', '-q', '-m', 'synthetic zeros');
+      return work;
+    };
+    const content = await gitPush(w, withZeros([]), 'HEAD:refs/heads/session-zeros');
+    expect(content).toMatchObject({ ok: true });
+    expect(hasBranch(w, 'session-zeros')).toBe(true);
+
+    const session = await gitPush(w, withZeros(['kortix.yaml']), 'HEAD:refs/heads/session-zeros-config');
+    expect(session.ok).toBe(false);
+    expect(session.output).toContain(`${SERVED}: config is on the config volume`);
+    expect(session.output).toContain('(refused: kortix.yaml)');
+
+    const before = tipOf(w.bare);
+    const main = await gitPush(w, withZeros(['kortix.yaml']), 'HEAD:refs/heads/main');
+    expect(main.ok).toBe(false);
+    expect(main.output).toContain('(refused: kortix.yaml)');
+    expect(tipOf(w.bare)).toBe(before);
+  });
+
   test('a push that names one ref twice is refused whole before any other check', async () => {
     const w = await workspace('on', { over: 'http' });
     const before = tipOf(w.bare);

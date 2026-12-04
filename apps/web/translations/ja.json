@@ -291,6 +291,7 @@
     "retry": "もう一度",
     "send": "送信",
     "back": "戻る",
+    "forward": "進む",
     "new": "新規",
     "create": "作成",
     "update": "更新",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "環境設定",
       "backToApp": "アプリに戻る",
+      "hideSidebar": "サイドバーを隠す",
+      "showSidebar": "サイドバーを表示",
       "close": "閉じる",
       "docs": "ドキュメント",
       "search": "設定を検索",

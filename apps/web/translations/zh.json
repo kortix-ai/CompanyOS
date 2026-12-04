@@ -291,6 +291,7 @@
     "retry": "重试",
     "send": "发送",
     "back": "返回",
+    "forward": "前进",
     "new": "新建",
     "create": "创建",
     "update": "更新",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "偏好设置",
       "backToApp": "返回应用",
+      "hideSidebar": "隐藏侧边栏",
+      "showSidebar": "显示侧边栏",
       "close": "关闭",
       "docs": "文档",
       "search": "搜索偏好设置",

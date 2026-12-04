@@ -291,6 +291,7 @@
     "retry": "Nochmal versuchen",
     "send": "Senden",
     "back": "Zurück",
+    "forward": "Vorwärts",
     "new": "Neu",
     "create": "Erstellen",
     "update": "Aktualisieren",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "Einstellungen",
       "backToApp": "Zurück zur App",
+      "hideSidebar": "Seitenleiste ausblenden",
+      "showSidebar": "Seitenleiste einblenden",
       "close": "Schließen",
       "docs": "Dokumentation",
       "search": "Einstellungen durchsuchen",

@@ -291,6 +291,7 @@
     "retry": "Reintentar",
     "send": "Enviar",
     "back": "Atrás",
+    "forward": "Adelante",
     "new": "Nuevo",
     "create": "Crear",
     "update": "Actualizar",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "Preferencias",
       "backToApp": "Volver a la aplicación",
+      "hideSidebar": "Ocultar barra lateral",
+      "showSidebar": "Mostrar barra lateral",
       "close": "Cerrar",
       "docs": "Documentación",
       "search": "Buscar preferencias",

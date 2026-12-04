@@ -259,6 +259,7 @@
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
     "./internal/components/nav-rail": "./src/internal/components/nav-rail.tsx",
     "./internal/desktop/desktop-back-button": "./src/internal/desktop/desktop-back-button.tsx",
+    "./internal/desktop/desktop-history-controls": "./src/internal/desktop/desktop-history-controls.tsx",
     "./internal/desktop/titlebar-control": "./src/internal/desktop/titlebar-control.ts",
     "./internal/files/session-drive-files": "./src/internal/files/session-drive-files.ts",
     "./internal/files/types": "./src/internal/files/types.ts",
@@ -1527,6 +1528,10 @@
       "./internal/desktop/desktop-back-button": {
         "types": "./dist/internal/desktop/desktop-back-button.d.ts",
         "import": "./dist/internal/desktop/desktop-back-button.js"
+      },
+      "./internal/desktop/desktop-history-controls": {
+        "types": "./dist/internal/desktop/desktop-history-controls.d.ts",
+        "import": "./dist/internal/desktop/desktop-history-controls.js"
       },
       "./internal/desktop/titlebar-control": {
         "types": "./dist/internal/desktop/titlebar-control.d.ts",

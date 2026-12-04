@@ -1162,7 +1162,7 @@ export const secretGrantPrincipalEnum = kortixSchema.enum('secret_grant_principa
 /**
  * Usage scope. `runtime` secrets are injected into the sandbox env at session
  * boot (existing behavior). `connector` secrets are connector
- * credentials / Pipedream connection bindings — resolved SERVER-SIDE by the
+ * credentials and connection bindings — resolved SERVER-SIDE by the
  * gateway and NEVER injected into the sandbox.
  */
 export const projectSecretScopeEnum = kortixSchema.enum('project_secret_scope', [
@@ -8310,8 +8310,12 @@ export const accountSsoGroupMappings = kortixSchema.table(
  * use the same connector and connection terms as the public product surface.
  * Connectors are DEFINED in kortix.yaml (`connectors`) and materialized here
  * on push (manifest = config source of truth, like triggers). Credentials are
- * project_secrets (scope handled by sharing above); the Pipedream connection
- * binding is also a project secret.
+ * project_secrets (scope handled by sharing above); a connection binding is
+ * also a project secret.
+ *
+ * `pipedream` is retired: no code writes it, and the API reads a leftover row
+ * as absent (`isRetiredProvider`). A later migration deletes the rows and drops
+ * the value once every running API is past the removal.
  */
 export const connectorProviderEnum = kortixSchema.enum('connector_provider', [
   'pipedream',
@@ -8628,7 +8632,7 @@ export const connectionCredentials = kortixSchema.table(
     connectionId: uuid('connection_id'),
     /** NULL = shared project credential (the only mode written today). */
     userId: uuid('user_id'),
-    /** `secret` (api key / token) or `connection` (Pipedream account binding id). */
+    /** `secret` (api key / token) or `connection` (a provider account binding id). */
     kind: varchar('kind', { length: 32 }).default('secret').notNull(),
     valueEnc: text('value_enc').notNull(),
     createdBy: uuid('created_by'),

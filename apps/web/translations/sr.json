@@ -2420,7 +2420,17 @@
       "mergeInto": "Споји у {branch}",
       "readyToMerge": "спреман за спајање",
       "mergedInto": "Спојен у {branch}",
-      "closedNote": "Затворен без спајања"
+      "closedNote": "Затворен без спајања",
+      "mergedAutomatically": "Automatski spojeno",
+      "reverted": "Poništeno",
+      "checking": "Provera u toku",
+      "held": "Čeka da je osoba pregleda i spoji.",
+      "revertedIn": "Poništeno u commit-u {sha}.",
+      "revert": "Poništi",
+      "revertTitle": "Poništiti zahtev za izmenu #{number}?",
+      "revertDescription": "Novi commit na {branch} vraća ono što je ovaj zahtev za izmenu spojio. Kasniji commit-ovi ostaju.",
+      "revertedToast": "Zahtev za izmenu #{number} je poništen",
+      "revertFailed": "Zahtev za izmenu nije moguće poništiti."
     }
   },
   "agents": {

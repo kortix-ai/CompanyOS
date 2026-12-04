@@ -21,11 +21,13 @@ import {
   performMerge,
   performReopen,
   performRequestChanges,
+  performRevert,
   type ChangeRequest,
   type ChangeRequestDetailResponse,
   type ChangeRequestDiffResponse,
   type ChangeRequestMergePreview,
   type ChangeRequestMergeResponse,
+  type ChangeRequestRevertResponse,
   type ChangeRequestStatus,
   type VersionDiffPreview,
 } from '../api/change-requests';
@@ -406,6 +408,27 @@ export function useMergeChangeRequest() {
   return useMutation<ChangeRequestMergeResponse, Error, string>({
     mutationFn: (crId) => performMerge(projectId, crId),
     onSuccess: invalidate,
+  });
+}
+
+/**
+ * Revert a merged change request (`POST …/revert`). The answer carries the
+ * request with its `revert` record: it replaces the cached detail at once, so
+ * the open card says "Reverted" before the refetch lands; then every change
+ * request read of the project refetches, as after a merge.
+ */
+export function useRevertChangeRequest() {
+  const ctx = useProjectContext();
+  const qc = useQueryClient();
+  const projectId = ctx?.projectId ?? '';
+  return useMutation<ChangeRequestRevertResponse, Error, string>({
+    mutationFn: (crId) => performRevert(projectId, crId),
+    onSuccess: (data, crId) => {
+      qc.setQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId), {
+        change_request: data.change_request,
+      });
+      invalidateAfterChangeRequestWrite(qc, projectId);
+    },
   });
 }
 

@@ -2420,7 +2420,17 @@
       "mergeInto": "In {branch} zusammenführen",
       "readyToMerge": "bereit zum Zusammenführen",
       "mergedInto": "In {branch} zusammengeführt",
-      "closedNote": "Ohne Zusammenführen geschlossen"
+      "closedNote": "Ohne Zusammenführen geschlossen",
+      "mergedAutomatically": "Automatisch zusammengeführt",
+      "reverted": "Rückgängig gemacht",
+      "checking": "Wird geprüft",
+      "held": "Wartet darauf, dass eine Person sie prüft und zusammenführt.",
+      "revertedIn": "Rückgängig gemacht in Commit {sha}.",
+      "revert": "Rückgängig machen",
+      "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
+      "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
+      "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
     }
   },
   "agents": {

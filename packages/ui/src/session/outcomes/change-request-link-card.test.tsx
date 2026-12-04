@@ -20,7 +20,10 @@ mock.module('../../files/project/hooks/use-change-request-recovery', () => ({
 
 const { ChangeRequestLinkCard } = await import('./change-request-link-card');
 
-function render(status: ChangeRequest['status'], opts: { conflicts?: string[] } = {}) {
+function render(
+  status: ChangeRequest['status'],
+  opts: { conflicts?: string[]; extra?: Partial<ChangeRequest> } = {},
+) {
   cr = {
     cr_id: 'cr-synthetic-1',
     number: 7,
@@ -28,6 +31,7 @@ function render(status: ChangeRequest['status'], opts: { conflicts?: string[] } 
     status,
     base_ref: 'main',
     created_at: new Date().toISOString(),
+    ...opts.extra,
   };
   conflicts = opts.conflicts ?? [];
   canMerge = conflicts.length === 0;
@@ -57,5 +61,38 @@ describe('ChangeRequestLinkCard state chip', () => {
     expect(chip(render('open'))).toEqual({ className: expect.stringContaining('bg-kortix-green/15'), text: 'Open' });
     expect(chip(render('open', { conflicts: ['a.md'] })).className).toContain('bg-kortix-orange/15');
     expect(chip(render('closed'))).toEqual({ className: expect.stringContaining('bg-muted'), text: 'Closed' });
+  });
+});
+
+// Config Volume P1.8: the card reads `merge_mode`, `auto_merge` and `revert`.
+describe('ChangeRequestLinkCard auto-merge and revert', () => {
+  const autoMerge = (status: 'held' | 'checking', reason: string | null) => ({
+    status,
+    code: status === 'held' ? 'CR_AUTOMERGE_NOT_PERMITTED' : null,
+    reason,
+    agent: 'kortix',
+    head_commit_sha: null,
+    checked_at: '2026-12-04T08:01:00.000Z',
+  });
+
+  test('a request auto-merge merged reads "Merged automatically"', () => {
+    expect(chip(render('merged', { extra: { merge_mode: 'auto' } })).text).toBe('Merged automatically');
+  });
+
+  test('a reverted request reads "Reverted" and names the revert commit', () => {
+    const markup = render('merged', {
+      extra: {
+        merge_mode: 'auto',
+        revert: { commit_sha: '9f8e7d6c5b4a3210', reverted_by: 'u-1', reverted_at: '2026-12-04T09:00:00.000Z' },
+      },
+    });
+    expect(chip(markup)).toEqual({ className: expect.stringContaining('bg-muted'), text: 'Reverted' });
+    expect(markup).toContain('Reverted in commit 9f8e7d6.');
+  });
+
+  test('a held request shows the reason; a request a run checks now reads "Checking"', () => {
+    const held = render('open', { extra: { auto_merge: autoMerge('held', 'The agent may not merge configuration changes.') } });
+    expect(held).toContain('Waits for a person to review and merge it. The agent may not merge configuration changes.');
+    expect(chip(render('open', { extra: { auto_merge: autoMerge('checking', null) } })).text).toBe('Checking');
   });
 });

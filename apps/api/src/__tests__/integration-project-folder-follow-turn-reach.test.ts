@@ -9,7 +9,8 @@
  * - Another member prompts the creator's private session: `/drives/me` leaves
  *   the box before the forward, the row carries the mark, and a resume plan
  *   names no personal folder.
- * - An account admin (oversight) prompts it: the same.
+ * - An account admin's turn: the same. The proxy gate is stubbed here; the
+ *   real gate refuses a turn through oversight (integration-session-oversight-chat-only).
  * - Negative control: the creator's own turn sets no mark and the box keeps
  *   `/drives/me`.
  * - A session marked before, whose box still holds `/drives/me` and whose
@@ -161,7 +162,7 @@ describe("a turn by a person other than the creator marks the session before the
     expect(await plansPersonalFolder(w, launcher, box.sessionId)).toBe(false);
   });
 
-  test("an account admin prompts it through oversight: the same", async () => {
+  test("an account admin's turn past the stubbed gate: the same", async () => {
     const { w, launcher, box } = await creatorBox('turn-reach-admin');
     const admin = await person(w, 'admin', { accountRole: 'admin' });
     expect((await prompt(w, box, admin)).status).toBe(200);

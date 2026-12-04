@@ -338,6 +338,17 @@ export interface TriggerDraft {
   runPayload?: Record<string, unknown>;
 }
 
+/**
+ * The `enabled` a trigger draft stores for a body's `enabled`: a boolean, or
+ * "true" or "false" in any case; anything else, and absent, is on. It is not
+ * kortix.yaml's reading (`triggerEntryEnabled`), which reads "off", "no", "0"
+ * and 0 as off. A PATCH asks whether it turns a trigger on by this rule
+ * (`patchNeedsSourceCheck`), and takes only a boolean.
+ */
+export function draftEnabled(value: unknown): boolean {
+  return normalizeBoolean(value) ?? true;
+}
+
 export function parseTriggerDraft(
   rawBody: Record<string, unknown>,
   opts: { existingSlug: string | null },
@@ -396,7 +407,7 @@ export function parseTriggerDraft(
   // PATCH null removes the opt-in; omission keeps the merged policy.
   const capacityFallbackModels = body.capacity_fallback_models ?? undefined;
   if (capacityFallbackModels !== undefined && !isTriggerCapacityChain(model, capacityFallbackModels)) return { error: 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain' };
-  const enabled = normalizeBoolean(body.enabled) ?? true;
+  const enabled = draftEnabled(body.enabled);
 
   const session = parseDraftSession(body, type);
   if ('error' in session) return session;

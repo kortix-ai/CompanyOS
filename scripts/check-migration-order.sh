@@ -131,8 +131,8 @@ if [ -n "$out" ]; then
   base_ahead=$(ahead_of_now "$base_max" 2>/dev/null || true)
   if is_int "$base_ahead" && [ "$base_ahead" -gt 0 ]; then
     # A fresh date -u stamp cannot pass while dev's newest stamp is in the future.
-    t=$(printf '%s' "$base_max" | sed -E 's/^(....)(..)(..)(..)(..).*/\1-\2-\3 \4:\5/')
-    echo "  origin/dev's newest migration is dated ahead of UTC. Wait until $t UTC," >&2
+    t=$(printf '%s' "$base_max" | sed -E 's/^(....)(..)(..)(..)(..)(..).*/\1-\2-\3 \4:\5:\6/')
+    echo "  origin/dev's newest migration is dated ahead of UTC. Wait until after $t UTC," >&2
     echo "  then re-date each from date -u (date -u +%Y%m%d%H%M%S000) and re-run pnpm test." >&2
   else
     echo "  Rename each to a fresh timestamp (date -u +%Y%m%d%H%M%S000) and re-run pnpm test." >&2

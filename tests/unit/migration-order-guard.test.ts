@@ -199,7 +199,7 @@ describe('migration-order guard', () => {
       const r = push(add('20261204140000000_fresh_date_u.sql'), undefined, NOW);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain('sort before origin/dev');
-      expect(r.stderr).toContain('Wait until 2026-12-04 19:00 UTC');
+      expect(r.stderr).toContain('Wait until after 2026-12-04 19:00:00 UTC');
       expect(r.stderr).not.toContain('Rename each to a fresh timestamp');
     });
 

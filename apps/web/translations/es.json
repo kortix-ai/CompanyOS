@@ -23249,7 +23249,7 @@
     "connect": "Conectar",
     "connecting": "Conectando…",
     "done": "Listo",
-    "unsupported": "Abre Kortix en Chrome, Edge, Brave o Arc para conectarlo. Copia el enlace para abrirlo allí.",
+    "unsupported": "Abre Kortix en Chrome, Edge, Brave o Arc para conectarlo.",
     "connectFailed": "No se pudo conectar el navegador. Inténtalo de nuevo.",
     "online": "En línea",
     "offline": "Sin conexión",

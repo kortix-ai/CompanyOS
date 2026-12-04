@@ -23249,7 +23249,7 @@
     "connect": "连接",
     "connecting": "正在连接…",
     "done": "完成",
-    "unsupported": "请在 Chrome、Edge、Brave 或 Arc 中打开 Kortix 来连接。复制链接即可在那里打开。",
+    "unsupported": "请在 Chrome、Edge、Brave 或 Arc 中打开 Kortix 来连接。",
     "connectFailed": "无法连接浏览器，请重试。",
     "online": "在线",
     "offline": "离线",

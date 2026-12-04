@@ -23197,6 +23197,10 @@
     "promoLabel": "Chrome の Kortix",
     "dismissPromo": "閉じる",
     "steps": {
+      "open": {
+        "title": "Chrome で開く",
+        "description": "Chrome、Edge、Brave、Arc のいずれかを使います。リンクをコピーして、そこで開いてください。"
+      },
       "install": {
         "title": "拡張機能を追加",
         "description": "Chrome Web Store から追加します。",

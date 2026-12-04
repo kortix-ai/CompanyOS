@@ -643,3 +643,19 @@ describe('Bot copies follow their own session retention window', () => {
     expect(await db.select().from(botInboxItems).where(eq(botInboxItems.sessionId, recent.sessionId))).toEqual([]);
   });
 });
+
+
+test('a closed account erases Bot content at day 80, not day 79', async () => {
+  const project = await newProject('purge-bot-closed');
+  const c = await seedContent(project);
+  await requestClosure(project.account_id, day(0));
+  const [bot] = await db.insert(bots).values({ projectId: project.project_id, name: 'synthetic closed bot', ownerUserId: USER }).returning();
+  if (!bot) throw new Error('Bot fixture missing');
+  const [run] = await db.insert(botRuns).values({ botId: bot.botId, sessionId: c.sessionId, trigger: 'schedule', title: 'synthetic content' }).returning();
+  await db.insert(botInboxItems).values({ botId: bot.botId, sessionId: c.sessionId, kind: 'report', title: 'synthetic content' });
+  expect(await tick(79)).toMatchObject({ sessions: 0, failed: 0 });
+  expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([run]);
+  expect(await tick(80)).toMatchObject({ sessions: 1, failed: 0 });
+  expect(await db.select().from(botRuns).where(eq(botRuns.sessionId, c.sessionId))).toEqual([{ ...run, title: '' }]);
+  expect(await db.select().from(botInboxItems).where(eq(botInboxItems.sessionId, c.sessionId))).toEqual([]);
+});

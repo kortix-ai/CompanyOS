@@ -18,6 +18,7 @@ import type { ChangeRequest } from '@kortix/api-contract';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
 import { isUniqueViolation } from '../shared/postgres-errors';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { type TransitionResult, transitionStatus } from '../shared/status-transition';
 import { isUuid } from '../shared/validate';
 
@@ -479,7 +480,7 @@ export function mergePendingOf(row: Pick<ChangeRequestRow, 'metadata'>): MergePe
  */
 export async function clearMergePending(crId: string, attempt: string): Promise<void> {
   const rest = sql`(select coalesce(jsonb_agg(e.value order by e.ord), '[]'::jsonb)
-    from jsonb_array_elements(${changeRequests.metadata} -> ${MERGE_PENDING_KEY}::text) with ordinality as e(value, ord)
+    from jsonb_array_elements(${qualifiedColumn(changeRequests.metadata)} -> ${MERGE_PENDING_KEY}::text) with ordinality as e(value, ord)
     where e.value ->> 'attempt' is distinct from ${attempt})`;
   await db
     .update(changeRequests)

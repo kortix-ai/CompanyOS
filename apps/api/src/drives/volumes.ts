@@ -1224,6 +1224,26 @@ export async function volumeCommitChangedPaths(
   throw new DriveStorageError(503, `The changes of commit ${to} fill more than ${maxPages} pages of ${pageLimit}`, 'diff_too_large');
 }
 
+/**
+ * The paths of the first `limit` changes commit `to` made against its parent,
+ * from ONE page of Platinum's `GET /diff` (path order; no file data is read):
+ * each change's path and the old path of a rename, with no leading `/`, each
+ * once, in Platinum's order. `more`: the diff holds more changes. One call,
+ * under a 30 s timeout and `signal`; it holds at most `2 × limit` paths,
+ * whatever the commit changed.
+ */
+export async function volumeCommitFirstChangedPaths(volume: DriveVolume, to: string, opts: { limit: number; signal?: AbortSignal }): Promise<{ paths: string[]; more: boolean }> {
+  const q = new URLSearchParams({ to, limit: String(opts.limit) });
+  const r = await callJson<{ changes?: Array<{ path: string; old_path?: string | null }>; next_cursor?: string | null }>(volume, `${v(volume)}/diff?${q}`, {
+    signal: within(30_000, opts.signal),
+  });
+  const paths = new Set<string>();
+  for (const change of r.changes ?? []) {
+    for (const path of [change.path, change.old_path]) if (path) paths.add(path.replace(/^\/+/, ''));
+  }
+  return { paths: [...paths], more: !!r.next_cursor };
+}
+
 /** One side of a change in Platinum's diff: the entry's type, its size in bytes, its permission bits and its modification time (Unix ms). */
 export interface VolumeDiffSide {
   type: 'file' | 'dir' | 'symlink' | 'other';

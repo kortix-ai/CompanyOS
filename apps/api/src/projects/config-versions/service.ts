@@ -25,15 +25,31 @@
  * passes the request's deadline to the write path: once it answered, no save
  * is sent and the guard's diff stops.
  *
- * Platinum's diff between two versions is read in at most 10 pages of 10,000
- * changes, folders and workspace content included. The changed paths of a
- * version the path index lacks come from that diff against its parent: past
- * those pages the list and the detail show the version with no paths and
- * `paths_truncated`, and its revert answers 400 `config_change_too_large` (a
- * version never changes: a retry gets the same answer). Any other diff past
- * them answers 400 `config_change_too_large` ({@link storageRefusal}): the
- * detail's (a retry gets the same answer), a restore's, a revert's and the
- * guard's (the changes on the head decide it).
+ * No request reads, holds or sorts more because a version changed more or the
+ * config holds more: every request has a fixed ceiling of Platinum pages,
+ * paths held and paths sorted, below.
+ * - The changed paths of a version: from the path index, at most `max + 1`
+ *   rows per version ({@link versionPathLists}), else from ONE page of
+ *   Platinum's diff against its parent of `max` changes (at most `2 × max`
+ *   paths, a path and the old path of a rename each). `max` is
+ *   {@link LIST_PATHS_PER_VERSION} (100) in the list and
+ *   {@link VERSION_PATHS_MAX} (1,000) in the detail and a revert. A version
+ *   that changed more shows the first `max` with `paths_truncated`; a revert
+ *   of it answers 400 `config_change_too_large` before any other diff (a
+ *   version never changes: a retry gets the same answer).
+ * - The detail reads the sides of its changed files from ONE page of 10,000
+ *   changes; past it the version shows `paths_truncated`, and its diff names
+ *   the files that page holds.
+ * - A restore's and a revert's diffs are read in at most 10 pages of 10,000
+ *   changes, folders and workspace content included, and their count of
+ *   changed files stops the paging past `CONFIG_CHANGE_MAX_PATHS` (500); past
+ *   the pages: 400 `config_change_too_large` ({@link storageRefusal}: the
+ *   changes on the head decide it). The guard of a restore stops at the 501st
+ *   file another write moved and names the first 500 (the write path).
+ * - The loads in flight of the list and the detail hold their paths against
+ *   ONE per-process budget, {@link CONFIG_VERSION_PATHS_IN_FLIGHT_MAX}
+ *   (100,000): a load that does not fit waits, first come first served, until
+ *   another gives its paths back or the request's deadline passes.
  *
  * Who may save directly is decided in ONE place, {@link directApplyRefusal}
  * (P4.4 replaces its agent answer with a held change):
@@ -100,12 +116,14 @@
  *
  * Detail and list cost: versions never change, so what Platinum says about
  * one is kept per process, per (volume, version), in LRUs bounded by entries
- * and by bytes ({@link VersionMemo}): the paths a version changed (when the
- * path index lacks them) and the detail's files and diff. Requests share a
+ * and by bytes ({@link VersionMemo}), a load in flight weighed by the most it
+ * may keep: the sample of the paths a version changed (when the path index
+ * lacks them; per `max`) and the detail's files and diff. Requests share a
  * read in flight; it stops when the last request that waits on it passes its
  * deadline. Every Platinum call of the list and the detail stops with the
  * request's deadline: the versions, the version list, the listings, the diffs
- * and the file reads.
+ * and the file reads. Paths are sorted with {@link compareUtf8}, which
+ * allocates nothing.
  * - Files: the detail lists the version in Platinum's path order, in pages of
  *   `CONFIG_VERSION_FILES_MAX` + 1 entries, and stops at
  *   `CONFIG_VERSION_FILES_MAX` + 1 files or after 10 pages
@@ -118,9 +136,9 @@
  *   listing does not name, is not read and is listed with `sha256: null`, its
  *   listed size and its mode; a later file that fits is still hashed. The
  *   diff's reads are not counted in that budget.
- * - Diff: each changed file's two sides (size and mode) come from Platinum's
- *   diff between the parent and the version, the first version's from its
- *   listing ({@link changedSides}). The diff reads at most
+ * - Diff: each changed file's two sides (size and mode) come from one page of
+ *   Platinum's diff between the parent and the version, the first version's
+ *   from its listing ({@link changedSides}). The diff reads at most
  *   `CONFIG_VERSION_FILES_MAX` paths and `CONFIG_VERSION_DIFF_READ_MAX_BYTES`
  *   by those sizes, in byte order: a path whose two sizes together pass
  *   `CONFIG_VERSION_DIFF_TEXT_MAX_BYTES`, or that does not fit in what is
@@ -142,6 +160,7 @@ import {
   CONFIG_FILE_HIDDEN_CODE,
   CONFIG_FILE_NOT_TEXT_CODE,
   CONFIG_PATH_NOT_FOUND_CODE,
+  CONFIG_VERSION_DIFF_MAX_BYTES,
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
   CONFIG_VERSION_DIFF_TEXT_MAX_BYTES,
   CONFIG_VERSION_FILES_MAX,
@@ -162,21 +181,14 @@ import {
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import { createHash } from 'node:crypto';
-import {
-  DriveStorageError,
-  VOLUME_DIFF_MAX_PAGES,
-  VOLUME_DIFF_PAGE_LIMIT,
-  getVolumeCommit,
-  listVolumeCommits,
-  volumeCommitChangedPaths,
-  type VolumeCommit,
-} from '../../drives/volumes';
+import { DriveStorageError, VOLUME_DIFF_PAGE_LIMIT, getVolumeCommit, listVolumeCommits, volumeCommitFirstChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
+import { compareUtf8 } from '../../shared/utf8-order';
 import { grantHolds } from '../agents/automerge-grant';
 import { applyConfigChange, type ApplyConfigChangeOptions, type ConfigChange, type ConfigChangeGuard, type ConfigChangeOutcome } from '../config-source/apply-change';
 import { isContentPath } from '../config-source/config-paths';
@@ -193,11 +205,12 @@ import {
   type ConfigFileChange,
   type ConfigVolume,
 } from '../config-volume';
-import { versionPathLists, versionRecords } from '../config-volume/paths';
+import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
 import { VersionMemo } from './memo';
+import { PathBudget } from './path-budget';
 
 /** The code of every bound of one change, as the write path answers it: 400. */
 const CHANGE_TOO_LARGE_CODE = 'config_change_too_large';
@@ -306,30 +319,24 @@ function answerOutcome(outcome: ConfigChangeOutcome): ConfigRouteAnswer<ConfigCh
 }
 
 /**
- * What decides a 400 for more than one request reads: `versions` (the list
- * and the detail read versions only, and a version never changes: a retry
- * gets the same answer) or `head` (a write reads the head too: the changes on
- * the head decide it).
- */
-export type StorageBound = 'versions' | 'head';
-
-/**
  * A storage answer the caller can act on: a save that may have landed
  * (`CONFIG_SAVE_MAY_HAVE_LANDED`: read the versions before sending it again),
- * a storage service without the save contract, or changes between two
- * versions that fill more pages of Platinum's diff than one request reads
+ * a storage service without the save contract, or changes between a version
+ * and the head that fill more pages of Platinum's diff than one write reads
  * (`diff_too_large`: 400 `config_change_too_large`, as the other bounds of a
- * change; no outage). Its message says what decides it (`decided`). Null for
- * anything else (an outage is the global handler's 503).
+ * change; no outage; the changes on the head decide it). The list and the
+ * detail never get one: they read one diff page at most and answer
+ * `paths_truncated` past it. Null for anything else (an outage is the global
+ * handler's 503).
  */
-export function storageRefusal(err: unknown, decided: StorageBound): ConfigRouteRefusal | null {
+export function storageRefusal(err: unknown): ConfigRouteRefusal | null {
   if (err instanceof ConfigBaseUnsupportedError || err instanceof ConfigRemovesUnsupportedError) return refusal(503, err.code, `${err.message}.`);
   if (err instanceof DriveStorageError && err.code === 'diff_too_large') {
-    const why =
-      decided === 'versions'
-        ? 'A retry gets the same answer: a version never changes.'
-        : 'Nothing was saved. The changes on the head decide it: a retry gets the same answer until the head changes.';
-    return refusal(400, CHANGE_TOO_LARGE_CODE, `${err.message}: more than one request reads. ${why}`);
+    return refusal(
+      400,
+      CHANGE_TOO_LARGE_CODE,
+      `${err.message}: more than one request reads. Nothing was saved. The changes on the head decide it: a retry gets the same answer until the head changes.`,
+    );
   }
   const landed: string[] = Object.values(CONFIG_SAVE_MAY_HAVE_LANDED);
   if (err instanceof DriveStorageError && err.code && landed.includes(err.code)) {
@@ -345,32 +352,87 @@ interface VersionContent {
   files: ConfigVersionFile[];
   filesTruncated: boolean;
   diff: ConfigVersionDiffFile[];
+  /** The sides of the changed files filled more than the one diff page the detail reads: the diff names the files of that page. */
+  sidesTruncated: boolean;
   /** False when a file hit a time bound of the diff: the content is then never kept. */
   complete: boolean;
 }
 
-/** Versions whose changed paths (from Platinum's diff) one process keeps, and the characters of their paths in all. */
+/**
+ * The paths the list names of one version at most. A list page of
+ * `CONFIG_VERSIONS_PAGE_MAX` (100) versions then answers at most 10,000
+ * paths, and for each version reads at most 101 rows of the path index or
+ * ONE diff page of 100 changes, and sorts at most 200 paths. A list row shows
+ * a few paths of a version; the detail names up to {@link VERSION_PATHS_MAX}.
+ */
+export const LIST_PATHS_PER_VERSION = 100;
+/**
+ * The paths the detail and a revert name of one version at most
+ * (`CONFIG_VERSION_FILES_MAX`, 1,000): the detail's diff reads at most that
+ * many paths, and a revert of a version that changed more answers 400.
+ */
+const VERSION_PATHS_MAX = CONFIG_VERSION_FILES_MAX;
+/**
+ * The paths one detail's read of files and diff holds at most: the changed
+ * paths it diffs (1,000), its listing (the files it keeps and the page it
+ * parses: 2 × 1,001) and one page of Platinum's diff for the sides of the
+ * changed files (10,000 changes, a path and an old path each: 20,000).
+ * 23,002 in all.
+ */
+export const DETAIL_CONTENT_PATHS = VERSION_PATHS_MAX + 2 * (CONFIG_VERSION_FILES_MAX + 1) + 2 * VOLUME_DIFF_PAGE_LIMIT;
+/**
+ * The paths that the loads in flight of the list and the detail hold in one
+ * process at most, together: 100,000. A list's sample of one version holds
+ * 200 (one diff page of 100 changes, a path and an old path each), a
+ * detail's or a revert's changed paths 2,000, a detail's files and diff
+ * {@link DETAIL_CONTENT_PATHS} (23,002): 4 details read their files at once,
+ * and the fifth waits.
+ */
+export const CONFIG_VERSION_PATHS_IN_FLIGHT_MAX = 100_000;
+// replica-local: each replica bounds the paths its own loads in flight hold; a wait never spans replicas.
+export const configVersionPathsInFlight = new PathBudget(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX);
+
+/** Samples of changed paths (from Platinum's diff) one process keeps, and the characters of their paths in all. */
 const CHANGED_PATHS_MEMO_MAX = 2_000;
 const CHANGED_PATHS_MEMO_MAX_BYTES = 8 * 1024 * 1024;
 /** Version details (files and diff) one process keeps, and the characters of their paths, hashes and patches in all. */
 const CONTENT_MEMO_MAX = 32;
 const CONTENT_MEMO_MAX_BYTES = 32 * 1024 * 1024;
 
-/** The paths a version changed as a list reads them: empty with `truncated` when its changes fill more pages of Platinum's diff than one request reads. */
-interface ChangedPaths {
+/** At most `max` of the paths a version changed, in byte order; `truncated` when it changed more. */
+interface PathSample {
   paths: string[];
   truncated: boolean;
 }
 
 /** The weight of a memo entry: the characters it holds, plus a fixed 32 per path for the object around each. */
-const weighPaths = (read: ChangedPaths) => read.paths.reduce((n, path) => n + path.length + 32, 32);
+const weighPaths = (read: PathSample) => read.paths.reduce((n, path) => n + path.length + 32, 32);
 const weighContent = (content: VersionContent) =>
   content.files.reduce((n, f) => n + f.path.length + (f.sha256?.length ?? 0) + 32, 0) + content.diff.reduce((n, d) => n + d.path.length + (d.patch?.length ?? 0) + 32, 0);
+/** What a sample of `max` paths may weigh, while it loads: each path at the longest a config path is (1,024 bytes). */
+const sampleLoading = (max: number) => 32 + max * (CONFIG_PATH_MAX_BYTES + 32);
+/** What a detail's files and diff may weigh, while they load: 1,000 files with a hash, 1,000 diff entries and every patch byte. 4,273,152. */
+const CONTENT_LOADING = VERSION_PATHS_MAX * (CONFIG_PATH_MAX_BYTES + 64 + 32) + VERSION_PATHS_MAX * (CONFIG_PATH_MAX_BYTES + 32) + CONFIG_VERSION_DIFF_MAX_BYTES;
 
 // replica-local: versions never change; each replica keeps what it read of one, bounded by entries and bytes, and a miss reads Platinum again.
-const changedPathsMemo = new VersionMemo<ChangedPaths>({ entries: CHANGED_PATHS_MEMO_MAX, bytes: CHANGED_PATHS_MEMO_MAX_BYTES }, weighPaths);
+const changedPathsMemo = new VersionMemo<PathSample>({ entries: CHANGED_PATHS_MEMO_MAX, bytes: CHANGED_PATHS_MEMO_MAX_BYTES }, weighPaths);
 // replica-local: versions never change; each replica keeps what it read of one, bounded by entries and bytes, and a miss reads Platinum again.
 const contentMemo = new VersionMemo<VersionContent>({ entries: CONTENT_MEMO_MAX, bytes: CONTENT_MEMO_MAX_BYTES }, weighContent);
+
+/** Run `load` while it holds `paths` of the per-process budget; the wait for them stops with `signal`. */
+async function holdingPaths<T>(paths: number, signal: AbortSignal, load: () => Promise<T>): Promise<T> {
+  const giveBack = await configVersionPathsInFlight.hold(paths, signal);
+  try {
+    return await load();
+  } finally {
+    giveBack();
+  }
+}
+
+/** What the two memos weigh now, the loads in flight included (tests and diagnostics). */
+export function configVersionMemoBytes(): { samples: number; details: number } {
+  return { samples: changedPathsMemo.bytes, details: contentMemo.bytes };
+}
 
 /** Drop every memoized version read (tests). */
 export function resetConfigVersionMemo(): void {
@@ -399,56 +461,69 @@ async function parentOf(cv: ConfigVolume, commit: VolumeCommit, signal?: AbortSi
   return older?.id ?? null;
 }
 
-const byteOrder = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-
 /** Platinum diffs one version list asks at once, for versions the path index lacks. */
 const DIFF_CONCURRENCY = 8;
 
 /**
- * Each version as a list names it, every path included: author and message
- * from the path index, else Platinum's; paths from the index, else Platinum's
- * diff against its parent (memoized; none for a version with no parent) in
- * at most {@link VOLUME_DIFF_MAX_PAGES} pages of {@link VOLUME_DIFF_PAGE_LIMIT},
- * which stops with `deadline`. A version whose changes fill more pages has no
- * paths and `paths_truncated`; every other version is whole.
+ * At most `max` of the paths version `id` changed against its parent, from
+ * ONE page of Platinum's diff of `max` changes (memoized per volume, version
+ * and `max`): each change's path and a rename's old path, at most `2 × max`,
+ * sorted, the first `max` kept; `truncated` when the diff holds more. The
+ * read holds `2 × max` paths of the per-process budget while it runs; the
+ * wait for them and the read stop with `deadline` (a read that other
+ * requests share stops when the last of them stops waiting).
+ */
+function changedPathSample(cv: ConfigVolume, id: string, max: number, deadline?: AbortSignal): Promise<PathSample> {
+  return changedPathsMemo.get(
+    `${memoKey(cv, id)}|${max}`,
+    (signal) =>
+      holdingPaths(2 * max, signal, async () => {
+        const page = await volumeCommitFirstChangedPaths(cv.volume, id, { limit: max, signal });
+        const paths = page.paths.sort(compareUtf8);
+        return { paths: paths.slice(0, max), truncated: page.more || paths.length > max };
+      }),
+    undefined,
+    deadline,
+    sampleLoading(max),
+  );
+}
+
+/** Who made `commit` and why, and when: from the path index (`record`), else from Platinum. */
+function headerOf(commit: VolumeCommit, record: ConfigPathChange | undefined): Pick<ConfigVersionEntry, 'author' | 'message' | 'created_at'> {
+  const said = commit.on_behalf_of;
+  return {
+    author: record?.author ?? (said ? { kind: authorKindOf(said.kind), id: said.id, label: said.label } : { kind: 'system' as const, id: null, label: 'Kortix' }),
+    message: record?.message ?? commit.message ?? '',
+    created_at: record?.createdAt ?? commit.created_at,
+  };
+}
+
+/**
+ * Each version as a request names it: author and message from the path
+ * index, else Platinum's; at most `max` of its paths, from the index (at
+ * most `max + 1` rows per version), else from ONE page of `max` changes of
+ * Platinum's diff against its parent ({@link changedPathSample}; none for a
+ * version with no parent), which stops with `deadline`. A version that
+ * changed more has `paths_truncated`. At most {@link DIFF_CONCURRENCY} diff
+ * pages at once.
  */
 async function entriesOf(
   cv: ConfigVolume,
   projectId: string,
   versions: Array<{ commit: VolumeCommit; parent: string | null }>,
+  max: number,
   deadline?: AbortSignal,
 ): Promise<ConfigVersionEntry[]> {
   const ids = versions.map((v) => v.commit.id);
-  const [records, lists] = await Promise.all([versionRecords(projectId, ids), versionPathLists(projectId, ids)]);
-  const changedPaths = (id: string) =>
-    changedPathsMemo.get(
-      memoKey(cv, id),
-      async (signal): Promise<ChangedPaths> => {
-        try {
-          return { paths: (await volumeCommitChangedPaths(cv.volume, id, { signal })).sort(byteOrder), truncated: false };
-        } catch (err) {
-          // A version never changes: its changes fill as many pages next time, so the truncation is kept too.
-          if (err instanceof DriveStorageError && err.code === 'diff_too_large') return { paths: [], truncated: true };
-          throw err;
-        }
-      },
-      undefined,
-      deadline,
-    );
+  const [records, indexed] = await Promise.all([versionRecords(projectId, ids), versionPathLists(projectId, ids, max)]);
   return mapWithConcurrency(versions, DIFF_CONCURRENCY, async ({ commit, parent }) => {
-    const record = records.get(commit.id);
-    const said = commit.on_behalf_of;
-    const author = record?.author ?? (said ? { kind: authorKindOf(said.kind), id: said.id, label: said.label } : { kind: 'system' as const, id: null, label: 'Kortix' });
-    const indexed = lists.get(commit.id);
-    const read: ChangedPaths = indexed ? { paths: indexed, truncated: false } : parent ? await changedPaths(commit.id) : { paths: [], truncated: false };
+    const sample: PathSample = indexed.get(commit.id) ?? (parent ? await changedPathSample(cv, commit.id, max, deadline) : { paths: [], truncated: false });
     return {
       id: commit.id,
       parent_id: parent,
-      author,
-      message: record?.message ?? commit.message ?? '',
-      created_at: record?.createdAt ?? commit.created_at,
-      paths: read.paths,
-      ...(read.truncated ? { paths_truncated: true } : {}),
+      ...headerOf(commit, records.get(commit.id)),
+      paths: sample.paths,
+      ...(sample.truncated ? { paths_truncated: true } : {}),
     };
   });
 }
@@ -463,10 +538,11 @@ function listHidden(scope: { at: (ref: string) => HiddenPaths | undefined }, id:
 
 /**
  * `GET /config/versions`: newest first, `limit` per page, older than the
- * version `cursor` names. `scope` (when the caller's scope applies; the route
- * caps `limit` then) hides each version's paths at that version. Every
- * Platinum call (the cursor's version, the version list, the diffs) stops
- * with `deadline`.
+ * version `cursor` names, each with at most {@link LIST_PATHS_PER_VERSION}
+ * of its paths. `scope` (when the caller's scope applies; the route caps
+ * `limit` then) hides each version's paths at that version. Every Platinum
+ * call (the cursor's version, the version list, one diff page per version
+ * the path index lacks) stops with `deadline`.
  */
 export async function listConfigVersionPage(
   cv: ConfigVolume,
@@ -482,7 +558,7 @@ export async function listConfigVersionPage(
   // One more than asked: it says whether more follow, and it is the last one's parent.
   const commits = await listVolumeCommits(cv.volume, page.limit + 1, { ...(page.cursor ? { before: page.cursor } : {}), ...(deadline ? { signal: deadline } : {}) });
   const shown = commits.slice(0, page.limit).map((commit, i) => ({ commit, parent: commit.parent_id !== undefined ? commit.parent_id : (commits[i + 1]?.id ?? null) }));
-  const entries = await entriesOf(cv, projectId, shown, deadline);
+  const entries = await entriesOf(cv, projectId, shown, LIST_PATHS_PER_VERSION, deadline);
   const refs = [...new Set(shown.flatMap((v) => [v.commit.id, ...(v.parent ? [v.parent] : [])]))];
   const scoped = scope ? await scope(refs) : null;
   return {
@@ -540,12 +616,14 @@ interface DiffSides {
 
 /**
  * The two sides of each path of `changed` that version `id` changed as a
- * file, from Platinum's diff between `parent` and `id` (sizes and modes from
- * the two versions' indexes; no file read): a path the diff does not name
- * holds the same entry at both and has no sides, as a folder has none. A
- * version with no parent adds every file it holds: its sides come from the
- * version's listing (`listing`), and a changed path an incomplete listing
- * does not name has a size nobody knows. The diff stops with `signal`.
+ * file, from ONE page of Platinum's diff between `parent` and `id` (10,000
+ * changes; sizes and modes from the two versions' indexes; no file read): a
+ * path the diff does not name holds the same entry at both and has no
+ * sides, as a folder has none. `truncated`: the diff holds more than that
+ * page, so a changed file past it has no sides either. A version with no
+ * parent adds every file it holds: its sides come from the version's listing
+ * (`listing`), and a changed path an incomplete listing does not name has a
+ * size nobody knows. The diff stops with `signal`.
  */
 async function changedSides(
   cv: ConfigVolume,
@@ -554,13 +632,19 @@ async function changedSides(
   changed: readonly string[],
   listing: { files: ConfigTreeEntry[]; complete: boolean },
   signal: AbortSignal,
-): Promise<Map<string, DiffSides>> {
+): Promise<{ sides: Map<string, DiffSides>; truncated: boolean }> {
   const sides = new Map<string, DiffSides>();
-  if (changed.length === 0) return sides;
+  if (changed.length === 0) return { sides, truncated: false };
   if (parent) {
     const wanted = new Set(changed);
-    for await (const file of configFileChanges(cv, parent, id, { signal })) if (wanted.has(file.path)) sides.set(file.path, file);
-    return sides;
+    try {
+      for await (const file of configFileChanges(cv, parent, id, { signal, maxPages: 1 })) if (wanted.has(file.path)) sides.set(file.path, file);
+    } catch (err) {
+      // Past the one page: the sides it named stand; the version shows `paths_truncated`.
+      if (err instanceof DriveStorageError && err.code === 'diff_too_large') return { sides, truncated: true };
+      throw err;
+    }
+    return { sides, truncated: false };
   }
   const listed = new Map(listing.files.map((entry) => [entry.path, entry]));
   for (const path of changed) {
@@ -568,7 +652,7 @@ async function changedSides(
     if (entry) sides.set(path, { from: null, to: { size: listedSize(entry), ...(entry.mode !== undefined ? { mode: entry.mode } : {}) } });
     else if (!listing.complete) sides.set(path, { from: null, to: { size: null } });
   }
-  return sides;
+  return { sides, truncated: false };
 }
 
 /**
@@ -623,7 +707,7 @@ async function readVersionContent(cv: ConfigVolume, id: string, parent: string |
     const bytes = await fileAt(cv, id, entry.path, signal);
     return { path: entry.path, sha256: sha256(bytes), size: bytes.byteLength, mode };
   });
-  const sides = await changedSides(cv, id, parent, changed, listing, signal);
+  const { sides, truncated: sidesTruncated } = await changedSides(cv, id, parent, changed, listing, signal);
   const plan = diffReads(changed, sides);
   const { diff, timeBound } = await diffVersionFiles(plan.read, READ_CONCURRENCY, async (path) => {
     const { from, to } = sides.get(path)!;
@@ -635,6 +719,7 @@ async function readVersionContent(cv: ConfigVolume, id: string, parent: string |
     files,
     filesTruncated: listing.files.length > CONFIG_VERSION_FILES_MAX || !listing.complete,
     diff: changed.flatMap((path) => entries.get(path) ?? []),
+    sidesTruncated,
     complete: !timeBound,
   };
 }
@@ -643,10 +728,14 @@ async function readVersionContent(cv: ConfigVolume, id: string, parent: string |
  * `GET /config/versions/:id`: the version, its files (sha256, size, mode),
  * and its diff against its parent for the paths it changed, without the
  * paths the caller's scope hides at the head, the version or its parent (all
- * of them when the config at the version or its parent cannot be read). Every
- * Platinum call stops with `deadline`; a read that other requests share stops
- * when the last of them stops waiting. A version with `paths_truncated` has
- * an empty diff.
+ * of them when the config at the version or its parent cannot be read). It
+ * names at most {@link VERSION_PATHS_MAX} of the paths the version changed,
+ * and diffs those whose sides one diff page names: `paths_truncated` when the
+ * version changed more, or the sides filled more than that page. Its files
+ * and diff hold {@link DETAIL_CONTENT_PATHS} paths of the per-process budget
+ * while they load. Every Platinum call, and the wait for the budget, stops
+ * with `deadline`; a read that other requests share stops when the last of
+ * them stops waiting.
  */
 export async function readConfigVersionDetail(
   cv: ConfigVolume,
@@ -658,16 +747,23 @@ export async function readConfigVersionDetail(
   const commit = await readVersion(cv, id, deadline);
   if (!commit) return versionNotFound(id);
   const parent = await parentOf(cv, commit, deadline);
-  const [entry] = await entriesOf(cv, projectId, [{ commit, parent }], deadline);
+  const [entry] = await entriesOf(cv, projectId, [{ commit, parent }], VERSION_PATHS_MAX, deadline);
   const [hidden, content] = await Promise.all([
     hiddenAt(parent ? [id, parent] : [id]),
-    contentMemo.get(memoKey(cv, id), (signal) => readVersionContent(cv, id, parent, entry!.paths, signal), (read) => read.complete, deadline),
+    contentMemo.get(
+      memoKey(cv, id),
+      (signal) => holdingPaths(DETAIL_CONTENT_PATHS, signal, () => readVersionContent(cv, id, parent, entry!.paths, signal)),
+      (read) => read.complete,
+      deadline,
+      CONTENT_LOADING,
+    ),
   ]);
   const show = (path: string) => !hidden?.(path);
+  const truncated = entry!.paths_truncated === true || content.sidesTruncated;
   return {
     ok: true,
     body: {
-      version: { ...entry!, paths: entry!.paths.filter(show) },
+      version: { ...entry!, paths: entry!.paths.filter(show), ...(truncated ? { paths_truncated: true } : {}) },
       files: content.files.filter((f) => show(f.path)),
       files_truncated: content.filesTruncated,
       diff: content.diff.filter((d) => show(d.path)),
@@ -675,13 +771,12 @@ export async function readConfigVersionDetail(
   };
 }
 
-/** The head version as a write answers it when nothing changed (`noop`); its read stops with `deadline`. */
+/** The head version as a write answers it when nothing changed (`noop`): its version and its record in the path index, no path; the read stops with `deadline`. */
 async function headAnswer(cv: ConfigVolume, projectId: string, head: string, deadline?: AbortSignal): Promise<ConfigRouteAnswer<ConfigChangeResult>> {
   const commit = await readVersion(cv, head, deadline);
   if (!commit) return versionNotFound(head);
-  const [entry] = await entriesOf(cv, projectId, [{ commit, parent: null }]);
-  const { id, author, message, created_at } = entry!;
-  return { ok: true, body: { status: 'applied', version: { id, author, message, created_at }, noop: true } };
+  const record = (await versionRecords(projectId, [head])).get(head);
+  return { ok: true, body: { status: 'applied', version: { id: commit.id, ...headerOf(commit, record) }, noop: true } };
 }
 
 // ─── writes ──────────────────────────────────────────────────────────────────
@@ -712,13 +807,13 @@ const withCallerMessage = (first: string, message: string | undefined) => (messa
 function textChange(writes: Map<string, Uint8Array>, removes: string[], base: string, message: string): ConfigChange | ({ ok: false } & ConfigRouteRefusal) {
   const files: ConfigChange['files'] = [];
   const binary: string[] = [];
-  for (const path of [...writes.keys()].sort(byteOrder)) {
+  for (const path of [...writes.keys()].sort(compareUtf8)) {
     const content = textOf(writes.get(path)!);
     if (content === null) binary.push(path);
     else files.push({ path, content });
   }
   if (binary.length) return refusal(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files are not UTF-8 text; a config change writes text only. Nothing was saved.', { paths: binary });
-  return { files, removes: [...removes].sort(byteOrder), base, message };
+  return { files, removes: [...removes].sort(compareUtf8), base, message };
 }
 
 /** A restore or a revert found more to write, remove or compare than one change holds; the reads stop at once. */
@@ -917,10 +1012,12 @@ export async function restoreConfig(
  * header): a path the second does not name still holds what the version
  * wrote, and is never read to tell. More to decide, write or compare than one
  * change holds: 400 `config_change_too_large` before any file read; it
- * answers before a conflict does. A version with `paths_truncated`: 400
- * `config_change_too_large` before any diff of the head. A file the version
- * changed goes back to the parent's bytes without a compare against the
- * head: a version that changed only a mode writes the same bytes again.
+ * answers before a conflict does. A version that changed more than
+ * {@link VERSION_PATHS_MAX} paths (from the path index, or one diff page of
+ * that many changes): 400 `config_change_too_large` before any other diff. A
+ * file the version changed goes back to the parent's bytes without a compare
+ * against the head: a version that changed only a mode writes the same bytes
+ * again.
  */
 export async function revertConfigVersion(
   writer: ConfigWriter,
@@ -935,12 +1032,12 @@ export async function revertConfigVersion(
   const parent = await parentOf(cv, commit, deadline);
   if (!parent) return refusal(400, CONFIG_VERSION_NO_PARENT_CODE, `${id} is the first version of this config: there is no version before it to go back to.`, { version: id });
   const head = cv.head!;
-  const [entry] = await entriesOf(cv, project.projectId, [{ commit, parent }], deadline);
+  const [entry] = await entriesOf(cv, project.projectId, [{ commit, parent }], VERSION_PATHS_MAX, deadline);
   if (entry!.paths_truncated) {
     return refusal(
       400,
       CHANGE_TOO_LARGE_CODE,
-      `${id} changed more than one request reads: its changes fill more than ${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} in Platinum's diff. ` +
+      `${id} changed more than ${VERSION_PATHS_MAX} paths, and a revert reads at most that many of the changes of a version. ` +
         'A retry gets the same answer: a version never changes. Nothing was saved.',
       { version: id },
     );
@@ -992,7 +1089,7 @@ export async function revertConfigVersion(
   });
   if (tooLarge) return tooLarge;
   if (conflicts.length) {
-    conflicts.sort(byteOrder);
+    conflicts.sort(compareUtf8);
     return refusal(409, CONFIG_CONFLICT_CODE, `The head changed ${conflicts.join(', ')} after ${id}; nothing was saved. Edit those files instead.`, { files: conflicts });
   }
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);

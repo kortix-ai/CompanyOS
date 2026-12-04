@@ -232,12 +232,20 @@ export const CONFIG_VERSION_DIFF_READ_MAX_BYTES = 64 * 1024 * 1024;
 export const ConfigVersionEntrySchema = ConfigVersionSchema.extend({
   /** The version before it; null for the volume's first version. */
   parent_id: z.string().nullable(),
-  /** The paths it changed against `parent_id`, in byte order. Empty when `paths_truncated`. */
+  /**
+   * The paths it changed against `parent_id`, in byte order: every one, or
+   * the first of them when `paths_truncated` (at most 100 per version in the
+   * list, at most {@link CONFIG_VERSION_FILES_MAX} in the detail).
+   */
   paths: z.array(z.string()),
   /**
-   * True when the version changed more than one request reads: its changes
-   * fill more pages of the storage diff than a request reads, so `paths` is
-   * empty. Absent means false. A revert of such a version answers 400
+   * True when `paths` names only some of what the version changed: it changed
+   * more paths than the request names (100 in the list,
+   * {@link CONFIG_VERSION_FILES_MAX} in the detail), or, in the detail, its
+   * changed files fill more than the one page of the storage diff the detail
+   * reads, and its diff names the files of that page. Absent means false. A
+   * revert of a version that changed more than
+   * {@link CONFIG_VERSION_FILES_MAX} paths answers 400
    * `config_change_too_large`.
    */
   paths_truncated: z.boolean().optional(),

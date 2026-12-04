@@ -105,7 +105,9 @@
  * the new head once (metadata, no file read): a file of the scope that it
  * names, other than the change's own, answers 409 `config_conflict` naming
  * it, with the change's own paths that moved. The diff compares entries, so a
- * file another write rewrote with the same bytes counts too.
+ * file another write rewrote with the same bytes counts too. The 409 names at
+ * most `CONFIG_CHANGE_MAX_PATHS` (500) files in all: the diff's paging stops
+ * at the first file past them, and the message says there are more.
  *
  * `signal` (volume only): the request's deadline. Every Platinum read before
  * a save stops with it, each save checks it first (nothing is saved once the
@@ -576,9 +578,15 @@ async function applyToVolume(
     const own = changedPaths(planned);
     const atHead = await statesAt(next, own);
     const changed = own.filter((path) => !sameState(atBase.get(path) ?? null, atHead.get(path) ?? null));
-    if (opts.guard) changed.push(...(await guardMoved(cv, change.base, head, opts.guard, new Set(own), opts.signal)));
-    if (changed.length) {
-      return refused(409, 'config_conflict', `Another write changed ${changed.join(', ')} since ${change.base}; nothing was saved. Read the config again and redo the change.`, {
+    let more = false;
+    if (opts.guard) {
+      const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal);
+      changed.push(...moved.files);
+      more = moved.more;
+    }
+    if (changed.length || more) {
+      const named = more ? `${changed.join(', ')}${changed.length ? ', ' : ''}and more (this names the first ${CONFIG_CHANGE_MAX_PATHS} files)` : changed.join(', ');
+      return refused(409, 'config_conflict', `Another write changed ${named} since ${change.base}; nothing was saved. Read the config again and redo the change.`, {
         files: changed,
       });
     }
@@ -590,17 +598,31 @@ async function applyToVolume(
 const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
 
 /**
- * The files of `guard`, other than the change's `own`, that differ between
- * `base` and `head`, in path order: one Platinum diff between the two (paged,
- * metadata only), no file read; it stops with `signal`. A same-bytes rewrite
- * the diff names counts: the guard compares entries, not bytes.
+ * The first `max` files of `guard`, other than the change's `own`, that
+ * differ between `base` and `head`, in path order, and `more` when another
+ * follows them: one Platinum diff between the two (paged, metadata only), no
+ * file read. The paging stops at the first file past `max`, and with
+ * `signal`. A same-bytes rewrite the diff names counts: the guard compares
+ * entries, not bytes.
  */
-async function guardMoved(cv: ConfigVolume, base: string, head: string, guard: ConfigChangeGuard, own: Set<string>, signal: AbortSignal | undefined): Promise<string[]> {
+async function guardMoved(
+  cv: ConfigVolume,
+  base: string,
+  head: string,
+  guard: ConfigChangeGuard,
+  own: Set<string>,
+  max: number,
+  signal: AbortSignal | undefined,
+): Promise<{ files: string[]; more: boolean }> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
   const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
-  const moved: string[] = [];
-  for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) if (!own.has(file.path) && covers(file.path)) moved.push(file.path);
-  return moved;
+  const files: string[] = [];
+  for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
+    if (own.has(file.path) || !covers(file.path)) continue;
+    if (files.length >= max) return { files, more: true };
+    files.push(file.path);
+  }
+  return { files, more: false };
 }
 /** One path at two versions holds the same file: both absent, or both read with one sha and one mode. A file never read (over the size bound) is never the same. */
 const sameState = (a: FileState | null, b: FileState | null) => (a === null || b === null ? a === b : a[1] !== null && a[1] === b[1] && a[2] === b[2]);

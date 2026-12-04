@@ -3,12 +3,16 @@
  * they read of a version): a least recently used map of promises, bounded by
  * entries AND by bytes.
  *
- * - An entry counts its bytes (`weigh`) once its load resolves; a load in
- *   flight counts as an entry of 0 bytes.
- * - A load that rejects, or whose value `keep` refuses, leaves the memo: the
- *   next request loads again.
- * - When either bound is passed, the least recently used entries leave first.
- *   A value heavier than the byte bound alone is never kept.
+ * - A load in flight weighs what its caller says it may hold (`loading`, 0
+ *   by default); once it resolves, its value's own weight (`weigh`) replaces
+ *   that. Both count against the byte bound, so the bound covers the loads in
+ *   flight too.
+ * - A load that rejects, or whose value `keep` refuses, leaves the memo and
+ *   gives its weight back: the next request loads again.
+ * - When either bound is passed, the least recently used entries leave first,
+ *   loads in flight among them (their callers still get their value; it is not
+ *   kept). A value heavier than the byte bound alone is never kept, and a load
+ *   whose `loading` alone passes it is never shared.
  * - A load settles on its own entry only: a key that was evicted and loaded
  *   again while the first load was in flight keeps the second load.
  * - Requests share a load in flight, each with its own `signal` (its
@@ -43,8 +47,9 @@ export class VersionMemo<T> {
    * The memoized value of `key`, else `load(signal)`'s; `keep` decides whether
    * a loaded value is kept (default: always). `signal` ends this caller's wait
    * (see the header); a caller whose signal aborted already starts no load.
+   * `loading`: the weight of the load while it is in flight.
    */
-  get(key: string, load: (signal: AbortSignal) => Promise<T>, keep: (value: T) => boolean = () => true, signal?: AbortSignal): Promise<T> {
+  get(key: string, load: (signal: AbortSignal) => Promise<T>, keep: (value: T) => boolean = () => true, signal?: AbortSignal, loading = 0): Promise<T> {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const hit = this.entries.get(key);
     if (hit) {
@@ -53,13 +58,17 @@ export class VersionMemo<T> {
       return this.wait(key, hit, signal);
     }
     const stop = new AbortController();
-    const entry: Entry<T> = { value: load(stop.signal), bytes: 0, settled: false, waiting: 0, pinned: false, stop };
+    const entry: Entry<T> = { value: load(stop.signal), bytes: loading, settled: false, waiting: 0, pinned: false, stop };
     this.entries.set(key, entry);
+    this.kept += loading;
     this.evict();
     entry.value.then(
       (value) => {
         entry.settled = true;
         if (this.entries.get(key) !== entry) return;
+        // The value's own weight replaces what the load held.
+        this.kept -= entry.bytes;
+        entry.bytes = 0;
         let bytes = Number.POSITIVE_INFINITY;
         try {
           if (keep(value)) bytes = this.weigh(value);
@@ -76,7 +85,7 @@ export class VersionMemo<T> {
       },
       () => {
         entry.settled = true;
-        if (this.entries.get(key) === entry) this.entries.delete(key);
+        this.drop(key, entry);
       },
     );
     return this.wait(key, entry, signal);
@@ -87,7 +96,7 @@ export class VersionMemo<T> {
     return this.entries.size;
   }
 
-  /** The bytes of the entries kept. */
+  /** The bytes of the entries kept, and the `loading` weight of the loads in flight. */
   get bytes(): number {
     return this.kept;
   }
@@ -122,7 +131,7 @@ export class VersionMemo<T> {
       const onAbort = () => {
         if (!leave()) return;
         if (entry.waiting === 0 && !entry.pinned && !entry.settled) {
-          if (this.entries.get(key) === entry) this.entries.delete(key);
+          this.drop(key, entry);
           entry.stop.abort(signal.reason);
         }
         reject(signal.reason);
@@ -139,6 +148,13 @@ export class VersionMemo<T> {
         },
       );
     });
+  }
+
+  /** `entry` leaves the memo with its weight, unless another entry took its key. */
+  private drop(key: string, entry: Entry<T>): void {
+    if (this.entries.get(key) !== entry) return;
+    this.entries.delete(key);
+    this.kept -= entry.bytes;
   }
 
   /** Least recently used first, until both bounds hold. */

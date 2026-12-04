@@ -75,6 +75,7 @@ import { logger } from '../../lib/logger';
 import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
+import { compareUtf8 } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
 import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigTreeEntry, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
@@ -572,8 +573,8 @@ const treeEntry = (e: ListedEntry): ConfigTreeEntry => ({
   ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}),
 });
 
-/** Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`). */
-const byPathBytes = (a: ConfigTreeEntry, b: ConfigTreeEntry) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
+/** Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */
+const byPathBytes = (a: ConfigTreeEntry, b: ConfigTreeEntry) => compareUtf8(a.path, b.path);
 
 /** The entries one page of {@link readConfigTree} asks for: the volume client's default page. */
 export const CONFIG_LIST_PAGE_ENTRIES = 5_000;
@@ -663,14 +664,15 @@ function fileSide(side: VolumeDiffSide | null): ConfigFileSide | null {
  * `to` lacks, and its new path, which `from` lacks. Each page waits while
  * Platinum builds an index (`index_pending`), and stops with `signal`. Throws
  * `ConfigVersionInvalidError` naming `from` for an unknown version (every
- * caller reads both versions first), `diff_too_large` past 10 pages of 10,000
- * changes, and 503 `diff_invalid` for a change it cannot read (a file side
- * with no size, a rename with no old path). A caller that stops iterating
- * stops the paging.
+ * caller reads both versions first), `diff_too_large` past `maxPages` pages
+ * (default 10) of 10,000 changes, after the files of those pages, and 503
+ * `diff_invalid` for a change it cannot read (a file side with no size, a
+ * rename with no old path). A caller that stops iterating stops the paging.
  */
-export async function* configFileChanges(cv: ConfigVolume, from: string, to: string, opts: { signal?: AbortSignal } = {}): AsyncGenerator<ConfigFileChange> {
+export async function* configFileChanges(cv: ConfigVolume, from: string, to: string, opts: { signal?: AbortSignal; maxPages?: number } = {}): AsyncGenerator<ConfigFileChange> {
   const changes = volumeChangesBetween(cv.volume, from, to, {
     ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.maxPages !== undefined ? { maxPages: opts.maxPages } : {}),
     eachPage: (call) => whileIndexPending(call, opts.signal),
   });
   try {

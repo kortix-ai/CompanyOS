@@ -28,8 +28,9 @@
  *   `FIRST_FILES_MAX_PAGES` pages, with `files_truncated`; a listing that
  *   stopped there holding few files says `files_truncated` too; a changed path
  *   of a first version that such a listing does not name is `too_large` and
- *   never read. The detail's diff reads at most `CONFIG_VERSION_FILES_MAX`
- *   paths.
+ *   never read. The detail of a version that changed more than
+ *   `CONFIG_VERSION_FILES_MAX` paths diffs the first that many, each read,
+ *   and never reads a path after them.
  *
  * Synthetic names only.
  */
@@ -433,7 +434,7 @@ describe("the detail's listing and diff bounds", () => {
     expect(w.fileReads((path) => path === '/z/late.md')).toEqual([]);
   });
 
-  test(`the diff reads at most ${CONFIG_VERSION_FILES_MAX} paths, in byte order: a path after them is too_large and never read`, async () => {
+  test(`a version that changed more than ${CONFIG_VERSION_FILES_MAX} paths: the detail diffs the first ${CONFIG_VERSION_FILES_MAX} in byte order, each read, with paths_truncated; a path after them is never read`, async () => {
     // One byte each: the bytes never run out, the count does.
     const added = Array.from({ length: CONFIG_VERSION_FILES_MAX + 3 }, (_, i) => `many/${String(i).padStart(4, '0')}.md`);
     const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, ...Object.fromEntries(added.map((path) => [path, 'x'])) } });
@@ -442,9 +443,10 @@ describe("the detail's listing and diff bounds", () => {
     w.mark();
     const r = await w.call('GET', `/config/versions/${V(2)}`);
     expect(r.status).toBe(200);
+    expect(r.body.version.paths_truncated).toBe(true);
+    expect(r.body.diff.map((d: { path: string }) => d.path)).toEqual(added.slice(0, CONFIG_VERSION_FILES_MAX));
+    expect(r.body.diff.every((d: { patch: string | null }) => d.patch !== null)).toBe(true);
     const unread = added.slice(CONFIG_VERSION_FILES_MAX);
-    expect(r.body.diff.slice(CONFIG_VERSION_FILES_MAX)).toEqual(unread.map((path) => ({ path, status: 'added', patch: null, patch_omitted: 'too_large' })));
-    expect(r.body.diff.slice(0, CONFIG_VERSION_FILES_MAX).every((d: { patch: string | null }) => d.patch !== null)).toBe(true);
     expect(w.fileReads((path) => unread.includes(path.slice(1)))).toEqual([]);
   });
 });

@@ -5,9 +5,11 @@
  * changes or of the config, counted by the fake's calls.
  *
  * - The list: a version the path index lacks names the paths of ONE page of
- *   `LIST_PATHS_PER_VERSION` changes of Platinum's diff, at most that many,
- *   with `paths_truncated` when it changed more; a version the index names
- *   shows at most that many of its indexed paths, in byte order.
+ *   `LIST_PATHS_PER_VERSION` changes of Platinum's diff, at most that many
+ *   (a rename names two), with `paths_truncated` when it changed more; while
+ *   in flight, each such read holds 200 paths of the per-process budget and
+ *   weighs 105,632 in the memo. A version the index names shows at most that
+ *   many of its indexed paths, in byte order.
  * - The detail: at most `CONFIG_VERSION_FILES_MAX` paths, from one diff page
  *   of that many changes, or from the index; the sides of its changed files
  *   come from one diff page: past it, `paths_truncated`, and the diff names
@@ -20,7 +22,8 @@
  *   moved: 409 naming that many, no further diff page.
  * - The paths that loads in flight hold stay within one per-process budget
  *   (`CONFIG_VERSION_PATHS_IN_FLIGHT_MAX`): a detail's content load that does
- *   not fit waits until another gives its paths back.
+ *   not fit waits until another gives its paths back; each weighs 4,273,152
+ *   in the memo while it loads.
  *
  * Synthetic names only.
  */
@@ -36,7 +39,7 @@ const { insertIntoView } = await import('./helpers/compat-views');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
 type FakeDiffChange = import('./helpers/fake-config-volume').FakeDiffChange;
 const service = await import('../projects/config-versions/service');
-const { resetConfigVersionMemo, LIST_PATHS_PER_VERSION, CONFIG_VERSION_PATHS_IN_FLIGHT_MAX, DETAIL_CONTENT_PATHS } = service;
+const { resetConfigVersionMemo, configVersionMemoBytes, configVersionPathsInFlight, LIST_PATHS_PER_VERSION, CONFIG_VERSION_PATHS_IN_FLIGHT_MAX, DETAIL_CONTENT_PATHS } = service;
 const { __setDetailDiffClockForTests } = await import('../projects/config-versions/detail-diff');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { CONFIG_CHANGE_MAX_PATHS, CONFIG_VERSION_FILES_MAX } = await import('@kortix/api-contract');
@@ -134,8 +137,24 @@ describe('the list names a fixed sample of each version', () => {
     const w = await workspace({ [V(1)]: { ...BASE }, ...Object.fromEntries(ids.map((id, i) => [id, { ...BASE, 'docs/a.md': `A${i}\n` }])) });
     for (const id of ids) fake.diffs.set(id, changes);
     w.mark();
-    const r = await w.call('GET', '/config/versions');
+    const gate = fake.gate(/^diff /, { volume: w.volumeId });
+    let request: ReturnType<typeof w.call> | null = null;
+    try {
+      request = w.call('GET', '/config/versions');
+      await until(() => gate.pending() >= ids.length);
+      // 8 diff pages in flight: each read holds 200 paths of the budget (100 changes, a path and an
+      // old path each) and weighs 105,632 in the memo (100 paths of 1,024 bytes, 32 more each, 32).
+      expect({ pending: gate.pending(), inUse: configVersionPathsInFlight.inUse, samples: configVersionMemoBytes().samples }).toEqual({
+        pending: 8,
+        inUse: 8 * 200,
+        samples: 8 * 105_632,
+      });
+    } finally {
+      gate.release();
+    }
+    const r = await request!;
     expect(r.status).toBe(200);
+    expect(configVersionPathsInFlight.inUse).toBe(0);
     expect(r.body.versions.map((v: Record<string, any>) => [v.id, v.paths.length, v.paths_truncated ?? false])).toEqual([
       ...[...ids].reverse().map((id) => [id, LIST_PATHS_PER_VERSION, true]),
       [V(1), 0, false],
@@ -149,6 +168,21 @@ describe('the list names a fixed sample of each version', () => {
         .sort(([a], [b]) => String(a).localeCompare(String(b))),
     ).toEqual(ids.map((id) => [id, LIST_PATHS_PER_VERSION]));
   }, 60_000);
+
+  test(`a version whose first ${LIST_PATHS_PER_VERSION} changes are renames names ${LIST_PATHS_PER_VERSION} of their ${2 * LIST_PATHS_PER_VERSION} paths, in byte order, with paths_truncated`, async () => {
+    // A rename names its old path and its new one: one page of 100 changes holds 200 paths.
+    const n = (i: number) => String(i).padStart(3, '0');
+    const renames: FakeDiffChange[] = Array.from({ length: LIST_PATHS_PER_VERSION }, (_, i) => ({ status: 'renamed', path: `new/${n(i)}.md`, old_path: `old/${n(i)}.md`, type: 'file' }));
+    const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
+    fake.diffs.set(V(2), renames);
+    w.mark();
+    const r = await w.call('GET', '/config/versions');
+    expect(r.status).toBe(200);
+    const [v2] = r.body.versions;
+    // Byte order puts new/ before old/: the 100 new paths are the first 100 of the 200.
+    expect({ paths: v2.paths, truncated: v2.paths_truncated ?? false }).toEqual({ paths: renames.map((c) => c.path), truncated: true });
+    expect(w.diffCalls().map((d) => [d.at, d.limit])).toEqual([[V(2), LIST_PATHS_PER_VERSION]]);
+  });
 
   test(`a version the path index names more than ${LIST_PATHS_PER_VERSION} paths of shows ${LIST_PATHS_PER_VERSION} of them with paths_truncated; one it names ${LIST_PATHS_PER_VERSION} paths of is whole, in byte order; no diff read`, async () => {
     const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' }, [V(3)]: { ...BASE, 'docs/a.md': 'A3\n' } });
@@ -261,6 +295,8 @@ describe('one per-process budget of paths in flight', () => {
         waiting: ids.length - fits,
         inUse: fits * DETAIL_CONTENT_PATHS,
       });
+      // All 5 loads are in the memo while they wait or list: each weighs 4,273,152 (1,000 files with a hash, 1,000 diff entries, 2 MiB of patches).
+      expect(configVersionMemoBytes().details).toBe(ids.length * 4_273_152);
     } finally {
       gate.release();
     }

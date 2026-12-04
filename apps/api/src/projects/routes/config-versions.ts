@@ -55,6 +55,7 @@ import { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_LI
 import {
   configVolumeOff,
   directApplyRefusal,
+  LIST_PATHS_PER_VERSION,
   listConfigVersionPage,
   readConfigVersionDetail,
   restoreConfig,
@@ -68,7 +69,6 @@ import {
   type ConfigWriter,
   type ListScope,
   type ScopeAt,
-  type StorageBound,
 } from '../config-versions/service';
 import { projectsApp } from '../lib/app';
 import { servedConfigVolume } from '../lib/config-volume-files';
@@ -87,15 +87,14 @@ const send = <T>(c: Context<AppEnv>, answer: ConfigRouteAnswer<T>): Response => 
 /**
  * Run `work` and answer what it throws as these routes answer it: an unknown
  * version 404, a save that may have landed or a storage service without the
- * save contract its code, more than one request reads 400 (`decided`: what
- * decides that answer, see `storageRefusal`), a volume outage the global
- * handler's 503.
+ * save contract its code, a write's diff past the pages one request reads 400
+ * (see `storageRefusal`), a volume outage the global handler's 503.
  */
-async function answering(c: Context<AppEnv>, projectId: string, decided: StorageBound, work: () => Promise<Response>): Promise<Response> {
+async function answering(c: Context<AppEnv>, projectId: string, work: () => Promise<Response>): Promise<Response> {
   try {
     return await work();
   } catch (err) {
-    const known = versionReadRefusal(err) ?? storageRefusal(err, decided);
+    const known = versionReadRefusal(err) ?? storageRefusal(err);
     if (known) return refuse(c, known);
     throw volumeReadUnavailable(projectId, err) ?? err;
   }
@@ -218,7 +217,7 @@ export function registerConfigVersionRoutes(): void {
       if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
       const deadline = requestDeadlineSignal(c);
-      return (await answering(c, ready.projectId, 'head', async () =>
+      return (await answering(c, ready.projectId, async () =>
         send(
           c,
           await submitConfigChange(
@@ -247,7 +246,7 @@ export function registerConfigVersionRoutes(): void {
       description:
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
         `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
-        `A version's paths come from the path index, else from Platinum's diff against its parent, read in at most ${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} (folders and workspace content count): a version whose changes fill more lists no paths and has \`paths_truncated: true\`; every other version of the page is whole. ` +
+        `Each version names at most ${LIST_PATHS_PER_VERSION} of its paths, in byte order: from the path index, else from one page of ${LIST_PATHS_PER_VERSION} changes of Platinum's diff against its parent (folders and workspace content count). A version that changed more has \`paths_truncated: true\`; the detail names up to ${CONFIG_VERSION_FILES_MAX}. ` +
         'Every Platinum call stops at the request deadline (503 `request_deadline`).',
       ...auth,
       request: {
@@ -267,7 +266,7 @@ export function registerConfigVersionRoutes(): void {
       const asked = query.limit ?? CONFIG_VERSIONS_PAGE_DEFAULT;
       const limit = scoped ? Math.min(asked, CONFIG_VERSIONS_SCOPED_PAGE_MAX) : asked;
       const deadline = requestDeadlineSignal(c);
-      return (await answering(c, ready.projectId, 'versions', async () =>
+      return (await answering(c, ready.projectId, async () =>
         send(
           c,
           await listConfigVersionPage(
@@ -296,8 +295,8 @@ export function registerConfigVersionRoutes(): void {
         `The patches of one version hold at most ${CONFIG_VERSION_DIFF_MAX_BYTES} bytes in all, and its line diffs run within a time budget; a file past either has \`patch_omitted: "too_large"\`. ` +
         "Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies and the config at the version or its parent cannot be read, the version lists no files. " +
         `Every Platinum call (the version, the listing, the diffs and the file reads) stops at the request deadline (503 \`request_deadline\`). ` +
-        `The changed paths come from the path index, else from Platinum's diff against the parent; the sizes of the changed files come from Platinum's diff between the parent and the version (the first version's from its listing). Each diff is read in at most ${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} (folders and workspace content count). ` +
-        'A version whose changed paths fill more has `paths_truncated: true`, no paths and an empty diff. The diff of the sides past those pages: 400 `config_change_too_large`; a retry gets the same answer, as a version never changes. ' +
+        `The version names at most ${CONFIG_VERSION_FILES_MAX} of the paths it changed, in byte order: from the path index, else from one page of ${CONFIG_VERSION_FILES_MAX} changes of Platinum's diff against the parent. The sizes of the changed files come from one page of ${VOLUME_DIFF_PAGE_LIMIT} changes of Platinum's diff between the parent and the version (the first version's from its listing; folders and workspace content count). ` +
+        '`paths_truncated: true` when the version changed more paths, or when its changed files fill more than that page: the diff then names the files that page holds. ' +
         '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold.',
       ...auth,
       request: { params: VersionIdParams },
@@ -310,7 +309,7 @@ export function registerConfigVersionRoutes(): void {
       const invalid = versionIdRefusal(versionId);
       if (invalid) return refuse(c, invalid) as never;
       const deadline = requestDeadlineSignal(c);
-      return (await answering(c, ready.projectId, 'versions', async () =>
+      return (await answering(c, ready.projectId, async () =>
         send(c, await readConfigVersionDetail(ready.cv, ready.projectId, versionId, hiddenAt(c, ready.loaded, ready.cv.head!), deadline)),
       )) as never;
     },
@@ -328,7 +327,7 @@ export function registerConfigVersionRoutes(): void {
         `Every check of a change applies. Paths that already match: 200 with \`noop\`. More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diff's sizes count all three before any file is read, and a compare that finds other bytes adds its write then. ` +
         HEAD_DIFF_BOUND +
         'A given path the diff does not name is checked by one stat at the head, never a listing: a file there is already equal; no entry, or a folder, at both sides is 400 `config_path_not_found`. ' +
-        "Without `paths`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (`paths`, or every config path it may restore) that another write moves before the save: 409 `config_conflict`, nothing saved; that check reads Platinum's diff and stops at the request deadline. " +
+        `Without \`paths\`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (\`paths\`, or every config path it may restore) that another write moves before the save: 409 \`config_conflict\`, nothing saved, naming at most ${CONFIG_CHANGE_MAX_PATHS} files (the message says when there are more); that check reads Platinum's diff, stops at the first file past them, and stops at the request deadline. ` +
         WRITE_ANSWERS,
       ...auth,
       request: {
@@ -342,7 +341,7 @@ export function registerConfigVersionRoutes(): void {
       if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
       const deadline = requestDeadlineSignal(c);
-      return (await answering(c, ready.projectId, 'head', async () => send(c, await restoreConfig(ready.writer, ready.loaded.row, ready.cv, body, deadline)))) as never;
+      return (await answering(c, ready.projectId, async () => send(c, await restoreConfig(ready.writer, ready.loaded.row, ready.cv, body, deadline)))) as never;
     },
   );
 
@@ -358,7 +357,7 @@ export function registerConfigVersionRoutes(): void {
         'A path the head changed since: 409 `config_conflict` naming it, nothing saved (a size that differs tells it; at one size the bytes are compared). The first version: 400 `config_version_no_parent`. ' +
         `More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diffs' sizes count all three before any file is read. ` +
         HEAD_DIFF_BOUND +
-        'A version whose changed paths fill more than those pages (`paths_truncated` in the list): 400 `config_change_too_large`, nothing saved; a retry gets the same answer, as a version never changes. ' +
+        `A version that changed more than ${CONFIG_VERSION_FILES_MAX} paths (from the path index, or one page of that many changes of Platinum's diff against its parent): 400 \`config_change_too_large\` before any other diff, nothing saved; a retry gets the same answer, as a version never changes. ` +
         WRITE_ANSWERS,
       ...auth,
       request: {
@@ -375,7 +374,7 @@ export function registerConfigVersionRoutes(): void {
       if (invalid) return refuse(c, invalid) as never;
       const body = (c.req.valid('json') as { message?: string } | undefined) ?? {};
       const deadline = requestDeadlineSignal(c);
-      return (await answering(c, ready.projectId, 'head', async () =>
+      return (await answering(c, ready.projectId, async () =>
         send(c, await revertConfigVersion(ready.writer, ready.loaded.row, ready.cv, versionId, body.message, deadline)),
       )) as never;
     },

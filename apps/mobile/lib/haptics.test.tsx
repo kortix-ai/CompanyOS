@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import React, { useLayoutEffect, useState } from 'react';
-// @ts-ignore -- this app has no @types/react-test-renderer
 import { act, create } from 'react-test-renderer';
 
 // The project drawer's open haptic (KRTX-5423): one subtle haptic per

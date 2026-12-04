@@ -199,10 +199,20 @@ async function check(
 
 /**
  * The paths each ref of a push changes (ref name to paths), read from its
- * pack, which is indexed once for every ref. Null when the check cannot
- * decide for any ref (the pack does not index, git fails, a new ref has no
- * default branch to compare with, or `CHECK_TIMEOUT_MS` passes). A caller
- * that refuses on a path refuses on null too.
+ * pack, which is indexed once for every ref.
+ *
+ * The default branch: every path that differs from its old tip to its new
+ * tip. Any other ref: the paths it changes (old tip to new tip; a new ref
+ * from its merge base with the default branch) that ALSO differ between the
+ * default branch's current tip and the ref's new tip (a path on one side
+ * only differs). A branch rebased onto, or merged with, a main that moved
+ * therefore reports none of main's own changes, only its own. One more
+ * `diff-tree` per moved ref that changes a path; never a whole-tree listing.
+ *
+ * Null when the check cannot decide for any ref (the pack does not index,
+ * git fails, a new ref has no default branch to compare with, or
+ * `CHECK_TIMEOUT_MS` passes). A caller that refuses on a path refuses on
+ * null too.
  */
 export async function pushedChangedPathsByRef(
   project: GitBackedProject,
@@ -213,15 +223,23 @@ export async function pushedChangedPathsByRef(
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), CHECK_TIMEOUT_MS);
   });
+  const defaultRef = `refs/heads/${project.defaultBranch}`;
   const read = async (quarantine: Quarantine): Promise<Map<string, string[]> | null> => {
-    const defaultTip = updates.some((u) => ZERO_SHA.test(u.oldSha))
+    const defaultTip = updates.some((u) => u.ref !== defaultRef)
       ? await resolveRefSha(quarantine.mirror, project.defaultBranch).catch(() => null)
       : null;
     const byRef = new Map<string, string[]>();
     for (const update of updates) {
       const paths = await changedPaths(quarantine, update, defaultTip);
       if (!paths) return null;
-      byRef.set(update.ref, paths);
+      if (update.ref === defaultRef || !defaultTip || paths.length === 0) {
+        byRef.set(update.ref, paths);
+        continue;
+      }
+      const differs = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', defaultTip, update.newSha]);
+      if (differs.exitCode !== 0) return null;
+      const fromDefault = new Set(differs.stdout.split('\0').filter(Boolean));
+      byRef.set(update.ref, paths.filter((path) => fromDefault.has(path)));
     }
     return byRef;
   };

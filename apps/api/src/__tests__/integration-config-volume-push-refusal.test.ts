@@ -201,6 +201,97 @@ describe('the git proxy: a push through POST /v1/git/:project/git-receive-pack',
     expect(hasBranch(w, 'session-mixed')).toBe(false);
   });
 
+  /**
+   * Moves `w`'s main straight in its bare repository (not through the proxy),
+   * as the git export of the config volume does: one commit that writes
+   * `path` with `content`.
+   */
+  function moveMain(w: Workspace, path: string, content: string): void {
+    const work = mkdtempSync(join(root, `${w.label}-export-`));
+    git(root, 'clone', '-q', '--branch', 'main', w.bare, work);
+    mkdirSync(dirname(join(work, path)), { recursive: true });
+    writeFileSync(join(work, path), content);
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', `export ${path}`);
+    git(work, 'push', '-q', 'origin', 'main');
+  }
+
+  /** A clone of `branch` with the current main brought in by `how` (rebase or merge), then `own` paths committed on top. */
+  function withMain(w: Workspace, branch: string, how: 'rebase' | 'merge', own: string[] = []): string {
+    const work = checkout(w, [], branch);
+    git(work, how, '-q', ...(how === 'merge' ? ['--no-edit'] : []), 'origin/main');
+    if (own.length > 0) {
+      for (const path of own) {
+        mkdirSync(dirname(join(work, path)), { recursive: true });
+        writeFileSync(join(work, path), `synthetic own ${path}\n`);
+      }
+      git(work, 'add', '.');
+      git(work, 'commit', '-q', '-m', 'own change');
+    }
+    return work;
+  }
+
+  const EXPORTED = `${MANIFEST}# exported version 2\n`;
+
+  test('flag on: a session branch rebased onto a main that moved with a config change is forwarded', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-rebase': { 'notes/r.txt': 'r\n' } } });
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    const pushed = await gitPush(w, withMain(w, 'session-rebase', 'rebase'), '+HEAD:refs/heads/session-rebase');
+    expect(pushed).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'kortix.yaml', 'session-rebase')).toBe(EXPORTED.trimEnd());
+    expect(fileAt(w.bare, 'notes/r.txt', 'session-rebase')).toBe('r');
+  });
+
+  test('flag on: a session branch that merges a main that moved with a config change is forwarded', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-merge': { 'notes/m.txt': 'm\n' } } });
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    const pushed = await gitPush(w, withMain(w, 'session-merge', 'merge'), 'HEAD:refs/heads/session-merge');
+    expect(pushed).toMatchObject({ ok: true });
+    expect(fileAt(w.bare, 'kortix.yaml', 'session-merge')).toBe(EXPORTED.trimEnd());
+  });
+
+  test('flag on: the rebased session branch with its own config edit is refused, naming only its own path', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-own': { 'notes/o.txt': 'o\n' } } });
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    const before = tipOf(w.bare, 'session-own');
+    const pushed = await gitPush(w, withMain(w, 'session-own', 'rebase', ['skills/own/SKILL.md']), '+HEAD:refs/heads/session-own');
+    expect(pushed.ok).toBe(false);
+    expect(pushed.output).toContain(`${SERVED}: this workspace keeps its config on its config volume; change config with ${CONFIG_PUSH} (refused: skills/own/SKILL.md)`);
+    expect(tipOf(w.bare, 'session-own')).toBe(before);
+  });
+
+  /**
+   * Documented behavior when main moves AGAIN after the rebase and before the
+   * push: the branch is refused for a config path it changed whose copy now
+   * differs from the current main (here kortix.yaml, at the older exported
+   * version); rebasing onto the current main clears it. A later main change
+   * to another config path, which the push does not change, refuses nothing.
+   */
+  test('flag on: a rebased session branch pushed after main moved again with the same config path is refused for that path', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-stale': { 'notes/s.txt': 's\n' } } });
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    const work = withMain(w, 'session-stale', 'rebase');
+    moveMain(w, 'kortix.yaml', `${MANIFEST}# exported version 3\n`);
+    const before = tipOf(w.bare, 'session-stale');
+    const refused = await gitPush(w, work, '+HEAD:refs/heads/session-stale');
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(`${CONFIG_PUSH} (refused: kortix.yaml)`);
+    expect(tipOf(w.bare, 'session-stale')).toBe(before);
+
+    // Rebased onto the current main, the same branch lands.
+    const again = await gitPush(w, withMain(w, 'session-stale', 'rebase'), '+HEAD:refs/heads/session-stale');
+    expect(again).toMatchObject({ ok: true });
+  });
+
+  test('flag on: a rebased session branch pushed after main moved again with another config path is forwarded', async () => {
+    const w = await workspace('on', { over: 'http', branches: { 'session-later': { 'notes/l.txt': 'l\n' } } });
+    moveMain(w, 'kortix.yaml', EXPORTED);
+    const work = withMain(w, 'session-later', 'rebase');
+    moveMain(w, 'agents/later.md', 'later\n');
+    const pushed = await gitPush(w, work, '+HEAD:refs/heads/session-later');
+    expect(pushed).toMatchObject({ ok: true });
+  });
+
   test('flag on: a push that only deletes a branch is forwarded', async () => {
     const w = await workspace('on', { over: 'http', branches: { 'session-gone': { 'kortix.yaml': `${MANIFEST}# gone\n` } } });
     const work = checkout(w, []);

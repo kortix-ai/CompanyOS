@@ -747,7 +747,11 @@ async function markedForeignSessionBranches(
  * The denials of a push to a workspace served from its config volume
  * (`servedConfigPushDenials`): every ref that changes a config path, by the
  * served manifest's rules (with no readable manifest, every path that is not
- * content). None for a workspace git serves (flag `config_volume` off, or no
+ * content). On a ref other than the default branch only a change that also
+ * differs from the default branch's current tip counts
+ * (`pushedChangedPathsByRef`): a branch rebased onto, or merged with, a main
+ * the git export moved is not refused for main's config. The merge and the
+ * revert refuse a served config write on their own. None for a workspace git serves (flag `config_volume` off, or no
  * volume head) and for a push that only deletes refs: then the flag decision
  * is the only cost, with no pack read and no git call. A served workspace
  * reads the pack once, up to MAX_CHECKED_PUSH_BYTES, and lists the changed

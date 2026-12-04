@@ -259,7 +259,8 @@ export function ReviewSwipeDeck({
       <View className="flex-1 items-center justify-center gap-1 px-6" style={{ paddingBottom: bottomInset }}>
         <Text className="font-roobert-medium text-lg text-foreground">You are all caught up</Text>
         <Text variant="muted">Nothing needs you right now</Text>
-        {onShowDone ? (
+        {/* Not while a verdict waits for Undo: switching lists would send it. */}
+        {onShowDone && staged.size === 0 ? (
           <Button variant="secondary" size="sm" className="mt-4 rounded-full" onPress={onShowDone}>
             <Text>Show done</Text>
           </Button>

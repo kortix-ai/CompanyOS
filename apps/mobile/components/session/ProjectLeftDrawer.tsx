@@ -979,27 +979,43 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   itemsRef.current = items;
   const activeIdsRef = useRef({ active: activeProjectSessionId, parent: activeParentSessionId });
   activeIdsRef.current = { active: activeProjectSessionId, parent: activeParentSessionId };
+  const needsYouIdsRef = useRef(needsYouSessions);
+  needsYouIdsRef.current = needsYouSessions;
+  // Stays pending until the row is found (it may arrive with the open's
+  // refetch), the user scrolls, or the drawer closes.
   const revealActiveRow = useCallback(() => {
     const visible = visibleKeysRef.current;
     const rows = itemsRef.current;
     // Wait for the list to have rows and to know which of them show.
     if (!visible || visible.size === 0 || rows.length === 0) return;
-    revealPendingRef.current = false;
     const { active, parent } = activeIdsRef.current;
-    if (!active) return;
+    if (!active) {
+      revealPendingRef.current = false;
+      return;
+    }
+    // Needs you rows sit in the list header, above the first item.
+    if (needsYouIdsRef.current.some((session) => session.session_id === active || session.session_id === parent)) {
+      revealPendingRef.current = false;
+      if (!visible.has(drawerItemKey(rows[0]))) listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      return;
+    }
     const rootIndex = (id: string | null) =>
       id ? rows.findIndex((item) => item.kind === 'root' && item.session.session_id === id) : -1;
     let index = rootIndex(active);
     if (index < 0) index = rootIndex(parent);
-    if (index < 0 || visible.has(drawerItemKey(rows[index]))) return;
+    if (index < 0) return;
+    revealPendingRef.current = false;
+    if (visible.has(drawerItemKey(rows[index]))) return;
     revealRetriedRef.current = false;
     listRef.current?.scrollToIndex({ index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false });
   }, []);
   useEffect(() => {
-    if (!open) return;
-    revealPendingRef.current = true;
-    revealActiveRow();
+    revealPendingRef.current = open;
+    if (open) revealActiveRow();
   }, [open, revealActiveRow]);
+  const stopReveal = useCallback(() => {
+    revealPendingRef.current = false;
+  }, []);
   useEffect(() => {
     if (open && revealPendingRef.current) revealActiveRow();
   }, [open, items, revealActiveRow]);
@@ -1096,6 +1112,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               ListFooterComponent={listFooter}
               onViewableItemsChanged={onViewableItemsChanged}
               onScrollToIndexFailed={onScrollToIndexFailed}
+              onScrollBeginDrag={stopReveal}
               // Rows that arrive above the visible ones (a session joining
               // Needs you, a new run, a sub-agent list loading) keep the rows
               // under the finger in place. Near the top, the list stays at the top.

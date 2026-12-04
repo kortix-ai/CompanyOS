@@ -287,7 +287,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   // the last good read): one toast per failure streak, not one per 10 s poll.
   const artifactsFailed = wantsArtifacts && artifacts.isError;
   const appsFailed = wantsApps && apps.isError;
-  const hasRows = items.length > 0;
+  // Child folders are content too: they stay on screen while a source loads or fails.
+  const hasRows = items.length > 0 || childFolders.length > 0;
   const toastedFailure = React.useRef({ artifacts: false, apps: false });
   React.useEffect(() => {
     const sources = { artifacts: artifactsFailed, apps: appsFailed };
@@ -433,8 +434,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
 
         <PageList<LibraryItem>
           // `isPending`, not `isLoading`: offline, a paused first read is not an empty list.
-          isLoading={isPending}
-          errorMessage={failed && items.length === 0 ? t('library.loadError') : null}
+          isLoading={isPending && !hasRows}
+          errorMessage={failed && !hasRows ? t('library.loadError') : null}
           onRetry={() => void refetch()}
           onRefresh={refresh}
           emptyLabel={emptyLabel}

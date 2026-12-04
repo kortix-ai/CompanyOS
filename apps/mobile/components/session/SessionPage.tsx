@@ -732,7 +732,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // Queue expanded/collapsed state
   const [queueExpanded, setQueueExpanded] = useState(false);
-  const [savedInputText, setSavedInputText] = useState('');
+  // The draft a question set aside, with the thread it belongs to: an in-place
+  // thread swap must not hand it to another thread's composer.
+  const [savedInput, setSavedInput] = useState<{ sessionId: string; text: string } | null>(null);
+  const savedInputText = savedInput?.sessionId === sessionId ? savedInput.text : '';
   const inputTextRef = useRef('');
   // Wire ids this device sent: their author is the viewer before the server records it.
   const sentHereIds = useRef(new Set<string>());
@@ -755,11 +758,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // Save input text when question appears, clear after it's restored
   useEffect(() => {
     if (hasQuestion) {
-      setSavedInputText(inputTextRef.current);
+      setSavedInput({ sessionId, text: inputTextRef.current });
     } else {
       // Question dismissed — savedInputText will be consumed by SessionChatInput's initialText
       // Clear it after a tick so it doesn't persist across future mounts
-      const t = setTimeout(() => setSavedInputText(''), 100);
+      const t = setTimeout(() => setSavedInput(null), 100);
       return () => clearTimeout(t);
     }
   }, [hasQuestion]);

@@ -122,13 +122,15 @@ export async function downloadSandboxFileToCache(
  * (no base64 copy in JS). Returns the `file://` URI and the size on disk. The
  * caller deletes the file when the preview closes.
  */
+let previewSeq = 0;
 export async function downloadSandboxFileForPreview(
   sandboxUrl: string,
   filePath: string,
 ): Promise<{ uri: string; size: number | undefined }> {
   const base = filePath.split('/').pop() || 'file';
   const safe = base.replace(/[^A-Za-z0-9._-]/g, '_');
-  const uri = await downloadSandboxFileToCache(sandboxUrl, filePath, `preview-${Date.now()}-${safe}`);
+  previewSeq += 1;
+  const uri = await downloadSandboxFileToCache(sandboxUrl, filePath, `preview-${Date.now()}-${previewSeq}-${safe}`);
   const info = await FileSystem.getInfoAsync(uri);
   return { uri, size: info.exists ? info.size : undefined };
 }

@@ -21,7 +21,7 @@ import { useCallback } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { ImageManipulator, SaveFormat, type ImageManipulatorContext, type ImageRef } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
 import { useToast } from '@/components/kortix/toast-provider';
@@ -84,16 +84,16 @@ function renamed(name: string | null | undefined, format: 'png' | 'jpeg'): strin
 export async function downscaleImageAsset<T extends SizedImageAsset>(asset: T): Promise<T> {
   const plan = downscalePlan(asset);
   if (!plan) return asset;
+  let context: ImageManipulatorContext | null = null;
+  let image: ImageRef | null = null;
   try {
-    const context = ImageManipulator.manipulate(asset.uri).resize(plan.resize);
-    const image = await context.renderAsync();
+    context = ImageManipulator.manipulate(asset.uri).resize(plan.resize);
+    image = await context.renderAsync();
     const result = await image.saveAsync(
       plan.format === 'png'
         ? { format: SaveFormat.PNG }
         : { format: SaveFormat.JPEG, compress: DOWNSCALED_JPEG_QUALITY },
     );
-    context.release?.();
-    image.release?.();
     return {
       ...asset,
       uri: result.uri,
@@ -107,6 +107,9 @@ export async function downscaleImageAsset<T extends SizedImageAsset>(asset: T): 
   } catch (error) {
     log.warn('[attach] could not scale the image down; attaching the original', error);
     return asset;
+  } finally {
+    context?.release?.();
+    image?.release?.();
   }
 }
 
@@ -159,8 +162,11 @@ export function useAttachmentPicker(
             quality: 0.9,
           });
           if (result.canceled) return;
-          const assets = await Promise.all(result.assets.map((asset) => downscaleImageAsset(asset)));
-          onPick(assets.map((asset) => imageAssetToFile(asset)));
+          // One decode at a time: a batch of full-size photos decoded at once
+          // can exhaust native memory.
+          const files: AttachedFile[] = [];
+          for (const asset of result.assets) files.push(imageAssetToFile(await downscaleImageAsset(asset)));
+          onPick(files);
           return;
         }
 

@@ -11,6 +11,9 @@
  * - The head is covered: a volume with only its creation commit, and a
  *   Postgres head that lags Platinum's, are `ok` with `last_version_id` = the
  *   head, and the next tick does not look at them.
+ * - A count of the paths git cannot keep that stays unknown (its listing
+ *   failed), after an `ok` row without the code: the row names no commit, so
+ *   the next run counts again and sets `path_skipped`.
  *
  * What a commit holds: `integration-config-git-export.test.ts`.
  */
@@ -20,7 +23,8 @@ const { eq } = await import('drizzle-orm');
 const { configGitExports } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { THREE, at, fake, install, log, out, remove, root, setFlag, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, THREE, at, fake, install, log, out, remove, retireAll, root, setFlag, setHead, statusOf, tipOf, trailerOf, v, workspace } =
+  await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-status');
@@ -89,5 +93,29 @@ describe('the config git export status', () => {
     await runConfigGitExportTick(at(1));
     expect(await statusOf(empty.projectId)).toMatchObject({ updatedAt: at(0).toISOString() });
     expect(await statusOf(lagging.projectId)).toMatchObject({ updatedAt: at(0).toISOString() });
+  });
+
+  test('a count that stays unknown names no commit: a failed listing on a version that holds a path git cannot keep, after an ok row without the code; the next run counts again and sets path_skipped', async () => {
+    // Earlier tests' projects must not take the one fault.
+    await retireAll();
+    const w = await workspace([{}, BASE]);
+    await runConfigGitExportTick(at(0));
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null, lastCommitSha: tipOf(w.bare) });
+
+    // v2 adds a path git cannot keep; the one listing that would count it fails.
+    const v2 = fake.land(w.volumeId, { 'skills/x/.git/config': '[core]\n' });
+    await setHead(w.projectId, v2);
+    fake.inject(/^list \/$/, 500, 'internal');
+    await runConfigGitExportTick(at(1));
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null, lastCommitSha: null });
+
+    // v3 changes another file and the listing answers: the run counts again.
+    const v3 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
+    await setHead(w.projectId, v3);
+    const seen = fake.reads.length;
+    await runConfigGitExportTick(at(2));
+    expect(fake.reads.slice(seen).filter((r) => r.route === 'list')).toEqual([{ route: 'list', path: '/', at: v3 }]);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: 'path_skipped', lastCommitSha: tipOf(w.bare) });
   });
 });

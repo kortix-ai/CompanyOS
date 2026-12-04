@@ -51,7 +51,8 @@
  * before the push, and only of a version the volume lists. The count only
  * feeds the status: when it stays unknown (the listing fails, or the volume
  * does not list the version), the push goes on and the row keeps its code.
- * A failed listing logs the error's name.
+ * A row left without the code then names no commit, so the next run counts
+ * again. A failed listing logs the error's name.
  *
  * What was exported is read from git itself: the newest commit on the
  * branch's first-parent line, by the export's author, with a
@@ -570,7 +571,13 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     // An unknown count keeps the row's code; `path_skipped` is the only code of an `ok` row.
     const holdsUnkeepable = run.unkeepable === null ? candidate.lastErrorCode === PATH_SKIPPED : run.unkeepable > 0;
     const lastErrorCode = holdsUnkeepable || run.dropped > 0 ? PATH_SKIPPED : null;
-    await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
+    // A row without the code starts the next run from 0 at the commit it names: with an unknown count it names none, so the next run counts again.
+    const uncounted = lastErrorCode === null && run.unkeepable === null ? { lastCommitSha: null } : {};
+    await writeStatus(
+      project.projectId,
+      { status: 'ok', attempts: 0, lastErrorCode, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered, ...uncounted },
+      now,
+    );
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);
   return run.exported;

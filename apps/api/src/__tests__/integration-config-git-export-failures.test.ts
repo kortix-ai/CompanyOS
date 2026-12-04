@@ -9,6 +9,9 @@
  * - A listing that only counts the paths git cannot keep is no failure when
  *   it fails: the version is pushed, the run is `ok`, the row keeps its
  *   code, and the log names the error.
+ *
+ * Such a failed listing after an `ok` row without the code:
+ * `integration-config-git-export-status.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { chmodSync, rmSync, writeFileSync } from 'node:fs';

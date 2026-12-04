@@ -65,8 +65,9 @@ import {
   InputGroupSearchInput,
 } from '../../../primitives/input-group';
 import Loading from '../../../primitives/loading';
+import { SettingsRowGroup } from '../../../primitives/settings-row';
+import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Skeleton } from '../../../primitives/skeleton';
-import { Badge } from '../../../primitives/badge';
 import { Switch } from '../../../primitives/switch';
 import { errorToast } from '../../../primitives/toast';
 import { EmptyState } from '../../../primitives/empty-state';
@@ -110,9 +111,13 @@ export interface ExperimentalCopy {
   emptyTitle: string;
   emptyDescription: string;
   permission: string;
-  /** The badge on a work-in-progress flag, and what it means. */
+  /** Every flag is work in progress: the one line above the list says what that means. */
   wip: string;
   wipNote: string;
+  /** How many of the flags are on. */
+  onCount: (on: number, total: number) => string;
+  /** Heading and one-line description of each group, in {@link FEATURE_FLAG_GROUP_ORDER}. */
+  groups: Record<FeatureFlagGroup, { title: string; description?: string }>;
 }
 
 export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
@@ -130,6 +135,27 @@ export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
   permission: "You need the workspace's settings permission to change a feature flag.",
   wip: 'Work in progress',
   wipNote: 'Not recommended yet: it can change or break.',
+  onCount: (on, total) => `${on} of ${total} on`,
+  groups: {
+    experience: {
+      title: 'Experience',
+      description: 'How the app looks and how you move through it.',
+    },
+    identity: {
+      title: 'Agent identity',
+      description:
+        'What an agent holds in its own name: an inbox, a phone number, logins and cards.',
+    },
+    automation: {
+      title: 'Automation',
+      description: 'Agents that keep working on their own: loops, goals, teams and events.',
+    },
+    platform: {
+      title: 'Platform',
+      description: 'Storage, regions, session setup and developer tools.',
+    },
+    other: { title: 'Other' },
+  },
 };
 
 /**
@@ -143,19 +169,95 @@ export function overridesDefault(feature: FeatureFlagView): boolean {
   return feature.default_enabled === undefined || feature.enabled !== feature.default_enabled;
 }
 
-function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string {
+/**
+ * The origin line under a flag's name, or null: a flag that follows the
+ * platform default says nothing (its switch already shows the state). One
+ * this workspace changed names the default Reset returns it to.
+ */
+function originLabel(feature: FeatureFlagView, copy: ExperimentalCopy): string | null {
   // An internal-only flag (`apps`) is listed only while on, and
   // `PATCH /features` refuses it to anyone but a Kortix operator.
   if (feature.operator_only) return copy.managedByKortix;
-  if (!overridesDefault(feature)) return feature.enabled ? copy.defaultOn : copy.defaultOff;
+  if (!overridesDefault(feature)) return null;
   if (feature.default_enabled === undefined) return copy.overridden;
   return `${copy.overridden} · ${feature.default_enabled ? copy.defaultOn : copy.defaultOff}`;
+}
+
+/**
+ * The list in name order. Every flag is experimental, so none is set apart,
+ * and the order never goes by on/off: a row stays where it is when its
+ * switch flips.
+ */
+export function sortFeatures<T extends FeatureFlagView>(features: T[]): T[] {
+  return [...features].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The headings the page splits flags into, top to bottom. */
+export const FEATURE_FLAG_GROUP_ORDER = [
+  'experience',
+  'identity',
+  'automation',
+  'platform',
+  'other',
+] as const;
+export type FeatureFlagGroup = (typeof FEATURE_FLAG_GROUP_ORDER)[number];
+
+/**
+ * Where each listable flag sits on the page (Marko, 2026-12-04). Experience:
+ * what people see and how they move through the app. Agent identity: an
+ * account the agent holds in its own name. Automation: agents that work on
+ * their own over time. Platform: storage, region, session setup and builder
+ * tools. A flag missing here lands in Other, so a new flag never hides: add
+ * its key when you add it to the registry.
+ */
+export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGroup>> = {
+  agent_rail: 'experience',
+  channels: 'experience',
+  desktop_tabs: 'experience',
+  kortix_bot: 'experience',
+  review_swipe: 'experience',
+  session_groups: 'experience',
+  sidebar_rail: 'experience',
+  voice_call: 'experience',
+  agent_payments: 'identity',
+  agent_vault: 'identity',
+  email_channel: 'identity',
+  phone_channel: 'identity',
+  agent_teams: 'automation',
+  event_triggers: 'automation',
+  goals: 'automation',
+  reminders: 'automation',
+  change_request_automerge: 'platform',
+  change_request_lifecycle: 'platform',
+  config_volume: 'platform',
+  evals: 'platform',
+  platinum_cache: 'platform',
+  program_agents: 'platform',
+  shared_drives: 'platform',
+  us_region: 'platform',
+};
+
+/**
+ * The page's sections: each group in {@link FEATURE_FLAG_GROUP_ORDER} that
+ * has a flag, its flags in name order. A search leaves out a group with no
+ * match.
+ */
+export function groupFeatures<T extends FeatureFlagView>(
+  features: T[],
+): { group: FeatureFlagGroup; features: T[] }[] {
+  const sorted = sortFeatures(features);
+  return FEATURE_FLAG_GROUP_ORDER.map((group) => ({
+    group,
+    features: sorted.filter((f) => (FEATURE_FLAG_GROUPS[f.key] ?? 'other') === group),
+  })).filter((section) => section.features.length > 0);
 }
 
 /** The translator surface {@link localizeFeatureFlag} reads. */
 export interface FeatureFlagTranslator {
   (key: string): string;
   has(key: string): boolean;
+  /** The message as written, not parsed as ICU: a flag's copy is plain text and may show `<command>`. */
+  raw(key: string): string;
 }
 
 /**
@@ -175,8 +277,8 @@ export function localizeFeatureFlag<T extends FeatureFlagView>(
   const descriptionKey = `flags.${feature.key}.description`;
   return {
     ...feature,
-    name: t.has(nameKey) ? t(nameKey) : feature.name,
-    description: t.has(descriptionKey) ? t(descriptionKey) : feature.description,
+    name: t.has(nameKey) ? t.raw(nameKey) : feature.name,
+    description: t.has(descriptionKey) ? t.raw(descriptionKey) : feature.description,
   };
 }
 
@@ -235,37 +337,35 @@ function ExperimentalFeatureRow({
   // needed and the row stays hook-free, which is what lets the view render
   // under `renderToStaticMarkup`.
   const nameId = `feature-flag-${feature.key}`;
+  const origin = originLabel(feature, copy);
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <p id={nameId} className="text-foreground text-sm font-medium">
-            {feature.name}
-          </p>
-          {feature.wip ? (
-            <Badge variant="warning" size="xs">
-              {copy.wip}
-            </Badge>
-          ) : null}
-          <span className="text-muted-foreground text-xs">{originLabel(feature, copy)}</span>
-        </div>
-        <p className="text-muted-foreground mt-0.5 text-xs text-pretty">
-          {feature.wip ? `${copy.wipNote} ` : null}
+      <div className="min-w-0 space-y-0.5">
+        <p id={nameId} className="text-foreground text-sm font-medium">
+          {feature.name}
+        </p>
+        <p className="text-muted-foreground line-clamp-1 text-xs" title={feature.description.replaceAll('`', '')}>
           <InlineCodeText text={feature.description} />
         </p>
+        {origin ? (
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+            <span>{origin}</span>
+            {overridesDefault(feature) && !feature.operator_only ? (
+              <Button
+                variant="link"
+                size="xs"
+                className="h-auto p-0 text-xs"
+                disabled={!canManage || pending}
+                onClick={() => onToggle(feature.key, null)}
+              >
+                {copy.reset}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {pending ? <Loading className="text-muted-foreground size-3.5" /> : null}
-        {overridesDefault(feature) && !feature.operator_only ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={!canManage || pending}
-            onClick={() => onToggle(feature.key, null)}
-          >
-            {copy.reset}
-          </Button>
-        ) : null}
         <Switch
           aria-labelledby={nameId}
           checked={feature.enabled}
@@ -405,16 +505,42 @@ export function ExperimentalTabView({
           )
         ) : (
           <>
-            <div className="bg-popover divide-border divide-y rounded-md border">
-              {features.map((feature) => (
-                <ExperimentalFeatureRow
-                  key={feature.key}
-                  feature={feature}
-                  pending={pendingKeySet.has(feature.key)}
-                  canManage={canManage && (feature.operator_only !== true || canManageOperatorOnly)}
-                  onToggle={onToggle}
-                  copy={copy}
-                />
+            <div className="text-muted-foreground flex items-baseline justify-between gap-4 px-1 text-xs">
+              <p className="min-w-0">{copy.wipNote}</p>
+              <span className="shrink-0 tabular-nums">
+                {copy.onCount(features.filter((f) => f.enabled).length, features.length)}
+              </span>
+            </div>
+            <div className="space-y-8 pt-3">
+              {groupFeatures(features).map((section) => (
+                <section
+                  key={section.group}
+                  aria-labelledby={`feature-flags-group-${section.group}`}
+                  className="space-y-3"
+                >
+                  <SettingsSubsectionHeader
+                    title={
+                      <span id={`feature-flags-group-${section.group}`}>
+                        {copy.groups[section.group].title}
+                      </span>
+                    }
+                    description={copy.groups[section.group].description}
+                  />
+                  <SettingsRowGroup>
+                    {section.features.map((feature) => (
+                      <ExperimentalFeatureRow
+                        key={feature.key}
+                        feature={feature}
+                        pending={pendingKeySet.has(feature.key)}
+                        canManage={
+                          canManage && (feature.operator_only !== true || canManageOperatorOnly)
+                        }
+                        onToggle={onToggle}
+                        copy={copy}
+                      />
+                    ))}
+                  </SettingsRowGroup>
+                </section>
               ))}
             </div>
             {showPermissionNotice ? (
@@ -493,6 +619,10 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
         (current) => (current ? { ...current, project: updated } : current),
       );
       void invalidateProject(queryClient, projectId);
+      // A flag changes what any of the project's surfaces return (the
+      // connector catalog hides a flagged app), and some of those caches are
+      // keyed `[<name>, projectId, …]` outside `qk.project.scope`.
+      void queryClient.invalidateQueries({ predicate: (query) => query.queryKey[1] === projectId });
       // Only projectId is known here, not the owning account_id, so this
       // can't target one qk.projects.list(accountId) entry —
       // qk.projects.scope() is the shared prefix every list form (every
@@ -579,6 +709,26 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
           permission: t('permission'),
           wip: t('wip'),
           wipNote: t('wipNote'),
+          onCount: (on, total) => t('onCount', { on, total }),
+          groups: {
+            experience: {
+              title: t('groups.experience.title'),
+              description: t('groups.experience.description'),
+            },
+            identity: {
+              title: t('groups.identity.title'),
+              description: t('groups.identity.description'),
+            },
+            automation: {
+              title: t('groups.automation.title'),
+              description: t('groups.automation.description'),
+            },
+            platform: {
+              title: t('groups.platform.title'),
+              description: t('groups.platform.description'),
+            },
+            other: { title: t('groups.other.title') },
+          },
         }}
       />
     </>

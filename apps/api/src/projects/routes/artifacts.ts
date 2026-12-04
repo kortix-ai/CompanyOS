@@ -14,6 +14,7 @@
 // answers 404, never 403.
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
 import { registerArtifactFolderRoutes } from './artifact-folders';
+import { captureArtifactPublished, captureArtifactShared, captureArtifactViewed } from '../../artifacts/analytics';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -27,7 +28,7 @@ import { projectsApp } from '../lib/app';
 import { loadProjectRosterIds } from '../lib/project-access-view';
 import { buildSessionParticipants, sessionAudienceIds } from '../lib/session-audience';
 import { DriveStorageError, legacyDriveStatus } from '../../drives/volumes';
-import { ARTIFACT_TYPES, ARTIFACT_TYPE_KEYS } from '../../artifacts/formats';
+import { ARTIFACT_KIND_KEYS, ARTIFACT_TYPES, ARTIFACT_TYPE_KEYS, resolveArtifactKind } from '../../artifacts/formats';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
 import {
   ARTIFACT_VISIBILITIES,
@@ -60,6 +61,10 @@ const ProjectParams = z.object({ workspaceId: z.string().uuid() });
 const ArtifactParams = ProjectParams.extend({ artifactId: z.string().uuid() });
 const TypeEnum = z.enum(ARTIFACT_TYPE_KEYS);
 const VisibilityEnum = z.enum(ARTIFACT_VISIBILITIES);
+const KindEnum = z.enum(ARTIFACT_KIND_KEYS);
+const KindInput = KindEnum.optional().openapi({
+  description: 'What it is: slides, sheet, pdf or page for an html artifact, doc for a doc. A mismatch with the type answers 400 kind_mismatch. Unset: derived (doc, pdf for a .pdf entry, else page).',
+});
 const CommitId = z.string().min(1).max(80).regex(/^[A-Za-z0-9_-]+$/);
 
 const FileInputSchema = z.object({
@@ -81,6 +86,7 @@ const PublishBody = z.object({
   title: z.string().min(1).max(200).optional().openapi({ description: "Default: a doc's first `# ` heading, a page's <title>." }),
   description: z.string().max(1000).nullable().optional(),
   visibility: VisibilityEnum.optional().openapi({ description: 'Default private.' }),
+  kind: KindInput,
   files: Files.openapi({ description: 'path → file. index.md makes a doc, index.html a page. One file is stored as `<title>.md|.html` in your folder in Files, more as a folder.' }),
   ...BindingFields,
 });
@@ -90,12 +96,14 @@ const ShareBody = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).nullable().optional(),
   visibility: VisibilityEnum.optional(),
+  kind: KindInput,
   ...BindingFields,
 });
 
 const SaveBody = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).nullable().optional(),
+  kind: KindInput,
   files: Files.openapi({ description: 'path → file, written into the artifact in Files. A single-file artifact takes only its entry (index.md / index.html stand for it).' }),
   base_version: z.string().min(1).max(200).optional().openapi({ description: 'The entry version (`entry_version`) you edited. A newer save answers 409 version_conflict.' }),
 });
@@ -104,6 +112,7 @@ const PatchBody = z.object({
   title: z.string().min(1).max(200).optional(),
   description: z.string().max(1000).nullable().optional(),
   visibility: VisibilityEnum.optional(),
+  kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
   ...BindingFields,
 });
@@ -116,6 +125,7 @@ const ArtifactSchema = z.object({
   title: z.string(),
   description: z.string().nullable(),
   type: TypeEnum,
+  kind: KindEnum.openapi({ description: 'What it is: the kind the publisher named, else derived (doc, pdf for a .pdf entry, else page). Never null.' }),
   path: z.string().openapi({ description: 'The shared path in Files: a folder, or a single file.' }),
   entry: z.string(),
   visibility: VisibilityEnum,
@@ -154,7 +164,7 @@ const ArtifactDetailSchema = ArtifactSchema.extend({
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
-    files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string() })),
+    files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string(), revision: z.string().optional() })),
     view_url: z.string(),
   }),
   participants: ParticipantsSchema.optional(),
@@ -178,6 +188,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
       title: row.title,
       description: row.description,
       type: row.type as z.infer<typeof TypeEnum>,
+      kind: resolveArtifactKind(row),
       path: sharedPath(row),
       entry: row.entry,
       visibility: row.visibility as z.infer<typeof VisibilityEnum>,
@@ -239,7 +250,7 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
 /** The artifact now, or at one commit: its files and a signed URL that shows exactly that. */
 async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
   const [base] = await serialize([row], viewer);
-  const [canEdit, version, files] = await Promise.all([mayWrite(row, viewer), entryVersion(row), listFiles(row, at)]);
+  const [canEdit, version, files] = await Promise.all([mayWrite(row, viewer), entryVersion(row, at), listFiles(row, at)]);
   return {
     ...base!,
     can_edit: canEdit,
@@ -248,7 +259,8 @@ async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
   };
 }
 
-const PUBLISH_LIMIT = bodyLimit({ maxSize: 48 * 1024 * 1024, onError: (c) => c.json({ error: 'One publish carries at most 32 MB', code: 'publish_too_large' }, 413) });
+const PUBLISH_MAX_BYTES = 48 * 1024 * 1024;
+const PUBLISH_LIMIT = bodyLimit({ maxSize: PUBLISH_MAX_BYTES, onError: (c) => c.json({ error: `One publish carries at most ${PUBLISH_MAX_BYTES / 1024 / 1024} MB`, code: 'publish_too_large' }, 413) });
 
 export function registerArtifactRoutes(): void {
   registerArtifactFolderRoutes();
@@ -323,6 +335,7 @@ export function registerArtifactRoutes(): void {
         c.req.valid('json'),
         access.viewer.channelFolder,
       );
+      captureArtifactPublished(c, row, access.viewer.userId, 'new_files');
       return c.json(await detail(row, access.viewer), 201);
     } catch (err) {
       return failure(c, err);
@@ -344,6 +357,7 @@ export function registerArtifactRoutes(): void {
     if (refused) return refused;
     try {
       const row = await share({ accountId: access.loaded.row.accountId, projectId }, author(c, access.viewer.userId), access.viewer, c.req.valid('json'));
+      captureArtifactPublished(c, row, access.viewer.userId, 'existing_path');
       return c.json(await detail(row, access.viewer), 201);
     } catch (err) {
       return failure(c, err);
@@ -362,6 +376,7 @@ export function registerArtifactRoutes(): void {
     if (!loaded.ok) return loaded.response;
     try {
       const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version), participants(c, loaded)]);
+      captureArtifactViewed(c, loaded.row, loaded.viewer.userId);
       return c.json({ ...body, participants: people }, 200);
     } catch (err) {
       return failure(c, err);
@@ -409,6 +424,7 @@ export function registerArtifactRoutes(): void {
       if (err instanceof ArtifactError && (err.status === 400 || err.status === 403 || err.status === 404)) return c.json({ error: err.message, code: err.code }, err.status);
       throw err;
     }
+    captureArtifactShared(c, loaded.row, updated, loaded.viewer.userId);
     const [out] = await serialize([updated], loaded.viewer);
     return c.json(out!, 200);
   });

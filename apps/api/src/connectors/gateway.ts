@@ -21,6 +21,7 @@ import { COMPOSIO_UPSTREAM_UNAVAILABLE, executeComposio } from './composio';
 import { createdDraftId, toResendEmailArgs } from './email-resend-args';
 import {
   EMAIL_CHANNEL_CONNECTOR_SLUG,
+  PHONE_CHANNEL_CONNECTOR_SLUG,
   SLACK_CHANNEL_CONNECTOR_SLUG,
   channelCatalog,
   undeclaredChannelArg,
@@ -35,8 +36,11 @@ import {
   paramHintsFromSchema,
   missingPathArg,
 } from './call';
+import { shapeSlackPostArgs, withoutSlackBlocks } from '../channels/slack/outgoing';
+import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
-import { invalidArgsReason } from './args-validate';
+import { invalidArgsReason, undeclaredArgReason } from './args-validate';
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -80,7 +84,6 @@ export interface GatewayConnector {
   connectionOwnerType?: ConnectionOwnerType | null;
   slug: string;
   provider:
-    | 'pipedream'
     | 'composio'
     | 'mcp'
     | 'openapi'
@@ -196,6 +199,13 @@ export interface GatewayDeps {
     | 'computer_unpaired'
   >;
   /**
+   * The EU data boundary (accounts/data-boundary.ts): the refusal sentence
+   * when the account keeps its data in the EU, else null. Composio runs in
+   * the United States, so its calls are denied. Optional:
+   * absent = no boundary.
+   */
+  connectorDataBoundaryRefusal?(accountId: string): Promise<string | null>;
+  /**
    * v2 X7: the retired `computer` call argument named a machine. Resolves it
    * (an account label or the machine's tunnel id) to one of the caller's
    * reachable computer accounts on `slug`. `not_computer` when `slug` is not a
@@ -281,6 +291,12 @@ export interface GatewayDeps {
   ): Promise<EmailConnectorContext | null>;
   /** Resolve the email (Resend) credential for the install that owns this inbox. */
   resolveEmailCredentialForInbox?(projectId: string, inboxId: string): Promise<string | null>;
+  /**
+   * The bearer token a `kortix_phone` call carries: the project, the number's
+   * account (the selected one, else the project's default number) and the
+   * calling session, signed (channels/phone/actions.ts). Null: no number.
+   */
+  phoneActionToken?(projectId: string, connectionId: string | null, sessionId: string | null): Promise<string | null>;
   /** Private attachment staging/claim lifecycle for native email actions. */
   attachmentStore?: ConnectorAttachmentStore;
   /** Connector-scoped policies (relative patterns over the connector's tool paths). */
@@ -378,27 +394,6 @@ export interface GatewayDeps {
     approvalUrl: string | null;
   }): Promise<{ posted: boolean }>;
   fetchImpl: FetchImpl;
-  /** Pipedream execution (Connect actions/run) — required for pipedream connectors. */
-  executePipedream?(input: {
-    projectId: string;
-    connectorSlug: string;
-    app: string;
-    actionKey: string;
-    args: Record<string, unknown>;
-    accountId: string;
-    /** Effective user for the Pipedream external_user_id (null = shared). */
-    userId: string | null;
-  }): Promise<ExecResult>;
-  /** Pipedream Connect-Proxy execution (the generic `request` tool). */
-  executePipedreamProxy?(input: {
-    projectId: string;
-    connectorSlug: string;
-    app: string;
-    /** { method, url, body?, headers? }. */
-    args: Record<string, unknown>;
-    accountId: string;
-    userId: string | null;
-  }): Promise<ExecResult>;
   /** Composio execution through server-side sessions. */
   executeComposio?(input: {
     projectId: string;
@@ -506,7 +501,7 @@ export interface CallResultAccount {
   owner_type: string;
 }
 
-/** The kind of binding that ran a call: `openapi`, `http`, `mcp`, `graphql`, `composio`, `pipedream`, … */
+/** The kind of binding that ran a call: `openapi`, `http`, `mcp`, `graphql`, `composio`, … */
 export type CallBinding = ActionBinding['kind'];
 
 export type CallResult =
@@ -715,6 +710,7 @@ const CONTEXT_HINT =
 
 const SLACK_CHANNEL_ACTIONS = new Set(channelCatalog('slack').map((a) => a.path));
 const EMAIL_CHANNEL_ACTIONS = new Set(channelCatalog('email').map((a) => a.path));
+const PHONE_CHANNEL_ACTIONS = new Set(channelCatalog('phone').map((a) => a.path));
 
 async function resolveConnectorForCall(
   deps: GatewayDeps,
@@ -722,7 +718,7 @@ async function resolveConnectorForCall(
 ): Promise<{ slug: string; connector: GatewayConnector | null }> {
   // Back-compat for sandboxes baked before the reserved channel slug existed:
   // old `slack` CLI shims call connector="slack" with the fixed channel action
-  // names. A project may also have a user-defined Pipedream connector named
+  // names. A project may also have a user-defined connector named
   // `slack`; prefer the platform-owned channel connector for those native Slack
   // CLI actions so the user connector cannot shadow thread/history/search reads.
   if (input.connectorSlug === 'slack' && SLACK_CHANNEL_ACTIONS.has(input.actionPath)) {
@@ -748,6 +744,14 @@ async function resolveConnectorForCall(
         slug: EMAIL_CHANNEL_CONNECTOR_SLUG,
         connector: channelConnector,
       };
+    }
+  }
+
+  // `phone` is the public alias of the reserved `kortix_phone`.
+  if (input.connectorSlug === 'phone' && PHONE_CHANNEL_ACTIONS.has(input.actionPath)) {
+    const channelConnector = await deps.loadConnectorBySlug(input.projectId, PHONE_CHANNEL_CONNECTOR_SLUG);
+    if (channelConnector?.enabled && channelConnector.provider === 'channel') {
+      return { slug: PHONE_CHANNEL_CONNECTOR_SLUG, connector: channelConnector };
     }
   }
 
@@ -905,6 +909,22 @@ async function resolveEmailExecutionContext(
   return { args, secretOverride };
 }
 
+/**
+ * A `kortix_phone` call acts on one number: the session's (or the selected)
+ * account, else the project's default number. The action server reads the
+ * number and the session only from the signed token, never from the args.
+ */
+async function resolvePhoneExecutionContext(
+  deps: GatewayDeps,
+  input: CallInput,
+  connector: GatewayConnector,
+): Promise<{ args: Record<string, unknown>; secretOverride: string | null }> {
+  const args = { ...(input.args ?? {}) };
+  if (!deps.phoneActionToken) return { args, secretOverride: null };
+  const connectionId = typeof connector.connectionMetadata?.phone_number === 'string' ? (connector.connectionId ?? null) : null;
+  return { args, secretOverride: await deps.phoneActionToken(input.projectId, connectionId, input.sessionId ?? null) };
+}
+
 /** Run one connector call through the full gateway path. */
 /**
  * The App gate credential for this call, or null. Only an agent session (a
@@ -991,9 +1011,15 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
 
   // A channel call carries only the arguments its action declares: the gates
   // below check those, and an undeclared `body` would replace the whole
-  // request they checked (buildHttpRequest sends it verbatim).
+  // request they checked (buildHttpRequest sends it verbatim). A Kortix
+  // agent-identity tool reads its declared arguments only, so an undeclared
+  // one (a two-factor seed under another name) never reaches a preview.
   const undeclared =
-    connector.provider === 'channel' ? undeclaredChannelArg(connector.platform ?? '', input.actionPath, input.args ?? {}) : null;
+    connector.provider === 'channel'
+      ? undeclaredChannelArg(connector.platform ?? '', input.actionPath, input.args ?? {})
+      : connector.provider === 'mcp' && connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl)
+        ? undeclaredArgReason(action.inputSchema, input.args ?? {}, input.actionPath)
+        : null;
   if (undeclared) {
     await audit(deps, input, connector, 'denied', action.risk, { reason: INVALID_ARGS, message: undeclared });
     return { status: 'denied', reason: INVALID_ARGS, message: undeclared };
@@ -1049,7 +1075,19 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     return { status: 'denied', reason, message };
   }
 
-  const emailExecution = await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
+  const boundaryRefusal =
+    connector.provider === 'composio'
+      ? await deps.connectorDataBoundaryRefusal?.(input.accountId)
+      : null;
+  if (boundaryRefusal) {
+    await audit(deps, input, connector, 'denied', action.risk, { reason: 'data_boundary' });
+    return { status: 'denied', reason: 'data_boundary', message: boundaryRefusal };
+  }
+
+  const emailExecution =
+    connector.provider === 'channel' && connector.platform === 'phone'
+      ? await resolvePhoneExecutionContext(deps, input, connector)
+      : await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
   let usable: Awaited<ReturnType<typeof connectorUsable>>;
   try {
     usable = await connectorUsable(deps, connector, input, emailExecution.secretOverride);
@@ -1495,9 +1533,7 @@ async function runConnectorAction(
     attachmentRefs = findAttachmentRefs(executionArgs);
     if (
       attachmentRefs.length > 0 &&
-      (connector.provider === 'pipedream' ||
-        connector.provider === 'composio' ||
-        connector.provider === 'computer')
+      (connector.provider === 'composio' || connector.provider === 'computer')
     ) {
       // These runners take provider-native file inputs. Forwarding the
       // reference would deliver the message without its file.
@@ -1519,17 +1555,19 @@ async function runConnectorAction(
     const signal = AbortSignal.timeout(deadline);
     const withDeadline = <T>(work: Promise<T>) => withTimeout(work, deadline, UPSTREAM_TIMEOUT);
     let result: ExecResult;
-    if (connector.provider === 'pipedream') {
-      result = await withDeadline(
-        runPipedreamAction(deps, input, connector, action.binding, executionSecret, executionArgs),
-      );
-    } else if (connector.provider === 'composio') {
+    if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));
     } else {
       let providerArgs =
         connector.provider === 'channel'
           ? withChannelDefaults(connector.platform ?? '', input.actionPath, executionArgs)
           : executionArgs;
+      // An agent's Slack post: Markdown text → mrkdwn plus rendered blocks,
+      // agent blocks sanitized (channels/slack/outgoing.ts). With or without a session.
+      const unshapedArgs = providerArgs;
+      if (connector.provider === 'channel' && connector.platform === 'slack') {
+        providerArgs = shapeSlackPostArgs(input.actionPath, providerArgs);
+      }
       if (
         connector.provider === 'channel' &&
         connector.platform === 'slack' &&
@@ -1600,6 +1638,22 @@ async function runConnectorAction(
           }),
         );
       result = await runAction();
+      // Slack refused the post's blocks (rendered or the agent's): post the
+      // same text without them, once, so the message still lands. Only a
+      // refusal of the payload proves nothing was posted.
+      if (
+        connector.provider === 'channel' &&
+        connector.platform === 'slack' &&
+        input.actionPath === 'send_message' &&
+        Array.isArray(providerArgs.blocks) &&
+        isSlackBlockRejection(slackError(result.data), providerArgs.blocks)
+      ) {
+        const retry = withoutSlackBlocks(providerArgs, unshapedArgs);
+        if (typeof retry.text === 'string' && retry.text.trim()) {
+          providerArgs = retry;
+          result = await runAction();
+        }
+      }
       // A read of a public channel the bot is not in: join it, then read
       // again, once. The join is its own call through this whole gateway: the
       // write gate (never another workspace's channel), this agent's rules for
@@ -1727,8 +1781,7 @@ async function runConnectorAction(
     const reason =
       credentialRejected +
       teamsReadConsentHint(connector, result) +
-      (attachmentRefs.length > 0 ? redactInlineBytes(upstream) : upstream) +
-      fallbackHint(connector, action.binding);
+      (attachmentRefs.length > 0 ? redactInlineBytes(upstream) : upstream);
     await audit(deps, input, connector, 'error', action.risk, {
       http_status: result.status,
       ...(credentialRejected ? { error_code: CREDENTIAL_REJECTED } : {}),
@@ -1772,7 +1825,7 @@ async function runConnectorAction(
     const reason = isTimeout(e)
       ? `${UPSTREAM_TIMEOUT}: ${fullPath} did not answer within ${callTimeoutMs(deps) / 1000} s. ` +
         'The call may still have run upstream: check its effect before you repeat a write.'
-      : (e as Error).message + fallbackHint(connector, action.binding);
+      : (e as Error).message;
     await audit(deps, input, connector, 'error', action.risk, {
       reason: reason.slice(0, 500),
     });
@@ -1832,51 +1885,6 @@ async function runComputerCall(
   }
   logger.warn(`[connector] ${fullPath} computer call failed: ${outcome.message.slice(0, 500)}`);
   return { status: 'error', reason: outcome.message, binding: 'tunnel' };
-}
-
-/** A Pipedream action or proxy call on the connected account `secret`. */
-async function runPipedreamAction(
-  deps: GatewayDeps,
-  input: CallInput,
-  connector: GatewayConnector,
-  b: ActionBinding,
-  secret: string | null,
-  executionArgs: Record<string, unknown>,
-): Promise<ExecResult> {
-  if (!secret) {
-    throw new Error(
-      'pipedream connector has no connected account (run `kortix connectors connect`)',
-    );
-  }
-  // A session-selected connection gets its own stable Pipedream external-user
-  // identity. The legacy/default connection preserves the existing shared
-  // `${projectId}:${slug}` identity for backwards compatibility.
-  const userId =
-    connector.connectionId && !connector.connectionIsDefault ? connector.connectionId : null;
-  if (b.kind === 'pipedream') {
-    if (!deps.executePipedream) throw new Error('pipedream action runner not wired');
-    return await deps.executePipedream({
-      projectId: input.projectId,
-      connectorSlug: input.connectorSlug,
-      app: b.app,
-      actionKey: b.actionKey,
-      args: executionArgs,
-      accountId: secret, // the resolved binding = Pipedream account id
-      userId,
-    });
-  } else if (b.kind === 'pipedream_proxy') {
-    if (!deps.executePipedreamProxy) throw new Error('pipedream proxy runner not wired');
-    return await deps.executePipedreamProxy({
-      projectId: input.projectId,
-      connectorSlug: input.connectorSlug,
-      app: b.app,
-      args: executionArgs,
-      accountId: secret,
-      userId,
-    });
-  } else {
-    throw new Error(`pipedream connector has unexpected binding kind "${b.kind}"`);
-  }
 }
 
 /** A Composio tool call on the connection's server-owned account and session. */
@@ -2042,7 +2050,7 @@ function mapChannelEnvelope(result: ExecResult): ExecResult {
 
 /**
  * Surface the real upstream cause to the agent: string bodies verbatim (e.g. a
- * Pipedream component error message), structured bodies as a status-prefixed
+ * Composio tool error message), structured bodies as a status-prefixed
  * JSON excerpt — never a bare opaque status code.
  */
 function upstreamReason(result: ExecResult): string {
@@ -2091,8 +2099,6 @@ async function rejectedCredentialAccount(
   } else if (kind?.startsWith('oauth2_')) {
     // OAuth refreshes the token before expiry, so its 401 means the grant was revoked.
     fix = `A project member signs in to account "${label}" again in Connectors.`;
-  } else if (connector.provider === 'pipedream') {
-    fix = `A project member reconnects it: \`kortix connectors connect ${connector.slug}\`.`;
   } else {
     fix = 'A project member replaces or reconnects it in Connectors.';
   }
@@ -2123,18 +2129,6 @@ function teamsReadConsentHint(connector: GatewayConnector, result: ExecResult): 
     'If no update is offered, a Teams admin first publishes the latest app from the Kortix workspace ' +
     '(Connectors → Channels → Microsoft Teams). '
   );
-}
-
-/**
- * Pipedream component runs can fail inside Pipedream's runtime even when the
- * connection is healthy (e.g. components that read $auth fields Connect never
- * hydrates). Every pipedream connector also exposes the proxy-backed `request`
- * tool, which talks straight to the app's API — point the agent at it so one
- * broken component doesn't dead-end the whole connector.
- */
-function fallbackHint(connector: GatewayConnector, binding: ActionBinding): string {
-  if (connector.provider !== 'pipedream' || binding.kind !== 'pipedream') return '';
-  return ` — fallback: the \`${connector.slug}.request\` tool calls the app's API directly and is unaffected by component failures`;
 }
 
 async function audit(

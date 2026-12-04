@@ -10,10 +10,31 @@
  * 12–18 h. Never share, log or persist it: share `public_url` or `web_url`.
  */
 
-import { parseArtifactUrl, type Artifact, type ArtifactListScope } from '@kortix/sdk';
+import { parseArtifactUrl, type Artifact, type ArtifactKind, type ArtifactListScope } from '@kortix/sdk';
 
 /** The scope chips above the list, web's gallery filters in the same order. */
 export const ARTIFACT_SCOPES: readonly ArtifactListScope[] = ['all', 'mine', 'shared', 'pinned'];
+
+/** The Library's kind filter, web's tabs in the same order. A PDF lists under Docs. */
+export const LIBRARY_KINDS = ['all', 'doc', 'slides', 'sheet', 'page', 'app'] as const;
+export type LibraryKind = (typeof LIBRARY_KINDS)[number];
+
+const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page'];
+
+/** What an artifact is: the kind the server sent, else derived as web derives it. */
+export function artifactKind(artifact: Pick<Artifact, 'kind' | 'type' | 'entry'>): ArtifactKind {
+  if (artifact.kind && ARTIFACT_KINDS.includes(artifact.kind)) return artifact.kind;
+  if (artifact.type === 'doc') return 'doc';
+  return (artifact.entry ?? '').toLowerCase().endsWith('.pdf') ? 'pdf' : 'page';
+}
+
+/** Whether an artifact lists under a Library kind filter. */
+export function artifactMatchesKind(artifact: Pick<Artifact, 'kind' | 'type' | 'entry'>, kind: LibraryKind): boolean {
+  if (kind === 'all') return true;
+  if (kind === 'app') return false;
+  const own = artifactKind(artifact);
+  return kind === 'doc' ? own === 'doc' || own === 'pdf' : own === kind;
+}
 
 /**
  * The part of a content URL every page of one artifact lives under: the signed
@@ -31,6 +52,16 @@ export function artifactContentPrefix(viewUrl: string): string | null {
   const match = /^(.*?\/artifacts\/(?:s|p)\/[^/?#]+)(?:\/|$)/.exec(url.pathname);
   if (!match) return null;
   return `${url.origin}${match[1]}/`;
+}
+
+/**
+ * The page a Library row's thumbnail frames: the signed `view_url`. Null when
+ * a thumbnail would draw nothing: a PDF (Android's WebView renders no PDF) or
+ * a URL that is not a content URL. The row then keeps its kind glyph.
+ */
+export function artifactPreviewUrl(artifact: Pick<Artifact, 'kind' | 'type' | 'entry' | 'view_url'>): string | null {
+  if (artifactKind(artifact) === 'pdf') return null;
+  return artifactContentPrefix(artifact.view_url) ? artifact.view_url : null;
 }
 
 export type ArtifactNavigation = 'allow' | 'open-external' | 'block';

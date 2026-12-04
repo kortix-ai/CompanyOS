@@ -57,8 +57,9 @@ import { useProjectSelectorData } from './use-project-selector-data';
  *
  *  - 0 workspaces, 0 invites — "Create a workspace" with the create form on
  *    the page: the name (a suggested one prefilled) and one primary button in
- *    a narrow column, "More options" to `/workspaces/new` for the icon and the
- *    repository, and one quiet line for the person who expected an invite;
+ *    a narrow column, and one quiet line for the person who expected an
+ *    invite. "More options" to `/workspaces/new` shows only on an instance
+ *    without managed git (`InlineCreateForm`);
  *  - invites pending        — the invitations first, each with Join, then
  *    the create action;
  *  - 1+ workspaces          — one flat list, one row per workspace, search
@@ -276,9 +277,9 @@ export function ProjectSelectorView(props: ProjectSelectorViewProps) {
 
 /**
  * Create the first workspace on the chooser itself: the name and one primary
- * button, the width of the field. The icon and the repository source stay on
- * `/workspaces/new` ("More options"); a name-only create is a managed
- * workspace, the same default that page submits.
+ * button, the width of the field. A name-only create is a managed workspace,
+ * the same default `/workspaces/new` submits. "More options" always links to
+ * its Advanced repository choices, carrying the name already entered.
  */
 function InlineCreateForm({ createHref, form }: { createHref: string; form: InlineCreateProps }) {
   const t = useTranslations('workspaces.chooser');
@@ -401,7 +402,7 @@ function InviteRow({
   const role = KNOWN_ROLES.has(invite.initial_role) ? t(`role.${invite.initial_role}`) : null;
 
   return (
-    <li className="bg-popover flex items-center gap-3 border-strong rounded-md px-4 py-3" data-testid="selector-invite">
+    <li className="bg-popover flex items-center gap-3 border rounded-md px-4 py-3" data-testid="selector-invite">
       <EntityAvatar label={title} size="lg" />
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="text-foreground truncate text-sm font-medium">{title}</p>
@@ -453,7 +454,7 @@ function WorkspaceRowLink({
         : t('setupRequired');
     return (
       <li
-        className="bg-popover flex items-center gap-3 border-strong rounded-md px-4 py-2.5"
+        className="bg-popover flex items-center gap-3 border rounded-md px-4 py-2.5"
         data-testid="selector-project"
         data-state={row.state}
       >
@@ -482,7 +483,7 @@ function WorkspaceRowLink({
         href={`/workspaces/${project.project_id}${connectComputer ? '/settings/computer' : ''}`}
         onClick={(event) => onOpen(event, row)}
         data-testid="selector-project"
-        className="group bg-popover hover:bg-hover focus-visible:ring-ring duration-fast flex items-center gap-3 border-strong rounded-md px-4 py-2.5 transition-colors outline-none focus-visible:ring-2"
+        className="group bg-popover hover:bg-hover focus-visible:ring-ring duration-fast flex items-center gap-3 border rounded-md px-4 py-2.5 transition-colors outline-none focus-visible:ring-2"
       >
         <EntityAvatar label={project.name} glyph={project.icon_glyph} emoji={project.icon} size="md" />
         <span className="min-w-0 flex-1 space-y-0.5">

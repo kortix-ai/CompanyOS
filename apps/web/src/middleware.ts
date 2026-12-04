@@ -131,7 +131,6 @@ const PROTECTED_APP_PREFIXES = [
   '/capture',
   '/checkout',
   '/cli',
-  '/connections',
   '/debug',
   // The Add to Discord completion page (/discord/install).
   '/discord',
@@ -173,13 +172,14 @@ const PUBLIC_ROUTES = [
   '/auth/callback',
   '/logout', // Signing OUT must never require signing IN — a protected /logout would be bounced to /auth?redirect=/logout, and the sign-in would land right back here
   '/auth/signup',
+  '/signup', // The explanation before the account; it hands over to /auth
   '/auth/forgot-password',
   '/auth/reset-password',
   '/legal',
   '/api/auth',
   '/share', // Shared content should be public
   '/secret-intake', // Agent-minted secret setup links — token-gated, MUST be openable with no login (e.g. from a Slack link)
-  '/connect', // Agent-minted Pipedream Quick Connect links — token-gated, MUST be openable with no login (distinct from authed /connectors)
+  '/connect', // Agent-minted connector sign-in links (Composio, MCP) — token-gated, MUST be openable with no login (distinct from authed /connectors)
   '/master-login', // Master password admin login
   '/checkout', // Public checkout wrapper for Apple compliance
   '/docs', // Product documentation (Fumadocs) should be public
@@ -734,6 +734,15 @@ export async function middleware(request: NextRequest) {
   // disabled (the bounce target depends on the session). Every other public
   // page is the same for everyone: static HTML, no Supabase round trip, no
   // token refresh. The browser client refreshes its own session.
+  // `/signup` explains Kortix the product before the account. A self-host with
+  // the marketing site off goes straight to sign-in, with the query the link
+  // carried (a return URL, an invite).
+  if (disableLandingPage && pathname === '/signup') {
+    return finalizeEnvironmentAccess(
+      NextResponse.redirect(new URL(`/auth${request.nextUrl.search}`, request.url)),
+    );
+  }
+
   if (isPublicRoute && pathname !== '/' && !(disableLandingPage && isMarketingContent)) {
     return finalizeEnvironmentAccess(rewriteToLocale(cookieLocale()));
   }

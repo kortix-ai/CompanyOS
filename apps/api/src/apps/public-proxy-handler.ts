@@ -182,7 +182,7 @@ export async function proxyRunningApp(
   await recordAppActivity(loaded.app, runtime.runtimeId, new Date());
 
   const replayableRequest = request.method === 'GET' || request.method === 'HEAD';
-  const fetchUpstream = async () => {
+  const sendUpstream = async () => {
     const ingress = await hosting.ingress(runtime.provider as SandboxProviderName, runtime.externalId, 'http', servicePort);
     const upstreamUrl = ingressTargetUrl(ingress, `${url.pathname}${url.search}`);
     return fetch(upstreamUrl, {
@@ -192,6 +192,18 @@ export async function proxyRunningApp(
       redirect: 'manual',
       duplex: 'half',
     } as RequestInit);
+  };
+  // The provider token comes from a 5-minute cache. When the provider edge
+  // itself refuses it (a revoked or re-exposed port), drop it and send a GET
+  // or HEAD once more with a fresh one. A write's body is already spent; it
+  // fails once and the next request gets the fresh token.
+  const fetchUpstream = async () => {
+    const upstream = await sendUpstream();
+    if (!providerEdgeRefusedToken(upstream)) return upstream;
+    hosting.forgetIngress(runtime.externalId, servicePort);
+    if (!replayableRequest) return upstream;
+    await upstream.body?.cancel().catch(() => {});
+    return sendUpstream();
   };
   const recoverProviderRuntime = async (forceProviderStart: boolean) => {
     runtime = await ensureAppRuntimeRunning({
@@ -212,31 +224,61 @@ export async function proxyRunningApp(
   const { upstream, recoveredProvider, starting } = await fetchWithRecovery(
     fetchUpstream, recoverProviderRuntime, startingResponse, () => runtime.provider as SandboxProviderName,
     replayableRequest, coldStart,
+    async () => (await hosting.providerStatus(runtime.provider as SandboxProviderName, runtime.externalId)) === 'stopped',
   );
   if (starting) return starting;
   return respondFromUpstream(request, loaded, runtime, upstream, coldStart || recoveredProvider);
 }
 
-async function fetchWithRecovery(
+/**
+ * A 404 the provider edge answered itself (Platinum marks it with
+ * `x-pt-edge-verdict`: `bad-token`, `port-not-exposed`): the App never saw the
+ * request. An App's own 404 carries no verdict; the edge strips it from guests.
+ */
+export function providerEdgeRefusedToken(upstream: Response): boolean {
+  return upstream.status === 404 && upstream.headers.has('x-pt-edge-verdict');
+}
+
+/** Bounded backoff for dropped connections while a machine is already warm. */
+const WARM_RETRY_DELAYS_MS = [250, 500, 750];
+
+export async function fetchWithRecovery(
   fetchUpstream: () => Promise<Response>,
   recoverProviderRuntime: (force: boolean) => Promise<void>,
   startingResponse: () => Promise<Response>,
   provider: () => SandboxProviderName,
   replayableRequest: boolean,
   coldStart: boolean,
+  providerStopped: () => Promise<boolean> = async () => false,
 ): Promise<{ upstream: Response; recoveredProvider: boolean; starting?: never } | { starting: Response; upstream?: never; recoveredProvider?: never }> {
   let upstream: Response;
   let recoveredProvider = false;
   try {
     upstream = await fetchUpstream();
   } catch {
-    try {
-      await recoverProviderRuntime(false);
-      recoveredProvider = true;
-      if (!replayableRequest) return { starting: await startingResponse() };
-      upstream = await fetchUpstream();
-    } catch {
-      return { starting: await startingResponse() };
+    let retried: Response | null = null;
+    if (!coldStart && replayableRequest) {
+      for (const delay of WARM_RETRY_DELAYS_MS) {
+        await Bun.sleep(delay);
+        retried = await fetchUpstream().catch(() => null);
+        if (retried) break;
+      }
+    }
+    if (retried) {
+      upstream = retried;
+    } else if (!coldStart && !await providerStopped().catch(() => false)) {
+      // A transport failure is not proof of a stopped VM. Do not start a
+      // wake (or clear the activity lease) for a running or unknown machine.
+      return { upstream: Response.json({ error: 'App upstream unavailable', code: 'app_upstream_unavailable' }, { status: 502 }), recoveredProvider: false };
+    } else {
+      try {
+        await recoverProviderRuntime(false);
+        recoveredProvider = true;
+        if (!replayableRequest) return { starting: await startingResponse() };
+        upstream = await fetchUpstream();
+      } catch {
+        return { starting: await startingResponse() };
+      }
     }
   }
 

@@ -10,9 +10,9 @@ import { connectedAsOf, relabelToIdentity, resolveConnectedAs } from '../../conn
 import { composioConnectionMetadata } from '../../connectors/db-deps';
 import { composioMetadataWrite, readRequestingSessionId } from '../../connectors/db-deps-connect';
 import { notifyConnectorSession } from '../../connectors/notify-session';
-import { finalizePipedreamConnectionAuthorization, pipedreamConnectUrl } from '../../connectors/pipedream';
 import { db } from '../../shared/db';
 import { completeConnection, connectConnection } from '../../connectors/connection-status';
+import { assertNoProjectDataBoundary } from '../../accounts/data-boundary-core';
 
 type Connection = NonNullable<Awaited<ReturnType<typeof import('./connection-mutation').loadMutableConnection>>>['connection'];
 
@@ -25,7 +25,12 @@ export function parseRedirects(body: Record<string, unknown>) {
     : undefined;
 }
 
+// Composio runs in the United States: every route that starts or
+// finishes its sign-in comes through these two functions, and each refuses
+// an account inside the EU data boundary before any call to the provider.
+
 export async function startComposioConnect(projectId: string, connectionId: string, connection: Connection, app: string, body: Record<string, unknown>) {
+  await assertNoProjectDataBoundary(projectId, 'connectors');
   const stableUserId = composioUserId(connectionId);
   const metadata = (connection.metadata ?? {}) as Record<string, unknown>;
   const result = await composioConnectUrl({
@@ -48,6 +53,7 @@ export async function startComposioConnect(projectId: string, connectionId: stri
 }
 
 export async function finalizeComposioConnect(projectId: string, connectionId: string, connection: Connection, app: string, actorUserId: string | null = null) {
+  await assertNoProjectDataBoundary(projectId, 'connectors');
   const stableUserId = composioUserId(connectionId);
   const metadata = (connection.metadata ?? {}) as Record<string, unknown>;
   const sessionId = typeof metadata.session_id === 'string' ? metadata.session_id : '';
@@ -84,16 +90,4 @@ export async function finalizeComposioConnect(projectId: string, connectionId: s
     connected: result.connected, accountId: result.connectedAccountId,
     connected_as: connectedAs, ...(label ? { label } : {}),
   };
-}
-
-export async function startPipedreamConnect(projectId: string, connectionId: string, connection: Connection, app: string, body: Record<string, unknown>) {
-  const result = await pipedreamConnectUrl(projectId, connection.connectorAlias, app, connectionId, parseRedirects(body));
-  return { token: result.token, app, connectUrl: result.connectUrl, expiresAt: result.expiresAt };
-}
-
-export async function finalizePipedreamConnect(projectId: string, connectionId: string, connection: Connection, app: string, createdBy: string) {
-  return finalizePipedreamConnectionAuthorization({
-    projectId, slug: connection.connectorAlias, app,
-    connectorId: connection.connectorId, connectionId, createdBy,
-  });
 }

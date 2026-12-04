@@ -2,7 +2,18 @@ import type { FeatureFlagView } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { DEFAULT_EXPERIMENTAL_COPY, ExperimentalTabView, filterFeatures, localizeFeatureFlag } from './experimental-tab';
+import enMessages from '../../../../../../apps/web/translations/en.json';
+
+import {
+  DEFAULT_EXPERIMENTAL_COPY,
+  ExperimentalTabView,
+  FEATURE_FLAG_GROUP_ORDER,
+  FEATURE_FLAG_GROUPS,
+  filterFeatures,
+  groupFeatures,
+  localizeFeatureFlag,
+  sortFeatures,
+} from './experimental-tab';
 
 const betaFeature: FeatureFlagView = {
   key: 'agent_teams',
@@ -62,7 +73,8 @@ describe('ExperimentalTabView', () => {
     // `/workspaces/[id]/admin/feature-flags` and took the name the
     // `CustomizeSection` id has always used.
     expect(out).toContain('Feature flags');
-    expect(out).toContain('Features you can switch on before they are generally available.');
+    // The description is the rail row's catalog copy, whatever its wording.
+    expect(out).toContain(enMessages.settings.rail.items['feature-flags'].description);
   });
 
   test('renders one row per feature with its name and description — and no stability badge', () => {
@@ -79,11 +91,33 @@ describe('ExperimentalTabView', () => {
     expect(out).not.toContain('>Stable<');
   });
 
-  test('rows render in the same order as the features array', () => {
+  test('flags sit under their group heading, A–Z inside it; the warning is said once with the on-count', () => {
+    const goals = { ...betaFeature, key: 'goals', name: 'Alpha Goals', wip: true, enabled: false } as FeatureFlagView;
+    const vault = { ...betaFeature, key: 'agent_vault', name: 'Kortix Vault', enabled: false } as FeatureFlagView;
+    const tabs = { ...betaFeature, key: 'desktop_tabs', name: 'Desktop tabs', enabled: false } as FeatureFlagView;
     const out = renderToStaticMarkup(
-      <ExperimentalTabView features={[betaFeature, experimentalFeature]} />,
+      <ExperimentalTabView features={[experimentalFeature, goals, vault, betaFeature, tabs]} />,
     );
-    expect(out.indexOf('Meta Agent')).toBeLessThan(out.indexOf('Monitors'));
+    const at = (text: string) => out.indexOf(text);
+    expect(at('>Experience<')).toBeLessThan(at('Desktop tabs'));
+    expect(at('Desktop tabs')).toBeLessThan(at('>Agent identity<'));
+    expect(at('>Agent identity<')).toBeLessThan(at('Kortix Vault'));
+    expect(at('Kortix Vault')).toBeLessThan(at('>Automation<'));
+    expect(at('>Automation<')).toBeLessThan(at('Alpha Goals'));
+    expect(at('Alpha Goals')).toBeLessThan(at('Meta Agent'));
+    expect(at('Meta Agent')).toBeLessThan(at('>Other<'));
+    expect(at('>Other<')).toBeLessThan(at('Monitors'));
+    // A group with no flag draws no heading.
+    expect(out).not.toContain('>Platform<');
+    expect(out.split('Not recommended yet').length - 1).toBe(1);
+    expect(out).not.toContain('Work in progress');
+    expect(out).toContain('1 of 5 on');
+  });
+
+  test('each group is a section named by its heading', () => {
+    const out = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} />);
+    expect(out).toContain('<section aria-labelledby="feature-flags-group-automation"');
+    expect(out).toContain('id="feature-flags-group-automation">Automation</span>');
   });
 
   test('a feature switch reflects its enabled state via aria-checked', () => {
@@ -171,21 +205,20 @@ describe('ExperimentalTabView', () => {
     expect(out).not.toContain('Meta Agent');
   });
 
-  test('each row states whether it is a default or a project override', () => {
-    // Ported from `main`'s `feature-flags-view.test.ts`. `overridden` reports
-    // WHETHER the project set a choice, not what the default was.
+  test('only a flag this workspace changed carries an origin line', () => {
+    // `overridden` reports WHETHER the project set a choice, not what the
+    // default was. A flag that follows the default says nothing: its switch
+    // already shows the state.
     const overridden = renderToStaticMarkup(<ExperimentalTabView features={[betaFeature]} />);
     expect(overridden).toContain('Overridden for this workspace');
 
-    const inherited = renderToStaticMarkup(
-      <ExperimentalTabView features={[experimentalFeature]} />,
-    );
-    expect(inherited).toContain('Default off');
-    expect(
-      renderToStaticMarkup(
-        <ExperimentalTabView features={[{ ...experimentalFeature, enabled: true }]} />,
-      ),
-    ).toContain('Default on');
+    for (const enabled of [false, true]) {
+      const inherited = renderToStaticMarkup(
+        <ExperimentalTabView features={[{ ...experimentalFeature, enabled }]} />,
+      );
+      expect(inherited).not.toContain('Default off');
+      expect(inherited).not.toContain('Default on');
+    }
   });
 
   test('an overridden row names the platform default and offers a reset; an inherited row does not', () => {
@@ -220,7 +253,7 @@ describe('ExperimentalTabView', () => {
       const out = renderToStaticMarkup(
         <ExperimentalTabView features={[{ ...betaFeature, enabled, default_enabled: enabled }]} canManage />,
       );
-      expect(out).toContain(label);
+      expect(out).not.toContain(label);
       expect(out).not.toContain('Overridden for this workspace');
       expect(out).not.toContain('Reset to default');
     }
@@ -326,6 +359,46 @@ describe('ExperimentalTabView — search', () => {
   });
 });
 
+describe('sortFeatures', () => {
+  test('name order only, never by on/off, so a flipped switch keeps its row in place', () => {
+    for (const enabled of [false, true]) {
+      expect(sortFeatures([{ ...experimentalFeature, enabled }, betaFeature]).map((f) => f.name)).toEqual([
+        'Meta Agent',
+        'Monitors',
+      ]);
+    }
+  });
+});
+
+describe('groupFeatures', () => {
+  test('groups in page order, flags A–Z inside, empty groups left out', () => {
+    const f = (key: string, name: string) => ({ ...experimentalFeature, key, name }) as FeatureFlagView;
+    const sections = groupFeatures([
+      f('us_region', 'US Region'),
+      f('reminders', 'Loops'),
+      f('agent_rail', 'Agent rail'),
+      f('evals', 'Evals'),
+      f('goals', 'Goals'),
+    ]);
+    expect(sections.map((s) => [s.group, s.features.map((x) => x.name)])).toEqual([
+      ['experience', ['Agent rail']],
+      ['automation', ['Goals', 'Loops']],
+      ['platform', ['Evals', 'US Region']],
+    ]);
+  });
+
+  test('a flag with no group lands in Other, last, so a new flag never hides', () => {
+    const sections = groupFeatures([experimentalFeature, betaFeature]);
+    expect(sections.map((s) => s.group)).toEqual(['automation', 'other']);
+    expect(sections[1]?.features.map((x) => x.key)).toEqual(['monitors']);
+  });
+
+  test('the four product groups each have a flag', () => {
+    const used = new Set(Object.values(FEATURE_FLAG_GROUPS));
+    expect(FEATURE_FLAG_GROUP_ORDER.filter((g) => g !== 'other' && !used.has(g))).toEqual([]);
+  });
+});
+
 describe('filterFeatures', () => {
   const all = [betaFeature, experimentalFeature];
 
@@ -358,12 +431,24 @@ describe('filterFeatures', () => {
 });
 
 describe('localizeFeatureFlag', () => {
+  test('flag copy is read as written, never parsed as ICU: `<command>` is text, not an unclosed tag', () => {
+    const description = 'Give an agent `run: <command>` in kortix.yaml.';
+    const icu = Object.assign(
+      (key: string): string => {
+        throw new Error(`INVALID_MESSAGE: UNCLOSED_TAG (${key})`);
+      },
+      { has: () => true, raw: (key: string) => (key.endsWith('.description') ? description : 'Program agents') },
+    );
+    expect(localizeFeatureFlag(betaFeature, icu)).toMatchObject({ name: 'Program agents', description });
+  });
+
   const messages: Record<string, string> = {
     'flags.agent_teams.name': 'Мета агент',
     'flags.agent_teams.description': 'Координишите сесије агената.',
   };
   const t = Object.assign((key: string) => messages[key] ?? key, {
     has: (key: string) => key in messages,
+    raw: (key: string) => messages[key] ?? key,
   });
 
   test('a flag the catalogs translate gets the translated name and description', () => {

@@ -72,6 +72,19 @@ test('project(id) handle binds the id and hits the right endpoint', async () => 
   expect(last().method).toBe('GET');
 });
 
+test('project(id).events binds the project id: list, emit, types', async () => {
+  const events = kortix.project('PID123').events;
+  await events.list({ after: '77.3', types: ['sales.*'] }).catch(() => undefined);
+  expect(last().url).toContain('/workspaces/PID123/events?after=77.3&type=sales.*');
+  await events.emit({ type: 'deal.stage.changed', data: { stage: 'won' } }).catch(() => undefined);
+  expect(last().method).toBe('POST');
+  expect(last().body).toEqual({ type: 'deal.stage.changed', data: { stage: 'won' } });
+  await events.types().catch(() => undefined);
+  expect(last().url).toContain('/workspaces/PID123/events/types');
+  expect(typeof events.get).toBe('function');
+  expect(typeof events.tail).toBe('function');
+});
+
 test('project(id).apps binds the project id on every capability call', async () => {
   const apps = kortix.project('PID123').apps;
   await apps.token('A1').catch(() => undefined);
@@ -434,6 +447,28 @@ test('project(id).channels covers slack and email', async () => {
 
   await kortix.project('PID123').channels.email.mode();
   expect(last().url).toContain('/workspaces/PID123/channels/email/mode');
+
+  await kortix.project('PID123').channels.health();
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://test.local/workspaces/PID123/channels/health' });
+});
+
+test('project(id).channels.phone binds the project id on every number call', async () => {
+  const phone = kortix.project('PID123').channels.phone;
+  const base = 'http://test.local/workspaces/PID123/channels/phone';
+  await phone.available({ area_code: '415' });
+  expect(last()).toMatchObject({ method: 'GET', url: `${base}/available?area_code=415` });
+  await phone.numbers.list();
+  expect(last()).toMatchObject({ method: 'GET', url: `${base}/numbers` });
+  await phone.numbers.add({ phone_number: '+15550100001', share: 'project' });
+  expect(last()).toMatchObject({
+    method: 'POST',
+    url: `${base}/numbers`,
+    body: { phone_number: '+15550100001', share: 'project' },
+  });
+  await phone.numbers.update('C1', { inbound_calls: 'voicemail' });
+  expect(last()).toMatchObject({ method: 'PATCH', url: `${base}/numbers/C1`, body: { inbound_calls: 'voicemail' } });
+  await phone.numbers.remove('C1');
+  expect(last()).toMatchObject({ method: 'DELETE', url: `${base}/numbers/C1` });
 });
 
 test('project(id).channels.telegram binds the project id on every call', async () => {
@@ -541,7 +576,7 @@ test('kortix.sandboxShares hits /p/share (sandbox-scoped, not project-scoped)', 
 });
 
 // ── wave 4: account-invite lifecycle, resource-grants CRUD, group-grant
-// attach/detach, connector extras (pipedream/policies/oauth), and the
+// attach/detach, connector extras (connect/policies/oauth), and the
 // remaining project-level admin toggles ────────────────────────────────────
 
 test('kortix.accounts covers cancel/resend invite (account-scoped)', async () => {
@@ -644,7 +679,7 @@ test('project(id).claudeSubscription covers status, sign-in, token and disconnec
 
 });
 
-test('project(id).connectors covers credential-mode/sensitive/policies/pipedream', async () => {
+test('project(id).connectors covers credential-mode/sensitive/policies/connect', async () => {
   await kortix.project('PID123').connectors.auth.discover({
     slug: 'hubspot',
     provider: 'postman',
@@ -700,9 +735,6 @@ test('project(id).connectors covers credential-mode/sensitive/policies/pipedream
   expect(last().url).toContain('/connectors/workspaces/PID123/connectors/gmail/policy-sets/readers');
   expect(last().method).toBe('DELETE');
 
-  await kortix.project('PID123').connectors.pipedream.listApps('gmail');
-  expect(last().url).toContain('/connectors/workspaces/PID123/pipedream/apps?q=gmail');
-
   await kortix.project('PID123').connectors.discover.list('notion');
   expect(last().url).toContain('/connectors/workspaces/PID123/discover/connectors?q=notion');
 
@@ -724,11 +756,11 @@ test('project(id).connectors covers credential-mode/sensitive/policies/pipedream
   expect(last().url).toContain('/connectors/workspaces/PID123/discover/install');
   expect(last().method).toBe('POST');
 
-  await kortix.project('PID123').connectors.pipedream.connect('gmail-1');
+  await kortix.project('PID123').connectors.connect('gmail-1');
   expect(last().url).toContain('/connectors/workspaces/PID123/connectors/gmail-1/connect');
   expect(last().method).toBe('POST');
 
-  await kortix.project('PID123').connectors.pipedream.finalize('gmail-1');
+  await kortix.project('PID123').connectors.finalize('gmail-1');
   expect(last().url).toContain('/connectors/workspaces/PID123/connectors/gmail-1/connect/finalize');
   expect(last().method).toBe('POST');
 
@@ -744,6 +776,14 @@ test('project(id).connectors covers credential-mode/sensitive/policies/pipedream
 test('project(id).connectors exposes the connection lifecycle', async () => {
   await kortix.project('PID123').connectors.connections.list();
   expect(last().url).toContain('/workspaces/PID123/connections');
+
+  await kortix.project('PID123').connectors.connections.connect('connection-1');
+  expect(last().url).toBe('http://test.local/workspaces/PID123/connections/connection-1/connect');
+  expect(last().method).toBe('POST');
+
+  await kortix.project('PID123').connectors.connections.finalize('connection-1');
+  expect(last().url).toBe('http://test.local/workspaces/PID123/connections/connection-1/connect/finalize');
+  expect(last().method).toBe('POST');
 
   await kortix.project('PID123').connectors.connections.reconcile({
     connector_alias: 'gmail',
@@ -2045,7 +2085,7 @@ test('the facade carries the connect owner through to both connect surfaces', as
   // The web host and the CLI both pick the owner in the UI and hand it to the
   // facade; if the facade dropped it, every account would be created under the
   // API's default and the "Connect shared account" button would be a lie.
-  await kortix.project('PID123').connectors.pipedream.connect('slack-1', { owner: 'project' });
+  await kortix.project('PID123').connectors.connect('slack-1', { owner: 'project' });
   expect(last().url).toBe(
     'http://test.local/connectors/workspaces/PID123/connectors/slack-1/connect',
   );

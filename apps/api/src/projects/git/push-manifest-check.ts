@@ -13,10 +13,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { logger } from '../../lib/logger';
-import { ensureCommitTrees, ensureStoreObjects, refreshMirror } from './mirror';
+import { ensureCommitTrees, ensureStoreObjects, lsTreeBlobs, refreshMirror } from './mirror';
 import { missingObjectIdsFromGitError } from './object-store';
 import { refDeltaBases } from './pack-ref-deltas';
 import type { GitBackedProject } from './types';
+import { traceGitCall } from '../../lib/git-trace';
 
 /** A push larger than this is not checked: it is forwarded as it is. */
 export const MAX_CHECKED_PUSH_BYTES = 32 * 1024 * 1024;
@@ -41,6 +42,7 @@ function runGitWithInput(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve) => {
     // The quarantine has no promisor remote: a missing object fails by name, never fetches.
+    traceGitCall(args, cwd);
     const child = spawn('git', args, { cwd });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
@@ -80,15 +82,65 @@ async function manifestBlob(
   commit: string,
   candidates: string[],
 ): Promise<{ path: string; blob: string } | null | 'unknown'> {
-  const listed = await quarantineGit(quarantine, ['ls-tree', commit, '--', ...candidates]);
+  // `-z` and literal: the workspace's `manifest_path` is read as named, never quoted, never a pathspec.
+  const listed = await quarantineGit(quarantine, ['--literal-pathspecs', 'ls-tree', '-z', commit, '--', ...candidates]);
   if (listed.exitCode !== 0) return 'unknown';
-  const blobs = new Map<string, string>();
-  for (const line of listed.stdout.split('\n')) {
-    const match = /^\d+ blob ([0-9a-f]{40,64})\t(.+)$/.exec(line);
-    if (match) blobs.set(match[2]!, match[1]!);
-  }
+  const blobs = new Map(lsTreeBlobs(listed.stdout).map((entry) => [entry.path, entry.revision]));
   const path = candidates.find((candidate) => blobs.has(candidate));
   return path ? { path, blob: blobs.get(path)! } : null;
+}
+
+type Quarantine = { path: string; mirror: string };
+
+/**
+ * Index `pack` into a temporary bare repository over the project's mirror,
+ * run `read` there, and remove it. `undecided` when the pack does not index.
+ * Without a pack (a push of commits the upstream already holds) the new tip's
+ * trees are fetched into the mirror instead.
+ */
+async function inQuarantine<T>(
+  project: GitBackedProject,
+  update: { oldSha: string; newSha: string },
+  pack: Uint8Array | null,
+  undecided: T,
+  read: (quarantine: Quarantine) => Promise<T>,
+): Promise<T> {
+  const repoPath = await refreshMirror(project);
+  const path = await mkdtemp(join(tmpdir(), 'kortix-push-check-'));
+  const quarantine = { path, mirror: repoPath };
+  try {
+    const init = await runGitWithInput(['init', '--bare', '--quiet', path], tmpdir(), null);
+    if (init.exitCode !== 0) return undecided;
+    await writeFile(join(path, 'objects', 'info', 'alternates'), `${join(repoPath, 'objects')}\n`);
+    // A thin pack's deltas name bases the client knew the server has: the old tip's trees and files.
+    if (!ZERO_SHA.test(update.oldSha)) await ensureCommitTrees(repoPath, [update.oldSha]).catch(() => {});
+    if (!pack) {
+      await ensureCommitTrees(repoPath, [update.newSha]).catch(() => {});
+      return await read(quarantine);
+    }
+    // The rest of a thin pack's bases: fetched into the mirror by id, so the pack indexes.
+    const bases = refDeltaBases(pack);
+    if (bases && bases.length > 0) await ensureStoreObjects(repoPath, bases).catch(() => {});
+    const indexed = await quarantineGit(quarantine, ['index-pack', '--stdin', '--fix-thin'], pack);
+    if (indexed.exitCode !== 0) {
+      logger.warn('[git-proxy] push check skipped: the pack did not index', {
+        projectId: project.projectId,
+        stderr: indexed.stderr.slice(0, 300),
+      });
+      return undecided;
+    }
+    return await read(quarantine);
+  } finally {
+    await rm(path, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** The paths the push changes on the branch: old tip to new tip, or every path of a new branch. Null when git cannot list them. */
+async function changedPaths(quarantine: Quarantine, update: { oldSha: string; newSha: string }): Promise<string[] | null> {
+  const listed = ZERO_SHA.test(update.oldSha)
+    ? await quarantineGit(quarantine, ['ls-tree', '-r', '-z', '--name-only', update.newSha])
+    : await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', update.oldSha, update.newSha]);
+  return listed.exitCode === 0 ? listed.stdout.split('\0').filter(Boolean) : null;
 }
 
 async function check(
@@ -97,26 +149,7 @@ async function check(
   pack: Uint8Array,
 ): Promise<PushedManifestError | null> {
   const candidates = manifestCandidatePaths(project.manifestPath);
-  const repoPath = await refreshMirror(project);
-  const path = await mkdtemp(join(tmpdir(), 'kortix-push-check-'));
-  const quarantine = { path, mirror: repoPath };
-  try {
-    const init = await runGitWithInput(['init', '--bare', '--quiet', path], tmpdir(), null);
-    if (init.exitCode !== 0) return null;
-    await writeFile(join(path, 'objects', 'info', 'alternates'), `${join(repoPath, 'objects')}\n`);
-    // A thin pack's deltas name bases the client knew the server has: the old tip's trees and files.
-    if (!ZERO_SHA.test(update.oldSha)) await ensureCommitTrees(repoPath, [update.oldSha]).catch(() => {});
-    // The rest of a thin pack's bases: fetched into the mirror by id, so the pack indexes.
-    const bases = refDeltaBases(pack);
-    if (bases && bases.length > 0) await ensureStoreObjects(repoPath, bases).catch(() => {});
-    const indexed = await quarantineGit(quarantine, ['index-pack', '--stdin', '--fix-thin'], pack);
-    if (indexed.exitCode !== 0) {
-      logger.warn('[git-proxy] push manifest check skipped: the pack did not index', {
-        projectId: project.projectId,
-        stderr: indexed.stderr.slice(0, 300),
-      });
-      return null;
-    }
+  return inQuarantine(project, update, pack, null, async (quarantine) => {
     const pushed = await manifestBlob(quarantine, update.newSha, candidates);
     if (pushed === null || pushed === 'unknown') return null;
     if (!ZERO_SHA.test(update.oldSha)) {
@@ -136,8 +169,36 @@ async function check(
       if (err.column !== undefined) error.column = err.column;
       return error;
     }
+  });
+}
+
+/**
+ * The paths a push to a branch changes, read from its pack, or null when the
+ * check cannot decide (the pack does not index, git fails, or
+ * `CHECK_TIMEOUT_MS` passes). A caller that refuses on a path refuses on null too.
+ */
+export async function pushedChangedPaths(
+  project: GitBackedProject,
+  update: { oldSha: string; newSha: string },
+  pack: Uint8Array | null,
+): Promise<string[] | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), CHECK_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      inQuarantine(project, update, pack, null, (quarantine) => changedPaths(quarantine, update)).catch((error) => {
+        logger.warn('[git-proxy] push path check failed', {
+          projectId: project.projectId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return null;
+      }),
+      timeout,
+    ]);
   } finally {
-    await rm(path, { recursive: true, force: true }).catch(() => {});
+    clearTimeout(timer);
   }
 }
 

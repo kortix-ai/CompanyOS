@@ -12,8 +12,9 @@ import { HTTPException } from 'hono/http-exception';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { isManifestSyntaxError } from '@kortix/manifest-schema';
 import { boundedIssues } from './openapi';
-import { ManifestWriteRefusedError } from './projects/surface';
+import { ConfigVolumeUnavailableError, ManifestWriteRefusedError, configVolumeUnavailableBody } from './projects/surface';
 import { BillingError } from './errors';
+import { DataBoundaryError, dataBoundaryFeatureOfDatabaseError, dataBoundaryRefusal } from './accounts/data-boundary';
 import { logger as appLogger } from './lib/logger';
 import { captureException, isSentryIgnoredError } from './lib/sentry';
 import {
@@ -201,6 +202,31 @@ function handleTransientGitMirrorFailure(
       },
       503,
     );
+  }
+  return null;
+}
+
+function handleConfigVolumeUnavailable(err: Error, c: Context, method: string, path: string): Response | null {
+  // A config volume read failed for a reason a retry can outlast: the
+  // provider down or busy, the volume gone, the read deadline passed. The
+  // config store classified it where the read happened
+  // (`ConfigVolumeUnavailableError`, projects/config-source/volume.ts), so
+  // this branch never sees a Drive route's provider error. The answer is the
+  // file routes' answer: 503 `config_volume_unavailable` + Retry-After, a warn
+  // line, no Sentry event.
+  let cause: unknown = err;
+  for (let depth = 0; cause && depth < 5; depth++) {
+    if (cause instanceof ConfigVolumeUnavailableError) {
+      appLogger.warn(`${method} ${path} -> 503 [config_volume_unavailable] ${cause.message.slice(0, 200)}`, {
+        method,
+        path,
+        errorType: 'config_volume_unavailable',
+        gone: cause.gone,
+      });
+      c.header('Retry-After', '10');
+      return c.json(configVolumeUnavailableBody(cause), 503);
+    }
+    cause = (cause as { cause?: unknown }).cause;
   }
   return null;
 }
@@ -749,6 +775,13 @@ function handleUnhandledError(err: Error, c: Context): Response {
   if (err instanceof ManifestWriteRefusedError) {
     return c.json({ error: err.message, code: err.code, ...(err.issues.length > 0 ? boundedIssues(err.issues) : {}) }, 409);
   }
+  // The EU data boundary refused a feature (accounts/data-boundary.ts): a
+  // policy answer the caller can act on, never a server fault.
+  if (err instanceof DataBoundaryError) return c.json(err.body, err.status);
+  // The database write guard refused the row (a write that raced the switch,
+  // or a route without its own check): the same answer.
+  const refusedFeature = dataBoundaryFeatureOfDatabaseError(err);
+  if (refusedFeature) return c.json(dataBoundaryRefusal(refusedFeature), 403);
   if (isManifestSyntaxError(err)) {
     // kortix.yaml is not YAML: a repository state the caller can fix, never a
     // server fault. Routes that read the manifest answer it themselves; this
@@ -787,6 +820,8 @@ function handleUnhandledError(err: Error, c: Context): Response {
   if (disconnected) return disconnected;
   const gitUnavailable = handleTransientGitMirrorFailure(err, c, method, path);
   if (gitUnavailable) return gitUnavailable;
+  const volumeUnavailable = handleConfigVolumeUnavailable(err, c, method, path);
+  if (volumeUnavailable) return volumeUnavailable;
   const pushRejected = handlePushPolicyRejection(err, c, method);
   if (pushRejected) return pushRejected;
   const stateTransition = handleDaytonaStateTransitionConflict(err, c, method, path);

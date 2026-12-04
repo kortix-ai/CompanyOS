@@ -58,10 +58,15 @@ test.describe("37 — A new user lands on create-or-join", () => {
         await expect(page).toHaveURL(/\/workspaces(\?|$)/);
       });
 
-      await test.step("More options is the user's own way to /workspaces/new", async () => {
+      await test.step("More options reaches Advanced with the entered name, even with managed git", async () => {
+        const name = "Harbor Lantern";
+        await page.locator("#selector-workspace-name").fill(name);
+        await expect(page.getByTestId("selector-create")).toBeVisible();
         await page.getByTestId("selector-create-more").click();
         await expect(page).toHaveURL(/\/workspaces\/new(\?|$)/, { timeout: 60_000 });
         await expect(page).not.toHaveURL(/account=/);
+        await expect(page.locator("#workspace-name")).toHaveValue(name);
+        await expect(page.getByTestId("new-workspace-advanced")).toBeVisible();
       });
     } finally {
       const rows = await queryDatabaseRows<{ account_id: string }>(

@@ -56,11 +56,11 @@ import {
 } from './credentials';
 import { recordFinishedComposioAuthorization } from './db-deps-connect';
 import { connectorEgressFetch } from './egress';
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import { CredentialNotSharedError } from './gateway';
 import type { ExecutionRecord, GatewayAction, GatewayConnector, GatewayDeps, HeldApprovalVerdict } from './gateway';
 import { HELD_RUN_CEILING_MS, sealHeldInput } from './held-call-store';
 import { graphToken } from '../channels/teams-auth';
-import { runPipedreamAction, runPipedreamProxy } from './pipedream';
 import type { ConnectorPrincipal } from './router-contract';
 import { closestActionPaths } from './action-suggest';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
@@ -82,6 +82,8 @@ import {
   loadProjectPoliciesFor,
   resolveActiveConnectorConnection,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
+import { accountDataBoundary, dataBoundaryRefusal } from '../accounts/data-boundary';
 
 /**
  * The call path reads connector/project policies and the project's default
@@ -302,6 +304,8 @@ async function channelToken(
     const account = await loadDefaultEmailInboxAccount(projectId);
     return account ? resolveEmailApiKey(await emailOwnKeyForAccount(account)) : null;
   }
+  // A phone call carries its token from the gateway's phone context (gateway.ts), for the account it resolved.
+  if (platform === 'phone') return null;
   if (platform === 'telegram') return loadTelegramBotToken(projectId);
   // The Kortix Discord application's token, for a project with a server installed.
   if (platform === 'discord') return (await loadDiscordInstall(projectId)) && discordConfigured() ? config.DISCORD_BOT_TOKEN : null;
@@ -320,7 +324,8 @@ export function toGatewayConnector(
     label?: string;
     ownerType?: ConnectionOwnerType;
   } | null,
-): GatewayConnector {
+): GatewayConnector | null {
+  if (isRetiredProvider(row.providerType)) return null;
   const { auth, hasAuth: configuredHasAuth } = authOf(row);
   const hasAuth = row.providerType === 'composio'
     ? !composioConnectionIsNoAuth(connection?.metadata)
@@ -444,6 +449,8 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     attachmentStore: connectorAttachmentStore,
     // Spec 2026-09-22 §2.5: an agent session calling a same-project Kortix App.
     appAuthorizationFor: (input) => appAuthorizationForConnectorCall(input),
+    connectorDataBoundaryRefusal: async (accountId) =>
+      (await accountDataBoundary(accountId)) ? dataBoundaryRefusal('connectors').error : null,
     loadConnectorBySlug: async (projectId, slug) => {
       if (canonicalConnectorAlias(slug) === COMPUTER_SLUG) {
         await ensureProjectComputer(projectId, principal.userId);
@@ -457,6 +464,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       const connection = await resolveActiveConnectorConnection(principal, row);
       if (!connection) return null;
       const connector = toGatewayConnector(row, connection);
+      if (!connector) return null;
       if (row.providerType === 'computer') {
         const [machine] = await db
           .select({ tunnelId: connectorConnections.tunnelId })
@@ -636,13 +644,12 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         path: a.path,
         relPath: a.path,
         inputSchema: a.inputSchema ?? null,
-        // Composio and Pipedream store a fallback `write`; the reviewed
-        // classifier decides for them (action-risk.ts).
+        // Composio stores a fallback `write`; the reviewed
+        // classifier decides for it (action-risk.ts).
         risk: unannotatedActionRisk(providerType, {
           path: a.path,
           description: a.description,
           risk: a.risk as Risk,
-          bindingKind: (a.binding as { kind?: string } | null)?.kind ?? null,
         }),
         binding: a.binding as unknown as ActionBinding,
       } satisfies GatewayAction;
@@ -709,6 +716,19 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
           connectionId: connector.connectionId,
         });
         if (credential !== null) return credential;
+        // A Kortix agent-identity account mints its credential on first use (kortix-agent/provision.ts).
+        if (connector.provider === 'mcp') {
+          const [row] = await db
+            .select({ projectId: connectors.projectId, config: connectors.config })
+            .from(connectors)
+            .where(eq(connectors.connectorId, connector.connectorId))
+            .limit(1);
+          const service = row ? kortixAgentServiceForUrl(String((row.config as { url?: unknown } | null)?.url ?? '')) : null;
+          if (row && service) {
+            const { ensureKortixAgentAccount } = await import('./kortix-agent/provision');
+            return ensureKortixAgentAccount({ projectId: row.projectId, connectorId: connector.connectorId, connectionId: connector.connectionId, service });
+          }
+        }
         if (!connector.connectionIsDefault) return null;
       }
       const storedCredential =
@@ -760,6 +780,15 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     },
     resolveEmailCredentialForInbox: async (projectId, inboxId) =>
       resolveEmailApiKey(await emailOwnKeyForInbox(projectId, inboxId)),
+    // Only the account the gateway resolved for this caller (its session binding, `--account`,
+    // the agent's allowlist, the default): never another number of the workspace.
+    phoneActionToken: async (projectId, connectionId, sessionId) => {
+      if (!connectionId) return null;
+      const { loadPhoneNumberAccount } = await import('../channels/phone/numbers');
+      const { mintPhoneActionToken } = await import('../channels/phone/actions');
+      const account = await loadPhoneNumberAccount(projectId, connectionId).catch(() => null);
+      return account ? mintPhoneActionToken({ p: projectId, c: account.connectionId, s: sessionId }) : null;
+    },
     loadPolicies: loadConnectorPoliciesFor,
     loadPolicySet: loadConnectorPolicySetFor,
     loadProjectPolicies: loadProjectPoliciesFor,
@@ -799,10 +828,6 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     isPendingApprovalExecution: isPendingApprovalExecution,
     verifyHeldApproval,
     findOpenHeldExecution,
-    executePipedream: ({ projectId, connectorSlug, app, actionKey, args, accountId, userId }) =>
-      runPipedreamAction(projectId, connectorSlug, app, actionKey, args, accountId, userId),
-    executePipedreamProxy: ({ projectId, connectorSlug, args, accountId, userId }) =>
-      runPipedreamProxy(projectId, connectorSlug, args, accountId, userId),
     // Computer connectors relay to the resolved account's machine through the
     // shared tunnel RPC core (wire permission → relay → audit).
     executeComputerCall,

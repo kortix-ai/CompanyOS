@@ -12,7 +12,7 @@ import { buildSlackInstallUrl, completeSlackOauthInstall } from '../../channels/
 import { slackOauthMode } from '../../channels/slack-oauth-mode';
 import { bindSlackThreadToSession } from '../../channels/slack/binding';
 import { joinSlackChannels } from '../../channels/slack/join';
-import { downloadSlackFile, uploadSlackFile } from '../../channels/slack/file-proxy';
+import { downloadSlackFile, readUploadFiles, uploadSlackFiles } from '../../channels/slack/file-proxy';
 import { provenSlackWorkspaces } from '../../channels/slack/inbound';
 import { SLACK_NOT_LINKED } from '../../connectors/slack-visibility';
 import { slackPrivateWriteRefusal, slackWriteRefusal } from '../../connectors/channel-write-scope';
@@ -54,7 +54,7 @@ export function registerChannelSlackRoutes(): void {
         ...errors(404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -83,7 +83,7 @@ export function registerChannelSlackRoutes(): void {
         ...errors(404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -178,7 +178,7 @@ export function registerChannelSlackRoutes(): void {
         ...errors(400, 403, 404, 503),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -223,10 +223,10 @@ export function registerChannelSlackRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'OK'),
-        ...errors(400, 404, 502),
+        ...errors(400, 403, 404, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -311,7 +311,7 @@ export function registerChannelSlackRoutes(): void {
         ...errors(404),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -358,26 +358,29 @@ export function registerChannelSlackRoutes(): void {
         ...errors(400, 403, 404, 413, 429, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const result = await downloadSlackFile(projectId, c.req.query('url') ?? '', loaded.userId);
       if (!result.ok) return c.json({ error: result.error }, result.status);
       c.header('Content-Type', result.contentType);
-      return c.body(result.body);
+      return c.body(new Uint8Array(result.body));
     },
   );
 
   // POST /v1/projects/:projectId/channels/slack/file/upload
   // Server-side upload proxy: the 3-step external upload, bot token server-side.
-  // Backs `slack send --file` once the token is out of the box.
+  // Backs `slack send --file`. Body: `files: [{filename, content_base64, title?}]`
+  // (1 to 10) or one `filename` + `content_base64`; `comment` and `thread_ts`.
+  // All files post as ONE message. 400: a malformed body. 413: over 80 MB in total.
+  // 502: Slack refused a step.
   projectsApp.openapi(
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/slack/file/upload',
       tags: ['channels'],
-      summary: 'Upload a file to Slack',
+      summary: 'Upload files to Slack in one message',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -385,10 +388,10 @@ export function registerChannelSlackRoutes(): void {
       },
       responses: {
         200: json(z.object({ ok: z.boolean(), files: z.any() }).passthrough(), 'Uploaded'),
-        ...errors(400, 403, 404),
+        ...errors(400, 403, 404, 413, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -408,6 +411,8 @@ export function registerChannelSlackRoutes(): void {
         PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
       );
       const body = await readJsonObject(c);
+      const read = readUploadFiles(body);
+      if (!read.ok) return c.json({ error: read.error }, read.status);
       const threadTs =
         typeof body.thread_ts === 'string'
           ? body.thread_ts
@@ -423,14 +428,13 @@ export function registerChannelSlackRoutes(): void {
       if (refusal) return c.json({ error: refusal.message, reason: SLACK_NOT_LINKED }, 403);
       const privateRefusal = await slackPrivateWriteRefusal(projectId, loaded.userId, body.channel);
       if (privateRefusal) return c.json({ error: privateRefusal.message, reason: privateRefusal.reason }, 403);
-      const result = await uploadSlackFile(projectId, {
+      const result = await uploadSlackFiles(projectId, {
         channel: String(body.channel ?? ''),
-        filename: String(body.filename ?? ''),
-        contentBase64: String(body.content_base64 ?? body.contentBase64 ?? ''),
+        files: read.files,
         comment: typeof body.comment === 'string' ? body.comment : undefined,
         threadTs,
       });
-      if (!result.ok) return c.json({ error: result.error }, result.status as 400 | 404);
+      if (!result.ok) return c.json({ error: result.error }, result.status);
       return c.json({ ok: true, files: result.files });
     },
   );
@@ -461,7 +465,7 @@ export function registerChannelSlackRoutes(): void {
         ...errors(400, 403, 404, 409),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       // Same dual auth as turn-stream: the in-sandbox agent's sandbox token (scoped
       // back to this project) or a project/session-scoped user PAT.

@@ -13,6 +13,37 @@
 // of only behind the routes that also import the module.
 import './subagent-notice';
 
+// The config store seam (Config Volume Plan): the one way to read and write a
+// workspace's config (kortix.yaml and what it imports). Outside projects/, read it
+// through these names, never through the git readers (lint: kortix-api/git-config-read).
+export {
+  ConfigPathInvalidError,
+  ConfigVersionInvalidError,
+  // A config volume read a retry can outlast: every route answers it 503 (http-errors.ts).
+  ConfigVolumeUnavailableError,
+  configVolumeUnavailableBody,
+  rethrowConfigVolumeUnavailable,
+  volumeReadUnavailable,
+  configReaderAt,
+  configSourceFor,
+  configWriterFor,
+  type ConfigGitRefresh,
+  type ConfigManifestAtOptions,
+  type ConfigManifestFile,
+  type ConfigManifestLegacy,
+  type ConfigManifestReadOptions,
+  type ConfigRefReader,
+  type ConfigSource,
+  type ConfigStoreProject,
+  type ConfigWrite,
+  type ConfigWriteResult,
+  type ConfigWriter,
+} from './config-source';
+
+// A config volume at one version (consumed by config-releases: the release of a volume version).
+export { VOLUME_VERSION_ID } from './config-source/volume';
+export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree } from './config-volume';
+
 // Git-proxy public API (consumed by ../git-proxy).
 export {
   withProjectGitAuth,
@@ -22,8 +53,20 @@ export {
   type GitProxyAuth,
 } from './lib/git';
 
+// Auto-merge after a session's push, the tip a session's own accepted push
+// records, and the mark a push by anyone else to a session's branch leaves
+// (consumed by ../git-proxy).
+export { autoMergeAfterPush } from './change-request-automerge';
+export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
+
+// The 7-day expiry of change requests agent sessions opened (consumed by worker/jobs/change-request-expiry).
+export { runChangeRequestExpiryTick } from './change-request-expiry';
+
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
+
+// A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
+export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
 
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
@@ -31,10 +74,17 @@ export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert'
 // Chat (`chat`): a thread's board of the chat's other threads (consumed by the turn-start path).
 export { chatThreadBoardTurn } from './lib/chat-threads';
 export { sessionWhereTurn } from './lib/session-where';
+// The phone channel binds a conversation's session to its number's account.
+export { ensureChannelAccountSessionBinding } from './lib/session-connector-bindings';
 export { messageAddressesOnlyPeople, notifyMessageMentions } from './lib/space-posts';
 export { runSpaceWatcherTick } from './lib/space-watch/wake';
+export { runSpaceMemoryTick } from './lib/space-memory-update/service';
 export { runGoalReconcilerTick } from './goals/reconcile';
 export { sessionSpaceAgents } from './lib/front-thread';
+// Reactions (`channels`): unseen reactions on a thread, for the agent's next turn.
+export { reactionsTurnContext } from './message-reactions/service';
+// Reactions as answers: the yes/no rule a Slack reaction applies to a posted question.
+export { answerIntent, chatReactionMayAnswer, optionForIntent, tappableQuestion } from './message-reactions/service';
 
 // The eval runner's tick (consumed by worker/jobs/eval-runner). Loaded on the
 // first tick, not at import: the runner reaches provisioning and account
@@ -53,6 +103,10 @@ export async function runEvalRunnerTick(now?: Date): Promise<number> {
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
+// Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
+export { botFolderGrantsFor, botMemoryLayer, botSessionFolder, botTurnMemory, parseBotMemoryLayerKey } from './lib/bots/memory';
+export { sweepStaleBotRuns } from './lib/bots/runs';
+
 // Session helpers (consumed by channels and provisioning).
 export {
   buildSessionSandboxEnvVars,
@@ -66,6 +120,7 @@ export {
   createSession,
   startSession,
   continueSession,
+  deleteSession,
   deliverThroughQueue,
   drainSessionLifecycleQueue,
   resolveProjectAutomationActor,
@@ -92,7 +147,11 @@ export {
 export { extractAgents, grantsByAgent, loadProjectAgents } from './agents';
 export { mentionTokens } from './lib/mentions';
 export { resolveAndAuthorizeAgentAs } from './lib/agent-access';
-export { isSpawnAncestor, loadVisibleSession } from './lib/session-visibility';
+export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessionTokenMayMessage } from './lib/session-visibility';
+// The workspace gate of the session routes, for a service that acts on many
+// sessions at once (accounts/data-boundary-sessions.ts).
+export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
+export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 // Does a sandbox's runtime keep a prompt's message id (consumed by the sandbox proxy's wire-id placement).
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';
@@ -180,6 +239,21 @@ export const loadEventPoller = async (): Promise<void> => {
   await import('./trigger-events/mcp-poll');
 };
 
+// A person's Slack channel message as a `slack.message` connector event (consumed by
+// channels/slack/dispatch.ts). Lazy for the same cycle as above.
+export const deliverSlackMessage = async (...args: Parameters<typeof import('./trigger-events/channel-source').slackMessageDeliveries>): Promise<void> => {
+  const [{ CHANNEL_SOURCE_ID, slackMessageDeliveries }, { deliverEvents }] = await Promise.all([
+    import('./trigger-events/channel-source'),
+    import('./trigger-events/deliver'),
+  ]);
+  const deliveries = slackMessageDeliveries(...args);
+  if (deliveries.length) await deliverEvents(CHANNEL_SOURCE_ID, deliveries);
+};
+
+// Emit a workspace event, best effort, with the handler runs it matches (consumed by channels/core/channel-event.ts).
+export const produceWorkspaceEvent: typeof import('./events/producers').produce =
+  async (...args) => (await import('./events/producers')).produce(...args);
+
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';
 
@@ -240,7 +314,7 @@ export { turnOnChannels } from './lib/project-spaces';
 export { recordChannelsReenabled } from './lib/channels-onboarding';
 
 // Author names written into memory files (consumed by ../memory/layers.ts).
-export { resolveUserIdentities } from './lib/user-identity';
+export { resolveSessionOwnerIdentities, resolveUserIdentities } from './lib/user-identity';
 export { readPublicResponse } from './lib/public-response';
 // Shutdown: the Claude sign-ins this task runs (bootstrap.ts).
 export { drainClaudeLogins } from './claude-subscription/flows';
@@ -250,11 +324,14 @@ export { missingClaudeSubscription, sessionModelPin } from './claude-subscriptio
 // The push gate's manifest check (consumed by the git proxy).
 export {
   MAX_CHECKED_PUSH_BYTES,
+  pushedChangedPaths,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
 } from './git/push-manifest-check';
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
-export { ManifestWriteRefusedError } from './manifest-io';
+export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
+export { refusedServedConfigPaths, servedConfigVolumeHead, volumeServedWriteRule } from './lib/config-volume-head';
+export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).
 export {
@@ -290,3 +367,20 @@ export { type DefaultMode, type ProjectPolicySpec, extractProjectPolicies, proje
 
 // One QualiLoop test turn against the real agent (consumed by ../qualiloop).
 export { runQualiloopTurn, QualiloopTurnError } from './qualiloop/turn';
+
+// A session's box onto its agent environment's current `network` (consumed by config-releases/repoint).
+export { applySessionNetworkPolicy } from './lib/session-network-apply';
+
+// The write-time check for a value the sandbox environment cannot carry (consumed by setup-links/public-app).
+export { secretValueWriteRefusalFor } from './lib/secret-env-budget';
+
+// The config import of a workspace (Config Volume Plan P3.2; consumed by
+// admin/config-import-routes.ts and scripts/config-volume-import.ts). Loaded
+// on first use: it reaches the Platinum volume client and the git reader.
+export function loadConfigImport(): Promise<typeof import('./config-volume/import')> {
+  return import('./config-volume/import');
+}
+
+export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
+// Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
+export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';

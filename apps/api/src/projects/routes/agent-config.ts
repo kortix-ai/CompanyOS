@@ -1,3 +1,5 @@
+import { ManifestWriteRefusedError } from '../manifest-io';
+import { grantNewlyHolds } from '../agents/automerge-grant';
 import { configCommitMessage } from '../lib/config-commit-message';
 // Agent-config CRUD — the dashboard "agent builder" surface.
 //
@@ -33,8 +35,10 @@ import { db } from '../../shared/db';
 import { resolveTemplateBySlug } from '../../snapshots/templates';
 import { extractAgents, agentNotDeclaredError, grantsByAgent } from '../agents';
 import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { assertNoGrantEscalation, changedPolicySet } from '../../iam/agent-grant-ceiling';
-import { isRepoFileNotFoundError, readRepoFile } from '../git';
+import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
+import { isRepoFileNotFoundError } from '../git';
+import { configReaderAt, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/branches';
 import { isRemotePushPolicyRejection } from '../git/mirror';
 import {
@@ -52,6 +56,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
+import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit } from '../lib/triggers';
@@ -94,6 +99,10 @@ const AgentBlockSchema = z
   .object({
     enabled: z.boolean().optional(),
     tools: AgentToolsSchema.optional(),
+    // The `environments` entry the agent runs in, or `default` (the Kortix image, open internet).
+    environment: z.string().min(1).max(128).regex(SLUG_RE).optional(),
+    // Deprecated request alias of `environment` from older clients: a template slug is the
+    // environment of the same name. The handler moves it to `environment`.
     sandbox: z.string().min(1).max(128).regex(SLUG_RE).optional(),
     // The agent's space (`agents.<name>.space`). Grouping only.
     // Empty string clears it (the handler drops empties).
@@ -129,6 +138,7 @@ const AgentBlockSchema = z
     // Obsolete (a session never checks out the repository at boot): accepted from
     // older clients and dropped.
     repository_access: z.boolean().optional(),
+    // Obsolete: repos and setup live on the agent's environment (`environments.<name>`). Dropped.
     workspace: z.unknown().optional(),
     // Server-owned; accepted so a GET → PUT round trip keeps working. Only the
     // value already in effect (the block's `prompt_file`) is allowed.
@@ -169,21 +179,33 @@ function pushPolicyRejectedBody(branch: string) {
   };
 }
 
-/** A v3 agent's prompt file text on `branch`, or null when it names none or the file is absent. */
+/**
+ * A v3 agent's prompt file text, read with `reader`, or null when it names
+ * none or the file is absent.
+ */
+async function promptFileText(reader: ConfigRefReader, block: Record<string, unknown> | null): Promise<string | null> {
+  const path = block?.prompt_file;
+  if (typeof path !== 'string') return null;
+  try {
+    return await reader.readFile(path);
+  } catch (err) {
+    if (isRepoFileNotFoundError(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * A v3 agent's prompt file text on `branch`, or null when it names none or the
+ * file is absent. A workspace served from its config volume reads the volume
+ * head (`configReaderAt`).
+ */
 async function readPromptFileV3(
   project: Parameters<typeof withProjectGitAuth>[0] | Awaited<ReturnType<typeof withProjectGitAuth>>,
   branch: string,
   block: Record<string, unknown> | null,
 ): Promise<string | null> {
-  const path = block?.prompt_file;
-  if (typeof path !== 'string') return null;
-  const gitProject = 'gitAuthToken' in project ? project : await withProjectGitAuth(project);
-  try {
-    return await readRepoFile(gitProject, path, branch);
-  } catch (err) {
-    if (isRepoFileNotFoundError(err)) return null;
-    throw err;
-  }
+  if (typeof block?.prompt_file !== 'string') return null;
+  return promptFileText(await configReaderAt(project, branch, { gitAuth: 'eager' }), block);
 }
 
 export function registerAgentConfigRoutes(): void {
@@ -200,7 +222,7 @@ export function registerAgentConfigRoutes(): void {
       request: { params: z.object({ workspaceId: z.string(), agentName: z.string() }) },
       responses: { 200: json(z.any(), 'The agent config block'), ...errors(400, 403, 404, 409) },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -211,15 +233,17 @@ export function registerAgentConfigRoutes(): void {
       // another replica, and the editor must read back what was saved. It proves the default branch
       // with one `ls-remote` and fetches only when it moved. The prompt-file read
       // below then uses that just-proven mirror instead of starting a second
-      // fetch, and one git-auth resolve serves both reads.
+      // fetch. One reader serves both reads: on git one git-auth resolve, and
+      // a workspace served from its config volume resolves none.
       allowStaleMirrorReads();
-      let gitProject;
+      let reader;
       let manifest;
       try {
-        gitProject = await withProjectGitAuth(loaded.row);
-        manifest = await loadManifestForEdit(gitProject);
+        reader = await configReaderAt(loaded.row, loaded.row.defaultBranch, { gitAuth: 'eager' });
+        manifest = await loadManifestForEdit(loaded.row, reader);
       } catch (e) {
         rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
         if (isManifestSyntaxError(e)) {
           // Repair mode: My Kortix runs while kortix.yaml is not YAML, and its
           // config is platform-owned. Every other agent names the error.
@@ -232,6 +256,17 @@ export function registerAgentConfigRoutes(): void {
           400,
         );
       }
+
+      // An agent outside the caller's agent scope answers as an undeclared one,
+      // and the declared list leaves it out (the file routes' rule).
+      const hidden = await hiddenResourcesForRequest({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        projectId,
+        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+        row: loaded.row,
+      });
+      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       const read = readAgentBlockV2(manifest, agentName);
       if (!read.ok) return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
@@ -248,14 +283,18 @@ export function registerAgentConfigRoutes(): void {
       // `agents scope --show` must not exit 0 on a phantom agent
       // (KRTX-2071/KRTX-2535).
       if (read.block === null) {
-        const notDeclared = agentNotDeclaredError(manifest, agentName);
+        const notDeclared = agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false));
         if (notDeclared) return c.json(notDeclared, 404);
       }
 
       // One YAML block holds behavior and grants; the prompt is inline or in `prompt_file`.
       let block: Record<string, unknown> | null = null;
       if (read.block) {
-        const promptText = await readPromptFileV3(gitProject, loaded.row.defaultBranch, read.block).catch(() => null);
+        // A prompt file that cannot be read shows as no prompt, unless the config volume is down: that answers 503.
+        const promptText = await promptFileText(reader, read.block).catch((err: unknown) => {
+          rethrowConfigVolumeUnavailable(err);
+          return null;
+        });
         const view = agentConfigViewV3(read.block, promptText);
         block = { ...view.governance, behavior: view.behavior };
       }
@@ -298,7 +337,7 @@ export function registerAgentConfigRoutes(): void {
         ...errors(400, 403, 404, 409, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
@@ -325,6 +364,8 @@ export function registerAgentConfigRoutes(): void {
         manifest = await loadManifestForEdit(loaded.row);
       } catch (error) {
         rethrowDatabaseError(error);
+        // A config volume outage answers its 503, never "kortix.yaml cannot be read".
+        rethrowConfigVolumeUnavailable(error);
         return c.json(
           { error: (error as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -357,6 +398,7 @@ export function registerAgentConfigRoutes(): void {
                 },
         });
       } catch (error) {
+        if (error instanceof ManifestWriteRefusedError) throw error;
         if (error instanceof GitFileRevisionConflictError) {
           return c.json({ error: error.message }, 409);
         }
@@ -400,7 +442,7 @@ export function registerAgentConfigRoutes(): void {
         ...errors(400, 403, 404, 409, 502),
       },
     }),
-    async (c: any) => {
+    async (c) => {
       const projectId = workspaceIdParam(c);
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -430,8 +472,11 @@ export function registerAgentConfigRoutes(): void {
         file: requestedFile,
         network_egress: _declaredEgress,
         harnesses: _declaredHarnesses,
-        ...governanceRaw
+        workspace: _obsoleteWorkspace,
+        sandbox: legacySandbox,
+        ...governanceFields
       } = parsed.data;
+      const governanceRaw = { ...governanceFields, ...(governanceFields.environment === undefined && legacySandbox !== undefined ? { environment: legacySandbox } : {}) };
       const normalizedGovernance = normalizeRequiredConnectorAliases(governanceRaw);
       if (!normalizedGovernance.ok) {
         return c.json({ error: normalizedGovernance.error, code: 'invalid_body' }, 400);
@@ -450,6 +495,7 @@ export function registerAgentConfigRoutes(): void {
         manifest = await loadManifestForEdit(loaded.row);
       } catch (e) {
         rethrowDatabaseError(e);
+        rethrowConfigVolumeUnavailable(e);
         return c.json(
           { error: (e as Error).message || 'failed to read manifest', code: 'manifest_read' },
           400,
@@ -461,18 +507,32 @@ export function registerAgentConfigRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
-      if (typeof governanceBlock.sandbox === 'string') {
-        try {
-          await resolveTemplateBySlug(await withProjectGitAuth(loaded.row), governanceBlock.sandbox);
-        } catch {
+      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one, as on GET.
+      const hidden = await hiddenResourcesForRequest({
+        userId: loaded.userId,
+        accountId: loaded.row.accountId,
+        projectId,
+        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+        row: loaded.row,
+      });
+      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+
+      if (typeof governanceBlock.environment === 'string') {
+        const declared = manifest.raw.environments as Record<string, unknown> | undefined;
+        // Declared in kortix.yaml, `default`, or a sandbox template made in the dashboard.
+        const known =
+          governanceBlock.environment === 'default' ||
+          Boolean(declared && governanceBlock.environment in declared) ||
+          (await resolveTemplateBySlug(await withProjectGitAuth(loaded.row), governanceBlock.environment).then(() => true, () => false));
+        if (!known) {
           return c.json(
             {
-              error: `Unknown sandbox template "${governanceBlock.sandbox}"`,
+              error: `Unknown environment "${governanceBlock.environment}"`,
               code: 'invalid_config',
               ...boundedIssues([
                 {
-                  path: `agents.${agentName}.sandbox`,
-                  message: 'must name an available project template or "default".',
+                  path: `agents.${agentName}.environment`,
+                  message: `must name an environment declared under \`environments\`, a sandbox template of this workspace, or "default" (the Kortix image).`,
                   severity: 'error',
                 },
               ]),
@@ -514,8 +574,25 @@ export function registerAgentConfigRoutes(): void {
           PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
         );
       }
+      // Moving the agent onto another environment can change what its sandbox reaches: the
+      // permission an environment edit needs (`environments` in change-request-policy.ts).
+      const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
+      if ((writtenBlock?.environment ?? null) !== environmentBefore) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
+      }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
       await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      // `project.config.automerge` lets the agent's change requests merge with
+      // no review where the project flag `change_request_automerge` is on.
+      // A save after which the agent newly holds it (an entry, a group
+      // wildcard, or `*` / `all`) needs a caller, person or agent, who holds
+      // it. A save that leaves what it holds unchanged asks nothing. The rule
+      // runs whatever the flag says: the grant outlives the flag's value.
+      if (
+        grantNewlyHolds(new Map(grantBefore ? [[agentName, grantBefore]] : []), new Map(grantAfter ? [[agentName, grantAfter]] : []), PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
+      ) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
+      }
 
       manifest.raw = edit.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
@@ -550,6 +627,7 @@ export function registerAgentConfigRoutes(): void {
                 },
         });
       } catch (err) {
+        if (err instanceof ManifestWriteRefusedError) throw err;
         if (err instanceof GitFileRevisionConflictError) {
           return c.json({ error: err.message }, 409);
         }

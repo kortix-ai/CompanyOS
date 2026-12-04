@@ -4,6 +4,9 @@ import {
   artifactContentPrefix,
   artifactHttpErrorAction,
   artifactInProject,
+  artifactKind,
+  artifactMatchesKind,
+  artifactPreviewUrl,
   artifactShareUrl,
   artifactsEmptyState,
   decideArtifactNavigation,
@@ -134,5 +137,42 @@ describe('artifactHttpErrorAction', () => {
   test('a second failure, or a server error, shows the error', () => {
     expect(artifactHttpErrorAction(403, true)).toBe('error');
     expect(artifactHttpErrorAction(500, false)).toBe('error');
+  });
+});
+
+describe('artifactKind / artifactMatchesKind', () => {
+  const page = { kind: undefined, type: 'html' as const, entry: 'index.html' };
+  const pdf = { kind: undefined, type: 'html' as const, entry: 'report.PDF' };
+  const doc = { kind: undefined, type: 'doc' as const, entry: 'index.md' };
+  const deck = { kind: 'slides' as const, type: 'html' as const, entry: 'index.html' };
+
+  test('the server kind wins; an older server derives doc, pdf or page', () => {
+    expect(artifactKind(deck)).toBe('slides');
+    expect(artifactKind(doc)).toBe('doc');
+    expect(artifactKind(pdf)).toBe('pdf');
+    expect(artifactKind(page)).toBe('page');
+  });
+
+  test('a PDF lists under Docs; Apps lists no artifact', () => {
+    expect(artifactMatchesKind(pdf, 'doc')).toBe(true);
+    expect(artifactMatchesKind(doc, 'doc')).toBe(true);
+    expect(artifactMatchesKind(page, 'doc')).toBe(false);
+    expect(artifactMatchesKind(deck, 'slides')).toBe(true);
+    expect(artifactMatchesKind(deck, 'all')).toBe(true);
+    expect(artifactMatchesKind(deck, 'app')).toBe(false);
+  });
+});
+
+describe('artifactPreviewUrl', () => {
+  const page = { type: 'html' as const, entry: 'index.html', view_url: VIEW };
+  test('a doc or a page frames its signed view URL', () => {
+    expect(artifactPreviewUrl(page)).toBe(VIEW);
+    expect(artifactPreviewUrl({ ...page, type: 'doc', entry: 'index.md' })).toBe(VIEW);
+  });
+  test('a PDF, or a URL that is not a content URL, keeps the glyph', () => {
+    expect(artifactPreviewUrl({ ...page, entry: 'report.PDF' })).toBeNull();
+    expect(artifactPreviewUrl({ ...page, kind: 'pdf' })).toBeNull();
+    expect(artifactPreviewUrl({ ...page, view_url: 'https://evil.test/index.html' })).toBeNull();
+    expect(artifactPreviewUrl({ ...page, view_url: '' })).toBeNull();
   });
 });

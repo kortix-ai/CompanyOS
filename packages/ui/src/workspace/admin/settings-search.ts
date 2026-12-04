@@ -73,8 +73,8 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     id: 'security-oversight',
     section: 'security',
-    label: 'Admins can open every session',
-    keywords: 'oversight admin view sessions audit',
+    label: 'Admins can open private sessions, channels and folders',
+    keywords: 'oversight admin view sessions channels files folders drive logins chatgpt claude privacy audit',
   },
   {
     id: 'security-active-sessions',
@@ -210,7 +210,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     id: 'connectors-channels',
     section: 'connectors',
     label: 'Channels',
-    keywords: 'slack teams discord telegram email channel',
+    keywords: 'slack teams discord telegram email phone sms text call channel',
     query: { scope: 'channels' },
     find: null,
   },
@@ -342,11 +342,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: 'cost per session spend explorer',
     find: null,
   },
-
-  // Help
-  { id: 'help-roles', section: 'help', label: 'Workspace roles', keywords: 'owner admin member permissions' },
-  { id: 'help-custom-roles', section: 'help', label: 'Custom roles', keywords: 'permissions roles' },
-  { id: 'help-override', section: 'help', label: 'Override rule', keywords: 'deny allow precedence permissions' },
 ];
 
 /** A section the caller may open: its key, label and where its row links. */

@@ -1,4 +1,7 @@
+import { browserBoundVerifier, browserBindingMatches, unboundVerifier } from './oauth2-browser-binding';
+import { assertGitHostingConnectionsUnreferenced } from '../shared/git-hosting-dependency';
 import { createHash } from 'node:crypto';
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import type {
   OAuth2ApplicationInput,
   OAuth2ClientRegistrationInput,
@@ -16,16 +19,18 @@ import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
-import { db } from '../shared/db';
+import { db, withDbTransaction } from '../shared/db';
 import { isUniqueViolation } from '../shared/postgres-errors';
 import { isUuid } from '../shared/validate';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { ConnectionRevokedError, connectionIsEffectiveProjectDefault, upsertConnectionCredential } from './credentials';
 import { failConnection, revokeConnections } from './connection-status';
+import { dynamicClientApplication } from './oauth2-client-application';
 import {
   nativeOAuth2CallbackResponse,
   nativeOAuth2CallbackUrl,
+  nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
 import { takeRequestingSession } from './db-deps-connect';
@@ -47,7 +52,6 @@ import { oauthCompletionRematerializeInput } from './oauth2-rematerialize';
 import { kortixClientApplication, kortixClientHasOneGrantPerAccount, kortixClientIdentity, mcpAppForUrl } from './mcp-apps';
 import { CONNECTED_AS_KEY, connectedAsOf, relabelToIdentity } from './connection-identity';
 import { safeEgressFetch } from '../shared/ssrf-guard';
-import { registerOAuth2Client } from './oauth2-registration';
 import {
   type ProtectedResourceProvider,
   discoverProtectedResourceOAuth2,
@@ -118,8 +122,8 @@ async function rematerializeAfterOAuthCompletion(connectionId: string): Promise<
       .where(eq(connectorConnections.connectionId, connectionId))
       .limit(1);
     if (!row) return;
-    // A sign-in on a Pipedream or Composio connector is a move to Kortix: switch it now.
-    if (row.providerType === 'pipedream' || row.providerType === 'composio') {
+    // A sign-in on a Composio connector is a move to Kortix: switch it now.
+    if (row.providerType === 'composio') {
       const { finishMarkedMove } = await import('./connector-move');
       await finishMarkedMove(connectionId);
       return;
@@ -226,7 +230,7 @@ export function redactOAuth2Application(application: OAuth2ApplicationInput) {
 /**
  * The URL a connector exposes as its protected resource: the MCP server URL,
  * an HTTP connector's base URL, a GraphQL endpoint. Null for providers with no
- * single URL (pipedream, channel, computer, openapi without a server).
+ * single URL (composio, channel, computer, openapi without a server).
  */
 export function connectorProtectedResource(
   providerType: string,
@@ -284,16 +288,22 @@ export async function discoverConnectionOAuth2Resource(
   if (!target) {
     throw new Error('This connector has no server URL to discover authorization from');
   }
+  // Kortix's own agent-identity servers run in this process and have no sign-in:
+  // Kortix mints each account's credential (kortix-agent/provision.ts). Their
+  // name does not resolve in DNS, so a probe could only fail.
+  if (kortixAgentServiceForUrl(target.url)) {
+    throw new Error('This connector needs no sign-in: Kortix creates each account\'s credential');
+  }
   return discoverProtectedResourceOAuth2(
     { resourceUrl: target.url, provider: target.provider },
     runtime,
   );
 }
 
-/** A connection that moves its Pipedream or Composio connector to Kortix signs
+/** A connection that moves its Composio connector to Kortix signs
  *  in to the catalogue app's MCP server (connectors/connector-move.ts). */
 async function connectionMoveTargetUrl(row: { providerType: string; connectionId: string }): Promise<string | null> {
-  if (row.providerType !== 'pipedream' && row.providerType !== 'composio') return null;
+  if (row.providerType !== 'composio') return null;
   const { moveTargetUrlForConnection } = await import('./connector-move');
   return moveTargetUrlForConnection(row.connectionId);
 }
@@ -329,6 +339,7 @@ export async function registerConnectionOAuth2Client(
     identity: ConnectionIdentity;
     registration: OAuth2ClientRegistrationInput;
     callbackUrl: string;
+    clientMetadataUrl: string;
     createdBy: string;
   },
   runtime: OAuth2LifecycleRuntime = {},
@@ -346,40 +357,12 @@ export async function registerConnectionOAuth2Client(
     await saveOAuth2Application(input.identity, application, input.createdBy);
     return application;
   }
-  const issued = await registerOAuth2Client(
-    {
-      registrationEndpoint: registration.registration_endpoint,
-      redirectUri: input.callbackUrl,
-      scopes: registration.scopes,
-      tokenEndpointAuthMethodsSupported: registration.token_endpoint_auth_methods_supported,
-      clientName: registration.client_name,
-    },
+  const application = await dynamicClientApplication(
+    registration,
+    registration.registration_endpoint,
+    { callbackUrl: input.callbackUrl, clientMetadataUrl: input.clientMetadataUrl },
     runtime,
   );
-  const application: OAuth2ApplicationInput = {
-    ...(registration.issuer ? { issuer: registration.issuer } : {}),
-    ...(registration.discovery_url ? { discovery_url: registration.discovery_url } : {}),
-    ...(registration.authorization_url
-      ? { authorization_url: registration.authorization_url }
-      : {}),
-    ...(registration.token_url ? { token_url: registration.token_url } : {}),
-    ...(registration.device_authorization_url
-      ? { device_authorization_url: registration.device_authorization_url }
-      : {}),
-    ...(registration.revocation_url ? { revocation_url: registration.revocation_url } : {}),
-    client_id: issued.client_id,
-    token_endpoint_auth_method: issued.token_endpoint_auth_method,
-    ...(issued.client_secret ? { client_secret: issued.client_secret } : {}),
-    ...(registration.scopes?.length ? { scopes: registration.scopes } : {}),
-    ...(registration.resource ? { resource: registration.resource } : {}),
-    ...(registration.audience ? { audience: registration.audience } : {}),
-    ...(issued.registration_client_uri
-      ? { registration_client_uri: issued.registration_client_uri }
-      : {}),
-    ...(issued.registration_access_token
-      ? { registration_access_token: issued.registration_access_token }
-      : {}),
-  };
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;
 }
@@ -421,7 +404,10 @@ export async function startConnectionSignIn(input: {
     },
   );
   if (!mcpSignInCheck(discovery).one_click) return null;
-  const callbackUrl = nativeOAuth2CallbackUrl('http://localhost:8008/', config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
+  const { callbackUrl, clientMetadataUrl } = nativeOAuth2ClientUrls(
+    'http://localhost:8008/',
+    config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL,
+  );
   const metadata = discovery.metadata ?? {};
   await registerConnectionOAuth2Client({
     identity: input.identity,
@@ -440,6 +426,7 @@ export async function startConnectionSignIn(input: {
       ...(discovery.resource ? { resource: discovery.resource } : {}),
     },
     callbackUrl,
+    clientMetadataUrl,
     createdBy: input.initiatedBy,
   });
   const started = await createAuthorizationCodeSession({
@@ -461,6 +448,7 @@ export async function discoverConfiguredOAuth2Application(
 
 export async function createAuthorizationCodeSession(input: {
   connectionId: string;
+  browserBinding?: string;
   initiatedBy: string;
   callbackUrl: string;
   scopes?: string[];
@@ -481,7 +469,7 @@ export async function createAuthorizationCodeSession(input: {
     initiatedBy: input.initiatedBy,
     flow: 'authorization_code',
     stateHash: request.stateHash,
-    pkceVerifierEnc: encryptProjectSecret(loaded.projectId, request.pkceVerifier),
+    pkceVerifierEnc: encryptProjectSecret(loaded.projectId, browserBoundVerifier(request.pkceVerifier, input.browserBinding)),
     successRedirectUri: input.successRedirectUri,
     errorRedirectUri: input.errorRedirectUri,
     scopes: input.scopes ?? loaded.application.scopes,
@@ -581,6 +569,7 @@ async function recordSignedInIdentity(
 
 export async function completeAuthorizationCodeSession(input: {
   stateHash: string;
+  browserBinding?: string;
   code?: string;
   providerError?: string;
   callbackUrl: string;
@@ -608,6 +597,8 @@ export async function completeAuthorizationCodeSession(input: {
       .limit(1)
       .for('update');
     if (!row) return null;
+    const verifier = row.pkceVerifierEnc ? decryptProjectSecret(row.projectId, row.pkceVerifierEnc) : '';
+    if (!browserBindingMatches(verifier, input.browserBinding)) return null;
     await tx
       .update(connectionOAuthSessions)
       .set({ status: 'consumed', consumedAt: new Date(), updatedAt: new Date() })
@@ -661,7 +652,7 @@ export async function completeAuthorizationCodeSession(input: {
       {
         code: input.code,
         callbackUrl: input.callbackUrl,
-        pkceVerifier: decryptProjectSecret(claimed.projectId, claimed.pkceVerifierEnc),
+        pkceVerifier: unboundVerifier(decryptProjectSecret(claimed.projectId, claimed.pkceVerifierEnc)),
       },
     );
     await upsertConnectionCredential({
@@ -916,6 +907,11 @@ async function anotherConnectionHoldsGrant(connectionId: string, application: OA
  * (`anotherConnectionHoldsGrant`); the account's last connection revokes it.
  */
 export async function revokeConnectionOAuth2(connectionId: string, runtime: OAuth2LifecycleRuntime = {}): Promise<void> {
+  return withDbTransaction(() => revokeConnectionOAuth2Locked(connectionId, runtime));
+}
+
+async function revokeConnectionOAuth2Locked(connectionId: string, runtime: OAuth2LifecycleRuntime): Promise<void> {
+  await assertGitHostingConnectionsUnreferenced(eq(connectorConnections.connectionId, connectionId));
   // An application or a token this server cannot decrypt cannot be revoked
   // upstream. The local credential is still deleted: a revoke must not fail on
   // the state it clears.
@@ -960,7 +956,7 @@ export async function revokeConnectionOAuth2(connectionId: string, runtime: OAut
   await revokeConnections(eq(connectorConnections.connectionId, connectionId));
 }
 
-export async function handleNativeOAuth2Callback(requestUrl: string) {
+export async function handleNativeOAuth2Callback(requestUrl: string, browserBinding?: string) {
   const url = new URL(requestUrl);
   const state = url.searchParams.get('state');
   if (!state || state.length > 1024) {
@@ -972,6 +968,7 @@ export async function handleNativeOAuth2Callback(requestUrl: string) {
   const callback = nativeOAuth2CallbackUrl(requestUrl, config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
   const result = await completeAuthorizationCodeSession({
     stateHash: createHash('sha256').update(state).digest('hex'),
+    browserBinding,
     code: url.searchParams.get('code') ?? undefined,
     providerError: url.searchParams.get('error') ?? undefined,
     callbackUrl: callback,

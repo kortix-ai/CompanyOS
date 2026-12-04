@@ -85,15 +85,21 @@ describe('ProjectSelectorView — create or join', () => {
     expect(html).not.toContain('data-testid="selector-project"');
   });
 
-  test('0 workspaces with the inline form: the name field, a submit button, More options to /workspaces/new', () => {
+  test('0 workspaces with the inline form: the name field, one submit button and a link to Advanced even with managed git', () => {
     const html = render({ inlineCreate: inlineCreate() });
     expect(html).toContain('Create a workspace');
     expect(html).toContain('data-testid="selector-create-form"');
     expect(html).toContain('value="Amber Falcon"');
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*data-testid="selector-create"/);
-    expect(html).toContain('href="/workspaces/new"');
     expect(html).toContain('data-testid="selector-create-more"');
+    expect(html).toContain('href="/workspaces/new"');
     expect(html).toContain('Invited? Open the invite link from your email');
+  });
+
+  test('an instance without managed git keeps More options to /workspaces/new, the GitHub choice', () => {
+    const html = render({ inlineCreate: inlineCreate() });
+    expect(html).toContain('data-testid="selector-create-more"');
+    expect(html).toContain('href="/workspaces/new"');
   });
 
   test('More options shows a busy state while /workspaces/new opens', () => {

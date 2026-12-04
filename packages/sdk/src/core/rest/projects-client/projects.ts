@@ -1,3 +1,4 @@
+import type { WorkspaceGitSource } from './git-hosting';
 // Projects — project CRUD, detail, feature flags, onboarding.
 
 import type { CatalogModel } from '@kortix/llm-catalog';
@@ -124,6 +125,8 @@ export type FeatureFlagKey =
   | 'artifact_comments'
   /** The email channel: a Resend inbox that starts and continues sessions. Experimental, off by default. */
   | 'email_channel'
+  /** The phone channel: a phone number whose texts and calls start and continue sessions, and from which the agent texts and calls. Experimental, off by default. */
+  | 'phone_channel'
   /** Session groups: named folders of the project's sessions that every member shares. Experimental, off by default. */
   | 'session_groups'
   /** @deprecated Graduated 2026-11-24 — Kortix in Chrome: every project's sessions can drive their owner's own Chrome through the extension, wherever the platform offers it. The API sends whether it serves Kortix in Chrome (`KORTIX_CHROME_ENABLED`; off on a self-hosted server), so `useFeatureFlag(id, 'chrome')` reads that. */
@@ -146,12 +149,25 @@ export type FeatureFlagKey =
   | 'desktop_tabs'
   /** Review cards: the Review page's Needs you opens as a swipe deck, one item at a time (right approves, left sends it back with feedback). Client-only, off by default. */
   | 'review_swipe'
-  /** Calendar: a shared calendar of dated items with the people on them and comments, plus the project's scheduled triggers (`kortix calendar`). Experimental, off by default. */
+  /** @deprecated Withdrawn — the calendar was removed (2026-12-04). The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  | 'kortix_bot'
+  /** Agent rail: the rail lists the project and its primary agents; each opens its own sidebar (sessions, Customize). Client-only, off by default. */
+  | 'agent_rail'
+  /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default. On: the API imports the config into the volume, serves files and history from it once it holds a version (`source: 'config_volume'`), and new sessions read their config from it. */
+  | 'config_volume'
+  /** Change-request auto-merge: an agent that holds `project.config.automerge` has its change merged by itself. Operator-only, off by default. On: a request an agent session opens from its own branch merges at create and after each push through the Git proxy, or stays open with `auto_merge.reason`. */
+  | 'change_request_automerge'
+  /** Change-request rules for agent sessions. Operator-only, off by default. On: a request an agent session opens with an invalid kortix.yaml (`422 MANIFEST_INVALID`) or a conflict with its base (`409 MERGE_CONFLICT`) is refused at create; opening again while its request is open updates that request (`200`, `updated: true`); and its request closes after 7 days without activity. */
+  | 'change_request_lifecycle'
+  /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
+  | 'agent_vault'
+  /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
+  | 'agent_payments'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -159,6 +175,7 @@ export type FeatureFlagKey =
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
+  | 'calendar'
   | 'teams'
   | 'review_center'
   | 'agent_principal'
@@ -207,6 +224,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'shared_drives',
   'goals',
   'email_channel',
+  'phone_channel',
   'session_groups',
   'agent_teams',
   'voice_call',
@@ -216,10 +234,16 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'program_agents',
   'evals',
   'desktop_tabs',
-  'calendar',
   'review_swipe',
   'platinum_cache',
   'sidebar_rail',
+  'kortix_bot',
+  'agent_rail',
+  'config_volume',
+  'change_request_automerge',
+  'change_request_lifecycle',
+  'agent_vault',
+  'agent_payments',
 ] as const;
 
 /**
@@ -248,8 +272,9 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (none since `workspace_volume` graduated on 2026-11-23). The
-   * catalog lists one only while it is on, so agents and people can see it.
+   * True for an internal-only flag (`config_volume`, `change_request_automerge`
+   * and `change_request_lifecycle` today). The catalog lists one only while it
+   * is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.
    */
@@ -376,8 +401,14 @@ export interface ProjectConfigSummary {
      *  null when the manifest sets none. Pass it to `agentDisplayName`. */
     title?: string | null;
     description: string | null;
+    /** `kortix.yaml` `agents.<name>.primary`: the agent is shown up front, in
+     *  the sidebar and the composer's agent list. Absent from an older API:
+     *  read `isPrimaryAgent`, which also reads the old `mode: primary`. */
+    primary?: boolean | null;
+    /** @deprecated Replaced by `primary`. The server sends `'primary'` for a
+     *  primary agent so older clients keep working. */
     mode: string | null;
-    /** Internal automation remains registered but is not offered by agent pickers. */
+    /** @deprecated Ignored: `hidden` no longer keeps an agent from any picker. */
     hidden?: boolean;
     /** The agent's `model:` frontmatter (`provider/model`); absent on older
      *  servers, null when it follows the project default. */
@@ -651,8 +682,20 @@ export type CreateWorkspaceRepoInput = CreateProjectRepoInput;
 
 /** @deprecated Use `ProvisionWorkspaceInput`. Kept permanently. */
 export interface ProvisionProjectInput {
+  /** Choose an owned Git repository instead of Kortix managed Git. */
+  git?: WorkspaceGitSource;
   account_id?: string;
   name: string;
+  /**
+   * `'eu'`: a NEW workspace starts inside the EU data boundary. The API turns
+   * the account's switch on before the workspace has any Files or sandbox, so
+   * they are created in the EU (`GET /accounts/:id/data-boundary` reads
+   * `boundary: 'eu'` at once). Honored by `createWorkspace` and by a
+   * provision with `new_workspace`; ignored when the call names an existing
+   * account. Absent or null: off. Any other value answers `400
+   * invalid_data_boundary`.
+   */
+  data_boundary?: 'eu' | null;
   /** Seed the managed repo with the Kortix starter so sessions can boot. */
   seed_starter?: boolean;
   /** Default branch for the newly-created managed repo. Omit to accept the

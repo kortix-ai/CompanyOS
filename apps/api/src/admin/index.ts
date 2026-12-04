@@ -18,6 +18,8 @@ import { requireAdmin } from '../middleware/require-admin';
 import { makeOpenApiApp, json, errors, auth } from '../openapi';
 import { analyticsApp } from './analytics';
 import { creditCodesApp } from './credit-codes';
+import { instanceAdminsApp, registerInstanceAdminsRoutes } from './instance-admins-routes';
+import { configImportApp, registerConfigImportRoutes } from './config-import-routes';
 import { isUuid } from '../shared/validate';
 import { isoValue } from '../shared/cost-values';
 import { readJsonObject } from '../shared/http-body';
@@ -110,6 +112,12 @@ adminApp.use('*', supabaseAuth, requireAdmin);
 adminApp.route('/analytics', analyticsApp);
 // Credit codes: same rule — mounted after the gate, no middleware of its own.
 adminApp.route('/api/credit-codes', creditCodesApp);
+// Instance admins: same rule.
+registerInstanceAdminsRoutes();
+adminApp.route('/api/instance-admins', instanceAdminsApp);
+// The config import (Config Volume Plan P3.2): same rule.
+registerConfigImportRoutes();
+adminApp.route('/api/projects', configImportApp);
 
 // ── List accounts ────────────────────────────────────────────────────────────
 adminApp.openapi(
@@ -483,8 +491,10 @@ adminApp.openapi(
 );
 
 // ── Set a project's feature flag (operator) ─────────────────────────────────
-// The operator lever for internal-only flags (none today; `workspace_volume`
-// graduated on 2026-11-23): Kortix turns them on per project on request.
+// The operator lever for internal-only flags (`config_volume`,
+// `change_request_automerge` and `change_request_lifecycle`; `workspace_volume`
+// graduated on 2026-11-23):
+// Kortix turns them on per project on request.
 // `PATCH /v1/projects/:id/features` refuses those flags for everyone but a
 // platform operator, and this route needs no project membership. Any flag key
 // works here. Audited on the project.
@@ -1527,7 +1537,13 @@ adminApp.openapi(
     const { allocateRuntimeOnOpen } = await import('../projects/session-open');
     await allocateRuntimeOnOpen(
       { row: proj as any, userId: sess.createdBy ?? '' },
-      { sandboxProvider: target, baseRef: sess.baseRef, agentName: sess.agentName },
+      {
+        sandboxProvider: target,
+        baseRef: sess.baseRef,
+        agentName: sess.agentName,
+        metadata: (sess.metadata ?? null) as Record<string, unknown> | null,
+        createdBy: sess.createdBy,
+      },
       sess.projectId, sessionId,
     );
     const { recordProviderEvent } = await import('../platform/services/provider-events');

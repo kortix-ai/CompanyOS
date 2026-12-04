@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 /**
  * Platinum sandbox provider.
  *
@@ -59,7 +60,7 @@ import { SANDBOX_VERSION, config } from '../../config';
 import { currentInstanceId } from '../../projects/instance-scope';
 import { isOpencodePort } from '../../shared/opencode-ports';
 import { logger } from '../../lib/logger';
-import { platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
+import { platinumFetch, platinumJson, platinumJsonResponse, type PlatinumHttpError } from '../../shared/platinum';
 import { isPlatinumNotRunningVerdict } from '../../shared/platinum-not-running';
 import { sandboxFrontendBaseUrl } from '../sandbox-frontend-url';
 import { serviceKeyForExternalId } from '../service-key';
@@ -73,14 +74,18 @@ import type {
   ResolvedEndpoint,
   ResolvedSandboxIngress,
   SandboxIngressRequest,
+  BlockedConnection,
+  SandboxNetworkPolicy,
   SandboxProvider,
   SandboxStartOptions,
+  SandboxStopOptions,
   SandboxStatus,
 } from './contract';
 import {
   SandboxTemplateNotFoundError,
   SnapshotStillBuildingError,
   assertWorkloadCredential,
+  platinumNetworkBody,
   sandboxWorkloadType,
 } from './contract';
 import { providerAutoStopBackstopMinutes } from './contract';
@@ -688,7 +693,10 @@ export class PlatinumProvider implements SandboxProvider {
       // The sandbox template's `residential_proxy` (platform/services/residential-proxy.ts).
       // Platinum answers 400 residential_proxy_unavailable when it has no
       // residential provider; the session then does not start.
-      ...(opts.residentialProxy ? { network: { residential_proxy: opts.residentialProxy } } : {}),
+      // The agent environment's `network` (platform/services/session-network.ts): Platinum applies
+      // it on the host before the guest's first packet. `allow_out` beats `deny_out`, so an allow
+      // list goes with `deny_out: ["0.0.0.0/0"]`.
+      ...(opts.residentialProxy || opts.network ? { network: platinumNetworkBody(opts) } : {}),
       // Database + instance ownership. The versioned marker also excludes
       // these boxes from older clients' environment-wide orphan sweeps.
       metadata: {
@@ -1252,6 +1260,84 @@ export class PlatinumProvider implements SandboxProvider {
     };
   }
 
+  /**
+   * `GET /v1/sandboxes/:id/files` through the in-VM agent: no shell needed in
+   * the image. A tail read stats the file first, then reads its last bytes
+   * (`offset`/`limit`). A `/proc` file reports size 0, so it is read whole.
+   */
+  async readGuestFile(externalId: string, path: string, opts: { tailBytes?: number } = {}): Promise<string | null> {
+    const query = new URLSearchParams({ path });
+    if (opts.tailBytes && opts.tailBytes > 0) {
+      const stat = await platinumFetch(`/v1/sandboxes/${externalId}/files/stat?${new URLSearchParams({ path })}`, {
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (stat.status === 404) return null;
+      if (!stat.ok) throw new Error(`Platinum stat ${path} returned ${stat.status}: ${(await stat.text()).slice(0, 200)}`);
+      const size = Number(((await stat.json()) as { size?: number }).size ?? 0);
+      if (size > opts.tailBytes) {
+        query.set('offset', String(size - opts.tailBytes));
+        query.set('limit', String(opts.tailBytes));
+      }
+    }
+    const response = await platinumFetch(`/v1/sandboxes/${externalId}/files?${query}`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Platinum read ${path} returned ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    return response.text();
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/network` replaces the whole policy. A running box
+   * applies it on the host in under a second; a stopped box stores it for its
+   * next start (`202`/`pending`). A Platinum that predates stopped-box policies
+   * answers `409 sandbox_not_running`, reported as `not-running`.
+   */
+  async updateNetwork(externalId: string, policy: SandboxNetworkPolicy): Promise<'applied' | 'stored' | 'not-running'> {
+    try {
+      const { status, body } = await platinumJsonResponse<{ pending?: boolean; applied_at?: string | null }>(`/v1/sandboxes/${externalId}/network`, {
+        method: 'POST',
+        body: JSON.stringify(platinumNetworkBody(policy)),
+      });
+      return status === 202 || body.pending === true ? 'stored' : 'applied';
+    } catch (err) {
+      // `PlatinumSandboxNotRunningError` (409 `sandbox_not_running`), matched by name: this module
+      // takes only the request helpers from shared/platinum.
+      if ((err as Error | undefined)?.name === 'PlatinumSandboxNotRunningError') return 'not-running';
+      throw err;
+    }
+  }
+
+  /**
+   * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
+   * refused destinations, newest kept, never a path, header or body. Null on a
+   * Platinum that predates it (404) or a host that does not record it.
+   */
+  async getBlockedConnections(externalId: string): Promise<BlockedConnection[] | null> {
+    try {
+      const body = await platinumJson<{ reason?: string; entries?: Array<Record<string, unknown>> }>(`/v1/sandboxes/${externalId}/network/blocked`);
+      if (body.reason === 'host_unsupported') return null;
+      return (body.entries ?? [])
+        .map((entry) => {
+          const destination = typeof entry.destination === 'string' ? entry.destination : '';
+          const isAddress = isIP(destination) !== 0;
+          return {
+            host: destination && !isAddress ? destination : null,
+            address: isAddress ? destination : null,
+            port: typeof entry.port === 'number' ? entry.port : null,
+            protocol: typeof entry.protocol === 'string' ? entry.protocol : typeof entry.via === 'string' ? entry.via : 'tcp',
+            count: typeof entry.count === 'number' ? entry.count : 1,
+            firstSeen: String(entry.first_seen ?? ''),
+            lastSeen: String(entry.last_seen ?? ''),
+          };
+        })
+        .sort((a, b) => (a.lastSeen < b.lastSeen ? 1 : a.lastSeen > b.lastSeen ? -1 : 0));
+    } catch (err) {
+      if ((err as PlatinumHttpError | undefined)?.status === 404) return null;
+      throw err;
+    }
+  }
+
   async renewLifecycle(externalId: string): Promise<void> {
     // Platinum resets last_activity_at before dispatching every /exec request.
     // One bounded no-op therefore renews its native idle timer without changing
@@ -1290,14 +1376,19 @@ export class PlatinumProvider implements SandboxProvider {
    * NEXT pass retries the same box — never a false "stopped" for a VM that is
    * still on.
    */
-  async stop(externalId: string): Promise<void> {
+  async stop(externalId: string, opts: SandboxStopOptions = {}): Promise<void> {
     // Auto-resume off BEFORE the stop: Platinum resumed a box on a stray request
     // 1.3 s after `stop.done`, with its row already stopped and its token dead.
     await disableAutoResume(
       externalId,
       await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(() => null),
     );
-    await platinumJson(`/v1/sandboxes/${externalId}/stop`, { method: 'POST' });
+    await platinumJson(
+      `/v1/sandboxes/${externalId}/stop`,
+      opts.discardMemory
+        ? { method: 'POST', body: JSON.stringify({ memory: 'discard' }) }
+        : { method: 'POST' },
+    );
     const deadlineMs = stopConfirmDeadlineMs();
     const pollMs = stopConfirmPollMs();
     const deadline = Date.now() + deadlineMs;

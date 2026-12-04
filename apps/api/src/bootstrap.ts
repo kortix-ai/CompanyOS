@@ -3,7 +3,6 @@ import { config } from './config';
 import { captureException, flushSentry } from './lib/sentry';
 import { initModelPricing, stopModelPricing } from './router/config/model-pricing';
 import { runtimeModelCatalog } from './llm-gateway/models/runtime-catalog';
-import { warmPipedreamCatalog } from './connectors/pipedream';
 import { runtimeAssetsManifest, warmRuntimeChunkIndex } from './runtime-assets/manifest';
 import { shutdownAuditEvents } from './shared/audit';
 import { primeComposioTransientClassifier } from './shared/composio-transient';
@@ -206,6 +205,26 @@ async function startReplicaServices(kind: ProcessKind) {
   // Warm the maintenance config, so a fresh pod serves the stored config from
   // request #1, not the cold-cache default.
   await maintenanceSetting.refresh().catch(() => {});
+  // The phone channel's Telnyx account: its webhooks follow KORTIX_URL (a local tunnel moves on
+  // every start), and a self-hosted server configured with a key only sets up its own profile and app.
+  if (serving && config.TELNYX_API_KEY && config.KORTIX_URL) {
+    void import('./channels/phone/telnyx-api')
+      .then((m) => m.ensureManagedTelnyxAccount(config.KORTIX_URL!))
+      .then((changed) => {
+        if (changed.length) appLogger.info('[phone] Telnyx webhooks now point at this API', { changed });
+      })
+      .catch((err) => appLogger.warn('[phone] Telnyx webhook targets not checked', { error: err instanceof Error ? err.message : String(err) }));
+  }
+  // Workspaces' own Telnyx accounts follow the same URL (channels/phone/numbers.ts).
+  if (serving && config.KORTIX_URL) {
+    const url = `${config.KORTIX_URL.replace(/\/+$/, '')}/v1/webhooks/phone/telnyx`;
+    void import('./channels/phone/numbers')
+      .then((m) => m.pointOwnTelnyxAccounts(url))
+      .then((changed) => {
+        if (changed) appLogger.info('[phone] own Telnyx accounts now point at this API', { accounts: changed });
+      })
+      .catch((err) => appLogger.warn('[phone] own Telnyx accounts not checked', { error: err instanceof Error ? err.message : String(err) }));
+  }
   // The durable job queue (Capture ingest, held connector calls): every web process runs jobs.
   if (serving && (config.KORTIX_WORKERS_ENABLED || config.KORTIX_JOB_WORKER_ENABLED)) startJobWorker();
   if (config.KORTIX_WORKERS_ENABLED) {
@@ -293,12 +312,6 @@ export async function bootServices(kind: ProcessKind = 'api') {
     { eligible },
   );
   if (kind === 'worker') return;
-  // Build the Pipedream catalogue index in the background. Deliberately NOT
-  // awaited: the crawl is ~33 requests / ~48s, and readiness must not wait on
-  // a third party. Until it lands, the catalogue routes answer from the live
-  // paged API (`indexReady: false`), so a cold pod serves correct results the
-  // whole time — just without category facets.
-  if (config.KORTIX_WORKERS_ENABLED) warmPipedreamCatalog();
   // Hash the sandbox runtime binaries off the request path.
   //
   // `/v1/runtime-assets/manifest` sha256s the CLI (~104 MB) and the agent

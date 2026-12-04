@@ -165,11 +165,7 @@ export const SECRET_DEFS: SecretDef[] = [
 
   // Connectors
   { key: 'COMPOSIO_API_KEY', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_CLIENT_ID', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_CLIENT_SECRET', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_PROJECT_ID', category: 'connectors', kind: 'operator', required: false },
   { key: 'POSTMAN_API_KEY', category: 'connectors', kind: 'operator', required: false },
-  { key: 'PIPEDREAM_WEBHOOK_SECRET', category: 'connectors', kind: 'operator', required: false },
   // JSON: Kortix's own OAuth clients for MCP catalogue apps without dynamic
   // client registration (apps/api/src/connectors/mcp-apps.ts).
   { key: 'KORTIX_OAUTH_CLIENTS', category: 'connectors', kind: 'operator', required: false },
@@ -256,13 +252,8 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   SUPABASE_SERVICE_ROLE_KEY: ['supabase-kong', 'supabase-realtime', 'supabase-storage', 'supabase-meta', 'supabase-functions', 'kortix-api'],
   DASHBOARD_USERNAME: ['supabase-kong'],
   DASHBOARD_PASSWORD: ['supabase-kong'],
-  // `kortix-api` too: the API's object store writes config archives through
-  // Supabase Storage's S3 protocol endpoint with this pair
-  // (assets/kortix-compose.yml, KORTIX_CONFIG_ARCHIVE_S3_*). A rotation that
-  // restarted only `supabase-storage` would leave the API signing with the
-  // old pair.
-  S3_PROTOCOL_ACCESS_KEY_ID: ['supabase-storage', 'kortix-api'],
-  S3_PROTOCOL_ACCESS_KEY_SECRET: ['supabase-storage', 'kortix-api'],
+  S3_PROTOCOL_ACCESS_KEY_ID: ['supabase-storage'],
+  S3_PROTOCOL_ACCESS_KEY_SECRET: ['supabase-storage'],
   CAPTURE_STORE_ROOT_USER: ['capture-store', 'kortix-api'],
   CAPTURE_STORE_ROOT_PASSWORD: ['capture-store', 'kortix-api'],
   // External Capture store config is read by the API only (via env_file).
@@ -330,12 +321,7 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
 
   // Connectors
   COMPOSIO_API_KEY: ['kortix-api'],
-  PIPEDREAM_CLIENT_ID: ['kortix-api'],
-  PIPEDREAM_CLIENT_SECRET: ['kortix-api'],
-  PIPEDREAM_PROJECT_ID: ['kortix-api'],
   POSTMAN_API_KEY: ['kortix-api'],
-  PIPEDREAM_ENVIRONMENT: ['kortix-api'],
-  PIPEDREAM_WEBHOOK_SECRET: ['kortix-api'],
   KORTIX_OAUTH_CLIENTS: ['kortix-api'],
   KORTIX_OAUTH_CALLBACK_ORIGIN: ['kortix-api'],
 
@@ -355,7 +341,13 @@ export const KEY_SERVICE_MAP: Record<string, readonly string[]> = {
   // addresses, the frontend's runtime config, the API's links/CORS/callbacks,
   // the gateway, and GoTrue's SITE_URL/API_EXTERNAL_URL. `domain move` sets
   // these keys together (see selfHostDomain in commands/self-host.ts).
-  KORTIX_DOMAIN: ['caddy', 'frontend', 'kortix-api', 'llm-gateway', 'supabase-auth'],
+  // KORTIX_DOMAIN also derives SUPABASE_PUBLIC_URL, which Storage
+  // (STORAGE_PUBLIC_URL: its upload links and the host it verifies S3
+  // signatures against), Studio and Functions read at container start.
+  KORTIX_DOMAIN: [
+    'caddy', 'frontend', 'kortix-api', 'llm-gateway', 'supabase-auth',
+    'supabase-functions', 'supabase-storage', 'supabase-studio',
+  ],
   KORTIX_API_DOMAIN: ['caddy', 'frontend', 'kortix-api', 'llm-gateway', 'supabase-auth'],
   KORTIX_ACME_EMAIL: ['caddy'],
   // Alias hosts: Caddy serves them, the frontend and API build URLs on them.

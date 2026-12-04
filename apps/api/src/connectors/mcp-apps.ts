@@ -2,7 +2,7 @@
  * The Kortix MCP app catalogue.
  *
  * Every app here is a remote MCP server that its vendor runs. Kortix connects
- * to it directly, as an `mcp` connector: no Composio, no Pipedream. Sign-in is
+ * to it directly, as an `mcp` connector: no Composio. Sign-in is
  * one of two kinds:
  *
  *   dcr            The vendor's authorization server registers Kortix on the
@@ -20,9 +20,11 @@
  * through Kortix's Google client.
  *
  * Endpoints and sign-in kinds were verified with a live probe on 2026-10-18
- * (unauthenticated `initialize` → 401 + RFC 9728/8414 metadata). Icons are
- * generated from simple-icons (CC0) into `apps/web/public/connector-icons/`;
- * the marks belong to their owners.
+ * (unauthenticated `initialize` → 401 + RFC 9728/8414 metadata). Icons in
+ * `apps/web/public/connector-icons/` are each app's own logo in its own
+ * colours, the same files the landing page draws; an app with no such file
+ * yet keeps a simple-icons (CC0) glyph on its brand colour. The marks belong
+ * to their owners.
  */
 import type { OAuth2ApplicationInput } from '@kortix/api-contract';
 import { CHANNEL_PLATFORM_IDS, CHANNELS } from '@kortix/shared/channel-descriptors';
@@ -30,7 +32,9 @@ import { composioVisibleToolkits, publicToolkit } from './composio-catalog-searc
 import { connectorIdentity } from './catalog-install';
 import { appNameKey } from './connect-direct-twins';
 import { googleMcpUrl } from './google/host';
+import { kortixAgentMcpUrl } from './kortix-agent/host';
 import { kortixOAuthClients } from './kortix-oauth-clients';
+import { closedRegistrationVendorForMcpUrl } from './oauth2-closed-registration';
 import {
   type ComposioCatalogCard,
   type ConnectorCatalogItem,
@@ -76,8 +80,11 @@ export interface McpApp {
   categories: string[];
   /** The MCP endpoint (Streamable HTTP). */
   url: string;
-  /** `apps/web/public/connector-icons/<slug>.svg` exists. */
-  icon: boolean;
+  /**
+   * `true`: `apps/web/public/connector-icons/<slug>.svg` exists. A string names
+   * another file there: a Kortix-built server's mark (`vault`).
+   */
+  icon: boolean | string;
   auth: { kind: 'dcr' } | { kind: 'none' } | KortixClientAuth;
   /**
    * What a sign-in lets agents do, in plain words, written from `auth.scopes`.
@@ -141,6 +148,16 @@ export const MCP_APPS: readonly McpApp[] = [
   { slug: 'vercel', name: 'Vercel', description: 'Projects, deployments and logs.', domain: 'vercel.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.vercel.com', icon: true, auth: DCR },
   { slug: 'deepwiki', name: 'DeepWiki', description: 'Ask about any public GitHub repository.', domain: 'deepwiki.com', categories: ['developer-tools'], url: 'https://mcp.deepwiki.com/mcp', icon: false, auth: NONE },
   { slug: 'context7', name: 'Context7', description: 'Up-to-date docs for libraries and frameworks.', domain: 'context7.com', categories: ['developer-tools'], url: 'https://mcp.context7.com/mcp', icon: false, auth: NONE },
+  // Kortix's agent-identity servers (./kortix-agent): served in-process, no sign-in;
+  // Kortix mints each account's credential. The URLs never reach the network.
+  {
+    slug: 'kortix_vault', name: 'Kortix Vault', description: 'A password manager and authenticator for agents, like 1Password: logins, passwords, two-factor (2FA, MFA, TOTP) keys, recovery codes and secure notes, one private vault per agent.', domain: 'vault.kortix', categories: ['security'], url: kortixAgentMcpUrl('vault'), icon: 'vault', auth: NONE,
+    access: 'Store logins, passwords, two-factor (TOTP) keys, recovery codes and secure notes for the sites an agent signs in to, one private vault per agent, encrypted in Kortix. The agent reads a password or a code only when it signs in.',
+  },
+  {
+    slug: 'kortix_payments', name: 'Kortix Agentic Payments', description: 'Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress.', domain: 'payments.kortix', categories: ['finance'], url: kortixAgentMcpUrl('payments'), icon: 'payments', auth: NONE,
+    access: 'Read the cards in the wallets people share with the agent (number, expiry, CVC, billing address) and their notes, to pay at checkouts. Each wallet is an account, encrypted in Kortix and shared like any account; the agent reads a card number only when it pays.',
+  },
   { slug: 'cloudflare', name: 'Cloudflare', description: 'Accounts, Workers and DNS.', domain: 'cloudflare.com', categories: ['developer-tools', 'hosting'], url: 'https://mcp.cloudflare.com/mcp', icon: true, auth: DCR },
   // Kortix's own Google MCP servers (./google): Composio-compatible tools over
   // Google's REST APIs, served in-process. The URLs never reach the network.
@@ -205,8 +222,13 @@ export const MCP_APPS: readonly McpApp[] = [
 
 export { kortixOAuthClients };
 
-/** An app is usable when it needs no client of Kortix's, or that client is configured. */
+/**
+ * An app is usable when it needs no client of Kortix's, or that client is
+ * configured, and its vendor lets Kortix sign in (Figma registers only MCP
+ * clients it approved: oauth2-closed-registration.ts).
+ */
 export function mcpAppAvailable(app: McpApp, clients = kortixOAuthClients()): boolean {
+  if (closedRegistrationVendorForMcpUrl(app.url)) return false;
   return app.auth.kind !== 'kortix_client' || clients.has(app.auth.client);
 }
 
@@ -303,6 +325,7 @@ export function kortixClientIdentity(
 const POPULAR = ['gmail', 'google_calendar', 'slack', 'github', 'notion', 'linear', 'google_drive', 'hubspot', 'atlassian', 'figma', 'airtable', 'stripe'];
 
 export function mcpAppIcon(app: McpApp): string | null {
+  if (typeof app.icon === 'string') return `/connector-icons/${app.icon}.svg`;
   return app.icon ? `/connector-icons/${app.slug}.svg` : null;
 }
 

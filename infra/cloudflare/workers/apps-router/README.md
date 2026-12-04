@@ -42,6 +42,46 @@ Limits:
   the API; it is not built.
 - A deploy needs no purge: a changed file gets a new hashed name.
 
+## Retry while an App is starting
+
+A browser page load asks for many files at once (Documenso: about 200). The
+API's App proxy answers part of such a burst with `app_starting` (`202`, or
+`503` to a browser sub-resource) even while the App's machine runs. A browser
+does not retry a failed module script, so the page stays broken until a reload.
+Measured 2026-12-03 on a public prod App: 92 of 206 requests of one fresh page
+load failed, and 3 of 80 parallel `curl` requests.
+
+Platinum refuses part of a burst too: its control plane looks up the preview
+token in `token_revocations` for every request, with a 2 s timeout, and answers
+`503` with `x-pt-edge-verdict: revocation-unavailable` when the lookup is slow.
+Its host edge answers `503` with `x-pt-edge-verdict: edge-transport-overloaded`
+over 256 active requests per sandbox. Measured 2026-12-04 after the first
+retry shipped: 5 of 20 fresh page loads still lost 1 to 7 files this way.
+
+API v0.17.0 (2026-12-04) answers a warm App it cannot reach in a burst with
+`502 app_upstream_unavailable` instead, and Cloudflare swaps an origin `502` for
+its own "Host Error" page: 74 of 206 files of each fresh load failed.
+
+The real cause was the API minting a new Platinum token for every request (one
+`POST /expose` and one revocation lookup per file). Since #13718 the API keeps one
+token per App port for 5 minutes, and Platinum shares one revocation lookup among
+concurrent requests with the same token (kortix-ai/platinum#4051). The retry stays
+as a safety net.
+
+The Worker retries a `GET` whose answer is the API's JSON `app_starting`, a
+`503` with one of those two Platinum verdicts, or a `502` without Platinum's
+`x-pt-edge-served` header (the App did not send it). It
+waits 200, 400, 800, 1200, 1600 and 2000 ms, each with jitter of -50 % to
++50 % so the retries of one burst spread out, and signs every attempt again.
+After the last retry it returns that answer unchanged. A response that needed
+retries carries `x-kortix-edge-retries: <n>`. It never retries a write, a
+WebSocket upgrade, an App's own `503` or `502`, the HTML starting page of a
+navigation (that page refreshes itself), or any other Platinum verdict.
+
+The cause is the machine layer in the API, two hops in front of the VM
+(`.agents/skills/learnings/work/platinum-machines-apps/`). Remove this retry
+when that layer moves to the host edge.
+
 Required Cloudflare resources:
 
 - A proxied `*.apps.kortix.com` DNS record.

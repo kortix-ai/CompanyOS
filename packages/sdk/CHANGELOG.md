@@ -5,6 +5,104 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Deprecated (the calendar was removed)
+- The workspace calendar was removed (2026-12-04). Every `/v1/workspaces/:id/calendar*` route
+  answers `410 ENDPOINT_RETIRED`. These names stay exported, marked `@deprecated`, and are
+  removed in the next major: `listWorkspaceCalendarItems`, `getWorkspaceCalendarItem`,
+  `createWorkspaceCalendarItem`, `updateWorkspaceCalendarItem`, `deleteWorkspaceCalendarItem`,
+  `addWorkspaceCalendarComment`, `listWorkspaceCalendarPeople`, the hooks
+  `useWorkspaceCalendarItems`, `useWorkspaceCalendarItem`, `useWorkspaceCalendarPeople`,
+  `useWorkspaceCalendarActions`, the `qk.project.calendar*` keys, and their types
+  (`CalendarItem`, `CalendarItemStatus`, `CalendarAuthor`, `CalendarParticipant`,
+  `CalendarParticipantInput`, `CalendarComment`, `CalendarPerson`, `CalendarPeople`,
+  `CalendarListQuery`, `CreateCalendarItemInput`, `UpdateCalendarItemInput`).
+- The `calendar` project flag is withdrawn. `FeatureFlagKey` keeps `'calendar'`, marked
+  `@deprecated`; `FEATURE_FLAG_KEYS` no longer lists it and the API no longer sends it.
+- The `mention` notification kind is retired with it: `INBOX_NOTIFICATION_KINDS` and
+  `DEFAULT_NOTIFICATION_PREFERENCES` no longer list it, and the API no longer sends a
+  `mention` row. `InboxNotificationKind` keeps `'mention'` and `InboxNotification` keeps
+  `calendar_item_id`, both marked `@deprecated`. `hiddenNotificationKinds` now returns only the
+  API's `hidden_kinds`: no kind is behind a flag.
+
+### Removed (Pipedream; breaking)
+Kortix no longer runs Pipedream connectors. The API serves no Pipedream catalogue,
+connect or webhook route, so these names are removed:
+- `listPipedreamApps`, `listPipedreamSections`, `PipedreamApp`, `PipedreamCatalogPage`,
+  `PipedreamCatalogQuery`, `PipedreamCategory`, `PipedreamSection`, and the facade
+  `project.connectors.pipedream.*`. Browse apps with `listDiscoverConnectors`
+  (`project.connectors.discover.list`).
+- `pipedreamConnect` and `pipedreamFinalize`: use `connectorConnect` and `connectorFinalize`
+  (same routes). The facade has them as `project.connectors.connect` and `.finalize`.
+- `pipedreamConnectConnection` and `pipedreamFinalizeConnection` are renamed to
+  `connectionConnect` and `connectionFinalize` (same routes; they serve every managed and MCP
+  account). The facade has them as `project.connectors.connections.connect` and `.finalize`.
+- `'pipedream'` is no longer a member of `AdminConnector['provider']`,
+  `ConnectorConnectProvider` or `ConnectorMove['provider']`.
+
+### Added (one open change request per agent session; additive)
+- `ChangeRequest.updated`: `true` in the answer of `openChangeRequest` when an agent session
+  opened again while its request from the same branch into the same base was open. The API
+  updates that request (the new title, and the new description when one is given) and answers
+  `200` instead of writing a second request (`201`). Project flag `change_request_lifecycle`
+  only; a person's create always writes a new request. Optional: absent on a new request and
+  on an older API.
+
+### Added (the store that answered a files listing or a history; additive)
+- `WorkspaceDirectoryListing.source`, `WorkspaceFileHistoryResponse.source` and
+  `WorkspaceCommitsResponse.source`: `'config_volume'` or `'git'`, the store the API read. A
+  workspace with the `config_volume` flag on is served from git until its volume holds a
+  version, so read `source`, not the flag. Optional: an older API does not send it.
+
+### Added (agent and group gateway budgets; additive)
+- `GatewayBudgetRow.scope` and `SetGatewayBudgetInput.scope` take `'agent'` and `'group'` next to
+  `'project'` and `'member'`. An agent budget caps every session that runs the agent
+  (`subject_agent_name`); a group budget caps the summed spend of one account group's members
+  (`subject_group_id`, read back with `subject_group_name`). Every applicable budget binds; the
+  gateway checks the narrowest first (agent, member, group, project).
+- `GatewayBudgetsResponse.groups`: the account groups a budget manager can cap, empty for anyone
+  else. The new fields are optional: an older API does not send them.
+
+### Added (feature flag `change_request_lifecycle`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_lifecycle`: the change-request
+  rules for agent sessions. With it on, a request an agent session opens on its own branch is
+  refused at create when its `kortix.yaml` does not validate (`422 MANIFEST_INVALID`, with
+  `issues`) or when it conflicts with its base (`409 MERGE_CONFLICT`, with `conflicts`). No
+  request is written. A person's create does not change. Operator-only and off by default; the
+  API lists it only while it is on. `KortixProject.experimental.change_request_lifecycle`
+  carries it.
+
+### Added (feature flags `config_volume` and `change_request_automerge`; additive)
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `config_volume`: the workspace config on one
+  versioned Platinum volume. Operator-only and off by default; the API lists it only while it is
+  on. `KortixProject.experimental.config_volume` carries it.
+- `FeatureFlagKey` and `FEATURE_FLAG_KEYS` gain `change_request_automerge`: an agent's change
+  request merges by itself when the flag is on and the agent holds `project.config.automerge`.
+  Operator-only and off by default; the API lists it only while it is on.
+  `KortixProject.experimental.change_request_automerge` carries it.
+
+### Added (channel delivery health; additive)
+- `getChannelDeliveryHealth(projectId)` and `kortix.project(id).channels.health()`: `GET
+  /workspaces/{id}/channels/health`, one `ChannelDeliveryHealth` per channel install that has
+  received a message: `platform`, `workspace_id`, the open failure streak (`failing_since`,
+  `failure_count`) and the last failure (`last_failure_at`, `last_failure_code`,
+  `last_failure_message`) and success (`last_success_at`). A failed message starts no session.
+- `EmailInbox.delivery`: the same outcome for one inbox (`ChannelDeliveryOutcome`), `null` until
+  its first email. Optional: an older API does not send it.
+- `INBOX_NOTIFICATION_KINDS` and `DEFAULT_NOTIFICATION_PREFERENCES` list `channel_failed` (push
+  and email on) and `channel_recovered` (push on, email off): a channel stops turning its
+  messages into sessions, or works again. They go to the workspace managers and a private
+  inbox's owner.
+
+### Added (session statistics; additive)
+- `getSessionStats(messages)`: a transcript's message count, `getSessionCost`, the five
+  step-finish token counters (absent ones count as zero) and the latest message time
+  (`updated ?? completed ?? created`). `sumSessionStats(items)` sums many sessions;
+  `sumSessionTokens(tokens)` adds the five counters. Type `SessionStats`.
+- `useSessionStatsTotals(runtimeId, sessionIds, enabled?)` (`@kortix/sdk/react`): `{ totals,
+  loading }` of many sessions on one runtime. Each session's transcript comes from
+  `loadSessionExportMessages(sessionId)` (the runtime only); it polls every 60 s and is fresh for
+  30 s. Without a runtime id it reads nothing. Moved from the mobile project page.
+
 ### Added (cost-export record analysis; additive)
 - `analyzeCostExport(result)`: reads a `fetchCostExportCsv` result once and returns it with
   `rowCount` (data records, header excluded) and `capped` (the count reached `rowCap`, so the

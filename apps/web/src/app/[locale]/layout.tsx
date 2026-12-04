@@ -54,6 +54,10 @@ export const viewport: Viewport = {
   ],
   width: 'device-width',
   initialScale: 1,
+  // iOS Safari zooms into any focused field under 16px. Inputs are 14px at
+  // every width, the desktop size, so the zoom is off here: iOS still lets a
+  // person pinch to zoom. Android Chrome also stops pinch zoom at this scale.
+  maximumScale: 1,
   viewportFit: 'cover',
   // The keyboard resizes the viewport instead of sliding over it, so the
   // composer rides above the keyboard on phones (KRTX-4719).
@@ -252,6 +256,13 @@ export default async function RootLayout({
   // A self-host instance's own logo and name, for signed-out pages and for an
   // account without branding. Always null on Vercel (the Kortix cloud).
   const instanceBranding = await readInstanceBranding();
+  // Agentation annotation toolbar, development builds on localhost only. The
+  // import sits behind the NODE_ENV check so a production build drops the
+  // module and the package from every bundle, not only from the render.
+  const AgentationDev =
+    process.env.NODE_ENV === 'development'
+      ? (await import('@/components/dev/agentation-dev')).AgentationDev
+      : null;
 
   return (
     <html
@@ -378,7 +389,7 @@ export default async function RootLayout({
         >
           <LazyMotionProvider>
             <IconProvider>
-              <TooltipProvider delayDuration={150}>
+              <TooltipProvider>
                 <AuthProvider>
                   <I18nProvider initialLocale={htmlLang}>
                     {/* Publishes the App Router to packages/ui/src/internal/lib/navigation/router-bridge so
@@ -394,6 +405,7 @@ export default async function RootLayout({
                     {/* The window's one Back: every screen gets an exit on the
                     desktop shell unless its shell navigates already. */}
                     <DesktopBackButton />
+                    {AgentationDev && <AgentationDev />}
                     <ReactQueryProvider>
                       <Toaster />
                       {/* Global "Request a demo" qualifier modal — mounted once here

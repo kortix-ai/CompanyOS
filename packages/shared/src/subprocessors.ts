@@ -12,6 +12,11 @@
  * Send the subprocessor no customer data before that date.
  *
  * Changing an existing row (purpose, location) needs no `addedOn`.
+ *
+ * Prefer a vendor or region in the EU. A row whose location is outside the EU
+ * also needs its EU data boundary decision in the same PR
+ * (apps/api/src/accounts/data-boundary.ts): the `compliance` skill, section
+ * "EU data residency for a new service".
  */
 
 export type Subprocessor = {
@@ -27,7 +32,7 @@ export const SUBPROCESSOR_NOTICE_DAYS = 30;
 /** The time a merged row has to reach prod before its notice gives fewer than 30 days. */
 export const SUBPROCESSOR_RELEASE_DAYS = 7;
 
-export const SUBPROCESSORS_UPDATED = "2026-11-19";
+export const SUBPROCESSORS_UPDATED = "2026-12-04";
 
 /** The first day `row` may process customer personal data (`YYYY-MM-DD`), or null for an established row. */
 export function subprocessorEffectiveDate(row: Subprocessor): string | null {
@@ -54,12 +59,12 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     name: "Amazon Web Services, Inc.",
     purpose:
       "Hosting of the API and gateway, storage, secrets, transactional email (SES), inference for Kortix-managed AI models (Amazon Bedrock)",
-    location: "United Kingdom",
+    location: "Germany; United States for Amazon Bedrock inference",
   },
   {
     name: "Supabase, Inc.",
     purpose: "Database and authentication",
-    location: "United Kingdom",
+    location: "Germany",
   },
   {
     name: "Cloudflare, Inc.",
@@ -69,7 +74,7 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
   {
     name: "Vercel Inc.",
     purpose: "Website and web app hosting, web analytics",
-    location: "Global edge network; functions in United Kingdom",
+    location: "Global edge network; functions in Germany",
   },
   {
     name: "Scaleway SAS",
@@ -163,6 +168,20 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     addedOn: "2026-10-18",
   },
   {
+    name: "Theai, Inc. (Inworld AI)",
+    purpose:
+      "Speech-to-text for dictation and text-to-speech for voice, for Kortix-managed audio models",
+    location: "United States",
+    addedOn: "2026-12-03",
+  },
+  {
+    name: "Google LLC",
+    purpose:
+      "Inference for Kortix-managed AI models (Gemini), reached directly; second speech-to-text and text-to-speech service for dictation and voice",
+    location: "United States",
+    addedOn: "2026-12-03",
+  },
+  {
     name: "GitHub, Inc.",
     purpose: "Hosting of Kortix-managed project repositories",
     location: "United States",
@@ -172,6 +191,13 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
     purpose:
       "Transactional email delivery (fallback providers); agent email inboxes, when you connect one (Resend)",
     location: "United States",
+  },
+  {
+    name: "Telnyx LLC",
+    purpose:
+      "Agent phone numbers: text messages, calls and call recordings, when you add a number",
+    location: "United States",
+    addedOn: "2026-12-03",
   },
   {
     name: "Better Stack, Inc.",
@@ -208,14 +234,15 @@ export const SUBPROCESSORS_CORE: readonly Subprocessor[] = [
 
 export const SUBPROCESSORS_OPTIONAL: readonly Subprocessor[] = [
   {
-    name: "Composio",
-    purpose: "Managed connectors to third-party apps, when you connect one",
-    location: "United States",
+    name: "Mistral AI",
+    purpose:
+      "Speech-to-text for dictation, in workspaces with the EU data boundary on",
+    location: "European Union",
+    addedOn: "2026-12-03",
   },
   {
-    name: "Pipedream, Inc.",
-    purpose:
-      "Managed sign-in and actions for third-party apps, when you connect one",
+    name: "Composio",
+    purpose: "Managed connectors to third-party apps, when you connect one",
     location: "United States",
   },
   {

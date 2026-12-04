@@ -203,7 +203,9 @@ export function useSharedImage(
     };
   }, [blob]);
 
-  const starting = !!file.error && isRuntimeStartingError(file.error) && !file.waitedOut;
+  // Only the active read polls a starting runtime (`imageWait`). An owner's read
+  // never wakes or polls that computer, so its failure shows Try again at once.
+  const starting = !owner && !!file.error && isRuntimeStartingError(file.error) && !file.waitedOut;
 
   const retry = useCallback(() => {
     if (!path) return;

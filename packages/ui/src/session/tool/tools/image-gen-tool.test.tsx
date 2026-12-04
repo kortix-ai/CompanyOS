@@ -68,11 +68,14 @@ const FOX = '/workspace/output/images/fox.png';
 // The embedded child's computer, as the backend serves it: its session row
 // names its proxy, and its file at FOX holds the child's bytes.
 const childReads: string[] = [];
+/** The child's raw read: its bytes, or a readiness 503 while its computer is not ready. */
+let childReady = true;
 const previousConfig = platformConfig();
 beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   childReads.push(url);
   if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
+  if (!childReady && url.includes('/p/child-box/8000/file/')) return new Response('Sandbox not ready', { status: 503 });
   if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES');
   throw new Error(`Unexpected request: ${url}`);
 } }));
@@ -385,6 +388,32 @@ describe('ImageGenTool', () => {
     } finally {
       embedded = false;
       blob = { blobUrl: null, blob: null, isLoading: true, error: null };
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('an embedded child image whose computer is not ready offers Try again, which draws its bytes', async () => {
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    childReady = false;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        let retry: HTMLButtonElement | undefined;
+        for (let i = 0; i < 20 && !retry; i++) {
+          await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+          retry = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Try again');
+        }
+        expect(container.textContent).toContain('Image unavailable');
+        if (!retry) throw new Error('No Try again for a child computer that is not ready.');
+        childReady = true;
+        const button = retry;
+        await act(async () => button.click());
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+      });
+    } finally {
+      embedded = false;
+      childReady = true;
       useKortixComputerStore.setState(previous);
     }
   });

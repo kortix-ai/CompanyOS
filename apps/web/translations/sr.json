@@ -25828,6 +25828,8 @@
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
     "openNewTab": "Отвори у новом језичку",
+    "downloadOriginal": "Преузми оригинал",
+    "downloadFailed": "„{title}“ није могао да се преузме. Покушај поново.",
     "pin": "Закачи",
     "unpin": "Откачи",
     "share": "Подели",

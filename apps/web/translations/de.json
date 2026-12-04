@@ -25828,6 +25828,8 @@
     "actions": "Aktionen",
     "actionsFor": "Aktionen für {name}",
     "openNewTab": "In neuem Tab öffnen",
+    "downloadOriginal": "Original herunterladen",
+    "downloadFailed": "„{title}“ konnte nicht heruntergeladen werden. Versuche es erneut.",
     "pin": "Anheften",
     "unpin": "Lösen",
     "share": "Teilen",

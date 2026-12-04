@@ -541,4 +541,29 @@ describe("the creator's turn on a session the backfill marked", () => {
     platinum.reset();
     await expectRefused(await prompt(w, box, launcher, 'daytona'));
   });
+
+  // The negative control: an unmarked session's creator turn runs no drop. A
+  // drop would wait for the project's reach lock under the box's lease.
+  test("an unmarked session: the creator's own turn runs while the project's reach lock is held, and queues nothing", async () => {
+    const { w, launcher, box } = await creatorBox('turn-reach-unmarked-own');
+    let unlock!: () => void;
+    const unlocked = new Promise<void>((resolve) => (unlock = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${sessionReachLockKey(sql`${w.projectId}::uuid::text`)})`);
+      locked();
+      await unlocked;
+    });
+    await isLocked;
+    try {
+      expect((await prompt(w, box, launcher)).status).toBe(200);
+    } finally {
+      unlock();
+      await holder;
+    }
+    expect(await markOf(box.sessionId)).toBeNull();
+    expect(await queuedPass(box.sessionId)).toBeNull();
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+  }, 5_000);
 });

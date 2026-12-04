@@ -12,9 +12,11 @@
  * - Hidden and shown rows match: every page holds shown rows only, in order,
  *   and the cursor walks all of them without an empty page.
  * - ALICE, and ADMIN with oversight on, read every row, as before.
+ * - A session-bound token of ADMIN never holds oversight: even with it on,
+ *   ALICE's private session stays closed to the token.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, accounts, projectMembers, projectSessions, projects } from '@kortix/db';
+import { accountMembers, accounts, projectMembers, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { app } from '../index';
 import { applyAdminOverride } from '../billing/services/account-write-owner';
@@ -25,12 +27,13 @@ import { insertIntoView } from './helpers/compat-views';
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
-const OTHER_PROJECT = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
 const ALICE = crypto.randomUUID();
 const USERS = [ADMIN, ALICE];
 const PRIVATE_S = crypto.randomUUID();
 const SHARED_S = crypto.randomUUID();
+// ADMIN's own private session: the session a session-bound token of ADMIN is bound to.
+const ADMIN_S = crypto.randomUUID();
 // Only rows of the private session name ONLY_HIDDEN; both sessions' rows name MIXED.
 const ONLY_HIDDEN = `wombat${PROJECT.slice(0, 6)}`;
 const MIXED = `numbat${PROJECT.slice(0, 6)}`;
@@ -41,8 +44,8 @@ const MIXED_ROWS = [SHARED_S, PRIVATE_S, PRIVATE_S, SHARED_S, PRIVATE_S, SHARED_
 const mixedIds: string[] = [];
 const onlyHiddenIds: string[] = [];
 
-async function mint(name: string, userId: string, projectId?: string): Promise<string> {
-  const t = await createAccountToken({ accountId: ACCOUNT, userId, name, agentGrant: null as any, ...(projectId ? { projectId } : {}) });
+async function mint(name: string, userId: string, projectId?: string, sessionId?: string): Promise<string> {
+  const t = await createAccountToken({ accountId: ACCOUNT, userId, name, agentGrant: null as any, ...(projectId ? { projectId } : {}), ...(sessionId ? { sessionId } : {}) });
   minted.push(t.tokenId);
   return t.secretKey;
 }
@@ -105,10 +108,8 @@ async function exportPages(q: string, secret: string, limit: number): Promise<st
 
 beforeAll(async () => {
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'audit-private-search', adminsSeeAllSessions: false });
-  await db.insert(projects).values([
-    { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'Search', repoUrl: 'https://example.test/s.git', metadata: {} },
-    { splitPending: true, projectId: OTHER_PROJECT, accountId: ACCOUNT, name: 'Other', repoUrl: 'https://example.test/o.git', metadata: {} },
-  ]);
+  // One workspace per account: a session-bound token reads the account log only there.
+  await db.insert(projects).values({ splitPending: false, projectId: PROJECT, accountId: ACCOUNT, name: 'Search', repoUrl: 'https://example.test/s.git', metadata: {} });
   for (const id of USERS) {
     await db.execute(sql`
       insert into auth.users (id, email, instance_id, aud, role, raw_user_meta_data)
@@ -123,7 +124,10 @@ beforeAll(async () => {
   await db.insert(projectSessions).values([
     { ...base, sessionId: PRIVATE_S, branchName: PRIVATE_S, visibility: 'private', metadata: {} },
     { ...base, sessionId: SHARED_S, branchName: SHARED_S, visibility: 'project', metadata: {} },
+    { ...base, sessionId: ADMIN_S, branchName: ADMIN_S, createdBy: ADMIN, visibility: 'private', metadata: {} },
   ]);
+  // A session credential is valid only while its sandbox is live.
+  await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId: ADMIN_S, accountId: ACCOUNT, projectId: PROJECT, externalId: `aps-${ADMIN_S.slice(0, 8)}`, status: 'active' as const });
   await applyAdminOverride(ACCOUNT, { tier: 'enterprise' }, { action: 'test.enterprise_plan.set' });
   await db.execute(sql`select kortix.audit_events_ensure_partitions('kortix.audit_events', current_date - 7, 2)`);
   for (let i = 0; i < 3; i += 1) onlyHiddenIds.push(await auditRow(PRIVATE_S, `tool-${ONLY_HIDDEN}-${i}`, 100 + i));
@@ -132,6 +136,7 @@ beforeAll(async () => {
   keys.adminProject = await mint('audit-search-admin-p', ADMIN, PROJECT);
   keys.alice = await mint('audit-search-alice', ALICE);
   keys.aliceProject = await mint('audit-search-alice-p', ALICE, PROJECT);
+  keys.adminSession = await mint('audit-search-admin-s', ADMIN, PROJECT, ADMIN_S);
   invalidateSessionOversight();
 });
 
@@ -220,6 +225,33 @@ describe('a reader the private session is open to', () => {
     await setOversight(true);
     try {
       await everyRow(keys.admin!, keys.adminProject!);
+    } finally {
+      await setOversight(false);
+    }
+  });
+});
+
+describe('a session-bound token of the admin', () => {
+  test('with session oversight on, a search only the private session\'s rows match still answers no row and no cursor: account list, project list, export', async () => {
+    await setOversight(true);
+    try {
+      for (const path of [`/accounts/${ACCOUNT}/audit`, `/projects/${PROJECT}/audit`]) {
+        const res = await get(`${path}?q=${ONLY_HIDDEN}&limit=1`, keys.adminSession!);
+        expect({ path, status: res.status, events: res.body.events, next_cursor: res.body.next_cursor })
+          .toEqual({ path, status: 200, events: [], next_cursor: null });
+      }
+      const exported = await get(`/accounts/${ACCOUNT}/audit/export?format=jsonl&q=${ONLY_HIDDEN}&limit=1`, keys.adminSession!);
+      expect({
+        status: exported.status,
+        body: exported.body,
+        rows: exported.headers.get('X-Audit-Row-Count'),
+        complete: exported.headers.get('X-Audit-Complete'),
+        next: exported.headers.get('X-Audit-Next-Cursor'),
+      }).toEqual({ status: 200, body: '', rows: '0', complete: 'true', next: '' });
+      // The token still reads the rows of a session open to it: the search is not simply refused.
+      for (const path of [`/accounts/${ACCOUNT}/audit`, `/projects/${PROJECT}/audit`]) {
+        expect((await listPages(`${path}?q=${MIXED}`, keys.adminSession!, 1)).flat()).toEqual(shownMixed());
+      }
     } finally {
       await setOversight(false);
     }

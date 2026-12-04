@@ -235,11 +235,47 @@ describe('migration-order guard', () => {
         const { add, push, dir } = repo();
         // The script runs in the repo directory, so a command that ran leaves ./ran.
         const marker = join(dir, 'ran');
-        const sha = add('20991231235959000_x a[$(touch ran)].sql');
+        const sha = add('20991231235959000_x a[$(touch ran)]+1 .sql');
         const r = push(sha, undefined, NOW, shell);
         expect(r.status).toBe(1);
         expect(r.stderr).toContain('invalid migration file name');
         expect(existsSync(marker)).toBe(false);
+      });
+    }
+
+    // A refused name is printed with printf, never echo: dash and macOS sh expand
+    // the C escapes git writes into a quoted name back into control bytes.
+    for (const shell of ['sh', 'bash']) {
+      it(`${shell}: a newline in a name cannot forge a report line`, () => {
+        const { add, push } = repo();
+        const r = push(add('20261006182246238_a\nfuture 08 z.sql'), undefined, NOW, shell);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('invalid migration file name');
+        expect(r.stderr).not.toContain('value too great');
+        expect(r.stderr).not.toContain('Illegal number');
+        const lines = r.stderr.split('\n');
+        expect(lines.filter((l) => l.startsWith('future') || l.includes('min ahead'))).toEqual([]);
+      });
+
+      it(`${shell}: ESC and CR bytes in a name never reach the report`, () => {
+        const { add, push } = repo();
+        const r = push(add('20261006182246238_a\x1b[31m\rb.sql'), undefined, NOW, shell);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('invalid migration file name');
+        expect(r.stderr).not.toContain('\x1b');
+        expect(r.stderr).not.toContain('\r');
+      });
+    }
+
+    // is_int guards the one arithmetic use. $(( 08 )) aborts the script (octal), so
+    // a leading zero is refused; 0 and -0 stay valid. Unreachable from a file name
+    // now that report lines use printf, so the function is run on its own.
+    for (const shell of ['sh', 'bash']) {
+      it(`${shell}: is_int accepts integers and refuses a leading zero`, () => {
+        const check = (v: string) =>
+          spawnSync(shell, ['-c', `eval "$(sed -n '/^is_int()/,/^}/p' "$1")"; is_int "$2"`, 'x', SCRIPT, v]).status;
+        for (const ok of ['0', '-0', '7', '601', '-7200', '2306051999']) expect(check(ok), ok).toBe(0);
+        for (const bad of ['', '-', '08', '05', '-05', '00', '1a', '1-2', '--1', '1 2']) expect(check(bad), bad).toBe(1);
       });
     }
 

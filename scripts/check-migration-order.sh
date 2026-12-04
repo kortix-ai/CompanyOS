@@ -88,7 +88,7 @@ slack=600
 # stamp, so do not call date. printf %.0f: mawk 1.3.4 20200120 (Debian 12,
 # Ubuntu 22.04) prints a value of 2^31 or more as 2.30604e+09 with print.
 ahead_of_now() {
-  echo "$1 $now" | awk '{
+  printf '%s %s\n' "$1" "$now" | awk '{
     y = substr($1, 1, 4) + 0; m = substr($1, 5, 2) + 0; d = substr($1, 7, 2) + 0
     if (m <= 2) y--
     era = int(y / 400); yoe = y - era * 400
@@ -98,9 +98,10 @@ ahead_of_now() {
     printf "%.0f\n", days * 86400 + substr($1, 9, 2) * 3600 + substr($1, 11, 2) * 60 + substr($1, 13, 2) - $2
   }'
 }
-# A usable answer is an optional minus sign and digits.
+# A usable answer is an optional minus sign and digits, with no leading zero
+# ($(( 08 )) is an octal error). 0 and -0 are valid.
 is_int() {
-  case $1 in ''|-|*[!0-9-]*|?*-*) return 1 ;; esac
+  case $1 in ''|-|*[!0-9-]*|?*-*|0?*|-0?*) return 1 ;; esac
 }
 
 # A new path is data from a branch the guard does not trust. Before any other
@@ -109,6 +110,8 @@ is_int() {
 # ([A-Za-z0-9][A-Za-z0-9_-]*). A name with a space, a newline, a quote or a
 # non-ASCII byte fails (git prints those quoted, with core.quotePath=true), so
 # no file name reaches shell arithmetic or a pattern. case patterns, never eval.
+# A file name is also never passed through echo (dash and macOS sh expand its
+# backslash escapes back into control bytes): report lines use printf '%s'.
 valid_name() {
   case $1 in "$dir"/*) n=${1#"$dir"/} ;; *) return 1 ;; esac
   case $n in
@@ -134,16 +137,16 @@ found=$(while read -r _ local_sha remote_ref _; do
   git -c core.quotePath=true diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
     "$dir/*.sql" "$dir/*.concurrent.ts"
 done | sort -u | while IFS= read -r f; do
-  valid_name "$f" || { echo "invalid 0 $f"; continue; }
+  valid_name "$f" || { printf 'invalid 0 %s\n' "$f"; continue; }
   # origin/dev already runs this exact file (migrations are immutable): a
   # stage-fix branch that cherry-picks a dev fix onto staging adds nothing new.
   git cat-file -e "$base:$f" 2>/dev/null && continue
   ts=$(basename "$f" | sed -En 's#^([0-9]{17})_.*#\1#p')
   [ -n "$ts" ] || continue
-  [ "$ts" -gt "$base_max" ] || echo "order 0 $f"
+  [ "$ts" -gt "$base_max" ] || printf 'order 0 %s\n' "$f"
   ahead=$(ahead_of_now "$ts" 2>/dev/null || true)
-  is_int "$ahead" || { echo "error 0 $f"; continue; }
-  [ "$ahead" -le "$slack" ] || echo "future $ahead $f"
+  is_int "$ahead" || { printf 'error 0 %s\n' "$f"; continue; }
+  [ "$ahead" -le "$slack" ] || printf 'future %s %s\n' "$ahead" "$f"
 done || true)
 
 out=$(printf '%s\n' "$found" | sed -n 's/^order 0 /  /p')
@@ -173,7 +176,7 @@ if [ -n "$future" ]; then
   printf '%s\n' "$future" | while read -r secs f; do
     is_int "$secs" || continue
     mins=$(( (secs + 59) / 60 ))
-    echo "  $f ($((mins / 60)) h $((mins % 60)) min ahead)" >&2
+    printf '  %s (%s h %s min ahead)\n' "$f" "$((mins / 60))" "$((mins % 60))" >&2
   done
   echo "  Every later migration must sort after them, so none can merge until that time." >&2
   echo "  Date a migration from date -u (date -u +%Y%m%d%H%M%S000) or pnpm migrate:create, never from local time." >&2
@@ -181,7 +184,9 @@ if [ -n "$future" ]; then
 fi
 if [ -n "$invalid" ]; then
   echo "migration-order: invalid migration file name (need $dir/<17 digits>_<slug>.sql or .concurrent.ts, slug [A-Za-z0-9][A-Za-z0-9_-]*):" >&2
-  printf '%s\n' "$invalid" >&2
+  # Backstop: git quotes control bytes, so this is printable ASCII already. Show
+  # any other byte as ? so a file name never writes a terminal control byte.
+  printf '%s\n' "$invalid" | tr -c '[:print:]\n' '?' >&2
   status=1
 fi
 if [ -n "$broken" ]; then

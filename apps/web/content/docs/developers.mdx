@@ -576,6 +576,7 @@ kortix cr ls                     # open change requests
 kortix cr diff 3                 # the unified diff
 kortix cr merge-preview 3        # can it merge? lists conflicts
 kortix cr merge 3
+kortix cr revert 3               # undo a merged change request
 kortix cr request-changes 3 --message "Rename the flag first"
 ```
 
@@ -589,6 +590,8 @@ A merge runs these steps:
 A merge can carry the commits of other open change requests on the same base. Example: you merge the top request of a stack, and the requests below it land with it. Kortix marks each of those requests `merged`, with the same merge commit. The response lists them in `also_merged`, and `kortix cr merge` prints `Also merged #<n>`. A carried request is one whose head is on the new base tip and was not on the base before the merge. An open request whose head was already on the base stays open.
 
 `also_merged`, the `also_reverted` list of a revert, and the `carried_by` request that a refused revert (`409` `CR_REVERT_CARRIED`) names list only the change requests you may read. Kortix still marks every carried request: its commits landed, and a caller who may read it sees its state.
+
+`kortix cr revert <cr>` undoes a merged change request: `POST /v1/workspaces/<workspace_id>/change-requests/<cr_id>/revert` adds one commit to the base branch that takes back what the merge brought in, and later commits stay. The command needs the merge permission and prints `Reverted CR #<n> on <base> with commit <sha>.`, plus `Also reverted #<n>` for each other request the same merge carried. The request stays `merged` and gains a `revert` record; `kortix cr ls` and `kortix cr show` label it `reverted`. A refusal exits `1` and prints the server's message and its `code`: `CR_NOT_MERGED`, `CR_ALREADY_REVERTED`, `CR_REVERT_CONFLICT` (later commits changed the same files; the command lists them and writes nothing), `CR_SECRET_DETECTED` and the other `CR_REVERT_*` codes.
 
 After the merge, running sessions on that base pick up the new config, and Kortix syncs the workspace's connectors from the new `kortix.yaml`. See [Config comes from the base branch](#config-comes-from-the-base-branch).
 
@@ -649,17 +652,18 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 | Command | Does |
 | --- | --- |
 | `kortix cr ls [--status <s>] [--limit <n>] [--cursor <c>]` | Lists change requests, newest first. `<s>` is `open` (default), `merged`, `closed` or `all`. With `--limit` or `--cursor` it prints one page of at most `<n>` (default 50); `--json` adds `next_cursor`. An unknown flag exits `2`. |
-| `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). `--json` prints the request, the merge preview and the URL. |
+| `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically, and reverted when it was), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). `--json` prints the request, the merge preview and the URL. |
 | `kortix cr diff <cr>` | Prints the unified diff. |
 | `kortix cr open --head <branch> --title <t> [--base <branch>] [--description <t>] [--session <session_id>] [--json]` | Opens a change request and prints the outcome line (what happens to it next). `--json` prints what `cr show --json` prints. `--session` names the session that made the changes (default `$KORTIX_SESSION_ID`). It must be a session you may prompt. Aliases: `--from`, `--into`, `--body`. |
 | `kortix cr merge-preview <cr>` | Shows whether it can merge, and the conflicts. |
 | `kortix cr merge <cr> [--message <t>] [--allow-secrets]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. |
+| `kortix cr revert <cr> [--allow-secrets] [--json]` | Undoes a merged change request with one new commit on its base branch; later commits stay. A change request reverts once. `--allow-secrets` as on merge. `--json` prints the response. |
 | `kortix cr request-changes <cr> --message <t>` | Records the note and sends it to the agent that opened it, when you may prompt its session. |
 | `kortix cr close <cr>` | Closes it without a merge. |
 | `kortix cr reopen <cr>` | Reopens a closed one. |
 | `kortix cr version-diff --from <head> --into <base>` | Summarizes a merge before you open a change request. |
 
-Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`, `merge-preview`, `request-changes` and `version-diff` also take `--json`. The REST routes are under `/v1/workspaces/<workspace_id>/change-requests` in the [API reference](https://api.kortix.com/v1/docs).
+Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`, `merge-preview`, `revert`, `request-changes` and `version-diff` also take `--json`. The REST routes are under `/v1/workspaces/<workspace_id>/change-requests` in the [API reference](https://api.kortix.com/v1/docs).
 
 `GET /change-requests` returns one page, newest number first: 50 change requests by default, at most 500 with `limit` (a larger `limit` answers `400`). Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `kortix cr ls` without `--limit` or `--cursor` follows it and lists every change request. `kortix cr ls --limit <n> [--cursor <c>] --json` prints one page and its `next_cursor`.
 

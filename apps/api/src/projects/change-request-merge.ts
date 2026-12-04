@@ -30,7 +30,7 @@ import { kickProjectTemplatePrebuilds } from '../snapshots/builder';
 import { kickPiPackageBundle } from '../pi-packages/bundle';
 import { enqueueProjectSnapshot } from '../git-proxy/project-snapshot';
 import { rethrowDatabaseError } from '../shared/database-errors';
-import { secretMergeRefusal } from './change-request-policy';
+import { pathChecks, secretMergeRefusal, type ConfigCheck } from './change-request-policy';
 // Its own module, not the `./git` barrel: several route suites replace the
 // barrel wholesale with `mock.module`.
 import { classifyMerge, type MergeClassification } from './change-request-governance';
@@ -46,6 +46,7 @@ import { resolveManifestPiPackageLists } from './lib/compile-agent-config';
 import { wakeGoalForMergedChangeRequest } from './lib/goal-wake';
 import { CR_AUTOMERGE_FOREIGN_PUSH, foreignPushReason, recordServerBranchMove } from './lib/session-foreign-push';
 import { withProjectGitAuth } from './lib/git';
+import { loadConfigWithFiles, resourceOfPathIn } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
 import {
   HeadMovedError,
@@ -335,14 +336,21 @@ async function checkChange(
   // as the agent config save, `agents/automerge-grant.ts`). The rule runs
   // whatever the project flag `change_request_automerge` says: the grant
   // outlives the flag's value.
-  const required = [...change.required];
+  //
+  // A person's merge is checked per changed resource, like CODEOWNERS: an
+  // agent's block or prompt file needs that agent, a skill's folder that
+  // skill, every other path project.gitops.merge (`mergeChecks`). Auto-merge
+  // stands on project.config.automerge instead of a merge right, so it asks
+  // only the per-section permissions.
+  const checks: ConfigCheck[] =
+    input.mode === 'manual' ? await mergeChecks(input.project, change) : change.required.map((action) => ({ action }));
   if (grantNewlyHolds(change.grantsBefore, change.grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) {
-    required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
+    checks.push({ action: PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE });
   }
-  for (const action of required) {
+  for (const check of checks) {
     // `assertAuthorized`, with the verdict's reason kept for auto-merge's record.
-    const verdict = await authorize(caller.actor, action, { type: 'project', id: projectId });
-    if (!verdict.allowed) return denialRefusal(buildDenialError(action, verdict.reason), verdict.reason ?? 'forbidden', action);
+    const verdict = await authorize(caller.actor, check.action, { type: 'project', id: projectId, ...(check.resource ? { resource: check.resource } : {}) });
+    if (!verdict.allowed) return denialRefusal(buildDenialError(check.action, verdict.reason), verdict.reason ?? 'forbidden', check.action);
   }
   // And a merging governed agent grants only what it holds (iam/agent-grant-ceiling.ts).
   const credential = caller.actor.credential;
@@ -376,18 +384,28 @@ async function checkChange(
   if (secrets) return refuse(secrets.status, String(secrets.body.code), { ...secrets.body });
   const manifest = await manifestRefusal(projectForGit, change);
   if (manifest) return manifest;
-  // Last, on a change that validates: a merging agent configures another
-  // agent only as its settings allow (`kortix.@agents`); a merge it could not
-  // read may change any.
+  // Last, on a change that validates. An agent never changes what agents may
+  // access (`agents.<name>.access`): a person merges that.
+  if (caller.agentGrant?.agent && change.accessChanged) {
+    return refuse(403, 'access_change_needs_person', {
+      error: `Change request #${cr.number} changes agents.<name>.access. A person merges it.`,
+      code: 'access_change_needs_person',
+    });
+  }
+  // And a merging agent configures another agent only by a relation on it
+  // (apps/api/src/access/), and only what the person it acts for may change;
+  // a merge it could not read may change any.
   if (caller.agentGrant?.agent) {
     const targets = change.agentsChanged ?? ['*'];
-    const boundary = await decideAgentBoundaryFor(projectId, caller.agentGrant, targets);
+    const { personBehindActor } = await import('../access/agent-boundary');
+    const onBehalfOfUserId = await personBehindActor(caller.actor);
+    const boundary = await decideAgentBoundaryFor(projectId, caller.agentGrant, targets, { accountId: input.project.accountId, onBehalfOfUserId });
     if (boundary.action !== 'always_run') {
       const others = targets.filter((name) => name !== caller.agentGrant?.agent);
       return refuse(403, 'agent_boundary', {
         error:
           `Change request #${cr.number} changes ${others.includes('*') ? 'config this agent could not check' : `the config of ${others.join(', ')}`}. ` +
-          'A person merges it, or allows this agent under "Configure other agents" on its Kortix page.',
+          "A person merges it, or gives this agent Can edit on those agents (each agent's Share).",
         code: 'agent_boundary',
         decision: boundary.action,
         agents: others,
@@ -626,4 +644,16 @@ export async function mergeChangeRequest(input: MergeChangeRequestInput): Promis
     row: merged.row,
     body: { change_request: serializeChangeRequest(merged.row), merge: result, also_merged: alsoMerged },
   };
+}
+
+/**
+ * Every check a person's merge needs: the manifest's (`manifestChecks`), one
+ * per changed agent prompt file or skill folder, and project.gitops.merge for
+ * any other path, or when git could not list the paths.
+ */
+async function mergeChecks(row: ProjectRow, change: MergeClassification): Promise<ConfigCheck[]> {
+  const config = await loadConfigWithFiles(row).catch(() => null);
+  const paths = change.changedPaths && config ? pathChecks(change.changedPaths, resourceOfPathIn(config), change.manifestPaths) : null;
+  const workspaceWide = paths === null || paths.unmapped.length > 0;
+  return [...change.checks, ...(paths?.checks ?? []), ...(workspaceWide ? [{ action: PROJECT_ACTIONS.PROJECT_GITOPS_MERGE }] : [])];
 }

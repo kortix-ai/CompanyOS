@@ -47,7 +47,9 @@ mock.module('./personal-resources', () => ({
     return 'user-1';
   },
 }));
+const realSecretAudience = await import('./secret-audience');
 mock.module('./secret-audience', () => ({
+  ...realSecretAudience,
   secretAudienceSubject: async () => ({ kind: 'session' }),
 }));
 mock.module('../secrets', () => ({

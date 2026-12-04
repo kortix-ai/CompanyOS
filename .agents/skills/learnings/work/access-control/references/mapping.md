@@ -58,13 +58,13 @@ decision function), **credential** (a check on the credential, kept as is),
 
 | Mechanism | Today | Becomes | Phase |
 |---|---|---|---|
-| Session visibility and sharing (`connectors/share.ts`, `loadVisibleSession` 35 / 56, `mayManageSessionSharing`, `mayPublishTurn`, oversight) | `project_sessions`, `project_session_grants`, `accounts.admins_see_all_sessions` | computed resolver behind `authorize(session, …)` | A5 |
+| Session visibility and sharing (`connectors/share.ts`, `loadVisibleSession` 35 / 56, `mayManageSessionSharing`, `mayPublishTurn`, oversight) | `project_sessions`, `project_session_grants`, `accounts.admins_see_all_sessions` | `session` type; the per-session decisions ask it (built 2026-12-04, `access/session-model.ts`) | A5 |
 | Session lifecycle (stop, rewind, model) | code | computed, same resolver | A5 |
 | Spaces / session groups (`shared/session-group-access.ts`) | `project_session_group_members` | `channel`-like tuples | A5 |
 | Channels (`canSeeSpace` 8 / 21, `hiddenSpaceIds` 12 / 20) | `project_space_members` | `channel#member/#manager` tuples | A5 |
-| Bots (`botAccess` 4 / 16) | `bots`, `bot_members` | `bot#owner/#user` tuples | A5 |
+| Bots (`botAccess` 4 / 16) | `bots`, `bot_members` | done: `botAccess` builds `bot#owner/#member/#live` tuples per call and asks `checkSync` (`can_use`, `can_edit`); archiving drops `#live`; a session-bound credential is refused `can_edit` before the check | A5 |
 | Apps (`appAccessDecision`, access modes incl. public and password) | `apps.access_mode`, `app_access_grants` | `app#user` tuples; public and password stay App-gate credential checks | A5 |
-| Artifacts (`artifacts/service.ts` `canView`/`canManage`) | `visibility`, `shared_with_user_ids` | `artifact` type (add to the model) | A5 |
+| Artifacts (`artifacts/service.ts` `canView`/`canManage`) | `visibility`, `shared_with_user_ids` | done: `artifacts/access.ts` compiles the row into `artifact` tuples, `authorize` decides; a private channel folder is a platform policy; a public link stays a content-server credential; the list query (`listArtifacts`) still filters in SQL | A5 |
 | Trigger session readers (`mayReadTriggerSession`) | kortix.yaml + `project_trigger_session_access_grants` | `trigger#reader` | A5 |
 | Peer messages between sessions (`sessionTokenMayMessage`) | session metadata | computed | A5 |
 | Notifications (`notifications/access.ts`) | derived | asks `authorize` for what it names | A5 |

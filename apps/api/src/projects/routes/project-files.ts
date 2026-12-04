@@ -40,8 +40,12 @@ import {
   listRepoDirectory,
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
-import { assertProjectCapability, loadProjectForUser } from '../lib/access';
-import { resourceDenierAtRef, resourceDenierForRequest } from '../lib/project-resources';
+import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
+import { loadConfigWithFiles, resourceDenierAtRef, resourceDenierForRequest, resourceOfPathIn, type ResourceDenier } from '../lib/project-resources';
+import { manifestChecks, type ConfigCheck } from '../change-request-policy';
+import { configSourceFor } from '../config-source';
+import { assertMayChangeDeclaredAccess } from '../lib/http-config-access';
+import { resolveBranchTip } from '../git/commits';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
@@ -286,14 +290,33 @@ export function registerProjectFilesRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_WRITE);
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
       const body = c.req.valid('json');
       if (body.path.startsWith('/') || body.path.includes('..') || body.path.includes('\\') || body.path.includes('\0')) {
         return c.json({ error: 'Invalid file path' }, 400);
       }
       const path = normalizeTreePath(body.path);
       if (!path) return c.json({ error: 'Invalid file path' }, 400);
+      // What the write needs, like CODEOWNERS: an agent's prompt file needs that
+      // agent, a skill's folder that skill, kortix.yaml what each changed
+      // section needs; any other file project.file.write and project.gitops.push.
+      const mayWriteAnyFile = async () =>
+        (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_WRITE)) &&
+        (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH));
+      // A kortix.yaml write that changes `agents.<name>.access`: never an agent's, and a person manages each target.
+      if (manifestCandidatePaths(loaded.row.manifestPath).includes(path)) {
+        const before = await manifestAtBranchTip(loaded.row, path, body.ref);
+        const parse = (text: string | null): Record<string, unknown> => {
+          try {
+            return text ? parseManifestText(text) : {};
+          } catch {
+            return {};
+          }
+        };
+        await assertMayChangeDeclaredAccess(c, loaded, projectId, parse(before), parse(body.content));
+      }
+      for (const check of await fileWriteChecks(loaded.row, path, body.ref, body.content, mayWriteAnyFile)) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, check.action, check.resource);
+      }
       // Served from its config volume: a git commit would land where no read looks.
       if (await servedConfigVolume(loaded.row)) {
         return c.json(
@@ -390,7 +413,7 @@ export function registerProjectFilesRoutes(): void {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    await assertFileRead(c, loaded, projectId, normalizeString(c.req.query('path')) ?? null);
 
     const query = c.req.valid('query');
     // A folder page's cursor names the version its first page read: a volume version keeps reading the volume.
@@ -649,7 +672,7 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    await assertFileRead(c, loaded, projectId, treePath);
 
     // Visibility isolation: a scoped-out member can't read the raw file of an
     // agent/skill they aren't granted — return the same 404 as a missing file so
@@ -732,7 +755,7 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    await assertFileRead(c, loaded, projectId, treePath);
 
     // Visibility isolation: a scoped-out member can't read the raw bytes of an
     // agent/skill they aren't granted — the same 404 as a missing file, so the
@@ -807,7 +830,7 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    await assertFileRead(c, loaded, projectId, treePath);
 
     // Visibility isolation: a scoped-out member can't read the commit history of
     // an agent/skill they aren't granted — return the same 404 as a missing file
@@ -1238,4 +1261,56 @@ export function registerProjectFilesRoutes(): void {
     }
   },
   );
+}
+
+/** The checks one repository file write needs (the commit route above). */
+async function fileWriteChecks(
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string; manifestPath: string | null },
+  path: string,
+  ref: string,
+  content: string,
+  /** Holds project.file.write and project.gitops.push: any file but the manifest needs nothing more. */
+  mayWriteAnyFile: () => Promise<boolean>,
+): Promise<ConfigCheck[]> {
+  const workspaceWide: ConfigCheck[] = [{ action: PROJECT_ACTIONS.PROJECT_FILE_WRITE }, { action: PROJECT_ACTIONS.PROJECT_GITOPS_PUSH }];
+  if (manifestCandidatePaths(row.manifestPath).includes(path)) {
+    const before = await manifestAtBranchTip(row, path, ref);
+    const checks = manifestChecks(before, content);
+    return checks.length > 0 ? checks : workspaceWide;
+  }
+  if (await mayWriteAnyFile()) return workspaceWide;
+  const config = await loadConfigWithFiles(row).catch(() => null);
+  const resource = config ? resourceOfPathIn(config)(path) : null;
+  if (!resource) return workspaceWide;
+  return [{ action: resource.type === 'agent' ? PROJECT_ACTIONS.PROJECT_AGENT_WRITE : PROJECT_ACTIONS.PROJECT_SKILL_WRITE, resource }];
+}
+
+/**
+ * Reading a repository file: project.file.read reads any file; without it, a
+ * file of an agent or a skill the person may use (its prompt file, the
+ * skill's folder) reads through the relation, like the writes above.
+ */
+async function assertFileRead(
+  c: Context,
+  loaded: { userId: string; row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string; accountId: string } },
+  projectId: string,
+  path: string | null,
+): Promise<void> {
+  if (await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ)) return;
+  const config = path ? await loadConfigWithFiles(loaded.row).catch(() => null) : null;
+  const resourceOf = config ? resourceOfPathIn(config) : null;
+  const resource = path && resourceOf ? resourceOf(path) : null;
+  if (!resource) {
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    return;
+  }
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, resource.type === 'agent' ? PROJECT_ACTIONS.PROJECT_AGENT_READ : PROJECT_ACTIONS.PROJECT_SKILL_READ, resource);
+}
+
+/** The manifest file as the branch holds it now (the write replaces exactly this), or null. */
+async function manifestAtBranchTip(row: Parameters<typeof withProjectGitAuth>[0], path: string, ref: string): Promise<string | null> {
+  const gitProject = await withProjectGitAuth(row);
+  return resolveBranchTip(gitProject, ref)
+    .then((at) => configSourceFor(gitProject).readFile(path, { at }))
+    .catch(() => null);
 }

@@ -16,7 +16,10 @@ rather than adding a store next to it.
 | all members | `workspace:<id>#member` | a userset: "everyone in the workspace" |
 
 A session, a key and a trigger run are not subjects. They resolve to a
-subject plus a delegator (section 5).
+subject plus a delegator (section 5). One exception: the `session` type's
+`token_owner` and `in_channel_view` name `session:<id>`, because a session
+token opens its own session and the ones it spawned, not every session of its
+agent (`agentSessionStanding`).
 
 ## 2. Schema
 
@@ -40,6 +43,7 @@ type workspace
     define account: [account]
     define admin: [user, group#member, agent] or admin from account
     define member: [user, group#member] or admin
+    define agent: [agent]    # the agents at work in the workspace: a session-bound credential checks as one
     define git_admin: [user, group#member, agent] or admin
     # "all of a kind": a grant on every resource of a type in the workspace
     define agent_editor: [user, group#member, agent, workspace#member] or admin
@@ -49,6 +53,9 @@ type workspace
     define secret_user: [user, group#member, agent] or admin
     define connection_user: [user, group#member, agent, workspace#member] or admin
     define creator: [user, group#member, agent, workspace#member] or admin
+    # project.artifact.manage: changes how any artifact the subject can view is shared
+    define artifact_manager: [user, group#member, agent] or admin
+    define session_manager: [user, group#member, agent] or admin
     define can_view: member or admin
     define can_administer: admin
     define can_push_default_branch: git_admin
@@ -88,7 +95,7 @@ type secret
   relations
     define workspace: [workspace]
     define owner: [user]
-    define user: [user, group#member, agent] or owner or secret_user from workspace
+    define user: [user, group#member, agent, workspace#member] or owner or secret_user from workspace  # no audience row = workspace#member
     define can_use: user
     define can_edit: owner or admin from workspace
     define can_manage: owner or admin from workspace
@@ -116,10 +123,25 @@ type channel
     define workspace: [workspace]
     define member: [user, group#member, agent]
     define manager: [user] or admin from workspace
-    define viewer: member or workspace#member    # public channel: the second term is written as a tuple
+    define viewer: [workspace#member, workspace#agent] or member    # public channel: both usersets are written as tuples
     define can_view: viewer
     define can_post: member
     define can_manage: manager
+
+type session              # project_sessions; decided by apps/api/src/access/session-model.ts
+  relations
+    define workspace: [workspace]
+    define owner: [user, agent]                               # created_by
+    define viewer: [user, group#member, workspace#member] or owner   # restricted: grant rows; project-wide: workspace#member
+    define token_owner: [session]                             # the session itself and its spawner
+    define trigger_run_of: [workspace]                        # a trigger's run
+    define trigger_reader: session_manager from trigger_run_of
+    define unowned_in: [workspace]                            # created_by is a service account or empty
+    define overseer: [user]                                   # account admins while admins_see_all_sessions is on
+    define in_channel_view: [user, session]                   # the caller sees the session's channel
+    define can_view: overseer or (in_channel_view and (viewer or token_owner or trigger_reader))
+    define can_manage: owner or session_manager from workspace
+    define can_share: owner or session_manager from unowned_in
 
 type app
   relations
@@ -133,15 +155,19 @@ type artifact
   relations
     define workspace: [workspace]
     define owner: [user, agent]
+    # visibility `project` or `public`: viewer@workspace#member; shared_with_user_ids: one viewer@user each
     define viewer: [user, group#member, agent, workspace#member] or owner
     define can_view: viewer
-    define can_manage: owner or admin from workspace
+    # in-house: the decider checks can_view as well (packages/access has no intersection)
+    define can_manage: (owner or artifact_manager from workspace) and can_view
 
 type bot
   relations
     define workspace: [workspace]
     define owner: [user]
-    define user: [user, group#member, workspace#member] or owner
+    define member: [user, group#member, workspace#member] or owner
+    define live: [bot]                            # bot:b#live@bot:b while not archived
+    define user: member from live                 # archiving deletes one tuple: nobody uses it
     define can_use: user
     define can_edit: owner or admin from workspace
 ```

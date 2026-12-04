@@ -234,32 +234,29 @@ describe('governance writes: an agent never loosens the rules that govern it una
   });
 });
 
-describe('the agent boundary: a write that names an agent is decided by whose it is', () => {
+describe('the agent boundary: a write that names an agent is decided by the access model', () => {
   const setConfig = op('agents.config.set', 'project.agent.write', 'agent', 'PUT');
-  const decide = (targets: string[], setPolicies?: Policy[], projectPolicies: Policy[] = []) =>
-    decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies, setPolicies, boundary: { caller: 'worker', targets } });
+  const decide = (boundary: Parameters<typeof decideKortixOperation>[0]['boundary'], projectPolicies: Policy[] = []) =>
+    decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies, boundary }).action;
 
-  test('its own config runs by default; another agent\'s asks', () => {
-    expect(decide(['worker'])).toEqual({ action: 'always_run', source: 'default' });
-    expect(decide(['sales'])).toEqual({ action: 'require_approval', source: 'boundary' });
-    expect(decide(['worker', 'sales']).action).toBe('require_approval');
+  test("its own config runs; another agent's asks; the strictest target decides", () => {
+    expect(decide({ caller: 'worker', targets: ['worker'] })).toBe('always_run');
+    expect(decide({ caller: 'worker', targets: ['sales'] })).toBe('require_approval');
+    expect(decide({ caller: 'worker', targets: ['worker', 'sales'] })).toBe('require_approval');
   });
 
-  test('the agent\'s own settings: Configure itself, Configure other agents, one agent by name', () => {
-    expect(decide(['worker'], [{ match: '@self', action: 'block' }])).toEqual({ action: 'block', source: 'boundary' });
-    expect(decide(['sales'], [{ match: '@agents', action: 'always_run' }]).action).toBe('always_run');
-    expect(decide(['sales'], [{ match: '@agents', action: 'block' }, { match: '@agents.sales', action: 'always_run' }]).action).toBe('always_run');
-    expect(decide(['support'], [{ match: '@agents', action: 'block' }, { match: '@agents.sales', action: 'always_run' }]).action).toBe('block');
+  test('an editor relation on another agent allows the write', () => {
+    expect(decide({ caller: 'worker', targets: ['sales'], related: new Set(['sales']) })).toBe('always_run');
   });
 
-  test('a workspace rule decides before the agent\'s set, and the set before the base rules', () => {
-    expect(decide(['sales'], [{ match: '@agents', action: 'always_run' }], [{ match: 'kortix.@agents', action: 'block' }]).action).toBe('block');
-    expect(decide(['sales'], [{ match: 'kortix.@agents', action: 'always_run' }]).action).toBe('require_approval');
-    const withBase = (set: Policy[] | undefined, base: Policy[]) =>
-      decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies: [], setPolicies: set, connectorPolicies: base, boundary: { caller: 'worker', targets: ['sales'] } }).action;
-    expect(withBase(undefined, [{ match: '@agents', action: 'block' }])).toBe('block');
-    expect(withBase([{ match: '@agents.sales', action: 'always_run' }], [{ match: '@agents', action: 'block' }])).toBe('always_run');
-    expect(decide(['worker'], undefined, [{ match: 'kortix.agents.config.set', action: 'require_approval' }]).action).toBe('require_approval');
+  test('delegation: the person the agent acts for may not make the change → ask, even for its own config', () => {
+    expect(decide({ caller: 'worker', targets: ['worker'], personLacks: new Set(['worker']) })).toBe('require_approval');
+    expect(decide({ caller: 'worker', targets: ['sales'], related: new Set(['sales']), personLacks: new Set(['sales']) })).toBe('require_approval');
+  });
+
+  test('a workspace rule on the operation still applies: a block wins over a relation', () => {
+    expect(decide({ caller: 'worker', targets: ['worker'] }, [{ match: 'kortix.agents.config.set', action: 'require_approval' }])).toBe('require_approval');
+    expect(decide({ caller: 'worker', targets: ['sales'], related: new Set(['sales']) }, [{ match: 'kortix.agents.config.set', action: 'block' }])).toBe('block');
   });
 
   test('no boundary without a caller agent or a target', () => {

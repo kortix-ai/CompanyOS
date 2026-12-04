@@ -66,6 +66,10 @@ import {
   type PrincipalRef,
 } from './actor';
 import { accountsView, accountKeyOfWorkspace } from '../workspaces/rows';
+import { config } from '../config';
+import { decideRoleStep, roleModel } from '../access/role-decision';
+import { reportAccessShadowMismatch } from '../access/shadow';
+import { audienceBounds } from '../access/resource-permission';
 
 // ─── Public surface ─────────────────────────────────────────────────────────
 
@@ -87,15 +91,23 @@ import { accountsView, accountKeyOfWorkspace } from '../workspaces/rows';
  * actions on the shared account rows (billing, members, SSO) need an
  * account-scope grant, i.e. a grant on every project of the account.
  */
+/** One resource of a workspace: an agent by name, a skill by folder slug, a trigger by slug (with the agent it runs). */
+export interface ResourceRef {
+  type: ObjectType;
+  id: string;
+  /** A trigger's agent: its editors edit the trigger. */
+  agent?: string;
+}
+
 export type Obj =
   | { type: 'account' }
-  | { type: 'project'; id: string; resource?: { type: ObjectType; id: string } }
-  | { type: 'workspace'; id: string; resource?: { type: ObjectType; id: string } };
+  | { type: 'project'; id: string; resource?: ResourceRef }
+  | { type: 'workspace'; id: string; resource?: ResourceRef };
 
 /** The evaluation shape of an `Obj`: workspace and project are one thing. */
 type EvalObj =
   | { type: 'account' }
-  | { type: 'project'; id: string; resource?: { type: ObjectType; id: string } };
+  | { type: 'project'; id: string; resource?: ResourceRef };
 
 /** Fold the workspace shape onto the project shape the engine evaluates. */
 export function normalizeObj(obj: Obj): EvalObj {
@@ -129,6 +141,8 @@ export type Reason =
    *  the credential is not an identity of the account's own IdP. */
   | 'sso_required'
   | 'role'
+  /** A relation on the named resource (owner, editor, user) holds the action. */
+  | 'relation'
   | 'account_role_insufficient'
   | 'project_target_required'
   | 'no_project_membership'
@@ -353,53 +367,28 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
     return deny('account_mfa_required');
   }
 
-  // 7/8. Account scope.
-  if (scope === 'account') {
-    if (rec.kind === 'member' && rec.accountRoleActions.has(action)) return allow('role');
-    if (customRoleAllows(rec, scope, action, obj)) return allow('role');
-    return deny('account_role_insufficient');
+  // 7–9. Roles and object grants: the role tables, the access model, or both
+  // compared (config.KORTIX_ACCESS_ENGINE; apps/api/src/access/).
+  const legacy = await legacyRoleVerdict(rec, principal.id, action, scope, obj, facts.soleProjectId);
+  let roleVerdict = legacy.verdict;
+  if (config.KORTIX_ACCESS_ENGINE !== 'legacy') {
+    const modelled = await modelRoleVerdict(rec, principal.id, actor.accountId, action, scope, obj, facts.soleProjectId, legacy.systemRole);
+    if (modelled.allowed !== legacy.verdict.allowed) {
+      reportAccessShadowMismatch({ accountId: actor.accountId, principal, action, scope, obj, legacy: legacy.verdict, model: modelled });
+    }
+    if (config.KORTIX_ACCESS_ENGINE === 'model') roleVerdict = modelled;
   }
-
-  if (obj.type !== 'project') return deny('project_target_required');
-
-  // A custom role can grant project access with NO system project role at all
-  // (the department case), so the system role is one source in the union, not a
-  // gate. A service account has no membership, so no IMPLICIT project role, but
-  // a system project role (`manager`/`member`) an admin binds to it counts
-  // exactly like a custom one. Before 2026-09-22 only members read system
-  // roles here: binding `member` to an agent's service account activated it and
-  // granted nothing, bricking the agent (spec §1.5).
-  const roles = await loadSystemRoles();
-  const systemRole = effectiveProjectRole(roles, rec, obj.id, facts.soleProjectId);
-  const granted =
-    (systemRole !== null && systemRole.actions.has(action)) || customRoleAllows(rec, scope, action, obj);
-
-  if (!granted) {
-    if (rec.kind === 'service_account') return deny('service_account_scope_insufficient');
-    if (systemRole === null) return deny('no_project_membership');
-    return deny('project_role_insufficient');
-  }
-
-  // 9. OBJECT GRANTS. Only for a human member below the implicit-manager tier:
-  // account owners/admins and service accounts bypass, exactly as today.
-  //
-  // A project `manager` does NOT bypass — an explicit grant restricts them as
-  // much as it restricts a member, which is what makes "scope this agent to the
-  // finance group" mean anything. What the manager tier buys is the UNSCOPED
-  // default, and that default is now a property of the OBJECT TYPE
-  // (object_policies) rather than an argument threaded through the caller.
-  if (obj.resource && rec.kind === 'member' && !isImplicitManager(rec.accountRoleKey)) {
-    const managerTier = systemRole !== null && systemRole.actions.has('project.write');
-    const grants = await loadObjectGrants(obj.id, obj.resource.type);
-    const usable = await objectUsable(
-      obj.resource.type,
-      grants.get(obj.resource.id),
-      principal.id,
-      rec.groupIds,
-      managerTier,
-      obj.resource.id,
-    );
-    if (!usable) return deny('resource_scope_insufficient');
+  if (!roleVerdict.allowed) {
+    // 9a. RELATIONS. A person who holds a relation on the named resource (editor
+    // of agent Sales) takes the actions it implies there, whatever their role
+    // (apps/api/src/access/resource-step.ts). After an audience refusal
+    // (`resource_scope_insufficient`) only a relation on the resource itself
+    // admits: admin standing never reaches past who an agent is for.
+    const audienceRefused = roleVerdict.reason === 'resource_scope_insufficient';
+    if (rec.kind === 'member' && obj.type === 'project' && obj.resource && (await resourceRelationAllows(rec, principal.id, actor.accountId, action, obj, legacy.systemRole, audienceRefused))) {
+      return allow('relation');
+    }
+    return roleVerdict;
   }
 
   // 10. role ∩ the agent's list, for a token that carries a grant but did not
@@ -410,6 +399,123 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   }
 
   return allow('role');
+}
+
+async function resourceRelationAllows(
+  rec: PrincipalRecord,
+  principalId: string,
+  accountId: string,
+  action: string,
+  obj: Extract<EvalObj, { type: 'project' }>,
+  systemRole: { key: string; actions: ReadonlySet<string> } | null,
+  explicitOnly: boolean,
+): Promise<boolean> {
+  if (!obj.resource) return false;
+  const { relationAllows, resourcePermission } = await import('../access/resource-step');
+  if (!resourcePermission(action, obj.resource.type)) return false;
+  const manager = isImplicitManager(rec.accountRoleKey) || (systemRole !== null && systemRole.actions.has('project.write'));
+  const admin = manager && !explicitOnly;
+  const member = manager || (systemRole !== null && systemRole.actions.has('project.read')) || customRoleAllows(rec, 'project', 'project.read', { type: 'project', id: obj.id });
+  return relationAllows({ workspaceId: obj.id, accountId, userId: principalId, groupIds: rec.groupIds, action, resource: obj.resource, admin, member });
+}
+
+/** Steps 7–9 as the role tables decide them, and the system project role they read. */
+async function legacyRoleVerdict(
+  rec: PrincipalRecord,
+  principalId: string,
+  action: string,
+  scope: ScopeType,
+  obj: EvalObj,
+  soleProjectId: string | null,
+): Promise<{ verdict: Verdict; systemRole: { key: string; actions: ReadonlySet<string> } | null }> {
+  // 7/8. Account scope.
+  if (scope === 'account') {
+    if (rec.kind === 'member' && rec.accountRoleActions.has(action)) return { verdict: allow('role'), systemRole: null };
+    if (customRoleAllows(rec, scope, action, obj)) return { verdict: allow('role'), systemRole: null };
+    return { verdict: deny('account_role_insufficient'), systemRole: null };
+  }
+
+  if (obj.type !== 'project') return { verdict: deny('project_target_required'), systemRole: null };
+
+  // A custom role can grant project access with NO system project role at all
+  // (the department case), so the system role is one source in the union, not a
+  // gate. A service account has no membership, so no IMPLICIT project role, but
+  // a system project role (`manager`/`member`) an admin binds to it counts
+  // exactly like a custom one. Before 2026-09-22 only members read system
+  // roles here: binding `member` to an agent's service account activated it and
+  // granted nothing, bricking the agent (spec §1.5).
+  const roles = await loadSystemRoles();
+  const systemRole = effectiveProjectRole(roles, rec, obj.id, soleProjectId);
+  const granted =
+    (systemRole !== null && systemRole.actions.has(action)) || customRoleAllows(rec, scope, action, obj);
+
+  if (!granted) return { verdict: deny(roleDenialReason(rec, systemRole)), systemRole };
+
+  // 9. OBJECT GRANTS. Only for a human member below the implicit-manager tier:
+  // account owners/admins and service accounts bypass, exactly as today.
+  //
+  // A project `manager` does NOT bypass — an explicit grant restricts them as
+  // much as it restricts a member, which is what makes "scope this agent to the
+  // finance group" mean anything. What the manager tier buys is the UNSCOPED
+  // default, and that default is now a property of the OBJECT TYPE
+  // (object_policies) rather than an argument threaded through the caller.
+  if (obj.resource && rec.kind === 'member' && !isImplicitManager(rec.accountRoleKey) && audienceBounds(action, obj.resource.type)) {
+    const managerTier = systemRole !== null && systemRole.actions.has('project.write');
+    const grants = await loadObjectGrants(obj.id, obj.resource.type);
+    const usable = await objectUsable(
+      obj.resource.type,
+      grants.get(obj.resource.id),
+      principalId,
+      rec.groupIds,
+      managerTier,
+      obj.resource.id,
+    );
+    if (!usable) return { verdict: deny('resource_scope_insufficient'), systemRole };
+  }
+  return { verdict: allow('role'), systemRole };
+}
+
+function roleDenialReason(rec: PrincipalRecord, systemRole: { key: string } | null): Reason {
+  if (rec.kind === 'service_account') return 'service_account_scope_insufficient';
+  if (systemRole === null) return 'no_project_membership';
+  return 'project_role_insufficient';
+}
+
+/** Steps 7–9 as the access model decides them (apps/api/src/access/role-decision.ts). */
+async function modelRoleVerdict(
+  rec: PrincipalRecord,
+  principalId: string,
+  accountId: string,
+  action: string,
+  scope: ScopeType,
+  obj: EvalObj,
+  soleProjectId: string | null,
+  systemRole: { key: string } | null,
+): Promise<Verdict> {
+  const [roles, catalog] = await Promise.all([loadSystemRoles(), loadPermissionCatalog()]);
+  const result = await decideRoleStep({
+    model: roleModel(roles, catalog),
+    rec,
+    principalId,
+    accountId,
+    action,
+    scope,
+    obj: obj.type === 'project' ? { type: 'project', id: obj.id, ...(obj.resource ? { resource: obj.resource } : {}) } : { type: obj.type },
+    soleProjectId,
+    roleKeyById: (roleId) => {
+      const role = roles.byId.get(roleId);
+      return role ? `${role.scopeType}:${role.key}` : null;
+    },
+    implicitManager: isImplicitManager(rec.accountRoleKey),
+    objectGrants: (projectId, type) => loadObjectGrants(projectId, type),
+    unscopedDefault: (type) => unscopedDefaultFor(type),
+    openToEveryMember,
+  });
+  if (result.allowed) return allow('role');
+  if (result.failed === 'account') return deny('account_role_insufficient');
+  if (result.failed === 'target') return deny('project_target_required');
+  if (result.failed === 'object') return deny('resource_scope_insufficient');
+  return deny(roleDenialReason(rec, systemRole));
 }
 
 /**
@@ -588,7 +694,11 @@ export async function filterAccessibleObjects(
   const unscopedOpen = (await unscopedDefaultFor(objectType)) === 'open';
 
   const groups = new Set(rec.groupIds);
+  // A relation on the object (owner, editor) reaches it too: the relation step of `authorize`.
+  const { relatedIds } = await import('../access/resource-step');
+  const related = await relatedIds(projectId, objectType, principal.id, rec.groupIds);
   return objectIds.filter((id) => {
+    if (related.has(id) || related.has('*')) return true;
     const principals = grants.get(id);
     if (!principals || principals.length === 0) return unscopedOpen || managerTier || openToEveryMember(objectType, id);
     return principals.some((p) => objectGrantReaches(p, principal.id, groups));

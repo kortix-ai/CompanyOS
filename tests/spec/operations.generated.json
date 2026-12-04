@@ -6149,6 +6149,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/relations",
+    "typed": true,
+    "operation_id": "relations.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List who has access to what",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/reminders",
     "typed": true,
     "operation_id": "reminders.list",
@@ -11833,6 +11845,42 @@
     "action": "project.session.start",
     "exposure": "human",
     "summary": "Record a Channels onboarding mark for the caller",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/relations",
+    "typed": true,
+    "operation_id": "relations.grant",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Grant a relation",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/relations/explain",
+    "typed": true,
+    "operation_id": "relations.explain",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Explain an access decision",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/relations/revoke",
+    "typed": true,
+    "operation_id": "relations.revoke",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Revoke a relation",
     "tags": [
       "workspaces"
     ]

@@ -1,4 +1,5 @@
 /** Change request resolution: merge, close, and reopen. */
+import type { Context } from 'hono';
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
 import { agentListAllows, getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -8,7 +9,7 @@ import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { closeChangeRequest, getCrById, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
-import { assertProjectCapability, loadProjectForUser } from '../lib/access';
+import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
@@ -50,16 +51,14 @@ export function registerChangeRequestActionsRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
 
-      // Human-side capability gate: merging lands code on the base branch.
-      // Managers hold project.gitops.merge today; a custom role can OMIT it to take
-      // Git-Ops merge away from a department without touching the rest of write.
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
-      );
+      // Who may merge: whoever holds project.gitops.merge (managers), or a
+      // person who edits some resource of the workspace: the checks below then
+      // ask, per changed path, for the resource it belongs to (an editor of
+      // agent Sales merges a change to Sales alone). A custom role can OMIT
+      // project.gitops.merge to take merging away from a department.
+      if (!(await mergesAsEditor(c, loaded.userId, loaded.row.accountId, projectId))) {
+        await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
+      }
 
       // Per-agent gate: merging a CR lands code on the base branch — the canonical
       // destructive action. An agent-session token must be granted
@@ -216,4 +215,17 @@ export function registerChangeRequestActionsRoutes(): void {
       return c.json(serializeChangeRequest(row));
     },
   );
+}
+
+/**
+ * May this caller start a merge without project.gitops.merge? Only a person
+ * (not an agent or a key acting as one) who holds an owner or editor relation
+ * in the workspace: `mergeChecks` then decides per changed resource.
+ */
+async function mergesAsEditor(c: Context, userId: string, accountId: string, projectId: string): Promise<boolean> {
+  if (await projectCapabilityAllowed(c, userId, accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE)) return false;
+  if (isProjectSessionPrincipal(c) || c.get('authType') === 'service_account') return false;
+  const { holdsEditRelation } = await import('../../access/resource-step');
+  const { groupIdsOfUser } = await import('../../iam/group-read');
+  return holdsEditRelation(projectId, userId, (await groupIdsOfUser(userId)).map((g) => g.groupId));
 }

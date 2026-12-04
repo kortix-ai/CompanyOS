@@ -11,6 +11,7 @@
  * one place that maps a ProjectConfigSummary → those ids, so the grant-validation
  * routes, the picker the UI renders, and the list-filter all agree on the key.
  */
+import { normalizeTriggerList } from '@kortix/manifest-schema';
 import type { ProjectConfigSummary } from '../git/types';
 import { actorSeesEveryObject, filterAccessibleObjects, hasAnyResourceGrants } from '../../iam';
 import { actorForToken } from '../../iam/actor';
@@ -264,6 +265,57 @@ export function buildResourceDenier(
     return false;
   };
   return { isDenied, containsDenied, denied: [...deniedExact, ...deniedPrefixes] };
+}
+
+/**
+ * Which resource a repository path belongs to: an agent's own prompt file is
+ * that agent's, a skill's folder and every file in it are that skill's. Null for any other
+ * path (the manifest, code, docs): a write there is a workspace write.
+ */
+export function resourceOfPathIn(config: ProjectConfigSummary): (path: string) => { type: 'agent' | 'skill'; id: string } | null {
+  const agentFiles = new Map<string, string>();
+  for (const a of config.agents ?? []) {
+    const file = agentFile(a.path);
+    if (file) agentFiles.set(file, a.name);
+  }
+  const skillDirs: Array<{ dir: string; slug: string }> = [];
+  for (const s of config.skills ?? []) {
+    const trimmed = trimPath(s.path);
+    const dir = trimmed.slice(0, trimmed.lastIndexOf('/') + 1);
+    if (dir) skillDirs.push({ dir, slug: skillSlugFromPath(s.path) ?? s.name });
+  }
+  // The deepest folder wins: a skill nested in another skill's folder is its own.
+  skillDirs.sort((a, b) => b.dir.length - a.dir.length);
+  return (raw: string) => {
+    const path = trimPath(raw);
+    const agent = agentFiles.get(path);
+    if (agent) return { type: 'agent', id: agent };
+    // A file in the folder, or the folder itself.
+    const skill = skillDirs.find((s) => path.startsWith(s.dir) || path === s.dir.slice(0, -1));
+    return skill ? { type: 'skill', id: skill.slug } : null;
+  };
+}
+
+/**
+ * A trigger as an access resource: its slug and the agent it runs (the
+ * agent's editors edit it). Read from the saved config; the agent is left out
+ * when the trigger is not there yet.
+ */
+export async function triggerResource(
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string },
+  slug: string,
+): Promise<{ type: 'trigger'; id: string; agent?: string }> {
+  const config = await loadConfigWithFiles(row).catch(() => null);
+  // `on:` / `run:` entries read as the flat fields they mean, as the trigger loader reads them.
+  const triggers = normalizeTriggerList(config?.manifest?.triggers);
+  const spec = Array.isArray(triggers)
+    ? (triggers as Array<Record<string, unknown>>).find((t) => t && t.slug === slug)
+    : triggers && typeof triggers === 'object'
+      ? ((triggers as Record<string, Record<string, unknown>>)[slug] ?? undefined)
+      : undefined;
+  const named = typeof spec?.agent === 'string' && spec.agent.trim() && spec.agent.trim() !== 'default' ? spec.agent.trim() : null;
+  const agent = spec ? (named ?? config?.default_agent ?? null) : null;
+  return { type: 'trigger', id: slug, ...(agent ? { agent } : {}) };
 }
 
 /**

@@ -29,6 +29,8 @@ import {
   SPACE_SLUG_RE,
 } from '@kortix/manifest-schema';
 import { eq } from 'drizzle-orm';
+import { isProjectSessionPrincipal } from '../../iam/agent-scope';
+import { assertMayChangeDeclaredAccess } from '../lib/http-config-access';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { auth, boundedIssues, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
@@ -118,6 +120,16 @@ const AgentBlockSchema = z
     // Kortix Apps (by slug) this agent may open when restricted/private (§2.5).
     apps: GrantSetSchema.optional(),
     kortix_permissions: GrantSetSchema.optional(),
+    // What the agent may change beyond itself (projects/lib/config-access.ts). A PUT
+    // that omits it keeps the declared value; an agent never changes it.
+    access: z
+      .object({
+        agents: z.record(z.string().min(1).max(200), z.enum(['use', 'edit'])).optional(),
+        skills: z.record(z.string().min(1).max(200), z.literal('edit')).optional(),
+        push_main: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     // A PUT that omits one of these grants keeps the declared value.
     subagents: GrantSetSchema.optional(),
     commands: GrantSetSchema.optional(),
@@ -436,12 +448,14 @@ export function registerAgentConfigRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      // The agent's editors and owner edit it; creating an agent is a workspace write.
       await assertProjectCapability(
         c,
         loaded.userId,
         loaded.row.accountId,
         projectId,
         PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+        { type: 'agent', id: agentName },
       );
 
       const parsed = AgentBlockSchema.safeParse(await c.req.json().catch(() => null));
@@ -489,6 +503,7 @@ export function registerAgentConfigRoutes(): void {
         );
       }
 
+      const isNewAgent = !(agentName in ((manifest.raw.agents as Record<string, unknown> | undefined) ?? {}));
       // A built-in agent's configuration is platform-owned: a write here would
       // only add an `agents.meta` block that the platform ignores.
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
@@ -569,6 +584,8 @@ export function registerAgentConfigRoutes(): void {
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
       await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      // Declared access (`agents.<name>.access`) is a grant: a person who manages each target adds it, never an agent.
+      await assertMayChangeDeclaredAccess(c, loaded, projectId, manifest.raw, edit.raw);
       // `project.config.automerge` lets the agent's change requests merge with
       // no review where the project flag `change_request_automerge` is on.
       // A save after which the agent newly holds it (an entry, a group
@@ -626,6 +643,12 @@ export function registerAgentConfigRoutes(): void {
           { error: `Failed to commit agent config: ${(err as Error).message || String(err)}` },
           502,
         );
+      }
+
+      // The person who creates an agent owns it (apps/api/src/access/service.ts).
+      if (isNewAgent && !isProjectSessionPrincipal(c) && c.get('authType') !== 'service_account') {
+        const { recordCreator } = await import('../../access/service');
+        await recordCreator({ workspaceId: projectId, accountId: loaded.row.accountId, resource: { type: 'agent', id: agentName }, userId: loaded.userId });
       }
 
       return c.json({

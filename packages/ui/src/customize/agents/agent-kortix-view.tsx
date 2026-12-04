@@ -4,14 +4,16 @@
  * The agent page's Kortix view: everything that decides what this agent may do
  * in Kortix, on one page.
  *
- *   Kortix API    on or off (`kortix_permissions`: `"*"` / none)
- *   Role          the most it can reach, like a person's role (the IAM ceiling)
- *   Rules         per topic and per action: Allow, Ask or Block, the agent's
- *                 own rule set on the `kortix` connector
+ *   Kortix API   on or off (`kortix_permissions`: `"*"` / none)
+ *   Can access   what it may change beyond its tools: itself, other agents,
+ *                pushing the main branch (the access model's relations,
+ *                apps/api/src/access/); anything else it asks a person for
+ *   Rules        per topic and per action: Allow, Ask or Block, the agent's
+ *                own rule set on the `kortix` connector
  *
- * An action outside the role is locked in the rules: no rule can let it
- * through. People-only actions always ask. The rules save with the agent
- * page's Save bar, together with the switch.
+ * Agents get no role. A role bound before shows as "Role (old)" until removed:
+ * it still caps the agent, so it stays visible. People-only actions always
+ * ask. The rules save with the agent page's Save bar, together with the switch.
  */
 
 import { getProjectDetail, getRolePermissions, listConnectors, listOperations, listRoles, type AgentGrantSetV2 } from '@kortix/sdk';
@@ -22,7 +24,9 @@ import { useMemo } from 'react';
 import { KORTIX_CONNECTOR_SLUG } from '@kortix/shared/built-in-connectors';
 
 import { useAgentRoles } from '../../access/access/agent-role';
-import { RoleSelect, builtinRoleLabel, type RoleValue } from '../../access/access/role-select';
+import { ROLE_NONE, builtinRoleLabel, type RoleValue } from '../../access/access/role-select';
+import { Button } from '../../primitives/button';
+import { AgentCanAccess } from '../access/relations/agent-can-access';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { Badge } from '../../primitives/badge';
 import { Skeleton } from '../../primitives/skeleton';
@@ -73,6 +77,7 @@ export function AgentKortixView({
   onDraft?: (host: RulesDraftHost | null) => void;
 }) {
   const t = useI18nTranslations('agentRole');
+  const tAccess = useI18nTranslations('accessRelations');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({ queryKey: qk.project.detail(projectId), queryFn: () => getProjectDetail(projectId), ...contract('config') });
   const accountId = detail.data?.project?.account_id;
@@ -113,7 +118,7 @@ export function AgentKortixView({
   const access = useAgentConnectorAccess(projectId, agentName);
   const kortixCell = access.data?.connectors.find((c) => c.slug === KORTIX_CONNECTOR_SLUG);
   const roleReady = mine?.value.kind === 'none' || rolePermissions.isSuccess || rolePermissions.isError;
-  // The agents kortix.yaml declares, for "Configure other agents".
+  // The agents kortix.yaml declares, for "Can access".
   const otherAgents = useMemo(
     () =>
       toArray(detail.data?.config?.agents)
@@ -133,36 +138,28 @@ export function AgentKortixView({
             onCheckedChange={(on) => onKortixChange?.(on)}
           />
         </SettingRow>
-        <SettingRow label={t('role')} help={t('roleHelp')}>
-          <div className="sm:w-64" data-testid="agent-role-select">
-            {isLoading || !accountId ? (
-              <Skeleton className="h-9 w-full rounded-lg" />
-            ) : hidden ? (
-              <span className="text-muted-foreground text-sm">{t('roleHidden')}</span>
-            ) : !mine ? (
-              <span className="text-muted-foreground text-sm">{t('noIdentity')}</span>
-            ) : (
-              <RoleSelect
-                scope="project"
-                accountId={accountId}
-                ariaLabel={t('role')}
-                value={mine.value}
-                allowNone
-                noneLabel={t('defaultRole')}
-                disabled={!canManageRole || setRole.isPending}
-                onChange={(next) =>
-                  setRole.mutate(
-                    { agentName, next },
-                    {
-                      onSuccess: () => successToast(t('roleSaved', { agent: agentLabel })),
-                      onError: (e) => errorToast((e as Error).message || t('roleFailed')),
-                    },
-                  )
-                }
-              />
-            )}
-          </div>
-        </SettingRow>
+        {/* Agents no longer get a role: Can access below says what they may change. A role bound before stays visible until removed. */}
+        {mine && mine.value.kind !== 'none' && accountId && !hidden ? (
+          <SettingRow label={tAccess('legacyRole', { role: roleLabel })} help={tAccess('legacyRoleHelp', { agent: agentLabel })}>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="agent-role-remove"
+              disabled={!canManageRole || setRole.isPending}
+              onClick={() =>
+                setRole.mutate(
+                  { agentName, next: ROLE_NONE },
+                  {
+                    onSuccess: () => successToast(t('roleSaved', { agent: agentLabel })),
+                    onError: (e) => errorToast((e as Error).message || t('roleFailed')),
+                  },
+                )
+              }
+            >
+              {tAccess('removeRole')}
+            </Button>
+          </SettingRow>
+        ) : null}
       </EditorSection>
 
       {legacyList ? (
@@ -178,6 +175,12 @@ export function AgentKortixView({
               ))}
             </ul>
           </SettingBlock>
+        </EditorSection>
+      ) : null}
+
+      {kortixOn ? (
+        <EditorSection title={tAccess('canAccessTitle')} description={tAccess('sectionDescription', { agent: agentLabel })}>
+          <AgentCanAccess projectId={projectId} agentName={agentName} agentLabel={agentLabel} otherAgents={otherAgents} canManage={canManageRole} showHeader={false} />
         </EditorSection>
       ) : null}
 
@@ -206,7 +209,6 @@ export function AgentKortixView({
               ruleSets: kortixCell.policy_sets,
               outsideRole,
               roleLabel,
-              otherAgents,
             }}
             onDraft={onDraft}
           />

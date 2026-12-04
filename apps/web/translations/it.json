@@ -291,6 +291,7 @@
     "retry": "Riprova",
     "send": "Invia",
     "back": "Indietro",
+    "forward": "Avanti",
     "new": "Nuovo",
     "create": "Crea",
     "update": "Aggiorna",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "Preferenze",
       "backToApp": "Torna all'app",
+      "hideSidebar": "Nascondi barra laterale",
+      "showSidebar": "Mostra barra laterale",
       "close": "Chiudi",
       "docs": "Documentazione",
       "search": "Cerca nelle preferenze",
@@ -22406,11 +22409,11 @@
   },
   "dataBoundary": {
     "label": "Confine dati UE",
-    "description": "Mantiene le sandbox e i file di questo workspace nell'UE e disattiva i connettori Composio. Modelli, canali, ricerca web, dettatura e notifiche push continuano a funzionare tramite servizi negli Stati Uniti.",
+    "description": "Mantiene sandbox e file nell'UE. Disattiva i connettori Composio.",
     "noPermissionDescription": "Mantiene i dati di questo workspace nell'UE. Solo i proprietari e gli admin del workspace possono modificarlo.",
     "modelsNoticeTitle": "Il confine dei dati UE è attivo",
     "enableTitle": "Attivare il confine dati UE?",
-    "enableDescription": "Sandbox e file restano nell'UE, e i connettori Composio si disattivano per tutti in questo workspace. Modelli, canali, ricerca web, dettatura e notifiche push continuano a funzionare tramite servizi negli Stati Uniti.",
+    "enableDescription": "Sandbox e file restano nell'UE, e i connettori Composio si disattivano per tutti in questo workspace. Modelli, canali, ricerca web, dettatura e notifiche dell'app mobile continuano a funzionare tramite servizi fuori dall'UE.",
     "enableConfirm": "Attiva",
     "disableTitle": "Disattivare il confine dati UE?",
     "disableDescription": "I connettori Composio tornano a funzionare, e nuove sandbox e nuovi file possono essere creati fuori dall'UE.",
@@ -22452,8 +22455,8 @@
       },
       "sandboxes": {
         "name": "Sandbox e file",
-        "in_eu": "Ogni sandbox funziona nell'UE.",
-        "open": "Le sandbox possono funzionare negli Stati Uniti."
+        "in_eu": "Sandbox e file funzionano nell'UE.",
+        "open": "Alcune sessioni o alcuni file sono fuori dall'UE, oppure le nuove sessioni partono negli Stati Uniti."
       },
       "models": {
         "name": "Modelli di IA",
@@ -22467,23 +22470,23 @@
       },
       "connectors": {
         "name": "Connettori Composio",
-        "blocked": "I connettori Google funzionano ancora.",
-        "open": "Funzionano negli Stati Uniti."
+        "blocked": "I connettori che chiamano direttamente il loro servizio, come Google, funzionano ancora.",
+        "open": "Composio funziona negli Stati Uniti."
       },
       "channels": {
         "name": "Canali",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord e l'email continuano a funzionare. I loro messaggi passano per servizi negli Stati Uniti.",
-        "open": "Slack, Microsoft Teams, Telegram, Discord e l'email funzionano negli Stati Uniti."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, email e telefono continuano a funzionare. I messaggi passano per il servizio che colleghi: dove li conserva dipende da quel servizio e dal tuo piano. Le caselle email e i numeri di telefono di Kortix funzionano negli Stati Uniti.",
+        "open": "I messaggi passano per il servizio che colleghi: dove li conserva dipende da quel servizio e dal tuo piano. Le caselle email e i numeri di telefono di Kortix funzionano negli Stati Uniti."
       },
       "web_search": {
         "name": "Ricerca web",
-        "depends": "Gli agenti continuano a cercare sul web e a leggere pagine, tramite servizi negli Stati Uniti.",
-        "open": "Passa per servizi negli Stati Uniti."
+        "depends": "Gli agenti continuano a cercare sul web e a leggere pagine, tramite Tavily, Serper e Firecrawl negli Stati Uniti.",
+        "open": "Se ne occupano Tavily, Serper e Firecrawl, negli Stati Uniti."
       },
       "push_notifications": {
         "name": "Notifiche push",
-        "depends": "Vengono ancora inviate, tramite servizi negli Stati Uniti.",
-        "open": "Inviate tramite servizi negli Stati Uniti."
+        "depends": "Notifiche dell'app mobile Kortix. Le notifiche di ogni app arrivano agli iPhone tramite Apple e ai telefoni Android tramite Google. Le nostre ci arrivano tramite Expo, negli Stati Uniti. Le notifiche del browser sono cifrate: solo il tuo browser può leggerle.",
+        "open": "Notifiche dell'app mobile Kortix. Le notifiche di ogni app arrivano agli iPhone tramite Apple e ai telefoni Android tramite Google. Le nostre ci arrivano tramite Expo, negli Stati Uniti. Le notifiche del browser sono cifrate: solo il tuo browser può leggerle."
       }
     }
   },

@@ -110,6 +110,7 @@
     "./internal/components/mobile-store-qr",
     "./internal/components/nav-rail",
     "./internal/desktop/desktop-back-button",
+    "./internal/desktop/desktop-history-controls",
     "./internal/desktop/titlebar-control",
     "./internal/files/session-drive-files",
     "./internal/files/types",

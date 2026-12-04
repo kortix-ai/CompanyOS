@@ -31,6 +31,7 @@ import {
 import { guardSession } from '../lib/http-session-access';
 import { patchNeedsSourceCheck, triggerSourceProblem } from '../lib/trigger-source-access';
 import { withProjectGitAuth } from '../lib/git';
+import { servedConfigVolumeHead } from '../lib/config-volume-head';
 import { resolveSessionAgentName } from '../lib/session-create';
 import { requestAuditContext } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
@@ -126,9 +127,25 @@ export function registerTriggersRoutes(): void {
   // request's actor as author (`requestConfigWriter`), through the same
   // retrying funnel (`mutateManifestWithRetry`), and its refusals keep their
   // status and code (`result.body`). The volume also runs its own checks:
-  // the `project.trigger.*` section actions the routes already ask, and the
-  // secret scan, so a person's prompt that looks like a secret answers 422
-  // `config_secret_detected` there (git saves it).
+  // the `project.trigger.*` section actions the routes already ask, the
+  // source actions of an entry whose re-render changed (a PATCH of
+  // `{ enabled: false }` on a hand-written `type: log` entry that hears
+  // `change_request.merged` asks `project.gitops.read`, which the route skips
+  // for that PATCH), and the secret scan, so a person's prompt that looks
+  // like a secret answers 422 `config_secret_detected` there (git saves both).
+  //
+  // Known limits on the volume:
+  // - A PATCH re-renders the whole trigger entry (`upsertTriggerInManifest`),
+  //   and the secret scan reads every line whose text changed as added. A
+  //   hand-written entry whose prompt holds an old provider-prefixed key that
+  //   git accepted therefore answers 422 even on `{ enabled: false }`. To stop
+  //   it, pause the workspace's triggers (`PATCH /triggers/activation`) and
+  //   remove the key from the prompt.
+  // - A create whose save outcome is not known (`config_save_unknown`) returns
+  //   before the runtime writes: if the version landed, the trigger has no
+  //   space, no session access (it defaults to private), no follow and no
+  //   setup gate, and a retry answers 409 "already exists". A PATCH with
+  //   `space_id` or `session_access` sets them afterwards.
 
   projectsApp.openapi(
     createRoute({
@@ -473,7 +490,7 @@ export function registerTriggersRoutes(): void {
       );
       if (!result.ok) {
         // `body`: a config volume read or save refusal, with its code. Git answers `{ error }`, as before.
-        return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 409 | 422 | 502 | 503);
+        return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
       }
       if (!committedManifest) throw new Error('trigger create completed without a manifest');
       const createdSpecs = extractTriggers(committedManifest).specs;
@@ -1031,7 +1048,9 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
   if (!loaded) return c.json({ error: 'Not found' }, 404);
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: slug });
 
-  const gitProject = await withProjectGitAuth(loaded.row);
+  // A workspace served from its config volume reads the trigger and its agents from the volume head:
+  // no git credential is resolved for it. The flag comes from the row's metadata, so git runs no added query.
+  const gitProject = (await servedConfigVolumeHead(loaded.row)) ? loaded.row : await withProjectGitAuth(loaded.row);
   const spec = await findProjectTriggerBySlug(gitProject, slug);
   if (!spec) return c.json({ error: 'Not found' }, 404);
   if (spec.type === 'event') {

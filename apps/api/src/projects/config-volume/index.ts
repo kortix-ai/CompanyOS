@@ -501,11 +501,7 @@ export async function readConfigTree(
       const pageTimeout = AbortSignal.timeout(60_000);
       const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
       const page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, root, { recursive: opts.recursive ?? true, cursor, at, signal }), opts.signal);
-      for (const e of page.entries as Array<VolumeEntry & { mode?: unknown }>) {
-        if (e.type !== 'file') continue;
-        // The permission bits, when the listing names them (P3.6: a release keeps the executable bit).
-        files.push({ path: e.path.replace(/^\/+/, ''), type: 'file', size: Number(e.size), ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}) });
-      }
+      for (const e of page.entries as ListedEntry[]) if (e.type === 'file') files.push(treeEntry(e));
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
   } catch (err) {
@@ -513,8 +509,63 @@ export async function readConfigTree(
     if (isMissingPath(err)) return [];
     throw err;
   }
-  // Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`).
-  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  return files.sort(byPathBytes);
+}
+
+type ListedEntry = VolumeEntry & { mode?: unknown };
+
+/** A listed file as a tree entry: its permission bits when the listing names them (P3.6: a release keeps the executable bit). */
+const treeEntry = (e: ListedEntry): ConfigTreeEntry => ({
+  path: e.path.replace(/^\/+/, ''),
+  type: 'file',
+  size: Number(e.size),
+  ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}),
+});
+
+/** Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`). */
+const byPathBytes = (a: ConfigTreeEntry, b: ConfigTreeEntry) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
+
+/** The most listing pages {@link firstConfigFiles} reads. */
+export const FIRST_FILES_MAX_PAGES = 10;
+
+/**
+ * The first `maxFiles` files of version `at`, in byte order: Platinum lists a
+ * version's index in path order, here in pages of `maxFiles` entries (a
+ * folder is an entry of a page, never a file). It stops once it holds
+ * `maxFiles` files, at the end of the listing, or after
+ * {@link FIRST_FILES_MAX_PAGES} pages: it reads at most that many pages of
+ * `maxFiles` entries and holds at most `maxFiles` files. `complete`: the
+ * listing ended before `maxFiles` files, so `files` holds every file of the
+ * version. A macrotask runs between two pages. Each page waits while
+ * Platinum builds an index, and stops with `signal` or its own 60 s timeout.
+ * Throws `ConfigVersionInvalidError` for an unknown version.
+ */
+export async function firstConfigFiles(cv: ConfigVolume, opts: { at: string; maxFiles: number; signal?: AbortSignal }): Promise<{ files: ConfigTreeEntry[]; complete: boolean }> {
+  const files: ConfigTreeEntry[] = [];
+  let cursor: string | undefined;
+  try {
+    for (let page = 0; page < FIRST_FILES_MAX_PAGES; page++) {
+      if (page > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const pageTimeout = AbortSignal.timeout(60_000);
+      const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
+      const listed = await whileIndexPending(
+        () => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at: opts.at, signal, limit: opts.maxFiles }),
+        opts.signal,
+      );
+      for (const e of listed.entries as ListedEntry[]) {
+        if (e.type !== 'file') continue;
+        files.push(treeEntry(e));
+        if (files.length === opts.maxFiles) return { files: files.sort(byPathBytes), complete: false };
+      }
+      cursor = listed.next_cursor ?? undefined;
+      if (!cursor) return { files: files.sort(byPathBytes), complete: true };
+    }
+    return { files: files.sort(byPathBytes), complete: false };
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(opts.at, err);
+    if (isMissingPath(err)) return { files: [], complete: true };
+    throw err;
+  }
 }
 
 /** A config file's side of a change: its size in bytes and its permission bits, as Platinum's diff names them. */
@@ -546,9 +597,11 @@ function fileSide(side: VolumeDiffSide | null): ConfigFileSide | null {
  * Platinum names) is skipped. A rename is two changes: its old path, which
  * `to` lacks, and its new path, which `from` lacks. Each page waits while
  * Platinum builds an index (`index_pending`), and stops with `signal`. Throws
- * `ConfigVersionInvalidError` naming `from` for an unknown version, and 503
- * `diff_too_large` past 10 pages of 1,000 changes. A caller that stops
- * iterating stops the paging.
+ * `ConfigVersionInvalidError` naming `from` for an unknown version (every
+ * caller reads both versions first), `diff_too_large` past 10 pages of 10,000
+ * changes, and 503 `diff_invalid` for a change it cannot read (a file side
+ * with no size, a rename with no old path). A caller that stops iterating
+ * stops the paging.
  */
 export async function* configFileChanges(cv: ConfigVolume, from: string, to: string, opts: { signal?: AbortSignal } = {}): AsyncGenerator<ConfigFileChange> {
   const changes = volumeChangesBetween(cv.volume, from, to, {

@@ -132,7 +132,8 @@ export const ConfigChangeIssueSchema = z.object({
  * refusal; the other fields carry its detail:
  * - 400 `config_path_invalid`, `config_path_not_found`, `config_change_empty`,
  *   `config_file_too_large`, `config_base_invalid`, `config_base_unknown`: `paths` or `base`;
- *   `config_change_too_large`: over {@link CONFIG_CHANGE_MAX_PATHS}, {@link CONFIG_CHANGE_MAX_BYTES} or {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES};
+ *   `config_change_too_large`: over {@link CONFIG_CHANGE_MAX_PATHS}, {@link CONFIG_CHANGE_MAX_BYTES} or {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES},
+ *   or changes between two versions that fill more pages of Platinum's diff than one request reads;
  * - 403 a denial reason (`role`, `agent_scope_insufficient`, …) with `action`,
  *   or `agent_grant_escalation`, or `config_secret_override_refused`;
  * - 409 `config_conflict`: `files`, the paths that changed since `base`;
@@ -186,7 +187,12 @@ export const CONFIG_VERSIONS_PAGE_MAX = 100;
  * at its parent, one config read per version, so the page is smaller.
  */
 export const CONFIG_VERSIONS_SCOPED_PAGE_MAX = 20;
-/** The most files `GET /config/versions/:id` lists, the first in byte order; `files_truncated` says when the version holds more. */
+/**
+ * The most files `GET /config/versions/:id` lists, the first in byte order.
+ * Its listing stops one file past them, or after 10 pages of
+ * `CONFIG_VERSION_FILES_MAX` + 1 entries; `files_truncated` says when it held
+ * more files or stopped early.
+ */
 export const CONFIG_VERSION_FILES_MAX = 1000;
 /**
  * The most bytes, both sides together, of a file whose change
@@ -211,11 +217,11 @@ export const CONFIG_VERSION_DIFF_MAX_BYTES = 2 * 1024 * 1024;
 export const CONFIG_VERSION_HASH_MAX_BYTES = 64 * 1024 * 1024;
 /**
  * The most bytes of files one `GET /config/versions/:id` reads to diff, by the
- * listed sizes of both sides of each changed path, in byte order. A path whose
- * two sizes together pass {@link CONFIG_VERSION_DIFF_TEXT_MAX_BYTES}, that does
- * not fit in what is left, or that a listing names no size for, is not read:
- * `patch_omitted: "too_large"`, its status from the two listings. A later path
- * that fits is still read. The hash's reads are not counted here.
+ * sizes of both sides of each changed path in Platinum's diff between the
+ * parent and the version, in byte order. A path whose two sizes together pass
+ * {@link CONFIG_VERSION_DIFF_TEXT_MAX_BYTES}, or that does not fit in what is
+ * left, is not read: `patch_omitted: "too_large"`, its status from that diff.
+ * A later path that fits is still read. The hash's reads are not counted here.
  */
 export const CONFIG_VERSION_DIFF_READ_MAX_BYTES = 64 * 1024 * 1024;
 
@@ -273,7 +279,7 @@ export const ConfigVersionDetailSchema = z.object({
   version: ConfigVersionEntrySchema,
   /** At most {@link CONFIG_VERSION_FILES_MAX}, the first in byte order. */
   files: z.array(ConfigVersionFileSchema),
-  /** True when the version holds more files than `files` lists. */
+  /** True when the version holds more files than `files` lists, or its listing stopped at its page bound. */
   files_truncated: z.boolean(),
   diff: z.array(ConfigVersionDiffFileSchema),
 });

@@ -11,9 +11,27 @@
  *   A value heavier than the byte bound alone is never kept.
  * - A load settles on its own entry only: a key that was evicted and loaded
  *   again while the first load was in flight keeps the second load.
+ * - Requests share a load in flight, each with its own `signal` (its
+ *   deadline). A caller whose signal aborts stops waiting at once, with the
+ *   signal's reason. The load's own signal aborts when every caller that
+ *   waits with a signal has stopped, unless a caller without a signal waits
+ *   on it: one request's deadline never stops a load another request still
+ *   waits for. A load that stops leaves the memo at once, so no later caller
+ *   waits on it.
  */
+interface Entry<T> {
+  value: Promise<T>;
+  bytes: number;
+  settled: boolean;
+  /** Callers that wait on the load in flight with a signal. */
+  waiting: number;
+  /** A caller without a signal waits on it: the load never stops. */
+  pinned: boolean;
+  stop: AbortController;
+}
+
 export class VersionMemo<T> {
-  private readonly entries = new Map<string, { value: Promise<T>; bytes: number }>();
+  private readonly entries = new Map<string, Entry<T>>();
   private kept = 0;
 
   constructor(
@@ -21,19 +39,26 @@ export class VersionMemo<T> {
     private readonly weigh: (value: T) => number,
   ) {}
 
-  /** The memoized value of `key`, else `load()`'s; `keep` decides whether a loaded value is kept (default: always). */
-  get(key: string, load: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
+  /**
+   * The memoized value of `key`, else `load(signal)`'s; `keep` decides whether
+   * a loaded value is kept (default: always). `signal` ends this caller's wait
+   * (see the header); a caller whose signal aborted already starts no load.
+   */
+  get(key: string, load: (signal: AbortSignal) => Promise<T>, keep: (value: T) => boolean = () => true, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const hit = this.entries.get(key);
     if (hit) {
       this.entries.delete(key);
       this.entries.set(key, hit);
-      return hit.value;
+      return this.wait(key, hit, signal);
     }
-    const entry = { value: load(), bytes: 0 };
+    const stop = new AbortController();
+    const entry: Entry<T> = { value: load(stop.signal), bytes: 0, settled: false, waiting: 0, pinned: false, stop };
     this.entries.set(key, entry);
     this.evict();
     entry.value.then(
       (value) => {
+        entry.settled = true;
         if (this.entries.get(key) !== entry) return;
         let bytes = Number.POSITIVE_INFINITY;
         try {
@@ -50,10 +75,11 @@ export class VersionMemo<T> {
         this.evict();
       },
       () => {
+        entry.settled = true;
         if (this.entries.get(key) === entry) this.entries.delete(key);
       },
     );
-    return entry.value;
+    return this.wait(key, entry, signal);
   }
 
   /** Entries kept or in flight. */
@@ -74,6 +100,45 @@ export class VersionMemo<T> {
   clear(): void {
     this.entries.clear();
     this.kept = 0;
+  }
+
+  /** `entry`'s value for one caller, or its `signal`'s reason once that aborts first. */
+  private wait(key: string, entry: Entry<T>, signal: AbortSignal | undefined): Promise<T> {
+    if (entry.settled) return entry.value;
+    if (!signal) {
+      entry.pinned = true;
+      return entry.value;
+    }
+    entry.waiting++;
+    return new Promise<T>((resolve, reject) => {
+      let waits = true;
+      const leave = () => {
+        if (!waits) return false;
+        waits = false;
+        entry.waiting--;
+        signal.removeEventListener('abort', onAbort);
+        return true;
+      };
+      const onAbort = () => {
+        if (!leave()) return;
+        if (entry.waiting === 0 && !entry.pinned && !entry.settled) {
+          if (this.entries.get(key) === entry) this.entries.delete(key);
+          entry.stop.abort(signal.reason);
+        }
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      entry.value.then(
+        (value) => {
+          leave();
+          resolve(value);
+        },
+        (err: unknown) => {
+          leave();
+          reject(err);
+        },
+      );
+    });
   }
 
   /** Least recently used first, until both bounds hold. */

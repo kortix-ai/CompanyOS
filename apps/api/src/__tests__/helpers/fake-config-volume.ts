@@ -25,7 +25,11 @@
  * A listing names every file, in every version, with one modification time
  * ({@link LISTED_MTIME}): as two saves inside one time tick, or a writer that
  * sets the time itself, so a listed time never tells a change. A path in
- * `unsized` is listed with no size.
+ * `unsized` is listed with no size. With `pagesListings`, a listing answers as
+ * Platinum pages it: every entry, folders included, in path order, `limit`
+ * entries a page (1 to 10,000; 1,000 by default) after the path `cursor`
+ * names. `listings` logs each listing answer: its path, version, `limit` and
+ * how many entries it named.
  *
  * Writes (the block upload of a config save, Platinum's P2.3 contract): `GET
  * /v1/volumes/:id` answers the head (the newest version); `POST …/files/upload`
@@ -49,8 +53,9 @@
  * theirs. `noopWhenUnchanged` answers `noop` (no new version) for a commit
  * that changes no byte. `GET …/diff?from=&to=` answers the changes between
  * two versions (`from` defaults to the version before `to`), each side's
- * type, size and mode, paged as Platinum pages it; `diffAlso` adds changes it
- * never computes (a folder), and `pairsRenames` pairs a move into `renamed`.
+ * type, size and mode, paged as Platinum pages it (`diffPageMax` lowers its
+ * 10,000 cap); `diffAlso` adds changes it never computes (a folder), and
+ * `pairsRenames` pairs a move into `renamed`. Its calls are `diff /`.
  *
  * Production shapes: `dropAttribution` makes the version answers name no
  * `on_behalf_of` and no message (production Platinum stores neither yet);
@@ -90,7 +95,7 @@ export interface FakePlatinum {
   volumes: Map<string, Map<string, Map<string, string | Uint8Array>>>;
   /** Every call, as `<route> <path>` (`content /kortix.yaml`, `list /`). */
   calls: string[];
-  /** Every call with the version it named (`at`), in call order. */
+  /** Every call with the version it named (`at`; a diff's `to`), in call order. */
   reads: Array<{ route: string; path: string; at: string | null }>;
   /** Path (no leading `/`) → permission bits the listing names; a path not here is listed with no mode. */
   modes: Map<string, number>;
@@ -130,21 +135,28 @@ export interface FakePlatinum {
   diffAlso: DiffChange[];
   /** True: a diff pairs a removed and an added file of the same bytes into one `renamed` change, as Platinum pairs a move. */
   pairsRenames: boolean;
+  /** The most changes one diff page holds (Platinum's cap: 10,000). */
+  diffPageMax: number;
+  /** True: listings answer as Platinum pages them (folders included, path order, `limit` and `cursor`). */
+  pagesListings: boolean;
+  /** Every listing answer, in order: the path and version it named, the `limit` it asked, and how many entries it answered. */
+  listings: Array<{ path: string; at: string | null; limit: number | null; entries: number }>;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
   readonly maxInFlight: number;
   resetInFlight(): void;
-  /** Answer the first call that matches (and names version `at`, when given), `times` times, with `status` and `code`. */
-  inject(match: RegExp, status: number, code: string, times?: number, opts?: { at?: string }): void;
+  /** Answer the first call that matches (and names version `at`, and is about `volume`, when given), `times` times, with `status` and `code`. */
+  inject(match: RegExp, status: number, code: string, times?: number, opts?: { at?: string; volume?: string }): void;
   /** Drop every injected fault. */
   clearFaults(): void;
   /**
    * Hold every call, or each call `match` matches (`<route> <path>`), until
    * `release()`; `pending()` counts the held ones. `ignoreAbort`: a held call
-   * stays held when its signal aborts.
+   * stays held when its signal aborts. `volume`: only the calls about that
+   * volume (another test's background work is never held).
    */
-  gate(match?: RegExp, opts?: { ignoreAbort?: boolean }): { pending: () => number; release: () => void };
+  gate(match?: RegExp, opts?: { ignoreAbort?: boolean; volume?: string }): { pending: () => number; release: () => void };
   install(): void;
   uninstall(): void;
 }
@@ -208,7 +220,10 @@ export function fakePlatinum(): FakePlatinum {
   /** Upload id → the answer a repeated commit call gets (the upload ended). */
   const ended = new Map<string, () => Response>();
   const commitFaults: Array<{ status: number; code: string; land: boolean; after?: (volumeId: string) => void }> = [];
-  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, opensByName: false, pairsRenames: false };
+  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, opensByName: false, pairsRenames: false, pagesListings: false };
+  const DIFF_PAGE_MAX = 10_000;
+  const counts = { diffPageMax: DIFF_PAGE_MAX };
+  const listings: FakePlatinum['listings'] = [];
   /** Changes every diff answer adds to the ones it computes. */
   const diffAlso: DiffChange[] = [];
   /** Volume name → the id `opensByName` gave it. */
@@ -244,8 +259,8 @@ export function fakePlatinum(): FakePlatinum {
   let inFlight = 0;
   let maxInFlight = 0;
   const state = { slow: false };
-  let faults: Array<{ match: RegExp; status: number; code: string; times: number; at?: string }> = [];
-  let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean } | null = null;
+  let faults: Array<{ match: RegExp; status: number; code: string; times: number; at?: string; volume?: string }> = [];
+  let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean; volume: string | null } | null = null;
   const realFetch = globalThis.fetch;
   const original = { PLATINUM_API_URL: config.PLATINUM_API_URL, PLATINUM_API_KEY: config.PLATINUM_API_KEY };
   const refuse = (status: number, code: string) => Response.json({ error: code, code }, { status });
@@ -373,7 +388,7 @@ export function fakePlatinum(): FakePlatinum {
    * default the version before `to`) to `to`, as Platinum's diff answers them:
    * a path whose bytes or mode differ, each side `{type, size, mode, mtime}`
    * (null where the version lacks the path), sorted by path, `limit` per page
-   * (1,000 by default, at most 10,000) after the path `cursor` names. It
+   * (1,000 by default, at most `diffPageMax`) after the path `cursor` names. It
    * computes no folder change (Platinum can name one: `diffAlso` adds changes
    * to every answer), and pairs a removed and an added file of the same bytes
    * into one `renamed` change only when `pairsRenames` is on.
@@ -409,7 +424,7 @@ export function fakePlatinum(): FakePlatinum {
       }
     }
     const all = [...changes, ...diffAlso].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const limit = Math.min(Number(query.get('limit')) || 1_000, 10_000);
+    const limit = Math.min(Number(query.get('limit')) || 1_000, counts.diffPageMax);
     const cursor = query.get('cursor');
     const rest = cursor ? all.filter((c) => c.path > `/${cursor.replace(/^\/+/, '')}`) : all;
     const page = rest.slice(0, limit);
@@ -431,13 +446,15 @@ export function fakePlatinum(): FakePlatinum {
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
     const [, , , volumeId, ...rest] = url.pathname.split('/').map(decodeURIComponent); // /v1/volumes/<id>/…
     const joined = rest.join('/');
-    const route = joined === 'files/content' ? 'content' : joined === 'files' ? 'list' : joined === 'files/stat' ? 'stat' : 'other';
+    const route = joined === 'files/content' ? 'content' : joined === 'files' ? 'list' : joined === 'files/stat' ? 'stat' : joined === 'diff' ? 'diff' : 'other';
     const path = url.searchParams.get('path') ?? '/';
     const call = `${route} ${path}`;
     calls.push(call);
-    reads.push({ route, path, at: url.searchParams.get('at') });
-    if (held && (!held.match || held.match.test(call))) await hold(held.queue, held.ignoreAbort ? undefined : signal);
-    const fault = faults.find((f) => f.times > 0 && f.match.test(call) && (f.at === undefined || f.at === url.searchParams.get('at')));
+    reads.push({ route, path, at: url.searchParams.get(route === 'diff' ? 'to' : 'at') });
+    if (held && (!held.match || held.match.test(call)) && (held.volume === null || held.volume === volumeId)) await hold(held.queue, held.ignoreAbort ? undefined : signal);
+    const fault = faults.find(
+      (f) => f.times > 0 && f.match.test(call) && (f.at === undefined || f.at === url.searchParams.get('at')) && (f.volume === undefined || f.volume === volumeId),
+    );
     if (fault) {
       fault.times--;
       return refuse(fault.status, fault.code);
@@ -475,13 +492,32 @@ export function fakePlatinum(): FakePlatinum {
       const recursive = url.searchParams.get('recursive') === 'true';
       const inside = [...files].filter(([p]) => p.startsWith(under));
       if (folder && inside.length === 0) return refuse(404, 'path_not_found');
-      const entries = inside
+      const entries: Array<{ path: string; type: string; size?: number; mtime: number; mode?: number }> = inside
         .filter(([p]) => recursive || !p.slice(under.length).includes('/'))
         .map(([p, body]) => {
           const mode = knobs.listsNoMode ? undefined : (modesAt.get(at)?.get(p) ?? modes.get(p));
           return { path: `/${p}`, type: 'file', ...(unsized.has(p) ? {} : { size: size(body) }), mtime: LISTED_MTIME, ...(mode !== undefined ? { mode } : {}) };
         });
-      return Response.json({ entries, next_cursor: null });
+      const asked = url.searchParams.get('limit');
+      const logged = { path, at, limit: asked === null ? null : Number(asked) };
+      if (!knobs.pagesListings) {
+        listings.push({ ...logged, entries: entries.length });
+        return Response.json({ entries, next_cursor: null });
+      }
+      // As Platinum: each folder under the listed one is an entry too, every entry in path order, one page of `limit` after `cursor`.
+      const folders = new Set<string>();
+      for (const [p] of inside) {
+        const segments = p.slice(under.length).split('/').slice(0, -1);
+        for (let depth = 1; depth <= (recursive ? segments.length : Math.min(1, segments.length)); depth++) folders.add(`/${under}${segments.slice(0, depth).join('/')}`);
+      }
+      const byPath = (a: { path: string }, b: { path: string }) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path));
+      const all = [...entries, ...[...folders].map((folderPath) => ({ path: folderPath, type: 'dir', size: 0, mtime: LISTED_MTIME }))].sort(byPath);
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 1_000, 1), 10_000);
+      const cursor = url.searchParams.get('cursor');
+      const rest = cursor ? all.filter((e) => byPath(e, { path: cursor }) > 0) : all;
+      const page = rest.slice(0, limit);
+      listings.push({ ...logged, entries: page.length });
+      return Response.json({ entries: page, next_cursor: rest.length > limit ? page.at(-1)!.path : null });
     }
     return refuse(501, 'fake_route_missing');
   }
@@ -557,6 +593,19 @@ export function fakePlatinum(): FakePlatinum {
     set pairsRenames(value: boolean) {
       knobs.pairsRenames = value;
     },
+    get diffPageMax() {
+      return counts.diffPageMax;
+    },
+    set diffPageMax(value: number) {
+      counts.diffPageMax = value;
+    },
+    get pagesListings() {
+      return knobs.pagesListings;
+    },
+    set pagesListings(value: boolean) {
+      knobs.pagesListings = value;
+    },
+    listings,
     async respond(request) {
       const url = new URL(request.url);
       const [, v1, segment, volumeId = '', ...rest] = url.pathname.split('/').map(decodeURIComponent);
@@ -578,13 +627,13 @@ export function fakePlatinum(): FakePlatinum {
       maxInFlight = inFlight;
     },
     inject(match, status, code, times = 1, opts = {}) {
-      faults.push({ match, status, code, times, ...(opts.at !== undefined ? { at: opts.at } : {}) });
+      faults.push({ match, status, code, times, ...(opts.at !== undefined ? { at: opts.at } : {}), ...(opts.volume !== undefined ? { volume: opts.volume } : {}) });
     },
     clearFaults() {
       faults = [];
     },
     gate(match, opts) {
-      const gate = { match: match ?? null, queue: [] as Array<() => void>, ignoreAbort: opts?.ignoreAbort === true };
+      const gate = { match: match ?? null, queue: [] as Array<() => void>, ignoreAbort: opts?.ignoreAbort === true, volume: opts?.volume ?? null };
       held = gate;
       return {
         pending: () => gate.queue.length,
@@ -620,6 +669,8 @@ export function fakePlatinum(): FakePlatinum {
       knobs.mergePending = false;
       knobs.opensByName = false;
       knobs.pairsRenames = false;
+      knobs.pagesListings = false;
+      counts.diffPageMax = DIFF_PAGE_MAX;
       diffAlso.length = 0;
       commitHold = null;
     },

@@ -1,6 +1,7 @@
 /**
  * The per-process memo of config version reads: bounded by entries AND bytes,
- * and a load settles on its own entry only.
+ * a load settles on its own entry only, and a load that requests share stops
+ * only when the last caller that waits with a signal stops waiting.
  */
 import { describe, expect, test } from 'bun:test';
 import { VersionMemo } from './memo';
@@ -105,5 +106,138 @@ describe('VersionMemo', () => {
     await flush();
     expect(memo.bytes).toBe('second'.length);
     expect(await memo.get('k', async () => 'third')).toBe('second');
+  });
+});
+
+describe('VersionMemo: a shared load and the signal of each caller', () => {
+  /** A load that never resolves and rejects with its signal's reason when that aborts; `signal()` is the signal it got. */
+  function stalledLoad() {
+    let got: AbortSignal | undefined;
+    const load = (signal: AbortSignal) => {
+      got = signal;
+      return new Promise<string>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    };
+    return { load, signal: () => got };
+  }
+
+  /** How `promise` settled so far. A test reads it after `flush()`, so a promise that never settles fails the test instead of holding it. */
+  function track<T>(promise: Promise<T>) {
+    const seen: { status: 'pending' | 'resolved' | 'rejected'; value?: T; reason?: unknown } = { status: 'pending' };
+    promise.then(
+      (value) => Object.assign(seen, { status: 'resolved', value }),
+      (reason: unknown) => Object.assign(seen, { status: 'rejected', reason }),
+    );
+    return seen;
+  }
+
+  test('a caller whose signal aborts gets its reason at once; the load goes on for a caller that still waits, and its value is kept', async () => {
+    const memo = new VersionMemo<string>({ entries: 10, bytes: 1_000 }, (value) => value.length);
+    const value = deferred<string>();
+    let loadSignal: AbortSignal | undefined;
+    const [a, b] = [new AbortController(), new AbortController()];
+    const first = track(
+      memo.get(
+        'v',
+        (signal) => {
+          loadSignal = signal;
+          return value.promise;
+        },
+        undefined,
+        a.signal,
+      ),
+    );
+    let loads = 0;
+    const second = track(
+      memo.get(
+        'v',
+        async () => {
+          loads++;
+          return 'another load';
+        },
+        undefined,
+        b.signal,
+      ),
+    );
+    const reason = new Error('the first request passed its deadline');
+    a.abort(reason);
+    await flush();
+    expect(first).toEqual({ status: 'rejected', reason });
+    expect([loadSignal?.aborted, second.status]).toEqual([false, 'pending']);
+    value.resolve('read once');
+    await flush();
+    expect(second).toEqual({ status: 'resolved', value: 'read once' });
+    expect([loads, memo.has('v')]).toEqual([0, true]);
+  });
+
+  test('the load stops when the last caller that waits with a signal stops: its signal aborts with that reason, it leaves the memo at once, and the next caller loads again', async () => {
+    const memo = new VersionMemo<string>({ entries: 10, bytes: 1_000 }, (value) => value.length);
+    const stalled = stalledLoad();
+    const [a, b] = [new AbortController(), new AbortController()];
+    const first = track(memo.get('v', stalled.load, undefined, a.signal));
+    const second = track(memo.get('v', stalled.load, undefined, b.signal));
+    const early = new Error('a passed its deadline');
+    a.abort(early);
+    await flush();
+    expect(first).toEqual({ status: 'rejected', reason: early });
+    expect([stalled.signal()?.aborted, memo.has('v'), second.status]).toEqual([false, true, 'pending']);
+    const last = new Error('b passed its deadline');
+    b.abort(last);
+    expect([stalled.signal()?.aborted, stalled.signal()?.reason, memo.has('v')]).toEqual([true, last, false]);
+    await flush();
+    expect(second).toEqual({ status: 'rejected', reason: last });
+    expect(await memo.get('v', async () => 'loaded again')).toBe('loaded again');
+  });
+
+  test('a caller without a signal keeps the load going: the abort of every caller with one does not stop it', async () => {
+    const memo = new VersionMemo<string>({ entries: 10, bytes: 1_000 }, (value) => value.length);
+    const value = deferred<string>();
+    let loadSignal: AbortSignal | undefined;
+    const a = new AbortController();
+    const first = track(
+      memo.get(
+        'v',
+        (signal) => {
+          loadSignal = signal;
+          return value.promise;
+        },
+        undefined,
+        a.signal,
+      ),
+    );
+    const unbounded = track(memo.get('v', async () => 'another load'));
+    const reason = new Error('a passed its deadline');
+    a.abort(reason);
+    await flush();
+    expect(first).toEqual({ status: 'rejected', reason });
+    expect([loadSignal?.aborted, unbounded.status]).toEqual([false, 'pending']);
+    value.resolve('read once');
+    await flush();
+    expect(unbounded).toEqual({ status: 'resolved', value: 'read once' });
+  });
+
+  test('a caller whose signal aborted already starts no load', async () => {
+    const memo = new VersionMemo<string>({ entries: 10, bytes: 1_000 }, (value) => value.length);
+    let loads = 0;
+    const reason = new Error('passed its deadline');
+    const load = async () => {
+      loads++;
+      return 'x';
+    };
+    const got = track(memo.get('v', load, undefined, AbortSignal.abort(reason)));
+    await flush();
+    expect(got).toEqual({ status: 'rejected', reason });
+    expect([loads, memo.has('v')]).toEqual([0, false]);
+  });
+
+  test('a kept value answers a caller with a signal; that signal aborting later changes nothing', async () => {
+    const memo = new VersionMemo<string>({ entries: 10, bytes: 1_000 }, (value) => value.length);
+    await memo.get('v', async () => 'kept');
+    await flush();
+    const a = new AbortController();
+    const got = track(memo.get('v', async () => 'another load', undefined, a.signal));
+    a.abort(new Error('late'));
+    await flush();
+    expect(got).toEqual({ status: 'resolved', value: 'kept' });
+    expect(memo.has('v')).toBe(true);
   });
 });

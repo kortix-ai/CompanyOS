@@ -26,6 +26,8 @@
  * - The guard (a restore's scope): after `head_moved`, a guarded file the
  *   diff between `base` and the new head names answers 409; under "every
  *   config path", workspace content and a path `except` names do not count.
+ * - The request's signal: once it aborted, no save is sent (the write path
+ *   throws its reason), and the guard's diff in flight stops.
  *
  * - A change that removes the agents map, a path with a control character,
  *   a change over the import bounds, a file that leaves the import set, a
@@ -166,6 +168,18 @@ function savedNothing(mark: number) {
   const since = writesSince(mark);
   expect(since.filter((x) => x.op === 'commit')).toEqual([]);
   for (const plan of since.filter((x) => x.op === 'plan')) expect(since.some((x) => x.op === 'cancel' && x.upload === plan.upload)).toBe(true);
+}
+
+/** Yields an immediate at a time (no clock) until a gate holds a Platinum call (`pending()`); throws when the write path settled first. */
+async function untilHeld(pending: () => number, settled: Promise<string>): Promise<void> {
+  let outcome: string | null = null;
+  void settled.then((how) => {
+    outcome = how;
+  });
+  while (pending() === 0) {
+    if (outcome) throw new Error(`the write path ${outcome} before a Platinum call was held`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 describe('two writers', () => {
@@ -620,6 +634,68 @@ describe('the guard (a restore\'s scope)', () => {
     const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { all: true, except } });
     expect(r).toMatchObject({ status: 'applied', noop: false });
     expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, restored.\n');
+  });
+
+  test("the request's signal aborts while the guard's diff is in flight: the diff stops at once, the write path throws, no second save is sent", async () => {
+    const w = await workspace();
+    const stop = new AbortController();
+    const hold: { gate: ReturnType<typeof fake.gate> | null } = { gate: null };
+    fake.beforeCommit = (volumeId) => {
+      if (hold.gate) return;
+      fake.land(volumeId, { 'team/helper.yaml': HELPER.replace('helper', 'helper2') });
+      // The commit answers head_moved; the gate holds the guard's diff between the base and the new head.
+      hold.gate = fake.gate(/^diff /, { volume: w.volumeId });
+    };
+    const mark = fake.writes.length;
+    const r = applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] }, signal: stop.signal });
+    const settled = r.then(
+      () => 'resolved',
+      () => 'rejected',
+    );
+    try {
+      await untilHeld(() => hold.gate?.pending() ?? 0, settled);
+      stop.abort(new Error('synthetic: the request answered at its deadline'));
+      // The held diff stopped with the signal: none is left in flight.
+      expect(hold.gate!.pending()).toBe(0);
+      await expect(r).rejects.toMatchObject({ code: 'drive_storage_unavailable' });
+      expect(commitOutcomes(mark)).toEqual(['head_moved']);
+      expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
+    } finally {
+      hold.gate?.release();
+    }
+  });
+});
+
+describe("the request's signal", () => {
+  test('it aborts while the checks run: the write path throws its reason before the save; no plan is sent', async () => {
+    const w = await workspace();
+    const stop = new AbortController();
+    const reason = new Error('synthetic: the request answered at its deadline');
+    // The first listing at the base takes no signal: the gate holds it, and the checks go on once it opens.
+    const gate = fake.gate(/^list /, { volume: w.volumeId });
+    const mark = fake.writes.length;
+    try {
+      const r = applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, edited.\n' }), { now: NOW, signal: stop.signal });
+      const settled = r.then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+      await untilHeld(() => gate.pending(), settled);
+      stop.abort(reason);
+      gate.release();
+      await expect(r).rejects.toBe(reason);
+      expect(writesSince(mark)).toEqual([]);
+      expect(headOf(w)).toBe(V1);
+    } finally {
+      gate.release();
+    }
+  });
+
+  test('a signal that never aborts changes nothing: the change saves', async () => {
+    const w = await workspace();
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, edited.\n' }), { now: NOW, signal: new AbortController().signal });
+    expect(r).toMatchObject({ status: 'applied', noop: false });
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, edited.\n');
   });
 });
 

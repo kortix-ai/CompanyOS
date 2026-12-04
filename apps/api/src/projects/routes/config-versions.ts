@@ -41,6 +41,7 @@ import {
   ConfigVersionListSchema,
 } from '@kortix/api-contract';
 import type { Context } from 'hono';
+import { VOLUME_CHANGED_PATHS_PAGE, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../middleware/actor';
 import { requestDeadlineSignal } from '../../middleware/request-deadline';
@@ -49,6 +50,7 @@ import { auth, errors, json } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { volumeReadUnavailable } from '../config-source';
+import { FIRST_FILES_MAX_PAGES } from '../config-volume';
 import {
   configVolumeOff,
   directApplyRefusal,
@@ -181,7 +183,12 @@ const WRITE_ANSWERS =
   '(the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`); nothing was saved. ' +
   '403 without `project.file.read`, and for a person without `project.gitops.push`. ' +
   '404 `config_file_not_found`, naming no path: the write touches a file the caller\'s agent and skill scope hides; nothing was saved. ' +
+  'A request that answered 503 `request_deadline` saves nothing after it: each save checks the deadline first. ' +
   'Every refusal has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail.';
+
+/** The answer when Platinum's diff between two versions holds more changes than one request reads. */
+const DIFF_BOUND = (pages: number, perPage: number) =>
+  `Changes between two versions that fill more than ${pages} pages of ${perPage} in Platinum's diff (folders and workspace content count): 400 \`config_change_too_large\`; a retry gets the same answer. `;
 
 export function registerConfigVersionRoutes(): void {
   projectsApp.openapi(
@@ -204,16 +211,22 @@ export function registerConfigVersionRoutes(): void {
       const ready = await forWrite(c);
       if ('response' in ready) return ready.response as never;
       const body = c.req.valid('json');
+      const deadline = requestDeadlineSignal(c);
       return (await answering(c, ready.projectId, async () =>
         send(
           c,
-          await submitConfigChange(ready.writer, ready.loaded.row, {
-            files: body.files,
-            removes: body.removes,
-            base: body.base,
-            message: body.message,
-            ...(body.allow_secrets !== undefined ? { allowSecrets: body.allow_secrets } : {}),
-          }),
+          await submitConfigChange(
+            ready.writer,
+            ready.loaded.row,
+            {
+              files: body.files,
+              removes: body.removes,
+              base: body.base,
+              message: body.message,
+              ...(body.allow_secrets !== undefined ? { allowSecrets: body.allow_secrets } : {}),
+            },
+            deadline,
+          ),
         ),
       )) as never;
     },
@@ -227,7 +240,8 @@ export function registerConfigVersionRoutes(): void {
       summary: 'List config versions, newest first',
       description:
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
-        `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths.`,
+        `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
+        `A version's paths come from the path index, else from Platinum's diff against its parent. ${DIFF_BOUND(VOLUME_DIFF_MAX_PAGES, VOLUME_CHANGED_PATHS_PAGE)}`,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -245,6 +259,7 @@ export function registerConfigVersionRoutes(): void {
       const scoped = await resourceScopeApplies(scopeContext(c, ready.loaded));
       const asked = query.limit ?? CONFIG_VERSIONS_PAGE_DEFAULT;
       const limit = scoped ? Math.min(asked, CONFIG_VERSIONS_SCOPED_PAGE_MAX) : asked;
+      const deadline = requestDeadlineSignal(c);
       return (await answering(c, ready.projectId, async () =>
         send(
           c,
@@ -253,6 +268,7 @@ export function registerConfigVersionRoutes(): void {
             ready.projectId,
             { limit, ...(query.cursor !== undefined ? { cursor: query.cursor } : {}) },
             scoped ? listScope(c, ready.loaded) : null,
+            deadline,
           ),
         ),
       )) as never;
@@ -266,11 +282,15 @@ export function registerConfigVersionRoutes(): void {
       tags: ['config'],
       summary: 'Read one config version: its files and its diff',
       description:
-        `The version, its files (sha256, size, mode; the first ${CONFIG_VERSION_FILES_MAX} in byte order, \`files_truncated\` when it holds more), and its diff against its parent: per path \`added\`, \`removed\` or \`changed\`, with a unified text diff for a text file under the bound (\`patch_omitted\` says why there is none). ` +
+        `The version, its files (sha256, size, mode), and its diff against its parent: per path \`added\`, \`removed\` or \`changed\`, with a unified text diff for a text file under the bound (\`patch_omitted\` says why there is none). ` +
+        `Files: the first ${CONFIG_VERSION_FILES_MAX} in byte order. The listing reads pages of ${CONFIG_VERSION_FILES_MAX + 1} entries and stops at ${CONFIG_VERSION_FILES_MAX + 1} files or after ${FIRST_FILES_MAX_PAGES} pages; \`files_truncated\` is true when it held more files or stopped early. ` +
         `Files are hashed in byte order while their listed sizes fit in ${CONFIG_VERSION_HASH_MAX_BYTES} bytes: a file that does not fit in what is left, or whose size the listing does not name, is not read and has \`sha256: null\` with its listed size and mode; a later file that fits is still hashed. ` +
-        `The diff reads both sides of each changed path, in byte order, while their listed sizes fit in ${CONFIG_VERSION_DIFF_READ_MAX_BYTES} bytes: a path whose two sizes together pass ${CONFIG_VERSION_DIFF_TEXT_MAX_BYTES} bytes, that does not fit in what is left, or that a listing names no size for, is not read and has \`patch_omitted: "too_large"\` with its status from the listings; a later path that fits is still read. ` +
+        `The diff takes each changed file's sizes and modes from Platinum's diff between the parent and the version, and reads both sides of each changed path, in byte order, while those sizes fit in ${CONFIG_VERSION_DIFF_READ_MAX_BYTES} bytes: a path whose two sizes together pass ${CONFIG_VERSION_DIFF_TEXT_MAX_BYTES} bytes, or that does not fit in what is left, is not read and has \`patch_omitted: "too_large"\` with its status from that diff; a later path that fits is still read. ` +
         `The patches of one version hold at most ${CONFIG_VERSION_DIFF_MAX_BYTES} bytes in all, and its line diffs run within a time budget; a file past either has \`patch_omitted: "too_large"\`. ` +
         "Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies and the config at the version or its parent cannot be read, the version lists no files. " +
+        `Every listing, diff and file read stops at the request deadline (503 \`request_deadline\`). ` +
+        `The changed paths come from the path index, else from Platinum's diff against the parent in pages of ${VOLUME_CHANGED_PATHS_PAGE}; the sizes of the changed files come from Platinum's diff in pages of ${VOLUME_DIFF_PAGE_LIMIT} (the first version's from its listing). ` +
+        `Either diff past ${VOLUME_DIFF_MAX_PAGES} pages (folders and workspace content count): 400 \`config_change_too_large\`; a retry gets the same answer. ` +
         '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold.',
       ...auth,
       request: { params: VersionIdParams },
@@ -282,7 +302,10 @@ export function registerConfigVersionRoutes(): void {
       if ('response' in ready) return ready.response as never;
       const invalid = versionIdRefusal(versionId);
       if (invalid) return refuse(c, invalid) as never;
-      return (await answering(c, ready.projectId, async () => send(c, await readConfigVersionDetail(ready.cv, ready.projectId, versionId, hiddenAt(c, ready.loaded))))) as never;
+      const deadline = requestDeadlineSignal(c);
+      return (await answering(c, ready.projectId, async () =>
+        send(c, await readConfigVersionDetail(ready.cv, ready.projectId, versionId, hiddenAt(c, ready.loaded), deadline)),
+      )) as never;
     },
   );
 
@@ -296,7 +319,8 @@ export function registerConfigVersionRoutes(): void {
         'Makes the head equal to `version` for `paths` (every path when omitted) as one new version, with the message `Restore <N paths or all> to <version>` (it names no path) and the caller\'s `message` after it. ' +
         "It decides from Platinum's diff between `version` and the head, so a path the diff does not name is never read: a file one side lacks is written or removed, a file whose sizes differ is written, and only a file of one size at both is read on both sides and compared. " +
         `Every check of a change applies. Paths that already match: 200 with \`noop\`. More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diff's sizes count all three before any file is read, and a compare that finds other bytes adds its write then. ` +
-        "Without `paths`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (`paths`, or every config path it may restore) that another write moves before the save: 409 `config_conflict`, nothing saved. " +
+        DIFF_BOUND(VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT) +
+        "Without `paths`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (`paths`, or every config path it may restore) that another write moves before the save: 409 `config_conflict`, nothing saved; that check reads Platinum's diff and stops at the request deadline. " +
         WRITE_ANSWERS,
       ...auth,
       request: {
@@ -325,6 +349,7 @@ export function registerConfigVersionRoutes(): void {
         "It decides from Platinum's diffs between the parent and the version and between the version and the head, so the head is never read at a path the second diff does not name: the head still holds what the version wrote there. " +
         'A path the head changed since: 409 `config_conflict` naming it, nothing saved (a size that differs tells it; at one size the bytes are compared). The first version: 400 `config_version_no_parent`. ' +
         `More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diffs' sizes count all three before any file is read. ` +
+        DIFF_BOUND(VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT) +
         WRITE_ANSWERS,
       ...auth,
       request: {

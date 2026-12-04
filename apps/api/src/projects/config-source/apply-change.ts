@@ -107,6 +107,10 @@
  * it, with the change's own paths that moved. The diff compares entries, so a
  * file another write rewrote with the same bytes counts too.
  *
+ * `signal` (volume only): the request's deadline. Each save checks it first,
+ * so nothing is saved once the request answered, and the guard's diff stops
+ * with it.
+ *
  * Platinum reads (the volume client; Postgres reads are not counted):
  * - the first attempt: per distinct folder of the changed paths, one listing
  *   at `base` (for the mode); per written file present at `base`, one file
@@ -122,7 +126,7 @@
  *   write through here saved it); per changed path with the same bytes whose
  *   mode a listing does not name, one stat at the new head (and one at `base`
  *   when the first attempt did not stat it); with a `guard`, one diff between
- *   `base` and the new head (at most 10 pages of 1,000 changes).
+ *   `base` and the new head (at most 10 pages of 10,000 changes).
  *
  * Git reads: one fetch when the mirror does not hold `base` yet, one
  * `ls-tree` of `base`, one read per changed file present at `base`, and the
@@ -232,6 +236,12 @@ export type ApplyConfigChangeOptions = {
    * change's own, answers 409 `config_conflict` naming it, nothing saved.
    */
   guard?: ConfigChangeGuard;
+  /**
+   * Volume only: the request's deadline. Once it aborted, no save is sent
+   * (each save checks it first: the write path throws its reason) and the
+   * guard's diff stops (the volume client's 503).
+   */
+  signal?: AbortSignal;
 } & (
   | {
       /** `c.get('authType')`: with the actor, decides whether the caller is the person (`actsAsFullIdentity`). */
@@ -513,6 +523,8 @@ async function applyToVolume(
     // The secret scan reads only the changed files, which hold the same bytes at every head a retry saves on.
     const { denied, record } = await checkAt(actor, project, change, planned, atBase, on, opts, save === 1);
     if (denied) return denied;
+    // A request that answered already (its deadline) saves nothing.
+    opts.signal?.throwIfAborted();
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
         const mode = modes.get(f.path);
@@ -553,7 +565,7 @@ async function applyToVolume(
       }
       if (!sameState(was, now)) changed.push(path);
     }
-    if (opts.guard) changed.push(...(await guardMoved(cv, change.base, head, opts.guard, new Set(own))));
+    if (opts.guard) changed.push(...(await guardMoved(cv, change.base, head, opts.guard, new Set(own), opts.signal)));
     if (changed.length) {
       return refused(409, 'config_conflict', `Another write changed ${changed.join(', ')} since ${change.base}; nothing was saved. Read the config again and redo the change.`, {
         files: changed,
@@ -569,14 +581,14 @@ const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.
 /**
  * The files of `guard`, other than the change's `own`, that differ between
  * `base` and `head`, in path order: one Platinum diff between the two (paged,
- * metadata only), no file read. A same-bytes rewrite the diff names counts:
- * the guard compares entries, not bytes.
+ * metadata only), no file read; it stops with `signal`. A same-bytes rewrite
+ * the diff names counts: the guard compares entries, not bytes.
  */
-async function guardMoved(cv: ConfigVolume, base: string, head: string, guard: ConfigChangeGuard, own: Set<string>): Promise<string[]> {
+async function guardMoved(cv: ConfigVolume, base: string, head: string, guard: ConfigChangeGuard, own: Set<string>, signal: AbortSignal | undefined): Promise<string[]> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
   const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
   const moved: string[] = [];
-  for await (const file of configFileChanges(cv, base, head)) if (!own.has(file.path) && covers(file.path)) moved.push(file.path);
+  for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) if (!own.has(file.path) && covers(file.path)) moved.push(file.path);
   return moved;
 }
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');

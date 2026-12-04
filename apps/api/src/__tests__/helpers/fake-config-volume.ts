@@ -47,7 +47,21 @@
  * one is 0o644 when its old copy had a mode, and the other files keep
  * theirs. `noopWhenUnchanged` answers `noop` (no new version) for a commit
  * that changes no byte. `GET …/diff?to=` answers the paths a version changed
- * against the version before it.
+ * against the version before it: the files, and with `diffsFolders` the
+ * folders as Platinum's gateway lists them (below). `diffs` answers given
+ * changes for a version instead.
+ *
+ * Platinum's diff (`hosts/host-agent/internal/volgw/diff.go` in the Platinum
+ * repository) walks the two versions' indexes, which hold every entry, a
+ * folder too. A new folder is `added` with `type: 'dir'` next to every entry
+ * under it; a removed folder is `deleted` with `type: 'dir'` next to every
+ * entry under it; a folder in both versions is listed (`modified`, `dir`)
+ * only when its own mode, owner or attributes changed, never because a child
+ * changed; a file that became a folder is `modified` with the new side's
+ * type (`dir`), and the reverse `modified` with `file`; a move is `renamed`
+ * with `old_path`. The fake's folders come from its file paths, so a folder
+ * here has no mode of its own and the fake never answers `renamed`: `diffs`
+ * gives those answers.
  *
  * Production shapes: `dropAttribution` makes the version answers name no
  * `on_behalf_of` and no message (production Platinum stores neither yet);
@@ -85,8 +99,10 @@ export interface FakePlatinum {
   writes: Array<{ op: 'plan' | 'commit' | 'cancel'; upload: string; base_id?: string; removes?: string[]; files?: string[]; outcome?: string }>;
   /** Version id → the message its version answer names (on any volume). */
   messages: Map<string, string>;
-  /** Version id → the changes its diff answers instead of the computed ones (as Platinum may name a removed folder once). */
-  diffs: Map<string, Array<{ status: 'added' | 'modified' | 'deleted'; path: string }>>;
+  /** Version id → the changes its diff answers instead of the computed ones, in Platinum's shape (no leading `/` here). */
+  diffs: Map<string, FakeDiffChange[]>;
+  /** True: the computed diff lists folders as Platinum's does (a new or removed folder, a file that became a folder, or the reverse). */
+  diffsFolders: boolean;
   /** A Platinum that predates the P2.3 contract: no `base_id` echo, no `removes` count. */
   legacy: { noBaseEcho: boolean; noRemovesCount: boolean };
   /** Runs before a commit lands (after its base check passes the plan): another writer acting in between. */
@@ -122,6 +138,14 @@ export interface FakePlatinum {
   gate(match?: RegExp, opts?: { ignoreAbort?: boolean }): { pending: () => number; release: () => void };
   install(): void;
   uninstall(): void;
+}
+
+/** One change of Platinum's `GET …/diff`: `type` is the new side's (the old side's for `deleted`); `old_path` names a `renamed` entry's old path. */
+export interface FakeDiffChange {
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
+  path: string;
+  type: 'file' | 'dir' | 'symlink';
+  old_path?: string;
 }
 
 /**
@@ -184,7 +208,7 @@ export function fakePlatinum(): FakePlatinum {
   /** Upload id → the answer a repeated commit call gets (the upload ended). */
   const ended = new Map<string, () => Response>();
   const commitFaults: Array<{ status: number; code: string; land: boolean; after?: (volumeId: string) => void }> = [];
-  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false };
+  const knobs = { noopWhenUnchanged: false, dropAttribution: false, listsNoMode: false, mergePending: false, diffsFolders: false };
   let commitHold: { landed: (id: string) => void; released: Promise<void> } | null = null;
   let versionSeq = 0;
   let uploadSeq = 0;
@@ -193,6 +217,9 @@ export function fakePlatinum(): FakePlatinum {
   const headOf = (versions: Map<string, Map<string, string | Uint8Array>>) => [...versions.keys()].at(-1)!;
   const sameBytes = (a: string | Uint8Array | undefined, b: string | Uint8Array | undefined) =>
     a !== undefined && b !== undefined && Buffer.compare(Buffer.from(a as Uint8Array), Buffer.from(b as Uint8Array)) === 0;
+  /** The folders of a version: every parent folder of its files. */
+  const foldersOf = (files: Map<string, unknown>) => new Set([...files.keys()].flatMap((path) => path.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const isFolderIn = (files: Map<string, unknown>, path: string) => [...files.keys()].some((p) => p.startsWith(`${path}/`));
   function landOn(volumeId: string, files: Map<string, string | Uint8Array>, removes: string[], modes: Map<string, number | undefined> = new Map()): string {
     const versions = volumes.get(volumeId)!;
     const head = headOf(versions);
@@ -347,19 +374,31 @@ export function fakePlatinum(): FakePlatinum {
     const at = ids.indexOf(to);
     if (at < 0) return refuse(404, 'commit_not_found');
     if (at === 0) return refuse(400, 'bad_request');
+    const answer = (changes: FakeDiffChange[]) =>
+      Response.json({
+        from_commit_id: ids[at - 1],
+        to_commit_id: to,
+        changes: [...changes]
+          .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+          .map((c) => ({ status: c.status, path: `/${c.path}`, old_path: c.old_path ? `/${c.old_path}` : null, type: c.type, before: null, after: null })),
+        next_cursor: null,
+      });
     const given = diffs.get(to);
-    if (given) {
-      const changes = given.map((c) => ({ status: c.status, path: `/${c.path}`, old_path: null, type: 'file', before: null, after: null }));
-      return Response.json({ from_commit_id: ids[at - 1], to_commit_id: to, changes, next_cursor: null });
-    }
+    if (given) return answer(given);
     const older = versions.get(ids[at - 1]!)!;
     const newer = versions.get(to)!;
     const modeOf = (id: string, path: string) => modesAt.get(id)?.get(path) ?? modes.get(path);
-    const changes = [...new Set([...older.keys(), ...newer.keys()])]
-      .sort()
+    const changes: FakeDiffChange[] = [...new Set([...older.keys(), ...newer.keys()])]
       .filter((path) => !sameBytes(older.get(path), newer.get(path)) || modeOf(ids[at - 1]!, path) !== modeOf(to, path))
-      .map((path) => ({ status: !older.has(path) ? 'added' : !newer.has(path) ? 'deleted' : 'modified', path: `/${path}`, old_path: null, type: 'file', before: null, after: null }));
-    return Response.json({ from_commit_id: ids[at - 1], to_commit_id: to, changes, next_cursor: null });
+      .filter((path) => !(knobs.diffsFolders && (older.has(path) ? isFolderIn(newer, path) : isFolderIn(older, path))))
+      .map((path) => ({ status: !older.has(path) ? 'added' : !newer.has(path) ? 'deleted' : 'modified', path, type: 'file' }));
+    if (knobs.diffsFolders) {
+      const before = foldersOf(older);
+      const after = foldersOf(newer);
+      for (const folder of after) if (!before.has(folder)) changes.push({ status: older.has(folder) ? 'modified' : 'added', path: folder, type: 'dir' });
+      for (const folder of before) if (!after.has(folder)) changes.push(newer.has(folder) ? { status: 'modified', path: folder, type: 'file' } : { status: 'deleted', path: folder, type: 'dir' });
+    }
+    return answer(changes);
   }
 
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
@@ -467,6 +506,12 @@ export function fakePlatinum(): FakePlatinum {
     set mergePending(value: boolean) {
       knobs.mergePending = value;
     },
+    get diffsFolders() {
+      return knobs.diffsFolders;
+    },
+    set diffsFolders(value: boolean) {
+      knobs.diffsFolders = value;
+    },
     holdCommitAnswer() {
       let landed!: (id: string) => void;
       let release!: () => void;
@@ -528,6 +573,7 @@ export function fakePlatinum(): FakePlatinum {
       knobs.dropAttribution = false;
       knobs.listsNoMode = false;
       knobs.mergePending = false;
+      knobs.diffsFolders = false;
       diffs.clear();
       commitHold = null;
     },

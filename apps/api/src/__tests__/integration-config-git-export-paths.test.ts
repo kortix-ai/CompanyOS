@@ -5,21 +5,19 @@
  *
  * - A file that became a folder, and a folder that became a file: exported
  *   in one tick, on the changed-path export and on the whole-tree export.
- * - A path git does not keep (`.git/…`): the run fails `path_invalid`,
- *   nothing is pushed.
- * - A folder the diff names as removed: every file under it goes.
+ * - A version whose paths add up to more than `ARG_MAX` bytes exports: the
+ *   tree listings run in chunks bounded by bytes.
  * - Versions exported from their changed paths never read the path index.
  *
- * Which paths the export may remove at all, and drift:
- * `integration-config-git-export-scope.test.ts`.
+ * Folders in Platinum's diff: `integration-config-git-export-folders.test.ts`.
+ * Paths git cannot keep: `…-skips.test.ts`. Which paths the export may
+ * remove at all, and drift: `…-scope.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const pathIndex = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, THREE, at, fake, fileAt, filesAt, install, log, remove, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import(
-  './helpers/config-git-export'
-);
+const { BASE, GIT_FILES, THREE, at, fake, fileAt, filesAt, install, log, out, remove, root, setHead, statusOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-paths');
@@ -27,25 +25,24 @@ beforeAll(() => {
 });
 afterAll(remove);
 
-
 describe('the config git export paths', () => {
   test('a file that becomes a folder, and back: each exported in one tick on the changed-path export', async () => {
     const w = await workspace([{}, { ...BASE, 'skills/foo': 'one file\n' }]);
     await runConfigGitExportTick(at(0));
     expect(fileAt(w.bare, 'main', 'skills/foo').toString()).toBe('one file\n');
 
-    const folder = fake.land(w.volumeId, { 'skills/foo/SKILL.md': '# Foo\n' }, ['skills/foo']);
+    const folder = fake.land(w.volumeId, { 'skills/foo/SKILL.md': '# Foo\n', 'skills/foo/ref.md': 'Ref.\n' }, ['skills/foo']);
     await setHead(w.projectId, folder);
     await runConfigGitExportTick(at(1));
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(folder);
-    expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/foo/SKILL.md']);
+    expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/foo/SKILL.md', 'skills/foo/ref.md']);
 
-    const file = fake.land(w.volumeId, { 'skills/foo': 'a file again\n' }, ['skills/foo/SKILL.md']);
+    const file = fake.land(w.volumeId, { 'skills/foo': 'a file again\n' }, ['skills/foo/SKILL.md', 'skills/foo/ref.md']);
     await setHead(w.projectId, file);
     await runConfigGitExportTick(at(2));
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(file);
     expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/foo']);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: file });
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: file, lastErrorCode: null });
   });
 
   test('a file that is a folder in the version, and a folder that is a file: one tick on the whole-tree export', async () => {
@@ -57,25 +54,18 @@ describe('the config git export paths', () => {
     expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/bar', 'skills/foo/SKILL.md']);
   });
 
-  test('a version that holds a path git does not keep: path_invalid, nothing pushed', async () => {
-    const w = await workspace([{}, { ...BASE, '.git/config': '[core]\n' }]);
-    const seed = tipOf(w.bare);
+  test('a version whose paths add up to more than 1 MiB exports: each tree listing stays under ARG_MAX', async () => {
+    // Platinum takes a path of up to 4 KiB (255 bytes a name): 280 paths of ~4,000 bytes are 1.1 MB, past macOS's ARG_MAX of 1 MiB.
+    const folder = `skills/long/${Array.from({ length: 15 }, () => 'a'.repeat(250)).join('/')}`;
+    const deep = (i: number) => `${folder}/${'b'.repeat(240)}-${i}.md`;
+    const many = Object.fromEntries(Array.from({ length: 280 }, (_, i) => [deep(i), `# ${i}\n`]));
+    const w = await workspace([{}, { ...BASE, ...many }]);
     await runConfigGitExportTick(at(0));
-    expect(tipOf(w.bare)).toBe(seed);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'retrying', attempts: 1, lastErrorCode: 'path_invalid', nextAttemptAt: at(1).toISOString() });
-  });
 
-  test('the diff names a removed folder once: every file under it goes from the branch', async () => {
-    const w = await workspace([{}, { ...BASE, 'skills/dir/a.md': 'A\n', 'skills/dir/sub/b.md': 'B\n' }]);
-    await runConfigGitExportTick(at(0));
-    expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual(['skills/dir/a.md', 'skills/dir/sub/b.md']);
-
-    const gone = fake.land(w.volumeId, {}, ['skills/dir/a.md', 'skills/dir/sub/b.md']);
-    fake.diffs.set(gone, [{ status: 'deleted', path: 'skills/dir' }]);
-    await setHead(w.projectId, gone);
-    await runConfigGitExportTick(at(1));
-    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(gone);
-    expect(filesAt(w.bare, 'main').filter((p) => p.startsWith('skills/'))).toEqual([]);
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v(1));
+    expect(out(root, '--git-dir', w.bare, 'ls-tree', '--name-only', `main:${folder}`).split('\n')).toHaveLength(280);
+    expect(fileAt(w.bare, 'main', deep(279)).toString()).toBe('# 279\n');
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null });
   });
 
   test('versions exported from their changed paths never read the path index', async () => {

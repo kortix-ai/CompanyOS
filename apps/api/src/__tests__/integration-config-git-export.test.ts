@@ -11,32 +11,25 @@
  * - An own repository: the commits land on branch `kortix`, created from
  *   `main`; `main` is unchanged; a config file the volume never held stays.
  * - An own repository with no commit at all: `kortix` is a root commit.
- * - A lost status row: the next run reads the trailer from git and exports
- *   only the new version.
  * - A binary config file and an executable file round-trip byte for byte,
  *   with their mode.
- * - A project with no remote is `skipped` with `no_remote`.
- * - The flag off (from the start, or turned off after an export) is
- *   `skipped` with `flag_off`: nothing is pushed.
- * - The head is covered: a volume with only its creation commit, and a
- *   Postgres head that lags Platinum's, are `ok` with `last_version_id` = the
- *   head, and the next tick does not look at them.
  *
- * Refusals, backoff and a moved tip: `integration-config-git-export-retries.test.ts`.
- * How failures count: `…-failures.test.ts`. Which project goes first and
- * skips: `…-schedule.test.ts`. How a commit's paths are built:
- * `…-paths.test.ts`. Which paths the export may touch, and drift:
- * `…-scope.test.ts`. The trailer anchor and a landed push: `…-anchor.test.ts`.
- * The workspace validator: `…-validator.test.ts`.
+ * The status row (a lost row, no remote, the flag off, a covered head):
+ * `integration-config-git-export-status.test.ts`. Refusals, backoff and a
+ * moved tip: `…-retries.test.ts`. How failures count: `…-failures.test.ts`.
+ * Which projects a tick looks at: `…-schedule.test.ts`, and in what order:
+ * `…-order.test.ts`. How a commit's paths are built: `…-paths.test.ts`, and
+ * folders: `…-folders.test.ts`. Paths git cannot keep: `…-skips.test.ts`.
+ * Which paths the export may touch, and drift: `…-scope.test.ts`. The
+ * trailer anchor and a landed push: `…-anchor.test.ts`. The workspace
+ * validator: `…-validator.test.ts`, and how the manifest's text declares
+ * one: `…-manifest.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
-const { eq } = await import('drizzle-orm');
-const { configGitExports } = await import('@kortix/db');
-const { db } = await import('../shared/db');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, THREE, at, fake, fileAt, filesAt, install, log, out, remove, root, setFlag, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, THREE, at, fake, fileAt, filesAt, install, log, out, remove, root, setHead, statusOf, tipOf, v, workspace } = await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export');
@@ -100,26 +93,6 @@ describe('the config git export', () => {
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3) });
   });
 
-  test('a lost status row: the next run reads the trailer and exports only the new version', async () => {
-    const w = await workspace(THREE);
-    await runConfigGitExportTick(at(0));
-    const exported = tipOf(w.bare);
-    await db.delete(configGitExports).where(eq(configGitExports.projectId, w.projectId));
-
-    await runConfigGitExportTick(at(1));
-    expect(tipOf(w.bare)).toBe(exported);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3), lastCommitSha: exported });
-
-    await db.delete(configGitExports).where(eq(configGitExports.projectId, w.projectId));
-    const v4 = fake.land(w.volumeId, { 'prompts/hello.md': 'Hello.\n' });
-    await setHead(w.projectId, v4);
-    await runConfigGitExportTick(at(2));
-    const [latest, before] = log(w.bare, 'main', 2);
-    expect(before!.sha).toBe(exported);
-    expect(latest!.body).toContain(`Kortix-Config-Version: ${v4}`);
-    expect(out(root, '--git-dir', w.bare, 'diff', '--name-only', exported, 'main')).toBe('prompts/hello.md');
-  });
-
   test('a binary config file and an executable one round-trip byte for byte, with their mode', async () => {
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0xc3, 0x28, 0x80, 0x9f, 0x0a]);
     const w = await workspace([{}, { ...BASE, 'skills/notes/logo.png': bytes, 'tools/run.sh': '#!/bin/sh\necho run\n' }]);
@@ -132,47 +105,5 @@ describe('the config git export', () => {
     expect(Buffer.compare(fileAt(w.bare, first!.sha, 'skills/notes/logo.png'), Buffer.from(bytes))).toBe(0);
     expect(Buffer.compare(fileAt(w.bare, second!.sha, 'skills/notes/logo.png'), Buffer.from([...bytes, 0x00, 0x01]))).toBe(0);
     expect(out(root, '--git-dir', w.bare, 'ls-tree', 'main', 'tools/run.sh').split(' ')[0]).toBe('100755');
-  });
-
-  test('a project with no remote is skipped and says so', async () => {
-    const w = await workspace(THREE, { repo: false });
-    await runConfigGitExportTick(at(0));
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'skipped', attempts: 1, lastErrorCode: 'no_remote', lastVersionId: null, nextAttemptAt: at(10).toISOString() });
-  });
-
-  test('the flag off, from the start or turned off after an export: skipped flag_off, nothing pushed', async () => {
-    const off = await workspace(THREE, { flag: false });
-    const seed = tipOf(off.bare);
-    const on = await workspace(THREE);
-    await runConfigGitExportTick(at(0));
-    expect(tipOf(off.bare)).toBe(seed);
-    expect(await statusOf(off.projectId)).toMatchObject({ status: 'skipped', lastErrorCode: 'flag_off' });
-
-    const exported = tipOf(on.bare);
-    await setFlag(on.projectId, false);
-    const v4 = fake.land(on.volumeId, { 'prompts/hello.md': 'Hello.\n' });
-    await setHead(on.projectId, v4);
-    await runConfigGitExportTick(at(1));
-    expect(tipOf(on.bare)).toBe(exported);
-    expect(await statusOf(on.projectId)).toMatchObject({ status: 'skipped', lastErrorCode: 'flag_off', lastVersionId: v(3) });
-  });
-
-  test('the head is covered: only a creation commit, or a Postgres head behind Platinum; the next tick does not look again', async () => {
-    const empty = await workspace([{}]);
-    const seed = tipOf(empty.bare);
-    const lagging = await workspace(THREE);
-    // A save that landed on Platinum but whose head Postgres did not record.
-    const v4 = fake.land(lagging.volumeId, { 'prompts/hello.md': 'Hello.\n' });
-    await runConfigGitExportTick(at(0));
-
-    expect(tipOf(empty.bare)).toBe(seed);
-    expect(await statusOf(empty.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(0), updatedAt: at(0).toISOString() });
-    expect(trailerOf(log(lagging.bare, 'main', 1)[0]!.body)).toBe(v4);
-    // The head names version 3, the newest export commit is version 4's: no commit is paired with the head.
-    expect(await statusOf(lagging.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3), lastCommitSha: null, updatedAt: at(0).toISOString() });
-
-    await runConfigGitExportTick(at(1));
-    expect(await statusOf(empty.projectId)).toMatchObject({ updatedAt: at(0).toISOString() });
-    expect(await statusOf(lagging.projectId)).toMatchObject({ updatedAt: at(0).toISOString() });
   });
 });

@@ -47,7 +47,6 @@ export type ConfigExportErrorCode =
   | 'git_auth_failed'
   | 'volume_unavailable'
   | 'validator_present'
-  | 'path_invalid'
   | 'unexpected';
 
 export class ConfigExportError extends Error {
@@ -86,6 +85,7 @@ export interface ExportFile {
 export interface ExportCommit {
   versionId: string;
   writes: ExportFile[];
+  /** Each removes the file at exactly that path, never a file under it (a folder path removes nothing). */
   deletes: string[];
   /** Git author and committer name. */
   authorName: string;
@@ -158,49 +158,105 @@ export async function changedPathsBetween(target: ExportTarget, from: string, to
   return diff.stdout.split('\0').filter(Boolean);
 }
 
+/** Code points HFS+ ignores in a name: git strips them before it compares a name with `.git` (`is_hfs_dotgit`). */
+const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+/** `.git` or its NTFS short name `git~1` (ASCII, any case), then only dots and spaces up to the end or a `:` stream name (`is_ntfs_dotgit`). */
+const NTFS_DOTGIT = /^(?:\.git|git~1)[. ]*(?::|$)/i;
+/** A lone UTF-16 surrogate: written as UTF-8 it becomes U+FFFD, another name than the volume's. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
 /**
- * A path git keeps in a tree: relative, no empty, `.` or `..` segment, no
- * `.git` segment (any case). `update-index --index-info` skips any other path
- * and exits 0, so the commit would silently lack it.
+ * A path git keeps in a tree, by git's own rules (`verify_path`) with the
+ * NTFS and HFS protection that git turns on by host (NTFS everywhere, HFS on
+ * macOS), so the answer is the same on every host: relative; no empty, `.`
+ * or `..` segment; no segment that names `.git` on NTFS (`.git` or `git~1`
+ * in any case, then dots or spaces, or a `:` stream name; checked after each
+ * `\` too) or on HFS+ (`.git` once its ignorable code points are gone).
+ * `update-index --index-info` skips any other path and exits 0, so the
+ * export leaves such a path out first and never reads it. The check after
+ * the build ({@link buildExportCommit}) catches what this one misses.
  */
 export function isExportablePath(path: string): boolean {
-  if (!path || path.startsWith('/') || path.endsWith('/') || path.includes('\0')) return false;
-  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..' && segment.toLowerCase() !== '.git');
+  if (!path || path.includes('\0') || LONE_SURROGATE.test(path)) return false;
+  return path
+    .split('/')
+    .every(
+      (segment) =>
+        segment !== '' &&
+        segment !== '.' &&
+        segment !== '..' &&
+        !/^\.git$/i.test(segment.replace(HFS_IGNORED, '')) &&
+        segment.split('\\').every((part) => !NTFS_DOTGIT.test(part)),
+    );
 }
 
-/** Pathspecs per `ls-tree` call when a removal is expanded. */
-const LS_TREE_CHUNK = 500;
+/** Pathspec bytes per `ls-tree` call: a quarter of the smallest `ARG_MAX` (1 MiB on macOS), whatever the paths' length (up to 4 KiB each). */
+const LS_TREE_CHUNK_BYTES = 256 * 1024;
+
+/** `paths` in runs of at most {@link LS_TREE_CHUNK_BYTES} bytes each. */
+function pathspecChunks(paths: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  let bytes = Infinity;
+  for (const path of paths) {
+    const size = Buffer.byteLength(path) + 1;
+    if (bytes + size > LS_TREE_CHUNK_BYTES) {
+      chunks.push([]);
+      bytes = 0;
+    }
+    chunks.at(-1)!.push(path);
+    bytes += size;
+  }
+  return chunks;
+}
+
+/** One `ls-tree -r -z` entry. */
+const LS_TREE_ENTRY = /^(\d+) \w+ ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t([\s\S]+)$/;
+
+/** The entries of `treeish` at or under `paths` (literal pathspecs, in chunks), by path. */
+async function listTreeAt(repoPath: string, treeish: string, paths: readonly string[]): Promise<Map<string, { mode: string; sha: string }>> {
+  const entries = new Map<string, { mode: string; sha: string }>();
+  for (const chunk of pathspecChunks(paths)) {
+    const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', '--full-tree', treeish, '--', ...chunk], repoPath);
+    if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the export tree failed');
+    for (const record of listed.stdout.split('\0')) {
+      const match = LS_TREE_ENTRY.exec(record);
+      if (match) entries.set(match[3]!, { mode: match[1]!, sha: match[2]! });
+    }
+  }
+  return entries;
+}
 
 /**
- * The files of `parent` that `deletes` name: a file path itself, and every
- * file under a folder path (a mode-0 record on a folder removes nothing).
+ * The files of `commit` that `paths` name: the file at a path, and every file
+ * under a path that is a folder there. For a path a version no longer holds
+ * (a removed file or folder). Empty for no commit.
  */
-async function expandDeletes(repoPath: string, parent: string | null, deletes: string[]): Promise<string[]> {
-  if (!parent || deletes.length === 0) return deletes;
-  const files = new Set<string>();
-  for (let i = 0; i < deletes.length; i += LS_TREE_CHUNK) {
-    const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', '--name-only', '--full-tree', parent, '--', ...deletes.slice(i, i + LS_TREE_CHUNK)], repoPath);
-    if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the paths to remove failed');
-    for (const path of listed.stdout.split('\0')) if (path) files.add(path);
-  }
-  return [...files];
+export async function filesUnder(target: ExportTarget, commit: string | null, paths: readonly string[]): Promise<string[]> {
+  if (!commit || paths.length === 0) return [];
+  return [...(await listTreeAt(target.repoPath, commit, paths)).keys()];
+}
+
+/** A built commit: its sha, and how many writes git did not keep. */
+export interface BuiltCommit {
+  sha: string;
+  dropped: number;
 }
 
 /**
  * Build one commit on `parent` in the mirror: `deletes` then `writes` spliced
  * into the parent's tree through a throwaway index, in one `update-index
  * --index-info` (it replaces an entry a write conflicts with, so a file that
- * became a folder, or the reverse, builds). A removed folder removes every
- * file under it. Throws `path_invalid` before any git call when a path is
- * not one git keeps ({@link isExportablePath}). Returns its sha. Nothing is
- * pushed.
+ * became a folder, or the reverse, builds). A delete is a mode-0 record: it
+ * removes the file at exactly its path, and nothing under a folder path.
+ *
+ * Then one check of the built tree (`--literal-pathspecs ls-tree`, in
+ * chunks): every write is there with its mode and blob, and no delete left a
+ * file at its path. A write git did not keep counts in `dropped`; a delete
+ * still there throws `git_failed` (a bug, never a path to leave out).
+ * Nothing is pushed.
  */
-export async function buildExportCommit(target: ExportTarget, parent: string | null, commit: ExportCommit): Promise<string> {
+export async function buildExportCommit(target: ExportTarget, parent: string | null, commit: ExportCommit): Promise<BuiltCommit> {
   const { repoPath } = target;
-  if (![...commit.writes.map((file) => file.path), ...commit.deletes].every(isExportablePath)) {
-    throw new ConfigExportError('path_invalid', 'The version holds a path git does not keep');
-  }
-  const deletes = await expandDeletes(repoPath, parent, commit.deletes);
   const tempDir = await mkdtemp(join(repoPath, '.kortix-export-'));
   try {
     const indexEnv = { GIT_INDEX_FILE: join(tempDir, 'index') };
@@ -212,7 +268,7 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
     await runGit(parent ? ['read-tree', parent] : ['read-tree', '--empty'], repoPath, false, null, indexEnv);
     // Mode 0 removes a path; NUL-terminated records need no quoting.
     const records = [
-      ...deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
+      ...commit.deletes.map((path) => `0 ${'0'.repeat(40)}\t${path}\0`),
       ...blobs.map((blob, i) => `${commit.writes[i]!.mode} ${blob.sha}\t${blob.path}\0`),
     ];
     if (records.length > 0) {
@@ -221,6 +277,12 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
     // `--missing-ok`: on a partial store the parent's unchanged files are not present; the remote holds them.
     const tree = (await runGit(['write-tree', '--missing-ok'], repoPath, false, null, indexEnv)).stdout.trim();
     if (!/^[0-9a-f]{40}$/.test(tree)) throw new ConfigExportError('git_failed', 'git write-tree did not return a tree');
+    const built = await listTreeAt(repoPath, tree, [...commit.writes.map((file) => file.path), ...commit.deletes]);
+    if (commit.deletes.some((path) => built.has(path))) throw new ConfigExportError('git_failed', 'A removal git did not apply');
+    const dropped = blobs.filter((blob, i) => {
+      const entry = built.get(blob.path);
+      return entry?.sha !== blob.sha || entry.mode !== commit.writes[i]!.mode;
+    }).length;
     const ident = {
       GIT_AUTHOR_NAME: commit.authorName,
       GIT_AUTHOR_EMAIL: EXPORT_EMAIL,
@@ -231,7 +293,7 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
     const args = ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', commit.message];
     const sha = (await runGit(args, repoPath, false, null, ident)).stdout.trim();
     if (!/^[0-9a-f]{40}$/.test(sha)) throw new ConfigExportError('git_failed', 'git commit-tree did not return a commit');
-    return sha;
+    return { sha, dropped };
   } finally {
     await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
   }

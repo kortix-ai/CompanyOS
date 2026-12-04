@@ -16,19 +16,30 @@
  * What a commit holds: the version's config files as exact bytes, and the
  * removal of paths the version no longer holds. A version whose parent is
  * the last exported version, on a branch whose config nobody changed since
- * that export, writes only the paths the volume says it changed (Platinum's
- * diff); a changed path the version does not hold (gone, or now a folder)
- * is removed. Any other version (the first export, a gap, a branch whose
+ * that export, writes only the paths the volume says it changed. Platinum's
+ * diff names every changed entry, and a folder as an entry of its own (a
+ * new or removed folder, one whose mode changed, a file that became a
+ * folder). A changed path the version no longer holds (`path_not_found`)
+ * removes the file there, or every file under it (a removed folder). A
+ * changed path that is a folder at the version (`not_a_file`) removes at
+ * most a file at exactly that path (a file that became a folder), never a
+ * file under it. Any other version (the first export, a gap, a branch whose
  * config a push changed after the last export) writes every file it holds
  * and removes a path only when the parent commit holds it, the version does
  * not, and the path index (`config_version_paths`, which the import fills
- * with every path it saves) names it for this version or an earlier one. So a
- * removal needs the volume's path index, never the workspace's
- * `manifest_path`, and a config file on the branch that the volume never held
- * (a person's own file) stays. A removed folder removes every file under it.
- * A path git does not keep (`..`, `.git`, absolute) fails the run with
- * `path_invalid` before anything is built. App source and memory
- * (`isContentPath`) are never written or removed.
+ * with every path it saves) names it for this version or an earlier one. So
+ * that removal needs the volume's path index, never the workspace's
+ * `manifest_path`, and a config file on the branch that the volume never
+ * held (a person's own file) stays, unless it is under a folder the volume
+ * removed. App source and memory (`isContentPath`) are never written or
+ * removed, also under a removed folder.
+ *
+ * A path of the version that git cannot keep (`isExportablePath`: `..`,
+ * `.git` and its NTFS and HFS+ aliases) is left out before it is read: never
+ * written, and never removed while the version holds it. The rest of the
+ * version is exported; a check of each built tree counts a write git did not
+ * keep. Such a run is `ok` with `path_skipped` (the log names how many
+ * paths, never which); the next run that leaves nothing out clears the code.
  *
  * What was exported is read from git itself: the newest commit on the
  * branch's first-parent line, by the export's author, with a
@@ -41,9 +52,11 @@
  * `config_validator`, or a version whose manifest declares one, pushes
  * nothing (`failed`, `validator_present`) until a new head lands. Every file
  * a reader could take as the manifest counts: the `manifest_path` candidates
- * and the root `kortix.yaml` / `kortix.yml`; a file that does not parse only
- * when it holds a top-level `config_validator:` line. A person's
- * reviewed git change owns that policy; the export cannot run the validator.
+ * and the root `kortix.yaml` / `kortix.yml`; a file that does not parse when
+ * `config_validator` appears anywhere in its text. A manifest read that fails
+ * for any other reason than a missing file fails the run (`git_failed`). A
+ * person's reviewed git change owns that policy; the export cannot run the
+ * validator.
  * The own repository's `kortix` branch is not checked.
  *
  * Schedule: never-seen projects first, then the one whose next attempt (or,
@@ -80,6 +93,8 @@ import {
   ConfigExportError,
   buildExportCommit,
   changedPathsBetween,
+  filesUnder,
+  isExportablePath,
   openExportTarget,
   pushExport,
   treePaths,
@@ -112,6 +127,8 @@ const FAILED_AFTER_MS = 24 * 60 * MINUTE_MS;
 
 export type ConfigExportStatus = 'ok' | 'retrying' | 'failed' | 'skipped';
 export type ConfigExportSkip = 'flag_off' | 'no_head' | 'no_remote' | 'archived';
+/** The code of an `ok` run that left out a path git cannot keep (the log names how many, never which). */
+export const PATH_SKIPPED = 'path_skipped';
 
 /** The wait after the `attempt`-th failure in a row: 1, 2, 4, … minutes, at most 60. */
 export function backoffMs(attempt: number): number {
@@ -221,29 +238,59 @@ async function unexportedVersions(cv: ConfigVolume, exported: string | null): Pr
 
 const gitMode = (bits: number | null | undefined): ExportFile['mode'] => ((bits ?? 0) & 0o111 ? '100755' : '100644');
 
-/** Platinum's answer to a read of a folder: the version holds no file at the path. */
-const isFolder = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_file';
+/** Platinum's answer to a read of a folder (or a link): an entry that is not a regular file. */
+const isNotAFile = (err: unknown) => err instanceof DriveStorageError && err.status === 409 && err.code === 'not_a_file';
 
-/** One config file of version `at`, with its mode (the listing's, else Platinum's stat); null when the version holds no file at `path` (gone, or a folder now). */
-async function readExportFile(cv: ConfigVolume, path: string, at: string, listedMode?: number): Promise<ExportFile | null> {
+/**
+ * What version `at` holds at `path`: the file with its mode (the listing's,
+ * else Platinum's stat); `gone` when it holds nothing there (Platinum's
+ * `path_not_found`); `not_a_file` when it holds a folder there (`409
+ * not_a_file`).
+ */
+async function readExportFile(cv: ConfigVolume, path: string, at: string, listedMode?: number): Promise<ExportFile | 'gone' | 'not_a_file'> {
   let bytes: Uint8Array;
   try {
     bytes = await readConfigFileBytes(cv, path, { at });
   } catch (err) {
-    if (err instanceof RepoFileNotFoundError || isFolder(err)) return null;
+    if (err instanceof RepoFileNotFoundError) return 'gone';
+    if (isNotAFile(err)) return 'not_a_file';
     throw err;
   }
   const mode = listedMode ?? (await statConfigFileMode(cv, path, at));
   return { path, bytes, mode: gitMode(mode) };
 }
 
-/** A version whose parent was exported: the paths Platinum says it changed, read at it; a path it holds no file at is removed. */
-async function changedSinceParent(cv: ConfigVolume, at: string): Promise<{ writes: ExportFile[]; deletes: string[] }> {
-  const paths = (await volumeCommitChangedPaths(cv.volume, at)).filter((path) => !isContentPath(path));
+const isFile = (read: ExportFile | 'gone' | 'not_a_file'): read is ExportFile => typeof read !== 'string';
+
+/** One version's commit content: the files to write, the exact paths to remove, and the paths left out because git cannot keep them. */
+interface VersionChange {
+  writes: ExportFile[];
+  deletes: string[];
+  skipped: number;
+}
+
+/**
+ * A version whose parent was exported: the paths Platinum's diff names
+ * (files, and folders as their own entries), read at the version.
+ * - A file: written.
+ * - Gone (`path_not_found`): the file at that path in `parent`, or every
+ *   file under it when it is a folder there (a removed folder), is removed.
+ * - A folder now (`not_a_file`): at most the file at exactly that path is
+ *   removed (a file that became a folder), never a file under it: the folder
+ *   still holds them.
+ * A path git cannot keep is left out before it is read; app source and
+ * memory are never touched, also under a removed folder.
+ */
+async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null): Promise<VersionChange> {
+  const changed = (await volumeCommitChangedPaths(cv.volume, at)).filter((path) => !isContentPath(path));
+  const paths = changed.filter(isExportablePath);
   const read = await mapWithConcurrency(paths, FILE_CONCURRENCY, (path) => readExportFile(cv, path, at));
+  const gone = await filesUnder(target, parent, paths.filter((_, i) => read[i] === 'gone'));
+  const folders = paths.filter((_, i) => read[i] === 'not_a_file');
   return {
-    writes: read.filter((file): file is ExportFile => file !== null),
-    deletes: paths.filter((_, i) => read[i] === null),
+    writes: read.filter(isFile),
+    deletes: [...new Set([...gone.filter((path) => !isContentPath(path)), ...folders])],
+    skipped: changed.length - paths.length,
   };
 }
 
@@ -251,20 +298,16 @@ async function changedSinceParent(cv: ConfigVolume, at: string): Promise<{ write
  * Any other version: every file it holds; and a path of the parent commit is
  * removed only when the version does not hold it and the volume held it
  * (`held`: the path index up to this version). Never from `manifest_path`.
+ * A path git cannot keep is left out before it is read, and a parent's copy
+ * of it stays while the version holds it (git on Linux keeps HFS+ aliases).
  */
-async function wholeVersion(
-  cv: ConfigVolume,
-  at: string,
-  target: ExportTarget,
-  parent: string | null,
-  held: Set<string>,
-): Promise<{ writes: ExportFile[]; deletes: string[] }> {
+async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, held: Set<string>): Promise<VersionChange> {
   const tree = (await readConfigTree(cv, { at })).filter((entry) => !isContentPath(entry.path));
-  const read = await mapWithConcurrency(tree, FILE_CONCURRENCY, (entry) => readExportFile(cv, entry.path, at, entry.mode));
-  const writes = read.filter((file): file is ExportFile => file !== null);
-  const holds = new Set(writes.map((file) => file.path));
+  const kept = tree.filter((entry) => isExportablePath(entry.path));
+  const read = await mapWithConcurrency(kept, FILE_CONCURRENCY, (entry) => readExportFile(cv, entry.path, at, entry.mode));
+  const holds = new Set(tree.map((entry) => entry.path));
   const deletes = (await treePaths(target, parent)).filter((path) => !holds.has(path) && !isContentPath(path) && held.has(path));
-  return { writes, deletes };
+  return { writes: read.filter(isFile), deletes, skipped: tree.length - kept.length };
 }
 
 /** Who made the version: the path index first (production Platinum stores no author), then Platinum's own, then Kortix. */
@@ -306,6 +349,8 @@ interface ExportRun {
   failure: ConfigExportErrorCode | null;
   /** Every version the volume listed is in git now: the head is covered. */
   complete: boolean;
+  /** Paths the pushed commits left out because git cannot keep them (writes and removals). */
+  skipped: number;
 }
 
 /**
@@ -327,7 +372,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }
-  if (pending.length === 0) return { exported: 0, last: target.exported, failure: null, complete: true };
+  if (pending.length === 0) return { exported: 0, last: target.exported, failure: null, complete: true, skipped: 0 };
   const checkValidator = branch === authed.defaultBranch;
   if (checkValidator && target.parent && (await gitManifestDeclaresValidator(authed, project.manifestPath, target.parent))) throw refuseValidator();
   const batch = pending.slice(0, VERSIONS_PER_PROJECT);
@@ -336,6 +381,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   let parent = target.parent;
   let previous = anchored ? target.exported!.versionId : null;
   let failure: ConfigExportErrorCode | null = null;
+  let skipped = 0;
   for (const commit of batch) {
     try {
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
@@ -344,18 +390,22 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
       // The branch's config changed after the last export: the first commit restores the whole version.
       if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt))) previous = null;
       const change =
-        previous !== null && commit.parent_id === previous ? await changedSinceParent(cv, commit.id) : await wholeVersion(cv, commit.id, target, parent, await heldAt());
+        previous !== null && commit.parent_id === previous
+          ? await changedSinceParent(cv, commit.id, target, parent)
+          : await wholeVersion(cv, commit.id, target, parent, await heldAt());
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
-      const sha = await buildExportCommit(target, parent, {
+      const { sha, dropped } = await buildExportCommit(target, parent, {
         versionId: commit.id,
-        ...change,
+        writes: change.writes,
+        deletes: change.deletes,
         authorName: gitAuthorName(author.label),
         authoredAt: record?.createdAt ?? commit.created_at,
         message: exportMessage(commit.id, author, record?.message ?? commit.message ?? ''),
       });
       if (checkValidator && (await gitManifestDeclaresValidator(authed, project.manifestPath, sha))) throw refuseValidator();
       built.push({ versionId: commit.id, commit: sha });
+      skipped += change.skipped + dropped;
       parent = sha;
       previous = commit.id;
     } catch (err) {
@@ -369,7 +419,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   }
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
   await pushExport(target, built.at(-1)!.commit);
-  return { exported: built.length, last: built.at(-1)!, failure, complete: failure === null && built.length === pending.length };
+  return { exported: built.length, last: built.at(-1)!, failure, complete: failure === null && built.length === pending.length, skipped };
 }
 
 /** Failures in a row before this one: a skip or a success starts the count again. */
@@ -432,6 +482,7 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     return 0;
   }
   const progress = run.last ? { lastVersionId: run.last.versionId, lastCommitSha: run.last.commit } : {};
+  if (run.skipped > 0) logger.warn(`[config-git-export] project ${project.projectId}: left out ${run.skipped} path(s) git cannot keep`);
   if (run.failure) {
     await writeStatus(project.projectId, { ...progress, ...failureStatus(candidate, run.failure, now) }, now);
   } else {
@@ -439,7 +490,8 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     // also when git's newest export names an older or a newer version (the Postgres head lags Platinum's).
     // The commit is named only when it is the head's own; else no commit is paired with the head.
     const covered = run.complete ? { lastVersionId: candidate.head, lastCommitSha: run.last?.versionId === candidate.head ? run.last.commit : null } : {};
-    await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode: null, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
+    const lastErrorCode = run.skipped > 0 ? PATH_SKIPPED : null;
+    await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);
   return run.exported;

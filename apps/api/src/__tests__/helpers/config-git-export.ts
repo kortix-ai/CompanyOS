@@ -4,6 +4,10 @@
  * `fetch`, workspaces whose remote is a local bare repository, and readers
  * of that repository and of the status row.
  *
+ * The fake's diff lists folders as Platinum's does (`diffsFolders`): a new
+ * or removed folder, and a file that became a folder or the reverse, are
+ * entries of their own.
+ *
  * Every git repository lives under one temporary directory, removed by
  * `remove()`; the API's mirror cache points into it too.
  */
@@ -24,9 +28,10 @@ const cache = createLocalGitUpstream('config-git-export');
 export const root = mkdtempSync(join(tmpdir(), 'kortix-config-git-export-'));
 const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 
-/** Install the fake and let the export push to a local bare repository without a token. */
+/** Install the fake (its diff lists folders, as Platinum's) and let the export push to a local bare repository without a token. */
 export function install(): void {
   fake.install();
+  fake.diffsFolders = true;
   process.env.KORTIX_LOCAL_DEV = '1';
 }
 
@@ -103,6 +108,13 @@ export async function workspace(
     })
     .where(eq(projects.projectId, projectId));
   return { projectId, bare, volumeId: cv.volume.name };
+}
+
+/** `n` workspaces holding THREE, ordered by project id (the order a tie in the candidate query falls back to). */
+export async function workspacesById(n: number, opts: Parameters<typeof workspace>[1] = {}) {
+  const made = [];
+  for (let i = 0; i < n; i++) made.push(await workspace(THREE, opts));
+  return made.sort((a, b) => a.projectId.localeCompare(b.projectId));
 }
 
 export interface Commit {

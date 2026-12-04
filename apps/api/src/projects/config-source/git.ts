@@ -104,17 +104,16 @@ function assertChangePaths(write: ConfigWrite): void {
   }
 }
 
-/** A top-level `config_validator:` key line (quoted or not), for a manifest that does not parse. */
-const VALIDATOR_KEY_LINE = /^["']?config_validator["']?\s*:/m;
-
 /**
  * Does any manifest at `ref` declare `config_validator`? Every file a reader
  * could take as the manifest is read once: the workspace's
  * `manifestCandidatePaths(manifestPath)` and the root `kortix.yaml` /
  * `kortix.yml` (a `manifest_path` naming a missing file must not hide the
  * root one). A file that parses declares one when it has the key; a file that
- * does not parse only when its text holds a top-level key line for it. The
- * config git export (`config-git-export/`) checks the default branch with it.
+ * does not parse when `config_validator` appears anywhere in its text (fail
+ * closed). A read that fails for another reason than a missing file throws.
+ * The config git export (`config-git-export/`) checks the default branch
+ * with it.
  */
 export async function gitManifestDeclaresValidator(project: GitBackedProject, manifestPath: string | null, ref: string): Promise<boolean> {
   const paths = [...new Set([...manifestCandidatePaths(manifestPath), 'kortix.yaml', 'kortix.yml'])];
@@ -133,13 +132,13 @@ export async function gitManifestDeclaresValidator(project: GitBackedProject, ma
   return false;
 }
 
-/** One manifest file's text: does it declare `config_validator`? */
+/** One manifest file's text: does it declare `config_validator`? Text that does not parse: when the key appears anywhere in it. */
 export function manifestTextDeclaresValidator(text: string): boolean {
   let raw: unknown;
   try {
     raw = parseManifestText(text);
   } catch {
-    return VALIDATOR_KEY_LINE.test(text);
+    return text.includes('config_validator');
   }
   return raw !== null && typeof raw === 'object' && !Array.isArray(raw) && (raw as Record<string, unknown>).config_validator !== undefined;
 }

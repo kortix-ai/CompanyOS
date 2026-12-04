@@ -10,13 +10,14 @@
  * - Every file a reader could take as the manifest counts: a `manifest_path`
  *   that names a missing file, or a custom file without the key, does not
  *   hide a root `kortix.yaml` / `kortix.yml` that declares one.
- * - A manifest that does not parse declares one only with a top-level
- *   `config_validator:` line; without it the export replaces the broken file.
+ *
+ * A manifest that does not parse, and a manifest read that fails:
+ * `integration-config-git-export-manifest.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, MANIFEST, THREE, at, fake, fileAt, install, log, out, rawPush, remove, root, setHead, statusOf, tipOf, trailerOf, v, workspace } =
+const { BASE, GIT_FILES, MANIFEST, THREE, at, fake, install, log, out, rawPush, remove, root, setHead, statusOf, tipOf, trailerOf, v, workspace } =
   await import('./helpers/config-git-export');
 
 beforeAll(() => {
@@ -64,6 +65,7 @@ describe('the config git export and the workspace validator', () => {
     expect(trailerOf(log(own.bare, 'kortix', 1)[0]!.body)).toBe(v(1));
     expect(await statusOf(own.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1) });
   });
+
   test('manifest_path names a missing file: the root kortix.yaml with a validator still refuses the push', async () => {
     const w = await workspace(THREE, { manifestPath: 'config/missing.yaml', gitFiles: { ...GIT_FILES, 'kortix.yaml': VALIDATED } });
     const seed = tipOf(w.bare);
@@ -76,22 +78,6 @@ describe('the config git export and the workspace validator', () => {
     const custom = { ...GIT_FILES, 'config/kortix.yaml': MANIFEST, 'kortix.yml': VALIDATED };
     delete (custom as Record<string, string>)['kortix.yaml'];
     const w = await workspace(THREE, { manifestPath: 'config/kortix.yaml', gitFiles: custom });
-    const seed = tipOf(w.bare);
-    await runConfigGitExportTick(at(0));
-    expect(tipOf(w.bare)).toBe(seed);
-    expect(await statusOf(w.projectId)).toMatchObject({ ...REFUSED, failedHeadVersionId: v(3) });
-  });
-
-  test('a manifest that does not parse and has no validator line: exported, and the file now holds the version bytes', async () => {
-    const w = await workspace(THREE, { gitFiles: { ...GIT_FILES, 'kortix.yaml': 'kortix_version: 3\nagents: [unclosed\n' } });
-    await runConfigGitExportTick(at(0));
-    expect(trailers(w.bare, 1)).toEqual([v(3)]);
-    expect(fileAt(w.bare, 'main', 'kortix.yaml').toString()).toBe(MANIFEST);
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(3) });
-  });
-
-  test('a manifest that does not parse with a top-level validator line: no push, failed / validator_present', async () => {
-    const w = await workspace(THREE, { gitFiles: { ...GIT_FILES, 'kortix.yaml': 'kortix_version: 3\nconfig_validator: "true"\nagents: [unclosed\n' } });
     const seed = tipOf(w.bare);
     await runConfigGitExportTick(at(0));
     expect(tipOf(w.bare)).toBe(seed);

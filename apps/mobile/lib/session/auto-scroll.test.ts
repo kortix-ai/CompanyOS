@@ -247,3 +247,20 @@ test('a reader above the streaming tail can jump to the real end', () => {
   const distance = distanceFromEnd({ contentHeight: 2200, viewportHeight: 540, offset: 1400 });
   expect(chevronVisible({ following: false, distanceFromEnd: distance })).toBe(true);
 });
+
+test('short and long transcripts settle with only the composer clearance across viewport sizes', () => {
+  for (const viewport of [874, 538, 402]) {
+    for (const answerEnd of [180, 2400]) {
+      for (const composer of [116, 200]) {
+        const clearance = composer + 22 + 12;
+        const offset = scrollEnd(answerEnd + clearance, viewport);
+        expect(answerEnd - offset).toBeLessThanOrEqual(viewport - clearance);
+        if (answerEnd + clearance > viewport) {
+          expect(answerEnd - offset).toBe(viewport - clearance);
+        } else {
+          expect(offset).toBe(0);
+        }
+      }
+    }
+  }
+});

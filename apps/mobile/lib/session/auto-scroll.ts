@@ -152,7 +152,7 @@ export type SettleMotion = 'none' | 'instant' | 'glide' | 'wait';
  * - glide in flight: re-aim at a moved end, else let it land ('wait').
  * - a whole-turn move (a send's armed glide) over GLIDE_MIN_PX:
  *   glide.
- * - everything else (text streaming under the anchor): instant.
+ * - everything else (streaming content growth): instant.
  */
 export function settleMotion(input: {
   distance: number;

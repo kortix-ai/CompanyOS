@@ -1984,7 +1984,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // Only the working turn (`SessionLogTurn.live`) receives the status;
   // other turns get stable values, so their memoized rows skip stream renders.
-  // The room follows the displayed order. Every turn gets `pendingQuestions`
+  // Every turn gets `pendingQuestions`
   // (one stable store array) so a pending question tool part is hidden in
   // whichever turn holds it.
   // Whether the working turn's row is inside the viewport: off screen, its

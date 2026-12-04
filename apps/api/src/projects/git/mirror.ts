@@ -524,6 +524,29 @@ export function isTransientGitMirrorError(err: unknown): err is GitOperationErro
   return TRANSIENT_MIRROR_ERROR_PATTERN.test(text);
 }
 
+/**
+ * git's own words for a ref the remote refused, or a lease it rejected; and
+ * for a push the remote refused before it read any ref: the credentials
+ * (HTTP 401 or 403, "Authentication failed", "Permission ... denied") or a
+ * repository it does not serve ("Repository not found").
+ */
+const PUSH_REFUSAL_PATTERN =
+  /\[(?:remote )?rejected\]|stale info|requested url returned error: 40[13]\b|authentication failed|permission (?:to \S+ )?denied|repository not found|repository '[^']*' not found/i;
+
+/**
+ * A push the remote answered with a refusal: a ref it rejected for any
+ * reason (a branch rule, its own server error), a lease it rejected, or a
+ * push it refused before reading a ref (the credentials, a repository it does
+ * not serve). That push did not land. Any other failure says nothing about the
+ * remote. A `push` only: the same words from another git command say nothing
+ * about a push.
+ */
+export function isPushRefusal(err: unknown): boolean {
+  if (!isGitOperationError(err) || err.gitArgs[0] !== 'push') return false;
+  const text = `${err.message}\n${err.stderr}\n${err.stdout}`;
+  return PUSH_REFUSAL_PATTERN.test(text) || REMOTE_PUSH_POLICY_REJECTION_PATTERN.test(text);
+}
+
 /** Grant-resolution wrappers retain the original git failure via Error.cause. */
 export function transientGitMirrorCause(err: unknown): GitOperationError | null {
   const seen = new Set<unknown>();
@@ -549,6 +572,17 @@ export function transientGitMirrorCause(err: unknown): GitOperationError | null 
  * `FEATURE_NOT_SUPPORTED_CODE`).
  */
 export const GIT_MIRROR_UNAVAILABLE_CODE = 'git_mirror_unavailable';
+
+/** The body of that 503, for every route that answers it. */
+export const GIT_MIRROR_UNAVAILABLE_BODY = {
+  error: true,
+  code: GIT_MIRROR_UNAVAILABLE_CODE,
+  message: 'git mirror is temporarily unavailable',
+  status: 503,
+} as const;
+
+/** The `Retry-After` of that 503, in seconds. */
+export const GIT_MIRROR_RETRY_AFTER_S = '10';
 
 /**
  * GitHub rejects a push that a repository rule, branch protection or a
@@ -776,6 +810,7 @@ export async function runGitCapture(
   extraEnv?: Record<string, string>,
   authHost = 'github.com',
   authHeaders?: Record<string, string>,
+  timeoutMs: number = GIT_DEFAULT_TIMEOUT_MS,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const faulted = new Set<string>();
   for (;;) {
@@ -785,7 +820,7 @@ export async function runGitCapture(
         cwd,
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...gitAuthEnv(authToken, authHost, authHeaders), ...(extraEnv || {}), ...NO_LAZY_FETCH_ENV },
         maxBuffer: 10 * 1024 * 1024,
-        timeout: 30_000,
+        timeout: timeoutMs,
       }));
       return { stdout: result.stdout.toString(), stderr: result.stderr.toString(), exitCode: 0 };
     } catch (error) {

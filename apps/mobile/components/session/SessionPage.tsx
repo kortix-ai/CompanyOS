@@ -769,7 +769,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       mentions?: TrackedMention[],
       attachments?: SendAttachments,
       /** A retry's ids (`FailedSend`): the same prompt keeps the same ids. */
-      retryIds?: Partial<SendIds> & { autoRetried?: boolean },
+      retryIds?: Partial<SendIds> & { autoRetried?: boolean; failedAtMs?: number },
     ) => {
       // No early return when the runtime is not bound yet: the composer has
       // already cleared its draft and files, so a dropped send would lose
@@ -835,7 +835,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           localFiles: attachments?.files,
           clientMessageId,
           messageId,
-          failedAtMs: sentAtMs,
+          // A retry that fails again keeps the first failure's time: the
+          // 24 h expiry counts from it.
+          failedAtMs: retryIds?.failedAtMs ?? sentAtMs,
           // A send that already went out again on its own is not retried again.
           ...(retryIds?.autoRetried ? { autoRetried: true } : {}),
         });
@@ -938,7 +940,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   useEffect(() => {
     const stop = subscribeOnlineStatus((isOnline) => {
       if (!isOnline) return;
-      for (const messageId of autoRetryableSends(failedSendsRef.current)) {
+      for (const messageId of autoRetryableSends(failedSendsRef.current, Date.now())) {
         const failed = useFailedSendStore.getState().bySession[sessionId]?.[messageId];
         if (!failed) continue;
         useFailedSendStore.getState().markFailed(sessionId, messageId, { ...failed, autoRetried: true });
@@ -2631,7 +2633,7 @@ function ScrollToBottomButton({ visible, onPress }: { visible: boolean; onPress:
  * spinner while they load, then one line and Try again when the read failed
  * or never answered.
  */
-function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'error'; onRetry: () => void }) {
+function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'slow' | 'error'; onRetry: () => void }) {
   return (
     <View pointerEvents="box-none" style={TRANSCRIPT_PLACEHOLDER}>
       {state === 'loading' ? (
@@ -2640,7 +2642,7 @@ function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'error';
         </View>
       ) : (
         <View className="items-center gap-3">
-          <Text variant="muted">Couldn't load messages</Text>
+          <Text variant="muted">{state === 'error' ? "Couldn't load messages" : 'Still loading messages'}</Text>
           <Button variant="secondary" size="sm" onPress={onRetry}>
             <Text>Try again</Text>
           </Button>

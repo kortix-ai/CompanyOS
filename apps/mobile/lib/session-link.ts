@@ -18,6 +18,12 @@ export interface SessionLink {
   sessionId: string;
 }
 
+/** A web workspace page on a Kortix host (`/workspaces/…`): the app claims these paths, but only a session link has a screen. */
+export function isWorkspaceWebUrl(url: string): boolean {
+  const match = URL_PARTS.exec(url.trim());
+  return !!match && match[1].toLowerCase() === 'https' && KORTIX_LINK_HOSTS.has(match[2].toLowerCase()) && /^\/workspaces(\/|$)/.test(match[3]);
+}
+
 /** The project and session in a session link, or null for any other URL. */
 export function sessionLinkFromUrl(url: string): SessionLink | null {
   const match = URL_PARTS.exec(url.trim());

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { View, Pressable } from 'react-native';
+import { View, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SheetScrollView, SheetRawTextInput } from '@/components/kortix/sheet-parts';
 import { type TriggerControls } from '@kortix/sdk';
@@ -162,11 +162,13 @@ export function ScheduleCreateSheet({
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               {CRON_PRESETS.map((p) => {
                 const on = cronResult.ok && (cronResult.cron === p.cron || sameCronDays(cronResult.cron, p.cron));
-                // A daily or weekly chip keeps the time already picked.
-                const next = on || !timeOfDay || !cronTimeOfDay(p.cron) ? p.cron : withCronTimeOfDay(p.cron, timeOfDay);
+                // A daily or weekly chip keeps the time already picked, and its
+                // label names that time ("Weekdays at 14:30").
+                const next = !timeOfDay || !cronTimeOfDay(p.cron) ? p.cron : withCronTimeOfDay(p.cron, timeOfDay);
+                const label = next === p.cron ? p.label : describeCron(next);
                 return (
                   <Pressable key={p.cron} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => { haptics.selection(); setCron(toFiveFieldCron(next)); }} style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9999, backgroundColor: on ? theme.primaryLight : inputBg }}>
-                    <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: on ? theme.primary : muted }}>{p.label}</Text>
+                    <Text style={{ fontSize: 12.5, fontFamily: 'Roobert-Medium', color: on ? theme.primary : muted }}>{label}</Text>
                   </Pressable>
                 );
               })}
@@ -203,9 +205,12 @@ export function ScheduleCreateSheet({
                 <SelectValue placeholder="Timezone" className="text-base" />
               </SelectTrigger>
               <SelectContent portalHost={OVERLAY_PORTAL_HOST} insets={selectInsets} className="w-72">
-                {zones.map((tz) => (
-                  <SelectItem key={tz} value={tz} label={tz} />
-                ))}
+                {/* Bounded: the list must not run off a short screen or at large text sizes. */}
+                <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled">
+                  {zones.map((tz) => (
+                    <SelectItem key={tz} value={tz} label={tz} />
+                  ))}
+                </ScrollView>
               </SelectContent>
             </Select>
           </>
@@ -232,6 +237,10 @@ export function ScheduleCreateSheet({
                 {runAt ? describeRunAt(runAt) : 'Pick when it should fire.'}
               </Text>
             )}
+            {/* Create stays disabled until the time is a minute ahead: say why. */}
+            {NATIVE_DATE_PICKER_AVAILABLE && runAt && !isFutureRunAt(runAt, Date.now()) ? (
+              <Text style={{ fontSize: 11.5, color: destructiveColor, marginTop: 6 }}>Pick a time at least a minute from now.</Text>
+            ) : null}
           </>
         )}
 

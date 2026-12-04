@@ -88,6 +88,7 @@ export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachShe
       () => ({
         open: () => {
           clearAfterClose();
+          setCanPaste(false);
           sheetRef.current?.open();
           // Web pastes into the input itself.
           if (Platform.OS !== 'web') {

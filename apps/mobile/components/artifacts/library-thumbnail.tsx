@@ -17,7 +17,7 @@
  * (`makeImageFromView`, Skia) and draws that picture in place of the frame,
  * which then unmounts. A row that comes back, or a list that regains focus,
  * shows the picture at once and loads nothing. The pictures live in memory
- * for the app session, one per preview key (an edit or a new release
+ * for the app session (sign-out clears them), one per preview key (an edit or a new release
  * captures again). A capture that fails or comes back blank
  * (`isBlankSnapshot`) keeps the live frame, as before.
  *
@@ -63,6 +63,7 @@ import {
   previewKey,
   type PreviewSlots,
 } from '@/lib/projects/app-preview';
+import { librarySnapshot, rememberLibrarySnapshot } from '@/lib/projects/library-snapshots';
 import { decidePreviewNavigation } from '@/lib/utils/html-embed';
 import { resolveLocalUrl } from '@/lib/utils/resolve-local-url';
 
@@ -71,27 +72,17 @@ const THUMBNAIL_WIDTH = 56;
 /** One preview per saved state: an edit loads again (an App: per release, `previewKey`). */
 const artifactPreviewKey = (artifact: Artifact) => `${artifact.artifact_id}:${artifact.updated_at}`;
 
-/** Captured pages by preview key, oldest first. A decoded 56pt picture each. */
-const snapshots = new Map<string, ImageRef>();
-const MAX_SNAPSHOTS = 100;
-
-function rememberSnapshot(key: string, picture: ImageRef) {
-  snapshots.delete(key);
-  snapshots.set(key, picture);
-  if (snapshots.size > MAX_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value!);
-}
-
 /** The captured picture of `key`, and a setter that stores one and redraws the tile. */
 function useSnapshot(key: string) {
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const save = React.useCallback(
     (picture: ImageRef) => {
-      rememberSnapshot(key, picture);
+      rememberLibrarySnapshot(key, picture);
       redraw();
     },
     [key]
   );
-  return [snapshots.get(key), save] as const;
+  return [librarySnapshot(key), save] as const;
 }
 
 type FrameView = React.ComponentRef<typeof View>;

@@ -247,6 +247,14 @@ describe('persisted failed sends', () => {
       a: { ...send, failedAtMs: 10 },
       done: { ...send, failedAtMs: 5, autoRetried: true },
     };
-    expect(autoRetryableSends(failed)).toEqual(['a', 'b']);
+    expect(autoRetryableSends(failed, 30)).toEqual(['a', 'b']);
+  });
+
+  test('autoRetryableSends leaves a send older than the max age for a manual retry', () => {
+    const failed: Record<string, FailedSend> = {
+      old: { ...send, failedAtMs: 0 },
+      fresh: { ...send, failedAtMs: FAILED_SEND_MAX_AGE_MS },
+    };
+    expect(autoRetryableSends(failed, FAILED_SEND_MAX_AGE_MS + 1)).toEqual(['fresh']);
   });
 });

@@ -110,10 +110,11 @@ export function withoutExpired(state: BySession, nowMs: number, maxAgeMs = FAILE
  * The failed sends that go out again on their own once the network is back:
  * each one once (`autoRetried`), so a send the server refuses is not retried
  * in a loop. Oldest first, so the thread keeps the order the user sent them in.
+ * A send older than `FAILED_SEND_MAX_AGE_MS` stays for a manual retry only.
  */
-export function autoRetryableSends(failed: Record<string, FailedSend>): string[] {
+export function autoRetryableSends(failed: Record<string, FailedSend>, nowMs: number): string[] {
   return Object.entries(failed)
-    .filter(([, send]) => !send.autoRetried)
+    .filter(([, send]) => !send.autoRetried && nowMs - (send.failedAtMs ?? 0) <= FAILED_SEND_MAX_AGE_MS)
     .sort(([, a], [, b]) => (a.failedAtMs ?? 0) - (b.failedAtMs ?? 0))
     .map(([messageId]) => messageId);
 }
@@ -139,7 +140,11 @@ export const useFailedSendStore = create<FailedSendState>()(
       merge: (persisted, current) => {
         const stored = (persisted as Partial<Pick<FailedSendState, 'bySession'>> | undefined)?.bySession ?? {};
         // A send that failed in this run before the restore finished wins over the stored copy.
-        return { ...current, bySession: withoutExpired({ ...stored, ...current.bySession }, Date.now()) };
+        const merged: BySession = { ...stored };
+        for (const [sessionId, sends] of Object.entries(current.bySession)) {
+          merged[sessionId] = { ...stored[sessionId], ...sends };
+        }
+        return { ...current, bySession: withoutExpired(merged, Date.now()) };
       },
     },
   ),

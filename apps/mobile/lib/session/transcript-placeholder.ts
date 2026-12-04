@@ -9,7 +9,8 @@
 /** How long a thread may load with nothing to show before it offers Try again. */
 export const TRANSCRIPT_LOAD_TIMEOUT_MS = 10_000;
 
-export type TranscriptPlaceholder = 'none' | 'loading' | 'error';
+/** `slow`: no read failed, but none answered in time; the read may still land. */
+export type TranscriptPlaceholder = 'none' | 'loading' | 'slow' | 'error';
 
 export function transcriptPlaceholder(input: {
   turnCount: number;
@@ -24,6 +25,7 @@ export function transcriptPlaceholder(input: {
 }): TranscriptPlaceholder {
   if (input.turnCount > 0) return 'none';
   if (input.logAnswered || input.runtimeAnswered) return 'none';
-  if (input.freshness === 'error' || input.waitedMs >= TRANSCRIPT_LOAD_TIMEOUT_MS) return 'error';
+  if (input.freshness === 'error') return 'error';
+  if (input.waitedMs >= TRANSCRIPT_LOAD_TIMEOUT_MS) return 'slow';
   return 'loading';
 }

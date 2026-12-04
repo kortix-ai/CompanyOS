@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { sessionLinkFromUrl } from './session-link';
+import { isWorkspaceWebUrl, sessionLinkFromUrl } from './session-link';
 
 const LINK = { projectId: 'proj-1', sessionId: 'ses-1' };
 
@@ -29,5 +29,18 @@ describe('sessionLinkFromUrl', () => {
     expect(sessionLinkFromUrl('kortix://projects/proj-1')).toBeNull();
     expect(sessionLinkFromUrl('/projects/proj-1')).toBeNull();
     expect(sessionLinkFromUrl('https://kortix.com/workspaces/%E0%A4%A/sessions/ses-1')).toBeNull();
+  });
+});
+
+describe('isWorkspaceWebUrl', () => {
+  test('matches every workspace page on a Kortix host', () => {
+    expect(isWorkspaceWebUrl('https://kortix.com/workspaces/proj-1/sessions/')).toBe(true);
+    expect(isWorkspaceWebUrl('https://kortix.com/workspaces/proj-1/sessions/ses-1/extra')).toBe(true);
+  });
+
+  test('ignores other hosts and paths', () => {
+    expect(isWorkspaceWebUrl('https://example.com/workspaces/proj-1')).toBe(false);
+    expect(isWorkspaceWebUrl('https://kortix.com/workspacesx')).toBe(false);
+    expect(isWorkspaceWebUrl('https://kortix.com/share/abc')).toBe(false);
   });
 });

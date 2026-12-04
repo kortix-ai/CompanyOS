@@ -2,7 +2,7 @@ import { inviteIdFromUrl, rememberInviteLink } from '@/lib/invites/invite-landin
 import { resolveShareLinkUrl } from '@/lib/share-link';
 import { isBrowserReturnPath } from '@/lib/session/connect-model';
 import { isAppOpenUrl } from '@/lib/utils/browser-return';
-import { sessionLinkFromUrl } from '@/lib/session-link';
+import { isWorkspaceWebUrl, sessionLinkFromUrl } from '@/lib/session-link';
 import { isShareExtensionUrl } from '@/lib/share-intent';
 import { usePushStore } from '@/stores/push-store';
 
@@ -44,6 +44,9 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
       usePushStore.getState().requestOpen(sessionLink.projectId, sessionLink.sessionId);
       return initial ? '/' : null;
     }
+    // Another claimed workspace path (no session id, a deeper page) has no
+    // in-app route: keep the current screen rather than show "not found".
+    if (isWorkspaceWebUrl(path)) return initial ? '/' : null;
     const inviteId = inviteIdFromUrl(path);
     if (inviteId) rememberInviteLink(inviteId);
   } catch {

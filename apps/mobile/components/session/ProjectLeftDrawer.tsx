@@ -369,7 +369,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // open on, and stay loaded: a section shows only when it has a row, so the
   // open drawer must know whether it has one. Closed, nothing shows them, so
   // opening a project does not wait on them. Pinned and the viewer's own list
-  // load at once: the open drawer renders no section until both answer.
+  // load at once. The open drawer renders no section until all four answer.
   const [sidesWanted, setSidesWanted] = useState(open);
   if (open && !sidesWanted) setSidesWanted(true);
   const shared = useProjectSessionsPaged(projectId, {
@@ -494,7 +494,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // page, often first back) and Automated (always shown) read as an empty
   // drawer under the loader. Pinned waits too: it lands above every row, and
   // arriving later it would push the list down under the finger.
-  const sessionsLoading = projectSessionsPending || pinned.isPending;
+  // Shared and Automated wait too once the drawer wants them: their rows feed
+  // Needs you at the top, so a late answer would push the list down.
+  const sessionsLoading =
+    projectSessionsPending || pinned.isPending || (sidesWanted && (shared.isPending || automated.isPending));
   // A side section with no row to show has no header, so no Show more: when
   // its loaded rows all sit in an earlier section or in Needs you and it has
   // a next page, read on once on its own (the same bounded read).

@@ -24,6 +24,6 @@ describe('transcriptPlaceholder', () => {
 
   test('a read that never answers offers Try again after the timeout', () => {
     expect(transcriptPlaceholder({ ...base, waitedMs: TRANSCRIPT_LOAD_TIMEOUT_MS - 1 })).toBe('loading');
-    expect(transcriptPlaceholder({ ...base, waitedMs: TRANSCRIPT_LOAD_TIMEOUT_MS })).toBe('error');
+    expect(transcriptPlaceholder({ ...base, waitedMs: TRANSCRIPT_LOAD_TIMEOUT_MS })).toBe('slow');
   });
 });

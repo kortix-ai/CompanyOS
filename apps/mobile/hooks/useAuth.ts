@@ -39,6 +39,7 @@ import { useTabScreenshotStore } from '@/stores/tab-screenshot-store';
 import { useComposerDraftStore } from '@/stores/composer-draft-store';
 import { useFailedSendStore } from '@/lib/session/failed-sends';
 import { Image } from 'expo-image';
+import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
 import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useSessionTreeStore } from '@/stores/session-tree-store';
 
@@ -80,6 +81,7 @@ function resetUserStores() {
   // Cached images (search results, generated images, avatars) were the user's.
   void Image.clearDiskCache().catch(() => {});
   void Image.clearMemoryCache().catch(() => {});
+  clearLibrarySnapshots();
   // A session search is the user's text too.
   useSessionFilterStore.getState().reset();
   useSessionTreeStore.getState().reset();

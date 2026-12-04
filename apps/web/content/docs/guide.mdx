@@ -1580,6 +1580,15 @@ Private sessions, private channels and each person's own folder in Drive are pri
 
 A workspace owner can turn on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. Then workspace owners and admins can open all of them and manage people's own logins. It is off by default, and only an owner can change it. Each change and each open is in the audit log.
 
+### Workspace region
+
+The region is where a workspace's Files and its sessions' sandboxes run: **Europe** or **United States**. Choose it when you create the workspace, or later under **Workspace settings** → **General** → **Region**. The CLI takes `kortix workspaces create <name> --region us` and `kortix workspaces region [eu|us]`.
+
+- You can change the region until the workspace has Files or sessions. After that it is fixed: select **Contact us to move it**, or email support@kortix.com, and we move the Files for you.
+- The region does not move the Kortix API, its database or its archives.
+- With the EU data boundary on, the workspace stays in Europe.
+- When a deployment offers one region, the setting is not shown.
+
 ### EU data boundary
 
 The EU data boundary keeps a workspace's sandboxes and files inside the European Union. Owners and admins turn it on under **Workspace settings** → **General** → **Compliance** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.

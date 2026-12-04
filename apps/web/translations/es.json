@@ -1010,6 +1010,15 @@
       "iconDescription": "Se muestra junto al nombre del espacio de trabajo.",
       "name": "Nombre del espacio de trabajo",
       "nameDescription": "Se muestra en el selector de espacios de trabajo y en cualquier lugar donde aparezca este espacio de trabajo.",
+      "region": "Región",
+      "regionDescription": "Dónde se ejecutan archivos y sesiones. Fija cuando el workspace tiene datos.",
+      "regionLockedInUse": "Fija: el workspace ya tiene archivos o sesiones.",
+      "regionLockedBoundary": "El límite de datos de la UE mantiene este workspace en Europa.",
+      "regionMove": "Contáctanos para moverlo",
+      "regionEu": "Europa",
+      "regionUs": "Estados Unidos",
+      "regionSaved": "Región cambiada a {region}",
+      "regionSaveFailed": "No se pudo cambiar la región",
       "defaultEffort": "Esfuerzo de razonamiento predeterminado",
       "defaultEffortDescription": "Se aplica a los mensajes nuevos sin una elección explícita de esfuerzo, cuando el modelo de la sesión lo admite.",
       "defaultEffortAutomatic": "Automático",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "Bucles",
           "description": "Permite que agentes y personas programen revisiones en una sesión, una vez o de forma recurrente. Cada activación vuelve a avisar a esa sesión. Añade los bucles a la lista de Activadores, el indicador de bucles de la sesión y `kortix loop`."
-        },
-        "us_region": {
-          "name": "Región de EE. UU.",
-          "description": "Ejecuta las nuevas sesiones de este espacio de trabajo en la región Este de EE. UU. Una sesión en curso conserva su región hasta que se reinicia."
         },
         "event_triggers": {
           "name": "Disparadores de eventos de Composio",
@@ -27753,7 +27758,9 @@
       "restricted": "Este servidor solo crea espacios de trabajo para personas invitadas. Pide a un administrador que invite a {email}.",
       "freeCreditsRule": "Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales.",
       "euDataBoundary": "Mantener los datos de este workspace en la UE",
-      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio y Pipedream están desactivados. Puedes cambiarlo más tarde en Configuración del espacio de trabajo → General."
+      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio y Pipedream están desactivados. Puedes cambiarlo más tarde en Configuración del espacio de trabajo → General.",
+      "region": "Región",
+      "regionHint": "Dónde se ejecutan sus archivos y sesiones. Se puede cambiar hasta la primera sesión."
     },
     "settings": {
       "title": "Configuración del espacio de trabajo",

@@ -1,0 +1,57 @@
+---
+title: Workspace regions dictate every data plane (API, database, storage)
+status: parked, intent only (Marko, 2026-12-04)
+owner: unassigned
+updated: 2026-12-04
+---
+
+# Workspace regions dictate every data plane
+
+## Intent (Marko, 2026-12-04)
+
+"In the future EU/US region should dictate also the API server & DB … have
+proper region boundaries. Today we are EU first, with US services opt-in for
+highly critical data like sandboxes and volumes. Switching between regions is
+always tricky." (The message was cut off after "but red"; ask Marko for the
+rest before planning.)
+
+## What exists today
+
+- The workspace region (`eu` | `us`) is a setting, not a feature flag, since
+  branch `sandbox-region` (2026-12-04): Workspace settings → General → Region,
+  `GET|PATCH /v1/workspaces/:id/region`, `region` on a create, `kortix
+  workspaces region`. Rules: `apps/api/src/projects/workspace-region.ts`;
+  placement: `apps/api/src/platform/services/sandbox-region.ts`.
+- It places only the Platinum sandboxes and volumes (Files, config volume,
+  /workspace volumes). The API, the database, the archives (S3) and the LLM
+  gateway run in the home deployment, whatever the region says.
+- It changes only until the workspace has Files or sessions. A move after that
+  is support-run: `apps/api/scripts/move-drives-region.ts` copies Files; no
+  tool moves sessions, the config volume or archives.
+- The EU data boundary (`work/eu-data-boundary/`) keeps a whole account in
+  `eu` and names the parts that are still outside the EU (`hosting` waits for
+  the Frankfurt move: `KORTIX_HOSTING_IN_EU`).
+
+## Open decisions
+
+- D1 Topology: one control plane with regional data planes (API + database +
+  storage per region, a global directory of workspaces → region), or fully
+  separate regional stacks (separate sign-in, separate billing).
+- D2 Identity: one global auth (Supabase) across regions, or one per region. A
+  person in workspaces of both regions must sign in once.
+- D3 Routing: how a client reaches the workspace's region (a regional API host
+  from the workspace record, or a global edge that forwards). SDK, CLI, mobile
+  and web all resolve it.
+- D4 Cross-region data: what stays global (accounts, billing, the workspace
+  directory, audit of operators) and what is regional (sessions, transcripts,
+  secrets, connectors, Drive, gateway logs).
+- D5 Region switching: a full move (database rows, volumes, archives, secrets)
+  as a product action with a read-only window, or support-run only.
+- D6 Defaults: EU first; which customers get US, and whether US stays opt-in.
+
+## How to pick it up
+
+1. Get the rest of Marko's message and his answers to D1, D2 and D6.
+2. Read `work/eu-data-boundary/README.md` (what "in the EU" covers today) and
+   `infra/GITOPS.md` (deployments, regions).
+3. Inventory every table and store by D4 before any design.

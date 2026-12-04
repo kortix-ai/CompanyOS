@@ -68,6 +68,14 @@ describe('isSubmittable — one form, no account to pick', () => {
 });
 
 describe('buildProvisionPayload', () => {
+  test('sends region only when one is picked, and never us with the EU data boundary', () => {
+    expect('region' in buildProvisionPayload({ ...INITIAL_FORM_STATE, name: 'x' })).toBe(false);
+    expect(buildProvisionPayload({ ...INITIAL_FORM_STATE, name: 'x', region: 'us' }).region).toBe('us');
+    const bounded = buildProvisionPayload({ ...INITIAL_FORM_STATE, name: 'x', region: 'us', euDataBoundary: true });
+    expect([bounded.data_boundary, 'region' in bounded]).toEqual(['eu', false]);
+    expect(buildProvisionPayload({ ...INITIAL_FORM_STATE, name: 'x', region: 'eu', euDataBoundary: true }).region).toBe('eu');
+  });
+
   test('sends the trimmed name and seeds the starter', () => {
     const payload = buildProvisionPayload({ ...INITIAL_FORM_STATE, name: '  suna-web  ' });
     expect(payload.name).toBe('suna-web');

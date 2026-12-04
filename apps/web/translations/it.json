@@ -1010,6 +1010,15 @@
       "iconDescription": "Mostrata accanto al nome dello workspace.",
       "name": "Nome dello workspace",
       "nameDescription": "Mostrato nel selettore e ovunque sia elencato questo workspace.",
+      "region": "Regione",
+      "regionDescription": "Dove vengono eseguiti file e sessioni. Fissa quando lo workspace ha dati.",
+      "regionLockedInUse": "Fissa: lo workspace ha già file o sessioni.",
+      "regionLockedBoundary": "Il confine dei dati UE mantiene questo workspace in Europa.",
+      "regionMove": "Contattaci per spostarlo",
+      "regionEu": "Europa",
+      "regionUs": "Stati Uniti",
+      "regionSaved": "Regione impostata su {region}",
+      "regionSaveFailed": "Impossibile cambiare la regione",
       "defaultEffort": "Sforzo di ragionamento predefinito",
       "defaultEffortDescription": "Applicato ai nuovi prompt senza una scelta esplicita, quando il modello della sessione lo supporta.",
       "defaultEffortAutomatic": "Automatico",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "Cicli",
           "description": "Consente ad agenti e persone di programmare controlli su una sessione, una volta o in modo ricorrente. Ogni attivazione richiama quella sessione. Aggiunge i cicli all’elenco dei Trigger, l’indicatore dei cicli della sessione e `kortix loop`."
-        },
-        "us_region": {
-          "name": "Regione USA",
-          "description": "Esegui le nuove sessioni di questo workspace nella regione USA Est. Una sessione in corso mantiene la sua regione fino al riavvio."
         },
         "event_triggers": {
           "name": "Trigger di eventi Composio",
@@ -27753,7 +27758,9 @@
       "restricted": "Questo server crea workspace solo per le persone invitate. Chiedi a un amministratore di invitare {email}.",
       "freeCreditsRule": "Solo il tuo primo workspace riceve i crediti gratuiti mensili.",
       "euDataBoundary": "Mantieni i dati di questo workspace nell'UE",
-      "euDataBoundaryHint": "Sandbox e file restano nell'UE. I connettori Composio e Pipedream sono disattivati. Puoi cambiarlo più tardi in Impostazioni del workspace → Generale."
+      "euDataBoundaryHint": "Sandbox e file restano nell'UE. I connettori Composio e Pipedream sono disattivati. Puoi cambiarlo più tardi in Impostazioni del workspace → Generale.",
+      "region": "Regione",
+      "regionHint": "Dove vengono eseguiti file e sessioni. Modificabile fino alla prima sessione."
     },
     "settings": {
       "title": "Impostazioni del workspace",

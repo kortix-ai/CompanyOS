@@ -678,8 +678,8 @@ jobs:
       # Chrome Web Store build works on kortix.com. Rollback: remove the key
       # and redeploy.
       #
-      # KORTIX_PLATINUM_US_REGION_DEFAULT=true turns `us_region` on for every
-      # dev project that has made no choice: its new Files are created in
+      # KORTIX_PLATINUM_US_REGION_DEFAULT=true makes `us` the region of every
+      # dev workspace that has made no choice: its new Files are created in
       # KORTIX_PLATINUM_US_REGION, next to dev's API, database and S3, and its
       # sessions run where its Files live (sandbox-region.ts
       # resolveSessionPlacement). Staging and prod leave it unset. Rollback:

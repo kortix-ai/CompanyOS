@@ -510,6 +510,15 @@ const catalog = {
       "iconDescription": "Shown next to the workspace name.",
       "name": "Workspace name",
       "nameDescription": "Shown in the workspace switcher.",
+      "region": "Region",
+      "regionDescription": "Where Files and sessions run. Fixed once the workspace has data.",
+      "regionLockedInUse": "Fixed now that the workspace has Files or sessions.",
+      "regionLockedBoundary": "The EU data boundary keeps this workspace in Europe.",
+      "regionMove": "Contact us to move it",
+      "regionEu": "Europe",
+      "regionUs": "United States",
+      "regionSaved": "Region set to {region}",
+      "regionSaveFailed": "Could not change the region",
       "defaultEffort": "Default reasoning effort",
       "defaultEffortDescription": "Used when a prompt doesn't pick one.",
       "defaultEffortAutomatic": "Automatic",
@@ -818,10 +827,6 @@ const catalog = {
         "reminders": {
           "name": "Loops",
           "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
-        },
-        "us_region": {
-          "name": "US Region",
-          "description": "Run this workspace's new sessions in the US East region. A running session keeps its region until it restarts."
         },
         "event_triggers": {
           "name": "Composio event triggers",

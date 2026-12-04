@@ -1010,6 +1010,15 @@
       "iconDescription": "Affichée à côté du nom de l’espace de travail.",
       "name": "Nom de l’espace de travail",
       "nameDescription": "Affiché dans le sélecteur et partout où cet espace de travail est répertorié.",
+      "region": "Région",
+      "regionDescription": "Où s’exécutent fichiers et sessions. Fixée dès que le workspace contient des données.",
+      "regionLockedInUse": "Fixée : le workspace a déjà des fichiers ou des sessions.",
+      "regionLockedBoundary": "La frontière de données UE garde ce workspace en Europe.",
+      "regionMove": "Contactez-nous pour le déplacer",
+      "regionEu": "Europe",
+      "regionUs": "États-Unis",
+      "regionSaved": "Région définie sur {region}",
+      "regionSaveFailed": "Impossible de modifier la région",
       "defaultEffort": "Effort de raisonnement par défaut",
       "defaultEffortDescription": "Appliqué aux nouvelles requêtes sans choix explicite d'effort, lorsque le modèle de la session le prend en charge.",
       "defaultEffortAutomatic": "Automatique",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "Boucles",
           "description": "Permet aux agents et aux personnes de planifier des points de contrôle sur une session, une fois ou de façon récurrente. Chaque déclenchement relance cette session. Ajoute les boucles à la liste des Déclencheurs, l’indicateur de boucles de la session et `kortix loop`."
-        },
-        "us_region": {
-          "name": "Région États-Unis",
-          "description": "Exécutez les nouvelles sessions de cet espace de travail dans la région Est des États-Unis. Une session en cours garde sa région jusqu’à son redémarrage."
         },
         "event_triggers": {
           "name": "Déclencheurs d’événements Composio",
@@ -27753,7 +27758,9 @@
       "restricted": "Ce serveur crée des espaces de travail uniquement pour les personnes invitées. Demandez à un administrateur d'inviter {email}.",
       "freeCreditsRule": "Seul votre premier espace de travail reçoit les crédits gratuits mensuels.",
       "euDataBoundary": "Garder les données de ce workspace dans l'UE",
-      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio et Pipedream sont désactivés. Vous pouvez changer cela plus tard dans Paramètres de l'espace de travail → Général."
+      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio et Pipedream sont désactivés. Vous pouvez changer cela plus tard dans Paramètres de l'espace de travail → Général.",
+      "region": "Région",
+      "regionHint": "Où s’exécutent ses fichiers et sessions. Modifiable jusqu’à la première session."
     },
     "settings": {
       "title": "Paramètres de l'espace de travail",

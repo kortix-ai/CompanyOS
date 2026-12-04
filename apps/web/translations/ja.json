@@ -1010,6 +1010,15 @@
       "iconDescription": "ワークスペース名の横に表示されます。",
       "name": "ワークスペース名",
       "nameDescription": "ワークスペース切り替えと、このワークスペースが一覧表示されるすべての場所に表示されます。",
+      "region": "リージョン",
+      "regionDescription": "ファイルとセッションが実行される場所です。ワークスペースにデータができると固定されます。",
+      "regionLockedInUse": "ワークスペースにファイルまたはセッションがあるため固定されています。",
+      "regionLockedBoundary": "EU データ境界により、このワークスペースはヨーロッパに保たれます。",
+      "regionMove": "移動はお問い合わせください",
+      "regionEu": "ヨーロッパ",
+      "regionUs": "アメリカ合衆国",
+      "regionSaved": "リージョンを {region} に設定しました",
+      "regionSaveFailed": "リージョンを変更できませんでした",
       "defaultEffort": "デフォルトの推論強度",
       "defaultEffortDescription": "セッションで明示的な選択がなく、セッションのモデルが対応している場合に、新しいプロンプトへ適用されます。",
       "defaultEffortAutomatic": "自動",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "ループ",
           "description": "エージェントやユーザーがセッションのチェックインを1回または繰り返しで予定できます。実行のたびにそのセッションに再度呼びかけます。トリガー一覧へのループ、セッションのループ表示、`kortix loop` が追加されます。"
-        },
-        "us_region": {
-          "name": "米国リージョン",
-          "description": "このワークスペースの新しいセッションを米国東部リージョンで実行します。実行中のセッションは再起動するまで現在のリージョンのままです。"
         },
         "event_triggers": {
           "name": "Composio イベントトリガー",
@@ -27753,7 +27758,9 @@
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
       "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
       "euDataBoundary": "このワークスペースのデータをEU内に保つ",
-      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「ワークスペースの設定 → 一般」で変更できます。"
+      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。ComposioとPipedreamのコネクタはオフになります。あとで「ワークスペースの設定 → 一般」で変更できます。",
+      "region": "リージョン",
+      "regionHint": "ファイルとセッションが実行される場所です。最初のセッションまで変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",

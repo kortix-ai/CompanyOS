@@ -12,6 +12,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { DesktopCloseButton } from '@/components/desktop/desktop-close-button';
 import { Button } from '@kortix/ui/button';
 import { Checkbox } from '@kortix/ui/checkbox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
+import { listWorkspaceRegions } from '@kortix/sdk';
+import { useQuery } from '@tanstack/react-query';
 import { Input } from '@kortix/ui/input';
 import { Label } from '@kortix/ui/label';
 import { ProjectIconField } from '@kortix/ui/workspace/projects/modal/project-icon-field';
@@ -175,6 +178,15 @@ export function NewWorkspacePage() {
         : undefined,
   });
   const submitting = status === 'creating';
+
+  // The regions this deployment offers (`GET /v1/platform/regions`). One
+  // region: no choice, no field. The EU data boundary keeps the workspace in
+  // Europe, so the select reads Europe and is disabled while it is checked.
+  const tRegion = useTranslations('settings.workspace');
+  const regions = useQuery({ queryKey: ['workspace-regions'], queryFn: listWorkspaceRegions, staleTime: 5 * 60_000 });
+  const offeredRegions = regions.data?.regions ?? [];
+  const regionLockedToEu = state.euDataBoundary === true && state.source === 'managed';
+  const regionValue = regionLockedToEu ? 'eu' : (state.region ?? regions.data?.default ?? 'eu');
 
   // Every name error the form model refuses live reports itself live
   // (`workspaceNameMessage`): the too-long and illegal-character errors
@@ -424,12 +436,41 @@ export function NewWorkspacePage() {
                   </p>
                 ) : null}
 
+                {/* Where the workspace's Files and sessions run. It changes
+                    later only until the first session (Workspace settings →
+                    General → Region). */}
+                {offeredRegions.length > 1 ? (
+                  <div className="flex items-center justify-between gap-3" data-testid="create-region">
+                    <span className="min-w-0 leading-tight">
+                      <span className="text-foreground block text-sm">{tWorkspaces('region')}</span>
+                      <span className="text-muted-foreground mt-1 block text-xs">{tWorkspaces('regionHint')}</span>
+                    </span>
+                    <Select
+                      value={regionValue}
+                      onValueChange={(value) => setState((s) => ({ ...s, region: value === 'us' ? 'us' : 'eu' }))}
+                      disabled={regionLockedToEu}
+                    >
+                      <SelectTrigger size="md" aria-label={tWorkspaces('region')} className="w-40 shrink-0">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent align="end">
+                        {offeredRegions.map((region) => (
+                          <SelectItem key={region.id} value={region.id}>
+                            {region.id === 'us' ? tRegion('regionUs') : tRegion('regionEu')}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+
                 {/* The EU data boundary, chosen at the start: the create turns
                     the switch on before the workspace has Files or a sandbox,
                     so nothing has to be removed first. Unchecked by default:
                     it turns off Composio and Pipedream connectors. Managed
                     source only: a GitHub source keeps the config on GitHub.
-                    Changed later in Security (`DataBoundaryCard`). */}
+                    Changed later in Workspace settings → General → Compliance
+                    (`DataBoundaryCard`). */}
                 {state.source === 'managed' ? (
                   <label className="flex cursor-pointer items-start gap-2.5" data-testid="create-eu-data-boundary">
                     <Checkbox

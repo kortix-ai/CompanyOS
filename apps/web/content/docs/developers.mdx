@@ -2876,6 +2876,8 @@ These are the codes clients branch on most. The linked section explains each fix
 | `workspace_ambiguous` | `409` | A legacy account key names several workspaces (an account the split has not reached). | Name the workspace id. |
 | `no_workspace` | `409` | You belong to no workspace yet. | `POST /v1/workspaces`, or accept an invite. |
 | `invalid_data_boundary` | `400` | A workspace create sent a `data_boundary` other than `'eu'` or `null`, or a provision into an existing account sent one. | Send `'eu'`, `null`, or omit it. Turn an existing workspace's switch on with `PATCH /v1/accounts/:id/data-boundary`. |
+| `invalid_region` | `400` | A workspace create or `PATCH /v1/workspaces/:id/region` named a region this deployment does not offer. | Send a region from `GET /v1/platform/regions`, or omit it on a create. |
+| `workspace_region_locked` | `409` | `PATCH /v1/workspaces/:id/region` asked for another region after the workspace got Files or sessions. | Keep the region, or email support@kortix.com to move the workspace. |
 | `new_workspace_requires_person` | `403` | An API key, a service account, a workspace key, an OAuth token bound to one workspace or an App viewer token tried to create a workspace. | Sign in, use a personal key, or reconnect the OAuth app and choose **All my workspaces**. |
 | `account_creation_restricted` | `403` | The deployment lets only its admin create workspaces. | Ask an admin for an invite. |
 | `request_deadline` | `503` | A request ran past the API's 25-second processing limit. | Retry the read. Check the state before you repeat a write. |

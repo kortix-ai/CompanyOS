@@ -1010,6 +1010,15 @@
       "iconDescription": "显示在工作区名称旁边。",
       "name": "工作区名称",
       "nameDescription": "显示在工作区切换器以及列出此工作区的所有位置。",
+      "region": "区域",
+      "regionDescription": "文件和会话运行的位置。工作区有数据后即固定。",
+      "regionLockedInUse": "工作区已有文件或会话，区域已固定。",
+      "regionLockedBoundary": "欧盟数据边界将此工作区保留在欧洲。",
+      "regionMove": "联系我们进行迁移",
+      "regionEu": "欧洲",
+      "regionUs": "美国",
+      "regionSaved": "区域已设为 {region}",
+      "regionSaveFailed": "无法更改区域",
       "defaultEffort": "默认推理强度",
       "defaultEffortDescription": "当提示未明确选择推理强度且会话模型支持时应用。",
       "defaultEffortAutomatic": "自动",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "循环",
           "description": "让代理和用户在会话上安排一次性或重复的检查。每次触发都会重新提示该会话。在触发器列表中新增循环，以及会话循环标记和 `kortix loop`。"
-        },
-        "us_region": {
-          "name": "美国区域",
-          "description": "在美国东部区域运行此工作区的新会话。正在运行的会话在重启前保持其当前区域。"
         },
         "event_triggers": {
           "name": "Composio 事件触发器",
@@ -27753,7 +27758,9 @@
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
       "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 和 Pipedream 连接器将关闭。之后可以在“工作区设置 → 常规”中更改。"
+      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 和 Pipedream 连接器将关闭。之后可以在“工作区设置 → 常规”中更改。",
+      "region": "区域",
+      "regionHint": "文件和会话运行的位置。首次会话开始前可以更改。"
     },
     "settings": {
       "title": "工作区设置",

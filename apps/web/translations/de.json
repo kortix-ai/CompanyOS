@@ -1010,6 +1010,15 @@
       "iconDescription": "Wird neben dem Namen des Workspace angezeigt.",
       "name": "Name des Workspace",
       "nameDescription": "Wird im Workspace-Swechsler und überall angezeigt, wo dieser Workspace aufgeführt ist.",
+      "region": "Region",
+      "regionDescription": "Wo Dateien und Sitzungen laufen. Fest, sobald der Workspace Daten hat.",
+      "regionLockedInUse": "Fest, da der Workspace Dateien oder Sitzungen hat.",
+      "regionLockedBoundary": "Die EU-Datengrenze hält diesen Workspace in Europa.",
+      "regionMove": "Kontaktiere uns für einen Umzug",
+      "regionEu": "Europa",
+      "regionUs": "Vereinigte Staaten",
+      "regionSaved": "Region auf {region} gesetzt",
+      "regionSaveFailed": "Region konnte nicht geändert werden",
       "defaultEffort": "Standard-Denkleistung",
       "defaultEffortDescription": "Gilt für neue Prompts ohne eigene Anstrengungsauswahl, wenn das Modell der Sitzung es unterstützt.",
       "defaultEffortAutomatic": "Automatisch",
@@ -1318,10 +1327,6 @@
         "reminders": {
           "name": "Schleifen",
           "description": "Agenten und Personen können Check-ins für eine Sitzung planen, einmalig oder wiederkehrend. Jede Auslösung spricht diese Sitzung erneut an. Fügt Schleifen zur Trigger-Liste, den Schleifen-Chip der Sitzung und `kortix loop` hinzu."
-        },
-        "us_region": {
-          "name": "US-Region",
-          "description": "Neue Sitzungen dieses Workspace in der Region US-Ost ausführen. Eine laufende Sitzung behält ihre Region bis zum Neustart."
         },
         "event_triggers": {
           "name": "Composio-Ereignis-Trigger",
@@ -27753,7 +27758,9 @@
       "restricted": "Dieser Server erstellt Workspaces nur für eingeladene Personen. Bitte einen Admin, {email} einzuladen.",
       "freeCreditsRule": "Nur dein erster Workspace erhält die monatlichen Gratis-Credits.",
       "euDataBoundary": "Daten dieses Workspace in der EU halten",
-      "euDataBoundaryHint": "Sandboxes und Dateien bleiben in der EU. Composio- und Pipedream-Connectoren sind aus. Du kannst das später unter Workspace-Einstellungen → Allgemein ändern."
+      "euDataBoundaryHint": "Sandboxes und Dateien bleiben in der EU. Composio- und Pipedream-Connectoren sind aus. Du kannst das später unter Workspace-Einstellungen → Allgemein ändern.",
+      "region": "Region",
+      "regionHint": "Wo Dateien und Sitzungen laufen. Änderbar bis zur ersten Sitzung."
     },
     "settings": {
       "title": "Workspace-Einstellungen",

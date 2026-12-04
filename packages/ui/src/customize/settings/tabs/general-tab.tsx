@@ -31,6 +31,7 @@ import { useCan } from '../../../internal/lib/use-permission';
 import { useSettingsPanelStore } from '../../../internal/stores/settings-panel-store';
 import { useLeaveWorkspace } from '../../../workspace/settings/use-leave-workspace';
 import { SplitNoticeBanner } from '../../../workspace/settings/split-notice-banner';
+import { WorkspaceRegionRow } from '../../../workspace/settings/workspace-region-row';
 import {
   deleteWorkspace,
   getProject,
@@ -542,6 +543,8 @@ function GeneralWorkspaceRows({
           className="h-8 w-56"
         />
       </SettingsRow>
+      {/* Where Files and sessions run. Absent while the deployment offers one region. */}
+      <WorkspaceRegionRow workspaceId={project.project_id} canManage={canManage} />
       {/* The default reasoning effort lives on the Models page, beside the
           default model (`ProjectDefaultEffortPicker`), since 2026-12-04. */}
     </>

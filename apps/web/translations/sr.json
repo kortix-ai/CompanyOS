@@ -1323,8 +1323,8 @@
           "description": "Омогућава агентима и особама да закажу провере на сесији, једном или периодично. Свако активирање поново покреће ту сесију. Додаје петље на листу Окидача, ознаку петље у сесији и `kortix loop`."
         },
         "us_region": {
-          "name": "Регион САД",
-          "description": "Покрените нове сесије овог радног простора у региону Исток САД. Сесија која је у току задржава свој регион до поновног покретања."
+          "name": "Sandbox-ови у САД",
+          "description": "Покреће sandbox-ове и фајлове овог workspace-а у САД уместо у Европи. Може се променити до прве сесије или фајла; после тога контактирајте подршку за премештање. Kortix сервери и база података остају где јесу."
         },
         "event_triggers": {
           "name": "Composio okidači događaja",
@@ -1386,10 +1386,6 @@
           "name": "Kartice na desktopu",
           "description": "Desktop aplikacija prikazuje kartice kao u pregledaču na naslovnoj traci: svaka sesija, artefakt i stranica otvara se u svojoj kartici, a ⌘T, ⌘W i ⌘1–9 rade kao u pregledaču. Veb aplikacija se ne menja."
         },
-        "calendar": {
-          "name": "Kalendar",
-          "description": "Zajednički kalendar za ljude i agente: stavke sa datumom, učesnicima i komentarima, pored zakazanih okidača i petlji. Pomeni nekoga sa @ da ga obavestiš. Agenti koriste `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Kartice za pregled",
           "description": "„Čeka tebe“ na stranici Pregled otvara se kao špil kartica: jedna stavka po kartici. Prevuci desno da odobriš ili spojiš, levo da je vratiš agentu sa onim što treba promeniti."
@@ -1445,9 +1441,31 @@
         "offBody": "Канали, меморија, датотеке и линкови остају сачувани. Листа сесија се враћа свима.",
         "turnOff": "Искључи"
       },
-      "wip": "Work in progress",
-      "wipNote": "Још није препоручено: може се променити или престати да ради.",
-      "onCount": "Укључено {on} од {total}"
+      "onCount": "Укључено {on} од {total}",
+      "showExperimental": "Прикажи експерименталне",
+      "experimentalNote": "Експерименталне заставице функција могу да се промене или престану да раде.",
+      "experimentalHidden": "{count, plural, one {# експериментална заставица функције је сакривена} few {# експерименталне заставице функција су сакривене} other {# експерименталних заставица функција је сакривено}}. Могу да се промене или престану да раде.",
+      "groups": {
+        "experience": {
+          "title": "Искуство",
+          "description": "Како апликација изгледа и како се крећеш кроз њу."
+        },
+        "identity": {
+          "title": "Идентитет агента",
+          "description": "Оно што агент има на своје име: пријемно сандуче, број телефона, пријаве и картице."
+        },
+        "automation": {
+          "title": "Аутоматизација",
+          "description": "Агенти који настављају да раде сами: петље, циљеви, тимови и догађаји."
+        },
+        "platform": {
+          "title": "Платформа",
+          "description": "Складиште, региони, припрема сесија и алати за програмере."
+        },
+        "other": {
+          "title": "Остало"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Управља администратор радног простора",
@@ -2015,7 +2033,6 @@
       "more": "Још",
       "title": "Канали"
     },
-    "calendar": "Kalendar",
     "running": "У току",
     "runningCount": "{count, plural, one {# сесија у току} few {# сесије у току} other {# сесија у току}}",
     "runningTitle": "Тренутно у току",
@@ -3041,7 +3058,7 @@
         },
         "dpa": {
           "question": "Могу ли да потпишем уговор о обради података (DPA)?",
-          "answer": "Да, у сваком плану, и није обавезно. Власник или администратор га отвара у Подешавања → Безбедност и потписује на Documenso-у, који шаље потписану копију е-поштом."
+          "answer": "Да, у сваком плану, и није обавезно. Власник или администратор га отвара у Подешавања радног простора → Опште → Усклађеност и потписује на Documenso-у, који шаље потписану копију е-поштом."
         },
         "computer": {
           "question": "Када рачунар у облаку троши кредите?",
@@ -3710,7 +3727,6 @@
       "automation_recovered": "Обавештење о опоравку",
       "capture_device_down": "Capture рачунар је стао",
       "capture_device_recovered": "Capture рачунар поново снима",
-      "mention": "Pominjanja",
       "channel_failed": "Канал не ради",
       "channel_recovered": "Канал поново ради"
     },
@@ -3724,7 +3740,6 @@
       "automation_recovered": "Окидач или петља који нису успевали поново раде.",
       "capture_device_down": "Kortix Capture рачунар не снима. Шаље се људима који управљају Capture-ом.",
       "capture_device_recovered": "Kortix Capture рачунар који је стао поново снима.",
-      "mention": "Neko drugi te pomene ili te doda u stavku u kalendaru.",
       "channel_failed": "Имејл сандуче или апликација за ћаскање не покреће сесију из својих порука. Шаље се људима који управљају радним простором.",
       "channel_recovered": "Канал који није радио поново покреће сесије."
     },
@@ -4170,12 +4185,15 @@
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Повежи своје алате",
-      "description": "Агенти раде у овим апликацијама уместо тебе. Додај још кад год желиш.",
+      "title": "Које алате користи твој тим?",
+      "description": "Изабери све апликације у којима агенти треба да раде. Повезујеш их у следећем кораку.",
       "slackMeta": "Помени Kortix у каналу уз задатак",
       "addSlack": "Додај у Slack",
       "connect": "Повежи",
       "connectName": "Повежи {name}",
+      "search": "Претражи апликације",
+      "noMatch": "Ниједна апликација не одговара упиту „{query}“.",
+      "continueWith": "{count, plural, one {Настави са # апликацијом} few {Настави са # апликације} other {Настави са # апликација}}",
       "meta": {
         "github": "Репозиторијуми, issue-и и pull request-ови",
         "gmail": "Читање и писање имејлова",
@@ -4183,12 +4201,15 @@
         "notion": "Документи и викији",
         "linear": "Issue-и и пројекти"
       },
-      "browse": "Прегледај све апликације",
       "readFailed": "Апликације радног простора нису могле да се прочитају.",
       "loading": "Učitavanje aplikacija…",
       "loadMore": "Prikaži još aplikacija",
-      "signInUnavailable": "{name} nema prijavu jednim klikom. Dodajte ga preko Pregledaj sve aplikacije.",
+      "signInUnavailable": "{name} nema prijavu jednim klikom. Dodajte ga kasnije u podešavanjima.",
       "signInFailed": "Prijava na {name} nije završena. Pokušajte ponovo."
+    },
+    "connect": {
+      "title": "Повежи своје алате",
+      "description": "Пријави се у сваку апликацију. Агенти их користе уместо тебе."
     },
     "invite": {
       "title": "Pozovite svoj tim",
@@ -22409,14 +22430,14 @@
   },
   "dataBoundary": {
     "label": "Граница података ЕУ",
-    "description": "Држи sandbox-ове и фајлове у ЕУ. Искључује Composio конекторе.",
+    "description": "Држи податке овог workspace-а у ЕУ.",
     "noPermissionDescription": "Држи податке овог workspace-а у ЕУ. Само власници и админи workspace-а могу то да промене.",
     "modelsNoticeTitle": "Граница података ЕУ је укључена",
     "enableTitle": "Укључити границу података ЕУ?",
-    "enableDescription": "Sandbox-ови и фајлови остају у ЕУ, а Composio конектори се искључују за све у овом workspace-у. Модели, канали, претрага веба, диктирање и обавештења мобилне апликације и даље раде, преко сервиса ван ЕУ.",
+    "enableDescription": "Sandbox-ови и фајлови остају у ЕУ, а конектори који раде ван ЕУ се искључују за све у овом workspace-у. Модели, канали, претрага веба, диктирање и обавештења мобилне апликације и даље раде, преко сервиса ван ЕУ.",
     "enableConfirm": "Укључи",
     "disableTitle": "Искључити границу података ЕУ?",
-    "disableDescription": "Composio конектори поново раде, а нови sandbox-ови и фајлови могу да се направе ван ЕУ.",
+    "disableDescription": "Сви конектори поново раде, а нови sandbox-ови и фајлови могу да се направе ван ЕУ.",
     "disableConfirm": "Искључи",
     "enabledToast": "Граница података ЕУ је укључена",
     "disabledToast": "Граница података ЕУ је искључена",
@@ -23714,14 +23735,14 @@
     "whoCanAccess": "Ко има приступ",
     "whoCanAccessFolder": "Ко може да приступи фасцикли {name}",
     "accessPanelDescription": "Агенти са приступом добијају овај фолдер и све у њему, као и сви који смеју да их користе.",
-    "accessPanelRoot": "Отвори фолдер да изабереш који агенти га добијају. Лични фолдер сваке особе отвара се само њој, осим ако власник радног простора то дозволи администраторима у Безбедности.",
+    "accessPanelRoot": "Отвори фолдер да изабереш који агенти га добијају. Лични фолдер сваке особе отвара се само њој, осим ако власник радног простора то дозволи администраторима у Подешавања радног простора → Опште.",
     "audienceEveryoneDescription": "Сви који раде у овом радном простору и свака сесија у њему.",
     "audienceAdmins": "Само администратори",
     "audienceAdminsShort": "Администратори радног простора могу да је отворе и поделе",
     "audienceAdminsDescription": "Администратори радног простора могу да га отворе. Ниједан агент га не добија док не додаш једног.",
     "audienceOnlyYou": "Само ти",
     "audienceOnlyOwner": "Само {name}",
-    "audienceOwnerDescription": "Лична фасцикла особе отвара се само њој. Администратори радног простора отварају је само када власник радног простора то дозволи у Безбедности, а особа види свако отварање.",
+    "audienceOwnerDescription": "Лична фасцикла особе отвара се само њој. Администратори радног простора отварају је само када власник радног простора то дозволи у Подешавања радног простора → Опште, а особа види свако отварање.",
     "audienceSpecific": "Одређени агенти",
     "audienceSpecificDescription": "Свака сесија изабраних агената га монтира. Сви који смеју да користе неког од њих могу да га отворе, уз администраторе радног простора.",
     "inheritedEveryoneNote": "Сви у овом радном простору већ имају приступ преко {path}. Промени то тамо да га сузиш.",
@@ -25392,86 +25413,6 @@
     "search": "Pretraži ciljeve",
     "noMatch": "Nijedan cilj se ne poklapa"
   },
-  "calendar": {
-    "title": "Kalendar",
-    "gateDescription": "Zajednički kalendar za ljude i agente: stavke sa datumom, učesnicima i komentarima, pored zakazanih okidača i petlji.",
-    "newItem": "Nova stavka",
-    "today": "Danas",
-    "previousWeek": "Prethodna nedelja",
-    "nextWeek": "Sledeća nedelja",
-    "previousMonth": "Prethodni mesec",
-    "nextMonth": "Sledeći mesec",
-    "week": "Nedelja",
-    "month": "Mesec",
-    "view": "Prikaz",
-    "triggers": "Okidači",
-    "filter": {
-      "everyone": "Svi",
-      "me": "Moje"
-    },
-    "people": "Ljudi",
-    "agents": "Agenti",
-    "searchPeople": "Pretraži ljude i agente",
-    "noDate": "Bez datuma",
-    "noDateHint": "Stavke bez datuma čekaju ovde.",
-    "allDay": "Ceo dan",
-    "startTime": "Vreme početka",
-    "endTime": "Vreme završetka",
-    "overdue": "Kasni",
-    "status": {
-      "done": "Završeno"
-    },
-    "comments": "{count, plural, one {# komentar} few {# komentara} other {# komentara}}",
-    "formerMember": "Bivši član",
-    "lastRun": "Poslednje pokretanje",
-    "lastRunFailed": "Poslednje pokretanje nije uspelo",
-    "loop": "Petlja",
-    "trigger": "Okidač",
-    "addOn": "Nova stavka za {day}",
-    "dayEntries": "{day}, {count, plural, one {# stavka} few {# stavke} other {# stavki}}",
-    "showWeekOf": "Prikaži nedelju od {day}",
-    "more": "još {count}",
-    "when": "Kada",
-    "created": "Napravljeno",
-    "clearDate": "Ukloni datum",
-    "saveFailed": "Izmena nije sačuvana.",
-    "close": "Zatvori",
-    "goneTitle": "Stavka obrisana",
-    "goneBody": "Ova stavka više ne postoji.",
-    "loadFailed": "Kalendar se nije učitao.",
-    "itemLoadFailed": "Ova stavka se nije učitala.",
-    "tryAgain": "Pokušaj ponovo",
-    "commentFailed": "Komentar nije dodat.",
-    "reopen": "Ponovo otvori",
-    "markDone": "Označi kao završeno",
-    "moreActions": "Još radnji",
-    "delete": "Obriši",
-    "deleteTitle": "Obrisati ovu stavku?",
-    "deleteBody": "„{title}“ i njeni komentari se brišu za sve.",
-    "deleteFailed": "Stavka nije obrisana.",
-    "titleLabel": "Naslov",
-    "titlePlaceholder": "Šta treba da se desi",
-    "openSession": "Otvori sesiju",
-    "notes": "Beleške",
-    "notesPlaceholder": "Dodaj detalje. Ukucaj @ da pomeneš nekoga.",
-    "commentsTitle": "Komentari",
-    "commentLabel": "Komentar",
-    "commentPlaceholder": "Napiši komentar. Ukucaj @ da pomeneš nekoga.",
-    "comment": "Komentariši",
-    "kind": "Vrsta",
-    "target": "Pokreće",
-    "session": "Sesija",
-    "schedule": "Raspored",
-    "thisDay": "Ovog dana",
-    "nextRun": "Sledeće pokretanje",
-    "failed": "nije uspelo",
-    "succeeded": "uspelo",
-    "prompt": "Prompt",
-    "openTriggers": "Otvori u Okidačima",
-    "cancel": "Otkaži",
-    "create": "Napravi",
-    "runs": "{capped, select, yes {{count}+ pokretanja} other {{count, plural, one {# pokretanje} few {# pokretanja} other {# pokretanja}}}}"
-  },
   "agentEditor": {
     "manage": "Upravljaj",
     "overviewTitle": "Pregled",
@@ -25894,6 +25835,8 @@
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
     "openNewTab": "Отвори у новом језичку",
+    "downloadOriginal": "Преузми оригинал",
+    "downloadFailed": "„{title}“ није могао да се преузме. Покушај поново.",
     "pin": "Закачи",
     "unpin": "Откачи",
     "share": "Подели",
@@ -27549,6 +27492,34 @@
     "emailDescription": "Није обавезно. Пишите на legal@kortix.com за потписан DPA.",
     "email": "Пишите на legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Правни документи",
+    "open": "Отвори",
+    "terms": {
+      "label": "Услови коришћења",
+      "description": "Услови који уређују ваше коришћење Kortix-а."
+    },
+    "privacy": {
+      "label": "Политика приватности",
+      "description": "Како Kortix прикупља, користи и штити личне податке."
+    },
+    "subprocessors": {
+      "label": "Подобрађивачи",
+      "description": "Треће стране које обрађују податке клијената. Нове најављујемо 30 дана раније."
+    },
+    "security": {
+      "label": "Безбедност",
+      "description": "Како Kortix изолује сесије, посредује акредитиве и контролише одобрења."
+    },
+    "compliance": {
+      "label": "Усклађеност",
+      "description": "Јединствена пријава, синхронизација директоријума, улоге и евиденција. SOC 2 Type I."
+    },
+    "imprint": {
+      "label": "Импресум",
+      "description": "Компанија иза Kortix-а и како да је контактирате."
+    }
+  },
   "contextReset": {
     "pill": "Нови контекст · цела историја сачувана",
     "pillRunning": "Ослобађање контекста…",
@@ -27699,8 +27670,8 @@
       "submit": "Направи радни простор",
       "restricted": "Овај сервер прави радне просторе само за позване особе. Замолите администратора да позове {email}.",
       "freeCreditsRule": "Само ваш први радни простор добија месечне бесплатне кредите.",
-      "euDataBoundary": "Држи податке овог workspace-а у ЕУ",
-      "euDataBoundaryHint": "Sandbox-ови и фајлови остају у ЕУ. Composio конектори су искључени. Ово можете касније да промените у одељку Безбедност."
+      "euDataBoundary": "Граница података ЕУ",
+      "euDataBoundaryHint": "Држи податке овог workspace-а у ЕУ. Можете касније да промените у подешавањима workspace-а."
     },
     "settings": {
       "title": "Подешавања радног простора",
@@ -27739,7 +27710,6 @@
         "apps": "Апликације",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Безбедност",
         "repo": "Репозиторијум",
         "dangerZone": "Опасна зона",
         "evalDatasets": "Скупови података",
@@ -27771,7 +27741,6 @@
       "keyPermissionsRetry": "Покушајте поново",
       "keyExpiryRenews": "Обнавља се при коришћењу",
       "personalKeysEmpty": "Нема личних кључева. kortix login прави један; кључеви за скрипту праве се у подешавањима радног простора › API кључеви.",
-      "securityDescription": "Правила пријаве, ко сме да отвори чије сесије и правила за сваки API кључ.",
       "rolesDescription": "Уграђене и прилагођене улоге. Доделите их из Чланова.",
       "builtInRoles": "Уграђене улоге",
       "memberGroupsEnterprise": "Групе су део пакета Enterprise.",
@@ -28282,7 +28251,6 @@
     "settings": "Podešavanja",
     "pages": {
       "apps": "Aplikacije",
-      "calendar": "Kalendar",
       "chat": "Čet",
       "drive": "Disk",
       "files": "Fajlovi",

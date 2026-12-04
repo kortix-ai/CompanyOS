@@ -325,7 +325,7 @@ describe('the turn-on', () => {
 });
 
 describe('the status with the switch off', () => {
-  test('Sandboxes and files reads "in the EU" until a sandbox sits outside it or the us_region flag starts new sessions in the US', async () => {
+  test('Sandboxes and files reads "in the EU" until a sandbox sits outside it or the workspace region (us) starts new sessions in the US', async () => {
     const original = { key: config.PLATINUM_API_KEY, region: process.env.KORTIX_PLATINUM_US_REGION };
     (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY = 'test-key';
     process.env.KORTIX_PLATINUM_US_REGION = 'us-east';
@@ -342,7 +342,7 @@ describe('the status with the switch off', () => {
       expect(await part()).toMatchObject({ state: 'in_eu', detail: 'Sandboxes and files run in the EU.' });
 
       await usRegionFlag(true);
-      expect(await part()).toMatchObject({ state: 'open', detail: 'New sessions start in the United States (the us_region flag).' });
+      expect(await part()).toMatchObject({ state: 'open', detail: 'New sessions start in the United States (the workspace region).' });
       await usRegionFlag(false);
 
       await sandbox('daytona', 'stopped');

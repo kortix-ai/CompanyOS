@@ -1323,8 +1323,8 @@
           "description": "让代理和用户在会话上安排一次性或重复的检查。每次触发都会重新提示该会话。在触发器列表中新增循环，以及会话循环标记和 `kortix loop`。"
         },
         "us_region": {
-          "name": "美国区域",
-          "description": "在美国东部区域运行此工作区的新会话。正在运行的会话在重启前保持其当前区域。"
+          "name": "美国沙箱",
+          "description": "在美国而非欧洲运行此工作区的沙箱和文件。首次会话或文件之前可以更改；之后如需迁移，请联系支持团队。Kortix 服务器和数据库位置不变。"
         },
         "event_triggers": {
           "name": "Composio 事件触发器",
@@ -1386,10 +1386,6 @@
           "name": "桌面标签页",
           "description": "桌面应用在标题栏中显示类似浏览器的标签页：每个会话、工件和页面都在各自的标签页中打开，⌘T、⌘W 和 ⌘1–9 的用法与浏览器相同。网页版保持不变。"
         },
-        "calendar": {
-          "name": "日历",
-          "description": "人与智能体共享的日历：带日期、参与者和评论的事项，与已排程的触发器和循环并列显示。用 @ 提及某人即可通知对方。智能体使用 `kortix calendar`。"
-        },
         "review_swipe": {
           "name": "审阅卡片",
           "description": "审阅页面的“待你处理”以卡片堆显示：每张卡片一项。向右滑动批准或合并，向左滑动附上修改意见退回给智能体。"
@@ -1445,9 +1441,31 @@
         "offBody": "频道、记忆、文件和链接都会保留。所有人都会重新看到会话列表。",
         "turnOff": "关闭"
       },
-      "wip": "Work in progress",
-      "wipNote": "暂不推荐：可能会更改或无法正常工作。",
-      "onCount": "已开启 {on}/{total}"
+      "onCount": "已开启 {on}/{total}",
+      "showExperimental": "显示实验性",
+      "experimentalNote": "实验性功能开关可能会更改或无法正常工作。",
+      "experimentalHidden": "已隐藏 {count} 个实验性功能开关。它们可能会更改或无法正常工作。",
+      "groups": {
+        "experience": {
+          "title": "体验",
+          "description": "应用的外观，以及你在其中的操作方式。"
+        },
+        "identity": {
+          "title": "智能体身份",
+          "description": "智能体以自己名义持有的东西：收件箱、电话号码、登录信息和卡片。"
+        },
+        "automation": {
+          "title": "自动化",
+          "description": "自己持续工作的智能体：循环、目标、团队和事件。"
+        },
+        "platform": {
+          "title": "平台",
+          "description": "存储、区域、会话准备和开发者工具。"
+        },
+        "other": {
+          "title": "其他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "由工作区管理员管理",
@@ -2015,7 +2033,6 @@
       "more": "更多",
       "title": "频道"
     },
-    "calendar": "日历",
     "running": "运行中",
     "runningCount": "{count, plural, other {# 个会话运行中}}",
     "runningTitle": "正在运行",
@@ -3041,7 +3058,7 @@
         },
         "dpa": {
           "question": "我可以签署数据处理协议（DPA）吗？",
-          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 安全”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
+          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“工作区设置 → 常规 → 合规”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
         },
         "computer": {
           "question": "云计算机何时消耗积分？",
@@ -3710,7 +3727,6 @@
       "automation_recovered": "恢复提醒",
       "capture_device_down": "Capture 电脑已停止",
       "capture_device_recovered": "Capture 电脑恢复录制",
-      "mention": "提及",
       "channel_failed": "渠道故障",
       "channel_recovered": "渠道已恢复"
     },
@@ -3724,7 +3740,6 @@
       "automation_recovered": "失败的触发器或循环恢复正常。",
       "capture_device_down": "有一台 Kortix Capture 电脑未在录制。发送给管理 Capture 的人员。",
       "capture_device_recovered": "停止的 Kortix Capture 电脑已重新录制。",
-      "mention": "其他人提及你，或把你添加到日历中的事项。",
       "channel_failed": "某个邮件收件箱或聊天应用无法根据其消息启动会话。发送给管理工作区的人员。",
       "channel_recovered": "出现故障的渠道重新开始启动会话。"
     },
@@ -4170,12 +4185,15 @@
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "连接你的工具",
-      "description": "智能体会在这些应用中为你工作。随时可以添加更多。",
+      "title": "你的团队使用哪些工具？",
+      "description": "选择智能体需要使用的所有应用。下一步再连接它们。",
       "slackMeta": "在频道中带着任务提及 Kortix",
       "addSlack": "添加到 Slack",
       "connect": "连接",
       "connectName": "连接 {name}",
+      "search": "搜索应用",
+      "noMatch": "没有与“{query}”匹配的应用。",
+      "continueWith": "{count, plural, other {继续（# 个应用）}}",
       "meta": {
         "github": "仓库、Issue 和拉取请求",
         "gmail": "阅读和起草邮件",
@@ -4183,12 +4201,15 @@
         "notion": "文档与知识库",
         "linear": "Issue 与项目"
       },
-      "browse": "浏览全部应用",
       "readFailed": "无法读取工作区的应用。",
       "loading": "正在加载应用…",
       "loadMore": "显示更多应用",
-      "signInUnavailable": "{name} 不支持一键登录。请从“浏览所有应用”添加。",
+      "signInUnavailable": "{name} 不支持一键登录。请稍后在设置中添加。",
       "signInFailed": "{name} 登录未完成。请重试。"
+    },
+    "connect": {
+      "title": "连接你的工具",
+      "description": "登录每个应用，智能体会替你使用它们。"
     },
     "invite": {
       "title": "邀请你的团队",
@@ -22409,14 +22430,14 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将沙箱和文件保留在欧盟内。关闭 Composio 连接器。",
+    "description": "将此工作区的数据保留在欧盟内。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
+    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人在欧盟以外运行的连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "Composio 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
+    "disableDescription": "所有连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -23714,14 +23735,14 @@
     "whoCanAccess": "谁可以访问",
     "whoCanAccessFolder": "谁可以访问 {name}",
     "accessPanelDescription": "有权访问的智能体会获得此文件夹及其中的所有内容，所有可以使用它们的人也一样。",
-    "accessPanelRoot": "打开一个文件夹，选择哪些智能体可以使用它。每个人的个人文件夹只对本人开放，除非工作区所有者在安全设置中允许管理员打开。",
+    "accessPanelRoot": "打开一个文件夹，选择哪些智能体可以使用它。每个人的个人文件夹只对本人开放，除非工作区所有者在“工作区设置 → 常规”中允许管理员打开。",
     "audienceEveryoneDescription": "在此工作区中工作的所有人，以及其中的每个会话。",
     "audienceAdmins": "仅管理员",
     "audienceAdminsShort": "工作区管理员可以打开并共享它",
     "audienceAdminsDescription": "工作区管理员可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "audienceOnlyYou": "仅你自己",
     "audienceOnlyOwner": "仅 {name}",
-    "audienceOwnerDescription": "个人文件夹只对本人开放。只有当工作区所有者在安全设置中允许时，工作区管理员才能打开它，并且所有者能看到每次打开。",
+    "audienceOwnerDescription": "个人文件夹只对本人开放。只有当工作区所有者在“工作区设置 → 常规”中允许时，工作区管理员才能打开它，并且所有者能看到每次打开。",
     "audienceSpecific": "指定智能体",
     "audienceSpecificDescription": "所选智能体的每个会话都会挂载它。可以使用其中任一智能体的人以及工作区管理员都能打开它。",
     "inheritedEveryoneNote": "此工作区中的所有人已通过 {path} 获得访问权限。如需缩小范围，请在那里更改。",
@@ -25392,86 +25413,6 @@
     "search": "搜索目标",
     "noMatch": "没有匹配的目标"
   },
-  "calendar": {
-    "title": "日历",
-    "gateDescription": "人与智能体共享的日历：带日期、参与者和评论的事项，与已排程的触发器和循环并列显示。",
-    "newItem": "新建事项",
-    "today": "今天",
-    "previousWeek": "上一周",
-    "nextWeek": "下一周",
-    "previousMonth": "上个月",
-    "nextMonth": "下个月",
-    "week": "周",
-    "month": "月",
-    "view": "视图",
-    "triggers": "触发器",
-    "filter": {
-      "everyone": "所有人",
-      "me": "我的"
-    },
-    "people": "成员",
-    "agents": "智能体",
-    "searchPeople": "搜索成员和智能体",
-    "noDate": "无日期",
-    "noDateHint": "没有日期的事项在这里等候。",
-    "allDay": "全天",
-    "startTime": "开始时间",
-    "endTime": "结束时间",
-    "overdue": "已逾期",
-    "status": {
-      "done": "已完成"
-    },
-    "comments": "{count, plural, other {# 条评论}}",
-    "formerMember": "前成员",
-    "lastRun": "上次运行",
-    "lastRunFailed": "上次运行失败",
-    "loop": "循环",
-    "trigger": "触发器",
-    "addOn": "在 {day} 新建事项",
-    "dayEntries": "{day}，{count, plural, other {# 项}}",
-    "showWeekOf": "显示 {day} 所在的周",
-    "more": "另外 {count} 项",
-    "when": "时间",
-    "created": "创建",
-    "clearDate": "移除日期",
-    "saveFailed": "更改未保存。",
-    "close": "关闭",
-    "goneTitle": "事项已删除",
-    "goneBody": "此事项已不存在。",
-    "loadFailed": "日历未加载。",
-    "itemLoadFailed": "此事项未加载。",
-    "tryAgain": "重试",
-    "commentFailed": "评论未添加。",
-    "reopen": "重新打开",
-    "markDone": "标记为完成",
-    "moreActions": "更多操作",
-    "delete": "删除",
-    "deleteTitle": "删除此事项？",
-    "deleteBody": "“{title}”及其评论将为所有人删除。",
-    "deleteFailed": "事项未删除。",
-    "titleLabel": "标题",
-    "titlePlaceholder": "需要发生什么",
-    "openSession": "打开会话",
-    "notes": "备注",
-    "notesPlaceholder": "添加详情。输入 @ 提及某人。",
-    "commentsTitle": "评论",
-    "commentLabel": "评论",
-    "commentPlaceholder": "写评论。输入 @ 提及某人。",
-    "comment": "评论",
-    "kind": "类型",
-    "target": "运行",
-    "session": "会话",
-    "schedule": "排程",
-    "thisDay": "当天",
-    "nextRun": "下次运行",
-    "failed": "失败",
-    "succeeded": "成功",
-    "prompt": "提示词",
-    "openTriggers": "在触发器中打开",
-    "cancel": "取消",
-    "create": "创建",
-    "runs": "{capped, select, yes {{count}+ 次运行} other {{count, plural, other {# 次运行}}}}"
-  },
   "agentEditor": {
     "manage": "管理",
     "overviewTitle": "概览",
@@ -25894,6 +25835,8 @@
     "actions": "操作",
     "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
+    "downloadOriginal": "下载原始文件",
+    "downloadFailed": "无法下载“{title}”。请重试。",
     "pin": "置顶",
     "unpin": "取消置顶",
     "share": "分享",
@@ -27549,6 +27492,34 @@
     "emailDescription": "可选。如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
     "email": "发邮件给 legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "法律文件",
+    "open": "打开",
+    "terms": {
+      "label": "服务条款",
+      "description": "约束你使用 Kortix 的条款。"
+    },
+    "privacy": {
+      "label": "隐私政策",
+      "description": "Kortix 如何收集、使用和保护个人数据。"
+    },
+    "subprocessors": {
+      "label": "子处理者",
+      "description": "处理客户数据的第三方。新增前提前 30 天通知。"
+    },
+    "security": {
+      "label": "安全",
+      "description": "Kortix 如何隔离会话、代管凭据并把关审批。"
+    },
+    "compliance": {
+      "label": "合规",
+      "description": "单点登录、目录同步、角色和审计日志。已通过 SOC 2 Type I 验证。"
+    },
+    "imprint": {
+      "label": "法律声明",
+      "description": "Kortix 背后的公司及联系方式。"
+    }
+  },
   "contextReset": {
     "pill": "新上下文 · 完整历史已保留",
     "pillRunning": "正在腾出上下文…",
@@ -27699,8 +27670,8 @@
       "submit": "创建工作区",
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
-      "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“安全”中更改。"
+      "euDataBoundary": "欧盟数据边界",
+      "euDataBoundaryHint": "将此工作区的数据保留在欧盟内。之后可在工作区设置中更改。"
     },
     "settings": {
       "title": "工作区设置",
@@ -27739,7 +27710,6 @@
         "apps": "应用",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "安全",
         "repo": "代码仓库",
         "dangerZone": "危险区域",
         "evalDatasets": "数据集",
@@ -27771,7 +27741,6 @@
       "keyPermissionsRetry": "重试",
       "keyExpiryRenews": "使用时自动续期",
       "personalKeysEmpty": "没有个人密钥。kortix login 会创建一个;用于脚本的密钥在工作区的设置 › API 密钥中创建。",
-      "securityDescription": "登录规则、谁可以打开谁的会话,以及每个 API 密钥遵循的规则。",
       "rolesDescription": "内置角色和自定义角色。在成员中分配。",
       "builtInRoles": "内置角色",
       "memberGroupsEnterprise": "群组属于 Enterprise 功能。",
@@ -28282,7 +28251,6 @@
     "settings": "设置",
     "pages": {
       "apps": "应用",
-      "calendar": "日历",
       "chat": "聊天",
       "drive": "云盘",
       "files": "文件",

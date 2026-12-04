@@ -7461,11 +7461,18 @@ export const changeRequests = kortixSchema.table(
     revertedAt: timestamp('reverted_at', { withTimezone: true }),
     revertedBy: uuid('reverted_by'),
     revertCommitSha: text('revert_commit_sha'),
-    /** The revert commit the service built, stored before it pushes. When a
-     *  later revert finds this commit on `base_ref`, the push landed and the
-     *  record write after it failed: that revert records it. Cleared when the
-     *  record is written. */
+    /** @deprecated `revert_pending_commit_shas` replaces it. During the
+     *  transition it is still read and written: new code writes the newest
+     *  stored commit here too and reads it with the list, so an API build that
+     *  knows only this column and the current build see each other's commit.
+     *  A later cleanup stops both and drops the column. */
     revertPendingCommitSha: text('revert_pending_commit_sha'),
+    /** Every revert commit the service built for this request's merge, each
+     *  stored before its push (at most `REVERT_PENDING_MAX`, oldest dropped).
+     *  When a later revert finds one of them on `base_ref`, that push landed
+     *  and the record write after it failed: that revert records it. Null
+     *  once the record is written. */
+    revertPendingCommitShas: text('revert_pending_commit_shas').array(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: uuid('closed_by'),
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
@@ -10120,7 +10127,7 @@ export const notifications = kortixSchema.table('notifications', {
   roomThreadSeq: bigint('room_thread_seq', { mode: 'number' }),
   artifactId: uuid('artifact_id'),
   artifactThreadId: uuid('artifact_thread_id'),
-  // A `mention` row's calendar item (flag `calendar`). No FK: the read filter hides a row whose item is gone.
+  // A `mention` row's calendar item. The calendar was removed (2026-12-04) and `mention` rows are hidden: nothing writes or reads it.
   calendarItemId: uuid('calendar_item_id'),
   kind: text('kind').notNull(),
   title: text('title').notNull(),
@@ -11090,11 +11097,11 @@ export const evalTrialWorkspaces = kortixSchema.table('eval_trial_workspaces', {
   index('idx_eval_trial_workspaces_live').on(table.cleanupAfter).where(sql`${table.deletedAt} is null`),
 ]).enableRLS();
 
-// ─── Calendar (flag `calendar`) ─────────────────────────────────────────────
+// ─── Calendar (removed 2026-12-04) ──────────────────────────────────────────
 // A workspace's shared calendar: dated items, the people on them and comments.
-// Scheduled triggers and Loops are not stored here; the clients compute their
-// fires from the trigger list. Every member who can open the workspace reads
-// and writes every item (projects/calendar/).
+// The feature was removed and no code reads these tables. A follow-up migration
+// drops them one release after this one is live in prod (learnings 2026-10-28:
+// old API tasks still serve requests while a migration applies).
 
 export const calendarItems = kortixSchema.table('calendar_items', {
   itemId: uuid('item_id').default(sql`kortix.uuid_v7()`).primaryKey(),

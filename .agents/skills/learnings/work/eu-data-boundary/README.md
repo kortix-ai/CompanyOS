@@ -20,7 +20,7 @@ One switch per account: `kortix.accounts.data_boundary = 'eu'`.
 - Routes: `GET|PATCH /v1/accounts/:id/data-boundary` (`apps/api/src/accounts/core/data-boundary.ts`).
 - SDK: `getAccountDataBoundary`, `setAccountDataBoundary`, `isDataBoundaryRefusal`, `kortix.accounts.dataBoundary`.
 - CLI: `kortix accounts data-boundary [status|on|off]`.
-- Web: Workspace settings → Settings → Security → EU data boundary (one
+- Web: Workspace settings → General → Compliance → EU data boundary (one
   box: the switch, what blocks it, where each part's data goes).
 - Create: **Keep this workspace's data in the EU** on the new-workspace form
   (unchecked by default, managed config only), `data_boundary: 'eu'` on
@@ -222,8 +222,8 @@ the EU without refusing anything:
 - Files outside the EU: no user surface moves or deletes the Files drive.
   Decision (2026-12-03): the blocker tells the customer to contact
   support@kortix.com, and the web card's **Contact us** opens that email with
-  the account id. Only workspaces that ran with the `us_region` flag have
-  one. Support runbook, as run on dev on 2026-12-03:
+  the account id. Only workspaces whose region was `us` (before 2026-12-04:
+  the `us_region` flag) have one. Support runbook, as run on dev on 2026-12-03:
   1. Find the drive: `select drive_id, name, platinum_volume_region from
      kortix.drives where account_id = '<account_id>' and
      platinum_volume_region is not null`.
@@ -231,14 +231,17 @@ the EU without refusing anything:
      apps/api/scripts/move-drives-region.ts move --env <env> --to home
      --drive <drive_id>` (`--env` must match INTERNAL_KORTIX_ENV).
   3. The same command with `--apply`. It prints `moved=1`.
-  4. Turn off the workspace's `us_region` flag (admin features API).
+  4. Nothing to switch: Files decide the workspace region, so it reads `eu`
+     once they moved (`GET /v1/workspaces/:id/region`); the `us_region` flag
+     ("US sandboxes") reads the region choice (`work/workspace-regions/`).
   5. Tell the customer to reload the Security page; sessions still in the US
      are deleted there with **Delete sessions**.
 - Deleted sessions keep their /workspace volume outside the EU for the 30-day
   trash window, also with the switch on (the purge deletes it). Open
   question: delete those volumes at once for a boundary account, and restore
   such a session with an empty /workspace in the EU?
-- The `us_region` flag is still listed for a boundary account (the registry's
-  `available()` cannot see the account); turning it on answers 403.
+- Resolved 2026-12-04: the `us_region` flag ("US sandboxes") writes the
+  workspace region through the region rules; for a boundary account turning
+  it on answers 403 `data_boundary`.
 - Marketing and the subprocessors page: claim "EU data boundary" only when
   `complete` can be true (both open parts closed).

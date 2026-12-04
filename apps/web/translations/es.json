@@ -1323,8 +1323,8 @@
           "description": "Permite que agentes y personas programen revisiones en una sesión, una vez o de forma recurrente. Cada activación vuelve a avisar a esa sesión. Añade los bucles a la lista de Activadores, el indicador de bucles de la sesión y `kortix loop`."
         },
         "us_region": {
-          "name": "Región de EE. UU.",
-          "description": "Ejecuta las nuevas sesiones de este espacio de trabajo en la región Este de EE. UU. Una sesión en curso conserva su región hasta que se reinicia."
+          "name": "Sandboxes en EE. UU.",
+          "description": "Ejecuta las sandboxes y los archivos de este workspace en EE. UU. en lugar de Europa. Se puede cambiar hasta la primera sesión o archivo; después, contacta con soporte para moverlos. Los servidores y la base de datos de Kortix no cambian."
         },
         "event_triggers": {
           "name": "Disparadores de eventos de Composio",
@@ -1386,10 +1386,6 @@
           "name": "Pestañas de escritorio",
           "description": "La app de escritorio muestra pestañas como las de un navegador en la barra de título: cada sesión, artefacto y página se abre en su propia pestaña, y ⌘T, ⌘W y ⌘1–9 funcionan como en un navegador. La app web no cambia."
         },
-        "calendar": {
-          "name": "Calendario",
-          "description": "Un calendario compartido para personas y agentes: elementos con fecha, participantes y comentarios, junto a los disparadores y Loops programados. Menciona a alguien con @ para avisarle. Los agentes usan `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Tarjetas de revisión",
           "description": "«Te necesita» en la página de revisión se abre como un mazo de tarjetas: un elemento por tarjeta. Desliza a la derecha para aprobar o fusionar, a la izquierda para devolverlo al agente con lo que debe cambiar."
@@ -1445,9 +1441,31 @@
         "offBody": "Los canales, la memoria, los archivos y los enlaces se conservan. La lista de sesiones vuelve para todos.",
         "turnOff": "Desactivar"
       },
-      "wip": "Work in progress",
-      "wipNote": "Aún no se recomienda: puede cambiar o fallar.",
-      "onCount": "{on} de {total} activadas"
+      "onCount": "{on} de {total} activadas",
+      "showExperimental": "Mostrar experimentales",
+      "experimentalNote": "Los indicadores de función experimentales pueden cambiar o fallar.",
+      "experimentalHidden": "{count, plural, one {# indicador de función experimental está oculto} other {# indicadores de función experimentales están ocultos}}. Pueden cambiar o fallar.",
+      "groups": {
+        "experience": {
+          "title": "Experiencia",
+          "description": "Cómo se ve la app y cómo te mueves por ella."
+        },
+        "identity": {
+          "title": "Identidad del agente",
+          "description": "Lo que un agente tiene a su nombre: una bandeja de entrada, un número de teléfono, accesos y tarjetas."
+        },
+        "automation": {
+          "title": "Automatización",
+          "description": "Agentes que siguen trabajando por su cuenta: loops, objetivos, equipos y eventos."
+        },
+        "platform": {
+          "title": "Plataforma",
+          "description": "Almacenamiento, regiones, preparación de sesiones y herramientas para desarrolladores."
+        },
+        "other": {
+          "title": "Otros"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Gestionado por un administrador del espacio de trabajo",
@@ -2015,7 +2033,6 @@
       "more": "Más",
       "title": "Canales"
     },
-    "calendar": "Calendario",
     "running": "En curso",
     "runningCount": "{count, plural, one {# sesión en curso} other {# sesiones en curso}}",
     "runningTitle": "En curso ahora",
@@ -3041,7 +3058,7 @@
         },
         "dpa": {
           "question": "¿Puedo firmar un acuerdo de tratamiento de datos (DPA)?",
-          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo abre en Configuración → Seguridad y lo firma en Documenso, que envía la copia firmada por correo."
+          "answer": "Sí, en todos los planes, y es opcional. Un propietario o administrador lo abre en Configuración del espacio de trabajo → General → Cumplimiento y lo firma en Documenso, que envía la copia firmada por correo."
         },
         "computer": {
           "question": "¿Cuándo consume créditos un ordenador en la nube?",
@@ -3710,7 +3727,6 @@
       "automation_recovered": "Alerta de recuperación",
       "capture_device_down": "Ordenador de Capture detenido",
       "capture_device_recovered": "Ordenador de Capture graba de nuevo",
-      "mention": "Menciones",
       "channel_failed": "Canal con fallos",
       "channel_recovered": "Canal funciona de nuevo"
     },
@@ -3724,7 +3740,6 @@
       "automation_recovered": "Un trigger o bucle que fallaba vuelve a funcionar.",
       "capture_device_down": "Un ordenador de Kortix Capture no graba. Se envía a quien administra Capture.",
       "capture_device_recovered": "Un ordenador de Kortix Capture que se detuvo vuelve a grabar.",
-      "mention": "Otra persona te menciona o te añade a un elemento del calendario.",
       "channel_failed": "Un buzón de correo o una app de chat no inicia ninguna sesión a partir de sus mensajes. Se envía a quien administra el espacio de trabajo.",
       "channel_recovered": "Un canal con fallos vuelve a iniciar sesiones."
     },
@@ -4170,12 +4185,15 @@
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Conecta tus herramientas",
-      "description": "Los agentes trabajan en estas apps por ti. Añade más cuando quieras.",
+      "title": "¿Qué herramientas usa tu equipo?",
+      "description": "Elige todas las apps en las que deben trabajar tus agentes. Las conectas en el siguiente paso.",
       "slackMeta": "Menciona a Kortix en un canal con una tarea",
       "addSlack": "Añadir a Slack",
       "connect": "Conectar",
       "connectName": "Conectar {name}",
+      "search": "Buscar apps",
+      "noMatch": "Ninguna app coincide con «{query}».",
+      "continueWith": "{count, plural, one {Continuar con # app} other {Continuar con # apps}}",
       "meta": {
         "github": "Repositorios, issues y pull requests",
         "gmail": "Leer y redactar correos",
@@ -4183,12 +4201,15 @@
         "notion": "Documentos y wikis",
         "linear": "Issues y proyectos"
       },
-      "browse": "Ver todas las apps",
       "readFailed": "No se pudieron leer las apps del workspace.",
       "loading": "Cargando apps…",
       "loadMore": "Mostrar más apps",
-      "signInUnavailable": "{name} no tiene inicio de sesión con un clic. Añádela desde Ver todas las apps.",
+      "signInUnavailable": "{name} no tiene inicio de sesión con un clic. Añádela más tarde en la configuración.",
       "signInFailed": "El inicio de sesión en {name} no terminó. Inténtalo de nuevo."
+    },
+    "connect": {
+      "title": "Conecta tus herramientas",
+      "description": "Inicia sesión en cada app. Los agentes las usan por ti."
     },
     "invite": {
       "title": "Invita a tu equipo",
@@ -22409,14 +22430,14 @@
   },
   "dataBoundary": {
     "label": "Límite de datos de la UE",
-    "description": "Mantiene las sandboxes y los archivos en la UE. Desactiva los conectores de Composio.",
+    "description": "Mantiene los datos de este workspace en la UE.",
     "noPermissionDescription": "Mantiene los datos de este workspace en la UE. Solo los propietarios y administradores del workspace pueden cambiarlo.",
     "modelsNoticeTitle": "La frontera de datos de la UE está activada",
     "enableTitle": "¿Activar el límite de datos de la UE?",
-    "enableDescription": "Las sandboxes y los archivos se quedan en la UE, y los conectores de Composio se desactivan para todos en este workspace. Los modelos, los canales, la búsqueda web, el dictado y las notificaciones de la app móvil siguen funcionando a través de servicios fuera de la UE.",
+    "enableDescription": "Las sandboxes y los archivos se quedan en la UE, y los conectores que funcionan fuera de la UE se desactivan para todos en este workspace. Los modelos, los canales, la búsqueda web, el dictado y las notificaciones de la app móvil siguen funcionando a través de servicios fuera de la UE.",
     "enableConfirm": "Activar",
     "disableTitle": "¿Desactivar el límite de datos de la UE?",
-    "disableDescription": "Los conectores de Composio vuelven a funcionar, y las nuevas sandboxes y archivos pueden crearse fuera de la UE.",
+    "disableDescription": "Todos los conectores vuelven a funcionar, y las nuevas sandboxes y archivos pueden crearse fuera de la UE.",
     "disableConfirm": "Desactivar",
     "enabledToast": "Límite de datos de la UE activado",
     "disabledToast": "Límite de datos de la UE desactivado",
@@ -23714,14 +23735,14 @@
     "whoCanAccess": "Quién tiene acceso",
     "whoCanAccessFolder": "Quién puede acceder a {name}",
     "accessPanelDescription": "Los agentes con acceso reciben esta carpeta y todo su contenido, igual que quien pueda usarlos.",
-    "accessPanelRoot": "Abre una carpeta para elegir qué agentes la reciben. La carpeta propia de cada persona solo se abre para ella, salvo que un propietario del workspace lo permita a los admins en Seguridad.",
+    "accessPanelRoot": "Abre una carpeta para elegir qué agentes la reciben. La carpeta propia de cada persona solo se abre para ella, salvo que un propietario del workspace lo permita a los admins en Configuración del espacio de trabajo → General.",
     "audienceEveryoneDescription": "Todas las personas que trabajan en este espacio de trabajo y cada sesión en él.",
     "audienceAdmins": "Solo administradores",
     "audienceAdminsShort": "Los administradores del espacio de trabajo pueden abrirla y compartirla",
     "audienceAdminsDescription": "Los admins del espacio de trabajo pueden abrirla. Ningún agente la recibe hasta que añadas uno.",
     "audienceOnlyYou": "Solo tú",
     "audienceOnlyOwner": "Solo {name}",
-    "audienceOwnerDescription": "La carpeta propia de una persona solo se abre para ella. Los admins del workspace la abren solo si un propietario del workspace lo permite en Seguridad, y su propietario ve cada apertura.",
+    "audienceOwnerDescription": "La carpeta propia de una persona solo se abre para ella. Los admins del workspace la abren solo si un propietario del workspace lo permite en Configuración del espacio de trabajo → General, y su propietario ve cada apertura.",
     "audienceSpecific": "Agentes concretos",
     "audienceSpecificDescription": "Cada sesión de los agentes elegidos la monta. Quien pueda usar uno de ellos puede abrirla, además de los admins del espacio de trabajo.",
     "inheritedEveryoneNote": "Todos en este espacio de trabajo ya tienen acceso a través de {path}. Cámbialo allí para restringirlo.",
@@ -25392,86 +25413,6 @@
     "search": "Buscar objetivos",
     "noMatch": "Ningún objetivo coincide"
   },
-  "calendar": {
-    "title": "Calendario",
-    "gateDescription": "Un calendario compartido para personas y agentes: elementos con fecha, participantes y comentarios, junto a tus disparadores y Loops programados.",
-    "newItem": "Nuevo elemento",
-    "today": "Hoy",
-    "previousWeek": "Semana anterior",
-    "nextWeek": "Semana siguiente",
-    "previousMonth": "Mes anterior",
-    "nextMonth": "Mes siguiente",
-    "week": "Semana",
-    "month": "Mes",
-    "view": "Vista",
-    "triggers": "Disparadores",
-    "filter": {
-      "everyone": "Todos",
-      "me": "Míos"
-    },
-    "people": "Personas",
-    "agents": "Agentes",
-    "searchPeople": "Buscar personas y agentes",
-    "noDate": "Sin fecha",
-    "noDateHint": "Los elementos sin fecha esperan aquí.",
-    "allDay": "Todo el día",
-    "startTime": "Hora de inicio",
-    "endTime": "Hora de fin",
-    "overdue": "Vencido",
-    "status": {
-      "done": "Hecho"
-    },
-    "comments": "{count, plural, one {# comentario} other {# comentarios}}",
-    "formerMember": "Antiguo miembro",
-    "lastRun": "Última ejecución",
-    "lastRunFailed": "La última ejecución falló",
-    "loop": "Loop",
-    "trigger": "Disparador",
-    "addOn": "Nuevo elemento el {day}",
-    "dayEntries": "{day}, {count, plural, one {# entrada} other {# entradas}}",
-    "showWeekOf": "Ver la semana del {day}",
-    "more": "{count} más",
-    "when": "Cuándo",
-    "created": "Creado",
-    "clearDate": "Quitar fecha",
-    "saveFailed": "El cambio no se guardó.",
-    "close": "Cerrar",
-    "goneTitle": "Elemento eliminado",
-    "goneBody": "Este elemento ya no existe.",
-    "loadFailed": "El calendario no se cargó.",
-    "itemLoadFailed": "Este elemento no se cargó.",
-    "tryAgain": "Reintentar",
-    "commentFailed": "El comentario no se añadió.",
-    "reopen": "Reabrir",
-    "markDone": "Marcar como hecho",
-    "moreActions": "Más acciones",
-    "delete": "Eliminar",
-    "deleteTitle": "¿Eliminar este elemento?",
-    "deleteBody": "«{title}» y sus comentarios se eliminan para todos.",
-    "deleteFailed": "El elemento no se eliminó.",
-    "titleLabel": "Título",
-    "titlePlaceholder": "Qué tiene que pasar",
-    "openSession": "Abrir sesión",
-    "notes": "Notas",
-    "notesPlaceholder": "Añade detalles. Escribe @ para mencionar a alguien.",
-    "commentsTitle": "Comentarios",
-    "commentLabel": "Comentario",
-    "commentPlaceholder": "Escribe un comentario. Escribe @ para mencionar a alguien.",
-    "comment": "Comentar",
-    "kind": "Tipo",
-    "target": "Ejecuta",
-    "session": "Sesión",
-    "schedule": "Programación",
-    "thisDay": "Este día",
-    "nextRun": "Próxima ejecución",
-    "failed": "falló",
-    "succeeded": "correcta",
-    "prompt": "Prompt",
-    "openTriggers": "Abrir en Disparadores",
-    "cancel": "Cancelar",
-    "create": "Crear",
-    "runs": "{capped, select, yes {{count}+ ejecuciones} other {{count, plural, one {# ejecución} other {# ejecuciones}}}}"
-  },
   "agentEditor": {
     "manage": "Gestionar",
     "overviewTitle": "Resumen",
@@ -25894,6 +25835,8 @@
     "actions": "Acciones",
     "actionsFor": "Acciones para {name}",
     "openNewTab": "Abrir en una pestaña nueva",
+    "downloadOriginal": "Descargar original",
+    "downloadFailed": "No se pudo descargar «{title}». Inténtalo de nuevo.",
     "pin": "Fijar",
     "unpin": "Dejar de fijar",
     "share": "Compartir",
@@ -27549,6 +27492,34 @@
     "emailDescription": "Opcional. Escribe a legal@kortix.com para obtener un DPA firmado.",
     "email": "Escribir a legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Documentos legales",
+    "open": "Abrir",
+    "terms": {
+      "label": "Términos del servicio",
+      "description": "Los términos que rigen tu uso de Kortix."
+    },
+    "privacy": {
+      "label": "Política de privacidad",
+      "description": "Cómo Kortix recopila, usa y protege los datos personales."
+    },
+    "subprocessors": {
+      "label": "Subencargados",
+      "description": "Terceros que tratan datos de clientes. Los nuevos se anuncian con 30 días."
+    },
+    "security": {
+      "label": "Seguridad",
+      "description": "Cómo Kortix aísla sesiones, gestiona credenciales y controla aprobaciones."
+    },
+    "compliance": {
+      "label": "Cumplimiento",
+      "description": "Inicio de sesión único, directorio, roles y registro de auditoría. SOC 2 Tipo I."
+    },
+    "imprint": {
+      "label": "Aviso legal",
+      "description": "La empresa detrás de Kortix y cómo contactarla."
+    }
+  },
   "contextReset": {
     "pill": "Contexto nuevo · historial completo guardado",
     "pillRunning": "Liberando contexto…",
@@ -27699,8 +27670,8 @@
       "submit": "Crear espacio de trabajo",
       "restricted": "Este servidor solo crea espacios de trabajo para personas invitadas. Pide a un administrador que invite a {email}.",
       "freeCreditsRule": "Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales.",
-      "euDataBoundary": "Mantener los datos de este workspace en la UE",
-      "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio están desactivados. Puedes cambiarlo más tarde en Seguridad."
+      "euDataBoundary": "Límite de datos de la UE",
+      "euDataBoundaryHint": "Mantiene los datos de este workspace en la UE. Puedes cambiarlo luego en los ajustes del workspace."
     },
     "settings": {
       "title": "Configuración del espacio de trabajo",
@@ -27739,7 +27710,6 @@
         "apps": "Aplicaciones",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Seguridad",
         "repo": "Repositorio",
         "dangerZone": "Zona de peligro",
         "evalDatasets": "Conjuntos de datos",
@@ -27771,7 +27741,6 @@
       "keyPermissionsRetry": "Intentar de nuevo",
       "keyExpiryRenews": "Se renueva con el uso",
       "personalKeysEmpty": "No hay claves personales. kortix login crea una; las claves para un script se crean en Configuración › Claves de API de un espacio de trabajo.",
-      "securityDescription": "Reglas de inicio de sesión, quién puede abrir qué sesiones y las reglas de cada clave de API.",
       "rolesDescription": "Roles integrados y personalizados. Asígnalos desde Miembros.",
       "builtInRoles": "Roles integrados",
       "memberGroupsEnterprise": "Los grupos forman parte de Enterprise.",
@@ -28282,7 +28251,6 @@
     "settings": "Ajustes",
     "pages": {
       "apps": "Apps",
-      "calendar": "Calendario",
       "chat": "Chat",
       "drive": "Drive",
       "files": "Archivos",

@@ -1143,8 +1143,8 @@
           "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
         },
         "us_region": {
-          "name": "US Region",
-          "description": "Run this workspace's new sessions in the US East region. A running session keeps its region until it restarts."
+          "name": "US sandboxes",
+          "description": "Run this workspace's sandboxes and Files in the United States instead of Europe. It changes until the first session or file; after that, contact support to move them. The Kortix servers and database stay where they are."
         },
         "event_triggers": {
           "name": "Composio event triggers",
@@ -1206,10 +1206,6 @@
           "name": "Desktop tabs",
           "description": "The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged."
         },
-        "calendar": {
-          "name": "Calendar",
-          "description": "A shared calendar for people and agents: dated items with the people on them and comments, beside the scheduled triggers and Loops. Mention someone with @ to notify them. Agents use `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Review cards",
           "description": "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change."
@@ -1265,9 +1261,31 @@
         "offBody": "Channels, memory, files and links stay saved. The session list comes back for everyone.",
         "turnOff": "Turn off"
       },
-      "wip": "Work in progress",
-      "wipNote": "Not recommended yet: it can change or break.",
-      "onCount": "{on} of {total} on"
+      "onCount": "{on} of {total} on",
+      "showExperimental": "Show experimental",
+      "experimentalNote": "Experimental flags can change or break.",
+      "experimentalHidden": "{count, plural, one {# experimental flag is hidden} other {# experimental flags are hidden}}. They can change or break.",
+      "groups": {
+        "experience": {
+          "title": "Experience",
+          "description": "How the app looks and how you move through it."
+        },
+        "identity": {
+          "title": "Agent identity",
+          "description": "What an agent holds in its own name: an inbox, a phone number, logins and cards."
+        },
+        "automation": {
+          "title": "Automation",
+          "description": "Agents that keep working on their own: loops, goals, teams and events."
+        },
+        "platform": {
+          "title": "Platform",
+          "description": "Storage, regions, session setup and developer tools."
+        },
+        "other": {
+          "title": "Other"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Managed by a workspace admin",
@@ -2015,7 +2033,6 @@
       "more": "More",
       "title": "Channels"
     },
-    "calendar": "Calendar",
     "running": "Running",
     "runningCount": "{count, plural, one {# session running} other {# sessions running}}",
     "runningTitle": "Running now",
@@ -3041,7 +3058,7 @@
         },
         "dpa": {
           "question": "Can I sign a data processing addendum (DPA)?",
-          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Settings → Security and signs it on Documenso, which emails the signed copy."
+          "answer": "Yes, on every plan, and it is optional. An owner or admin opens it from Workspace settings → General → Compliance and signs it on Documenso, which emails the signed copy."
         },
         "computer": {
           "question": "When does a cloud computer use credits?",
@@ -3755,7 +3772,6 @@
       "automation_recovered": "Recovery alert",
       "capture_device_down": "Capture computer stopped",
       "capture_device_recovered": "Capture computer recording again",
-      "mention": "Mentions",
       "channel_failed": "Channel failing",
       "channel_recovered": "Channel working again"
     },
@@ -3769,7 +3785,6 @@
       "automation_recovered": "A failing trigger or loop works again.",
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
-      "mention": "Someone else mentions you or adds you to an item on the calendar.",
       "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
       "channel_recovered": "A failing channel starts sessions again."
     },
@@ -4215,12 +4230,15 @@
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "Connect your tools",
-      "description": "Agents work in these apps for you. Add more at any time.",
+      "title": "Which tools does your team use?",
+      "description": "Pick every app your agents should work in. You connect them on the next step.",
       "slackMeta": "Mention Kortix in a channel with a task",
       "addSlack": "Add to Slack",
       "connect": "Connect",
       "connectName": "Connect {name}",
+      "search": "Search apps",
+      "noMatch": "No app matches “{query}”.",
+      "continueWith": "{count, plural, one {Continue with # app} other {Continue with # apps}}",
       "meta": {
         "github": "Repositories, issues and pull requests",
         "gmail": "Read and draft email",
@@ -4228,12 +4246,15 @@
         "notion": "Docs and wikis",
         "linear": "Issues and projects"
       },
-      "browse": "Browse all apps",
       "readFailed": "The workspace's apps could not be read.",
       "loading": "Loading apps…",
       "loadMore": "Show more apps",
-      "signInUnavailable": "{name} has no one-click sign-in. Add it from Browse all apps.",
+      "signInUnavailable": "{name} has no one-click sign-in. Add it later in Settings.",
       "signInFailed": "Signing in to {name} did not finish. Try again."
+    },
+    "connect": {
+      "title": "Connect your tools",
+      "description": "Sign in to each app. Agents use them for you."
     },
     "invite": {
       "title": "Invite your team",
@@ -22454,14 +22475,14 @@
   },
   "dataBoundary": {
     "label": "EU data boundary",
-    "description": "Keeps sandboxes and files in the EU. Turns off Composio connectors.",
+    "description": "Keeps this workspace's data in the EU.",
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
     "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Sandboxes and files stay in the EU, and Composio connectors turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
+    "enableDescription": "Sandboxes and files stay in the EU, and connectors that run outside the EU turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
-    "disableDescription": "Composio connectors work again, and new sandboxes and files can be created outside the EU.",
+    "disableDescription": "All connectors work again, and new sandboxes and files can be created outside the EU.",
     "disableConfirm": "Turn off",
     "enabledToast": "EU data boundary on",
     "disabledToast": "EU data boundary off",
@@ -23714,14 +23735,14 @@
     "whoCanAccess": "Who can access",
     "whoCanAccessFolder": "Who can access {name}",
     "accessPanelDescription": "Agents with access get this folder and everything in it, and so does everyone who may use them.",
-    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Security.",
+    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Workspace settings → General.",
     "audienceEveryoneDescription": "Everyone who works in this workspace, and every session in it.",
     "audienceAdmins": "Admins only",
     "audienceAdminsShort": "Workspace managers can open and share it",
     "audienceAdminsDescription": "Workspace managers can open it. No agent gets it until you add one.",
     "audienceOnlyYou": "Only you",
     "audienceOnlyOwner": "Only {name}",
-    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Security, and its owner sees each open.",
+    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Workspace settings → General, and its owner sees each open.",
     "audienceSpecific": "Specific agents",
     "audienceSpecificDescription": "Every session of the agents you pick mounts it. Everyone who may use one of them can open it, plus workspace managers.",
     "inheritedEveryoneNote": "Everyone in this workspace already has access through {path}. Change it there to narrow it.",
@@ -25392,86 +25413,6 @@
     "search": "Search goals",
     "noMatch": "No goal matches"
   },
-  "calendar": {
-    "title": "Calendar",
-    "gateDescription": "A shared calendar for people and agents: dated items with the people on them and comments, beside your scheduled triggers and Loops.",
-    "newItem": "New item",
-    "today": "Today",
-    "previousWeek": "Previous week",
-    "nextWeek": "Next week",
-    "previousMonth": "Previous month",
-    "nextMonth": "Next month",
-    "week": "Week",
-    "month": "Month",
-    "view": "View",
-    "triggers": "Triggers",
-    "filter": {
-      "everyone": "Everyone",
-      "me": "Mine"
-    },
-    "people": "People",
-    "agents": "Agents",
-    "searchPeople": "Search people and agents",
-    "noDate": "No date",
-    "noDateHint": "Items without a date wait here.",
-    "allDay": "All day",
-    "startTime": "Start time",
-    "endTime": "End time",
-    "overdue": "Overdue",
-    "status": {
-      "done": "Done"
-    },
-    "comments": "{count, plural, one {# comment} other {# comments}}",
-    "formerMember": "Former member",
-    "lastRun": "Last run",
-    "lastRunFailed": "Last run failed",
-    "loop": "Loop",
-    "trigger": "Trigger",
-    "addOn": "New item on {day}",
-    "dayEntries": "{day}, {count, plural, one {# entry} other {# entries}}",
-    "showWeekOf": "Show the week of {day}",
-    "more": "{count} more",
-    "when": "When",
-    "created": "Created",
-    "clearDate": "Remove date",
-    "saveFailed": "The change was not saved.",
-    "close": "Close",
-    "goneTitle": "Item deleted",
-    "goneBody": "This item no longer exists.",
-    "loadFailed": "The calendar did not load.",
-    "itemLoadFailed": "This item did not load.",
-    "tryAgain": "Try again",
-    "commentFailed": "The comment was not added.",
-    "reopen": "Reopen",
-    "markDone": "Mark done",
-    "moreActions": "More actions",
-    "delete": "Delete",
-    "deleteTitle": "Delete this item?",
-    "deleteBody": "“{title}” and its comments are deleted for everyone.",
-    "deleteFailed": "The item was not deleted.",
-    "titleLabel": "Title",
-    "titlePlaceholder": "What needs to happen",
-    "openSession": "Open session",
-    "notes": "Notes",
-    "notesPlaceholder": "Add details. Type @ to mention someone.",
-    "commentsTitle": "Comments",
-    "commentLabel": "Comment",
-    "commentPlaceholder": "Write a comment. Type @ to mention someone.",
-    "comment": "Comment",
-    "kind": "Kind",
-    "target": "Runs",
-    "session": "Session",
-    "schedule": "Schedule",
-    "thisDay": "This day",
-    "nextRun": "Next run",
-    "failed": "failed",
-    "succeeded": "succeeded",
-    "prompt": "Prompt",
-    "openTriggers": "Open in Triggers",
-    "cancel": "Cancel",
-    "create": "Create",
-    "runs": "{capped, select, yes {{count}+ runs} other {{count, plural, one {# run} other {# runs}}}}"
-  },
   "agentEditor": {
     "manage": "Manage",
     "overviewTitle": "Overview",
@@ -25898,6 +25839,8 @@
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
+    "downloadOriginal": "Download original",
+    "downloadFailed": "Could not download “{title}”. Try again.",
     "pin": "Pin",
     "unpin": "Unpin",
     "share": "Share",
@@ -27549,6 +27492,34 @@
     "emailDescription": "Optional. Email legal@kortix.com for a signed DPA.",
     "email": "Email legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Legal documents",
+    "open": "Open",
+    "terms": {
+      "label": "Terms of Service",
+      "description": "The terms that govern your use of Kortix."
+    },
+    "privacy": {
+      "label": "Privacy Policy",
+      "description": "How Kortix collects, uses and protects personal data."
+    },
+    "subprocessors": {
+      "label": "Subprocessors",
+      "description": "Third parties that process customer data. New ones get 30 days' notice."
+    },
+    "security": {
+      "label": "Security",
+      "description": "How Kortix isolates sessions, brokers credentials and gates approvals."
+    },
+    "compliance": {
+      "label": "Compliance",
+      "description": "Single sign-on, directory sync, roles and an audit log. SOC 2 Type I verified."
+    },
+    "imprint": {
+      "label": "Imprint",
+      "description": "The company behind Kortix and how to reach it."
+    }
+  },
   "contextReset": {
     "pill": "Fresh context · full history kept",
     "pillRunning": "Freeing up context…",
@@ -27699,8 +27670,8 @@
       "submit": "Create workspace",
       "restricted": "This server creates workspaces for invited people only. Ask an admin to invite {email}.",
       "freeCreditsRule": "Only your first workspace gets the monthly free credits.",
-      "euDataBoundary": "Keep this workspace's data in the EU",
-      "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio connectors are off. You can change this later in Security."
+      "euDataBoundary": "EU data boundary",
+      "euDataBoundaryHint": "Keeps this workspace's data in the EU. Change it later in Workspace settings."
     },
     "settings": {
       "title": "Workspace settings",
@@ -27739,7 +27710,6 @@
         "apps": "Apps",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Security",
         "repo": "Repository",
         "dangerZone": "Danger zone",
         "evalDatasets": "Datasets",
@@ -27771,7 +27741,6 @@
       "keyPermissionsRetry": "Try again",
       "keyExpiryRenews": "Renews on use",
       "personalKeysEmpty": "No personal keys. kortix login makes one; keys for a script are made in a workspace's Settings › API keys.",
-      "securityDescription": "Sign-in, session access and API key rules.",
       "rolesDescription": "Built-in and custom roles. Assign them from Members.",
       "builtInRoles": "Built-in roles",
       "memberGroupsEnterprise": "Groups are part of Enterprise.",
@@ -28282,7 +28251,6 @@
     "settings": "Settings",
     "pages": {
       "apps": "Apps",
-      "calendar": "Calendar",
       "chat": "Chat",
       "drive": "Drive",
       "files": "Files",

@@ -36,7 +36,8 @@ import {
   paramHintsFromSchema,
   missingPathArg,
 } from './call';
-import { shapeSlackPostArgs, withoutSlackBlocks } from '../channels/slack/outgoing';
+import { shapeSlackPostArgs, withSlackFooter, withoutSlackBlocks } from '../channels/slack/outgoing';
+import type { SlackBlock } from '../channels/slack/answer-blocks';
 import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
@@ -257,6 +258,17 @@ export interface GatewayDeps {
     channel: string;
     threadTs: string;
   }): Promise<Record<string, unknown>>;
+  /**
+   * A session's reply landed in a Slack thread. When it is the thread of the
+   * session's open Slack turn, the reply is that turn's answer: the turn
+   * closes, and its end posts nothing more.
+   */
+  slackReplyPosted?(input: { sessionId: string; channel: string; threadTs: string; postedTs?: string | null }): Promise<unknown>;
+  /**
+   * The buttons a session's Slack reply carries when it goes into the thread
+   * of the session's open Slack turn (it is that turn's answer); null otherwise.
+   */
+  slackTurnFooter?(input: { sessionId: string; channel: string; threadTs: string }): Promise<unknown[] | null>;
   /**
    * Display names for the authors of a Slack history or thread read, keyed by
    * Slack user id. The agent reads `user_name` beside each `user` id. Best
@@ -1581,6 +1593,24 @@ async function runConnectorAction(
           .catch(() => null);
         if (author) providerArgs = { ...providerArgs, ...author };
       }
+      // A reply into the session's open Slack turn thread is that turn's
+      // answer: it carries the turn's buttons (closeTurnAnsweredInThread).
+      const replyThreadTs = typeof unshapedArgs.thread_ts === 'string' ? unshapedArgs.thread_ts : '';
+      const replyChannel = typeof unshapedArgs.channel === 'string' ? unshapedArgs.channel : '';
+      if (
+        connector.provider === 'channel' &&
+        connector.platform === 'slack' &&
+        input.actionPath === 'send_message' &&
+        input.sessionId &&
+        replyThreadTs &&
+        replyChannel &&
+        deps.slackTurnFooter
+      ) {
+        const footer = await deps
+          .slackTurnFooter({ sessionId: input.sessionId, channel: replyChannel, threadTs: replyThreadTs })
+          .catch(() => null);
+        if (footer) providerArgs = withSlackFooter(providerArgs, unshapedArgs, footer as SlackBlock[]);
+      }
       const scope = {
         accountId: input.accountId,
         projectId: input.projectId,
@@ -1972,6 +2002,14 @@ async function withSlackThreadBinding(
       });
       return { bound: false, thread_ts: threadTs, reason: 'bind_failed' };
     });
+  if (typeof args.thread_ts === 'string' && args.thread_ts && deps.slackReplyPosted) {
+    const postedTs = typeof posted.ts === 'string' ? posted.ts : null;
+    await deps.slackReplyPosted({ sessionId: input.sessionId, channel, threadTs, postedTs }).catch((error) => {
+      logger.warn('[connector] slack turn not closed after its reply', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
   return { ...data, thread_binding: threadBinding };
 }
 

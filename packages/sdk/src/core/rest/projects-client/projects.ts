@@ -1,3 +1,4 @@
+import type { WorkspaceRegionId } from './workspace-region';
 import type { WorkspaceGitSource } from './git-hosting';
 // Projects — project CRUD, detail, feature flags, onboarding.
 
@@ -88,6 +89,7 @@ export type FeatureFlagKey =
   | 'config_releases'
   /** @deprecated Graduated — every governed agent authorizes as itself; there is no switch. Removed in the next major. */
   | 'agent_principal'
+  /** "US sandboxes": the workspace's sandboxes and Files run in the United States. The same choice as `getWorkspaceRegion` / `setWorkspaceRegion`. */
   | 'us_region'
   | 'event_triggers'
   /** @deprecated Graduated 2026-11-06 — notifications (the inbox, push, session watch, alerts, per-kind notification settings) are on for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'notification_center')` reports `enabled: true`. Removed in the next major. */
@@ -149,7 +151,7 @@ export type FeatureFlagKey =
   | 'desktop_tabs'
   /** Review cards: the Review page's Needs you opens as a swipe deck, one item at a time (right approves, left sends it back with feedback). Client-only, off by default. */
   | 'review_swipe'
-  /** Calendar: a shared calendar of dated items with the people on them and comments, plus the project's scheduled triggers (`kortix calendar`). Experimental, off by default. */
+  /** @deprecated Withdrawn — the calendar was removed (2026-12-04). The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
@@ -175,6 +177,7 @@ export type FeatureFlagKey =
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
+  | 'calendar'
   | 'teams'
   | 'review_center'
   | 'agent_principal'
@@ -233,7 +236,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'program_agents',
   'evals',
   'desktop_tabs',
-  'calendar',
   'review_swipe',
   'platinum_cache',
   'sidebar_rail',
@@ -696,6 +698,15 @@ export interface ProvisionProjectInput {
    * invalid_data_boundary`.
    */
   data_boundary?: 'eu' | null;
+  /**
+   * Where the new workspace's Files and sessions run: `'eu'` or `'us'`
+   * (`listWorkspaceRegions()` lists what the deployment offers). Absent or
+   * null: the deployment default. A region not offered answers `400
+   * invalid_region`; `'us'` with `data_boundary: 'eu'` answers `403
+   * data_boundary`. Changes later only until the workspace has Files or
+   * sessions (`setWorkspaceRegion`).
+   */
+  region?: WorkspaceRegionId | null;
   /** Seed the managed repo with the Kortix starter so sessions can boot. */
   seed_starter?: boolean;
   /** Default branch for the newly-created managed repo. Omit to accept the

@@ -1323,8 +1323,8 @@
           "description": "エージェントやユーザーがセッションのチェックインを1回または繰り返しで予定できます。実行のたびにそのセッションに再度呼びかけます。トリガー一覧へのループ、セッションのループ表示、`kortix loop` が追加されます。"
         },
         "us_region": {
-          "name": "米国リージョン",
-          "description": "このワークスペースの新しいセッションを米国東部リージョンで実行します。実行中のセッションは再起動するまで現在のリージョンのままです。"
+          "name": "米国のサンドボックス",
+          "description": "このワークスペースのサンドボックスとファイルをヨーロッパではなく米国で実行します。最初のセッションまたはファイルまで変更できます。その後の移動はサポートにお問い合わせください。Kortix のサーバーとデータベースは変わりません。"
         },
         "event_triggers": {
           "name": "Composio イベントトリガー",
@@ -1386,10 +1386,6 @@
           "name": "デスクトップのタブ",
           "description": "デスクトップアプリのタイトルバーにブラウザのようなタブを表示します。セッション、アーティファクト、ページはそれぞれ専用のタブで開き、⌘T、⌘W、⌘1〜9 はブラウザと同じように動作します。Web アプリは変わりません。"
         },
-        "calendar": {
-          "name": "カレンダー",
-          "description": "人とエージェントの共有カレンダー：日付・参加者・コメント付きの項目を、スケジュール済みのトリガーとループと並べて表示します。@ でメンションすると通知されます。エージェントは `kortix calendar` を使います。"
-        },
         "review_swipe": {
           "name": "レビューカード",
           "description": "レビューページの「対応待ち」をカードの山で表示します。1 枚に 1 件。右にスワイプで承認またはマージ、左にスワイプで変更点を添えてエージェントに差し戻します。"
@@ -1445,9 +1441,31 @@
         "offBody": "チャンネル、メモリ、ファイル、リンクは保存されたままです。全員にセッション一覧が戻ります。",
         "turnOff": "オフにする"
       },
-      "wip": "Work in progress",
-      "wipNote": "まだ推奨しません。変更されたり動作しなくなったりする可能性があります。",
-      "onCount": "{total} 件中 {on} 件がオン"
+      "onCount": "{total} 件中 {on} 件がオン",
+      "showExperimental": "試験運用を表示",
+      "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
+      "groups": {
+        "experience": {
+          "title": "エクスペリエンス",
+          "description": "アプリの見た目と、その中での移動のしかた。"
+        },
+        "identity": {
+          "title": "エージェント ID",
+          "description": "エージェントが自分の名前で持つもの: 受信箱、電話番号、ログイン、カード。"
+        },
+        "automation": {
+          "title": "自動化",
+          "description": "自分で動き続けるエージェント: ループ、ゴール、チーム、イベント。"
+        },
+        "platform": {
+          "title": "プラットフォーム",
+          "description": "ストレージ、リージョン、セッションの準備、開発者向けツール。"
+        },
+        "other": {
+          "title": "その他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "ワークスペース管理者が管理",
@@ -2015,7 +2033,6 @@
       "more": "その他",
       "title": "チャンネル"
     },
-    "calendar": "カレンダー",
     "running": "実行中",
     "runningCount": "{count, plural, other {# 件のセッションが実行中}}",
     "runningTitle": "実行中",
@@ -3041,7 +3058,7 @@
         },
         "dpa": {
           "question": "データ処理契約（DPA）に署名できますか？",
-          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → セキュリティ」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「ワークスペースの設定 → 一般 → コンプライアンス」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -3710,7 +3727,6 @@
       "automation_recovered": "復旧アラート",
       "capture_device_down": "Capture のコンピューターが停止",
       "capture_device_recovered": "Capture のコンピューターが復旧",
-      "mention": "メンション",
       "channel_failed": "チャネルの障害",
       "channel_recovered": "チャネルが復旧"
     },
@@ -3724,7 +3740,6 @@
       "automation_recovered": "失敗していたトリガーまたはループが再び動作します。",
       "capture_device_down": "Kortix Capture のコンピューターが記録していません。Capture の管理者に送られます。",
       "capture_device_recovered": "停止していた Kortix Capture のコンピューターが再び記録しています。",
-      "mention": "他の人があなたをメンションするか、カレンダーの項目にあなたを追加したとき。",
       "channel_failed": "メールの受信箱またはチャットアプリが、メッセージからセッションを開始できません。ワークスペースの管理者に送られます。",
       "channel_recovered": "障害のあったチャネルが再びセッションを開始します。"
     },
@@ -4170,12 +4185,15 @@
       "teams": "Microsoft Teams"
     },
     "apps": {
-      "title": "ツールを接続",
-      "description": "エージェントがこれらのアプリで作業します。いつでも追加できます。",
+      "title": "チームで使っているツールは？",
+      "description": "エージェントに使わせるアプリをすべて選んでください。次のステップで接続します。",
       "slackMeta": "チャンネルでタスクと一緒に Kortix をメンション",
       "addSlack": "Slack に追加",
       "connect": "接続",
       "connectName": "{name} を接続",
+      "search": "アプリを検索",
+      "noMatch": "「{query}」に一致するアプリはありません。",
+      "continueWith": "{count, plural, other {# 個のアプリで続ける}}",
       "meta": {
         "github": "リポジトリ、Issue、プルリクエスト",
         "gmail": "メールの閲覧と下書き",
@@ -4183,12 +4201,15 @@
         "notion": "ドキュメントと Wiki",
         "linear": "Issue とプロジェクト"
       },
-      "browse": "すべてのアプリを見る",
       "readFailed": "ワークスペースのアプリを読み込めませんでした。",
       "loading": "アプリを読み込み中…",
       "loadMore": "さらに表示",
-      "signInUnavailable": "{name} にはワンクリックのサインインがありません。「すべてのアプリを見る」から追加してください。",
+      "signInUnavailable": "{name} にはワンクリックのサインインがありません。後で設定から追加してください。",
       "signInFailed": "{name} へのサインインが完了しませんでした。もう一度お試しください。"
+    },
+    "connect": {
+      "title": "ツールを接続",
+      "description": "各アプリにサインインしてください。エージェントが代わりに使います。"
     },
     "invite": {
       "title": "チームを招待",
@@ -22409,14 +22430,14 @@
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "サンドボックスとファイルをEU内に保ちます。Composioのコネクタをオフにします。",
+    "description": "このワークスペースのデータを EU 内に保ちます。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
     "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してComposioのコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
+    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してEU外で動作するコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
-    "disableDescription": "Composioのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
+    "disableDescription": "すべてのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
     "disableConfirm": "オフにする",
     "enabledToast": "EUデータ境界をオンにしました",
     "disabledToast": "EUデータ境界をオフにしました",
@@ -23714,14 +23735,14 @@
     "whoCanAccess": "アクセスできるユーザー",
     "whoCanAccessFolder": "{name} にアクセスできるユーザー",
     "accessPanelDescription": "アクセス権のあるエージェントは、このフォルダーとその中身すべてを受け取ります。それらを使えるすべての人も同様です。",
-    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーがセキュリティで管理者に許可した場合を除きます。",
+    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーが「ワークスペースの設定 → 一般」で管理者に許可した場合を除きます。",
     "audienceEveryoneDescription": "このワークスペースで作業する全員と、その中のすべてのセッション。",
     "audienceAdmins": "管理者のみ",
     "audienceAdminsShort": "ワークスペース管理者が開いて共有できます",
     "audienceAdminsDescription": "ワークスペース管理者が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "audienceOnlyYou": "自分のみ",
     "audienceOnlyOwner": "{name} のみ",
-    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーがセキュリティで許可した場合だけで、持ち主は開かれるたびに確認できます。",
+    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーが「ワークスペースの設定 → 一般」で許可した場合だけで、持ち主は開かれるたびに確認できます。",
     "audienceSpecific": "特定のエージェント",
     "audienceSpecificDescription": "選んだエージェントのすべてのセッションがマウントします。いずれかを使えるすべての人とワークスペース管理者が開けます。",
     "inheritedEveryoneNote": "このワークスペースの全員が {path} を通じてすでにアクセスできます。範囲を絞るにはそちらで変更してください。",
@@ -25392,86 +25413,6 @@
     "search": "ゴールを検索",
     "noMatch": "一致するゴールはありません"
   },
-  "calendar": {
-    "title": "カレンダー",
-    "gateDescription": "人とエージェントの共有カレンダー：日付・参加者・コメント付きの項目を、スケジュール済みのトリガーとループと並べて表示します。",
-    "newItem": "新しい項目",
-    "today": "今日",
-    "previousWeek": "前の週",
-    "nextWeek": "次の週",
-    "previousMonth": "前の月",
-    "nextMonth": "次の月",
-    "week": "週",
-    "month": "月",
-    "view": "表示",
-    "triggers": "トリガー",
-    "filter": {
-      "everyone": "全員",
-      "me": "自分"
-    },
-    "people": "メンバー",
-    "agents": "エージェント",
-    "searchPeople": "メンバーとエージェントを検索",
-    "noDate": "日付なし",
-    "noDateHint": "日付のない項目はここに表示されます。",
-    "allDay": "終日",
-    "startTime": "開始時刻",
-    "endTime": "終了時刻",
-    "overdue": "期限切れ",
-    "status": {
-      "done": "完了"
-    },
-    "comments": "{count, plural, other {# 件のコメント}}",
-    "formerMember": "元メンバー",
-    "lastRun": "前回の実行",
-    "lastRunFailed": "前回の実行は失敗",
-    "loop": "ループ",
-    "trigger": "トリガー",
-    "addOn": "{day} に新しい項目",
-    "dayEntries": "{day}、{count, plural, other {# 件}}",
-    "showWeekOf": "{day} の週を表示",
-    "more": "ほか {count} 件",
-    "when": "日時",
-    "created": "作成",
-    "clearDate": "日付を削除",
-    "saveFailed": "変更は保存されませんでした。",
-    "close": "閉じる",
-    "goneTitle": "項目は削除されました",
-    "goneBody": "この項目はもう存在しません。",
-    "loadFailed": "カレンダーを読み込めませんでした。",
-    "itemLoadFailed": "この項目を読み込めませんでした。",
-    "tryAgain": "再試行",
-    "commentFailed": "コメントは追加されませんでした。",
-    "reopen": "再開",
-    "markDone": "完了にする",
-    "moreActions": "その他の操作",
-    "delete": "削除",
-    "deleteTitle": "この項目を削除しますか？",
-    "deleteBody": "「{title}」とそのコメントは全員に対して削除されます。",
-    "deleteFailed": "項目は削除されませんでした。",
-    "titleLabel": "タイトル",
-    "titlePlaceholder": "何をするか",
-    "openSession": "セッションを開く",
-    "notes": "メモ",
-    "notesPlaceholder": "詳細を追加。@ でメンションできます。",
-    "commentsTitle": "コメント",
-    "commentLabel": "コメント",
-    "commentPlaceholder": "コメントを書く。@ でメンションできます。",
-    "comment": "コメント",
-    "kind": "種類",
-    "target": "実行先",
-    "session": "セッション",
-    "schedule": "スケジュール",
-    "thisDay": "この日",
-    "nextRun": "次回の実行",
-    "failed": "失敗",
-    "succeeded": "成功",
-    "prompt": "プロンプト",
-    "openTriggers": "トリガーで開く",
-    "cancel": "キャンセル",
-    "create": "作成",
-    "runs": "{capped, select, yes {{count}+ 回実行} other {{count, plural, other {# 回実行}}}}"
-  },
   "agentEditor": {
     "manage": "管理",
     "overviewTitle": "概要",
@@ -25894,6 +25835,8 @@
     "actions": "アクション",
     "actionsFor": "{name} の操作",
     "openNewTab": "新しいタブで開く",
+    "downloadOriginal": "元のファイルをダウンロード",
+    "downloadFailed": "「{title}」をダウンロードできませんでした。もう一度お試しください。",
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
     "share": "共有",
@@ -27549,6 +27492,34 @@
     "emailDescription": "任意です。署名済みの DPA は legal@kortix.com にご依頼ください。",
     "email": "legal にメール"
   },
+  "workspaceLegalDocuments": {
+    "title": "法的文書",
+    "open": "開く",
+    "terms": {
+      "label": "利用規約",
+      "description": "Kortix のご利用に適用される規約です。"
+    },
+    "privacy": {
+      "label": "プライバシーポリシー",
+      "description": "Kortix が個人データを収集、利用、保護する方法です。"
+    },
+    "subprocessors": {
+      "label": "サブプロセッサー",
+      "description": "顧客データを処理する第三者です。追加は30日前に通知します。"
+    },
+    "security": {
+      "label": "セキュリティ",
+      "description": "Kortix がセッションを分離し、認証情報を仲介し、承認を管理する方法です。"
+    },
+    "compliance": {
+      "label": "コンプライアンス",
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type I 検証済み。"
+    },
+    "imprint": {
+      "label": "運営者情報",
+      "description": "Kortix の運営会社と連絡先です。"
+    }
+  },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
     "pillRunning": "コンテキストを空けています…",
@@ -27699,8 +27670,8 @@
       "submit": "ワークスペースを作成",
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
       "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
-      "euDataBoundary": "このワークスペースのデータをEU内に保つ",
-      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。Composioのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
+      "euDataBoundary": "EU データ境界",
+      "euDataBoundaryHint": "このワークスペースのデータを EU 内に保ちます。あとでワークスペースの設定で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",
@@ -27739,7 +27710,6 @@
         "apps": "アプリ",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "セキュリティ",
         "repo": "リポジトリ",
         "dangerZone": "危険な操作",
         "evalDatasets": "データセット",
@@ -27771,7 +27741,6 @@
       "keyPermissionsRetry": "再試行",
       "keyExpiryRenews": "使用するたびに更新",
       "personalKeysEmpty": "個人キーはありません。kortix login で作成されます。スクリプト用のキーはワークスペースの設定 › API キーで作成します。",
-      "securityDescription": "サインインのルール、誰が誰のセッションを開けるか、各 API キーのルール。",
       "rolesDescription": "組み込みロールとカスタムロール。メンバーから割り当てます。",
       "builtInRoles": "組み込みロール",
       "memberGroupsEnterprise": "グループは Enterprise の機能です。",
@@ -28282,7 +28251,6 @@
     "settings": "設定",
     "pages": {
       "apps": "アプリ",
-      "calendar": "カレンダー",
       "chat": "チャット",
       "drive": "ドライブ",
       "files": "ファイル",

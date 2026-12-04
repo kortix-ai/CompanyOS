@@ -623,6 +623,24 @@ describe('handleCall — slack thread auto-bind', () => {
     expect(binds[0]?.threadTs).toBe('100.1');
   });
 
+  test('a threaded reply tells the turn it may have answered; a top-level post does not', async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    const replies: Array<Parameters<NonNullable<GatewayDeps['slackReplyPosted']>>[0]> = [];
+    deps.slackReplyPosted = async (i) => replies.push(i);
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'top level' } });
+    expect(replies).toEqual([{ sessionId: 'sess-1', channel: 'C123', threadTs: '100.1' }]);
+  });
+
+  test('a failing turn close never fails the delivered reply', async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    deps.slackReplyPosted = async () => {
+      throw new Error('db down');
+    };
+    const res = await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
+    expect(res).toMatchObject({ status: 'ok', data: { ts: '200.2' } });
+  });
+
   test('a thread owned by another session is reported, not stolen', async () => {
     const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}', async (i) => ({
       bound: false,

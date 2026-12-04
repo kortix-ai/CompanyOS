@@ -258,6 +258,12 @@ export interface GatewayDeps {
     threadTs: string;
   }): Promise<Record<string, unknown>>;
   /**
+   * A session's reply landed in a Slack thread. When it is the thread of the
+   * session's open Slack turn, the reply is that turn's answer: the turn
+   * closes, and its end posts nothing more.
+   */
+  slackReplyPosted?(input: { sessionId: string; channel: string; threadTs: string }): Promise<unknown>;
+  /**
    * Display names for the authors of a Slack history or thread read, keyed by
    * Slack user id. The agent reads `user_name` beside each `user` id. Best
    * effort: absent, failing, or slow, the read is returned unchanged.
@@ -1972,6 +1978,13 @@ async function withSlackThreadBinding(
       });
       return { bound: false, thread_ts: threadTs, reason: 'bind_failed' };
     });
+  if (typeof args.thread_ts === 'string' && args.thread_ts && deps.slackReplyPosted) {
+    await deps.slackReplyPosted({ sessionId: input.sessionId, channel, threadTs }).catch((error) => {
+      logger.warn('[connector] slack turn not closed after its reply', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
   return { ...data, thread_binding: threadBinding };
 }
 

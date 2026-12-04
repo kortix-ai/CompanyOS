@@ -7969,7 +7969,7 @@ const catalog = {
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
-    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it. Copy the link to open it there.",
+    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it.",
     "connectFailed": "Could not connect the browser. Try again.",
     "online": "Online",
     "offline": "Offline",

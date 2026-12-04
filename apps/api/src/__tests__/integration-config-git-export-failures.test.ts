@@ -6,15 +6,19 @@
  * - 24 h of failures turn it `failed`; only a new version retries it.
  * - A failure after skips counts from 1: skips carried in `attempts` are not
  *   failures.
+ * - A listing that only counts the paths git cannot keep is no failure when
+ *   it fails: the version is pushed, the run is `ok`, the row keeps its
+ *   code, and the log names the error.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const { configGitExports } = await import('@kortix/db');
 const { db } = await import('../shared/db');
+const { logger } = await import('../lib/logger');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { THREE, at, fake, install, log, remove, setHead, statusOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, THREE, at, fake, fileAt, install, log, remove, retireAll, setHead, statusOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-failures');
@@ -57,5 +61,30 @@ describe('the config git export failure count', () => {
     await runConfigGitExportTick(at(0));
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'retrying', attempts: 1, lastErrorCode: 'push_rejected', nextAttemptAt: at(1).toISOString() });
     rmSync(hook);
+  });
+
+  test('a listing that only counts the paths git cannot keep fails: the version is pushed, ok, the row keeps path_skipped, and the log names the error', async () => {
+    // The project the test before left retrying must not take the one fault.
+    await retireAll();
+    const w = await workspace([{}, { ...BASE, 'skills/x/.git/config': '[core]\n' }]);
+    await runConfigGitExportTick(at(0));
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: 'path_skipped' });
+
+    // The next version changes another file; the one listing that would count its paths fails.
+    const v2 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
+    await setHead(w.projectId, v2);
+    fake.inject(/^list \/$/, 500, 'internal');
+    const seen = fake.reads.length;
+    const warned: Array<[string, unknown]> = [];
+    const spy = spyOn(logger, 'warn').mockImplementation((message: unknown, meta?: unknown) => void warned.push([String(message), meta]));
+    await runConfigGitExportTick(at(1)).finally(() => spy.mockRestore());
+
+    expect(fake.reads.slice(seen).filter((r) => r.route === 'list')).toEqual([{ route: 'list', path: '/', at: v2 }]);
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
+    expect(fileAt(w.bare, 'main', 'prompts/a.md').toString()).toBe('A.\n');
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, attempts: 0, lastErrorCode: 'path_skipped' });
+    expect(warned.filter(([line]) => line.includes(w.projectId))).toEqual([
+      [`[config-git-export] project ${w.projectId}: counting the paths git cannot keep in version ${v2} failed; the status keeps its code`, { error: 'DriveStorageError' }],
+    ]);
   });
 });

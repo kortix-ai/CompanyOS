@@ -39,19 +39,25 @@
  * `.git` and its NTFS and HFS+ aliases) is left out before it is read: never
  * written, and never removed while the version holds it. The rest of the
  * version is exported; a check of each built tree counts a write git did not
- * keep. `path_skipped` describes the head, not one run: the run is `ok` with
- * it while the newest exported version holds such a path, or when git
- * dropped a write of the run (the log names how many, never which). A whole
- * tree counts its own paths. A version exported from its changed paths keeps
- * its parent's count while its diff names no such path. When neither gives
- * the count (a diff names such a path, added or removed, or the run before
- * left no `ok` row free of the code), one listing of the newest exported
- * version counts it, before the push.
+ * keep. The run is `ok` with `path_skipped` while the newest exported version
+ * holds such a path: the code describes the head, not one run. From a write
+ * git dropped, the code describes only that run (the log names how many,
+ * never which): a later run counts again. A whole tree counts its own
+ * paths. A version exported from its changed paths keeps its parent's count
+ * while its diff names no such path. A run starts from 0 when the row is
+ * `ok` without the code and names the commit that is still the branch's
+ * last export; a new branch or repository counts again. When none of these
+ * gives the count, one listing of the newest exported version counts it,
+ * before the push, and only of a version the volume lists. The count only
+ * feeds the status: when it stays unknown (the listing fails, or the volume
+ * does not list the version), the push goes on and the row keeps its code.
+ * A failed listing logs the error's name.
  *
  * What was exported is read from git itself: the newest commit on the
  * branch's first-parent line, by the export's author, with a
  * `Kortix-Config-Version` trailer. A trailer naming a version the volume does
- * not list (the newest 200) exports the head alone, as one whole tree.
+ * not list (the newest 200) exports the head alone, as one whole tree, or
+ * nothing when the volume holds only its creation commit.
  * `kortix.config_git_exports` is the status and the schedule, so a lost row
  * never exports a version twice.
  *
@@ -163,6 +169,8 @@ interface Candidate {
   attempts: number;
   /** The row's code before this look. */
   lastErrorCode: string | null;
+  /** The commit the row names as git's last export; null when it names none. */
+  lastCommitSha: string | null;
 }
 
 /**
@@ -176,7 +184,7 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
   const v = configVolumes;
   const p = projectsView;
   const rows = await db
-    .select({ projectId: v.projectId, head: v.headVersionId, status: e.status, attempts: e.attempts, lastErrorCode: e.lastErrorCode })
+    .select({ projectId: v.projectId, head: v.headVersionId, status: e.status, attempts: e.attempts, lastErrorCode: e.lastErrorCode, lastCommitSha: e.lastCommitSha })
     .from(v)
     .innerJoin(p, eq(p.projectId, v.projectId))
     .leftJoin(e, eq(e.projectId, v.projectId))
@@ -197,6 +205,7 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
     status: (row.status as ConfigExportStatus | null) ?? null,
     attempts: row.attempts ?? 0,
     lastErrorCode: row.lastErrorCode ?? null,
+    lastCommitSha: row.lastCommitSha ?? null,
   }));
 }
 
@@ -328,9 +337,20 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
   return { writes: read.filter(isFile), deletes, unkeepable: tree.length - kept.length };
 }
 
-/** The config paths git cannot keep that version `at` holds: one listing. */
-async function countUnkeepable(cv: ConfigVolume, at: string): Promise<number> {
-  return (await readConfigTree(cv, { at })).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
+/**
+ * The config paths git cannot keep that version `at` holds: one listing.
+ * Null when the listing fails: the count only feeds the status, so it never
+ * stops the export. The log names the error.
+ */
+async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string): Promise<number | null> {
+  try {
+    return (await readConfigTree(cv, { at })).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
+  } catch (err) {
+    logger.warn(`[config-git-export] project ${projectId}: counting the paths git cannot keep in version ${at} failed; the status keeps its code`, {
+      error: err instanceof Error ? err.name : typeof err,
+    });
+    return null;
+  }
 }
 
 /** Who made the version: the path index first (production Platinum stores no author), then Platinum's own, then Kortix. */
@@ -378,7 +398,7 @@ interface ExportRun {
   failure: ConfigExportErrorCode | null;
   /** Every version the volume listed is in git now: the head is covered. */
   complete: boolean;
-  /** Paths git cannot keep that the newest exported version holds; null: not counted (the run stopped on a failure). */
+  /** Paths git cannot keep that the newest exported version holds; null: not counted (the run stopped on a failure, or the count failed or could not be made). */
   unkeepable: number | null;
   /** Writes of this run git dropped (a path its own rules refuse). */
   dropped: number;
@@ -398,19 +418,22 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
 
 /**
  * Export the pending versions of one project to `branch`. Throws
- * {@link ConfigExportError} when nothing could be pushed. `known`: how many
- * paths git cannot keep are in the version git holds, when the status row
- * answers it (0: an `ok` row without `path_skipped`); null: unknown, so a
- * whole tree of this run counts them, else one listing does.
+ * {@link ConfigExportError} when nothing could be pushed. `counted`: the
+ * commit an `ok` row without `path_skipped` names. While git's last export
+ * is that commit, its version holds no path git cannot keep (0). Else the
+ * count is unknown: a whole tree of this run counts it, else one listing.
  */
-async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, known: number | null): Promise<ExportRun> {
+async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
   const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }
+  // A row counted another commit (another branch or repository): unknown.
+  const known = target.exported !== null && target.exported.commit === counted ? 0 : null;
   if (pending.length === 0) {
-    const unkeepable = target.exported ? (known ?? (await countUnkeepable(cv, target.exported.versionId))) : 0;
+    // Only a version the walk found is listed: a trailer the volume does not list leaves the count unknown.
+    const unkeepable = target.exported ? (known ?? (anchored ? await countUnkeepable(project.projectId, cv, target.exported.versionId) : null)) : 0;
     return { exported: 0, last: target.exported, failure: null, complete: true, unkeepable, dropped: 0 };
   }
   const checkValidator = branch === authed.defaultBranch;
@@ -466,8 +489,8 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   }
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
   const last = built.at(-1)!;
-  // Still unknown (a diff named such a path, or the run began without an `ok` row free of the code): one listing counts them.
-  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(cv, last.versionId);
+  // Still unknown (a diff named such a path, or no row counted git's last export): one listing counts them; a failed one leaves it unknown.
+  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId);
   await pushExport(target, last.commit);
   return { exported: built.length, last, failure, complete: failure === null && built.length === pending.length, unkeepable: failure ? null : unkeepable, dropped };
 }
@@ -525,9 +548,9 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
       throw new ConfigExportError('git_auth_failed', 'Resolving the repository credential failed', { cause: err });
     }
     const managed = getProjectGitRemote(project, await getProjectGitConnection(project.projectId)).managed;
-    // An `ok` row without the code: the version git holds keeps every path.
-    const known = candidate.status === 'ok' && candidate.lastErrorCode === null ? 0 : null;
-    run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed, known);
+    // An `ok` row without the code: the version of the commit it names keeps every path.
+    const counted = candidate.status === 'ok' && candidate.lastErrorCode === null ? candidate.lastCommitSha : null;
+    run = await exportVersions(project, cv, managed ? authed.defaultBranch : OWN_REPO_BRANCH, authed, counted);
   } catch (err) {
     const code = errorCode(err);
     logger.warn(`[config-git-export] project ${project.projectId}: export failed (${code})`, { error: err instanceof Error ? err.name : typeof err });
@@ -544,7 +567,9 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
     // also when git's newest export names an older or a newer version (the Postgres head lags Platinum's).
     // The commit is named only when it is the head's own; else no commit is paired with the head.
     const covered = run.complete ? { lastVersionId: candidate.head, lastCommitSha: run.last?.versionId === candidate.head ? run.last.commit : null } : {};
-    const lastErrorCode = (run.unkeepable ?? 0) > 0 || run.dropped > 0 ? PATH_SKIPPED : null;
+    // An unknown count keeps the row's code; `path_skipped` is the only code of an `ok` row.
+    const holdsUnkeepable = run.unkeepable === null ? candidate.lastErrorCode === PATH_SKIPPED : run.unkeepable > 0;
+    const lastErrorCode = holdsUnkeepable || run.dropped > 0 ? PATH_SKIPPED : null;
     await writeStatus(project.projectId, { status: 'ok', attempts: 0, lastErrorCode, nextAttemptAt: null, failedHeadVersionId: null, ...progress, ...covered }, now);
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);

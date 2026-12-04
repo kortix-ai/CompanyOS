@@ -19,16 +19,22 @@
  * - A path the version holds that git cannot keep is never removed: a
  *   parent that holds it (git on Linux keeps HFS+ aliases of `.git`) keeps
  *   its copy, also when the path index names it.
+ * - A row counted on another branch never gives the count: after the
+ *   workspace moves from a managed repository to its own, whose branch
+ *   `kortix` holds an older export, the run lists the head again.
+ *
+ * A listing that fails to count: `integration-config-git-export-failures.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { eq } = await import('drizzle-orm');
-const { configGitExports } = await import('@kortix/db');
+const { configGitExports, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { logger } = await import('../lib/logger');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, GIT_FILES, at, fake, fileAt, filesAt, install, log, remove, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, GIT_FILES, at, fake, fileAt, filesAt, git, install, log, out, remove, root, setHead, statusOf, tipOf, trailerOf, v, workspace } =
+  await import('./helpers/config-git-export');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-skips');
@@ -158,5 +164,27 @@ describe('the config git export and paths git cannot keep', () => {
     } finally {
       for (const key of Object.keys(linuxGit)) delete process.env[key];
     }
+  });
+
+  test('a row counted on another branch never gives the count: after the workspace moves from a managed repository to its own, whose branch kortix holds an older export, the run lists the head again', async () => {
+    const w = await workspace([{}, BASE]);
+    await runConfigGitExportTick(at(0));
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null });
+
+    // v2 adds a path git cannot keep; v3 changes another file only.
+    const v2 = fake.land(w.volumeId, { 'skills/x/.git/config': '[core]\n' });
+    const v3 = fake.land(w.volumeId, { 'prompts/a.md': 'A.\n' });
+    await setHead(w.projectId, v3);
+    // The repository becomes the workspace's own; its branch kortix already holds an export that names v2.
+    const tip = tipOf(w.bare);
+    const message = `Config version ${v2}\n\nKortix-Config-Version: ${v2}`;
+    const older = out(root, '-c', 'user.name=Kortix', '-c', 'user.email=noreply@kortix.ai', '--git-dir', w.bare, 'commit-tree', `${tip}^{tree}`, '-p', tip, '-m', message);
+    git(root, '--git-dir', w.bare, 'update-ref', 'refs/heads/kortix', older);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+
+    const listed = await listingsOf(1);
+    expect(log(w.bare, 'kortix', 2).map((c) => trailerOf(c.body))).toEqual([v3, v2]);
+    expect(listed).toEqual([{ route: 'list', path: '/', at: v3 }]);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: 'path_skipped' });
   });
 });

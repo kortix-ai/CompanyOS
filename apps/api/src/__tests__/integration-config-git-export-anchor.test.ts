@@ -7,7 +7,9 @@
  *   export's author: a person's commit or a merged side branch that copies a
  *   trailer never moves it.
  * - A trailer naming a version the volume does not list: the head alone is
- *   exported, as one whole tree.
+ *   exported, as one whole tree. With nothing to export (the volume holds
+ *   only its creation commit), the run is `ok`, pushes nothing and lists no
+ *   version.
  * - A push that reports a failure but landed: `ok`, and no second commit.
  *
  * The workspace validator: `integration-config-git-export-validator.test.ts`.
@@ -77,6 +79,20 @@ describe('the config git export anchor', () => {
     expect(fileAt(w.bare, 'main', 'prompts/b.md').toString()).toBe('B.\n');
     expect(filesAt(w.bare, 'main')).not.toContain('prompts/a.md');
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(4) });
+  });
+
+  test('a trailer naming a version the volume does not list, with nothing to export: ok, nothing pushed, no version listed', async () => {
+    // The volume holds only its creation commit; the branch came from another workspace.
+    const w = await workspace([{}]);
+    const unknown = `vc_${'Z'.repeat(26)}`;
+    const tip = rawPush(w.bare, {}, `Config version ${unknown}\n\nKortix-Config-Version: ${unknown}`, 'noreply@kortix.ai');
+    const seen = fake.reads.length;
+
+    await runConfigGitExportTick(at(10));
+
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', attempts: 0, lastErrorCode: null, lastVersionId: v(0), failedHeadVersionId: null });
+    expect(tipOf(w.bare)).toBe(tip);
+    expect(fake.reads.slice(seen).filter((r) => r.route === 'list')).toEqual([]);
   });
 
   test('a push that reports a failure but landed: ok, and no second commit at the next tick', async () => {

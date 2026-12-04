@@ -30,7 +30,7 @@ import { Icon } from '@/components/ui/icon';
 import type { SessionPromptPart } from '@kortix/sdk';
 import { serializePromptWithPastes, splitPastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
-import { stashComposer, takeComposerStash } from '@/lib/session/composer-stash';
+import { composerStashGeneration, stashComposer, takeComposerStash } from '@/lib/session/composer-stash';
 import { clearComposerDraftIfSent } from '@/stores/composer-draft-store';
 import { planComposerSend } from '@/lib/session/send-plan';
 import { uploadErrorMessage } from '@/lib/session/composer-uploads';
@@ -199,6 +199,7 @@ function SessionChatInputImpl({
   const [initial] = useState(() => splitPastedContent(initialText));
   // Tiles and files this thread's composer held when another thread showed.
   const [stash] = useState(() => (draftKey ? takeComposerStash(draftKey) : null));
+  const [stashGeneration] = useState(composerStashGeneration);
   const [text, setText] = useState(initial.text);
   useComposerDraft(draftKey, text, setText);
   // The rendered text, for handlers that must keep one identity across
@@ -258,6 +259,11 @@ function SessionChatInputImpl({
   const toast = useToast();
   const attachments = useComposerAttachments(projectId, { initialFiles: stash?.files });
   const [preparing, setPreparing] = useState(false);
+  // Picked photos still being scaled down: Send waits for them, as for uploads.
+  const [picking, setPicking] = useState(false);
+  const waiting = preparing || picking;
+  // The text of a send or queue write still in flight, null when none.
+  const inFlightTextRef = useRef<string | null>(null);
   useRecoverPendingPick(attachments.add);
   // A long paste leaves the field as a tile; a send carries it inline.
   // A question's saved input already carries its tiles inline: no tile twice.
@@ -270,14 +276,19 @@ function SessionChatInputImpl({
   // Leaving the thread keeps its tiles and staged files for a return.
   const stagedRef = useRef({ pastes: pasted.pastes, files: attachments.files });
   stagedRef.current = { pastes: pasted.pastes, files: attachments.files };
-  const mountedRef = useRef(true);
+  // A send still in flight when the thread is left counts as sent: its text,
+  // tiles and files are not kept for a return (the send delivers them).
   useEffect(() => {
-    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
-      if (draftKey) stashComposer(draftKey, stagedRef.current);
+      if (!draftKey) return;
+      const submitting = inFlightTextRef.current;
+      if (submitting === null) {
+        stashComposer(draftKey, stagedRef.current, stashGeneration);
+        return;
+      }
+      clearComposerDraftIfSent(draftKey, submitting);
     };
-  }, [draftKey]);
+  }, [draftKey, stashGeneration]);
   // The parent keeps the draft across an unmount (a question card): it gets the tiles inline.
   const emitText = useCallback(
     (t: string) => {
@@ -396,7 +407,7 @@ function SessionChatInputImpl({
     const plan = planComposerSend({
       text: draftWithPastes,
       fileCount,
-      disabled: disabled || preparing,
+      disabled: disabled || waiting,
       isBusy,
       canQueue: Boolean(onEnqueue),
       canAttach,
@@ -478,17 +489,15 @@ function SessionChatInputImpl({
     if (plan === 'queue' && onEnqueue) {
       // Keep the draft on a refused write; server acceptance is the durability boundary.
       try {
+        inFlightTextRef.current = text;
         await onEnqueue(outgoing, options, trackedMentions);
-        if (!mountedRef.current && draftKey) {
-          // Accepted after the user left the thread: the saved draft is this message.
-          clearComposerDraftIfSent(draftKey, text);
-          takeComposerStash(draftKey);
-        }
         setText('');
         pasted.clear();
         mention.reset();
         skill.reset();
-      } catch { /* The queue handler reports the refusal. */ }
+      } catch { /* The queue handler reports the refusal. */ } finally {
+        inFlightTextRef.current = null;
+      }
       return;
     }
 
@@ -505,6 +514,7 @@ function SessionChatInputImpl({
     // With files: wait for every upload, then send their handles. A failed or
     // slow upload keeps the text and the files for another try.
     setPreparing(true);
+    inFlightTextRef.current = text;
     let sent: SendAttachments;
     try {
       sent = await attachments.takeForSend();
@@ -512,6 +522,8 @@ function SessionChatInputImpl({
       toast.error(uploadErrorMessage(err));
       setPreparing(false);
       return;
+    } finally {
+      inFlightTextRef.current = null;
     }
     setPreparing(false);
     setText('');
@@ -520,7 +532,7 @@ function SessionChatInputImpl({
     skill.reset();
     attachments.clearAfterSend();
     onSend(outgoing, options, trackedMentions, { fileParts: sent.fileParts, files: sent.files });
-  }, [text, disabled, preparing, onSend, agent, modelKey, variant, mention, skill, isBusy, onEnqueue, canAttach, modelUnavailable, onConnectModel, toast, slashFilter, filteredCommands, slashIndex, handleSelectCommand, stagedCommand, onCommand, auto, attachments, pasted, draftKey]);
+  }, [text, disabled, waiting, onSend, agent, modelKey, variant, mention, skill, isBusy, onEnqueue, canAttach, modelUnavailable, onConnectModel, toast, slashFilter, filteredCommands, slashIndex, handleSelectCommand, stagedCommand, onCommand, auto, attachments, pasted, draftKey]);
 
   // One submission at a time: two taps inside one frame both read the same
   // draft (the cleared text has not rendered yet), so the second would send
@@ -689,8 +701,8 @@ function SessionChatInputImpl({
             placeholder={stagedCommand ? 'Add details, then send' : placeholder}
             // A paste must reach `handleTextChange` whole: a lower cap cuts it before the tile sees it.
             maxLength={200_000}
-            disabled={disabled || preparing}
-            sending={preparing}
+            disabled={disabled || waiting}
+            sending={waiting}
             allowEmptySend={!!stagedCommand}
             busy={isBusy}
             onStop={onStop}
@@ -734,7 +746,7 @@ function SessionChatInputImpl({
       </View>
 
       {/* Add sheet — Camera · Photos · Files, then Recent files. */}
-      <AttachSheet ref={attachSheetRef} onPick={attachments.add}>
+      <AttachSheet ref={attachSheetRef} onPick={attachments.add} onPreparingChange={setPicking}>
         {attachSheetExtras}
       </AttachSheet>
 

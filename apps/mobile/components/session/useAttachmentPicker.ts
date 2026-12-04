@@ -132,6 +132,8 @@ async function pastedImageFile(): Promise<AttachedFile> {
 export function useAttachmentPicker(
   onPick: (files: AttachedFile[]) => void,
   onCameraDenied: () => void,
+  /** True while picked photos are still being scaled down: Send waits for them. */
+  onPreparingChange?: (preparing: boolean) => void,
 ): (source: AttachSourceId) => void {
   const toast = useToast();
 
@@ -151,7 +153,12 @@ export function useAttachmentPicker(
           }
           const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
           if (result.canceled) return;
-          onPick([imageAssetToFile(await downscaleImageAsset(result.assets[0]), `photo_${Date.now()}.jpg`)]);
+          onPreparingChange?.(true);
+          try {
+            onPick([imageAssetToFile(await downscaleImageAsset(result.assets[0]), `photo_${Date.now()}.jpg`)]);
+          } finally {
+            onPreparingChange?.(false);
+          }
           return;
         }
 
@@ -164,7 +171,12 @@ export function useAttachmentPicker(
           if (result.canceled) return;
           // One decode at a time: a batch of full-size photos decoded at once
           // can exhaust native memory. Each tile shows as its photo is ready.
-          for (const asset of result.assets) onPick([imageAssetToFile(await downscaleImageAsset(asset))]);
+          onPreparingChange?.(true);
+          try {
+            for (const asset of result.assets) onPick([imageAssetToFile(await downscaleImageAsset(asset))]);
+          } finally {
+            onPreparingChange?.(false);
+          }
           return;
         }
 
@@ -180,6 +192,6 @@ export function useAttachmentPicker(
       // simulator) or when another picker is still open.
       run().catch(() => toast.error(OPEN_FAILED[source]));
     },
-    [onPick, onCameraDenied, toast],
+    [onPick, onCameraDenied, onPreparingChange, toast],
   );
 }

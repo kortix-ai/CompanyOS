@@ -70,7 +70,8 @@ import { agentRunsProgram, isModelUnavailable } from '@/lib/session/composer-mod
 import { offeredModelCount } from '@/lib/session/model-picker';
 import type { SubAgentRelation } from '@/lib/session/sub-agents';
 import { anchorChangeRequests, sessionChangeRequests } from '@/lib/session/session-change-requests';
-import { useReviewItems } from '@/lib/review/use-review';
+import { useQueryClient } from '@tanstack/react-query';
+import { reviewKeys, useReviewItems } from '@/lib/review/use-review';
 import type { ProjectSession } from '@/lib/projects/projects-client';
 import { haptics } from '@/lib/haptics';
 import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
@@ -1235,23 +1236,30 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // list to this session's changes (KRTX-2316). Only the agent opens a change
   // mid-session, so the 8 s poll runs only while a turn runs, and one read
   // after the turn ends catches a change opened in its last step.
-  const { data: reviewItems, refetch: refetchReviewItems, isFetching: reviewFetching } = useReviewItems(projectId ?? null, {
-    query: { sessionId: projectSessionId, kind: 'change', limit: SESSION_CHANGES_LIMIT },
+  const reviewQuery = useMemo(
+    () => ({ sessionId: projectSessionId, kind: 'change' as const, limit: SESSION_CHANGES_LIMIT }),
+    [projectSessionId],
+  );
+  const { data: reviewItems } = useReviewItems(projectId ?? null, {
+    query: reviewQuery,
     enabled: Boolean(projectSessionId),
     poll: isBusy,
   });
+  const queryClient = useQueryClient();
   const reviewWasBusyRef = useRef(isBusy);
-  const reviewFetchingRef = useRef(reviewFetching);
-  reviewFetchingRef.current = reviewFetching;
   useEffect(() => {
     const wasBusy = reviewWasBusyRef.current;
     reviewWasBusyRef.current = isBusy;
     if (!wasBusy || isBusy || !projectSessionId) return;
-    // A read already in flight began before the turn ended (a first read
-    // joins it rather than restarting): read once more after it.
-    const inFlight = reviewFetchingRef.current;
-    void refetchReviewItems().then(() => (inFlight ? refetchReviewItems() : undefined));
-  }, [isBusy, projectSessionId, refetchReviewItems]);
+    // Bound to this thread's key: a swap to another thread does not move it.
+    // A read already in flight began before the turn ended, so it is awaited
+    // (not joined as the final read) and one more read follows it.
+    const filters = { queryKey: reviewKeys.pages(projectId ?? null, reviewQuery), exact: true };
+    const inFlight = queryClient.isFetching(filters) > 0;
+    void queryClient
+      .refetchQueries(filters, { cancelRefetch: false })
+      .then(() => (inFlight ? queryClient.refetchQueries(filters, { cancelRefetch: false }) : undefined));
+  }, [isBusy, projectId, projectSessionId, queryClient, reviewQuery]);
   const sessionChanges = useMemo(
     () => sessionChangeRequests(reviewItems, projectSessionId),
     [reviewItems, projectSessionId],
@@ -2797,10 +2805,11 @@ function QueuePanel({
     <View className="mb-2 overflow-hidden rounded-xl bg-secondary">
       <Button
         variant="ghost"
+        size="lg"
         onPress={onToggle}
         accessibilityState={{ expanded }}
         accessibilityLabel={`${headerLabel}. ${expanded ? 'Hide' : 'Show'} queued messages`}
-        className="h-auto min-h-11 w-full flex-row items-center justify-start gap-2 rounded-none py-2.5 pl-3 pr-4 active:opacity-70"
+        className="w-full justify-start rounded-none pl-3 pr-4"
       >
         <Text variant="small" className="leading-5">
           {headerLabel}

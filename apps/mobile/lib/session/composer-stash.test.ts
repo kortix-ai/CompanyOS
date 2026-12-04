@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { clearComposerStashes, stashComposer, takeComposerStash } from './composer-stash';
+import { clearComposerStashes, composerStashGeneration, stashComposer, takeComposerStash } from './composer-stash';
 
 const paste = { id: 'p1', text: 'long text' } as never;
 const file = { uri: 'file:///a.jpg', name: 'a.jpg', mimeType: 'image/jpeg' } as never;
@@ -16,6 +16,13 @@ describe('composer stash', () => {
     stashComposer('session:b', { pastes: [paste], files: [] });
     stashComposer('session:b', { pastes: [], files: [] });
     expect(takeComposerStash('session:b')).toBeNull();
+  });
+
+  test('a composer mounted before a sign-out cannot stash after it', () => {
+    const mountedIn = composerStashGeneration();
+    clearComposerStashes();
+    stashComposer('session:d', { pastes: [paste], files: [] }, mountedIn);
+    expect(takeComposerStash('session:d')).toBeNull();
   });
 
   test('sign-out clears every stash', () => {

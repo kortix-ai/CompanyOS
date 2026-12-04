@@ -59,13 +59,15 @@ export interface AttachSheetRef extends SheetRef {
 
 export interface AttachSheetProps {
   onPick: (files: AttachedFile[]) => void;
+  /** True while picked photos are still being scaled down (`useAttachmentPicker`). */
+  onPreparingChange?: (preparing: boolean) => void;
   /** More blocks under the tiles. */
   children?: React.ReactNode;
 }
 
 /** Memoized: the composer around it re-renders on every keystroke and passes stable props. */
 export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachSheetProps>(
-  ({ onPick, children }, ref) => {
+  ({ onPick, onPreparingChange, children }, ref) => {
     const sheetRef = React.useRef<SheetRef>(null);
     const { deferAfterClose, takeAfterClose, clearAfterClose } = useCloseThen();
     const insets = useSafeAreaInsets();
@@ -73,7 +75,7 @@ export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachShe
     const [canPaste, setCanPaste] = React.useState(false);
 
     const showCameraDenied = React.useCallback(() => setCameraDenied(true), []);
-    const openSource = useAttachmentPicker(onPick, showCameraDenied);
+    const openSource = useAttachmentPicker(onPick, showCameraDenied, onPreparingChange);
 
     const closeThen = React.useCallback(
       (action: () => void) => {

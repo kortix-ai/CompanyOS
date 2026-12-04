@@ -1055,8 +1055,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     }
     const visible = visibleKeysRef.current;
     const rows = itemsRef.current;
-    // Wait for the list to have rows and to know which of them show.
-    if (!visible || visible.size === 0 || rows.length === 0) return;
+    // Wait for the list to have rows and to report which of them show (none
+    // when Needs you fills the screen).
+    if (!visible || rows.length === 0) return;
     const rootIndex = (id: string | null) =>
       id ? rows.findIndex((item) => item.kind === 'root' && item.session.session_id === id) : -1;
     let index = rootIndex(active);

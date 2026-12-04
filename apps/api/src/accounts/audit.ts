@@ -51,6 +51,7 @@ import type { Context } from 'hono';
 import type { AppEnv } from '../types';
 import { buildFilters } from './audit-filters';
 import { auditIam, requireEntitlement } from './iam/http-helpers';
+import { encodeCsvField } from '../shared/csv-field';
 import { readJsonObject } from '../shared/http-body';
 import { accountIdParam } from '../shared/route-params';
 
@@ -383,15 +384,15 @@ auditRouter.openapi(
 
 const EXPORT_MAX = 10_000;
 
-function csvEscape(value: unknown): string {
+/**
+ * One audit field as a CSV cell (`encodeCsvField`): a number stays a number,
+ * any other value is text, quoted when it needs it, and text a spreadsheet
+ * would run as a formula (`=`, `+`, `-`, `@`) is written as inert text.
+ * `user_agent` and `correlation_id` are request headers.
+ */
+function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '';
-  let s = typeof value === 'string' ? value : JSON.stringify(value);
-  // Quote any field that contains a delimiter, quote, or newline. Quoting
-  // rule: wrap in quotes and double internal quotes (RFC 4180).
-  if (/[",\n\r]/.test(s)) {
-    s = `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
+  return encodeCsvField(typeof value === 'number' || typeof value === 'string' ? value : JSON.stringify(value));
 }
 
 const CSV_HEADERS = [
@@ -593,7 +594,7 @@ auditRouter.openapi(
     for (const r of rows) {
       const event = serializeAuditEvent(r);
       lines.push(
-        CSV_HEADERS.map((header) => csvEscape(event[header as keyof typeof event])).join(','),
+        CSV_HEADERS.map((header) => csvCell(event[header as keyof typeof event])).join(','),
       );
     }
     return new Response(lines.join('\n'), {

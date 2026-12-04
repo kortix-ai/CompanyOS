@@ -7,17 +7,17 @@
 // regions offered, and whether the region can still change. The row is absent
 // while the deployment offers one region: there is nothing to choose.
 //
-// The region changes until the workspace has Files or sessions. After that
-// the select stays disabled and "Contact us" opens an email to support, who
-// move the Files (apps/api/scripts/move-drives-region.ts), like the EU data
-// boundary's `files_region` blocker. With the boundary on, the row reads
-// Europe and says why.
+// The region changes until the first session starts or the first file is
+// written to the Drive (reads never lock it). After that the row shows the
+// region as text, not a disabled select, and its description says why, with
+// an inline link that emails support, who move the Files
+// (apps/api/scripts/move-drives-region.ts). With the EU data boundary on, the
+// row reads Europe and says why. A member who may not change it sees text too.
 
 import { getWorkspaceRegion, setWorkspaceRegion, type WorkspaceRegion, type WorkspaceRegionId } from '@kortix/sdk';
 import { contract } from '@kortix/sdk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Button } from '../../primitives/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { SettingsRow } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -59,36 +59,47 @@ export function WorkspaceRegionRow({ workspaceId, canManage }: { workspaceId: st
 
   if (!view || view.regions.length < 2) return null;
 
+  const editable = canManage && view.can_change;
   const description =
-    view.locked_by === 'data_boundary'
-      ? t('regionLockedBoundary')
-      : view.locked_by === 'in_use'
-        ? t('regionLockedInUse')
-        : t('regionDescription');
+    view.locked_by === 'data_boundary' ? (
+      t('regionLockedBoundary')
+    ) : view.locked_by === 'in_use' ? (
+      <>
+        {t('regionLockedInUse')}{' '}
+        {canManage ? (
+          <a href={moveRegionEmail(workspaceId)} className="text-foreground underline-offset-4 hover:underline">
+            {t('regionMove')}
+          </a>
+        ) : null}
+      </>
+    ) : (
+      t('regionDescription')
+    );
 
   return (
     <SettingsRow label={t('region')} description={description}>
-      {view.locked_by === 'in_use' && canManage ? (
-        <Button variant="outline" asChild>
-          <a href={moveRegionEmail(workspaceId)}>{t('regionMove')}</a>
-        </Button>
-      ) : null}
-      <Select
-        value={view.region}
-        onValueChange={(value) => mutation.mutate(value as WorkspaceRegionId)}
-        disabled={!canManage || !view.can_change || mutation.isPending}
-      >
-        <SelectTrigger aria-label={t('region')} className="w-48" data-testid="workspace-region-select">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="end">
-          {view.regions.map((region) => (
-            <SelectItem key={region.id} value={region.id}>
-              {regionName(region.id)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {editable ? (
+        <Select
+          value={view.region}
+          onValueChange={(value) => mutation.mutate(value as WorkspaceRegionId)}
+          disabled={mutation.isPending}
+        >
+          <SelectTrigger aria-label={t('region')} className="w-48" data-testid="workspace-region-select">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="end">
+            {view.regions.map((region) => (
+              <SelectItem key={region.id} value={region.id}>
+                {regionName(region.id)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : (
+        <span className="text-foreground text-sm" data-testid="workspace-region-value">
+          {regionName(view.region)}
+        </span>
+      )}
     </SettingsRow>
   );
 }

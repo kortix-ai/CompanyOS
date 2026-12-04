@@ -834,10 +834,10 @@
       "name": "Workspace name",
       "nameDescription": "Shown in the workspace switcher.",
       "region": "Region",
-      "regionDescription": "Where Files and sessions run. Fixed once the workspace has data.",
-      "regionLockedInUse": "Fixed now that the workspace has Files or sessions.",
+      "regionDescription": "Where Files and sessions run. Fixed after the first session or file.",
+      "regionLockedInUse": "Fixed since the first session or file.",
       "regionLockedBoundary": "The EU data boundary keeps this workspace in Europe.",
-      "regionMove": "Contact us to move it",
+      "regionMove": "Contact support to move it.",
       "regionEu": "Europe",
       "regionUs": "United States",
       "regionSaved": "Region set to {region}",
@@ -27669,7 +27669,7 @@
       "euDataBoundary": "Keep this workspace's data in the EU",
       "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio connectors are off. You can change this later in Workspace settings → General.",
       "region": "Region",
-      "regionHint": "Where its Files and sessions run. You can change it until the first session."
+      "regionHint": "Where its Files and sessions run. You can change it until the first session or file."
     },
     "settings": {
       "title": "Workspace settings",

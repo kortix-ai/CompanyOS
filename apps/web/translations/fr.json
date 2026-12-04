@@ -1014,10 +1014,10 @@
       "name": "Nom de l’espace de travail",
       "nameDescription": "Affiché dans le sélecteur et partout où cet espace de travail est répertorié.",
       "region": "Région",
-      "regionDescription": "Où s’exécutent fichiers et sessions. Fixée dès que le workspace contient des données.",
-      "regionLockedInUse": "Fixée : le workspace a déjà des fichiers ou des sessions.",
+      "regionDescription": "Où s’exécutent fichiers et sessions. Fixée après la première session ou le premier fichier.",
+      "regionLockedInUse": "Fixée depuis la première session ou le premier fichier.",
       "regionLockedBoundary": "La frontière de données UE garde ce workspace en Europe.",
-      "regionMove": "Contactez-nous pour le déplacer",
+      "regionMove": "Contactez le support pour la déplacer.",
       "regionEu": "Europe",
       "regionUs": "États-Unis",
       "regionSaved": "Région définie sur {region}",
@@ -27669,7 +27669,7 @@
       "euDataBoundary": "Garder les données de ce workspace dans l'UE",
       "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio sont désactivés. Vous pouvez changer cela plus tard dans Paramètres de l'espace de travail → Général.",
       "region": "Région",
-      "regionHint": "Où s’exécutent ses fichiers et sessions. Modifiable jusqu’à la première session."
+      "regionHint": "Où s’exécutent ses fichiers et sessions. Modifiable jusqu’à la première session ou le premier fichier."
     },
     "settings": {
       "title": "Paramètres de l'espace de travail",

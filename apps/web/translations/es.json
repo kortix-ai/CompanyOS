@@ -1014,10 +1014,10 @@
       "name": "Nombre del espacio de trabajo",
       "nameDescription": "Se muestra en el selector de espacios de trabajo y en cualquier lugar donde aparezca este espacio de trabajo.",
       "region": "Región",
-      "regionDescription": "Dónde se ejecutan archivos y sesiones. Fija cuando el workspace tiene datos.",
-      "regionLockedInUse": "Fija: el workspace ya tiene archivos o sesiones.",
+      "regionDescription": "Dónde se ejecutan archivos y sesiones. Fija tras la primera sesión o archivo.",
+      "regionLockedInUse": "Fija desde la primera sesión o archivo.",
       "regionLockedBoundary": "El límite de datos de la UE mantiene este workspace en Europa.",
-      "regionMove": "Contáctanos para moverlo",
+      "regionMove": "Contacta con soporte para moverla.",
       "regionEu": "Europa",
       "regionUs": "Estados Unidos",
       "regionSaved": "Región cambiada a {region}",
@@ -27669,7 +27669,7 @@
       "euDataBoundary": "Mantener los datos de este workspace en la UE",
       "euDataBoundaryHint": "Las sandboxes y los archivos se quedan en la UE. Los conectores de Composio están desactivados. Puedes cambiarlo más tarde en Configuración del espacio de trabajo → General.",
       "region": "Región",
-      "regionHint": "Dónde se ejecutan sus archivos y sesiones. Se puede cambiar hasta la primera sesión."
+      "regionHint": "Dónde se ejecutan sus archivos y sesiones. Se puede cambiar hasta la primera sesión o archivo."
     },
     "settings": {
       "title": "Configuración del espacio de trabajo",

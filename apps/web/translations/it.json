@@ -1014,10 +1014,10 @@
       "name": "Nome dello workspace",
       "nameDescription": "Mostrato nel selettore e ovunque sia elencato questo workspace.",
       "region": "Regione",
-      "regionDescription": "Dove vengono eseguiti file e sessioni. Fissa quando lo workspace ha dati.",
-      "regionLockedInUse": "Fissa: lo workspace ha già file o sessioni.",
+      "regionDescription": "Dove vengono eseguiti file e sessioni. Fissa dopo la prima sessione o il primo file.",
+      "regionLockedInUse": "Fissa dalla prima sessione o dal primo file.",
       "regionLockedBoundary": "Il confine dei dati UE mantiene questo workspace in Europa.",
-      "regionMove": "Contattaci per spostarlo",
+      "regionMove": "Contatta il supporto per spostarla.",
       "regionEu": "Europa",
       "regionUs": "Stati Uniti",
       "regionSaved": "Regione impostata su {region}",
@@ -27669,7 +27669,7 @@
       "euDataBoundary": "Mantieni i dati di questo workspace nell'UE",
       "euDataBoundaryHint": "Sandbox e file restano nell'UE. I connettori Composio sono disattivati. Puoi cambiarlo più tardi in Impostazioni del workspace → Generale.",
       "region": "Regione",
-      "regionHint": "Dove vengono eseguiti file e sessioni. Modificabile fino alla prima sessione."
+      "regionHint": "Dove vengono eseguiti file e sessioni. Modificabile fino alla prima sessione o al primo file."
     },
     "settings": {
       "title": "Impostazioni del workspace",

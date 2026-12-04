@@ -12,8 +12,8 @@ updated: 2026-12-04
 "In the future EU/US region should dictate also the API server & DB … have
 proper region boundaries. Today we are EU first, with US services opt-in for
 highly critical data like sandboxes and volumes. Switching between regions is
-always tricky." (The message was cut off after "but red"; ask Marko for the
-rest before planning.)
+always tricky." Follow-up (same day): "i mean ensure better ux/ui": a
+region move must be a designed product flow, not a support email.
 
 ## What exists today
 
@@ -51,7 +51,7 @@ rest before planning.)
 
 ## How to pick it up
 
-1. Get the rest of Marko's message and his answers to D1, D2 and D6.
+1. Get Marko's answers to D1, D2 and D6.
 2. Read `work/eu-data-boundary/README.md` (what "in the EU" covers today) and
    `infra/GITOPS.md` (deployments, regions).
 3. Inventory every table and store by D4 before any design.

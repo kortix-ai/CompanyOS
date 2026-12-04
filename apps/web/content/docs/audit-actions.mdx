@@ -210,23 +210,23 @@ One table per domain. The route column shows the method and route template. `any
 
 | Action | Title | Route |
 | --- | --- | --- |
-| `bot.archive` | Archived a bot | `POST /v1/workspaces/:workspaceId/bots/:botId/archive` (also `POST /v1/projects/:workspaceId/bots/:botId/archive`) |
-| `bot.channel.add` | Added a bot to a channel | `PUT /v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId` (also `PUT /v1/projects/:workspaceId/bots/:botId/channels/:spaceId`) |
-| `bot.channel.list` | Listed a bot's channels | `GET /v1/workspaces/:workspaceId/bots/:botId/channels` (also `GET /v1/projects/:workspaceId/bots/:botId/channels`) |
-| `bot.channel.remove` | Removed a bot from a channel | `DELETE /v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId` (also `DELETE /v1/projects/:workspaceId/bots/:botId/channels/:spaceId`) |
-| `bot.chat.send` | Sent a message to a bot | `POST /v1/workspaces/:workspaceId/bots/:botId/chat` (also `POST /v1/projects/:workspaceId/bots/:botId/chat`) |
-| `bot.create` | Created a bot | `POST /v1/workspaces/:workspaceId/bots` (also `POST /v1/projects/:workspaceId/bots`) |
-| `bot.inbox.create` | Added an item to a bot's inbox | `POST /v1/workspaces/:workspaceId/bots/:botId/inbox` (also `POST /v1/projects/:workspaceId/bots/:botId/inbox`) |
-| `bot.inbox.list` | Listed a bot's inbox | `GET /v1/workspaces/:workspaceId/bots/:botId/inbox` (also `GET /v1/projects/:workspaceId/bots/:botId/inbox`) |
-| `bot.inbox.resolve` | Resolved a bot inbox item | `POST /v1/workspaces/:workspaceId/bots/:botId/inbox/:itemId/resolve` (also `POST /v1/projects/:workspaceId/bots/:botId/inbox/:itemId/resolve`) |
-| `bot.list` | Listed bots | `GET /v1/workspaces/:workspaceId/bots` (also `GET /v1/projects/:workspaceId/bots`) |
-| `bot.member.add` | Added a member to a bot | `PUT /v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId` (also `PUT /v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId`) |
-| `bot.member.list` | Listed a bot's members | `GET /v1/workspaces/:workspaceId/bots/:botId/members` (also `GET /v1/projects/:workspaceId/bots/:botId/members`) |
-| `bot.member.remove` | Removed a member from a bot | `DELETE /v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId` (also `DELETE /v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId`) |
-| `bot.read` | Viewed a bot | `GET /v1/workspaces/:workspaceId/bots/:botId` (also `GET /v1/projects/:workspaceId/bots/:botId`) |
-| `bot.run.list` | Listed a bot's runs | `GET /v1/workspaces/:workspaceId/bots/:botId/runs` (also `GET /v1/projects/:workspaceId/bots/:botId/runs`) |
-| `bot.unarchive` | Restored an archived bot | `POST /v1/workspaces/:workspaceId/bots/:botId/unarchive` (also `POST /v1/projects/:workspaceId/bots/:botId/unarchive`) |
-| `bot.update` | Updated a bot | `PATCH /v1/workspaces/:workspaceId/bots/:botId` (also `PATCH /v1/projects/:workspaceId/bots/:botId`) |
+| `bot.archive` | Archived Bot | `POST /v1/workspaces/:workspaceId/bots/:botId/archive` (also `POST /v1/projects/:workspaceId/bots/:botId/archive`) |
+| `bot.channel.add` | Added Bot channel | `PUT /v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId` (also `PUT /v1/projects/:workspaceId/bots/:botId/channels/:spaceId`) |
+| `bot.channel.list` | Listed Bot channels | `GET /v1/workspaces/:workspaceId/bots/:botId/channels` (also `GET /v1/projects/:workspaceId/bots/:botId/channels`) |
+| `bot.channel.remove` | Removed Bot channel | `DELETE /v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId` (also `DELETE /v1/projects/:workspaceId/bots/:botId/channels/:spaceId`) |
+| `bot.chat` | Started Bot chat | `POST /v1/workspaces/:workspaceId/bots/:botId/chat` (also `POST /v1/projects/:workspaceId/bots/:botId/chat`) |
+| `bot.create` | Created Bot | `POST /v1/workspaces/:workspaceId/bots` (also `POST /v1/projects/:workspaceId/bots`) |
+| `bot.inbox.create` | Created Bot inbox item | `POST /v1/workspaces/:workspaceId/bots/:botId/inbox` (also `POST /v1/projects/:workspaceId/bots/:botId/inbox`) |
+| `bot.inbox.list` | Listed Bot inbox | `GET /v1/workspaces/:workspaceId/bots/:botId/inbox` (also `GET /v1/projects/:workspaceId/bots/:botId/inbox`) |
+| `bot.inbox.resolve` | Resolved Bot inbox item | `POST /v1/workspaces/:workspaceId/bots/:botId/inbox/:itemId/resolve` (also `POST /v1/projects/:workspaceId/bots/:botId/inbox/:itemId/resolve`) |
+| `bot.list` | Listed Bots | `GET /v1/workspaces/:workspaceId/bots` (also `GET /v1/projects/:workspaceId/bots`) |
+| `bot.member.add` | Added Bot member | `PUT /v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId` (also `PUT /v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId`) |
+| `bot.member.list` | Listed Bot members | `GET /v1/workspaces/:workspaceId/bots/:botId/members` (also `GET /v1/projects/:workspaceId/bots/:botId/members`) |
+| `bot.member.remove` | Removed Bot member | `DELETE /v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId` (also `DELETE /v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId`) |
+| `bot.read` | Viewed Bot | `GET /v1/workspaces/:workspaceId/bots/:botId` (also `GET /v1/projects/:workspaceId/bots/:botId`) |
+| `bot.run.list` | Listed Bot runs | `GET /v1/workspaces/:workspaceId/bots/:botId/runs` (also `GET /v1/projects/:workspaceId/bots/:botId/runs`) |
+| `bot.unarchive` | Unarchived Bot | `POST /v1/workspaces/:workspaceId/bots/:botId/unarchive` (also `POST /v1/projects/:workspaceId/bots/:botId/unarchive`) |
+| `bot.update` | Updated Bot | `PATCH /v1/workspaces/:workspaceId/bots/:botId` (also `PATCH /v1/projects/:workspaceId/bots/:botId`) |
 
 ### `capture.`
 

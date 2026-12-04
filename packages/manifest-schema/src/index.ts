@@ -1576,6 +1576,10 @@ export interface TriggerAgentContext {
 /** The longest static `run.payload` of an agent run, as JSON. Same cap as an App target's payload. */
 const TRIGGER_RUN_PAYLOAD_MAX_BYTES = 64 * 1024;
 
+export function isTriggerCapacityChain(model: unknown, chain: unknown): chain is string[] {
+  return typeof model === 'string' && ['claude-agent/opus', 'claude-agent/sonnet'].includes(model) && Array.isArray(chain) && ((chain.length === 1 && chain[0] === 'codex/gpt-6.1-sol') || (chain.length === 2 && chain[0] === 'claude-agent/sonnet' && chain[1] === 'codex/gpt-6.1-sol'));
+}
+
 export function validateTriggers(rawNode: unknown, path: string, issues: ManifestIssue[], agents?: TriggerAgentContext): void {
   if (rawNode == null) return;
   if (Array.isArray(rawNode)) rawNode.forEach((entry, i) => { if (isTable(entry)) validateOnRunShape(entry, `${path}[${i}]`, issues); });
@@ -1804,7 +1808,7 @@ export function validateTriggers(rawNode: unknown, path: string, issues: Manifes
     validateTriggerTarget(entry, where, type, issues);
     if (entry.capacity_fallback_models !== undefined) {
       const chain = entry.capacity_fallback_models;
-      if (typeof entry.model !== 'string' || !['claude-agent/opus', 'claude-agent/sonnet'].includes(entry.model) || !Array.isArray(chain) || !((chain.length === 1 && chain[0] === 'codex/gpt-6.1-sol') || (chain.length === 2 && chain[0] === 'claude-agent/sonnet' && chain[1] === 'codex/gpt-6.1-sol'))) issues.push({path: `${where}.capacity_fallback_models`, message: 'requires explicit Claude model and Sonnet/Sol or Sol chain', severity: 'error'});
+      if (!isTriggerCapacityChain(entry.model, chain)) issues.push({path: `${where}.capacity_fallback_models`, message: 'requires explicit Claude model and Sonnet/Sol or Sol chain', severity: 'error'});
     }
     if (entry.every !== undefined) {
       if (type !== 'cron') issues.push({ path: `${where}.every`, message: `is only valid on a cron trigger (type is "${type}").`, severity: 'error' });

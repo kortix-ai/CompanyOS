@@ -159,6 +159,75 @@ describe('migration-order guard', () => {
       expect(push(add('20261204190000000_future_on_dev.sql'), 'refs/heads/stage-fix/x', NOW).status).toBe(0);
     });
 
+    // Pinned clocks. Each case pins one branch of the date arithmetic: January and
+    // February (the `m <= 2` year shift), a leap day, the month offset, the
+    // seconds term, and the exact slack boundary.
+    const at = (iso: string) => String(Date.parse(iso) / 1000);
+    const cases: [string, string, string, number][] = [
+      ['leap day, +599 s', '2028-02-29T12:00:00Z', '20280229120959000', 0],
+      ['leap day, +601 s', '2028-02-29T12:00:00Z', '20280229121001000', 1],
+      ['January, +601 s', '2027-01-01T00:00:00Z', '20270101001001000', 1],
+      ['January, +599 s', '2027-01-01T00:00:00Z', '20270101000959000', 0],
+      ['February, +1 day', '2027-02-14T12:00:00Z', '20270215120000000', 1],
+      ['March after a leap day, +600 s', '2028-03-01T00:00:00Z', '20280301001000000', 0],
+      ['exactly +600 s', '2026-12-04T14:00:00Z', '20261204141000000', 0],
+      ['exactly +601 s', '2026-12-04T14:00:00Z', '20261204141001000', 1],
+      ['seconds in NOW and stamp, +600 s', '2026-12-04T14:00:59Z', '20261204141059000', 0],
+      ['+601 s with seconds in the stamp', '2026-12-04T14:00:59Z', '20261204141100000', 1],
+    ];
+    for (const [name, nowIso, stamp, status] of cases) {
+      it(`pinned clock: ${name}`, () => {
+        const { add, push } = repo();
+        expect(push(add(`${stamp}_pinned.sql`), undefined, at(nowIso)).status).toBe(status);
+      });
+    }
+
+    it('rounds the minutes up: +601 s prints 11 min, never 10 min', () => {
+      const { add, push } = repo();
+      const r = push(add('20261204141001000_round.sql'), undefined, NOW);
+      expect(r.stderr).toContain('0 h 11 min ahead');
+      expect(r.stderr).not.toContain('10 min ahead');
+    });
+
+    it('tells the developer to wait, not to re-stamp, while dev\'s newest is ahead of UTC', () => {
+      // The 2026-12-04 state: dev holds a 19:00 UTC stamp at 14:00 UTC.
+      const { add, push, git } = repo();
+      const base = git('rev-parse', 'HEAD').stdout.trim();
+      git('switch', '-q', 'dev');
+      git('update-ref', 'refs/remotes/origin/dev', add('20261204190000000_future_on_dev.sql'));
+      git('switch', '-q', '-c', 'next', base);
+      const r = push(add('20261204140000000_fresh_date_u.sql'), undefined, NOW);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('sort before origin/dev');
+      expect(r.stderr).toContain('Wait until 2026-12-04 19:00 UTC');
+      expect(r.stderr).not.toContain('Rename each to a fresh timestamp');
+    });
+
+    it('keeps the rename advice while dev\'s newest is not ahead of UTC', () => {
+      const { add, push } = repo();
+      const r = push(add('20261006182246238_old.sql'), undefined, NOW);
+      expect(r.stderr).toContain('Rename each to a fresh timestamp');
+      expect(r.stderr).not.toContain('Wait until');
+    });
+
+    it('refuses with "could not compute" when awk fails, never a wrong "0 h 0 min ahead"', () => {
+      const { add, push } = repo();
+      const sha = add('20261204141100000_awk_down.sql');
+      const bin = mkdtempSync(join(tmpdir(), 'migration-order-bin-'));
+      writeFileSync(join(bin, 'awk'), '#!/bin/sh\nexit 3\n', { mode: 0o755 });
+      const saved = process.env.PATH;
+      process.env.PATH = `${bin}:${saved}`;
+      try {
+        const r = push(sha, undefined, NOW);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('could not compute');
+        expect(r.stderr).toContain(`${DIR}/20261204141100000_awk_down.sql`);
+        expect(r.stderr).not.toContain('0 h 0 min');
+      } finally {
+        process.env.PATH = saved;
+      }
+    });
+
     it('reads the real clock when MIGRATION_ORDER_NOW is unset', () => {
       const { add, push } = repo();
       expect(push(add('20991231235959000_far_future.sql')).status).toBe(1);

@@ -365,16 +365,23 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // KRTX-2418: the viewer's pinned sessions, any starter and any depth (a pin
   // is the viewer's choice), above the three sections.
   const pinned = useProjectSessionsPaged(projectId, { poll: false, view: 'pinned', limit: SIDE_SECTION_PAGE_SIZE });
-  // Shared and Automated load always, one small page each: a section shows
-  // only when it has a row, so the drawer must know whether it has one.
+  // Shared and Automated load one small page each from the drawer's first
+  // open on, and stay loaded: a section shows only when it has a row, so the
+  // open drawer must know whether it has one. Closed, nothing shows them, so
+  // opening a project does not wait on them. Pinned and the viewer's own list
+  // load at once: the open drawer renders no section until both answer.
+  const [sidesWanted, setSidesWanted] = useState(open);
+  if (open && !sidesWanted) setSidesWanted(true);
   const shared = useProjectSessionsPaged(projectId, {
     poll: false,
+    enabled: sidesWanted,
     parent: 'root',
     startedBy: 'others',
     limit: SIDE_SECTION_PAGE_SIZE,
   });
   const automated = useProjectSessionsPaged(projectId, {
     poll: false,
+    enabled: sidesWanted,
     parent: 'root',
     startedBy: 'automated',
     limit: SIDE_SECTION_PAGE_SIZE,
@@ -411,8 +418,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     await Promise.all([
       refetchMine(),
       refetchPinned(),
-      refetchShared(),
-      refetchAutomated(),
+      // Joins the first open's fetch, still running, instead of restarting it.
+      refetchShared({ cancelRefetch: false }),
+      refetchAutomated({ cancelRefetch: false }),
     ]);
   }, [refetchMine, refetchPinned, refetchShared, refetchAutomated]);
   // Sessions that wait on the user, newest wait first: their own group above

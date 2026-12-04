@@ -1,0 +1,43 @@
+/**
+ * Session links (`kortix.com/workspaces/<projectId>/sessions/<sessionId>`).
+ *
+ * The web page of a session (`sessionWebUrl` in `lib/kortix-web.ts`) is
+ * claimed as a universal link (the web AASA file, Android `intentFilters`).
+ * The web workspace id is the project id, so `app/+native-intent.ts` opens
+ * the link like a tapped push notification: the project, then the session.
+ *
+ * Pure: no React Native imports, so bun tests run it directly.
+ */
+import { KORTIX_LINK_HOSTS, URL_PARTS } from '@/lib/share-link';
+
+/** `/workspaces/<projectId>/sessions/<sessionId>`, optional trailing slash. */
+const SESSION_PATH = /^\/workspaces\/([^/]+)\/sessions\/([^/]+)\/?$/;
+
+export interface SessionLink {
+  projectId: string;
+  sessionId: string;
+}
+
+/** The project and session in a session link, or null for any other URL. */
+export function sessionLinkFromUrl(url: string): SessionLink | null {
+  const match = URL_PARTS.exec(url.trim());
+  if (!match) return null;
+  const scheme = match[1].toLowerCase();
+  const authority = match[2].toLowerCase();
+  let path = match[3];
+  if (scheme === 'https') {
+    if (!KORTIX_LINK_HOSTS.has(authority)) return null;
+  } else if (scheme === 'kortix') {
+    if (authority === 'workspaces') path = `/workspaces${path}`;
+    else if (authority !== '') return null;
+  } else {
+    return null;
+  }
+  const parts = SESSION_PATH.exec(path);
+  if (!parts) return null;
+  try {
+    return { projectId: decodeURIComponent(parts[1]), sessionId: decodeURIComponent(parts[2]) };
+  } catch {
+    return null;
+  }
+}

@@ -544,8 +544,9 @@ export function registerProjectAuditRoutes(): void {
         conditions.push(buildAuditCursorCondition(cursor, loaded.row.accountId, 'descending'));
       }
       const reader = { userId: loaded.userId, bound: callerKortixSessionId(c), agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false };
-      // `project.members.manage` was asserted above.
-      const managesProject = async () => true;
+      // `project.members.manage` was asserted above, for this project only. A row of
+      // this project can name a session of another one: no standing is assumed there.
+      const managesProject = async (id: string) => id === projectId;
       // With `q`, rows of sessions closed to the reader are left out in the query, so the page and
       // `next_cursor` count only rows the reader is shown.
       const searchOpen = q

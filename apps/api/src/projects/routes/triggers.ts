@@ -4,6 +4,7 @@ import type { Context } from 'hono';
 import { projectTriggerRuntime } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { mutateManifestWithRetry } from '../../connectors/manifest-mutation';
+import { requestConfigWriter } from '../../middleware/config-writer';
 import { addedManifestErrors, manifestIssueSummary } from '../manifest-io';
 import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -30,6 +31,7 @@ import {
 import { guardSession } from '../lib/http-session-access';
 import { patchNeedsSourceCheck, triggerSourceProblem } from '../lib/trigger-source-access';
 import { withProjectGitAuth } from '../lib/git';
+import { servedConfigVolumeHead } from '../lib/config-volume-head';
 import { resolveSessionAgentName } from '../lib/session-create';
 import { requestAuditContext } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
@@ -120,6 +122,30 @@ export function registerTriggersRoutes(): void {
   // Lists the triggers kortix.yaml declares on the project's default branch,
   // plus any parse errors and runtime state (last_fired_at). The repo is the
   // source of truth — POST/PATCH/DELETE below commit the edited kortix.yaml.
+  // A workspace served from its config volume reads and saves the volume
+  // instead (Config Volume Plan P4.2): the write lands as one version with the
+  // request's actor as author (`requestConfigWriter`), through the same
+  // retrying funnel (`mutateManifestWithRetry`), and its refusals keep their
+  // status and code (`result.body`). The volume also runs its own checks:
+  // the `project.trigger.*` section actions the routes already ask, the
+  // source actions of an entry whose re-render changed (a PATCH of
+  // `{ enabled: false }` on a hand-written `type: log` entry that hears
+  // `change_request.merged` asks `project.gitops.read`, which the route skips
+  // for that PATCH), and the secret scan, so a person's prompt that looks
+  // like a secret answers 422 `config_secret_detected` there (git saves both).
+  //
+  // Known limits on the volume:
+  // - A PATCH re-renders the whole trigger entry (`upsertTriggerInManifest`),
+  //   and the secret scan reads every line whose text changed as added. A
+  //   hand-written entry whose prompt holds an old provider-prefixed key that
+  //   git accepted therefore answers 422 even on `{ enabled: false }`. To stop
+  //   it, pause the workspace's triggers (`PATCH /triggers/activation`) and
+  //   remove the key from the prompt.
+  // - A create whose save outcome is not known (`config_save_unknown`) returns
+  //   before the runtime writes: if the version landed, the trigger has no
+  //   space, no session access (it defaults to private), no follow and no
+  //   setup gate, and a retry answers 409 "already exists". A PATCH with
+  //   `space_id` or `session_access` sets them afterwards.
 
   projectsApp.openapi(
     createRoute({
@@ -324,7 +350,7 @@ export function registerTriggersRoutes(): void {
       tags: ['triggers'],
       summary: 'Create a project trigger (a schedule, a webhook, a connector event or any workspace event)',
       description:
-        'Create a trigger. It is committed to kortix.yaml. Send name, type and prompt_template, plus cron, secret_env or run by type.',
+        'Create a trigger. It is saved to kortix.yaml: a commit to the default branch, or a new config version on a workspace served from its config volume. Send name, type and prompt_template, plus cron, secret_env or run by type.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -368,7 +394,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         201: json(TriggerListSchema, 'Every trigger after the create'),
-        ...errors(400, 403, 404, 409, 502),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     async (c) => {
@@ -460,9 +486,11 @@ export function registerTriggersRoutes(): void {
           committedManifest = manifest;
           return { ok: true, commitMessage: `chore: add trigger ${draft.slug}` };
         },
+        requestConfigWriter(c, loaded.row.accountId),
       );
       if (!result.ok) {
-        return c.json({ error: result.error }, result.status as 400 | 409 | 502);
+        // `body`: a config volume read or save refusal, with its code. Git answers `{ error }`, as before.
+        return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
       }
       if (!committedManifest) throw new Error('trigger create completed without a manifest');
       const createdSpecs = extractTriggers(committedManifest).specs;
@@ -574,7 +602,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         200: json(TriggerListSchema, 'Every trigger after the update'),
-        ...errors(400, 403, 404, 409, 502),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     async (c) => {
@@ -710,16 +738,17 @@ export function registerTriggersRoutes(): void {
           committedManifest = manifest;
           return { ok: true, commitMessage: `chore: update trigger ${slug}` };
         },
+        requestConfigWriter(c, loaded.row.accountId),
       );
       if (!result.ok) {
         if (result.code === 'feature_disabled') return c.json(featureDisabledBody('event_triggers'), 403);
         return c.json(
-          {
+          result.body ?? {
             error: result.error,
             ...(result.code ? { code: result.code } : {}),
             ...(result.remediation ? { remediation: result.remediation } : {}),
           },
-          result.status as 400 | 404 | 409 | 502,
+          result.status as 400 | 403 | 404 | 409 | 422 | 502 | 503,
         );
       }
       let updatedSpecs: ReturnType<typeof extractTriggers>['specs'] | null = null;
@@ -766,7 +795,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         200: json(OkSchema, 'Deleted'),
-        ...errors(400, 404, 409, 502),
+        ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
     async (c) => {
@@ -799,9 +828,10 @@ export function registerTriggersRoutes(): void {
           remainingManifest = manifest;
           return { ok: true, commitMessage: `chore: delete trigger ${slug}` };
         },
+        requestConfigWriter(c, loaded.row.accountId),
       );
       if (!result.ok) {
-        return c.json({ error: result.error }, result.status as 400 | 404 | 409 | 502);
+        return c.json(result.body ?? { error: result.error }, result.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
       }
 
       // Drop runtime state too — a re-created trigger of the same slug should
@@ -1018,7 +1048,9 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
   if (!loaded) return c.json({ error: 'Not found' }, 404);
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: slug });
 
-  const gitProject = await withProjectGitAuth(loaded.row);
+  // A workspace served from its config volume reads the trigger and its agents from the volume head:
+  // no git credential is resolved for it. The flag comes from the row's metadata, so git runs no added query.
+  const gitProject = (await servedConfigVolumeHead(loaded.row)) ? loaded.row : await withProjectGitAuth(loaded.row);
   const spec = await findProjectTriggerBySlug(gitProject, slug);
   if (!spec) return c.json({ error: 'Not found' }, 404);
   if (spec.type === 'event') {

@@ -50,6 +50,7 @@ import { isUuid } from '../../shared/validate';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { isAgentPrincipalActor } from '../../iam/actor';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { flagSessionAuditRateLimited } from '../lib/session-audit-rate-flag';
 import { readSessionAuditActions } from '../lib/session-audit-read';
@@ -557,7 +558,7 @@ export function registerProjectAuditRoutes(): void {
       // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
       const rows = await redactPrivateAuditRows(
         page,
-        { userId: loaded.userId, bound: callerKortixSessionId(c) },
+        { userId: loaded.userId, bound: callerKortixSessionId(c), agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false },
         // `project.members.manage` was asserted above.
         { searching: Boolean(c.req.query('q')?.trim()), managesProject: async () => true },
       );

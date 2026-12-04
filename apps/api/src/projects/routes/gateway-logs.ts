@@ -13,6 +13,7 @@ import { normalizeString } from '../lib/serializers';
 import { sessionTitleFromMetadata } from '../lib/session-title-placeholder';
 import { sessionsClosedTo } from '../lib/private-work';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { isAgentPrincipalActor } from '../../iam/actor';
 import type { Context } from 'hono';
 import { classifyGatewayLogReference } from './gateway-log-reference';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -146,7 +147,7 @@ async function sessionLabels(
   const closed = await sessionsClosedTo({
     projectId,
     accountId,
-    reader: { userId: loaded.userId, bound: callerKortixSessionId(c) },
+    reader: { userId: loaded.userId, bound: callerKortixSessionId(c), agentPrincipal: loaded.actor ? isAgentPrincipalActor(loaded.actor) : false },
     canManageProject: full,
     sessionIds: ids,
   });

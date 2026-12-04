@@ -20,6 +20,8 @@ export interface PrivateWorkReader {
   userId: string;
   /** The session-bound credential's session (`callerKortixSessionId`), null for a person. */
   bound: string | null;
+  /** An agent principal's credential (`isAgentPrincipalActor`): read by the session list's agent rule, never as its launcher. */
+  agentPrincipal: boolean;
 }
 
 /**
@@ -47,7 +49,7 @@ export async function sessionsClosedTo(input: {
     allowDeleted: true,
     viewerId: userId,
     boundCredentialSessionId: bound,
-    agentPrincipal: false,
+    agentPrincipal: input.reader.agentPrincipal,
     canManageProject: bound === null && input.canManageProject,
     accountSessionOversight: false,
     hiddenSpaceIds: await hiddenSpaceIds(input.projectId, userId, bound),
@@ -73,6 +75,8 @@ export async function sessionsClosedTo(input: {
 
 type AuditLikeRow = {
   accountId: string | null;
+  resourceId: string | null;
+  sourceRecordId: string | null;
   projectId: string | null;
   sessionId: string | null;
   inputSummary: unknown;
@@ -88,7 +92,8 @@ type AuditLikeRow = {
  * Audit rows of sessions closed to the reader keep their metadata (who, what
  * action, when, outcome, error code) and lose their content: tool input and
  * output summaries, their SHA-256 digests (unsalted: a guess could be
- * confirmed), the error text, before and after. With a free-text search the rows go entirely:
+ * confirmed), the error text, before and after, and the resource and source
+ * record ids (a message event names its text's digest there). With a free-text search the rows go entirely:
  * a match would say what the closed content holds.
  *
  * `managesProject`: does the reader hold manager standing in this project
@@ -117,7 +122,18 @@ export async function redactPrivateAuditRows<T extends AuditLikeRow>(
   if (opts.searching) return rows.filter((row) => !isClosed(row));
   return rows.map((row) =>
     isClosed(row)
-      ? { ...row, inputSummary: null, outputSummary: null, inputSha256: null, outputSha256: null, errorMessage: null, before: null, after: null }
+      ? {
+          ...row,
+          inputSummary: null,
+          outputSummary: null,
+          inputSha256: null,
+          outputSha256: null,
+          errorMessage: null,
+          before: null,
+          after: null,
+          resourceId: null,
+          sourceRecordId: null,
+        }
       : row,
   );
 }

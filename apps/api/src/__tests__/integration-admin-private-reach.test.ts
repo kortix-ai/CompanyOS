@@ -26,6 +26,7 @@ import { ACCOUNT_ACTIONS } from '../iam';
 import { invalidateSessionOversight } from '../iam/session-oversight';
 import { createAccountToken } from '../repositories/account-tokens';
 import { encryptAccountSecret } from '../secrets/account-resource';
+import { sessionsClosedTo } from '../projects/lib/private-work';
 import { flushAuditEvents, recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
 import { deleteFromView, insertIntoView } from './helpers/compat-views';
@@ -324,6 +325,22 @@ describe('the gateway log', () => {
   });
 });
 
+describe('a session-bound agent credential', () => {
+  test('is judged by the session list\'s agent rule, never as its launcher: its launcher\'s other private session is closed to it', async () => {
+    const closedTo = (agentPrincipal: boolean) =>
+      sessionsClosedTo({
+        projectId: PROJECT,
+        accountId: ACCOUNT,
+        reader: { userId: ALICE, bound: SHARED_S, agentPrincipal },
+        canManageProject: false,
+        sessionIds: [PRIVATE_S, SHARED_S],
+      });
+    expect([...(await closedTo(true))]).toEqual([PRIVATE_S]);
+    // The launcher's own token (not an agent principal) reads as the session list reads it for them.
+    expect([...(await closedTo(false))]).toEqual([]);
+  });
+});
+
 describe('the audit log', () => {
   const ofSession = (events: any[], sessionId: string) => events.filter((e) => e.session_id === sessionId && e.action === 'agent.tool.bash');
 
@@ -335,7 +352,8 @@ describe('the audit log', () => {
       const res = await call('GET', path, secret);
       expect(res.status).toBe(200);
       expect(ofSession(res.body.events, PRIVATE_S)).toHaveLength(1);
-      expect(ofSession(res.body.events, PRIVATE_S)[0]).toMatchObject({ input_summary: null, input_sha256: null, output_sha256: null, error_message: null });
+      expect(ofSession(res.body.events, PRIVATE_S)[0]).toMatchObject({ input_summary: null, input_sha256: null, output_sha256: null, error_message: null, resource_id: null, source_record_id: null });
+      expect(ofSession(res.body.events, SHARED_S)[0].resource_id).not.toBeNull();
       expect(ofSession(res.body.events, SHARED_S)[0].input_summary).toEqual({ path: `/Users/alice/${WORD}-shared.md` });
       expect(ofSession(res.body.events, SHARED_S)[0].input_sha256).toMatch(/^[0-9a-f]{64}$/);
     }

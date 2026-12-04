@@ -18,7 +18,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { auditEventsAll, auditWebhookDeliveries, auditWebhooks } from '@kortix/db';
 import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, assertAuthorized, authorize } from '../iam';
-import { actorOf } from '../iam/actor';
+import { actorOf, isAgentPrincipalActor } from '../iam/actor';
 import { assertAllowedSourceAddress } from '../shared/source-address-guard';
 import { ErrorSchema, auth, errors, json, makeOpenApiApp } from '../openapi';
 import {
@@ -53,6 +53,15 @@ import { buildFilters } from './audit-filters';
 import { auditIam, requireEntitlement } from './iam/http-helpers';
 import { readJsonObject } from '../shared/http-body';
 import { accountIdParam } from '../shared/route-params';
+
+/** The audit reader, as the session list sees them (`redactPrivateAuditRows`). */
+async function auditReader(c: Context<AppEnv>, accountId: string) {
+  return {
+    userId: String(c.get('userId')),
+    bound: callerKortixSessionId(c),
+    agentPrincipal: isAgentPrincipalActor(await actorOf(c, accountId)),
+  };
+}
 
 /**
  * Does the audit reader hold manager standing (`project.members.manage`) in a
@@ -256,7 +265,7 @@ auditRouter.openapi(
     // Sessions closed to the reader (private, or in a private channel they are not in): metadata only.
     const page = await redactPrivateAuditRows(
       fetchedPage,
-      { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
+      await auditReader(c, accountId),
       { searching: Boolean(q), managesProject: managesProjectOf(c, accountId) },
     );
     const names = await auditCredentialNames(page);
@@ -549,7 +558,7 @@ auditRouter.openapi(
     );
     const rows = await redactPrivateAuditRows(
       page.rows,
-      { userId: String(c.get('userId')), bound: callerKortixSessionId(c) },
+      await auditReader(c, accountId),
       { searching: Boolean(q), managesProject: managesProjectOf(c, accountId) },
     );
     const hasMore = page.nextCursor !== null;

@@ -291,6 +291,7 @@
     "retry": "Nochmal versuchen",
     "send": "Senden",
     "back": "Zurück",
+    "forward": "Vorwärts",
     "new": "Neu",
     "create": "Erstellen",
     "update": "Aktualisieren",
@@ -580,6 +581,8 @@
     "rail": {
       "settings": "Einstellungen",
       "backToApp": "Zurück zur App",
+      "hideSidebar": "Seitenleiste ausblenden",
+      "showSidebar": "Seitenleiste einblenden",
       "close": "Schließen",
       "docs": "Dokumentation",
       "search": "Einstellungen durchsuchen",
@@ -22429,14 +22432,14 @@
   },
   "dataBoundary": {
     "label": "EU-Datengrenze",
-    "description": "Hält Sandboxes und Dateien dieses Workspace in der EU und schaltet Composio- und Pipedream-Connectoren aus. Modelle, Kanäle, Websuche, Diktat und Push-Benachrichtigungen funktionieren weiter, über Dienste in den USA.",
+    "description": "Hält Sandboxes und Dateien in der EU. Schaltet Composio-Connectoren aus.",
     "noPermissionDescription": "Hält die Daten dieses Workspace in der EU. Nur Workspace-Inhaber und Admins können das ändern.",
     "modelsNoticeTitle": "Die EU-Datengrenze ist an",
     "enableTitle": "EU-Datengrenze einschalten?",
-    "enableDescription": "Sandboxes und Dateien bleiben in der EU, und Composio- und Pipedream-Connectoren werden für alle in diesem Workspace ausgeschaltet. Modelle, Kanäle, Websuche, Diktat und Push-Benachrichtigungen funktionieren weiter, über Dienste in den USA.",
+    "enableDescription": "Sandboxes und Dateien bleiben in der EU, und Composio-Connectoren werden für alle in diesem Workspace ausgeschaltet. Modelle, Kanäle, Websuche, Diktat und Benachrichtigungen der Mobile-App funktionieren weiter, über Dienste außerhalb der EU.",
     "enableConfirm": "Einschalten",
     "disableTitle": "EU-Datengrenze ausschalten?",
-    "disableDescription": "Composio- und Pipedream-Connectoren funktionieren wieder, und neue Sandboxes und Dateien können außerhalb der EU entstehen.",
+    "disableDescription": "Composio-Connectoren funktionieren wieder, und neue Sandboxes und Dateien können außerhalb der EU entstehen.",
     "disableConfirm": "Ausschalten",
     "enabledToast": "EU-Datengrenze an",
     "disabledToast": "EU-Datengrenze aus",
@@ -22475,8 +22478,8 @@
       },
       "sandboxes": {
         "name": "Sandboxes und Dateien",
-        "in_eu": "Jede Sandbox läuft in der EU.",
-        "open": "Sandboxes können in den USA laufen."
+        "in_eu": "Sandboxes und Dateien laufen in der EU.",
+        "open": "Einige Sitzungen oder Dateien liegen außerhalb der EU, oder neue Sitzungen starten in den USA."
       },
       "models": {
         "name": "KI-Modelle",
@@ -22489,24 +22492,24 @@
         "open": "Läuft über einen Sprachdienst in den USA."
       },
       "connectors": {
-        "name": "Composio- und Pipedream-Connectoren",
-        "blocked": "Google-Connectoren funktionieren weiter.",
-        "open": "Laufen in den USA."
+        "name": "Composio-Connectoren",
+        "blocked": "Connectoren, die ihren Dienst direkt aufrufen, etwa Google, funktionieren weiter.",
+        "open": "Composio läuft in den USA."
       },
       "channels": {
         "name": "Kanäle",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord und E-Mail funktionieren weiter. Ihre Nachrichten laufen über Dienste in den USA.",
-        "open": "Slack, Microsoft Teams, Telegram, Discord und E-Mail laufen in den USA."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, E-Mail und Telefon funktionieren weiter. Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA.",
+        "open": "Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA."
       },
       "web_search": {
         "name": "Websuche",
-        "depends": "Agenten suchen weiter im Web und lesen Seiten, über Dienste in den USA.",
-        "open": "Läuft über Dienste in den USA."
+        "depends": "Agenten suchen weiter im Web und lesen Seiten, über Tavily, Serper und Firecrawl in den USA.",
+        "open": "Tavily, Serper und Firecrawl übernehmen das, in den USA."
       },
       "push_notifications": {
         "name": "Push-Benachrichtigungen",
-        "depends": "Werden weiter gesendet, über Dienste in den USA.",
-        "open": "Werden über Dienste in den USA gesendet."
+        "depends": "Benachrichtigungen an die Kortix-Mobile-App. Die Benachrichtigungen jeder App erreichen iPhones über Apple und Android-Telefone über Google. Unsere kommen über Expo dorthin, in den USA. Browser-Benachrichtigungen sind verschlüsselt: Nur dein Browser kann sie lesen.",
+        "open": "Benachrichtigungen an die Kortix-Mobile-App. Die Benachrichtigungen jeder App erreichen iPhones über Apple und Android-Telefone über Google. Unsere kommen über Expo dorthin, in den USA. Browser-Benachrichtigungen sind verschlüsselt: Nur dein Browser kann sie lesen."
       }
     }
   },
@@ -27729,7 +27732,7 @@
       "restricted": "Dieser Server erstellt Workspaces nur für eingeladene Personen. Bitte einen Admin, {email} einzuladen.",
       "freeCreditsRule": "Nur dein erster Workspace erhält die monatlichen Gratis-Credits.",
       "euDataBoundary": "Daten dieses Workspace in der EU halten",
-      "euDataBoundaryHint": "Sandboxes und Dateien bleiben in der EU. Composio- und Pipedream-Connectoren sind aus. Du kannst das später unter Sicherheit ändern."
+      "euDataBoundaryHint": "Sandboxes und Dateien bleiben in der EU. Composio-Connectoren sind aus. Du kannst das später unter Sicherheit ändern."
     },
     "settings": {
       "title": "Workspace-Einstellungen",

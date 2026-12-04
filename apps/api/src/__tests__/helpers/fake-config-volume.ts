@@ -64,7 +64,8 @@
  * gateway lists them (below). `diffs` answers given changes for a version
  * against the version before it instead of the computed ones; `diffAlso`
  * adds changes to every answer, and `pairsRenames` pairs a move into
- * `renamed`. Its calls are `diff /`.
+ * `renamed`. `diffPage` lowers every page further: at most that many
+ * changes per page (null: no further bound). Its calls are `diff /`.
  *
  * Platinum's diff (`hosts/host-agent/internal/volgw/diff.go` in the Platinum
  * repository) walks the two versions' indexes, which hold every entry, a
@@ -128,6 +129,8 @@ export interface FakePlatinum {
   unsized: Set<string>;
   /** Without `pagesListings`: files per listing page, with a cursor to the next page; null: every file in one page. */
   listPage: number | null;
+  /** Changes per diff page, with a cursor to the next page; null: every change in one page. */
+  diffPage: number | null;
   /** Version id → the `on_behalf_of` its version answer names (on any volume); a version not here names none. Platinum types `kind` as any string. */
   onBehalfOf: Map<string, { kind: string; id: string; label: string }>;
   /** Every write call, in order: `plan`, `commit`, `cancel`, with the upload and what it named. */
@@ -318,7 +321,7 @@ export function fakePlatinum(): FakePlatinum {
   }
   let inFlight = 0;
   let maxInFlight = 0;
-  const state = { slow: false, listPage: null as number | null };
+  const state = { slow: false, listPage: null as number | null, diffPage: null as number | null };
   let faults: Array<{ match: RegExp; status: number; code: string; times: number; at?: string; volume?: string }> = [];
   let held: { match: RegExp | null; queue: Array<() => void>; ignoreAbort: boolean; volume: string | null } | null = null;
   const realFetch = globalThis.fetch;
@@ -470,7 +473,7 @@ export function fakePlatinum(): FakePlatinum {
       ? given.map((c): DiffChange => ({ status: c.status, path: `/${c.path}`, old_path: c.old_path ? `/${c.old_path}` : null, type: c.type, before: null, after: null }))
       : computedDiff(versions.get(from)!, versions.get(to)!, from, to);
     const all = [...changes, ...diffAlso].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    const limit = Math.min(Number(query.get('limit')) || 1_000, counts.diffPageMax);
+    const limit = Math.min(Number(query.get('limit')) || 1_000, counts.diffPageMax, state.diffPage ?? Number.POSITIVE_INFINITY);
     const cursor = query.get('cursor');
     const rest = cursor ? all.filter((c) => c.path > `/${cursor.replace(/^\/+/, '')}`) : all;
     const page = rest.slice(0, limit);
@@ -739,6 +742,12 @@ export function fakePlatinum(): FakePlatinum {
     set listPage(value: number | null) {
       state.listPage = value;
     },
+    get diffPage() {
+      return state.diffPage;
+    },
+    set diffPage(value: number | null) {
+      state.diffPage = value;
+    },
     get maxInFlight() {
       return maxInFlight;
     },
@@ -796,6 +805,7 @@ export function fakePlatinum(): FakePlatinum {
       state.listPage = null;
       diffAlso.length = 0;
       emptyFolders.length = 0;
+      state.diffPage = null;
       diffs.clear();
       commitHold = null;
     },

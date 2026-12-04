@@ -15,7 +15,11 @@
  *   goes on with the newest version alone.
  * - The deadline: a run whose volume reads are slow (a fake clock, no real
  *   sleep) stops reading, pushes nothing it did not build, and is `retrying`
- *   with `deadline_exceeded`.
+ *   with `deadline_exceeded`. A version after the deadline is never started:
+ *   no Platinum call names it, and the versions built before it are pushed.
+ *
+ * A diff too large to read path by path, and a large branch folder:
+ * `integration-config-git-export-large.test.ts`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
@@ -169,5 +173,42 @@ describe('the bounds of the config git export', () => {
     expect(await runConfigGitExportTick(at(1))).toBe(1);
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null });
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v(1));
+  });
+
+  test('the deadline is checked between versions: a version after it makes no Platinum call; the version built before it is pushed, retrying with deadline_exceeded; the next run exports the rest', async () => {
+    await retireAll();
+    const w = await workspace([{}, BASE]);
+    await runConfigGitExportTick(at(0));
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1) });
+
+    // Each version changes one file whose folder exists: its diff names one path, read once.
+    const v2 = fake.land(w.volumeId, { 'agents/writer.md': 'You write well.\n' });
+    const v3 = fake.land(w.volumeId, { 'agents/writer.md': 'You write very well.\n' });
+    await setHead(w.projectId, v3);
+    let clock = 0;
+    setConfigExportClock(() => clock);
+    const namingV3: string[] = [];
+    const platinum = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.searchParams.get('at') === v3 || url.searchParams.get('to') === v3 || url.pathname.endsWith(`/${v3}`)) namingV3.push(url.pathname);
+      // v2's only read started in time and uses up the run's time on the export's clock. No real sleep.
+      if (url.pathname.endsWith('/files/content') && url.searchParams.get('at') === v2) clock = CONFIG_EXPORT_RUN_MS;
+      return platinum(input, init);
+    }) as typeof fetch;
+    try {
+      await runConfigGitExportTick(at(1));
+    } finally {
+      globalThis.fetch = platinum;
+    }
+
+    expect(namingV3).toEqual([]);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'retrying', attempts: 1, lastErrorCode: 'deadline_exceeded', lastVersionId: v2, nextAttemptAt: at(2).toISOString() });
+    expect(log(w.bare, 'main', 2).map((c) => trailerOf(c.body))).toEqual([v2, v(1)]);
+
+    setConfigExportClock(null);
+    expect(await runConfigGitExportTick(at(2))).toBe(1);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: null });
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v3);
   });
 });

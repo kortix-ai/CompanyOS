@@ -30,6 +30,13 @@ describe('sessionLinkFromUrl', () => {
     expect(sessionLinkFromUrl('/projects/proj-1')).toBeNull();
     expect(sessionLinkFromUrl('https://kortix.com/workspaces/%E0%A4%A/sessions/ses-1')).toBeNull();
   });
+
+  test('rejects ids that decode to path syntax', () => {
+    expect(sessionLinkFromUrl('kortix://workspaces/proj-1/sessions/..%2Fleave%23x')).toBeNull();
+    expect(sessionLinkFromUrl('https://kortix.com/workspaces/proj-1/sessions/ses%3Fa%3D1')).toBeNull();
+    expect(sessionLinkFromUrl('https://kortix.com/workspaces/..%2F..%2Fx/sessions/ses-1')).toBeNull();
+    expect(sessionLinkFromUrl('https://kortix.com/workspaces/proj-1/sessions/..')).toBeNull();
+  });
 });
 
 describe('isWorkspaceWebUrl', () => {

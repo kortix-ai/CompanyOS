@@ -13,6 +13,9 @@ import { KORTIX_LINK_HOSTS, URL_PARTS } from '@/lib/share-link';
 /** `/workspaces/<projectId>/sessions/<sessionId>`, optional trailing slash. */
 const SESSION_PATH = /^\/workspaces\/([^/]+)\/sessions\/([^/]+)\/?$/;
 
+/** Project and session ids: letters, digits, `-` and `_` only. */
+const PLAIN_ID = /^[A-Za-z0-9_-]+$/;
+
 export interface SessionLink {
   projectId: string;
   sessionId: string;
@@ -41,9 +44,16 @@ export function sessionLinkFromUrl(url: string): SessionLink | null {
   }
   const parts = SESSION_PATH.exec(path);
   if (!parts) return null;
+  let projectId: string;
+  let sessionId: string;
   try {
-    return { projectId: decodeURIComponent(parts[1]), sessionId: decodeURIComponent(parts[2]) };
+    projectId = decodeURIComponent(parts[1]);
+    sessionId = decodeURIComponent(parts[2]);
   } catch {
     return null;
   }
+  // The ids go into API request paths: checked after decoding, so no encoded
+  // separator (`%2F`, `%3F`, `%23`) or dot segment becomes path syntax.
+  if (!PLAIN_ID.test(projectId) || !PLAIN_ID.test(sessionId)) return null;
+  return { projectId, sessionId };
 }

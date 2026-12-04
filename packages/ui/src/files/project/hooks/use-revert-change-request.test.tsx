@@ -111,6 +111,29 @@ test('a 409 refusal keeps the server message and code', async () => {
   client.clear();
 });
 
+test('a refusal shows once, in the dialog: the app-wide mutation error toast stays quiet', async () => {
+  answer = () =>
+    Response.json(
+      { error: 'Change request #4 is already reverted. Nothing was reverted.', code: 'CR_ALREADY_REVERTED' },
+      { status: 409 },
+    );
+  // The web app's QueryClient toasts every mutation error by default
+  // ("Failed to perform action: …"); the revert dialog shows its own.
+  const toasted: string[] = [];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { onError: (err) => void toasted.push(String(err)) } },
+  });
+  const hook = await mountHook(client);
+
+  await act(async () => {
+    await hook.get().mutateAsync('cr-1').catch(() => undefined);
+  });
+
+  expect(toasted).toEqual([]);
+  await hook.unmount();
+  client.clear();
+});
+
 test('a 403 refusal keeps the server message', async () => {
   answer = () => Response.json({ error: 'You need project.gitops.merge to do this.' }, { status: 403 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -429,6 +429,10 @@ export function useRevertChangeRequest() {
       });
       invalidateAfterChangeRequestWrite(qc, projectId);
     },
+    // The revert dialog shows the refusal (409/403) itself. Without this
+    // no-op the QueryClient's default mutation `onError` adds a second,
+    // generic "Failed to perform action: …" toast.
+    onError: () => {},
   });
 }
 

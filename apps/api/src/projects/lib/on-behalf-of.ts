@@ -258,8 +258,10 @@ export async function clearSessionOnBehalfOfForPrompt(input: {
  * writes the stamp and the mark, so they land together and the prompt waits
  * for one round trip, not two. It writes nothing when the token already acts as the
  * prompter, which is every turn but the first after a change of hands.
- * A token whose user changed also re-plans the session's box before this
- * returns (`followTokenUser`). Returns true when it changed a token.
+ * A token whose user changed, or a turn of another person, also brings the
+ * box's `/Project` to the token user's level before this returns or throws
+ * (`followTokenUser`): a refused turn's token change is committed, and its
+ * retry finds no change. Returns true when it changed a token.
  */
 export async function bindSessionTurnIdentity(input: {
   accountId: string;
@@ -343,11 +345,19 @@ export async function bindSessionTurnIdentity(input: {
   // not only the turn that sets the mark: an earlier turn's drop may have
   // failed, or come before this rule.
   const foreign = rows.find((row) => row.foreign_turn);
-  if (foreign) await dropCreatorFolders(input.sessionId);
   // Only the token's user is an input of the box's level: a change of
-  // `on_behalf_of` alone re-plans nothing.
-  const follow = tokens.find((row) => row.user_changed);
-  if (follow?.project_id) await followTokenUser(input.sessionId, follow.project_id);
+  // `on_behalf_of` alone re-plans nothing. A turn of another person checks
+  // the level too: a refused turn's token change is committed, so its retry
+  // finds no change, and the box may still hold `/Project` at the creator's
+  // level (`followRepositoryAccess` costs one read when the box is in line).
+  const follow = tokens.find((row) => row.user_changed) ?? foreign;
+  try {
+    if (foreign) await dropCreatorFolders(input.sessionId);
+  } finally {
+    // Also when the drop refuses the turn. `followTokenUser` never throws,
+    // so the refusal is what propagates.
+    if (follow?.project_id) await followTokenUser(input.sessionId, follow.project_id);
+  }
   return tokens.length > 0;
 }
 

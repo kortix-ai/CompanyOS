@@ -8,7 +8,11 @@
  * of `helper`, whose grant lands a change on the default branch.
  *
  * - A turn starts for another person (`bindSessionTurnIdentity`): the box
- *   follows the person the session's tokens act as, both ways. A turn of the
+ *   follows the person the session's tokens act as, both ways. A turn
+ *   refused because the launcher's folder did not leave the box still
+ *   follows before the refusal (a synced box); when its pass cannot re-level
+ *   the box (a refused detach), the retried turn, which finds no token
+ *   change, re-levels it before it runs. A turn of the
  *   same person, or a change of `on_behalf_of` alone, reaches no box. A bind
  *   that waits on the row lock of another turn's bind compares the person it
  *   replaces, not the one its statement first read.
@@ -65,7 +69,7 @@ type Box = Awaited<ReturnType<typeof runningBox>>;
 type Person = Awaited<ReturnType<typeof person>>;
 
 /** A turn of `prompter` in the box's session, as the prompt paths bind it. */
-const turnOf = (w: World, box: Box, prompter: Person) => bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: prompter.userId });
+const turnOf = (w: World, box: Pick<Box, 'sessionId'>, prompter: Person) => bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: prompter.userId });
 
 // Each check of the box starts in the same turn as the change's return, before any other await: a
 // follow that the change did not wait for has made no provider call yet.
@@ -81,6 +85,44 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     platinum.reset();
     expect(await turnOf(w, box, launcher)).toBe(true);
     await expectReadWrite(box);
+  });
+
+  test("a synced box: the reader's turn is refused (the launcher's folder stays), and the box follows the reader before any retry: /Project read-only and no personal folder in its record; the retry runs", async () => {
+    const w = await world('turn-refused-synced-follow');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const reader = await person(w, 'reader');
+    await bindRole(w, { type: 'user', id: reader.userId }, await customRole(w, 'reader', READER_ACTIONS));
+    const box = await syncedBox(w, launcher);
+    expect(await recordedLevel(box)).toEqual({ project: 'read-write', personal: true });
+    // The bind commits the token change to the reader, then the drop answers false (a synced box): the turn is refused.
+    await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: false });
+    // The retry: the token already acts as the reader; nothing is left to drop, and the turn runs.
+    expect(await turnOf(w, box, reader)).toBe(false);
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: false });
+    await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
+  });
+
+  test("a refused detach refuses the reader's turn, and its pass cannot re-level the box; the retried turn, with no token change, runs only once /Project is read-only", async () => {
+    const w = await world('turn-refused-retry-follow');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const reader = await person(w, 'reader');
+    await bindRole(w, { type: 'user', id: reader.userId }, await customRole(w, 'reader', READER_ACTIONS));
+    const box = await runningBox(w, launcher);
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(encodeURIComponent('/drives/me'))) throw new Error('storage refused the detach');
+    };
+    try {
+      await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    platinum.reset();
+    // The retry: the token already acts as the reader, so no token changes; the drop lands, then the box follows.
+    expect(await turnOf(w, box, reader)).toBe(false);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    await expectReadOnly(box);
+    await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
   });
 
   test('the same person again, or a change of on_behalf_of alone: nothing reaches the box', async () => {
@@ -115,6 +157,26 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     await expectReadOnly(box);
   });
 });
+
+/** A running box off Platinum whose daemon syncs its recorded folders (drives/sync.ts `isDriveSyncBox`), recording what the launcher's boot planned. */
+async function syncedBox(w: World, launcher: Person): Promise<{ sessionId: string; tokenId: string }> {
+  const started = await startSession(w, launcher);
+  const plan = (await sessionVolumeMounts({ accountId: w.accountId, projectId: w.projectId, sessionId: started.sessionId, bootingUserId: launcher.userId, agentName: 'helper' }))!;
+  await db.insert(sessionSandboxes).values({
+    sandboxId: started.sessionId, sessionId: started.sessionId, accountId: w.accountId, projectId: w.projectId,
+    provider: 'daytona', externalId: `sbx-sync-${started.sessionId.slice(0, 8)}`, status: 'active',
+    metadata: { [DRIVE_MOUNTS_METADATA_KEY]: plan.mounts, driveSync: true },
+  });
+  return started;
+}
+
+/** What the synced box's record holds: `/Project` and its level, and whether a folder of the launcher is in it. */
+async function recordedLevel(box: { sessionId: string }): Promise<{ project: string; personal: boolean }> {
+  const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+  const mounts = recordedDriveMounts(row?.metadata);
+  const project = mounts.find((m) => m.subdir === '/Project');
+  return { project: project ? (project.readOnly ? 'read-only' : 'read-write') : 'none', personal: mounts.some((m) => m.role === 'me' || !!m.viaPerson) };
+}
 
 /** The boxes of the world's project with a pending revocation. */
 async function pendingBoxes(w: World): Promise<string[]> {

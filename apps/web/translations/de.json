@@ -1386,10 +1386,6 @@
           "name": "Desktop-Tabs",
           "description": "Die Desktop-App zeigt Tabs wie im Browser in der Titelleiste: Jede Sitzung, jedes Artefakt und jede Seite öffnet sich in einem eigenen Tab, und ⌘T, ⌘W und ⌘1–9 funktionieren wie im Browser. Die Web-App bleibt unverändert."
         },
-        "calendar": {
-          "name": "Kalender",
-          "description": "Ein gemeinsamer Kalender für Menschen und Agenten: Einträge mit Datum, Beteiligten und Kommentaren, neben den geplanten Triggern und Loops. Erwähne jemanden mit @, um ihn zu benachrichtigen. Agenten nutzen `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Review-Karten",
           "description": "„Braucht dich“ auf der Review-Seite öffnet sich als Kartenstapel: ein Eintrag pro Karte. Nach rechts wischen genehmigt oder mergt, nach links schickt es mit deinem Änderungswunsch an den Agenten zurück."
@@ -1447,7 +1443,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "Noch nicht empfohlen: Kann sich ändern oder ausfallen.",
-      "onCount": "{on} von {total} an"
+      "onCount": "{on} von {total} an",
+      "groups": {
+        "experience": {
+          "title": "Erlebnis",
+          "description": "Wie die App aussieht und wie du dich darin bewegst."
+        },
+        "identity": {
+          "title": "Agenten-Identität",
+          "description": "Was ein Agent in eigenem Namen hält: ein Postfach, eine Telefonnummer, Logins und Karten."
+        },
+        "automation": {
+          "title": "Automatisierung",
+          "description": "Agenten, die selbstständig weiterarbeiten: Loops, Ziele, Teams und Ereignisse."
+        },
+        "platform": {
+          "title": "Plattform",
+          "description": "Speicher, Regionen, Sitzungs-Setup und Entwicklerwerkzeuge."
+        },
+        "other": {
+          "title": "Sonstiges"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Von einem Workspace-Admin verwaltet",
@@ -2015,7 +2032,6 @@
       "more": "Mehr",
       "title": "Kanäle"
     },
-    "calendar": "Kalender",
     "running": "Läuft",
     "runningCount": "{count, plural, one {# Sitzung läuft} other {# Sitzungen laufen}}",
     "runningTitle": "Läuft gerade",
@@ -3710,7 +3726,6 @@
       "automation_recovered": "Entwarnung",
       "capture_device_down": "Capture-Computer gestoppt",
       "capture_device_recovered": "Capture-Computer nimmt wieder auf",
-      "mention": "Erwähnungen",
       "channel_failed": "Kanal gestört",
       "channel_recovered": "Kanal funktioniert wieder"
     },
@@ -3724,7 +3739,6 @@
       "automation_recovered": "Ein fehlschlagender Trigger oder eine Schleife funktioniert wieder.",
       "capture_device_down": "Ein Kortix-Capture-Computer nimmt nicht auf. Geht an Personen, die Capture verwalten.",
       "capture_device_recovered": "Ein gestoppter Kortix-Capture-Computer nimmt wieder auf.",
-      "mention": "Jemand anderes erwähnt dich oder fügt dich einem Kalendereintrag hinzu.",
       "channel_failed": "Ein E-Mail-Postfach oder eine Chat-App startet aus ihren Nachrichten keine Sitzung. Geht an Personen, die den Workspace verwalten.",
       "channel_recovered": "Ein gestörter Kanal startet wieder Sitzungen."
     },
@@ -25392,86 +25406,6 @@
     "search": "Ziele suchen",
     "noMatch": "Kein Ziel gefunden"
   },
-  "calendar": {
-    "title": "Kalender",
-    "gateDescription": "Ein gemeinsamer Kalender für Menschen und Agenten: Einträge mit Datum, Beteiligten und Kommentaren, neben deinen geplanten Triggern und Loops.",
-    "newItem": "Neuer Eintrag",
-    "today": "Heute",
-    "previousWeek": "Vorherige Woche",
-    "nextWeek": "Nächste Woche",
-    "previousMonth": "Vorheriger Monat",
-    "nextMonth": "Nächster Monat",
-    "week": "Woche",
-    "month": "Monat",
-    "view": "Ansicht",
-    "triggers": "Trigger",
-    "filter": {
-      "everyone": "Alle",
-      "me": "Meine"
-    },
-    "people": "Personen",
-    "agents": "Agenten",
-    "searchPeople": "Personen und Agenten suchen",
-    "noDate": "Ohne Datum",
-    "noDateHint": "Einträge ohne Datum warten hier.",
-    "allDay": "Ganztägig",
-    "startTime": "Startzeit",
-    "endTime": "Endzeit",
-    "overdue": "Überfällig",
-    "status": {
-      "done": "Erledigt"
-    },
-    "comments": "{count, plural, one {# Kommentar} other {# Kommentare}}",
-    "formerMember": "Ehemaliges Mitglied",
-    "lastRun": "Letzter Lauf",
-    "lastRunFailed": "Letzter Lauf fehlgeschlagen",
-    "loop": "Loop",
-    "trigger": "Trigger",
-    "addOn": "Neuer Eintrag am {day}",
-    "dayEntries": "{day}, {count, plural, one {# Eintrag} other {# Einträge}}",
-    "showWeekOf": "Woche vom {day} anzeigen",
-    "more": "{count} weitere",
-    "when": "Wann",
-    "created": "Erstellt",
-    "clearDate": "Datum entfernen",
-    "saveFailed": "Die Änderung wurde nicht gespeichert.",
-    "close": "Schließen",
-    "goneTitle": "Eintrag gelöscht",
-    "goneBody": "Dieser Eintrag existiert nicht mehr.",
-    "loadFailed": "Der Kalender wurde nicht geladen.",
-    "itemLoadFailed": "Dieser Eintrag wurde nicht geladen.",
-    "tryAgain": "Erneut versuchen",
-    "commentFailed": "Der Kommentar wurde nicht hinzugefügt.",
-    "reopen": "Wieder öffnen",
-    "markDone": "Als erledigt markieren",
-    "moreActions": "Weitere Aktionen",
-    "delete": "Löschen",
-    "deleteTitle": "Diesen Eintrag löschen?",
-    "deleteBody": "„{title}“ und seine Kommentare werden für alle gelöscht.",
-    "deleteFailed": "Der Eintrag wurde nicht gelöscht.",
-    "titleLabel": "Titel",
-    "titlePlaceholder": "Was passieren soll",
-    "openSession": "Session öffnen",
-    "notes": "Notizen",
-    "notesPlaceholder": "Details hinzufügen. Tippe @, um jemanden zu erwähnen.",
-    "commentsTitle": "Kommentare",
-    "commentLabel": "Kommentar",
-    "commentPlaceholder": "Kommentar schreiben. Tippe @, um jemanden zu erwähnen.",
-    "comment": "Kommentieren",
-    "kind": "Art",
-    "target": "Führt aus",
-    "session": "Session",
-    "schedule": "Zeitplan",
-    "thisDay": "An diesem Tag",
-    "nextRun": "Nächster Lauf",
-    "failed": "fehlgeschlagen",
-    "succeeded": "erfolgreich",
-    "prompt": "Prompt",
-    "openTriggers": "In Triggern öffnen",
-    "cancel": "Abbrechen",
-    "create": "Erstellen",
-    "runs": "{capped, select, yes {{count}+ Läufe} other {{count, plural, one {# Lauf} other {# Läufe}}}}"
-  },
   "agentEditor": {
     "manage": "Verwalten",
     "overviewTitle": "Übersicht",
@@ -28282,7 +28216,6 @@
     "settings": "Einstellungen",
     "pages": {
       "apps": "Apps",
-      "calendar": "Kalender",
       "chat": "Chat",
       "drive": "Drive",
       "files": "Dateien",

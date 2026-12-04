@@ -10,7 +10,14 @@ const record = (fn: string) => (...args: unknown[]) => {
   slackCalls.push({ fn, args });
 };
 
+// conversations.replies: the thread as Slack returns it.
+let threadReply: unknown = [];
+
 mock.module('../channels/slack-api', () => ({
+  threadMessages: async (...a: unknown[]) => {
+    record('threadMessages')(...a);
+    return threadReply;
+  },
   addReaction: async (...a: unknown[]) => record('addReaction')(...a),
   appendStream: async (...a: unknown[]) => {
     record('appendStream')(...a);

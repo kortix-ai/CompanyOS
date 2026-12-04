@@ -1386,10 +1386,6 @@
           "name": "Schede desktop",
           "description": "L'app desktop mostra schede come quelle di un browser nella barra del titolo: ogni sessione, artefatto e pagina si apre nella propria scheda, e ⌘T, ⌘W e ⌘1–9 funzionano come in un browser. L'app web non cambia."
         },
-        "calendar": {
-          "name": "Calendario",
-          "description": "Un calendario condiviso per persone e agenti: elementi con una data, i partecipanti e commenti, accanto ai trigger e ai Loop pianificati. Menziona qualcuno con @ per avvisarlo. Gli agenti usano `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Schede di revisione",
           "description": "«Serve a te» nella pagina Revisione si apre come un mazzo di schede: un elemento per scheda. Scorri a destra per approvare o unire, a sinistra per rimandarlo all’agente con cosa cambiare."
@@ -1447,7 +1443,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "Non ancora consigliato: può cambiare o smettere di funzionare.",
-      "onCount": "{on} su {total} attive"
+      "onCount": "{on} su {total} attive",
+      "groups": {
+        "experience": {
+          "title": "Esperienza",
+          "description": "Come appare l'app e come ti muovi al suo interno."
+        },
+        "identity": {
+          "title": "Identità dell'agente",
+          "description": "Ciò che un agente possiede a proprio nome: una casella email, un numero di telefono, accessi e carte."
+        },
+        "automation": {
+          "title": "Automazione",
+          "description": "Agenti che continuano a lavorare da soli: loop, obiettivi, team ed eventi."
+        },
+        "platform": {
+          "title": "Piattaforma",
+          "description": "Archiviazione, regioni, preparazione delle sessioni e strumenti per sviluppatori."
+        },
+        "other": {
+          "title": "Altro"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Gestito da un amministratore del workspace",
@@ -2015,7 +2032,6 @@
       "more": "Altro",
       "title": "Canali"
     },
-    "calendar": "Calendario",
     "running": "In corso",
     "runningCount": "{count, plural, one {# sessione in corso} other {# sessioni in corso}}",
     "runningTitle": "In corso ora",
@@ -3710,7 +3726,6 @@
       "automation_recovered": "Avviso di ripristino",
       "capture_device_down": "Computer Capture fermo",
       "capture_device_recovered": "Computer Capture di nuovo in registrazione",
-      "mention": "Menzioni",
       "channel_failed": "Canale in errore",
       "channel_recovered": "Canale di nuovo funzionante"
     },
@@ -3724,7 +3739,6 @@
       "automation_recovered": "Un trigger o un ciclo che falliva torna a funzionare.",
       "capture_device_down": "Un computer Kortix Capture non registra. Inviato a chi gestisce Capture.",
       "capture_device_recovered": "Un computer Kortix Capture che si era fermato registra di nuovo.",
-      "mention": "Qualcun altro ti menziona o ti aggiunge a un elemento del calendario.",
       "channel_failed": "Una casella email o un’app di chat non avvia sessioni dai suoi messaggi. Inviato a chi gestisce il workspace.",
       "channel_recovered": "Un canale in errore avvia di nuovo le sessioni."
     },
@@ -25392,86 +25406,6 @@
     "search": "Cerca obiettivi",
     "noMatch": "Nessun obiettivo corrisponde"
   },
-  "calendar": {
-    "title": "Calendario",
-    "gateDescription": "Un calendario condiviso per persone e agenti: elementi con una data, i partecipanti e commenti, accanto ai tuoi trigger e Loop pianificati.",
-    "newItem": "Nuovo elemento",
-    "today": "Oggi",
-    "previousWeek": "Settimana precedente",
-    "nextWeek": "Settimana successiva",
-    "previousMonth": "Mese precedente",
-    "nextMonth": "Mese successivo",
-    "week": "Settimana",
-    "month": "Mese",
-    "view": "Vista",
-    "triggers": "Trigger",
-    "filter": {
-      "everyone": "Tutti",
-      "me": "Miei"
-    },
-    "people": "Persone",
-    "agents": "Agenti",
-    "searchPeople": "Cerca persone e agenti",
-    "noDate": "Senza data",
-    "noDateHint": "Gli elementi senza data aspettano qui.",
-    "allDay": "Tutto il giorno",
-    "startTime": "Ora di inizio",
-    "endTime": "Ora di fine",
-    "overdue": "In ritardo",
-    "status": {
-      "done": "Fatto"
-    },
-    "comments": "{count, plural, one {# commento} other {# commenti}}",
-    "formerMember": "Ex membro",
-    "lastRun": "Ultima esecuzione",
-    "lastRunFailed": "Ultima esecuzione non riuscita",
-    "loop": "Loop",
-    "trigger": "Trigger",
-    "addOn": "Nuovo elemento il {day}",
-    "dayEntries": "{day}, {count, plural, one {# voce} other {# voci}}",
-    "showWeekOf": "Mostra la settimana del {day}",
-    "more": "altri {count}",
-    "when": "Quando",
-    "created": "Creato",
-    "clearDate": "Rimuovi data",
-    "saveFailed": "La modifica non è stata salvata.",
-    "close": "Chiudi",
-    "goneTitle": "Elemento eliminato",
-    "goneBody": "Questo elemento non esiste più.",
-    "loadFailed": "Il calendario non è stato caricato.",
-    "itemLoadFailed": "Questo elemento non è stato caricato.",
-    "tryAgain": "Riprova",
-    "commentFailed": "Il commento non è stato aggiunto.",
-    "reopen": "Riapri",
-    "markDone": "Segna come fatto",
-    "moreActions": "Altre azioni",
-    "delete": "Elimina",
-    "deleteTitle": "Eliminare questo elemento?",
-    "deleteBody": "«{title}» e i suoi commenti vengono eliminati per tutti.",
-    "deleteFailed": "L'elemento non è stato eliminato.",
-    "titleLabel": "Titolo",
-    "titlePlaceholder": "Cosa deve succedere",
-    "openSession": "Apri sessione",
-    "notes": "Note",
-    "notesPlaceholder": "Aggiungi dettagli. Digita @ per menzionare qualcuno.",
-    "commentsTitle": "Commenti",
-    "commentLabel": "Commento",
-    "commentPlaceholder": "Scrivi un commento. Digita @ per menzionare qualcuno.",
-    "comment": "Commenta",
-    "kind": "Tipo",
-    "target": "Esegue",
-    "session": "Sessione",
-    "schedule": "Pianificazione",
-    "thisDay": "Questo giorno",
-    "nextRun": "Prossima esecuzione",
-    "failed": "non riuscita",
-    "succeeded": "riuscita",
-    "prompt": "Prompt",
-    "openTriggers": "Apri in Trigger",
-    "cancel": "Annulla",
-    "create": "Crea",
-    "runs": "{capped, select, yes {{count}+ esecuzioni} other {{count, plural, one {# esecuzione} other {# esecuzioni}}}}"
-  },
   "agentEditor": {
     "manage": "Gestisci",
     "overviewTitle": "Panoramica",
@@ -28282,7 +28216,6 @@
     "settings": "Impostazioni",
     "pages": {
       "apps": "App",
-      "calendar": "Calendario",
       "chat": "Chat",
       "drive": "Drive",
       "files": "File",

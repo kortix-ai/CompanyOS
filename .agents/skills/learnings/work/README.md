@@ -18,6 +18,7 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`calendar-removal/`](calendar-removal/README.md) | planned (Marko, 2026-12-04): Calendar code, flag and routes removed (branch `flags-groups`, old calls `410`); step 2 drops `kortix.calendar_*` tables one release after step 1 is live in prod |
 | [`agentic-payments/`](agentic-payments/README.md) | v1 in draft PR #13618 (flag `agent_payments`): a card per agent as a person would send it to a coworker, with a note, no enforced limits; build-out parked with research: Ramp/Mercury single-use cards, Stripe Issuing, x402; Plaid is no payment rail |
 | [`pipedream-removal/`](pipedream-removal/README.md) | step 1 (code) in review 2026-12-04: routes, SDK names, CLI flags, UI and subprocessor row removed; old `provider: pipedream` entries are dropped with a warning; step 2 (delete rows, drop the enum value, recreate the data-boundary trigger) waits until step 1 runs in prod |
 | [`eu-data-boundary/`](eu-data-boundary/README.md) | in progress (started 2026-12-02): one switch per account keeps its data in the EU; every non-EU Kortix feature answers 403 `data_boundary`; models stay usable with a warning; hosting waits for the Frankfurt move, workspace config for Config Volume, dictation for the Mistral EU route |

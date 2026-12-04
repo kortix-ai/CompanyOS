@@ -131,6 +131,34 @@ const MARKETPLACE_EXPORTS = [
   'PublicMarketplaceQuery',
 ];
 
+/** The workspace calendar was removed (2026-12-04): every
+ *  `/v1/workspaces/:id/calendar*` route answers `410 ENDPOINT_RETIRED`. The
+ *  client names and hooks stay exported until the next major. */
+const CALENDAR_EXPORTS = [
+  'listWorkspaceCalendarItems',
+  'getWorkspaceCalendarItem',
+  'createWorkspaceCalendarItem',
+  'updateWorkspaceCalendarItem',
+  'deleteWorkspaceCalendarItem',
+  'addWorkspaceCalendarComment',
+  'listWorkspaceCalendarPeople',
+  'useWorkspaceCalendarItems',
+  'useWorkspaceCalendarItem',
+  'useWorkspaceCalendarPeople',
+  'useWorkspaceCalendarActions',
+  'CalendarItemStatus',
+  'CalendarAuthor',
+  'CalendarParticipant',
+  'CalendarItem',
+  'CalendarComment',
+  'CalendarParticipantInput',
+  'CalendarPerson',
+  'CalendarPeople',
+  'CalendarListQuery',
+  'CreateCalendarItemInput',
+  'UpdateCalendarItemInput',
+];
+
 /**
  * The workspace rename (PR #11857): each older `Project*` / `Account*` name
  * that has an exact `Workspace*` equivalent carries `@deprecated` naming the
@@ -224,6 +252,15 @@ describe('deprecated exports', () => {
     (name) => {
       const text = deprecation(name);
       expect(text).toContain('marketplace was removed');
+      expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
+    },
+  );
+
+  test.each(CALENDAR_EXPORTS)(
+    '%s is @deprecated (the calendar was removed) and removed in the next major',
+    (name) => {
+      const text = deprecation(name);
+      expect(text).toContain('calendar was removed');
       expect(text).toMatch(REMOVED_IN_NEXT_MAJOR);
     },
   );

@@ -1386,10 +1386,6 @@
           "name": "Kartice na desktopu",
           "description": "Desktop aplikacija prikazuje kartice kao u pregledaču na naslovnoj traci: svaka sesija, artefakt i stranica otvara se u svojoj kartici, a ⌘T, ⌘W i ⌘1–9 rade kao u pregledaču. Veb aplikacija se ne menja."
         },
-        "calendar": {
-          "name": "Kalendar",
-          "description": "Zajednički kalendar za ljude i agente: stavke sa datumom, učesnicima i komentarima, pored zakazanih okidača i petlji. Pomeni nekoga sa @ da ga obavestiš. Agenti koriste `kortix calendar`."
-        },
         "review_swipe": {
           "name": "Kartice za pregled",
           "description": "„Čeka tebe“ na stranici Pregled otvara se kao špil kartica: jedna stavka po kartici. Prevuci desno da odobriš ili spojiš, levo da je vratiš agentu sa onim što treba promeniti."
@@ -1447,7 +1443,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "Још није препоручено: може се променити или престати да ради.",
-      "onCount": "Укључено {on} од {total}"
+      "onCount": "Укључено {on} од {total}",
+      "groups": {
+        "experience": {
+          "title": "Искуство",
+          "description": "Како апликација изгледа и како се крећеш кроз њу."
+        },
+        "identity": {
+          "title": "Идентитет агента",
+          "description": "Оно што агент има на своје име: пријемно сандуче, број телефона, пријаве и картице."
+        },
+        "automation": {
+          "title": "Аутоматизација",
+          "description": "Агенти који настављају да раде сами: петље, циљеви, тимови и догађаји."
+        },
+        "platform": {
+          "title": "Платформа",
+          "description": "Складиште, региони, припрема сесија и алати за програмере."
+        },
+        "other": {
+          "title": "Остало"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Управља администратор радног простора",
@@ -2015,7 +2032,6 @@
       "more": "Још",
       "title": "Канали"
     },
-    "calendar": "Kalendar",
     "running": "У току",
     "runningCount": "{count, plural, one {# сесија у току} few {# сесије у току} other {# сесија у току}}",
     "runningTitle": "Тренутно у току",
@@ -3710,7 +3726,6 @@
       "automation_recovered": "Обавештење о опоравку",
       "capture_device_down": "Capture рачунар је стао",
       "capture_device_recovered": "Capture рачунар поново снима",
-      "mention": "Pominjanja",
       "channel_failed": "Канал не ради",
       "channel_recovered": "Канал поново ради"
     },
@@ -3724,7 +3739,6 @@
       "automation_recovered": "Окидач или петља који нису успевали поново раде.",
       "capture_device_down": "Kortix Capture рачунар не снима. Шаље се људима који управљају Capture-ом.",
       "capture_device_recovered": "Kortix Capture рачунар који је стао поново снима.",
-      "mention": "Neko drugi te pomene ili te doda u stavku u kalendaru.",
       "channel_failed": "Имејл сандуче или апликација за ћаскање не покреће сесију из својих порука. Шаље се људима који управљају радним простором.",
       "channel_recovered": "Канал који није радио поново покреће сесије."
     },
@@ -25392,86 +25406,6 @@
     "search": "Pretraži ciljeve",
     "noMatch": "Nijedan cilj se ne poklapa"
   },
-  "calendar": {
-    "title": "Kalendar",
-    "gateDescription": "Zajednički kalendar za ljude i agente: stavke sa datumom, učesnicima i komentarima, pored zakazanih okidača i petlji.",
-    "newItem": "Nova stavka",
-    "today": "Danas",
-    "previousWeek": "Prethodna nedelja",
-    "nextWeek": "Sledeća nedelja",
-    "previousMonth": "Prethodni mesec",
-    "nextMonth": "Sledeći mesec",
-    "week": "Nedelja",
-    "month": "Mesec",
-    "view": "Prikaz",
-    "triggers": "Okidači",
-    "filter": {
-      "everyone": "Svi",
-      "me": "Moje"
-    },
-    "people": "Ljudi",
-    "agents": "Agenti",
-    "searchPeople": "Pretraži ljude i agente",
-    "noDate": "Bez datuma",
-    "noDateHint": "Stavke bez datuma čekaju ovde.",
-    "allDay": "Ceo dan",
-    "startTime": "Vreme početka",
-    "endTime": "Vreme završetka",
-    "overdue": "Kasni",
-    "status": {
-      "done": "Završeno"
-    },
-    "comments": "{count, plural, one {# komentar} few {# komentara} other {# komentara}}",
-    "formerMember": "Bivši član",
-    "lastRun": "Poslednje pokretanje",
-    "lastRunFailed": "Poslednje pokretanje nije uspelo",
-    "loop": "Petlja",
-    "trigger": "Okidač",
-    "addOn": "Nova stavka za {day}",
-    "dayEntries": "{day}, {count, plural, one {# stavka} few {# stavke} other {# stavki}}",
-    "showWeekOf": "Prikaži nedelju od {day}",
-    "more": "još {count}",
-    "when": "Kada",
-    "created": "Napravljeno",
-    "clearDate": "Ukloni datum",
-    "saveFailed": "Izmena nije sačuvana.",
-    "close": "Zatvori",
-    "goneTitle": "Stavka obrisana",
-    "goneBody": "Ova stavka više ne postoji.",
-    "loadFailed": "Kalendar se nije učitao.",
-    "itemLoadFailed": "Ova stavka se nije učitala.",
-    "tryAgain": "Pokušaj ponovo",
-    "commentFailed": "Komentar nije dodat.",
-    "reopen": "Ponovo otvori",
-    "markDone": "Označi kao završeno",
-    "moreActions": "Još radnji",
-    "delete": "Obriši",
-    "deleteTitle": "Obrisati ovu stavku?",
-    "deleteBody": "„{title}“ i njeni komentari se brišu za sve.",
-    "deleteFailed": "Stavka nije obrisana.",
-    "titleLabel": "Naslov",
-    "titlePlaceholder": "Šta treba da se desi",
-    "openSession": "Otvori sesiju",
-    "notes": "Beleške",
-    "notesPlaceholder": "Dodaj detalje. Ukucaj @ da pomeneš nekoga.",
-    "commentsTitle": "Komentari",
-    "commentLabel": "Komentar",
-    "commentPlaceholder": "Napiši komentar. Ukucaj @ da pomeneš nekoga.",
-    "comment": "Komentariši",
-    "kind": "Vrsta",
-    "target": "Pokreće",
-    "session": "Sesija",
-    "schedule": "Raspored",
-    "thisDay": "Ovog dana",
-    "nextRun": "Sledeće pokretanje",
-    "failed": "nije uspelo",
-    "succeeded": "uspelo",
-    "prompt": "Prompt",
-    "openTriggers": "Otvori u Okidačima",
-    "cancel": "Otkaži",
-    "create": "Napravi",
-    "runs": "{capped, select, yes {{count}+ pokretanja} other {{count, plural, one {# pokretanje} few {# pokretanja} other {# pokretanja}}}}"
-  },
   "agentEditor": {
     "manage": "Upravljaj",
     "overviewTitle": "Pregled",
@@ -28282,7 +28216,6 @@
     "settings": "Podešavanja",
     "pages": {
       "apps": "Aplikacije",
-      "calendar": "Kalendar",
       "chat": "Čet",
       "drive": "Disk",
       "files": "Fajlovi",

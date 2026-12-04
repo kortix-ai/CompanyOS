@@ -1000,9 +1000,15 @@ export function ReviewDetail({
       : open
         ? 'success'
         : STATUS_META[item.status].badge;
+  // Mounted for every merged request, so a refused revert's dialog stays
+  // when the read after it turns `canRevert` false (another person reverted it).
   const revert =
-    record && canRevertChangeRequest(record, actions.allows(item, 'approve')) ? (
-      <ChangeRequestRevertButton cr={record} size="sm" />
+    record?.status === 'merged' ? (
+      <ChangeRequestRevertButton
+        cr={record}
+        canRevert={canRevertChangeRequest(record, actions.allows(item, 'approve'))}
+        size="sm"
+      />
     ) : null;
   const secondaryLabel = item.secondaryAction;
 

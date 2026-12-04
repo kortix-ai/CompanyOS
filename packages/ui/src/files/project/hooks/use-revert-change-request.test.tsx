@@ -180,10 +180,12 @@ test('a 403 refusal keeps the server message', async () => {
   client.clear();
 });
 
-// An open detail (Review pane, dialog, link card) reads the request every 8 s
-// only while it can still change by itself: open. A merged or closed request
-// is read again only when something invalidates it.
-test('the detail polls an open request and stops for a merged or closed one', async () => {
+// An open detail (Review pane, dialog, link card) reads the request again by
+// itself: often while it is open (a push, a conflict, auto-merge change it),
+// now and then while it is merged and not reverted (a revert or a reopen can
+// come from another person or an agent), and never once it is reverted or
+// closed. Before the first read, and after a failed one, it polls.
+test('the detail polls by the request\'s state', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Probe() {
     useChangeRequest('cr-1');
@@ -200,15 +202,15 @@ test('the detail polls an open request and stops for a merged or closed one', as
     );
   });
   const query = client.getQueryCache().find({ queryKey: changeRequestKeys.detail('p1', 'cr-1') })!;
-  const intervalFor = (status: ChangeRequest['status']) => {
-    query.setData({ change_request: { ...merged, status } });
-    // The observer's options: `refetchInterval` lives on the observer, not the query.
-    const interval = (query.observers[0]?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval;
-    return typeof interval === 'function' ? (interval as (q: unknown) => unknown)(query) : interval;
-  };
-  expect(intervalFor('open')).toBe(8_000);
-  expect(intervalFor('merged')).toBe(false);
-  expect(intervalFor('closed')).toBe(false);
+  // The observer's options: `refetchInterval` lives on the observer, not the query.
+  const interval = (query.observers[0]?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval;
+  const intervalFor = (data: { change_request: ChangeRequest } | undefined) =>
+    typeof interval === 'function' ? (interval as (q: unknown) => unknown)({ state: { data } }) : interval;
+  expect(intervalFor(undefined)).toBe(8_000);
+  expect(intervalFor({ change_request: { ...merged, status: 'open' } })).toBe(8_000);
+  expect(intervalFor({ change_request: merged })).toBe(60_000);
+  expect(intervalFor({ change_request: reverted })).toBe(false);
+  expect(intervalFor({ change_request: { ...merged, status: 'closed' } })).toBe(false);
   await act(async () => renderer?.unmount());
   client.clear();
 });

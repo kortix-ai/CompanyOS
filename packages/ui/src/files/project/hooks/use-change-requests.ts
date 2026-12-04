@@ -243,6 +243,24 @@ export function useSessionChangeRequests(
   });
 }
 
+/**
+ * How often an open detail reads its change request again by itself. Web
+ * turns refetch-on-focus off, so this is how a card sees a change made
+ * elsewhere.
+ *
+ * - No data yet (the first read has not answered, or it failed): 8 s.
+ * - Open: 8 s. A push, a conflict or an auto-merge run changes it often.
+ * - Merged and not reverted: 60 s. Another person or an agent can revert it
+ *   or open it again; that is rare, so a slow read is enough.
+ * - Reverted or closed: never. Nothing changes it without a write here,
+ *   and a write here invalidates it.
+ */
+function changeRequestPollMs(cr: ChangeRequest | undefined): number | false {
+  if (!cr || cr.status === 'open') return 8_000;
+  if (cr.status === 'merged' && !cr.revert) return 60_000;
+  return false;
+}
+
 export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
@@ -255,9 +273,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    // Only an open request changes by itself (a push, a conflict, auto-merge).
-    // A merged or closed one is read again when a write invalidates it.
-    refetchInterval: (query) => (query.state.data && query.state.data.change_request.status !== 'open' ? false : 8_000),
+    refetchInterval: (query) => changeRequestPollMs(query.state.data?.change_request),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.

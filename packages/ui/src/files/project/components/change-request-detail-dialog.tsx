@@ -408,15 +408,21 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             dialog put these in the header on desktop and in a sticky bar on
             mobile, so the same two buttons lived in two different places.
         --------------------------------------------------------------- */}
-        {cr && cr.status === 'merged' && canRevert && (
-          <div
-            className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"
-            style={{ paddingBottom: 'calc(var(--spacing) * 3 + env(safe-area-inset-bottom))' }}
-          >
-            <div className="ml-auto">
-              <ChangeRequestRevertButton cr={cr} />
-            </div>
-          </div>
+        {cr && cr.status === 'merged' && (
+          // Mounted for every merged request: a refused revert's dialog stays
+          // when the read after it hides the trigger (the footer goes with it).
+          <ChangeRequestRevertButton
+            cr={cr}
+            canRevert={canRevert}
+            renderTrigger={(trigger) => (
+              <div
+                className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"
+                style={{ paddingBottom: 'calc(var(--spacing) * 3 + env(safe-area-inset-bottom))' }}
+              >
+                <div className="ml-auto">{trigger}</div>
+              </div>
+            )}
+          />
         )}
         {cr && cr.status !== 'merged' && hasDecision && (
           <div

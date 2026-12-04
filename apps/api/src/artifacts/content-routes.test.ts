@@ -15,10 +15,17 @@ mock.module('../config', () => ({ config }));
 mock.module('../channels/core/signed-state', () => ({ verifyChannelState: (_purpose: string, token: string) => token === 'valid' ? { a: artifactId } : token === 'commit' ? { a: artifactId, c: 'vc-fixed' } : null }));
 mock.module('../middleware/rate-limit', () => ({ createArtifactContentRateLimitMiddleware: () => (async (_c, next) => next()) as MiddlewareHandler }));
 mock.module('../sandbox-proxy/routes/public-share', () => ({ PUBLIC_SHARE_SANDBOX_CSP: csp }));
-mock.module('../drives/volumes', () => ({ DriveStorageError: StorageError, driveStorageAvailable: () => storageAvailable }));
+mock.module('../drives/volumes', () => ({
+  DriveStorageError: StorageError,
+  driveStorageAvailable: () => storageAvailable,
+  // projects/config-volume/project-folder-import.ts imports these; never called here.
+  listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
+  readVolumeFile: async () => new Response(null, { status: 404 }),
+  writeVolumeFiles: async () => undefined,
+}));
 mock.module('./formats', () => ({ renderDoc: (text: string) => `<html><body><article>${text}</article></body></html>` }));
 mock.module('./service', () => ({
-  artifactPrivateFolder: async () => null,
+  artifactPrivateFolder: async () => null, contentServed: async () => true,
   artifactPublicContentUrl: (id: string) => `https://content.example.test/p/${id}/`, contentTypeFor: mime,
   getArtifactById: async () => row, normalizeArtifactPath: (path: string) => path,
   readArtifactFile: async (_row: unknown, path: string, at: string | null, range?: string) => {

@@ -9,11 +9,12 @@
  * session oversight (`hasAccountSessionOversight`, the owner-only Security
  * setting) opens every one, as it opens the sessions themselves.
  */
-import { projectSessions } from '@kortix/db';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { auditEventsAll, projectSessions } from '@kortix/db';
+import { type SQL, and, eq, inArray, or, sql } from 'drizzle-orm';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { db } from '../../shared/db';
 import { hiddenSpaceIds } from '../../shared/space-access';
+import { projectsView } from '../../workspaces/rows';
 import { sessionListViewerSql } from './session-list';
 
 export interface PrivateWorkReader {
@@ -71,6 +72,67 @@ export async function sessionsClosedTo(input: {
     for (const row of rows) closed.add(row.sessionId);
   }
   return closed;
+}
+
+/**
+ * The audit rows a free-text search may return to the reader, as a condition
+ * on `audit_events_all`: no row of a session closed to them. It is the rule
+ * `redactPrivateAuditRows` applies when `searching`, moved into the query, so
+ * the page, `next_cursor` and the export's cursor count only rows the reader
+ * is shown: an empty page never carries a cursor past hidden rows.
+ * `undefined`: no row is closed (session oversight).
+ *
+ * A row is judged as `sessionsClosedTo` judges it: by the session it names,
+ * in the row's project (or the session's own, for a row with no project).
+ * `projectIds`: the projects whose sessions the rows can name (default: every
+ * project of the account). A session outside them is closed: its private
+ * channels are not known here. So every row `redactPrivateAuditRows` would
+ * drop from a search is already out: a caller need not redact a page this
+ * condition selected.
+ */
+export async function auditSearchOpenToSql(input: {
+  accountId: string;
+  reader: PrivateWorkReader;
+  projectIds?: readonly string[];
+  managesProject: (projectId: string) => Promise<boolean>;
+}): Promise<SQL | undefined> {
+  const { userId, bound } = input.reader;
+  if (bound === null && (await hasAccountSessionOversight(userId, input.accountId))) return undefined;
+  const projectIds = input.projectIds
+    ?? (await db.select({ projectId: projectsView.projectId }).from(projectsView).where(eq(projectsView.accountId, input.accountId))).map((row) => row.projectId);
+  // A session's private channel belongs to its project, so one union serves every project.
+  const hidden = new Set<string>();
+  const managed: string[] = [];
+  const unmanaged: string[] = [];
+  // One project at a time: the IAM memos the first check fills serve the next ones.
+  for (const projectId of projectIds) {
+    for (const id of await hiddenSpaceIds(projectId, userId, bound)) hidden.add(id);
+    (bound === null && (await input.managesProject(projectId)) ? managed : unmanaged).push(projectId);
+  }
+  const s = projectSessions;
+  const inProjects = (ids: string[], canManageProject: boolean) =>
+    ids.length === 0
+      ? undefined
+      : and(
+          inArray(s.projectId, ids),
+          sessionListViewerSql({
+            scope: 'project',
+            allowDeleted: true,
+            viewerId: userId,
+            boundCredentialSessionId: bound,
+            agentPrincipal: input.reader.agentPrincipal,
+            canManageProject,
+            accountSessionOversight: false,
+            hiddenSpaceIds: hidden,
+          }),
+        );
+  const open = or(inProjects(managed, true), inProjects(unmanaged, false)) ?? sql`false`;
+  // NULL is not "open" (see `sessionsClosedTo`). The lookup is one primary-key probe per candidate row.
+  return sql`(${auditEventsAll.sessionId} is null or not exists (
+    select 1 from ${projectSessions}
+     where ${s.sessionId} = ${auditEventsAll.sessionId}
+       and ${s.projectId} = coalesce(${auditEventsAll.projectId}, ${s.projectId})
+       and not coalesce((${open}), false)))`;
 }
 
 type AuditLikeRow = {

@@ -23229,6 +23229,10 @@
     "promoLabel": "Kortix у Chrome-у",
     "dismissPromo": "Одбаци",
     "steps": {
+      "open": {
+        "title": "Otvori u Chrome-u",
+        "description": "Koristi Chrome, Edge, Brave ili Arc. Kopiraj link i otvori ga tamo."
+      },
       "install": {
         "title": "Додај проширење",
         "description": "Из Chrome Web Store-а.",

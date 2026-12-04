@@ -43,6 +43,7 @@ import { secretStrategyLockHolds } from '../../secrets/strategy';
 import { isDeprecatedProvider } from '../../platform/providers/deprecated';
 import { isPlatinumConfigured } from '../../shared/platinum';
 import { workspaceVolumesEnabled } from '../../platform/services/workspace-volume';
+import { workspaceRegionChoice } from '../../platform/services/sandbox-region';
 import { projectsView } from '../../workspaces/rows';
 
 export const CODEX_AUTH_JSON_SECRET_NAME = 'CODEX_AUTH_JSON';
@@ -377,6 +378,8 @@ export function serializeProject(
     // whether new sessions get a /workspace volume, for older web, SDK and CLI builds.
     // `chrome` (Kortix in Chrome) graduated on 2026-11-24 and stays, equal to whether the API
     // serves /v1/chrome: older web, SDK and CLI builds show its surfaces only while they read true.
+    // `us_region` became the workspace region on 2026-12-04 (GET|PATCH /region) and stays,
+    // true while the workspace asks for `us`, for older web, SDK and CLI builds.
     experimental: {
       ...resolveFeatureFlags(row.metadata),
       apps: true,
@@ -398,6 +401,7 @@ export function serializeProject(
       artifact_comments: false,
       workspace_volume: workspaceVolumesEnabled(),
       chrome: config.KORTIX_CHROME_ENABLED,
+      us_region: workspaceRegionChoice(row.metadata) === 'us',
       project_channels: resolveFeatureFlag(row.metadata, 'chat'),
     },
     experimental_features: buildFeatureFlagCatalog(row.metadata),

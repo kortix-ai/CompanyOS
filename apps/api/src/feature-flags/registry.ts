@@ -114,7 +114,6 @@
  * on 2026-11-23.
  */
 import { config } from '../config';
-import { platinumUsRegion } from '../shared/platinum-region';
 import type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract';
 
 export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract';
@@ -248,24 +247,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // `genui` graduated (2026-10-24): generative UI is always on. Every session
   // lists the kortix-genui system skill; no flag, no kill switch. A stored
   // `experimental.genui` override is inert.
-  {
-    key: 'us_region',
-    name: 'US Region',
-    description:
-      "Place this workspace's Files and newly provisioned Platinum sandboxes in the configured US region instead of the provider's home region. Files stay in the region where they were created, and every new sandbox runs where the workspace's Files live, so changing this setting after the Files exist does not move them or their sessions. Existing sandboxes keep their region, including on restart. This changes compute and Files placement, not API, database, or archive residency. A new sandbox image is copied to the region before sessions use it.",
-    stability: 'experimental',
-    // Two operator gates: Platinum must be the configured provider, and the
-    // environment must name the region (KORTIX_PLATINUM_US_REGION), which is
-    // also what says the Platinum org holds a grant for it. Unset ⇒ hidden.
-    available: () => Boolean(config.PLATINUM_API_KEY) && platinumUsRegion() !== null,
-    // Off unless the operator sets KORTIX_PLATINUM_US_REGION_DEFAULT (dev does).
-    platformDefault: () => config.KORTIX_PLATINUM_US_REGION_DEFAULT === true,
-    // Read when a project's drive is created (drives/service.ts
-    // ensureProjectDrive) and at provisioning (platform/services/sandbox-region.ts
-    // resolveSessionPlacement), sent as `region` on the Platinum create. Off ⇒
-    // the home region, unless the project's Files already live in another.
-    enforcement: 'behavioral',
-  },
+  // `us_region` retired (2026-12-04, Marko: "its not really a feature flag just
+  // what region to choose"): the workspace region is a setting, Workspace
+  // settings → General → Region, `GET|PATCH /v1/projects/:id/region`
+  // (platform/services/sandbox-region.ts). A stored `experimental.us_region`
+  // still places a workspace that never chose a region. PATCH /features with
+  // `us_region` writes the region (projects/routes/project-settings.ts) for
+  // older CLIs, and the project detail still sends the key.
   {
     key: 'event_triggers',
     name: 'Composio event triggers',

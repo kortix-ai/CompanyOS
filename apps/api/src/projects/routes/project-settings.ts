@@ -1,5 +1,9 @@
 /** Project settings: onboarding, deletion, feature flags, and the sandbox provider override. */
-import { accountDataBoundary, dataBoundaryRefusal } from '../../accounts/data-boundary';
+import { DataBoundaryError, accountDataBoundary, dataBoundaryRefusal } from '../../accounts/data-boundary';
+import { isWorkspaceRegionId, type WorkspaceRegionId } from '../../platform/services/sandbox-region';
+import { recordAuditEvent } from '../../shared/audit';
+import { config } from '../../config';
+import { INVALID_WORKSPACE_REGION_CODE, WorkspaceRegionError, readWorkspaceRegion, setWorkspaceRegion } from '../workspace-region';
 import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
 import { releaseProjectEventSubscriptions } from '../trigger-events/subscriptions';
 import { releaseProjectChannels } from '../../channels/install-store';
@@ -165,6 +169,19 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   // Per-agent gate: toggling feature flags is project config. A scoped agent
   // token must hold project.settings.write (no-op for humans/PATs).
   assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
+  // `us_region` is the workspace region since 2026-12-04. Released CLIs still
+  // run `kortix projects features enable|disable|reset us_region`: true writes
+  // `us`, false writes `eu`, null (reset) writes the deployment default.
+  if (feature === 'us_region') {
+    if (enabled !== null && typeof enabled !== 'boolean') return c.json({ error: 'enabled must be a boolean or null' }, 400);
+    if (loaded.row.status === 'archived') return c.json({ error: 'Not found' }, 404);
+    const wantsUs = enabled ?? config.KORTIX_PLATINUM_US_REGION_DEFAULT;
+    const refused = await changeWorkspaceRegion(loaded, wantsUs ? 'us' : 'eu');
+    if (refused) return c.json(refused.body, refused.status);
+    const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    return c.json(serializeProject(row, { projectRole: loaded.projectRole, effectiveRole: loaded.effectiveRole }), 200);
+  }
   if (!isFeatureFlagKey(feature)) {
     return c.json({ error: `Unknown feature flag '${feature}'` }, 400);
   }
@@ -193,12 +210,6 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
       );
     }
   }
-  // EU data boundary: the account keeps its data in the EU, so the US region
-  // cannot be chosen. (Placement ignores the flag for such an account anyway:
-  // platform/services/sandbox-region.ts.)
-  if (feature === 'us_region' && enabled === true && (await accountDataBoundary(loaded.row.accountId))) {
-    return c.json(dataBoundaryRefusal('sandbox_region'), 403);
-  }
   const row = await writeProjectFeatureFlag(projectId, feature, enabled);
   if (!row) return c.json({ error: 'Not found' }, 404);
   // Kortix Vault needs no install step: turning its flag on adds it for every agent.
@@ -210,6 +221,58 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   });
   return c.json(serializeProject(row, { projectRole: loaded.projectRole, effectiveRole: loaded.effectiveRole }), 200);
 };
+
+
+type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
+
+/**
+ * Sets the workspace region for the caller, or returns the refusal: 403 for
+ * the EU data boundary, 400 for a region not offered, 409 once the workspace
+ * holds data. The caller checked project.settings.write, which decides for a
+ * person and an agent session alike. Audited as `project.region.update` when
+ * it changed.
+ */
+interface RegionRefusal {
+  status: 400 | 403 | 409;
+  body: { error: string; code: string };
+}
+
+async function changeWorkspaceRegion(loaded: LoadedProject, region: WorkspaceRegionId): Promise<RegionRefusal | null> {
+  try {
+    const result = await setWorkspaceRegion(loaded.row, region);
+    if (result.changed) {
+      await recordAuditEvent({
+        accountId: loaded.row.accountId,
+        actorUserId: loaded.userId,
+        action: 'project.region.update',
+        resourceType: 'project',
+        resourceId: loaded.row.projectId,
+        before: { region: result.before },
+        after: { region },
+      });
+    }
+    return null;
+  } catch (err) {
+    if (err instanceof DataBoundaryError) return { status: err.status, body: { ...err.body } };
+    if (err instanceof WorkspaceRegionError) return { status: err.status, body: { error: err.message, code: err.code } };
+    throw err;
+  }
+}
+
+const WorkspaceRegionIdSchema = z.enum(['eu', 'us']).openapi({ description: '`eu` = Europe (the Platinum home region), `us` = United States.' });
+const WorkspaceRegionViewSchema = z
+  .object({
+    region: WorkspaceRegionIdSchema.openapi({ description: "Where the workspace's Files and new sessions run." }),
+    regions: z
+      .array(z.object({ id: WorkspaceRegionIdSchema, name: z.string() }))
+      .openapi({ description: 'The regions this deployment offers, home first. One entry: there is nothing to choose.' }),
+    can_change: z.boolean().openapi({ description: 'True when a PATCH to another offered region would succeed.' }),
+    locked_by: z
+      .enum(['data_boundary', 'in_use'])
+      .nullable()
+      .openapi({ description: '`data_boundary`: the account keeps its data in the EU. `in_use`: the workspace already has Files or sessions; support moves it. Null when the region can change or only one region is offered.' }),
+  })
+  .openapi('WorkspaceRegion');
 
 export function registerProjectSettingsRoutes(): void {
   projectsApp.openapi(
@@ -607,7 +670,8 @@ export function registerProjectSettingsRoutes(): void {
         },
         responses: {
           200: json(AnyObject, 'Updated project (with feature-flag state)'),
-          ...errors(400, 401, 403, 404),
+          // 409: `us_region` writes the workspace region, which is fixed once the workspace has Files or sessions.
+          ...errors(400, 401, 403, 404, 409),
         },
       }),
       patchFeatureFlagHandler,
@@ -789,6 +853,63 @@ export function registerProjectSettingsRoutes(): void {
         projectRole: loaded.projectRole,
         effectiveRole: loaded.effectiveRole,
       }), 200);
+    },
+  );
+  // GET|PATCH /:projectId/region — the workspace region (Workspace settings →
+  // General → Region): where the workspace's Files and its sessions'
+  // sandboxes run. projects/workspace-region.ts holds the rules. Read: any
+  // member. Write: project.settings.write.
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/region',
+      tags: ['projects'],
+      summary: 'Read the workspace region',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }) },
+      responses: {
+        200: json(WorkspaceRegionViewSchema, 'The workspace region and the regions offered'),
+        ...errors(401, 403, 404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      return c.json(await readWorkspaceRegion(loaded.row), 200);
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/{workspaceId}/region',
+      tags: ['projects'],
+      summary: 'Set the workspace region',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        body: { content: { 'application/json': { schema: AnyObject } } },
+      },
+      responses: {
+        200: json(WorkspaceRegionViewSchema, 'The workspace region after the change'),
+        ...errors(400, 401, 403, 404, 409),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const body = await readJsonObject(c);
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
+      if (loaded.row.status === 'archived') return c.json({ error: 'Not found' }, 404);
+      if (!isWorkspaceRegionId(body.region)) {
+        return c.json({ error: "region must be 'eu' or 'us'", code: INVALID_WORKSPACE_REGION_CODE }, 400);
+      }
+      const refused = await changeWorkspaceRegion(loaded, body.region);
+      if (refused) return c.json(refused.body, refused.status);
+      const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+      return c.json(await readWorkspaceRegion(row ?? loaded.row), 200);
     },
   );
 }

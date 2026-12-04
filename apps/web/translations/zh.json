@@ -1444,7 +1444,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "暂不推荐：可能会更改或无法正常工作。",
-      "onCount": "已开启 {on}/{total}"
+      "onCount": "已开启 {on}/{total}",
+      "groups": {
+        "experience": {
+          "title": "体验",
+          "description": "应用的外观，以及你在其中的操作方式。"
+        },
+        "identity": {
+          "title": "智能体身份",
+          "description": "智能体以自己名义持有的东西：收件箱、电话号码、登录信息和卡片。"
+        },
+        "automation": {
+          "title": "自动化",
+          "description": "自己持续工作的智能体：循环、目标、团队和事件。"
+        },
+        "platform": {
+          "title": "平台",
+          "description": "存储、区域、会话准备和开发者工具。"
+        },
+        "other": {
+          "title": "其他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "由工作区管理员管理",

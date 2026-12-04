@@ -1444,7 +1444,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "まだ推奨しません。変更されたり動作しなくなったりする可能性があります。",
-      "onCount": "{total} 件中 {on} 件がオン"
+      "onCount": "{total} 件中 {on} 件がオン",
+      "groups": {
+        "experience": {
+          "title": "エクスペリエンス",
+          "description": "アプリの見た目と、その中での移動のしかた。"
+        },
+        "identity": {
+          "title": "エージェント ID",
+          "description": "エージェントが自分の名前で持つもの: 受信箱、電話番号、ログイン、カード。"
+        },
+        "automation": {
+          "title": "自動化",
+          "description": "自分で動き続けるエージェント: ループ、ゴール、チーム、イベント。"
+        },
+        "platform": {
+          "title": "プラットフォーム",
+          "description": "ストレージ、リージョン、セッションの準備、開発者向けツール。"
+        },
+        "other": {
+          "title": "その他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "ワークスペース管理者が管理",

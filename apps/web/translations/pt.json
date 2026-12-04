@@ -1444,7 +1444,28 @@
       },
       "wip": "Work in progress",
       "wipNote": "Ainda não recomendado: pode mudar ou parar de funcionar.",
-      "onCount": "{on} de {total} ativadas"
+      "onCount": "{on} de {total} ativadas",
+      "groups": {
+        "experience": {
+          "title": "Experiência",
+          "description": "Como o app se parece e como você navega nele."
+        },
+        "identity": {
+          "title": "Identidade do agente",
+          "description": "O que um agente tem em seu próprio nome: uma caixa de entrada, um número de telefone, logins e cartões."
+        },
+        "automation": {
+          "title": "Automação",
+          "description": "Agentes que continuam trabalhando sozinhos: loops, metas, equipes e eventos."
+        },
+        "platform": {
+          "title": "Plataforma",
+          "description": "Armazenamento, regiões, preparação de sessões e ferramentas para desenvolvedores."
+        },
+        "other": {
+          "title": "Outros"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "Gerenciado por um administrador do espaço de trabalho",

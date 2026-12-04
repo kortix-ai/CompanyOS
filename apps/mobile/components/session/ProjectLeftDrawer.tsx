@@ -1003,6 +1003,15 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Stays pending until the row is found (it may arrive with the open's
   // refetch), the user scrolls, or the drawer closes.
   const listHeightRef = useRef(0);
+  const listBottomPaddingRef = useRef(listBottomPadding);
+  listBottomPaddingRef.current = listBottomPadding;
+  // A row that leaves Needs you drops its measurement: when it rejoins, the
+  // reveal waits for its new layout.
+  useEffect(() => {
+    const ids = new Set(needsYouSessions.map((session) => session.session_id));
+    for (const id of needsYouRowsRef.current.keys()) if (!ids.has(id)) needsYouRowsRef.current.delete(id);
+    if (ids.size === 0) needsYouGroupYRef.current = null;
+  }, [needsYouSessions]);
   const onListLayout = useCallback((event: LayoutChangeEvent) => {
     listHeightRef.current = event.nativeEvent.layout.height;
   }, []);
@@ -1019,9 +1028,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     if (needsYouId) {
       const groupY = needsYouGroupYRef.current;
       const row = needsYouRowsRef.current.get(needsYouId);
-      const viewport = listHeightRef.current;
+      // The pinned bottom bar covers the list's last rows.
+      const viewport = listHeightRef.current - listBottomPaddingRef.current;
       // Wait for the header and the list to lay out.
-      if (groupY === null || !row || viewport === 0) return;
+      if (groupY === null || !row || viewport <= 0) return;
       revealPendingRef.current = false;
       const top = groupY + row.y;
       const scrollY = listScrollY.value;

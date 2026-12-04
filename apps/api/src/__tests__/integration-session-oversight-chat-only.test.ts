@@ -410,6 +410,55 @@ describe('oversight never counts as "may prompt": no path starts a turn in the p
   });
 });
 
+describe('the content-free lifecycle actions stay open to oversight', () => {
+  /** A private session of the creator with no box, for one action. */
+  async function privateSession(label: string): Promise<string> {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId,
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      branchName: `session/${sessionId}`,
+      agentName: 'kortix',
+      createdBy: CREATOR,
+      visibility: 'private',
+      status: 'running',
+      metadata: { name: label },
+    });
+    return sessionId;
+  }
+
+  const deletedAt = async (sessionId: string) => {
+    const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    return ((row?.metadata ?? {}) as Record<string, unknown>).deletedAt;
+  };
+
+  // Each action reaches its service: the answer is the service's own (this
+  // session has no box), never the gate's 403 session_read_only or 404.
+  test('the admin stops, restarts and recovers it: each answer comes from the action, not the gate', async () => {
+    const sessionId = await privateSession('lifecycle admin');
+    expect(await call('POST', `/sessions/${sessionId}/stop`, keys.admin)).toEqual({ status: 404, body: { error: 'Session sandbox not found' } });
+    expect((await call('POST', `/sessions/${sessionId}/restart`, keys.admin)).body).toEqual({ error: 'Restart is not supported for provider daytona' });
+    expect((await call('POST', `/sessions/${sessionId}/recover`, keys.admin)).body).toMatchObject({ code: 'session_not_lost' });
+  });
+
+  test('the admin deletes it and restores it (200 each)', async () => {
+    const sessionId = await privateSession('lifecycle admin delete');
+    expect((await call('DELETE', `/sessions/${sessionId}`, keys.admin)).status).toBe(200);
+    expect(typeof (await deletedAt(sessionId))).toBe('string');
+    expect((await call('POST', `/sessions/${sessionId}/restore`, keys.admin)).status).toBe(200);
+    expect(await deletedAt(sessionId)).toBeUndefined();
+  });
+
+  test('negative control: a member without oversight gets the gate\'s 404 for every action', async () => {
+    const sessionId = await privateSession('lifecycle member');
+    for (const [method, suffix] of [['POST', '/stop'], ['POST', '/restart'], ['POST', '/recover'], ['DELETE', ''], ['POST', '/restore']] as const) {
+      expect(await call(method, `/sessions/${sessionId}${suffix}`, keys.member)).toEqual({ status: 404, body: { error: 'Not found' } });
+    }
+    expect(await deletedAt(sessionId)).toBeUndefined();
+  });
+});
+
 describe('PATCH under oversight renames only', () => {
   const metadataOf = async (sessionId: string) =>
     ((await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata ?? {}) as Record<string, unknown>;

@@ -13,7 +13,10 @@ updated: 2026-12-04
 proper region boundaries. Today we are EU first, with US services opt-in for
 highly critical data like sandboxes and volumes. Switching between regions is
 always tricky." Follow-up (same day): "i mean ensure better ux/ui": a
-region move must be a designed product flow, not a support email.
+region move must be a designed product flow, not a support email. Later the
+same evening: today the UI shows only the opt-in it really is ("Sandboxes in
+the US", a switch in General, off = Europe); "in the future we should add
+proper region control between the 2 perfectly".
 
 ## What exists today
 

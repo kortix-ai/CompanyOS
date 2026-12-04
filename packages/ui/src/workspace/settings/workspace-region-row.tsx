@@ -1,25 +1,26 @@
 'use client';
 
-// Workspace settings → General → Region: where the workspace's Files and its
-// sessions' sandboxes run. It replaced the `us_region` feature flag
-// (2026-12-04). The API owns every decision (`GET|PATCH
-// /v1/workspaces/:id/region`, apps/api/src/projects/workspace-region.ts): the
-// regions offered, and whether the region can still change. The row is absent
-// while the deployment offers one region: there is nothing to choose.
+// Workspace settings → General → "Sandboxes in the US": the opt-in that runs
+// the workspace's sandboxes and Files in the United States. Off = Europe, the
+// home region; the Kortix servers and database stay where they are either
+// way. It replaced the `us_region` feature flag (2026-12-04). One switch, not
+// a region picker: a full choice between regions is parked
+// (learnings work/workspace-regions/). The API owns every decision
+// (`GET|PATCH /v1/workspaces/:id/region`, apps/api/src/projects/workspace-region.ts).
+// The row is absent while the deployment offers no US region.
 //
-// The region changes until the first session starts or the first file is
-// written to the Drive (reads never lock it). After that the row shows the
-// region as text, not a disabled select, and its description says why, with
-// an inline link that emails support, who move the Files
-// (apps/api/scripts/move-drives-region.ts). With the EU data boundary on, the
-// row reads Europe and says why. A member who may not change it sees text too.
+// The switch works until the first session starts or the first file is
+// written to the Drive (reads never lock it). After that it is disabled and
+// its description says why, with an inline link that emails support, who move
+// the Files (apps/api/scripts/move-drives-region.ts). With the EU data
+// boundary on it is off and disabled, and says why.
 
-import { getWorkspaceRegion, setWorkspaceRegion, type WorkspaceRegion, type WorkspaceRegionId } from '@kortix/sdk';
+import { getWorkspaceRegion, setWorkspaceRegion, type WorkspaceRegion } from '@kortix/sdk';
 import { contract } from '@kortix/sdk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { SettingsRow } from '../../primitives/settings-row';
+import { Switch } from '../../primitives/switch';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useTranslations } from '../../i18n';
 
@@ -27,7 +28,7 @@ const SUPPORT_EMAIL = 'support@kortix.com';
 
 export const workspaceRegionQueryKey = (workspaceId: string) => ['workspace-region', workspaceId] as const;
 
-/** The email that asks support to move the workspace to another region. */
+/** The email that asks support to move the workspace's sandboxes and Files. */
 function moveRegionEmail(workspaceId: string): string {
   const subject = encodeURIComponent('Move our workspace to another region');
   const body = encodeURIComponent(`Workspace ID: ${workspaceId}`);
@@ -43,12 +44,11 @@ export function WorkspaceRegionRow({ workspaceId, canManage }: { workspaceId: st
     queryFn: () => getWorkspaceRegion(workspaceId),
     ...contract('config'),
   });
-  const regionName = (id: WorkspaceRegionId) => (id === 'us' ? t('regionUs') : t('regionEu'));
   const mutation = useMutation({
-    mutationFn: (region: WorkspaceRegionId) => setWorkspaceRegion(workspaceId, region),
+    mutationFn: (inUs: boolean) => setWorkspaceRegion(workspaceId, inUs ? 'us' : 'eu'),
     onSuccess: (next: WorkspaceRegion) => {
       queryClient.setQueryData(queryKey, next);
-      successToast(t('regionSaved', { region: regionName(next.region) }));
+      successToast(next.region === 'us' ? t('regionSavedUs') : t('regionSavedEu'));
     },
     onError: (error: Error) => {
       errorToast(error.message || t('regionSaveFailed'));
@@ -57,9 +57,8 @@ export function WorkspaceRegionRow({ workspaceId, canManage }: { workspaceId: st
     },
   });
 
-  if (!view || view.regions.length < 2) return null;
+  if (!view || !view.regions.some((region) => region.id === 'us')) return null;
 
-  const editable = canManage && view.can_change;
   const description =
     view.locked_by === 'data_boundary' ? (
       t('regionLockedBoundary')
@@ -78,28 +77,14 @@ export function WorkspaceRegionRow({ workspaceId, canManage }: { workspaceId: st
 
   return (
     <SettingsRow label={t('region')} description={description}>
-      {editable ? (
-        <Select
-          value={view.region}
-          onValueChange={(value) => mutation.mutate(value as WorkspaceRegionId)}
-          disabled={mutation.isPending}
-        >
-          <SelectTrigger aria-label={t('region')} className="w-48" data-testid="workspace-region-select">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="end">
-            {view.regions.map((region) => (
-              <SelectItem key={region.id} value={region.id}>
-                {regionName(region.id)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : (
-        <span className="text-foreground text-sm" data-testid="workspace-region-value">
-          {regionName(view.region)}
-        </span>
-      )}
+      <Switch
+        checked={view.region === 'us'}
+        onCheckedChange={(checked) => mutation.mutate(checked)}
+        disabled={!canManage || !view.can_change || mutation.isPending}
+        aria-label={t('region')}
+        className="shrink-0"
+        data-testid="workspace-region-switch"
+      />
     </SettingsRow>
   );
 }

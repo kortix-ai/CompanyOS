@@ -13,12 +13,18 @@
  * phone photo is several MB to upload for no visible gain. A GIF, a small
  * image, or any manipulator failure keeps the original.
  *
+ * Paste writes the clipboard's image to a cache PNG and scales it the same
+ * way. On iOS 16+ the attach sheet reads the clipboard through the system
+ * Paste control (`ClipboardPasteButton`), which needs no "Allow Paste"
+ * prompt, and hands the image in; elsewhere this hook reads it.
+ *
  * If Android kills the host activity mid-pick, this hook's in-flight call
  * never resolves; `useRecoverPendingPick` (`useRecoverPendingPick.ts`)
  * recovers the result on the next mount instead.
  */
 import { useCallback } from 'react';
 import * as Clipboard from 'expo-clipboard';
+import type { ClipboardImage } from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat, type ImageManipulatorContext, type ImageRef } from 'expo-image-manipulator';
@@ -115,18 +121,28 @@ export async function downscaleImageAsset<T extends SizedImageAsset>(asset: T): 
 
 /**
  * The clipboard's image as a cache file: the attachment pipeline reads a
- * local file URI (`readLocalBlob`), as it does a picked photo. Reading the
- * image is what asks for paste permission on iOS, so it runs only on a tap.
+ * local file URI (`readLocalBlob`), as it does a picked photo. A long edge
+ * over `MAX_IMAGE_EDGE` is scaled down: a full-size copied photo is a PNG of
+ * tens of MB. `image` is what the iOS Paste control already read; without
+ * it the clipboard is read here, which asks for paste permission on iOS.
  */
-async function pastedImageFile(): Promise<AttachedFile> {
-  const image = await Clipboard.getImageAsync({ format: 'png' });
-  if (!image?.data) throw new Error('The clipboard holds no image.');
+async function pastedImageFile(image?: ClipboardImage | null): Promise<AttachedFile> {
+  const pasted = image ?? (await Clipboard.getImageAsync({ format: 'png' }));
+  if (!pasted?.data) throw new Error('The clipboard holds no image.');
   const name = `pasted_${Date.now()}.png`;
   const uri = `${FileSystem.cacheDirectory}${name}`;
-  await FileSystem.writeAsStringAsync(uri, image.data.replace(/^data:[^,]*,/, ''), {
+  await FileSystem.writeAsStringAsync(uri, pasted.data.slice(pasted.data.indexOf(',') + 1), {
     encoding: FileSystem.EncodingType.Base64,
   });
-  return imageAssetToFile({ uri, fileName: name, mimeType: 'image/png' });
+  return imageAssetToFile(
+    await downscaleImageAsset({
+      uri,
+      fileName: name,
+      mimeType: 'image/png',
+      width: pasted.size?.width,
+      height: pasted.size?.height,
+    }),
+  );
 }
 
 export function useAttachmentPicker(
@@ -134,14 +150,19 @@ export function useAttachmentPicker(
   onCameraDenied: () => void,
   /** True while picked photos are still being scaled down: Send waits for them. */
   onPreparingChange?: (preparing: boolean) => void,
-): (source: AttachSourceId) => void {
+): (source: AttachSourceId, pastedImage?: ClipboardImage) => void {
   const toast = useToast();
 
   return useCallback(
-    (source: AttachSourceId) => {
+    (source: AttachSourceId, pastedImage?: ClipboardImage) => {
       const run = async () => {
         if (source === 'paste') {
-          onPick([await pastedImageFile()]);
+          onPreparingChange?.(true);
+          try {
+            onPick([await pastedImageFile(pastedImage)]);
+          } finally {
+            onPreparingChange?.(false);
+          }
           return;
         }
 
@@ -189,8 +210,12 @@ export function useAttachmentPicker(
       };
 
       // A picker throws when the device has no such source (no camera on a
-      // simulator) or when another picker is still open.
-      run().catch(() => toast.error(OPEN_FAILED[source]));
+      // simulator) or when another picker is still open. Paste throws when
+      // the clipboard has no image any more, or iOS paste was refused.
+      run().catch((error) => {
+        log.warn(`[attach] ${source} failed`, error);
+        toast.error(OPEN_FAILED[source]);
+      });
     },
     [onPick, onCameraDenied, onPreparingChange, toast],
   );

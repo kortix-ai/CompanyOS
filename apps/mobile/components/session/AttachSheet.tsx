@@ -2,7 +2,10 @@
  * AttachSheet — what the composer's `+` opens, on project home and in a
  * thread: one row of three tiles, Camera · Photos · Files. No title. A fourth
  * tile, Paste, joins the row when the clipboard holds an image as the sheet
- * opens (checked without reading it: no iOS paste prompt until the tap).
+ * opens (checked without reading it). On iOS 16+ that tile is the system
+ * Paste control (`ClipboardPasteButton`): a tap on it reads the image with
+ * no "Allow Paste" prompt. Apple fixes its icon, label and font; only its
+ * colours and corners follow the other tiles.
  *
  * A tile closes the sheet, and the source opens when the sheet has gone
  * (`onDismiss`) — never two overlays at once, and no native chooser in
@@ -15,11 +18,13 @@
 import * as React from 'react';
 import { Linking, Platform, Pressable, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import type { ClipboardImage } from 'expo-clipboard';
+import { useColorScheme } from 'nativewind';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Sheet, useCloseThen, type SheetRef } from '@/components/kortix/sheet';
-import { useControlFill } from '@/components/kortix/surface-context';
+import { SurfaceContext, useControlFill } from '@/components/kortix/surface-context';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -44,6 +49,9 @@ import {
 import type { AttachedFile } from '@/lib/session/attachments';
 import { useAttachmentPicker } from './useAttachmentPicker';
 import { usePressScale } from './use-press-scale';
+
+/** iOS 16+: the Paste tile is the system Paste control, which reads without a prompt. */
+const SYSTEM_PASTE_CONTROL = Platform.OS === 'ios' && Clipboard.isPasteButtonAvailable === true;
 
 const SOURCE_ICONS: Record<AttachSourceId, AppIcon> = {
   camera: CameraIcon,
@@ -112,13 +120,20 @@ export const AttachSheet = React.memo(React.forwardRef<AttachSheetRef, AttachShe
             className="gap-4 px-4 pt-1"
             style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
             <View className="flex-row gap-2">
-              {(canPaste ? [...ATTACH_SOURCES, PASTE_SOURCE] : ATTACH_SOURCES).map((source) => (
-                <SourceTile
-                  key={source.id}
-                  source={source}
-                  onPress={() => closeThen(() => openSource(source.id))}
-                />
-              ))}
+              {(canPaste ? [...ATTACH_SOURCES, PASTE_SOURCE] : ATTACH_SOURCES).map((source) =>
+                source.id === 'paste' && SYSTEM_PASTE_CONTROL ? (
+                  <SystemPasteTile
+                    key={source.id}
+                    onImage={(image) => closeThen(() => openSource('paste', image))}
+                  />
+                ) : (
+                  <SourceTile
+                    key={source.id}
+                    source={source}
+                    onPress={() => closeThen(() => openSource(source.id))}
+                  />
+                ),
+              )}
             </View>
             {children}
           </View>
@@ -180,5 +195,42 @@ function SourceTile({ source, onPress }: { source: AttachSource; onPress: () => 
         </Text>
       </Pressable>
     </Reanimated.View>
+  );
+}
+
+/**
+ * Opaque stand-ins for the tile fills: the Paste control checks that its
+ * colours contrast, so it gets no translucent fill. `secondary` on a sheet;
+ * on the iOS 26 glass sheet, about the 6% (light) / 10% (dark) ink tile.
+ */
+const PASTE_TILE_COLORS = {
+  sheet: { light: { bg: '#EDEDED', fg: '#1F1F1F' }, dark: { bg: '#1C1C1C', fg: '#FFFFFF' } },
+  glass: { light: { bg: '#E8E8E8', fg: '#1F1F1F' }, dark: { bg: '#3A3A3C', fg: '#FFFFFF' } },
+} as const;
+
+/** The Paste tile on iOS 16+: the system Paste control at the tile's size and colours. */
+function SystemPasteTile({ onImage }: { onImage: (image: ClipboardImage) => void }) {
+  const surface = React.useContext(SurfaceContext) === 'glass' ? 'glass' : 'sheet';
+  const { colorScheme } = useColorScheme();
+  const colors = PASTE_TILE_COLORS[surface][colorScheme === 'dark' ? 'dark' : 'light'];
+
+  return (
+    <View className="min-h-24 flex-1">
+      <Clipboard.ClipboardPasteButton
+        style={{ flex: 1 }}
+        acceptedContentTypes={['image']}
+        imageOptions={{ format: 'png' }}
+        displayMode="iconAndLabel"
+        cornerStyle="large"
+        backgroundColor={colors.bg}
+        foregroundColor={colors.fg}
+        accessibilityHint={PASTE_SOURCE.hint}
+        onPress={(data) => {
+          if (data.type !== 'image') return;
+          haptics.tap();
+          onImage(data);
+        }}
+      />
+    </View>
   );
 }

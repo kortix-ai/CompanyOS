@@ -1,6 +1,8 @@
 /**
  * The Paste source: the clipboard's image becomes a cache PNG and goes to
  * `onPick` as a picked photo does; an empty clipboard is a toast, not a file.
+ * An image the iOS Paste control already read is used as it is, and a large
+ * one is scaled down like a photo while Send waits.
  * A large picked photo is scaled down to 2048 px before `onPick`; a GIF, a
  * small image or a manipulator failure keeps the original.
  * Every native module is a stub.
@@ -12,10 +14,16 @@ import { act, create } from 'react-test-renderer';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let clipboardImage: { data: string } | null = null;
+let clipboardReads = 0;
 const writes: Array<{ uri: string; data: string; encoding: string }> = [];
 const toastErrors: string[] = [];
 
-mock.module('expo-clipboard', () => ({ getImageAsync: async () => clipboardImage }));
+mock.module('expo-clipboard', () => ({
+  getImageAsync: async () => {
+    clipboardReads += 1;
+    return clipboardImage;
+  },
+}));
 mock.module('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///synthetic/cache/',
   EncodingType: { Base64: 'base64' },
@@ -65,22 +73,32 @@ beforeEach(() => {
   manipulatorFails = false;
   libraryAssets = [];
   clipboardImage = null;
+  clipboardReads = 0;
   writes.length = 0;
   toastErrors.length = 0;
 });
 
-async function pick(source: 'paste' | 'photos') {
+type PastedImage = { data: string; size: { width: number; height: number } };
+/** Every `onPreparingChange` call, in order. */
+const preparing: boolean[] = [];
+
+async function pick(source: 'paste' | 'photos', pastedImage?: PastedImage) {
   const picked: unknown[][] = [];
-  let open: ((source: 'paste' | 'photos') => void) | undefined;
+  preparing.length = 0;
+  let open: ((source: 'paste' | 'photos', pastedImage?: PastedImage) => void) | undefined;
   function Probe() {
-    open = useAttachmentPicker((files) => picked.push(files), () => {});
+    open = useAttachmentPicker(
+      (files) => picked.push(files),
+      () => {},
+      (value) => preparing.push(value),
+    );
     return null;
   }
   await act(async () => {
     create(<Probe />);
   });
   await act(async () => {
-    open!(source);
+    open!(source, pastedImage);
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
   return picked;
@@ -100,11 +118,27 @@ test('a copied image attaches as a PNG file from the cache directory', async () 
   expect(toastErrors).toEqual([]);
 });
 
+test("the iOS Paste control's image attaches without a second clipboard read, scaled to 2048 px as PNG", async () => {
+  const picked = await pick('paste', { data: 'data:image/png;base64,iVBORw0KGgo=', size: { width: 4032, height: 3024 } });
+  expect(clipboardReads).toBe(0);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.data).toBe('iVBORw0KGgo=');
+  expect(manipulations).toEqual([{ uri: writes[0]!.uri, resize: { width: 2048 }, save: { format: 'png' } }]);
+  expect(picked).toEqual([
+    [{ uri: 'file:///synthetic/cache/scaled.png', name: writes[0]!.uri.split('/').pop(), mimeType: 'image/png', size: undefined, isImage: true }],
+  ]);
+  // Send waits while the pasted image is written and scaled.
+  expect(preparing).toEqual([true, false]);
+  expect(toastErrors).toEqual([]);
+});
+
 test('an empty clipboard attaches nothing and says so', async () => {
   const picked = await paste();
   expect(picked).toEqual([]);
   expect(writes).toEqual([]);
   expect(toastErrors).toEqual(['Unable to paste the image. Copy it again, then try again.']);
+  // Send does not stay blocked after a failed paste.
+  expect(preparing).toEqual([true, false]);
 });
 
 test('a large photo uploads scaled to 2048 px on its long edge as JPEG; small and GIF photos stay as they are', async () => {

@@ -192,7 +192,10 @@ async function forward(c: Context<AppEnv>, projectId: string, scope: GitScope, s
   const auth = await authorize(c, projectId, scope);
   if (!auth.ok) {
     if (auth.status === 401) return unauthorized(c, auth.message);
-    return new Response(auth.message, { status: auth.status });
+    return new Response(auth.message, {
+      status: auth.status,
+      headers: { 'Content-Type': 'text/plain; charset=UTF-8' },
+    });
   }
   return forwardAuthorized(c, auth, scope, suffix, c.req.raw.body);
 }

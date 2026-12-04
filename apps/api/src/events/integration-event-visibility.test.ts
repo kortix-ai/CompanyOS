@@ -262,6 +262,37 @@ describe('who reacts to an event', () => {
 
   });
 
+  test('a deleted runtime handler never inherits config access to private App events or targets', async () => {
+    const [app] = await db.select({ appId: apps.appId }).from(apps)
+      .where(and(eq(apps.projectId, seeded.project_id), eq(apps.slug, 'private-source')));
+    if (!app) throw new Error('Private App fixture missing');
+    const cases = [
+      { slug: 'trigger.0123456789ab', extra: { reminder: { everySeconds: null, createdAt: new Date().toISOString() }, pinnedSessionId: ids.shared }, privateEvent: true },
+      { slug: 'trigger.0123456789ac', extra: { agent: 'kortix' }, privateEvent: false },
+      { slug: 'trigger.0123456789ad', extra: { target: { app: 'event-sink', path: '/hook', method: 'POST' } }, privateEvent: false },
+    ];
+    for (const entry of cases) {
+      const spec = logSpec(entry.slug, ['deleted.handler.*'], entry.extra);
+      await db.insert(projectTriggerRuntime).values({
+        projectId: seeded.project_id, slug: entry.slug, triggerType: 'log', enabled: true,
+        scheduleRevision: 'f'.repeat(64), ownerUserId: BEN, scheduleSpec: spec,
+      });
+      const event = await emitOne(seeded.project_id, entry.privateEvent
+        ? appEvent({ appSlug: 'private-source', appId: app.appId, name: 'entry.added', id: crypto.randomUUID(), data: { amount: 23 } })
+        : { type: 'deleted.handler.requested', source: 'test' });
+      const [run] = await queueHandlerRuns(seeded.project_id, [{
+        spec: { ...spec, type: 'log', sessionMode: 'fresh' }, source: 'log', payload: {}, eventId: event.event.id,
+      }], new Date());
+      if (!run) throw new Error('Runtime run fixture missing');
+      await db.delete(projectTriggerRuntime).where(and(
+        eq(projectTriggerRuntime.projectId, seeded.project_id), eq(projectTriggerRuntime.slug, entry.slug),
+      ));
+      const before = delivered.length;
+      expect(await runHandlersNow([run])).toMatchObject([{ outcome: 'skipped', reason: 'this runtime handler no longer exists' }]);
+      expect(delivered).toHaveLength(before);
+    }
+  });
+
   test('a handler reads as its owner; a kortix.yaml handler as any member; a handler that wakes a session reads its own events', async () => {
     const event = (await emitOne(seeded.project_id, { type: 'session.turn.completed', source: 'test', subject: ids.anaPrivate, audience: [`session:${ids.anaPrivate}`] })).event.event!;
     const hookEvent = (await emitOne(seeded.project_id, { type: 'webhook.received', source: 'trigger:x', audience: RUNS_AUDIENCE })).event.event!;

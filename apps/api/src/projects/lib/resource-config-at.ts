@@ -10,7 +10,7 @@
  * root whose imports fail declares its own entries, and those of the newest
  * earlier version whose imports resolve.
  */
-import { isManifestSyntaxError, MANIFEST_IMPORTS_KEY, ManifestImportError, normalizeImportPath } from '@kortix/manifest-schema';
+import { isManifestSyntaxError, ManifestImportError } from '@kortix/manifest-schema';
 import type { GitBackedProject } from '../git';
 import { resolveCommitSha } from '../git';
 import { declaredPromptFile, declaredSkillFiles, kortixSkillsBesides } from '../git/config';
@@ -34,8 +34,8 @@ const LAST_GOOD_VOLUME_VERSIONS = 20;
 interface EarlierVersions {
   /** The newest version whose root manifest (at `path`) is YAML. */
   yamlRoot(at: string, path: string): Promise<string | null>;
-  /** The newest version whose root is YAML and whose imports resolve. `imports`: the paths the root at `at` imports. */
-  resolved(at: string, path: string, imports: string[]): Promise<string | null>;
+  /** The newest version whose root manifest (at `path`) is YAML and whose imports resolve. */
+  resolved(at: string, path: string): Promise<string | null>;
 }
 
 /** A manifest read at one version. `resolved` is false when its imports failed and `found` is the root file alone. */
@@ -73,7 +73,7 @@ export async function declaredResourcesAt(
     const sha = await resolveCommitSha(authed, await sessionReadRef(authed, ref));
     declared = await resourcesAt(configSourceFor(authed), sha, {
       yamlRoot: (at, path) => lastGoodManifestCommit(authed, path, at),
-      resolved: (at, path, imports) => lastResolvedManifestCommit(authed, path, imports, at),
+      resolved: (at, path) => lastResolvedManifestCommit(authed, path, at),
     });
   }
   const skills = declared.skills ?? [];
@@ -112,7 +112,7 @@ async function withImports(
   earlier: EarlierVersions,
 ): Promise<DeclaredResources> {
   if (read.resolved) return declared;
-  const good = await earlier.resolved(at, read.found.path, importPaths(read.found)).catch(() => null);
+  const good = await earlier.resolved(at, read.found.path).catch(() => null);
   const goodRead = good ? await manifestAt(source, good).catch(() => null) : null;
   const resolved = goodRead?.resolved ? manifestResources(goodRead.found) : null;
   if (!resolved) return declared;
@@ -137,12 +137,6 @@ async function manifestAt(source: ConfigSource, at: string): Promise<ManifestAt 
     const found = await source.readManifestAt(at, { strictRef: true, resolveImports: false });
     return found && { found, resolved: false };
   }
-}
-
-/** The paths a root manifest imports (`imports:`), which the git walk also compares. */
-function importPaths(root: ConfigManifestFile): string[] {
-  const listed = parsedManifestFromFile(root).raw[MANIFEST_IMPORTS_KEY];
-  return Array.isArray(listed) ? listed.map((entry) => normalizeImportPath(entry)).filter((path): path is string => path !== null) : [];
 }
 
 /**

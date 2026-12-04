@@ -752,21 +752,20 @@ const LAST_GOOD_MANIFEST_VERSIONS = 20;
  *
  * Cheap on the partial store: one request for the root trees of every commit,
  * then only the distinct file versions, newest first. A run of commits that
- * keep the same broken file costs one check. `alsoCompare` names the files
- * and directories a check also reads (the files a manifest imports): a commit
- * that changes one of them is a version of its own.
+ * keep the same broken file costs one check. With `everyCommit`, each commit
+ * is checked, the newest {@link LAST_GOOD_MANIFEST_VERSIONS} at most: a check
+ * that also reads other files (what the manifest imports) can pass at a
+ * commit that keeps the same file.
  */
 export async function findLastGoodManifestCommit(
   project: GitBackedProject,
   path: string,
   headCommit: string,
   isGood: (content: string, commit: string) => boolean | Promise<boolean>,
-  alsoCompare: readonly string[] = [],
+  opts: { everyCommit?: boolean } = {},
 ): Promise<string | null> {
   const normalized = normalizeTreePath(path);
   if (!normalized) return null;
-  const compared = [...new Set([normalized, ...alsoCompare.map((p) => normalizeTreePath(p)).filter((p): p is string => !!p)])];
-  const nested = compared.filter((p) => p.includes('/'));
   const repoPath = await refreshMirror(project);
   const listed = await runGitCapture(
     ['rev-list', '--first-parent', `--max-count=${LAST_GOOD_MANIFEST_COMMITS}`, headCommit],
@@ -777,19 +776,13 @@ export async function findLastGoodManifestCommit(
   await ensureCommitTrees(repoPath, commits);
   const checked = new Set<string>();
   for (const commit of commits) {
-    // A nested path needs the trees that lead to it.
-    if (nested.length > 0) await ensurePathObjects(repoPath, commit, nested);
-    // Literal: an imported path comes from the repository's own manifest.
-    const tree = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-z', commit, '--', ...compared], repoPath);
+    // A nested manifest path needs the trees that lead to it.
+    if (normalized.includes('/')) await ensurePathObjects(repoPath, commit, [normalized]);
+    const tree = await runGitCapture(['ls-tree', commit, '--', normalized], repoPath);
     if (tree.exitCode !== 0) throw new Error(tree.stderr.trim() || `git ls-tree ${commit} failed`);
-    const ids = new Map<string, string>();
-    for (const record of tree.stdout.split('\0')) {
-      const entry = /^\d+ (\w+) ([0-9a-f]{40})\t(.*)$/s.exec(record);
-      if (entry) ids.set(entry[3]!, `${entry[1]} ${entry[2]}`);
-    }
-    const blob = /^blob ([0-9a-f]{40})$/.exec(ids.get(normalized) ?? '')?.[1];
+    const blob = /^\d+ blob ([0-9a-f]{40})\t/m.exec(tree.stdout)?.[1];
     if (!blob) return null;
-    const version = compared.map((p) => ids.get(p) ?? '-').join(' ');
+    const version = opts.everyCommit ? commit : blob;
     if (checked.has(version)) continue;
     if (checked.size >= LAST_GOOD_MANIFEST_VERSIONS) return null;
     checked.add(version);

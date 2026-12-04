@@ -94,18 +94,15 @@ export function lastGoodManifestCommit(project: GitBackedProject, path: string, 
 /**
  * The newest commit on `brokenCommit`'s first-parent line whose manifest at
  * `path` parses with its imports resolved, or null when there is none. The
- * walk also compares the files at `imports` (what the broken root imports), so
- * a commit that changed only an imported file is checked too. Cached per
- * broken commit.
+ * walk reads every commit, not only each version of the manifest file: an
+ * imported file, or a file it imports, can change while the manifest file
+ * stays the same. Cached per broken commit.
  */
-export function lastResolvedManifestCommit(
-  project: GitBackedProject,
-  path: string,
-  imports: readonly string[],
-  brokenCommit: string,
-): Promise<string | null> {
+export function lastResolvedManifestCommit(project: GitBackedProject, path: string, brokenCommit: string): Promise<string | null> {
   return cachedWalk(`${project.projectId}:${brokenCommit}:imports`, () =>
-    findLastGoodManifestCommit(project, path, brokenCommit, (_content, commit) => resolvesAt(project, path, commit), imports),
+    findLastGoodManifestCommit(project, path, brokenCommit, (content, commit) => parsesAsYaml(content) && resolvesAt(project, path, commit), {
+      everyCommit: true,
+    }),
   );
 }
 

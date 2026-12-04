@@ -29,6 +29,7 @@ import { requestAgentPrincipalReach } from '../lib/personal-resources';
 import { readJsonObject } from '../../shared/http-body';
 import { canonicalConnectorAlias } from '../lib/session-connector-bindings';
 import { connectionIdsWithCredentials } from '../../connectors/credentials';
+import { isRetiredProvider } from '../../connectors/db-deps-rows';
 import { provisionKortixAgentAccountIfOwn } from '../../connectors/kortix-agent/provision';
 import {
   ConnectionViewSchema,
@@ -218,7 +219,8 @@ export function registerConnectionsRoutes(): void {
         }),
         agentId: actor.agentPrincipal?.agentId ?? null,
       });
-      const listed = rows.map((connection) => {
+      // An account of a retired provider's leftover connector is not listed.
+      const listed = rows.filter((row) => !isRetiredProvider(row.providerType)).map((connection) => {
         const audience = audienceOf(connection.connectionId);
         return {
           connection,
@@ -408,7 +410,7 @@ export function registerConnectionsRoutes(): void {
           ),
         )
         .limit(1);
-      if (!connector) return c.json({ error: 'Connector not found' }, 404);
+      if (!connector || isRetiredProvider(connector.providerType)) return c.json({ error: 'Connector not found' }, 404);
       if (connector.providerType === 'channel') {
         return c.json(
           { error: 'Channel connections are reconciled from verified channel installations' },
@@ -530,7 +532,7 @@ export function registerConnectionsRoutes(): void {
           ),
         )
         .limit(1);
-      if (!connector) return c.json({ error: 'Connector not found' }, 404);
+      if (!connector || isRetiredProvider(connector.providerType)) return c.json({ error: 'Connector not found' }, 404);
       if (connector.providerType === 'channel') {
         return c.json(
           { error: 'Channel connections are reconciled from verified channel installations' },

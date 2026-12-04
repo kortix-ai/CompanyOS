@@ -800,6 +800,91 @@ flow(
   },
 );
 
+// CONN-45 — Kortix removed Pipedream (2026-12-04). A `pipedream` connector row
+// left in the database reads as absent everywhere a person or an agent looks,
+// and the next sync deletes it. The row is seeded straight into Postgres: no
+// route can create one any more.
+flow(
+  'CONN-45',
+  {
+    domain: 'connectors',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      'GET /v1/connectors/projects/:projectId/connectors',
+      'GET /v1/connectors/projects/:projectId/connectors/:slug/config',
+      'GET /v1/projects/:projectId/connections',
+      'POST /v1/projects/:projectId/connections/me',
+      'POST /v1/connectors/projects/:projectId/connectors/sync',
+    ],
+  },
+  async (ctx) => {
+    const team = await ctx.fixtures.team();
+    const p = await team.project({ managedGit: true });
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const { Client: PgClient } = await import('pg');
+    const databaseUrl = ctx.env.databaseUrl as string;
+    const local = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
+    const db = new PgClient({ connectionString: databaseUrl, ssl: local ? false : { rejectUnauthorized: false } });
+    const slug = 'old-mail';
+    const leftover = async () =>
+      Number(
+        (
+          await db.query<{ n: string }>(
+            `SELECT count(*) AS n FROM kortix.connectors WHERE project_id = $1 AND provider_type::text = 'pipedream'`,
+            [p.id],
+          )
+        ).rows[0]?.n ?? 0,
+      );
+    try {
+      await db.connect();
+      await ctx.step('setup: a leftover pipedream connector with a shared account, seeded in Postgres', async () => {
+        const inserted = await db.query<{ connector_id: string }>(
+          `INSERT INTO kortix.connectors (account_id, project_id, slug, name, provider_type, config)
+           VALUES ($1, $2, $3, 'Old mail', 'pipedream', '{"app":"gmail"}'::jsonb) RETURNING connector_id`,
+          [team.id, p.id, slug],
+        );
+        await db.query(
+          `INSERT INTO kortix.connector_connections (account_id, project_id, connector_id, owner_type, label)
+           VALUES ($1, $2, $3, 'project', 'Old account')`,
+          [team.id, p.id, inserted.rows[0]!.connector_id],
+        );
+        if ((await leftover()) !== 1) throw new Error('the seeded pipedream row is missing');
+      });
+
+      await ctx.step('the connector list, its config and the accounts list do not show it', async () => {
+        const list = (await owner.get('/v1/connectors/projects/:projectId/connectors', { params: { projectId: p.id } }))
+          .status(200)
+          .json<{ connectors: Array<{ slug: string; provider: string }> }>().connectors;
+        if (list.some((c) => c.slug === slug || c.provider === 'pipedream')) throw new Error(`the list shows the retired connector: ${JSON.stringify(list)}`);
+        (await owner.get('/v1/connectors/projects/:projectId/connectors/:slug/config', { params: { projectId: p.id, slug } })).status(404);
+        const accounts = (await owner.get('/v1/projects/:projectId/connections', { params: { projectId: p.id } }))
+          .status(200)
+          .json<{ connections: Array<{ label?: string; connector_alias?: string }> }>().connections;
+        if (accounts.some((a) => a.label === 'Old account' || a.connector_alias === slug)) {
+          throw new Error(`the accounts list shows the retired connector's account: ${JSON.stringify(accounts)}`);
+        }
+      });
+
+      await ctx.step('adding an account to it → 404', async () => {
+        (await owner.post('/v1/projects/:projectId/connections/me', { connector_alias: slug, label: 'Mine' }, { params: { projectId: p.id } }))
+          .status(404);
+      });
+
+      await ctx.step('the next sync deletes the row and reports no error', async () => {
+        (await owner.post('/v1/connectors/projects/:projectId/connectors/sync', {}, { params: { projectId: p.id }, timeoutMs: 120_000 }))
+          .status(200)
+          .body()
+          .has('$.errors', []);
+        const left = await leftover();
+        if (left !== 0) throw new Error(`sync left ${left} pipedream row(s)`);
+      });
+    } finally {
+      await db.end().catch(() => {});
+    }
+  },
+);
+
 // Pairs with CONN-7 (PUT .../credential) — disconnect (delete) a connector's
 // stored credential. Unknown connector → 404 (deleteConnectorCredential looks
 // the connector up before touching the credential store).

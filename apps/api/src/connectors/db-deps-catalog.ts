@@ -48,6 +48,7 @@ import {
   authOf,
   channelPlatform,
   connectorConnected,
+  isRetiredProvider,
   loadConnectorPoliciesForMany,
   loadConnectorPolicySetsForMany,
   loadDefaultModeFor,
@@ -110,10 +111,12 @@ export async function listCatalog(
   const wantedSlug = options.slug ? canonicalConnectorAlias(options.slug) : null;
   if (!wantedSlug || wantedSlug === COMPUTER_SLUG) await ensureProjectComputer(p.projectId, p.userId);
   const allConns = hideSupersededSlack(
-    await db
-      .select()
-      .from(connectors)
-      .where(and(eq(connectors.projectId, p.projectId), eq(connectors.enabled, true))),
+    (
+      await db
+        .select()
+        .from(connectors)
+        .where(and(eq(connectors.projectId, p.projectId), eq(connectors.enabled, true)))
+    ).filter((row) => !isRetiredProvider(row.providerType)),
   );
   const conns = wantedSlug
     ? allConns.filter((row) => canonicalConnectorAlias(row.slug) === wantedSlug)
@@ -316,7 +319,9 @@ export async function listConnectors(
   await ensureProjectComputer(projectId, actingUserId ?? null);
   const conns = await hideMachinelessComputers(
     hideSupersededSlack(
-      await db.select().from(connectors).where(eq(connectors.projectId, projectId)),
+      (await db.select().from(connectors).where(eq(connectors.projectId, projectId))).filter(
+        (row) => !isRetiredProvider(row.providerType),
+      ),
     ),
   );
   if (conns.length === 0) return [];

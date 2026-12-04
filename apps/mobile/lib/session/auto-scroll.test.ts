@@ -93,20 +93,62 @@ describe('extentShortfall — the native scroll extent behind the laid-out conte
 
 describe('roomUnderNewestTurn — the spacer below the last turn', () => {
   test('max(24, viewport − span − 24)', () => {
-    expect(roomUnderNewestTurn(800, 200)).toBe(576);
+    expect(roomUnderNewestTurn(800, 200, true)).toBe(576);
   });
 
   test('a turn taller than the viewport keeps the 24px floor', () => {
-    expect(roomUnderNewestTurn(800, 2000)).toBe(24);
-    expect(roomUnderNewestTurn(800, 760)).toBe(24);
+    expect(roomUnderNewestTurn(800, 2000, true)).toBe(24);
+    expect(roomUnderNewestTurn(800, 760, true)).toBe(24);
   });
 
-  test('no anchor turn: the room is the whole viewport', () => {
-    expect(roomUnderNewestTurn(800, null)).toBe(800);
+  test('no anchor turn: nothing to pin', () => {
+    expect(roomUnderNewestTurn(800, null, true)).toBe(0);
   });
 
   test('a larger top offset (floating chrome) pins the turn lower', () => {
-    expect(roomUnderNewestTurn(800, 200, 120)).toBe(480);
+    expect(roomUnderNewestTurn(800, 200, true, 120)).toBe(480);
+  });
+});
+
+describe('completed mobile transcript geometry (KRTX-5413)', () => {
+  test('a completed short answer leaves only measured composer clearance', () => {
+    const viewport = 874;
+    const header = 131;
+    const composer = 116;
+    const safeArea = 22;
+    const clearance = composer + safeArea + 12;
+    const turnHeight = 180;
+    const room = roomUnderNewestTurn(viewport - clearance, turnHeight, false, header);
+    expect(room).toBe(0);
+    // In a long conversation, scrolling to its end puts the answer's last
+    // line exactly 12pt above the floating composer, not at the top.
+    const answerEnd = 2400;
+    const offset = scrollEnd(answerEnd + room + clearance, viewport);
+    expect(answerEnd - offset).toBe(viewport - composer - safeArea - 12);
+  });
+
+  test('completion removes sent-turn room without waiting for another turn layout', () => {
+    expect(roomUnderNewestTurn(700, 160, true, 120)).toBe(420);
+    expect(roomUnderNewestTurn(700, 160, false, 120)).toBe(0);
+    expect(roomUnderNewestTurn(700, null, false, 120)).toBe(0);
+  });
+
+  test('idle space stays zero through keyboard, composer and orientation changes', () => {
+    for (const viewport of [874, 538, 402]) {
+      for (const composer of [116, 200]) {
+        for (const safeArea of [0, 22]) {
+          for (const span of [100, 1400]) {
+            expect(roomUnderNewestTurn(viewport - composer - safeArea - 12, span, false, 120)).toBe(0);
+          }
+        }
+      }
+    }
+  });
+
+  test('a new working turn reserves room again, while long answers keep the floor', () => {
+    expect(roomUnderNewestTurn(700, 160, false, 120)).toBe(0);
+    expect(roomUnderNewestTurn(700, 160, true, 120)).toBe(420);
+    expect(roomUnderNewestTurn(700, 1400, true, 120)).toBe(BOTTOM_GAP_PX);
   });
 });
 

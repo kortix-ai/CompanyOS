@@ -3,13 +3,12 @@
  * `src/hooks/use-auto-scroll.ts` to a React Native `FlatList`. Pure; the
  * wiring lives in `components/session/SessionPage.tsx`.
  *
- * FACT 1 — the room. Under the newest turn there is always
+ * FACT 1 — the room. While working, under the newest turn there is
  *
  *     spacer = max(BOTTOM_GAP_PX, viewportH − anchorSpanH − topOffset)
  *
  * of empty space, so the newest turn can sit `topOffset` below the top of the
- * list. It is the same while streaming and when idle: nothing moves when an
- * answer finishes.
+ * list. Once idle, only the floating composer clearance remains.
  *
  * FACT 2 — the end. Because of that room, `contentH − viewportH` IS the newest
  * turn at the top while the answer fits in the room, and the tail of the
@@ -82,13 +81,14 @@ export function isAtEnd(distance: number): boolean {
   return distance <= AT_END_PX;
 }
 
-/** The spacer under the anchor turn. `null` span (no anchor) → the whole viewport. */
+/** Working-turn room above the composer. Idle conversations need no spacer. */
 export function roomUnderNewestTurn(
   viewportHeight: number,
   anchorSpanHeight: number | null,
+  working: boolean,
   topOffset: number = TURN_TOP_OFFSET,
 ): number {
-  if (anchorSpanHeight === null) return viewportHeight;
+  if (!working || anchorSpanHeight === null) return 0;
   return Math.max(BOTTOM_GAP_PX, viewportHeight - anchorSpanHeight - topOffset);
 }
 

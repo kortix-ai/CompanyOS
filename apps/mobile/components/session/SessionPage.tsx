@@ -1357,12 +1357,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // in `lib/session/auto-scroll.ts`; this block only feeds them geometry and
   // applies the result to the FlatList.
   //
-  // FACT 1 — the room: the footer spacer under the newest reached turn is
+  // FACT 1 — the room: while working, the spacer under the newest reached turn is
   //   max(24, viewport − end padding − span(anchor turn → content end) −
   //   topOffset), so that turn can sit `topOffset` below the top of the list.
-  //   The end padding is the height the floating composer covers.
+  //   When idle, only the floating composer clearance remains.
   // FACT 2 — the end: because of the room, `content − viewport` IS that turn
-  //   at the top while the answer fits, and the answer's tail once it does not.
+  //   at the top while the working answer fits, and the answer's tail otherwise.
   // THE RULE — follow: while on, every layout change puts the list at the end.
   //   Off: a drag; a foreign scroll away from the end (iOS status-bar tap); a
   //   touch on an idle thread (so a card the reader expands opens in place).
@@ -1506,13 +1506,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const viewportHeight = viewportHeightRef.current;
     if (viewportHeight <= 0) return { measured: false, anchorChanged: false };
 
-    let next = 0;
+    let span: number | null = null;
     let anchorChanged = false;
-    if (list.length > 0) {
+    if (busy && list.length > 0) {
       // Web marks a queued or never-run prompt `data-turn-pending`; the anchor skips those.
       const isPending = (i: number) => {
         const id = list[i].id;
-        return (busy && pending.has(id)) || interrupted.has(id);
+        return pending.has(id) || interrupted.has(id);
       };
       const previous = lastAnchorRef.current;
       const index = pickAnchorIndex(
@@ -1522,7 +1522,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           ? { index: list.findIndex((t) => t.id === previous.id), reached: previous.reached }
           : null,
       );
-      const span = anchorSpan({
+      span = anchorSpan({
         anchorIndex: index,
         count: list.length,
         heightAt: (i) => turnHeightsRef.current.get(list[i].id),
@@ -1531,9 +1531,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       });
       // A turn in the span has not laid out yet: keep the room until it has.
       if (span === null) return { measured: false, anchorChanged: false };
-      // The composer covers the end of the list: the room is sized in the
-      // part above it.
-      next = Math.round(roomUnderNewestTurn(viewportHeight - endPaddingNow(), span, topOffset));
       const anchorId = list[index].id;
       anchorChanged = previous !== null && previous.id !== anchorId;
       lastAnchorRef.current = {
@@ -1544,8 +1541,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     } else {
       lastAnchorRef.current = null;
     }
+    const next = Math.round(roomUnderNewestTurn(viewportHeight - endPaddingNow(), span, busy, topOffset));
     roomRef.current = next;
-    if (next !== committedRoomRef.current && (!keyboardMovingRef.current || next > committedRoomRef.current)) {
+    if (next !== committedRoomRef.current && (!busy || !keyboardMovingRef.current || next > committedRoomRef.current)) {
       committedRoomRef.current = next;
       setRoom(next);
     }
@@ -1724,6 +1722,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     flatListRef.current?.scrollToOffset({ offset: end, animated: false });
   }, [sizeRoom, settledEnd, glideTo, markOwnScroll]);
   settleRef.current = settle;
+
+  // Completion can change the target without changing any row height.
+  useEffect(() => {
+    scheduleSettle();
+  }, [isBusy, scheduleSettle]);
 
   useEffect(
     () => () => {

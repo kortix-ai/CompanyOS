@@ -7949,6 +7949,10 @@ const catalog = {
     "promoLabel": "Kortix in Chrome",
     "dismissPromo": "Dismiss",
     "steps": {
+      "open": {
+        "title": "Open in Chrome",
+        "description": "Use Chrome, Edge, Brave or Arc. Copy the link and open it there."
+      },
       "install": {
         "title": "Add the extension",
         "description": "From the Chrome Web Store.",

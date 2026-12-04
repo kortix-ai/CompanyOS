@@ -1363,11 +1363,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const timer = setTimeout(() => setTranscriptWaitedOut(true), TRANSCRIPT_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [isFreshSession, sessionId, transcriptAttempt]);
-  const placeholder = transcriptPlaceholder({
+  // A sub-agent's thread keeps its previous behaviour: the SDK exposes no
+  // load state for a child log page, so it cannot tell loading from empty.
+  const placeholder = isSubThread ? 'none' : transcriptPlaceholder({
     turnCount: turns.length,
-    // The log record is the root session's: a sub-agent's thread counts as
-    // loaded only once it has turns or its runtime transcript answered.
-    logAnswered: isSubThread ? false : onLog,
+    logAnswered: onLog,
     runtimeAnswered: !sync.isLoading,
     freshness: sync.freshness,
     waitedMs: transcriptWaitedOut ? TRANSCRIPT_LOAD_TIMEOUT_MS : 0,

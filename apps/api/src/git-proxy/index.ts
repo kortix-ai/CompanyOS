@@ -74,6 +74,7 @@ import {
 } from '../projects/surface';
 import { refreshMirror, runGit } from '../projects/git/mirror';
 import { logger } from '../lib/logger';
+import { recordConfigGitRead } from '../lib/config-git-reads';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -267,6 +268,9 @@ async function forwardAuthorized(
   Object.assign(headers, upstream.headers);
 
   const method = c.req.method;
+  // A read forwarded to the git host starts no git process here: count it for
+  // the project (config-git-reads.ts). A push is a write; a refusal above never gets here.
+  if (scope === 'read') recordConfigGitRead({ op: suffix === '/git-upload-pack' ? 'upload-pack' : 'info-refs', projectId });
   // Idempotent ref discovery (GET /info/refs) → buffer + bounded retry, so a
   // transient upstream socket-close is caught here instead of escaping Bun's
   // fetch streamer to the global uncaught handler (Better Stack `df7a31d4…`).
@@ -583,7 +587,8 @@ async function gateReceivePack(
 
   // Pure policy first: it needs no I/O and answers every ordinary push. Only a
   // denial is worth an authorization check, so a session pushing its own branch
-  // and a person pushing anything both reach the upstream without one.
+  // and a person pushing any branch but the default one both reach the
+  // upstream without one.
   const projectRef = { projectId: auth.project.projectId, accountId: auth.project.accountId };
   const refCaller = { agentGrant: getAgentGrant(c), ctx: deriveRequestContext(c) };
   const denials: { ref: string; reason: string }[] = await denialsAfterScopes(

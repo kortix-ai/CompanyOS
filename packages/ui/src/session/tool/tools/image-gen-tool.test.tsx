@@ -1,6 +1,6 @@
-import { toolCallBlock } from '@kortix/sdk';
+import { configureKortix, platformConfig, toolCallBlock } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, mock, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -64,6 +64,19 @@ function batch(images: [string, string, string][], failed: { prompt: string; err
   });
 }
 const FOX = '/workspace/output/images/fox.png';
+
+// The embedded child's computer, as the backend serves it: its session row
+// names its proxy, and its file at FOX holds the child's bytes.
+const childReads: string[] = [];
+const previousConfig = platformConfig();
+beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
+  const url = String(input);
+  childReads.push(url);
+  if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
+  if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES');
+  throw new Error(`Unexpected request: ${url}`);
+} }));
+afterAll(() => configureKortix(previousConfig));
 const THREE = ['A fox in a shuttle', 'An owl in a shuttle', 'A hare in a shuttle'];
 const count = (html: string, needle: string) => html.split(needle).length - 1;
 /** The bento's rectangle: its tile count and its CSS aspect ratio (width over height). */
@@ -158,6 +171,16 @@ async function inDom(state: Record<string, unknown>, run: (container: HTMLElemen
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+}
+
+/** The tile's image source once its bytes are in (the embedded child's read is async). */
+async function drawnSrc(container: HTMLElement): Promise<string> {
+  for (let i = 0; i < 20; i++) {
+    const src = container.querySelector('img')?.getAttribute('src');
+    if (src) return src;
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
+  throw new Error('The image never drew.');
 }
 
 describe('ImageGenTool', () => {
@@ -323,12 +346,12 @@ describe('ImageGenTool', () => {
   });
 
   test('an embedded child image opens its own file while tool navigation is disabled', async () => {
-    blob = { blobUrl: 'blob:fox', blob: null, isLoading: false, error: null };
     const previous = useKortixComputerStore.getState();
     embedded = true;
     useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
     try {
       await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        await drawnSrc(container);
         const tile = container.querySelector<HTMLButtonElement>('button[aria-label="Open full screen: a fox"]');
         expect(tile).not.toBeNull();
         if (!tile) throw new Error('Child image opener missing.');
@@ -342,9 +365,40 @@ describe('ImageGenTool', () => {
     } finally {
       embedded = false;
       useFilePreviewStore.setState({ captions: {} });
-      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
       useKortixComputerStore.setState(previous);
       useFilePreviewStore.getState().closePreview();
+    }
+  });
+
+  test('an embedded child image draws its own bytes, never the active runtime file at the same path', async () => {
+    // The active (parent) computer has a different file at the same path.
+    blob = { blobUrl: null, blob: new Blob(['PARENT BYTES']), isLoading: false, error: null };
+    const previous = useKortixComputerStore.getState();
+    embedded = true;
+    useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+    childReads.length = 0;
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('CHILD BYTES');
+      });
+      expect(childReads.some((url) => url.includes('/p/child-box/8000/file/raw'))).toBe(true);
+    } finally {
+      embedded = false;
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
+      useKortixComputerStore.setState(previous);
+    }
+  });
+
+  test('a main-session image still draws the active runtime file and reads no session source', async () => {
+    blob = { blobUrl: null, blob: new Blob(['ACTIVE BYTES']), isLoading: false, error: null };
+    childReads.length = 0;
+    try {
+      await inDom({ status: 'completed', output: batch([[FOX, '1024x1024', 'a fox']]) }, async (container) => {
+        expect(await (await fetch(await drawnSrc(container))).text()).toBe('ACTIVE BYTES');
+      });
+      expect(childReads).toEqual([]);
+    } finally {
+      blob = { blobUrl: null, blob: null, isLoading: true, error: null };
     }
   });
 

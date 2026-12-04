@@ -161,14 +161,15 @@ function ImageGenFrame({
   fill: boolean;
 }) {
   const t = useTranslations('imageGen');
-  const { openPreview, embedded } = useFilePreview();
+  const { openPreview, embedded, owner } = useFilePreview();
   const { enabled: navigationEnabled } = useToolNavigation();
   const filePath = image.imagePath && isLocalSandboxFilePath(image.imagePath) ? image.imagePath : null;
   // The page's shared image store: the viewer and a `show` of the same bytes draw this URL too (R38).
   // A sandbox still starting (a waking 503, a runtime URL not pinned yet) is a
   // wait, not a failure: the store reports it as loading and the read keeps
-  // polling, so the image lands once the box is up.
-  const { url: blobUrl, error: blobError, retry, naturalRatio, onNaturalSize } = useSharedImage(filePath, image.sha256);
+  // polling, so the image lands once the box is up. An embedded child's tile
+  // reads its own session's computer, never the active one at the same path.
+  const { url: blobUrl, error: blobError, retry, naturalRatio, onNaturalSize } = useSharedImage(filePath, image.sha256, { owner });
 
   if (image.phase === 'failed' || image.phase === 'stopped') return <FailureNote error={image.error} fill={fill} />;
   if (image.imagePath && !filePath && !image.directUrl) {

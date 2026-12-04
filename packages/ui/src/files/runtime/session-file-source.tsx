@@ -7,6 +7,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
 
+/** The query key of `owner`'s bytes at `path`. */
+export function sessionBlobKey({ projectId, sessionId }: FileOwner, path: string | null): readonly unknown[] {
+  return ['session-file', projectId, sessionId, 'blob', path];
+}
+
 /** Read-only live bytes from an explicit session. Never starts or adopts its runtime. */
 export function useSessionFileSource(owner: FileOwner): FileSource {
   const { projectId, sessionId } = owner;
@@ -35,7 +40,7 @@ export function useSessionFileSource(owner: FileOwner): FileSource {
       }),
       useBinaryBlob: (path) => {
         const query = useQuery({
-          queryKey: ['session-file', projectId, sessionId, 'blob', path],
+          queryKey: sessionBlobKey({ projectId, sessionId }, path),
           queryFn: async () => {
             if (!path) throw new Error('No file selected.');
             return readBlob(path, await runtimeUrl());

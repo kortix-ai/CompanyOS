@@ -41,13 +41,6 @@ export interface NewWorkspaceFormState {
    * GitHub, in the United States. Absent = unchecked, the default.
    */
   euDataBoundary?: boolean;
-  /**
-   * Where the workspace's Files and sessions run (`GET /v1/platform/regions`
-   * lists the choices). Absent = the deployment default, sent as no field.
-   * Ignored while `euDataBoundary` applies: the boundary keeps the workspace
-   * in `eu`.
-   */
-  region?: 'eu' | 'us';
 }
 
 /**
@@ -106,9 +99,7 @@ export function buildProvisionPayload(state: NewWorkspaceFormState): Record<stri
 
   if (state.icon && 'emoji' in state.icon) payload.icon = state.icon.emoji;
   else if (state.icon && 'glyph' in state.icon) payload.icon_glyph = state.icon.glyph;
-  const boundary = state.euDataBoundary === true && state.source === 'managed';
-  if (boundary) payload.data_boundary = 'eu';
-  if (state.region && !(boundary && state.region !== 'eu')) payload.region = state.region;
+  if (state.euDataBoundary && state.source === 'managed') payload.data_boundary = 'eu';
 
   if (state.git && state.gitSourceWorkspaceId) payload.git = provisionGit(state.git, state.gitSourceWorkspaceId);
 

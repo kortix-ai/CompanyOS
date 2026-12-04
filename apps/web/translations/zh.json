@@ -27667,9 +27667,7 @@
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
       "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“工作区设置 → 常规”中更改。",
-      "region": "区域",
-      "regionHint": "文件和会话运行的位置。首次会话或文件之前可以更改。"
+      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“工作区设置 → 常规”中更改。"
     },
     "settings": {
       "title": "工作区设置",

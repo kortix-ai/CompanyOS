@@ -27667,9 +27667,7 @@
       "restricted": "Questo server crea workspace solo per le persone invitate. Chiedi a un amministratore di invitare {email}.",
       "freeCreditsRule": "Solo il tuo primo workspace riceve i crediti gratuiti mensili.",
       "euDataBoundary": "Mantieni i dati di questo workspace nell'UE",
-      "euDataBoundaryHint": "Sandbox e file restano nell'UE. I connettori Composio sono disattivati. Puoi cambiarlo più tardi in Impostazioni del workspace → Generale.",
-      "region": "Regione",
-      "regionHint": "Dove vengono eseguiti file e sessioni. Modificabile fino alla prima sessione o al primo file."
+      "euDataBoundaryHint": "Sandbox e file restano nell'UE. I connettori Composio sono disattivati. Puoi cambiarlo più tardi in Impostazioni del workspace → Generale."
     },
     "settings": {
       "title": "Impostazioni del workspace",

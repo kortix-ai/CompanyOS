@@ -27667,9 +27667,7 @@
       "restricted": "This server creates workspaces for invited people only. Ask an admin to invite {email}.",
       "freeCreditsRule": "Only your first workspace gets the monthly free credits.",
       "euDataBoundary": "Keep this workspace's data in the EU",
-      "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio connectors are off. You can change this later in Workspace settings → General.",
-      "region": "Region",
-      "regionHint": "Where its Files and sessions run. You can change it until the first session or file."
+      "euDataBoundaryHint": "Sandboxes and files stay in the EU. Composio connectors are off. You can change this later in Workspace settings → General."
     },
     "settings": {
       "title": "Workspace settings",

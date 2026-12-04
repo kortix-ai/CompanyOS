@@ -27667,9 +27667,7 @@
       "restricted": "Ce serveur crée des espaces de travail uniquement pour les personnes invitées. Demandez à un administrateur d'inviter {email}.",
       "freeCreditsRule": "Seul votre premier espace de travail reçoit les crédits gratuits mensuels.",
       "euDataBoundary": "Garder les données de ce workspace dans l'UE",
-      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio sont désactivés. Vous pouvez changer cela plus tard dans Paramètres de l'espace de travail → Général.",
-      "region": "Région",
-      "regionHint": "Où s’exécutent ses fichiers et sessions. Modifiable jusqu’à la première session ou le premier fichier."
+      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio sont désactivés. Vous pouvez changer cela plus tard dans Paramètres de l'espace de travail → Général."
     },
     "settings": {
       "title": "Paramètres de l'espace de travail",

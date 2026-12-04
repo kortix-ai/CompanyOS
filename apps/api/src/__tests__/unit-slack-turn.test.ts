@@ -132,6 +132,7 @@ const {
   answerFooter,
   claimAnswerRescue,
   closeTurnAnsweredInThread,
+  openTurnFooter,
   finalizeTurn,
   repaintLivePlan,
   relayTurnAnswerDetailed,
@@ -188,6 +189,7 @@ function streamRow(overrides: Record<string, unknown> = {}) {
 const calls = (fn: string) => slackCalls.filter((c) => c.fn === fn);
 
 beforeEach(() => {
+  threadReply = [];
   slackCalls = [];
   dbResults = [];
   dbWrites = [];
@@ -664,7 +666,7 @@ describe('answerFooter', () => {
 describe('a reply into the open turn\'s own thread answers the turn', () => {
   const threadRow = () => streamRow({ triggerTs: '10.20', originatingEvent: { type: 'message', channel: 'C1', ts: '10.20', thread_ts: '10.10', user: 'U1' } });
 
-  test('closes the turn: plan closed, ✅ on the message, row deleted, nothing posted', async () => {
+  test('closes the turn: plan closed without buttons, ✅ on the message, row deleted, nothing posted', async () => {
     dbResults = [
       [threadRow()], // loadTurn
       [{ sessionId: 'sess-1' }], // claimFinalize
@@ -674,8 +676,32 @@ describe('a reply into the open turn\'s own thread answers the turn', () => {
     expect(calls('postBlocks')).toEqual([]);
     expect(calls('postMessage')).toEqual([]);
     expect(calls('updateBlocks').map((c) => c.args[2])).toEqual(['11.11']);
+    expect(JSON.stringify(calls('updateBlocks')[0]!.args[4])).not.toContain('_controls');
     expect(calls('addReaction').map((c) => [c.args[2], c.args[3]])).toEqual([['10.20', 'white_check_mark']]);
     expect(dbWrites.some((w) => w.op === 'delete')).toBe(true);
+  });
+
+  test('the reply keeps the buttons; an older answer loses them', async () => {
+    dbResults = [[threadRow()], [{ sessionId: 'sess-1' }], [], [], []];
+    const body = { type: 'rich_text', elements: [] };
+    const controls = { type: 'actions', block_id: 'answer_controls', elements: [] };
+    threadReply = [
+      { ts: '10.10', text: 'root', blocks: [] },
+      { ts: '10.15', text: 'one', blocks: [body, controls] },
+      { ts: '10.30', text: 'two', blocks: [body, controls] },
+    ];
+    expect(await closeTurnAnsweredInThread({ sessionId: 'sess-1', channel: 'C1', threadTs: '10.10', postedTs: '10.30' })).toBe(true);
+    expect(calls('updateBlocks').map((c) => [c.args[2], c.args[4]])).toEqual([
+      ['11.11', expect.anything()],
+      ['10.15', [body]],
+    ]);
+  });
+
+  test("the buttons for a reply: only into the open turn's own thread", async () => {
+    dbResults = [[threadRow()], [], [threadRow()]];
+    const footer = await openTurnFooter({ sessionId: 'sess-1', channel: 'C1', threadTs: '10.10' });
+    expect(footer?.map((b) => b.block_id)).toEqual(['answer_controls']);
+    expect(await openTurnFooter({ sessionId: 'sess-1', channel: 'C1', threadTs: '99.99' })).toBeNull();
   });
 
   test('a reply into another thread leaves the turn open', async () => {

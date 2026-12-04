@@ -629,7 +629,24 @@ describe('handleCall — slack thread auto-bind', () => {
     deps.slackReplyPosted = async (i) => replies.push(i);
     await handleCall(deps, { ...input, args: { channel: 'C123', text: 'hi', thread_ts: '100.1' } });
     await handleCall(deps, { ...input, args: { channel: 'C123', text: 'top level' } });
-    expect(replies).toEqual([{ sessionId: 'sess-1', channel: 'C123', threadTs: '100.1' }]);
+    expect(replies).toEqual([{ sessionId: 'sess-1', channel: 'C123', threadTs: '100.1', postedTs: '200.2' }]);
+  });
+
+  test("a reply into the open turn's thread carries the turn's buttons; any other post does not", async () => {
+    const { deps } = bindingDeps('{"ok":true,"ts":"200.2","channel":"C123"}');
+    const buttons = { type: 'actions', block_id: 'answer_controls', elements: [] };
+    deps.slackTurnFooter = async (i) => (i.threadTs === '100.1' && i.channel === 'C123' ? [buttons] : null);
+    const sent: Array<Record<string, any>> = [];
+    const realFetch = deps.fetchImpl;
+    deps.fetchImpl = async (url, init) => {
+      if (typeof init?.body === 'string' && init.body.startsWith('{')) sent.push(JSON.parse(init.body));
+      return realFetch(url, init);
+    };
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'two', thread_ts: '100.1' } });
+    await handleCall(deps, { ...input, args: { channel: 'C123', text: 'elsewhere', thread_ts: '999.9' } });
+    expect(sent[0]!.blocks.at(-1)).toEqual(buttons);
+    expect(sent[0]!.blocks[0].type).toBe('rich_text');
+    expect(sent[1]!.blocks).toBeUndefined();
   });
 
   test('a failing turn close never fails the delivered reply', async () => {

@@ -19,6 +19,9 @@
  *   merge's pack and commits it after the second merge read the stored moves.
  *   The second merge's push meets that base, and its check again records the
  *   first merge once. It merges nothing on top of it: no empty merge commit.
+ *   A second merge for a later head (a push to the request's branch after the
+ *   first merge started) did not merge: it gets 409 `CR_ALREADY_MERGED`, the
+ *   later head stays off the base, and an automatic run's record says so.
  *
  * Real HTTP routes, real PostgreSQL, real git. `authGitPush` is scripted per
  * call; `recordChangeRequestMerge` fails once when `failNextRecord` is set.
@@ -68,6 +71,7 @@ mock.module('../projects/change-requests', () => ({
   },
 }));
 const { app } = await import('../index');
+const { mergeChangeRequest } = await import('../projects/change-request-merge');
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
@@ -101,6 +105,14 @@ function pushCommit(from: string, branch: string, file: string): string {
 
 const mainTip = () => git(upstream.repoUrl, 'rev-parse', 'main').trim();
 const commitsOnMainSince = (before: string) => git(upstream.repoUrl, 'rev-list', '--count', `${before}..main`).trim();
+function onMain(commit: string): boolean {
+  try {
+    git(upstream.repoUrl, 'merge-base', '--is-ancestor', commit, 'main');
+    return true;
+  } catch {
+    return false;
+  }
+}
 const unknownOutcome = (args: readonly string[]) =>
   new GitOperationError({
     kind: 'failed',
@@ -279,37 +291,51 @@ describe('two merges of one request at once', () => {
 });
 
 describe('a push that lands late, between two merges of one request', () => {
-  test("the second merge's push meets the base the late push moved: it records the first merge once, as its person; no second, empty merge commit", async () => {
-    const head = await openRequest(5);
-    // main moves on after the branch: the merge needs a merge commit.
-    const before = pushCommit('main', 'main', 'main-5.txt');
+  /**
+   * Opens request `number` on a base that moved on after the branch (the
+   * merge needs a merge commit), and runs a first merge, as MANAGER, whose
+   * pack the remote takes and holds: the commit is in its store, main has not
+   * moved yet, and git loses the connection. That merge answers 503 with its
+   * move stored.
+   */
+  async function holdFirstMerge(number: number): Promise<{ head: string; before: string; held: string }> {
+    const head = await openRequest(number);
+    const before = pushCommit('main', 'main', `main-${number}.txt`);
     let held = '';
     onPush = async (call, push, args) => {
       if (call > 1) return push();
-      // The remote takes the pack and holds it: the commit is in its store,
-      // main has not moved yet. git loses the connection.
       await push();
       held = mainTip();
       git(upstream.repoUrl, 'update-ref', 'refs/heads/main', before, held);
       throw unknownOutcome(args);
     };
     pushCalls = 0;
-    const first = await post('5/merge');
-    const firstBody = (await first.json()) as { code?: string };
-    expect(first.status, JSON.stringify(firstBody)).toBe(503);
-    expect(firstBody.code).toBe('git_mirror_unavailable');
+    const first = await post(`${number}/merge`);
+    const body = (await first.json()) as { code?: string };
+    expect(first.status, JSON.stringify(body)).toBe(503);
+    expect(body.code).toBe('git_mirror_unavailable');
     expect(mainTip()).toBe(before);
-    expect((await storedMoves(5)).map((move) => move.commit_sha)).toEqual([held]);
+    expect((await storedMoves(number)).map((move) => move.commit_sha)).toEqual([held]);
+    return { head, before, held };
+  }
 
-    // The next merge reads the stored move while main is still `before`, so
-    // it merges. The remote commits the held pack before that merge's push.
-    // A message of its own: its merge commit is never the held one, whatever
-    // the clock says.
+  /**
+   * The next merge reads the stored move while main is still `before`, so it
+   * merges. The remote commits the held pack just before that merge's push.
+   */
+  function commitHeldBeforeNextPush(held: string, before: string) {
     onPush = async (call, push) => {
       if (call === 1) git(upstream.repoUrl, 'update-ref', 'refs/heads/main', held, before);
       return push();
     };
     pushCalls = 0;
+  }
+
+  test("the second merge's push meets the base the late push moved: it records the first merge once, as its person; no second, empty merge commit", async () => {
+    const { head, before, held } = await holdFirstMerge(5);
+    // A message of its own: its merge commit is never the held one, whatever
+    // the clock says.
+    commitHeldBeforeNextPush(held, before);
     const second = await post('5/merge', otherToken, { message: 'Merge request 5 again' });
     const merged = (await second.json()) as { merge: { merge_commit_sha: string; fast_forward: boolean; base_sha_before: string } };
     expect(second.status, JSON.stringify(merged)).toBe(200);
@@ -325,6 +351,72 @@ describe('a push that lands late, between two merges of one request', () => {
     expect(row.baseCommitSha).toBe(before);
     expect(row.mergedBy).toBe(MANAGER);
     expect(await storedMoves(5)).toEqual([]);
+  });
+
+  test("an automatic merge run for a later head meets it: 409 CR_ALREADY_MERGED naming the head that landed; the later head is not on main; the run's record says it did not merge", async () => {
+    const { head, before, held } = await holdFirstMerge(6);
+    // A push to the request's branch after the first merge started.
+    const later = pushCommit('cr-6', 'cr-6', 'feature-6b.txt');
+    commitHeldBeforeNextPush(held, before);
+    const [project] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
+    const result = await mergeChangeRequest({
+      caller: {
+        actor: { userId: OTHER_MANAGER, accountId: ACCOUNT, credential: { kind: 'jwt' as const }, ctx: {} },
+        isSessionPrincipal: true,
+        agentGrant: null,
+        sessionId: null,
+      },
+      project: project!,
+      cr: await rowOf(6),
+      mode: 'auto',
+      mergedBy: OTHER_MANAGER,
+      expectedHeadSha: later,
+      ownPushedTip: later,
+      visibleTo: undefined,
+      metadataPatch: { auto_merge: { status: 'merged', code: null, reason: null, agent: 'builder', head_commit_sha: null, checked_at: new Date().toISOString() } },
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(409);
+    expect(result.code).toBe('CR_ALREADY_MERGED');
+    expect(result.body).toMatchObject({ code: 'CR_ALREADY_MERGED', merged_head_sha: head, merge_commit_sha: held });
+    // One push, refused by its lease: no merge commit for the later head.
+    expect(pushCalls).toBe(1);
+    expect(mainTip()).toBe(held);
+    expect(commitsOnMainSince(before)).toBe('2');
+    expect(onMain(later)).toBe(false);
+    const row = await rowOf(6);
+    expect(row.status).toBe('merged');
+    expect(row.mergeCommitSha).toBe(held);
+    expect(row.headCommitSha).toBe(head);
+    expect(row.mergedBy).toBe(MANAGER);
+    // Not the run's own `merged` record: the agent reads that its head did not merge.
+    const record = (row.metadata as Record<string, Record<string, unknown>>).auto_merge!;
+    expect(record).toMatchObject({ status: 'merged', code: 'CR_LATER_HEAD_NOT_MERGED', agent: 'builder', head_commit_sha: later, retryable: false });
+    expect(record.reason).toContain(head.slice(0, 12));
+    expect(record.reason).toContain(later.slice(0, 12));
+    expect(await storedMoves(6)).toEqual([]);
+  });
+
+  test("a person's merge for a later head meets it: 409 CR_ALREADY_MERGED naming the head that landed; the later head is not on main; no auto-merge record", async () => {
+    const { head, before, held } = await holdFirstMerge(7);
+    const later = pushCommit('cr-7', 'cr-7', 'feature-7b.txt');
+    commitHeldBeforeNextPush(held, before);
+    const retry = await post('7/merge', otherToken);
+    const body = (await retry.json()) as { code?: string; merged_head_sha?: string; merge_commit_sha?: string };
+    expect(retry.status, JSON.stringify(body)).toBe(409);
+    expect(body).toMatchObject({ code: 'CR_ALREADY_MERGED', merged_head_sha: head, merge_commit_sha: held });
+    expect(pushCalls).toBe(1);
+    expect(mainTip()).toBe(held);
+    expect(commitsOnMainSince(before)).toBe('2');
+    expect(onMain(later)).toBe(false);
+    const row = await rowOf(7);
+    expect(row.status).toBe('merged');
+    expect(row.mergeCommitSha).toBe(held);
+    expect(row.headCommitSha).toBe(head);
+    expect(row.mergedBy).toBe(MANAGER);
+    expect(Object.keys(row.metadata ?? {})).not.toContain('auto_merge');
+    expect(await storedMoves(7)).toEqual([]);
   });
 });
 

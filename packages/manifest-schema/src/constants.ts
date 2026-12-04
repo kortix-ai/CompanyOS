@@ -211,7 +211,6 @@ export function formatDurationSeconds(seconds: number): string {
 // by apps/api/src/__tests__/unit-connectors-parse.test.ts. `computer` is
 // deliberately absent: it is synth-only and never written to a manifest.
 export const CONNECTOR_PROVIDERS = [
-  'pipedream',
   'composio',
   'mcp',
   'openapi',

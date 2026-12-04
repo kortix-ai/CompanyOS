@@ -77,9 +77,13 @@ Subcommands:
                                     HTTP-action services, an admins-only dashboard);
                                     watcher (a 24/7 watcher: Kortix calls its check
                                     on a schedule; it posts App events only on a
-                                    change; edit apps/<slug>/watch.js).
+                                    change; edit apps/<slug>/watch.js);
+                                    connector (your own connector: the events it
+                                    emits and the actions agents call; edit
+                                    apps/<slug>/connector.js, then declare it
+                                    with provider: app).
     --name <slug>                   Default: the template's default (convex: backend,
-                                    watcher: watcher).
+                                    watcher: watcher, connector: connector).
     --no-deploy                     Write kortix.yaml only.
   deploy [path]                     Deploy a directory or .tar.gz archive. With no
                                     path and a kortix.yaml of several apps,

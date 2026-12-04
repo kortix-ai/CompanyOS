@@ -345,10 +345,10 @@ export function registerProjectSettingsRoutes(): void {
     // (409) before any step when another workspace's repository uses one.
     await assertGitHostingSourceDeletable({ projectId });
 
-    // Release
-    // prompt attachments first. After the repository deletion below, a failed
-    // release would leave an active project without its repository; after the
-    // archive, the project answers 404, so a release could never be retried.
+    // Release prompt attachments first. After the repository deletion below,
+    // a failed release would leave an active project without its repository;
+    // after the archive, the project answers 404, so a release could never be
+    // retried.
     const { releasePromptAttachmentsForProject } = await import('../prompt-attachments');
     await releasePromptAttachmentsForProject(projectId);
 

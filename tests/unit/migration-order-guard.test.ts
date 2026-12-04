@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT } from '../src/fixtures/repo';
 
@@ -17,7 +17,7 @@ function repo(devRef = 'refs/remotes/origin/dev') {
   const git = (...args: string[]) =>
     spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: dir, encoding: 'utf8' });
   const add = (name: string) => {
-    mkdirSync(join(dir, DIR), { recursive: true });
+    mkdirSync(dirname(join(dir, DIR, name)), { recursive: true });
     writeFileSync(join(dir, DIR, name), 'select 1;\n');
     git('add', '-A');
     git('commit', '-q', '-m', name);
@@ -27,14 +27,14 @@ function repo(devRef = 'refs/remotes/origin/dev') {
   add('20261007073001000_newest_on_dev.sql');
   if (devRef) git('update-ref', devRef, 'HEAD');
   git('switch', '-q', '-c', 'feature');
-  const push = (sha: string, ref = 'refs/heads/feature', now?: string) =>
-    spawnSync('sh', [SCRIPT], {
+  const push = (sha: string, ref = 'refs/heads/feature', now?: string, shell = 'sh') =>
+    spawnSync(shell, [SCRIPT], {
       cwd: dir,
       encoding: 'utf8',
       input: `${ref} ${sha} ${ref} ${'0'.repeat(40)}\n`,
       env: now ? { ...process.env, MIGRATION_ORDER_NOW: now } : process.env,
     });
-  return { add, push, git };
+  return { add, push, git, dir };
 }
 
 // 2026-12-04 #13708 merged migrations stamped in local time (UTC+05:30), ~5 h
@@ -226,6 +226,51 @@ describe('migration-order guard', () => {
       } finally {
         process.env.PATH = saved;
       }
+    });
+
+    // A new file name comes from a branch the guard does not trust. It must never
+    // reach shell arithmetic, whichever shell runs the script (sh on macOS is bash).
+    for (const shell of ['sh', 'bash']) {
+      it(`${shell}: an untrusted file name is refused as invalid and runs nothing`, () => {
+        const { add, push, dir } = repo();
+        // The script runs in the repo directory, so a command that ran leaves ./ran.
+        const marker = join(dir, 'ran');
+        const sha = add('20991231235959000_x a[$(touch ran)].sql');
+        const r = push(sha, undefined, NOW, shell);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('invalid migration file name');
+        expect(existsSync(marker)).toBe(false);
+      });
+    }
+
+    it('refuses a name with a newline instead of skipping it', () => {
+      // Out of order too: before the fix this file passed with exit 0.
+      const { add, push } = repo();
+      const r = push(add('20261006182246238_new\nline.sql'));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('invalid migration file name');
+    });
+
+    it('refuses a 16-digit name instead of skipping it', () => {
+      const { add, push } = repo();
+      const r = push(add('2026100618224623_short.sql'));
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('invalid migration file name');
+      expect(r.stderr).toContain(`${DIR}/2026100618224623_short.sql`);
+    });
+
+    it('refuses a name outside the lint-migrations name rule', () => {
+      for (const name of ['20261007134337000__double.sql', '20261007134337000_a.b.sql', '20261007134337000_ünï.sql', '20261007134337000_a b.sql']) {
+        const { add, push } = repo();
+        const r = push(add(name));
+        expect(r.status, name).toBe(1);
+        expect(r.stderr, name).toContain('invalid migration file name');
+      }
+    });
+
+    it('refuses a file in a subdirectory of the migrations folder', () => {
+      const { add, push } = repo();
+      expect(push(add('sub/20261007134337000_nested.sql')).status).toBe(1);
     });
 
     it('reads the real clock when MIGRATION_ORDER_NOW is unset', () => {

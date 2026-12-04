@@ -38,6 +38,9 @@
 # Usage: pre-push stdin ("<local ref> <local sha> <remote ref> <remote sha>"),
 # or --head <rev>, or --pr <number>.
 set -e
+# Byte-wise character ranges: [A-Za-z0-9] must not match accented letters.
+LC_ALL=C
+export LC_ALL
 
 zero=0000000000000000000000000000000000000000
 dir=packages/db/migrations
@@ -100,28 +103,53 @@ is_int() {
   case $1 in ''|-|*[!0-9-]*|?*-*) return 1 ;; esac
 }
 
-# "<kind> <file> <seconds ahead>" per offending new migration. A file that
+# A new path is data from a branch the guard does not trust. Before any other
+# use it must be exactly packages/db/migrations/<17 digits>_<slug>.sql or
+# .concurrent.ts, with the slug rule of packages/db/scripts/lint-migrations.ts
+# ([A-Za-z0-9][A-Za-z0-9_-]*). A name with a space, a newline, a quote or a
+# non-ASCII byte fails (git prints those quoted, with core.quotePath=true), so
+# no file name reaches shell arithmetic or a pattern. case patterns, never eval.
+valid_name() {
+  case $1 in "$dir"/*) n=${1#"$dir"/} ;; *) return 1 ;; esac
+  case $n in
+    *.concurrent.ts) b=${n%.concurrent.ts} ;;
+    *.sql) b=${n%.sql} ;;
+    *) return 1 ;;
+  esac
+  case $b in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_*) ;;
+    *) return 1 ;;
+  esac
+  slug=${b#*_}
+  case $slug in
+    ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) return 1 ;;
+  esac
+}
+
+# "<kind> <seconds ahead> <file>" per offending new migration, number first. A file that
 # origin/dev already has is never new, so it is never listed.
 found=$(while read -r _ local_sha remote_ref _; do
   [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
   [ "$remote_ref" != refs/heads/dev ] || continue
-  git diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
+  git -c core.quotePath=true diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
     "$dir/*.sql" "$dir/*.concurrent.ts"
-done | sort -u | while read -r f; do
+done | sort -u | while IFS= read -r f; do
+  valid_name "$f" || { echo "invalid 0 $f"; continue; }
   # origin/dev already runs this exact file (migrations are immutable): a
   # stage-fix branch that cherry-picks a dev fix onto staging adds nothing new.
   git cat-file -e "$base:$f" 2>/dev/null && continue
   ts=$(basename "$f" | sed -En 's#^([0-9]{17})_.*#\1#p')
   [ -n "$ts" ] || continue
-  [ "$ts" -gt "$base_max" ] || echo "order $f 0"
+  [ "$ts" -gt "$base_max" ] || echo "order 0 $f"
   ahead=$(ahead_of_now "$ts" 2>/dev/null || true)
-  is_int "$ahead" || { echo "error $f 0"; continue; }
-  [ "$ahead" -le "$slack" ] || echo "future $f $ahead"
+  is_int "$ahead" || { echo "error 0 $f"; continue; }
+  [ "$ahead" -le "$slack" ] || echo "future $ahead $f"
 done || true)
 
-out=$(printf '%s\n' "$found" | sed -n 's/^order \(.*\) 0$/  \1/p')
+out=$(printf '%s\n' "$found" | sed -n 's/^order 0 /  /p')
 future=$(printf '%s\n' "$found" | sed -n 's/^future //p')
-broken=$(printf '%s\n' "$found" | sed -n 's/^error \(.*\) 0$/  \1/p')
+broken=$(printf '%s\n' "$found" | sed -n 's/^error 0 /  /p')
+invalid=$(printf '%s\n' "$found" | sed -n 's/^invalid 0 /  /p')
 
 status=0
 if [ -n "$out" ]; then
@@ -142,12 +170,18 @@ fi
 if [ -n "$future" ]; then
   echo "migration-order: these new migrations are dated more than 10 minutes ahead of the current UTC time:" >&2
   # Minutes round up: 601 s prints "11 min", never "10 min" under this header.
-  printf '%s\n' "$future" | while read -r f secs; do
+  printf '%s\n' "$future" | while read -r secs f; do
+    is_int "$secs" || continue
     mins=$(( (secs + 59) / 60 ))
     echo "  $f ($((mins / 60)) h $((mins % 60)) min ahead)" >&2
   done
   echo "  Every later migration must sort after them, so none can merge until that time." >&2
   echo "  Date a migration from date -u (date -u +%Y%m%d%H%M%S000) or pnpm migrate:create, never from local time." >&2
+  status=1
+fi
+if [ -n "$invalid" ]; then
+  echo "migration-order: invalid migration file name (need $dir/<17 digits>_<slug>.sql or .concurrent.ts, slug [A-Za-z0-9][A-Za-z0-9_-]*):" >&2
+  printf '%s\n' "$invalid" >&2
   status=1
 fi
 if [ -n "$broken" ]; then

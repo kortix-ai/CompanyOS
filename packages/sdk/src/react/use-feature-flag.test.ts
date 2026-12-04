@@ -317,6 +317,7 @@ describe('useFeatureFlags', () => {
   /** The keys the map carries: FEATURE_FLAG_KEYS plus the graduated keys the API still resolves per project. */
   const SERVED_MAP_KEYS = [
     'reminders',
+    'us_region',
     'event_triggers',
     'channels',
     'chat',

@@ -1029,6 +1029,7 @@ describe('provisionProjectStream', () => {
 test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
   const expected: FeatureFlagKey[] = [
     'reminders',
+    'us_region',
     'event_triggers',
     'channels',
     'chat',

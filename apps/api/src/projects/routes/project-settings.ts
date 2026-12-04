@@ -169,14 +169,16 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   // Per-agent gate: toggling feature flags is project config. A scoped agent
   // token must hold project.settings.write (no-op for humans/PATs).
   assertAgentScope(c, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
-  // `us_region` is the workspace region since 2026-12-04. Released CLIs still
-  // run `kortix projects features enable|disable|reset us_region`: true writes
-  // `us`, false writes `eu`, null (reset) writes the deployment default.
+  // `us_region` ("US sandboxes") is the workspace region: its toggle goes
+  // through the region rules (projects/workspace-region.ts), so it is refused
+  // once the workspace has a session or Files (409) and under the EU data
+  // boundary (403), and it is audited. true writes `us`, false `eu`, null
+  // (reset) clears the choice so the workspace follows the deployment default.
   if (feature === 'us_region') {
     if (enabled !== null && typeof enabled !== 'boolean') return c.json({ error: 'enabled must be a boolean or null' }, 400);
     if (loaded.row.status === 'archived') return c.json({ error: 'Not found' }, 404);
     const wantsUs = enabled ?? config.KORTIX_PLATINUM_US_REGION_DEFAULT;
-    const refused = await changeWorkspaceRegion(loaded, wantsUs ? 'us' : 'eu');
+    const refused = await changeWorkspaceRegion(loaded, wantsUs ? 'us' : 'eu', { clear: enabled === null });
     if (refused) return c.json(refused.body, refused.status);
     const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
     if (!row) return c.json({ error: 'Not found' }, 404);
@@ -237,9 +239,13 @@ interface RegionRefusal {
   body: { error: string; code: string };
 }
 
-async function changeWorkspaceRegion(loaded: LoadedProject, region: WorkspaceRegionId): Promise<RegionRefusal | null> {
+async function changeWorkspaceRegion(
+  loaded: LoadedProject,
+  region: WorkspaceRegionId,
+  options: { clear?: boolean } = {},
+): Promise<RegionRefusal | null> {
   try {
-    const result = await setWorkspaceRegion(loaded.row, region);
+    const result = await setWorkspaceRegion(loaded.row, region, options);
     if (result.changed) {
       await recordAuditEvent({
         accountId: loaded.row.accountId,
@@ -860,8 +866,8 @@ export function registerProjectSettingsRoutes(): void {
       }), 200);
     },
   );
-  // GET|PATCH /:projectId/region — the workspace region (Workspace settings →
-  // General → Region): where the workspace's Files and its sessions'
+  // GET|PATCH /:projectId/region — the workspace region (the `us_region`
+  // feature flag "US sandboxes" writes the same choice): where the workspace's Files and its sessions'
   // sandboxes run. projects/workspace-region.ts holds the rules. Read: any
   // member. Write: project.settings.write.
   projectsApp.openapi(

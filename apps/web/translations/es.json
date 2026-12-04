@@ -1013,14 +1013,6 @@
       "iconDescription": "Se muestra junto al nombre del espacio de trabajo.",
       "name": "Nombre del espacio de trabajo",
       "nameDescription": "Se muestra en el selector de espacios de trabajo y en cualquier lugar donde aparezca este espacio de trabajo.",
-      "region": "Sandboxes en EE. UU.",
-      "regionDescription": "Ejecuta sandboxes y archivos en EE. UU. Fijo tras la primera sesión o archivo.",
-      "regionLockedInUse": "Fija desde la primera sesión o archivo.",
-      "regionLockedBoundary": "Desactivado mientras el límite de datos de la UE esté activo.",
-      "regionMove": "Contacta con soporte para cambiarlo.",
-      "regionSavedUs": "Las sandboxes ahora se ejecutan en EE. UU.",
-      "regionSavedEu": "Las sandboxes ahora se ejecutan en Europa",
-      "regionSaveFailed": "No se pudo cambiar la región",
       "defaultEffort": "Esfuerzo de razonamiento predeterminado",
       "defaultEffortDescription": "Se aplica a los mensajes nuevos sin una elección explícita de esfuerzo, cuando el modelo de la sesión lo admite.",
       "defaultEffortAutomatic": "Automático",
@@ -1329,6 +1321,10 @@
         "reminders": {
           "name": "Bucles",
           "description": "Permite que agentes y personas programen revisiones en una sesión, una vez o de forma recurrente. Cada activación vuelve a avisar a esa sesión. Añade los bucles a la lista de Activadores, el indicador de bucles de la sesión y `kortix loop`."
+        },
+        "us_region": {
+          "name": "Sandboxes en EE. UU.",
+          "description": "Ejecuta las sandboxes y los archivos de este workspace en EE. UU. en lugar de Europa. Se puede cambiar hasta la primera sesión o archivo; después, contacta con soporte para moverlos. Los servidores y la base de datos de Kortix no cambian."
         },
         "event_triggers": {
           "name": "Disparadores de eventos de Composio",

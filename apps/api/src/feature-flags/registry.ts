@@ -114,6 +114,7 @@
  * on 2026-11-23.
  */
 import { config } from '../config';
+import { platinumUsRegion } from '../shared/platinum-region';
 import type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract';
 
 export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract';
@@ -247,13 +248,33 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // `genui` graduated (2026-10-24): generative UI is always on. Every session
   // lists the kortix-genui system skill; no flag, no kill switch. A stored
   // `experimental.genui` override is inert.
-  // `us_region` retired (2026-12-04, Marko: "its not really a feature flag just
-  // what region to choose"): the workspace region is a setting, Workspace
-  // settings → General → Region, `GET|PATCH /v1/projects/:id/region`
-  // (platform/services/sandbox-region.ts). A stored `experimental.us_region`
-  // still places a workspace that never chose a region. PATCH /features with
-  // `us_region` writes the region (projects/routes/project-settings.ts) for
-  // older CLIs, and the project detail still sends the key.
+  {
+    key: 'us_region',
+    name: 'US sandboxes',
+    description:
+      "Run this workspace's sandboxes and Files in the United States instead of Europe. " +
+      'It changes until the first session or file; after that, contact support to move them. ' +
+      'The Kortix servers and database stay where they are.',
+    stability: 'experimental',
+    // Two operator gates: Platinum must be the configured provider, and the
+    // environment must name the region (KORTIX_PLATINUM_US_REGION), which is
+    // also what says the Platinum org holds a grant for it. Unset ⇒ hidden.
+    available: () => Boolean(config.PLATINUM_API_KEY) && platinumUsRegion() !== null,
+    // Off unless the operator sets KORTIX_PLATINUM_US_REGION_DEFAULT (dev does).
+    platformDefault: () => config.KORTIX_PLATINUM_US_REGION_DEFAULT === true,
+    // The flag IS the workspace region (projects/workspace-region.ts): PATCH
+    // /features with `us_region` goes through the region rules, so it is
+    // refused once the workspace has a session or Files (409
+    // workspace_region_locked) and under the EU data boundary (403), and it
+    // writes `metadata.region` and this override together. Placement reads it
+    // at drive creation and at provisioning (platform/services/sandbox-region.ts).
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: new Files and new sandboxes of the workspace are created in KORTIX_PLATINUM_US_REGION while on. ' +
+      'Once Files exist, every new box runs where they live, whatever the flag says (resolveSessionPlacement). ' +
+      'WRITE: the toggle is refused with 409 workspace_region_locked after the first session or Files write, ' +
+      'and with 403 data_boundary (feature sandbox_region) while the account keeps its data in the EU.',
+  },
   {
     key: 'event_triggers',
     name: 'Composio event triggers',

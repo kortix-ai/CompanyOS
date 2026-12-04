@@ -89,7 +89,7 @@ export type FeatureFlagKey =
   | 'config_releases'
   /** @deprecated Graduated — every governed agent authorizes as itself; there is no switch. Removed in the next major. */
   | 'agent_principal'
-  /** @deprecated Not a flag since 2026-12-04: the workspace region is a setting (`getWorkspaceRegion`, `setWorkspaceRegion`). The API sends `true` while the workspace's region is `us`. Kept permanently. */
+  /** "US sandboxes": the workspace's sandboxes and Files run in the United States. The same choice as `getWorkspaceRegion` / `setWorkspaceRegion`. */
   | 'us_region'
   | 'event_triggers'
   /** @deprecated Graduated 2026-11-06 — notifications (the inbox, push, session watch, alerts, per-kind notification settings) are on for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'notification_center')` reports `enabled: true`. Removed in the next major. */
@@ -173,9 +173,8 @@ export type FeatureFlagKey =
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`us_region`) sends whether the workspace's region is `us`, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
-  | 'us_region'
   | 'agent_tunnel'
   | 'marketplace'
   | 'calendar'
@@ -220,6 +219,7 @@ type ServedFeatureFlagKey = Exclude<FeatureFlagKey, GraduatedFeatureFlagKey>;
  */
 export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'reminders',
+  'us_region',
   'event_triggers',
   'channels',
   'chat',

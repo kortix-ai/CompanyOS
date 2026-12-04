@@ -60,6 +60,7 @@ export type OkResponse = z.infer<typeof OkResponseSchema>;
  */
 export const FeatureFlagMapSchema = z.object({
   reminders: z.boolean(),
+  us_region: z.boolean(),
   event_triggers: z.boolean(),
   channels: z.boolean(),
   chat: z.boolean(),
@@ -242,8 +243,6 @@ export const ProjectSchema = z.object({
     drives: z.boolean().optional(),
     /** Not a flag since 2026-11-23 (stateless sandboxes: every new Platinum session keeps /workspace on its own volume); `true` wherever new sessions get that volume (Platinum, and the deployment did not set `KORTIX_WORKSPACE_VOLUMES=off`), for older SDK, web and CLI clients. */
     workspace_volume: z.boolean().optional(),
-    /** Not a flag since 2026-12-04 (the workspace region is a setting: `GET|PATCH /v1/projects/:id/region`); `true` while the workspace's region is `us`, for older SDK, web and CLI clients. */
-    us_region: z.boolean().optional(),
     /** Not a flag since 2026-11-24 (Kortix in Chrome is on for every project); `true` wherever the API serves /v1/chrome (`KORTIX_CHROME_ENABLED`), for older SDK, web and CLI clients. */
     chrome: z.boolean().optional(),
     /** @deprecated Merged into `chat` (2026-11); equal to `chat`, for released TUI, mobile and CLI builds that show Channels only while it is true. */

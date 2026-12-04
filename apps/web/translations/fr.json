@@ -1013,14 +1013,6 @@
       "iconDescription": "Affichée à côté du nom de l’espace de travail.",
       "name": "Nom de l’espace de travail",
       "nameDescription": "Affiché dans le sélecteur et partout où cet espace de travail est répertorié.",
-      "region": "Sandboxes aux États-Unis",
-      "regionDescription": "Exécuter sandboxes et fichiers aux États-Unis. Fixé après la première session ou le premier fichier.",
-      "regionLockedInUse": "Fixée depuis la première session ou le premier fichier.",
-      "regionLockedBoundary": "Désactivé tant que la frontière de données UE est active.",
-      "regionMove": "Contactez le support pour le modifier.",
-      "regionSavedUs": "Les sandboxes s’exécutent désormais aux États-Unis",
-      "regionSavedEu": "Les sandboxes s’exécutent désormais en Europe",
-      "regionSaveFailed": "Impossible de modifier la région",
       "defaultEffort": "Effort de raisonnement par défaut",
       "defaultEffortDescription": "Appliqué aux nouvelles requêtes sans choix explicite d'effort, lorsque le modèle de la session le prend en charge.",
       "defaultEffortAutomatic": "Automatique",
@@ -1329,6 +1321,10 @@
         "reminders": {
           "name": "Boucles",
           "description": "Permet aux agents et aux personnes de planifier des points de contrôle sur une session, une fois ou de façon récurrente. Chaque déclenchement relance cette session. Ajoute les boucles à la liste des Déclencheurs, l’indicateur de boucles de la session et `kortix loop`."
+        },
+        "us_region": {
+          "name": "Sandboxes aux États-Unis",
+          "description": "Exécuter les sandboxes et les fichiers de ce workspace aux États-Unis plutôt qu’en Europe. Modifiable jusqu’à la première session ou le premier fichier ; ensuite, contactez le support pour les déplacer. Les serveurs et la base de données Kortix ne changent pas."
         },
         "event_triggers": {
           "name": "Déclencheurs d’événements Composio",

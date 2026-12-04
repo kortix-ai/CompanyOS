@@ -1013,14 +1013,6 @@
       "iconDescription": "显示在工作区名称旁边。",
       "name": "工作区名称",
       "nameDescription": "显示在工作区切换器以及列出此工作区的所有位置。",
-      "region": "在美国运行沙箱",
-      "regionDescription": "在美国运行沙箱和文件。首次会话或文件之后即固定。",
-      "regionLockedInUse": "自首次会话或文件起已固定。",
-      "regionLockedBoundary": "欧盟数据边界开启时为关闭状态。",
-      "regionMove": "如需更改，请联系支持团队。",
-      "regionSavedUs": "沙箱现在在美国运行",
-      "regionSavedEu": "沙箱现在在欧洲运行",
-      "regionSaveFailed": "无法更改区域",
       "defaultEffort": "默认推理强度",
       "defaultEffortDescription": "当提示未明确选择推理强度且会话模型支持时应用。",
       "defaultEffortAutomatic": "自动",
@@ -1329,6 +1321,10 @@
         "reminders": {
           "name": "循环",
           "description": "让代理和用户在会话上安排一次性或重复的检查。每次触发都会重新提示该会话。在触发器列表中新增循环，以及会话循环标记和 `kortix loop`。"
+        },
+        "us_region": {
+          "name": "美国沙箱",
+          "description": "在美国而非欧洲运行此工作区的沙箱和文件。首次会话或文件之前可以更改；之后如需迁移，请联系支持团队。Kortix 服务器和数据库位置不变。"
         },
         "event_triggers": {
           "name": "Composio 事件触发器",

@@ -956,6 +956,7 @@ describe('envelopes', () => {
     // (TypeScript 7) sorts differently from tsc 5; the runtime order is the contract.
     expect(FEATURE_FLAG_KEYS as readonly string[]).toEqual([
       'reminders',
+      'us_region',
       'event_triggers',
       'channels',
       'chat',

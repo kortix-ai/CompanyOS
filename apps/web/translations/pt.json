@@ -1013,14 +1013,6 @@
       "iconDescription": "Exibido ao lado do nome do espaço de trabalho.",
       "name": "Nome do espaço de trabalho",
       "nameDescription": "Exibido no seletor de espaços de trabalho e em qualquer lugar onde este espaço de trabalho apareça.",
-      "region": "Sandboxes nos EUA",
-      "regionDescription": "Executa sandboxes e arquivos nos EUA. Fixo após a primeira sessão ou arquivo.",
-      "regionLockedInUse": "Fixa desde a primeira sessão ou arquivo.",
-      "regionLockedBoundary": "Desativado enquanto o limite de dados da UE estiver ativo.",
-      "regionMove": "Fale com o suporte para mudar.",
-      "regionSavedUs": "As sandboxes agora rodam nos EUA",
-      "regionSavedEu": "As sandboxes agora rodam na Europa",
-      "regionSaveFailed": "Não foi possível alterar a região",
       "defaultEffort": "Esforço de raciocínio padrão",
       "defaultEffortDescription": "Aplicado a novos prompts sem uma escolha explícita de esforço, quando o modelo da sessão oferece suporte.",
       "defaultEffortAutomatic": "Automático",
@@ -1329,6 +1321,10 @@
         "reminders": {
           "name": "Ciclos",
           "description": "Permite que agentes e pessoas agendem verificações em uma sessão, uma vez ou de forma recorrente. Cada disparo aciona essa sessão novamente. Adiciona os ciclos à lista de Gatilhos, o indicador de ciclos da sessão e `kortix loop`."
+        },
+        "us_region": {
+          "name": "Sandboxes nos EUA",
+          "description": "Executa as sandboxes e os arquivos deste workspace nos EUA em vez da Europa. Pode mudar até a primeira sessão ou arquivo; depois, fale com o suporte para movê-los. Os servidores e o banco de dados da Kortix não mudam."
         },
         "event_triggers": {
           "name": "Gatilhos de eventos do Composio",

@@ -111,9 +111,12 @@ describe('workspace region', () => {
     ]);
   });
 
-  test('us_region is no feature flag any more: the catalog does not list it', () => {
+  test('the us_region flag ("US sandboxes") is listed and available only where a US region is configured', () => {
     process.env.KORTIX_PLATINUM_US_REGION = 'us-east';
-    expect(buildFeatureFlagCatalog({}).some((f: { key: string }) => f.key === 'us_region')).toBe(false);
+    const listed = buildFeatureFlagCatalog({}).find((f: { key: string }) => f.key === 'us_region');
+    expect([listed?.name, listed?.available]).toEqual(['US sandboxes', true]);
+    delete process.env.KORTIX_PLATINUM_US_REGION;
+    expect(buildFeatureFlagCatalog({}).find((f: { key: string }) => f.key === 'us_region')?.available ?? false).toBe(false);
   });
 
   test('a malformed region value is ignored rather than sent to Platinum', () => {

@@ -1580,13 +1580,13 @@ Private sessions, private channels and each person's own folder in Drive are pri
 
 A workspace owner can turn on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. Then workspace owners and admins can open all of them and manage people's own logins. It is off by default, and only an owner can change it. Each change and each open is in the audit log.
 
-### Sandboxes in the US
+### US sandboxes
 
-A workspace's sandboxes and Files run in Europe. Turn on **Sandboxes in the US** under **Workspace settings** → **General** to run them in the United States instead. The Kortix servers and database stay where they are. The CLI takes `kortix workspaces region us` (or `eu`), and `kortix workspaces create <name> --region us`.
+A workspace's sandboxes and Files run in Europe. Turn on the **US sandboxes** feature flag under **Workspace settings** → **Feature flags** to run them in the United States instead. The Kortix servers and database stay where they are. The CLI takes `kortix workspaces region us` (or `eu`), and `kortix workspaces create <name> --region us`.
 
-- The switch works until the first session starts or the first file is saved to the Drive. Opening pages never fixes it. After that, select **Contact support to change it**, or email support@kortix.com, and we move the Files for you.
-- With the EU data boundary on, the switch stays off.
-- When a deployment has no US region, the switch is not shown.
+- The flag changes until the first session starts or the first file is saved to the Drive. Opening pages never fixes it. After that, turning it on or off is refused: email support@kortix.com and we move the Files for you.
+- With the EU data boundary on, the flag stays off.
+- When a deployment has no US region, the flag is not offered.
 
 ### EU data boundary
 

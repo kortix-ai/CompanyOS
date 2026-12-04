@@ -82,16 +82,15 @@ secret since the staging ECS frontend was removed, so keep it in place.
 
 ### Sandbox compute placement
 
-A workspace's region (`eu` or `us`, a setting since 2026-12-04: Workspace
-settings → General → Region, `GET|PATCH /v1/workspaces/:id/region`) places its
+A workspace's region (`eu` or `us`: the `us_region` feature flag "US
+sandboxes", `GET|PATCH /v1/workspaces/:id/region`) places its
 Files and its new Platinum sandboxes. `us` is `KORTIX_PLATINUM_US_REGION`;
-unset, the deployment offers Europe alone and the setting is hidden. API,
+unset, the deployment offers Europe alone and the flag is unavailable. API,
 database, and S3 archive regions do not follow it. The region changes only
 until the workspace has Files or sessions; existing sandboxes retain their
 placement, including on restart. `KORTIX_PLATINUM_US_REGION_DEFAULT=true` makes
 `us` the default of every workspace that has made no choice. Only dev sets it
-(`deploy-dev.yml`). The retired `us_region` feature flag's stored value still
-counts as a choice.
+(`deploy-dev.yml`).
 
 ### Config volume and change request flags
 

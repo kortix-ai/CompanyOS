@@ -8,7 +8,7 @@
  * - A Drive row without a volume follows the choice.
  * - Files in a region decide the region shown.
  * - The EU data boundary keeps the workspace in `eu`: 403 `data_boundary`.
- * - The retired `us_region` feature flag still writes the region.
+ * - The `us_region` feature flag ("US sandboxes") writes the region.
  * - `GET /v1/platform/regions` lists what a create may name.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -119,6 +119,7 @@ describe('the workspace region', () => {
 
     expect(await setRegion(w, 'us')).toEqual({ status: 200, json: { region: 'us', regions: BOTH, can_change: true, locked_by: null } });
     expect((await metadataOf(w.projectId)).region).toBe('us');
+    expect((await metadataOf(w.projectId)).experimental).toEqual({ us_region: true });
     const [moved] = await db.select().from(drives).where(eq(drives.driveId, drive.driveId));
     expect(moved?.platinumVolumeRegion).toBe('us-east');
 
@@ -171,15 +172,28 @@ describe('the workspace region', () => {
     expect(refused.json).toMatchObject({ code: 'data_boundary', feature: 'sandbox_region' });
   });
 
-  test('the retired us_region feature flag writes the region and drops its stored value', async () => {
+  test('the us_region feature flag ("US sandboxes") writes the region and keeps its override equal; reset clears both', async () => {
     const w = await workspace({ experimental: { us_region: false, reminders: true } });
     const res = await call(w.secret, 'PATCH', `/v1/projects/${w.projectId}/features`, { feature: 'us_region', enabled: true });
     expect(res.status).toBe(200);
     expect(res.json.experimental.us_region).toBe(true);
     expect((await region(w)).json.region).toBe('us');
-    const metadata = await metadataOf(w.projectId);
-    expect(metadata.region).toBe('us');
-    expect(metadata.experimental).toEqual({ reminders: true });
+    let metadata = await metadataOf(w.projectId);
+    expect([metadata.region, metadata.experimental]).toEqual(['us', { us_region: true, reminders: true }]);
+
+    const reset = await call(w.secret, 'PATCH', `/v1/projects/${w.projectId}/features`, { feature: 'us_region', enabled: null });
+    expect([reset.status, reset.json.experimental.us_region]).toEqual([200, false]);
+    metadata = await metadataOf(w.projectId);
+    expect([metadata.region, metadata.experimental]).toEqual([undefined, { reminders: true }]);
+    expect((await region(w)).json.region).toBe('eu');
+  });
+
+  test('the us_region flag is refused once the workspace has a session, and the flag stays off', async () => {
+    const w = await workspace();
+    await seedSession(w.seeded, crypto.randomUUID());
+    const res = await call(w.secret, 'PATCH', `/v1/projects/${w.projectId}/features`, { feature: 'us_region', enabled: true });
+    expect([res.status, res.json.code]).toEqual([409, 'workspace_region_locked']);
+    expect((await metadataOf(w.projectId)).experimental).toBeUndefined();
   });
 
   test('a value stored by the retired flag still places a workspace that never chose', async () => {

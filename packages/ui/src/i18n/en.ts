@@ -513,14 +513,6 @@ const catalog = {
       "iconDescription": "Shown next to the workspace name.",
       "name": "Workspace name",
       "nameDescription": "Shown in the workspace switcher.",
-      "region": "Sandboxes in the US",
-      "regionDescription": "Run sandboxes and Files in the US. Fixed after the first session or file.",
-      "regionLockedInUse": "Fixed since the first session or file.",
-      "regionLockedBoundary": "Off while the EU data boundary is on.",
-      "regionMove": "Contact support to change it.",
-      "regionSavedUs": "Sandboxes now run in the US",
-      "regionSavedEu": "Sandboxes now run in Europe",
-      "regionSaveFailed": "Could not change the region",
       "defaultEffort": "Default reasoning effort",
       "defaultEffortDescription": "Used when a prompt doesn't pick one.",
       "defaultEffortAutomatic": "Automatic",
@@ -829,6 +821,10 @@ const catalog = {
         "reminders": {
           "name": "Loops",
           "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
+        },
+        "us_region": {
+          "name": "US sandboxes",
+          "description": "Run this workspace's sandboxes and Files in the United States instead of Europe. It changes until the first session or file; after that, contact support to move them. The Kortix servers and database stay where they are."
         },
         "event_triggers": {
           "name": "Composio event triggers",

@@ -1,8 +1,8 @@
 /**
  * Workspace region (spec §4 "Workspace region", REGION-*): where a
- * workspace's Files and its sessions' sandboxes run. A setting, not a feature
- * flag: Workspace settings → General → Region, `GET|PATCH
- * /v1/workspaces/:id/region`, and `region` on a create. The local profile has
+ * workspace's Files and its sessions' sandboxes run: the `us_region` feature
+ * flag "US sandboxes", `GET|PATCH /v1/workspaces/:id/region`, and `region` on
+ * a create. The local profile has
  * no cloud sandboxes, so it offers Europe alone; the two-region rules (the
  * change, the lock once the workspace holds data, the Drive row following, the
  * EU data boundary) are the DB suite apps/api/src/projects/workspace-region.integration.test.ts.

@@ -1,7 +1,8 @@
 // The workspace region: where a workspace's Files and its sessions'
-// sandboxes run (Workspace settings → General → Region,
-// `GET|PATCH /v1/projects/:id/region`). It replaced the `us_region` feature
-// flag on 2026-12-04. Placement itself is platform/services/sandbox-region.ts.
+// sandboxes run (`GET|PATCH /v1/workspaces/:id/region`, the CLI's `kortix
+// workspaces region`, and the `us_region` feature flag "US sandboxes" on the
+// Feature flags page, which writes through here). Placement itself is
+// platform/services/sandbox-region.ts.
 //
 // A workspace chooses its region until it holds data somewhere: its Files
 // volume, its config volume, or any session (a session's /workspace volume
@@ -25,7 +26,7 @@ import {
 } from '../platform/services/sandbox-region';
 import { db } from '../shared/db';
 import { platinumUsRegion } from '../shared/platinum-region';
-import { metadataClearSubtreeKey, projectsView, updateProjectRowsReturning, type ProjectRow } from '../workspaces/rows';
+import { metadataClearSubtreeKey, metadataMergeSubtree, projectsView, updateProjectRowsReturning, type ProjectRow } from '../workspaces/rows';
 
 /** Why the region cannot change: the account's EU data boundary, or data the workspace already holds. */
 export type WorkspaceRegionLock = 'data_boundary' | 'in_use';
@@ -92,22 +93,27 @@ export async function readWorkspaceRegion(project: Pick<ProjectRow, 'projectId' 
 export async function setWorkspaceRegion(
   project: Pick<ProjectRow, 'projectId' | 'accountId' | 'metadata'>,
   region: WorkspaceRegionId,
+  options: { clear?: boolean } = {},
 ): Promise<{ view: WorkspaceRegionView; changed: boolean; before: WorkspaceRegionId }> {
   const before = await readWorkspaceRegion(project);
   if (!before.regions.some((r) => r.id === region)) {
     throw new WorkspaceRegionError(400, INVALID_WORKSPACE_REGION_CODE, `This deployment does not offer the region '${region}'.`);
   }
-  if (region === before.region) return { view: before, changed: false, before: before.region };
-  if (before.locked_by === 'data_boundary') throw new DataBoundaryError('sandbox_region');
-  if (before.locked_by === 'in_use') {
+  if (region === before.region && !options.clear) return { view: before, changed: false, before: before.region };
+  if (region !== before.region && before.locked_by === 'data_boundary') throw new DataBoundaryError('sandbox_region');
+  if (region !== before.region && before.locked_by === 'in_use') {
     throw new WorkspaceRegionError(
       409,
       WORKSPACE_REGION_LOCKED_CODE,
       'This workspace already has Files or sessions in its region, so the region cannot change here. Contact support@kortix.com to move it.',
     );
   }
-  // One statement: the choice, and the retired flag's value dropped so it can never decide again.
-  const metadata = sql`(${metadataClearSubtreeKey('experimental', 'us_region')}) || ${JSON.stringify({ [WORKSPACE_REGION_METADATA_KEY]: region })}::jsonb`;
+  // One statement, two keys kept equal: `metadata.region` (placement) and the
+  // `us_region` feature flag override (Feature flags page). `clear` (the
+  // flag's reset) removes both, so the workspace follows the deployment default.
+  const metadata = options.clear
+    ? sql`(${metadataClearSubtreeKey('experimental', 'us_region')}) - ${WORKSPACE_REGION_METADATA_KEY}`
+    : sql`(${metadataMergeSubtree('experimental', { us_region: region === 'us' })}) || ${JSON.stringify({ [WORKSPACE_REGION_METADATA_KEY]: region })}::jsonb`;
   const [row] = await updateProjectRowsReturning(eq(projectsView.projectId, project.projectId), { metadata, updatedAt: new Date() });
   // A Drive row without a volume holds nothing: it follows the choice. A
   // concurrent first Files open that already read the old region keeps it;
@@ -116,5 +122,5 @@ export async function setWorkspaceRegion(
     .update(drives)
     .set({ platinumVolumeRegion: region === 'us' ? platinumUsRegion() : null, updatedAt: new Date() })
     .where(and(eq(drives.projectId, project.projectId), eq(drives.kind, 'project'), isNull(drives.platinumVolumeId)));
-  return { view: await readWorkspaceRegion(row ?? project), changed: true, before: before.region };
+  return { view: await readWorkspaceRegion(row ?? project), changed: region !== before.region, before: before.region };
 }

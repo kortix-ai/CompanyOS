@@ -232,16 +232,16 @@ the EU without refusing anything:
      --drive <drive_id>` (`--env` must match INTERNAL_KORTIX_ENV).
   3. The same command with `--apply`. It prints `moved=1`.
   4. Nothing to switch: Files decide the workspace region, so it reads `eu`
-     once they moved (`GET /v1/workspaces/:id/region`). The `us_region` flag
-     is gone since 2026-12-04 (`work/workspace-regions/`).
+     once they moved (`GET /v1/workspaces/:id/region`); the `us_region` flag
+     ("US sandboxes") reads the region choice (`work/workspace-regions/`).
   5. Tell the customer to reload the Security page; sessions still in the US
      are deleted there with **Delete sessions**.
 - Deleted sessions keep their /workspace volume outside the EU for the 30-day
   trash window, also with the switch on (the purge deletes it). Open
   question: delete those volumes at once for a boundary account, and restore
   such a session with an empty /workspace in the EU?
-- Resolved 2026-12-04: the `us_region` flag became the workspace region
-  setting; for a boundary account it reads Europe with `locked_by:
-  data_boundary`, and `us` answers 403.
+- Resolved 2026-12-04: the `us_region` flag ("US sandboxes") writes the
+  workspace region through the region rules; for a boundary account turning
+  it on answers 403 `data_boundary`.
 - Marketing and the subprocessors page: claim "EU data boundary" only when
   `complete` can be true (both open parts closed).

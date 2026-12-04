@@ -101,7 +101,7 @@ Subcommands:
                        connected yourself are never touched.
                        -y / --yes skips the confirmation.
   region [eu|us]       Show or set where the workspace's Files and sessions
-                       run (${settingsWhere('general')}). It changes only
+                       run (the feature flag us_region). It changes only
                        until the workspace has Files or sessions. (--json)
                        Takes --workspace <id>; defaults to linked/default.
   features [ls]        List every feature flag with its effective state for the
@@ -291,12 +291,13 @@ export async function runProjects(argv: string[], options: RunProjectsOptions = 
   }
 }
 
-// ── Region (Workspace settings → General → Region) ──────────────────────────────
+// ── Region (the us_region feature flag, "US sandboxes") ─────────────────────────────
 
 const REGION_HELP = help`Usage: kortix workspaces region [eu | us]
 
 Where the workspace's Files and its sessions' sandboxes run: eu (Europe) or
-us (United States). The same setting as ${settingsWhere('general')}. It does
+us (United States). The same choice as the feature flag us_region
+(${settingsWhere('feature-flags')}). It does
 not move the Kortix API or its database.
 
 The region changes only until the workspace has Files or sessions. After

@@ -1013,14 +1013,6 @@
       "iconDescription": "Mostrata accanto al nome dello workspace.",
       "name": "Nome dello workspace",
       "nameDescription": "Mostrato nel selettore e ovunque sia elencato questo workspace.",
-      "region": "Sandbox negli USA",
-      "regionDescription": "Esegui sandbox e file negli USA. Fisso dopo la prima sessione o il primo file.",
-      "regionLockedInUse": "Fissa dalla prima sessione o dal primo file.",
-      "regionLockedBoundary": "Disattivato finché il confine dei dati UE è attivo.",
-      "regionMove": "Contatta il supporto per cambiarlo.",
-      "regionSavedUs": "Le sandbox ora girano negli USA",
-      "regionSavedEu": "Le sandbox ora girano in Europa",
-      "regionSaveFailed": "Impossibile cambiare la regione",
       "defaultEffort": "Sforzo di ragionamento predefinito",
       "defaultEffortDescription": "Applicato ai nuovi prompt senza una scelta esplicita, quando il modello della sessione lo supporta.",
       "defaultEffortAutomatic": "Automatico",
@@ -1329,6 +1321,10 @@
         "reminders": {
           "name": "Cicli",
           "description": "Consente ad agenti e persone di programmare controlli su una sessione, una volta o in modo ricorrente. Ogni attivazione richiama quella sessione. Aggiunge i cicli all’elenco dei Trigger, l’indicatore dei cicli della sessione e `kortix loop`."
+        },
+        "us_region": {
+          "name": "Sandbox negli USA",
+          "description": "Esegui sandbox e file di questo workspace negli USA invece che in Europa. Modificabile fino alla prima sessione o al primo file; dopo, contatta il supporto per spostarli. Server e database di Kortix restano dove sono."
         },
         "event_triggers": {
           "name": "Trigger di eventi Composio",

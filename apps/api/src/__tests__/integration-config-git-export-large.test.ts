@@ -36,10 +36,14 @@ afterAll(remove);
 
 /** New folders per file below `skills/`: `skills/sNNN` and 39 more under it. */
 const DEPTH = 40;
-/** `n` files, each in its own chain of {@link DEPTH} new folders. */
+/**
+ * `n` files, each in its own chain of {@link DEPTH} new folders. Every file
+ * has the same bytes, so git stores one chain of trees for all of them:
+ * 10,000 distinct trees take about 5 s to write on a Mac.
+ */
 const deep = (n: number): Record<string, string> =>
   Object.fromEntries(
-    Array.from({ length: n }, (_, i) => [`skills/s${String(i).padStart(3, '0')}/${Array.from({ length: DEPTH - 1 }, (_, d) => `d${d + 1}`).join('/')}/SKILL.md`, `# Skill ${i}\n`]),
+    Array.from({ length: n }, (_, i) => [`skills/s${String(i).padStart(3, '0')}/${Array.from({ length: DEPTH - 1 }, (_, d) => `d${d + 1}`).join('/')}/SKILL.md`, '# Skill\n']),
   );
 /** The entries of Platinum's diff for {@link deep}`(n)` on a version without `skills/`: each file, its folders, and `skills`. */
 const diffEntries = (n: number) => n * (DEPTH + 1) + 1;

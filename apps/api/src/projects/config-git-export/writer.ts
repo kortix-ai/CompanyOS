@@ -214,8 +214,10 @@ function pathspecChunks(paths: readonly string[]): string[][] {
   return chunks;
 }
 
-/** One `ls-tree -r -z` entry. */
+/** One `ls-tree -z` entry (with or without `-r`). */
 const LS_TREE_ENTRY = /^(\d+) \w+ ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t([\s\S]+)$/;
+/** The mode `ls-tree` prints for a folder. */
+const FOLDER_MODE = '040000';
 
 /** The entries of `treeish` at or under `paths` (literal pathspecs, in chunks), by path. */
 async function listTreeAt(repoPath: string, treeish: string, paths: readonly string[]): Promise<Map<string, { mode: string; sha: string }>> {
@@ -241,7 +243,45 @@ export async function filesUnder(target: ExportTarget, commit: string | null, pa
   return [...(await listTreeAt(target.repoPath, commit, paths)).keys()];
 }
 
-/** A built commit: its sha, how many writes git did not keep, and how many were left out because the parent holds a folder at their path. */
+/**
+ * The paths of `paths` where `commit` holds an entry that is not a folder (a
+ * file, a symlink or a gitlink): `ls-tree` without `-r`, so no listing holds
+ * what a folder holds, and a large repository folder never passes the output
+ * cap of one git call. One call per path depth (in chunks): a call that
+ * names a path and a path under it lists every entry of the first one. Empty
+ * for no commit.
+ */
+export async function entriesAt(target: ExportTarget, commit: string | null, paths: readonly string[]): Promise<string[]> {
+  if (!commit || paths.length === 0) return [];
+  const byDepth = new Map<number, string[]>();
+  for (const path of new Set(paths)) {
+    const depth = path.split('/').length;
+    const level = byDepth.get(depth);
+    if (level) level.push(path);
+    else byDepth.set(depth, [path]);
+  }
+  const found: string[] = [];
+  for (const level of byDepth.values()) {
+    const wanted = new Set(level);
+    for (const chunk of pathspecChunks(level)) {
+      const listed = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', commit, '--', ...chunk], target.repoPath);
+      if (listed.exitCode !== 0) throw new ConfigExportError('git_failed', 'Listing the export tree failed');
+      for (const record of listed.stdout.split('\0')) {
+        const match = LS_TREE_ENTRY.exec(record);
+        if (match && match[1] !== FOLDER_MODE && wanted.has(match[3]!)) found.push(match[3]!);
+      }
+    }
+  }
+  return found;
+}
+
+/** The folders `path` sits in, outermost first: `a/b/c.md` → `a`, `a/b`. */
+function foldersOf(path: string): string[] {
+  const segments = path.split('/');
+  return segments.slice(1).map((_, i) => segments.slice(0, i + 1).join('/'));
+}
+
+/** A built commit: its sha, how many writes git did not keep, and how many were left out because the parent holds a branch entry the commit keeps at their path or at a folder of it. */
 export interface BuiltCommit {
   sha: string;
   dropped: number;
@@ -272,6 +312,23 @@ async function writesOverFolders(repoPath: string, parent: string, commit: Expor
 }
 
 /**
+ * The writes under a path that `parent` holds as a file, a symlink or a
+ * gitlink the commit does not remove: a folder of the version where the
+ * branch holds an entry the volume never held (the commit removes only paths
+ * the volume held). Git would replace that entry with the folder, so such a
+ * write is left out and the entry stays. An entry the commit removes gives
+ * way to the folder (a file that became a folder). One listing of exactly
+ * the folders of the written paths ({@link entriesAt}).
+ */
+async function writesUnderEntries(target: ExportTarget, parent: string, commit: ExportCommit): Promise<Set<string>> {
+  const removes = new Set(commit.deletes);
+  const folders = new Set(commit.writes.flatMap((file) => foldersOf(file.path)));
+  const kept = new Set((await entriesAt(target, parent, [...folders])).filter((path) => !removes.has(path)));
+  if (kept.size === 0) return new Set();
+  return new Set(commit.writes.map((file) => file.path).filter((path) => foldersOf(path).some((folder) => kept.has(folder))));
+}
+
+/**
  * Every path where `tree` differs from `parent` (every path of `tree` when
  * there is no parent), with git's status (`A`, `D`, `M`, `T`): the whole
  * trees, compared by `diff-tree -r` (no pathspec), without reading a file.
@@ -295,9 +352,11 @@ async function treeChanges(repoPath: string, parent: string | null, tree: string
  * into the parent's tree through a throwaway index, in one `update-index
  * --index-info` (it replaces an entry a write conflicts with, so a file that
  * became a folder, or the reverse, builds). A delete is a mode-0 record: it
- * removes the file at exactly its path, and nothing under a folder path. A
- * write at a path the parent holds as a folder with a file the commit does
- * not remove is left out first (`shadowed`): the folder stays.
+ * removes the file at exactly its path, and nothing under a folder path. Two
+ * kinds of write are left out first (`shadowed`), and the branch entry
+ * stays: a write at a path the parent holds as a folder with a file the
+ * commit does not remove, and a write under a path the parent holds as a
+ * file, a symlink or a gitlink the commit does not remove.
  *
  * Then two checks of the built tree. Every write is there with its mode and
  * blob, and no delete left a file at its path (`--literal-pathspecs ls-tree`,
@@ -312,7 +371,10 @@ export async function buildExportCommit(target: ExportTarget, parent: string | n
   const tempDir = await mkdtemp(join(repoPath, '.kortix-export-'));
   try {
     const indexEnv = { GIT_INDEX_FILE: join(tempDir, 'index') };
-    const over = parent && commit.writes.length > 0 ? await writesOverFolders(repoPath, parent, commit) : new Set<string>();
+    const over =
+      parent && commit.writes.length > 0
+        ? new Set([...(await writesOverFolders(repoPath, parent, commit)), ...(await writesUnderEntries(target, parent, commit))])
+        : new Set<string>();
     const writes = commit.writes.filter((file) => !over.has(file.path));
     const blobs = await hashBlobs(
       writes.map((file) => ({ path: file.path, content: file.bytes })),

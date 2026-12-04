@@ -30,16 +30,22 @@
  * folder). A changed path that is a folder at the version (`not_a_file`)
  * removes at most a file at exactly that path (a file that became a folder),
  * never a file under it. Any other version (the first export, a gap, a
- * branch whose config a push changed after the last export) writes every
- * file it holds and removes a path the parent commit holds and the version
- * does not. Either way only a path the volume held is removed: a person's
- * own file on the branch stays, also under a folder the volume removed. App
- * source and memory (`isContentPath`) are never written or removed.
+ * branch whose config a push changed after the last export, a diff of more
+ * than {@link CONFIG_EXPORT_MAX_FILES} paths or of more entries than the diff
+ * reader follows: `diff_too_large`) writes every file it holds and removes a
+ * path the parent commit holds and the version does not. Either way only a
+ * path the volume held is removed: a person's own file on the branch stays,
+ * also under a folder the volume removed. App source and memory
+ * (`isContentPath`) are never written or removed.
  *
  * A file of the version at a path where the branch holds a folder (with a
  * file the commit does not remove) is left out: git would replace the folder
- * and drop every file under it. The folder stays, and the run is `ok` with
- * `path_skipped` (the log names how many, never which). After each build, a
+ * and drop every file under it. So is a file under a path where the branch
+ * holds a file, a symlink or a gitlink the commit does not remove (a folder
+ * of the version over an entry the volume never held): git would replace
+ * that entry. The branch entry stays, and the run is `ok` with
+ * `path_skipped` (the log names how many, never which). An entry the volume
+ * held is removed, and the folder takes its place. After each build, a
  * check compares the built tree with its parent: every path that differs is
  * a write of the version or a removal of a path the volume held. Any other
  * difference (a file git dropped under a written folder, a removal the
@@ -130,6 +136,7 @@ import {
   ConfigExportError,
   buildExportCommit,
   changedPathsBetween,
+  entriesAt,
   filesUnder,
   isExportablePath,
   openExportTarget,
@@ -159,13 +166,18 @@ const MINUTE_MS = 60_000;
  * The most files one version may hold to be exported: 5,000. Ten times the
  * paths one save may change (500), and one listing page of Platinum's. At
  * 100 ms a read, {@link FILE_CONCURRENCY} at a time, 5,000 reads take about
- * 2 minutes: inside {@link CONFIG_EXPORT_RUN_MS}.
+ * 2 minutes: inside {@link CONFIG_EXPORT_RUN_MS}. The import counts no files
+ * (its batch script takes a tree of any file count), so a tree it took can
+ * be over this cap.
  */
 export const CONFIG_EXPORT_MAX_FILES = 5_000;
 /**
  * The most bytes of files one version may hold to be exported: 100 MiB, the
  * largest config tree the import takes from git (plan decision D4,
- * `CONFIG_IMPORT_TREE_MAX_BYTES`), so every tree the import took exports. It
+ * `CONFIG_IMPORT_TREE_MAX_BYTES`), so no tree the import took is over it in
+ * bytes. That holds for bytes only: a tree the import took can be over
+ * {@link CONFIG_EXPORT_MAX_FILES}, and saves can grow a tree past either
+ * cap. A version over a cap is never exported (`version_too_large`). It
  * bounds what one run holds in memory; two projects export at once.
  */
 export const CONFIG_EXPORT_MAX_BYTES = 100 * 1024 * 1024;
@@ -180,7 +192,7 @@ const FAILED_AFTER_MS = 24 * 60 * MINUTE_MS;
 
 export type ConfigExportStatus = 'ok' | 'retrying' | 'failed' | 'skipped';
 export type ConfigExportSkip = 'flag_off' | 'no_head' | 'no_remote' | 'archived';
-/** The code of an `ok` run whose newest exported version holds a path git cannot keep, or whose write git dropped (the log names how many, never which). */
+/** The code of an `ok` run whose newest exported version holds a path git cannot keep, or whose write git dropped or the export left out (the log names how many, never which). */
 export const PATH_SKIPPED = 'path_skipped';
 
 /** The clock of a run's deadline, in milliseconds. */
@@ -403,6 +415,9 @@ async function readWithin(
   });
 }
 
+/** Platinum's diff names more entries than {@link volumeCommitChangedPaths} follows (10 pages of 1,000). */
+const isDiffTooLarge = (err: unknown) => err instanceof DriveStorageError && err.code === 'diff_too_large';
+
 /**
  * A version whose parent was exported: the paths Platinum's diff names
  * (files, and folders as their own entries), read at the version.
@@ -411,22 +426,30 @@ async function readWithin(
  *   file under it when it is a folder there (a removed folder), is removed.
  * - A folder now (`not_a_file`): at most the file at exactly that path is
  *   removed (a file that became a folder), never a file under it: the folder
- *   still holds them.
+ *   still holds them. One listing of exactly those paths finds it, never
+ *   what a folder of the branch holds.
  * Only a path the volume held is removed (the path index up to this
  * version): a file a push added under a removed folder stays. A path git
  * cannot keep is left out before it is read; app source and memory are never
  * touched, also under a removed folder. A diff that names more paths than
- * one version may export is read as one whole tree, within the caps.
+ * one version may export, or more entries than the diff reader follows
+ * (`diff_too_large`), is read as one whole tree, within the caps.
  */
 async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: number): Promise<VersionChange> {
-  const changed = (await volumeCommitChangedPaths(cv.volume, at)).filter((path) => !isContentPath(path));
+  let diff: string[];
+  try {
+    diff = await volumeCommitChangedPaths(cv.volume, at);
+  } catch (err) {
+    if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline);
+    throw err;
+  }
+  const changed = diff.filter((path) => !isContentPath(path));
   const paths = changed.filter(isExportablePath);
   if (paths.length > CONFIG_EXPORT_MAX_FILES) return wholeVersion(cv, at, target, parent, heldAt, deadline);
   const read = await readWithin(cv, at, paths.map((path) => ({ path })), deadline);
   const gone = await filesUnder(target, parent, paths.filter((_, i) => read[i] === 'gone'));
-  const folders = new Set(paths.filter((_, i) => read[i] === 'not_a_file'));
   // A folder now: only a file at exactly its path in the parent goes (a file that became a folder).
-  const replaced = (await filesUnder(target, parent, [...folders])).filter((path) => folders.has(path));
+  const replaced = await entriesAt(target, parent, paths.filter((_, i) => read[i] === 'not_a_file'));
   const removed = [...new Set([...gone, ...replaced])].filter((path) => !isContentPath(path));
   const held = removed.length > 0 ? await heldAt() : new Set<string>();
   return {
@@ -524,7 +547,7 @@ interface ExportRun {
   unkeepable: number | null;
   /** Writes of this run git dropped (a path its own rules refuse). */
   dropped: number;
-  /** Writes of this run left out because the branch holds a folder at their path. */
+  /** Writes of this run left out because the branch holds an entry the commit keeps at their path (a folder) or at a folder of it (a file, a symlink or a gitlink). */
   shadowed: number;
 }
 
@@ -699,7 +722,9 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
   }
   const progress = run.last ? { lastVersionId: run.last.versionId, lastCommitSha: run.last.commit } : {};
   if (run.dropped > 0) logger.warn(`[config-git-export] project ${project.projectId}: git dropped ${run.dropped} write(s) of this run`);
-  if (run.shadowed > 0) logger.warn(`[config-git-export] project ${project.projectId}: ${run.shadowed} write(s) of this run would replace a folder of the branch; left out`);
+  if (run.shadowed > 0) {
+    logger.warn(`[config-git-export] project ${project.projectId}: ${run.shadowed} write(s) of this run would replace a folder, file, symlink or gitlink of the branch that the volume never held; left out`);
+  }
   if (run.unkeepable) logger.warn(`[config-git-export] project ${project.projectId}: the newest exported version holds ${run.unkeepable} path(s) git cannot keep`);
   if (run.failure) {
     await writeStatus(project.projectId, { ...progress, ...failureStatus(candidate, run.failure, now) }, now);

@@ -6,7 +6,8 @@ import {
 } from './git';
 import { connectors, projectGitConnections, projectSessionConnectorBindings } from '@kortix/db';
 import { and, eq, ne, or, sql, type SQL } from 'drizzle-orm';
-import { db } from '../../shared/db';
+import { db, withDbTransaction } from '../../shared/db';
+import { assertGitHostingSourceDeletable } from '../../shared/git-hosting-dependency';
 import { projectsView } from '../../workspaces/rows';
 import type { ProjectGitConnectionRow, ProjectRow } from './serializers';
 
@@ -95,16 +96,22 @@ export async function deleteManagedProjectRepo(
  * fences) is archive-surviving by design — it cascades only when the
  * tombstone row itself goes.
  *
+ * A Git sign-in another workspace's repository uses is never purged: the
+ * dependency check runs in the same transaction as the deletes.
+ *
  * Session connector bindings RESTRICT on the connector, so they go first —
  * both deletes in one transaction, because a connectors delete without the
  * bindings delete would leave the project purged but half its connector
  * family behind.
  */
 export async function purgeProjectConnectors(projectId: string): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
+  await withDbTransaction(async () => {
+    // Locks the project's connections, then refuses (409) while another
+    // workspace's repository uses one of them as its Git sign-in.
+    await assertGitHostingSourceDeletable({ projectId });
+    await db
       .delete(projectSessionConnectorBindings)
       .where(eq(projectSessionConnectorBindings.projectId, projectId));
-    await tx.delete(connectors).where(eq(connectors.projectId, projectId));
+    await db.delete(connectors).where(eq(connectors.projectId, projectId));
   });
 }

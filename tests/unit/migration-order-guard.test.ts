@@ -27,10 +27,19 @@ function repo(devRef = 'refs/remotes/origin/dev') {
   add('20261007073001000_newest_on_dev.sql');
   if (devRef) git('update-ref', devRef, 'HEAD');
   git('switch', '-q', '-c', 'feature');
-  const push = (sha: string, ref = 'refs/heads/feature') =>
-    spawnSync('sh', [SCRIPT], { cwd: dir, encoding: 'utf8', input: `${ref} ${sha} ${ref} ${'0'.repeat(40)}\n` });
+  const push = (sha: string, ref = 'refs/heads/feature', now?: string) =>
+    spawnSync('sh', [SCRIPT], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: `${ref} ${sha} ${ref} ${'0'.repeat(40)}\n`,
+      env: now ? { ...process.env, MIGRATION_ORDER_NOW: now } : process.env,
+    });
   return { add, push, git };
 }
+
+// 2026-12-04 #13708 merged migrations stamped in local time (UTC+05:30), ~5 h
+// ahead of the merge. The guard refuses a new migration >10 min ahead of UTC.
+const NOW = String(Date.UTC(2026, 11, 4, 14, 0, 0) / 1000);
 
 describe('migration-order guard', () => {
   it('allows a new migration that sorts after origin/dev', () => {
@@ -116,5 +125,43 @@ describe('migration-order guard', () => {
     for (const flag of ['--head', '--pr']) {
       expect(spawnSync('sh', [SCRIPT, flag], { cwd: dir, encoding: 'utf8' }).status).toBe(2);
     }
+  });
+
+  describe('timestamp ahead of UTC', () => {
+    it('refuses a new migration dated 11 minutes ahead and names how far', () => {
+      const { add, push } = repo();
+      const r = push(add('20261204141100000_ahead.sql'), undefined, NOW);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain(`${DIR}/20261204141100000_ahead.sql (0 h 11 min ahead)`);
+      expect(r.stderr).toContain('date -u');
+    });
+
+    it('allows a new migration dated 9 minutes ahead', () => {
+      const { add, push } = repo();
+      expect(push(add('20261204140900000_ok.sql'), undefined, NOW).status).toBe(0);
+    });
+
+    it('refuses a migration stamped in local time, 5 h 30 min ahead', () => {
+      const { add, push } = repo();
+      const r = push(add('20261204193000000_local_time.concurrent.ts'), undefined, NOW);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('5 h 30 min ahead');
+    });
+
+    it('does not refuse a migration that origin/dev already has', () => {
+      // dev holds a future-dated file (the 2026-12-04 state); a branch that
+      // carries it, or cherry-picks it, adds nothing new.
+      const { add, push, git } = repo();
+      const staging = git('rev-parse', 'HEAD').stdout.trim();
+      git('switch', '-q', 'dev');
+      git('update-ref', 'refs/remotes/origin/dev', add('20261204190000000_future_on_dev.sql'));
+      git('switch', '-q', '-c', 'stage-fix', staging);
+      expect(push(add('20261204190000000_future_on_dev.sql'), 'refs/heads/stage-fix/x', NOW).status).toBe(0);
+    });
+
+    it('reads the real clock when MIGRATION_ORDER_NOW is unset', () => {
+      const { add, push } = repo();
+      expect(push(add('20991231235959000_far_future.sql')).status).toBe(1);
+    });
   });
 });

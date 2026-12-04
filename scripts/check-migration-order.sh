@@ -27,6 +27,14 @@
 # Both fetch origin dev first and check the commit as if it were pushed. The
 # contributing skill runs `--pr` before every merge that adds a migration.
 #
+# The guard also refuses a NEW migration whose timestamp is more than 10 minutes
+# ahead of the current UTC time. On 2026-12-04 #13708 merged three migrations
+# stamped in local time (UTC+05:30), about 5 h ahead of the merge. Until that
+# time every later migration had to sort after them, and a fresh `date -u`
+# timestamp could not. Date a migration from `date -u` or `pnpm migrate:create`,
+# never from local time. MIGRATION_ORDER_NOW (epoch seconds) overrides "now"
+# for tests.
+#
 # Usage: pre-push stdin ("<local ref> <local sha> <remote ref> <remote sha>"),
 # or --head <rev>, or --pr <number>.
 set -e
@@ -69,7 +77,12 @@ if [ -z "$base" ]; then
   exit 0
 fi
 
-out=$(while read -r _ local_sha remote_ref _; do
+now=${MIGRATION_ORDER_NOW:-$(date -u +%s)}
+slack=600
+
+# "<kind> <file> <seconds ahead>" per offending new migration. A file that
+# origin/dev already has is never new, so it is never listed.
+found=$(while read -r _ local_sha remote_ref _; do
   [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
   [ "$remote_ref" != refs/heads/dev ] || continue
   git diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
@@ -79,13 +92,40 @@ done | sort -u | while read -r f; do
   # stage-fix branch that cherry-picks a dev fix onto staging adds nothing new.
   git cat-file -e "$base:$f" 2>/dev/null && continue
   ts=$(basename "$f" | sed -En 's#^([0-9]{17})_.*#\1#p')
-  [ -n "$ts" ] && [ "$ts" -le "$base_max" ] && echo "  $f"
+  [ -n "$ts" ] || continue
+  [ "$ts" -gt "$base_max" ] || echo "order $f 0"
+  # Seconds since the epoch of the UTC stamp (days-from-civil, POSIX awk): BSD
+  # and GNU date take different flags to parse a stamp, so do not call date.
+  ahead=$(echo "$ts $now" | awk '{
+    y = substr($1, 1, 4) + 0; m = substr($1, 5, 2) + 0; d = substr($1, 7, 2) + 0
+    if (m <= 2) y--
+    era = int(y / 400); yoe = y - era * 400
+    doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+    days = era * 146097 + doe - 719468
+    print days * 86400 + substr($1, 9, 2) * 3600 + substr($1, 11, 2) * 60 + substr($1, 13, 2) - $2
+  }')
+  [ "$ahead" -le "$slack" ] || echo "future $f $ahead"
 done || true)
 
+out=$(printf '%s\n' "$found" | sed -n 's/^order \(.*\) 0$/  \1/p')
+future=$(printf '%s\n' "$found" | sed -n 's/^future //p')
+
+status=0
 if [ -n "$out" ]; then
   echo "migration-order: these new migrations sort before origin/dev's newest ($base_max):" >&2
   printf '%s\n' "$out" >&2
   echo "  checkOrder on dev/staging/prod refuses them and the deploy stops at migrate." >&2
   echo "  Rename each to a fresh timestamp (date -u +%Y%m%d%H%M%S000) and re-run pnpm test." >&2
-  exit 1
+  status=1
 fi
+if [ -n "$future" ]; then
+  echo "migration-order: these new migrations are dated more than 10 minutes ahead of the current UTC time:" >&2
+  printf '%s\n' "$future" | while read -r f secs; do
+    echo "  $f ($((secs / 3600)) h $((secs % 3600 / 60)) min ahead)" >&2
+  done
+  echo "  Every later migration must sort after them, so none can merge until that time." >&2
+  echo "  Date a migration from date -u (date -u +%Y%m%d%H%M%S000) or pnpm migrate:create, never from local time." >&2
+  status=1
+fi
+exit $status

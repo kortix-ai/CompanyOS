@@ -61,7 +61,7 @@ import {
 } from "../../primitives/input-group";
 import { faviconUrlForHostname } from "../../lib/favicon";
 import { KortixLogo } from "../../primitives/kortix-logo";
-import Loading from "../../primitives/loading";
+import { SessionDotMatrix } from "../../primitives/dot-matrix/session-dot-matrix";
 import { Skeleton } from "../../primitives/skeleton";
 import { UiLink } from "../../providers/ui-provider";
 import { isRunnableModel } from "../../session/models/model-availability";
@@ -473,7 +473,7 @@ function ProfileStep({
               )}
             >
               {saving === id ? (
-                <Loading className="size-4 shrink-0" />
+                <SessionDotMatrix size={14} className="shrink-0" />
               ) : (
                 <Mark className="text-muted-foreground size-4 shrink-0" />
               )}
@@ -939,7 +939,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
           <div ref={sentinelRef} aria-hidden className="h-px" />
           {catalog.isLoadingMore ? (
             <div className="flex justify-center py-3">
-              <Loading className="size-4" />
+              <SessionDotMatrix size={14} />
             </div>
           ) : catalog.hasMore && !loading ? (
             // The fallback when the scroll marker cannot load the next page.
@@ -961,7 +961,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >
-            {nextPending ? <Loading className="size-4 shrink-0" /> : null}
+            {nextPending ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
             {pendingCount > 0 ? t("apps.continueWith", { count: pendingCount }) : t("continue")}
             {nextPending ? null : <ArrowRightIcon className="size-4 shrink-0" />}
           </Button>
@@ -1144,7 +1144,7 @@ function ConnectStep({
                   aria-label={t("apps.connectName", { name: entry.name })}
                   onClick={() => connect(entry, installed[0])}
                 >
-                  {connecting === entry.key ? <Loading className="size-4 shrink-0" /> : null}
+                  {connecting === entry.key ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
                   {t("apps.connect")}
                 </Button>
               }
@@ -1163,7 +1163,7 @@ function ConnectStep({
             aria-busy={nextPending || undefined}
             onClick={onNext}
           >
-            {nextPending ? <Loading className="size-4 shrink-0" /> : null}
+            {nextPending ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
             {t("continue")}
             {nextPending ? null : <ArrowRightIcon className="size-4 shrink-0" />}
           </Button>
@@ -1194,7 +1194,7 @@ function FinishActions({ finish, disabled = false }: { finish: FinishView; disab
           aria-busy={finish.busy || undefined}
           onClick={() => void finish.run()}
         >
-          {finish.busy ? <Loading className="size-4 shrink-0" /> : null}
+          {finish.busy ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
           {t("finish.cta")}
           {finish.busy ? null : <ArrowRightIcon className="size-4 shrink-0" />}
         </Button>
@@ -1280,7 +1280,7 @@ function InviteStep({ projectId, finish }: { projectId: string; finish: FinishVi
           // The field's height, not the button ladder's: the two read as one control.
           className="h-auto shrink-0 gap-1.5 self-stretch py-0"
         >
-          {sending ? <Loading className="size-4 shrink-0" /> : null}
+          {sending ? <SessionDotMatrix size={14} className="shrink-0" /> : null}
           {t("invite.send")}
         </Button>
       </form>

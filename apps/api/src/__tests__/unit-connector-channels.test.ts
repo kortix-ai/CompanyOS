@@ -464,10 +464,10 @@ describe('handleCall — channel (slack)', () => {
   });
 
   test('legacy connector="slack" calls use the reserved channel connector before a user-defined slack connector', async () => {
-    const pipedreamSlack: GatewayConnector = {
-      connectorId: 'conn-user-pipedream-slack',
+    const userSlack: GatewayConnector = {
+      connectorId: 'conn-user-composio-slack',
       slug: 'slack',
-      provider: 'pipedream',
+      provider: 'composio',
       baseUrl: null,
       auth: { type: 'none', in: 'header', name: null, prefix: null },
       hasAuth: true,
@@ -494,13 +494,13 @@ describe('handleCall — channel (slack)', () => {
     const deps: GatewayDeps = {
       loadConnectorBySlug: async (_projectId, slug) => {
         if (slug === SLACK_CHANNEL_CONNECTOR_SLUG) return SLACK;
-        if (slug === 'slack') return pipedreamSlack;
+        if (slug === 'slack') return userSlack;
         return null;
       },
       loadAction: async (connectorId, relPath) =>
         connectorId === SLACK.connectorId && relPath === 'get_thread' ? getThread : null,
       resolveCredential: async (connector) =>
-        connector.provider === 'channel' ? 'xoxb-install-token' : 'pipedream-account-id',
+        connector.provider === 'channel' ? 'xoxb-install-token' : 'composio-account-id',
       loadPolicies: async () => [],
       loadProjectPolicies: async () => [],
       loadDefaultMode: async () => 'allow_all',

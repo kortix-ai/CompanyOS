@@ -14,6 +14,11 @@
  * Changing an existing row (purpose, location) needs no `addedOn`. Delete the
  * row of a vendor that no longer receives customer data; that sends no email.
  *
+ * Prefer a vendor or region in the EU. A row whose location is outside the EU
+ * also needs its EU data boundary decision in the same PR
+ * (apps/api/src/accounts/data-boundary.ts): the `compliance` skill, section
+ * "EU data residency for a new service".
+ *
  * `tests/unit/subprocessors.test.ts` ties the list to the code: every key of
  * the prod API environment (`apps/api/.env.prod`) is classified there, a vendor
  * key needs a row, and a row needs evidence that the vendor is still used.

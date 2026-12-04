@@ -7,8 +7,8 @@ import { useTranslations } from '../../../i18n';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { runConnectLinkFlow } from './use-connect-link';
 import {
-  pipedreamConnectConnection,
-  pipedreamFinalizeConnection,
+  connectionConnect,
+  connectionFinalize,
   listConnections,
   reconcileMemberConnection,
   revokeConnection,
@@ -17,7 +17,7 @@ import {
 /**
  * Connect the current user's private account for a connector.
  */
-export function usePipedreamConnectMember(
+export function useConnectMemberAccount(
   projectId: string,
   slug: string,
   onConnected: () => void,
@@ -38,11 +38,11 @@ export function usePipedreamConnectMember(
           connectionId = connection.connection_id;
           wasAuthorized = connections.some((row) => row.connection_id === connectionId && row.authorized !== false);
 
-          return pipedreamConnectConnection(projectId, connection.connection_id);
+          return connectionConnect(projectId, connection.connection_id);
         },
         () => {
           if (!connectionId) throw new Error('The private connection was not created.');
-          return pipedreamFinalizeConnection(projectId, connectionId);
+          return connectionFinalize(projectId, connectionId);
         },
         { abandon: async () => {
           if (connectionId && !wasAuthorized) {

@@ -240,6 +240,7 @@ const catalog = {
     "retry": "Try again",
     "send": "Send",
     "back": "Back",
+    "forward": "Forward",
     "new": "New",
     "create": "Create",
     "update": "Update",
@@ -372,6 +373,8 @@ const catalog = {
     "rail": {
       "settings": "Preferences",
       "backToApp": "Back to app",
+      "hideSidebar": "Hide sidebar",
+      "showSidebar": "Show sidebar",
       "close": "Close",
       "docs": "Docs",
       "search": "Search preferences",
@@ -3828,7 +3831,6 @@ const catalog = {
       "text4089e67b1111": "prop.",
       "text40bb50da160c": "Move down",
       "text40f531d6cd85": "Sign in again to continue.",
-      "text40f61622c4a4": "connectors connections pipedream mcp openapi postman collections connector",
       "text410083735735": "allow",
       "text4118deee6e13": "Upload files",
       "text4118fb4fed0e": "Removed",
@@ -4079,7 +4081,6 @@ const catalog = {
       "text54e22a5335af": "Move fallback down",
       "text5535245f3459": "Search features",
       "text553d1ec7c9e6": "You may not have permission to read this file.",
-      "text554add02368e": ". Pipedream is not involved.",
       "text5557acb8176b": "Write files",
       "text555cd401b3c3": "ChatGPT subscription disconnected",
       "text55704e8f6004": "Loading branches…",
@@ -4663,7 +4664,6 @@ const catalog = {
       "text877c3aec832c": "slack",
       "text877c91ca4226": "No governed actions yet",
       "text878abd024f27": "Type a port, e.g. 3000",
-      "text87a46ec2620a": "Pipedream OAuth",
       "text87b42e40c2a2": "Approved",
       "text87bb59ba2f92": "Workspace",
       "text87c5912f2cef": "Building",
@@ -5429,7 +5429,6 @@ const catalog = {
       "textc6092ea6beec": "Sample request copied",
       "textc614ae8886f0": "Path to folder",
       "textc616e8ff6ba3": "Session · {value0}",
-      "textc618c6bd416a": "Authorize through Pipedream.",
       "textc61d3d5725a1": "Workspace · Settings",
       "textc63adab9bd56": "Track tools and referenced files used in this task.",
       "textc63eb6720c6e": "Private",
@@ -7236,14 +7235,14 @@ const catalog = {
   },
   "dataBoundary": {
     "label": "EU data boundary",
-    "description": "Keeps sandboxes and files in the EU. Turns off Composio and Pipedream.",
+    "description": "Keeps sandboxes and files in the EU. Turns off Composio connectors.",
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
     "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Sandboxes and files stay in the EU, and Composio and Pipedream connectors turn off for everyone in this workspace. Models, channels, web search, dictation, and push notifications still work, through services in the United States.",
+    "enableDescription": "Sandboxes and files stay in the EU, and Composio connectors turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
-    "disableDescription": "Composio and Pipedream connectors work again, and new sandboxes and files can be created outside the EU.",
+    "disableDescription": "Composio connectors work again, and new sandboxes and files can be created outside the EU.",
     "disableConfirm": "Turn off",
     "enabledToast": "EU data boundary on",
     "disabledToast": "EU data boundary off",
@@ -7282,8 +7281,8 @@ const catalog = {
       },
       "sandboxes": {
         "name": "Sandboxes and files",
-        "in_eu": "Every sandbox runs in the EU.",
-        "open": "Sandboxes can run in the United States."
+        "in_eu": "Sandboxes and files run in the EU.",
+        "open": "Some sessions or files are outside the EU, or new sessions start in the United States."
       },
       "models": {
         "name": "AI models",
@@ -7296,24 +7295,24 @@ const catalog = {
         "open": "Runs on a speech service in the United States."
       },
       "connectors": {
-        "name": "Composio and Pipedream connectors",
-        "blocked": "Google connectors still work.",
-        "open": "Run in the United States."
+        "name": "Composio connectors",
+        "blocked": "Connectors that call their service directly, such as Google, still work.",
+        "open": "Composio runs in the United States."
       },
       "channels": {
         "name": "Channels",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, and email still work. Their messages pass through services in the United States.",
-        "open": "Slack, Teams, Telegram, Discord and email run in the US."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, email and phone still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States.",
+        "open": "Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States."
       },
       "web_search": {
         "name": "Web search",
-        "depends": "Agents still search the web and read pages, through services in the United States.",
-        "open": "Runs through services in the United States."
+        "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
+        "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
       "push_notifications": {
         "name": "Push notifications",
-        "depends": "Still sent, through services in the United States.",
-        "open": "Sent through services in the United States."
+        "depends": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.",
+        "open": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them."
       }
     }
   },
@@ -7465,18 +7464,12 @@ const catalog = {
     "noticeReconnectBody": "No account is authorized. Reconnect one on the Accounts tab.",
     "noticeErrorTitle": "Kortix could not load {name}",
     "noticeErrorBody": "The last attempt to read its tools failed. Check the credential and the connection settings, then try again.",
-    "moveTitle": "Move {app} off {provider}",
-    "moveBody": "Kortix is retiring {provider}. Sign in to {app} once and this connector runs on Kortix. Agents, triggers and kortix.yaml keep using {slug}.",
-    "moveNoneTitle": "{name} runs through {provider}",
-    "moveNoneBody": "Kortix has no direct connection for {name} yet. It keeps working through {provider}.",
     "moveAction": "Move to Kortix",
     "moveFinishAction": "Finish move",
     "moveConfirmTitle": "Move to {app}?",
     "moveConfirmBody": "{count, plural, one {# other account on this connector signs in again after the move.} other {# other accounts on this connector sign in again after the move.}} {provider} keeps working until you finish signing in.",
     "moveNoSignIn": "{app} has no one-click sign-in on this deployment.",
     "moveDone": "{name} now runs on Kortix.",
-    "movesBannerTitle": "{count, plural, one {# connector can move} other {# connectors can move}} to Kortix",
-    "movesBannerBody": "Kortix is retiring Pipedream. Open each one and choose Move to Kortix:",
     "nameLabel": "Name",
     "toolsEmptyBody": "{name} has not reported any tools. They appear here after it connects.",
     "stripStatus": "Status",
@@ -7500,10 +7493,7 @@ const catalog = {
     "infoRunsThrough": "Provider",
     "infoSignsInWith": "Signs in with",
     "infoCategory": "Category",
-    "infoAppEvents": "Events",
-    "infoAppEventsYes": "Supported",
     "authOAuth": "OAuth sign-in",
-    "authApiKey": "API key",
     "authNone": "No sign-in",
     "providerInfoTitle": "Who manages what",
     "providerInfoLogin": "Login",

@@ -347,6 +347,39 @@ function request(method: string, path: string, token: string, body?: unknown) {
 }
 
 describe('connection owner authorization over HTTP', () => {
+  test('both create routes retain connector scoping, provider refusals and permission gates', async () => {
+    const manager = await mint(MANAGER), member = await mint(ALICE);
+    const foreignAccount = crypto.randomUUID(), foreignProject = crypto.randomUUID();
+    await db.insert(accounts).values({ accountId: foreignAccount, name: 'foreign-connector' });
+    await db.insert(projects).values({ projectId: foreignProject, accountId: foreignAccount, name: 'foreign-connector', repoUrl: 'https://example.test/foreign.git' });
+    try {
+      await db.insert(connectors).values([
+        { accountId: foreignAccount, projectId: foreignProject, slug: 'foreign_only', name: 'Foreign', providerType: 'http', config: {} },
+        { accountId: ACCOUNT, projectId: PROJECT, slug: 'channel_only', name: 'Channel', providerType: 'channel', config: {} },
+        { accountId: ACCOUNT, projectId: PROJECT, slug: 'computer_only', name: 'Computer', providerType: 'computer', config: {} },
+      ]);
+      for (const suffix of ['/connections/me', '/connections']) {
+        for (const [alias, status, error] of [
+          ['missing_alias', 404, 'Connector not found'],
+          ['foreign_only', 404, 'Connector not found'],
+          ['channel_only', 409, 'Channel connections are reconciled from verified channel installations'],
+          ['computer_only', 409, 'Computer accounts are added by pairing a computer (POST /projects/{projectId}/computers)'],
+        ] as const) {
+          const response = await request('POST', `/v1/projects/${PROJECT}${suffix}`, manager, {
+            connector_alias: alias, label: 'Boundary', ...(suffix === '/connections' ? { owner_type: 'project' } : {}),
+          });
+          expect(response.status).toBe(status);
+          expect(await response.json()).toMatchObject({ error });
+        }
+      }
+      const denied = await request('POST', `/v1/projects/${PROJECT}/connections`, member, { connector_alias: 'personal_data', owner_type: 'project', label: 'Denied' });
+      expect(denied.status).toBe(403);
+    } finally {
+      await db.delete(connectors).where(sql`${connectors.slug} in ('channel_only', 'computer_only') and ${connectors.projectId} = ${PROJECT}`);
+      await db.delete(accounts).where(eq(accounts.accountId, foreignAccount));
+    }
+  });
+
   test('members list every shared connection plus only their own personal connection', async () => {
     const response = await request('GET', `/v1/projects/${PROJECT}/connections`, await mint(ALICE));
     expect(response.status).toBe(200);

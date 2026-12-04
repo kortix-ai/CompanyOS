@@ -29,15 +29,61 @@ learnings ledger, entry of 2026-12-03).
    retention for our account.
 2. Add the row to `packages/shared/src/subprocessors.ts`. Use the vendor's legal
    entity name from its terms. Set `addedOn` to the day the PR merges. Move
-   `SUBPROCESSORS_UPDATED` to the same day.
-3. Merge to `dev`. The row ships with the next prod release.
-4. Send the vendor no customer data before the row's effective date
+   `SUBPROCESSORS_UPDATED` to the same day. Never reuse an `addedOn` day whose
+   notice already went out: a person who has that notice gets no second email.
+3. Tie the row to its evidence in `tests/unit/subprocessors.test.ts`: the
+   vendor's prod env keys in `ENV_KEYS`, or a Platinum Inference upstream id in
+   `PLATINUM_INFERENCE_UPSTREAMS` (`subprocessors.ts`), or `OTHER_EVIDENCE`.
+4. Merge to `dev`. The row ships with the next prod release.
+5. Send the vendor no customer data before the row's effective date
    (`addedOn` + 37 days). The page shows it as "From <date>". Managed-model
    inference is served by Platinum Inference: give the Platinum team the same
    date, and Platinum Inference holds the change back until then.
 
 A change to an existing row (purpose, location) needs no `addedOn` and sends
 no email. Removing a vendor needs no notice: delete the row.
+
+## Keep the list true
+
+The list names every vendor that gets customer data, and no other. Two
+sources decide it, not memory:
+
+- Kortix: the prod API environment. `apps/api/.env.prod` mirrors the prod
+  Secrets Manager blob (`scripts/secrets-sm-parity.py`) that the API, worker
+  and gateway read. A key absent from the file is not set in prod. Read a
+  value's presence only, never the value:
+  `npx dotenvx get -f apps/api/.env.prod --format json | node -e '…'` that
+  prints `set`/`EMPTY` per key.
+- Platinum (`kortix-ai/platinum`): the hosts (`gh variable get HOSTS --env
+  Production`), the object storage endpoints and the inference upstreams
+  (`apps/api/src/inferenceModels.ts` on `origin/prod`, `UpstreamName`; an
+  upstream whose `PT_INFERENCE_<NAME>_API_KEY` is empty in Platinum's
+  `apps/api/.env.prod` gets no traffic).
+
+`tests/unit/subprocessors.test.ts` enforces the Kortix half
+(`pnpm --filter @kortix/tests test unit/subprocessors.test.ts`, under 5 s):
+
+- Every key in `apps/api/.env.prod` matches one `ENV_KEYS` entry. A new vendor
+  key fails until it names a row.
+- A `needsRow` key in prod fails: a retired vendor (Pipedream, Mailtrap,
+  code.storage), a Kortix-held model key, the Discord bot, or the residential
+  proxy (IPRoyal through Platinum, on dev only).
+- A row that no prod key, Platinum upstream or `OTHER_EVIDENCE` entry backs
+  fails: delete the row.
+- An `unread` key that code starts to read fails.
+
+The Platinum half has no test yet. Before Platinum routes Kortix traffic to a
+new upstream, a fallback included, its id goes into
+`PLATINUM_INFERENCE_UPSTREAMS` with a row. The enforcer to build is a Platinum
+test that fails when an upstream with a prod key is not a key of that map.
+
+Audit of 2026-12-04: Platinum Inference served Kortix models through Morph,
+OpenCode Zen, Google and Inworld only. Its OpenRouter and Groq keys were empty
+in prod and Bedrock was in no chain. The rows for OpenRouter, CoreWeave,
+Fireworks, Decart, Deep Infra, Together, Baseten, Parasail, Modal, Groq,
+Cerebras, Pipedream and Mailtrap were deleted. Platinum EU sandboxes and
+storage run in Scaleway Amsterdam only; Hivelocity (US) serves the US region
+alone, which Kortix prod does not configure (`KORTIX_PLATINUM_US_REGION`).
 
 ## What runs by itself
 
@@ -99,7 +145,8 @@ give every account.
 ## Tests
 
 `apps/api/src/__tests__/integration-subprocessor-notices.test.ts`:
-`pnpm test -- --db-only integration-subprocessor-notices`.
+`pnpm test -- --db-only integration-subprocessor-notices`. The list against
+the code: `tests/unit/subprocessors.test.ts` (section "Keep the list true").
 
 ## Self-serve DPA signing (Documenso link)
 

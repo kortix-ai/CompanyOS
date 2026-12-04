@@ -256,7 +256,7 @@ describe('kortix cr revert', () => {
     expect(r.stderr).not.toContain('code:');
   });
 
-  test('a 409 whose code does not start with CR_ goes to the common printer: the reconnect line, no code line', async () => {
+  test('a 409 the common printer words itself (repository_disconnected) keeps its reconnect line and no code line', async () => {
     revertAnswer = {
       status: 409,
       body: { error: 'The workspace repository cannot be reached.', code: 'repository_disconnected' },
@@ -266,6 +266,28 @@ describe('kortix cr revert', () => {
     expect(errLines(r.stderr)[0]).toBe('✗  The workspace repository cannot be reached.');
     expect(r.stderr).toContain('Run kortix workspaces info for the reconnect link.');
     expect(r.stderr).not.toContain('code: repository_disconnected');
+  });
+
+  test('409 served_from_config_volume prints the message with its paths and the code line, exit 1', async () => {
+    const message = 'The workspace config is served from its config volume: change kortix.yaml, agents/kortix.md there. Nothing was reverted.';
+    revertAnswer = { status: 409, body: { error: message, code: 'served_from_config_volume', paths: ['kortix.yaml', 'agents/kortix.md'] } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()));
+    expect(r.code).toBe(1);
+    expect(r.stdout).toBe('');
+    const err = errLines(r.stderr);
+    expect(err[0]).toBe(`✗  ${message}`);
+    expect(err).toContain('code: served_from_config_volume');
+    expect(r.stderr).not.toContain('--allow-secrets');
+  });
+
+  test('409 served_from_config_volume under KORTIX_ERROR_FORMAT=json writes the machine line with its code', async () => {
+    const message = 'The workspace config is served from its config volume. Nothing was reverted.';
+    revertAnswer = { status: 409, body: { error: message, code: 'served_from_config_volume', paths: ['kortix.yaml'] } };
+    const r = await runCli(REVERT_CMD, writeConfig(startServer()), { KORTIX_ERROR_FORMAT: 'json' });
+    expect(r.code).toBe(1);
+    expect(JSON.parse(errLines(r.stderr).join(''))).toEqual({
+      kortix_error: { kind: 'failed', status: 409, code: 'served_from_config_volume', message },
+    });
   });
 
   test('CR_SECRET_DETECTED without a remediation from the server falls back to the --allow-secrets hint for a person', async () => {

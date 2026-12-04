@@ -12,8 +12,13 @@ import { type ReportArgError, rejectUnknownArgs, splitHelp } from '../command-ar
 import {
   conflictLines,
   emitJson,
+  dataBoundaryMessage,
   fail,
+  featureDisabledMessage,
+  isNoWorkspaceError,
+  isWorkspaceDeletingError,
   missing,
+  repositoryDisconnectedCode,
   resolveProjectContext,
   surfaceApiError,
   takeFlagBool,
@@ -579,12 +584,24 @@ async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
   return 0;
 }
 
+/** True for a refusal that `surfaceApiError` words itself with a hint of its own (reconnect link, feature gate, data boundary, no workspace, workspace closing). */
+function hasCommonHint(err: unknown): boolean {
+  return (
+    isNoWorkspaceError(err) ||
+    repositoryDisconnectedCode(err) ||
+    isWorkspaceDeletingError(err) ||
+    featureDisabledMessage(err) !== null ||
+    dataBoundaryMessage(err) !== null
+  );
+}
+
 /**
- * The revert's refusals that a person acts on. A 409 with a `CR_*` code prints
- * the server's message, its stable `code`, the conflicting files and the
- * server's `remediation`, and exits 1. A 403 also names the permission the
- * server says it needs. Every other failure (a 409 `repository_disconnected`,
- * a 404, a 5xx) goes to the common printer unchanged.
+ * The revert's refusals that a person acts on. A 409 with a string `code`
+ * prints the server's message, its stable `code`, the conflicting files and
+ * the server's `remediation`, and exits 1. A 403 also names the permission the
+ * server says it needs. A 409 the common printer gives a hint of its own (for
+ * example `repository_disconnected`), a 409 without a code, a 404 and a 5xx go
+ * to the common printer unchanged.
  */
 function surfaceRevertError(err: unknown): number {
   if (!(err instanceof ApiError)) return surfaceApiError(err);
@@ -597,7 +614,7 @@ function surfaceRevertError(err: unknown): number {
     return exit;
   }
   const code = typeof body?.code === 'string' ? body.code : null;
-  if (err.status !== 409 || !code?.startsWith('CR_')) return surfaceApiError(err);
+  if (err.status !== 409 || !code || hasCommonHint(err)) return surfaceApiError(err);
   if (machineErrors()) {
     const conflicts = Array.isArray(body?.conflicts) ? body.conflicts.filter((file): file is string => typeof file === 'string') : [];
     writeMachineError({ kind: 'failed', status: 409, code, message: err.message, ...(conflicts.length > 0 ? { conflicts } : {}) });

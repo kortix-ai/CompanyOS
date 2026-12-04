@@ -841,7 +841,7 @@ function hasApiErrorCode(err: unknown, code: string): boolean {
 }
 
 /** True for the API's 409 `repository_disconnected`. */
-function repositoryDisconnectedCode(err: unknown): boolean {
+export function repositoryDisconnectedCode(err: unknown): boolean {
   return hasApiErrorCode(err, 'repository_disconnected');
 }
 

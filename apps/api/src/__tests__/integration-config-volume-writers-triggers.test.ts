@@ -15,15 +15,19 @@
  * - a concurrent save: read again and saved on top; a base error that
  *   persists stops after 4 saves; a save whose outcome is not known is never
  *   sent again;
- * - who may write: the route's `project.trigger.*` checks (403); the
- *   volume's own section check asks the source's actions on an edit the
- *   route treats as safe (403); an agent session's save is authored by the
- *   agent; on the volume a prompt that looks like a secret answers 422
- *   `config_secret_detected` (git saves it);
- * - a create whose save outcome is not known runs no runtime write;
+ * - who may write: the route's `project.trigger.*` checks (403); a
+ *   delivery-safe PATCH (`{ enabled: false }`) changes only `enabled`, so an
+ *   agent that holds only `project.trigger.update` disables a
+ *   `change_request.merged` trigger (200), and a disable of a hand-written
+ *   prompt that looks like a secret saves (200); a prompt PATCH still asks
+ *   the source's actions (403); an agent session's save is authored by the
+ *   agent, labeled with its name; on the volume a prompt that looks like a
+ *   secret answers 422 `config_secret_detected` (git saves it);
+ * - a create whose save outcome is not known plans once and runs no runtime
+ *   write (no runtime row, space, session access or follow);
  * - a served workspace resolves no git credential: the writers, the `default`
  *   agent read from the volume (never the `metadata.default_agent` mirror),
- *   and manual fire, dry run and replay.
+ *   and manual fire, dry run and replay, which ask about that agent.
  *
  * With the flag off, the flows cover the same routes (tests/spec/end-to-end.md):
  * TRG-2 (create), TRG-3 (update, disable), TRG-4 (delete), TRG-11 (who may
@@ -38,7 +42,8 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { and, eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, triggerWatchers } = await import('@kortix/db');
+const { accountMembers, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, projectTriggerSessionAccessGrants, triggerWatchers } = await import('@kortix/db');
+const { parse: parseYaml } = await import('yaml');
 const { db } = await import('../shared/db');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -48,6 +53,8 @@ const { manifestRetry } = await import('../connectors/manifest-mutation');
 const gitAuth = await import('../projects/lib/git');
 const agentAccess = await import('../projects/lib/http-agent-access');
 const fireNow = await import('../projects/lib/trigger-fire-now');
+const triggerSpace = await import('../projects/lib/trigger-space');
+const sessionAccess = await import('../projects/trigger-session-access');
 const { seedConfigWriters } = await import('./helpers/config-change-writers');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 
@@ -90,10 +97,13 @@ const yamlAtHead = (w: Workspace) => {
 };
 const plansSince = (mark: number) => fake.writes.slice(mark).filter((x) => x.op === 'plan');
 const commitsSince = (mark: number) => fake.writes.slice(mark).filter((x) => x.op === 'commit');
+/** The trigger entry `slug` in kortix.yaml at the volume head, as parsed YAML. */
+const entryAtHead = (w: Workspace, slug: string) =>
+  ((parseYaml(yamlAtHead(w)) as { triggers: Array<Record<string, unknown>> }).triggers.find((t) => t.slug === slug) ?? null);
 const as = (w: Workspace, token: string): Workspace => ({ ...w, token });
 async function authorOf(w: Workspace, versionId: string) {
   const [row] = await db
-    .select({ kind: configVersionPaths.authorKind, id: configVersionPaths.authorId, message: configVersionPaths.message })
+    .select({ kind: configVersionPaths.authorKind, id: configVersionPaths.authorId, label: configVersionPaths.authorLabel, message: configVersionPaths.message })
     .from(configVersionPaths)
     .where(and(eq(configVersionPaths.projectId, w.projectId), eq(configVersionPaths.versionId, versionId)));
   return row ?? null;
@@ -258,11 +268,24 @@ describe('conflicts and unknown outcomes', () => {
     expect(headOf(w)).toBe(base);
   });
 
-  test('a create whose save outcome is not known: 503 config_save_unknown, no runtime row, no follow, no setup gate', async () => {
+  test('a create whose save outcome is not known: 503 config_save_unknown, one plan, no runtime row, no space, no session access, no follow, no setup gate', async () => {
     const w = await workspace('on');
+    const spaceSet = spyOn(triggerSpace, 'setTriggerSpace');
+    const accessSet = spyOn(sessionAccess, 'setTriggerSessionAccess');
+    testSpies.push(spaceSet, accessSet);
     for (let i = 0; i < 3; i++) fake.failCommit(503, 'storage_unavailable');
+    const mark = fake.writes.length;
     const r = await call(w, 'POST', triggers(w), CREATE);
     expect(r).toMatchObject({ status: 503, body: { code: 'config_save_unknown' } });
+    // The save is sent once: the route does not plan it again.
+    expect(plansSince(mark)).toHaveLength(1);
+    expect(spaceSet).not.toHaveBeenCalled();
+    expect(accessSet).not.toHaveBeenCalled();
+    const grants = await db
+      .select({ id: projectTriggerSessionAccessGrants.grantId })
+      .from(projectTriggerSessionAccessGrants)
+      .where(and(eq(projectTriggerSessionAccessGrants.projectId, w.projectId), eq(projectTriggerSessionAccessGrants.slug, 'side-new')));
+    expect(grants).toEqual([]);
     const runtime = await db
       .select({ slug: projectTriggerRuntime.slug })
       .from(projectTriggerRuntime)
@@ -356,17 +379,55 @@ describe('who may write, flag on', () => {
     return { sessionId: writers.sessionId, writer: as(w, token.secretKey) };
   }
 
-  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update only: the route treats the edit as safe, the volume\'s section check answers 403 project.gitops.read, nothing saved', async () => {
-    // The entry is re-rendered on save, so the volume reads it as a changed source and asks what its route asks of a create.
+  /** A disable by `writer` on `w`: 200, one version, and the entry `slug` differs from before only in `enabled: false`. */
+  async function disablesInPlace(w: Workspace, writer: Workspace, slug: string) {
+    const before = entryAtHead(w, slug);
+    expect(before).not.toBeNull();
+    const versions = volumeOf(w).size;
+    const mark = fake.writes.length;
+    const r = await call(writer, 'PATCH', triggers(w, `/${slug}`), { enabled: false });
+    expect(r).toMatchObject({ status: 200 });
+    expect(commitsSince(mark)).toHaveLength(1);
+    expect(volumeOf(w).size).toBe(versions + 1);
+    expect(entryAtHead(w, slug)).toEqual({ ...before, enabled: false });
+  }
+
+  test('an API-rendered change_request trigger, disabled by an agent session that holds project.trigger.update only: 200, one version, only enabled changed', async () => {
+    const w = await workspace('on');
+    const made = await call(w, 'POST', triggers(w), { name: 'side-merged', type: 'change_request', prompt_template: 'synthetic merged' });
+    if (made.status !== 201) throw new Error(`create: ${made.status} ${JSON.stringify(made.body)}`);
+    const { writer } = await agentSession(w, ['project.trigger.update']);
+    await disablesInPlace(w, writer, 'side-merged');
+  });
+
+  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update only: 200, one version, only enabled changed', async () => {
+    // A delivery-safe PATCH changes only its own keys: the volume sees no source change and asks no source action.
+    const MERGED = `${MANIFEST}  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
+    const w = await workspace('on', { volume: { 'kortix.yaml': MERGED } });
+    const { writer } = await agentSession(w, ['project.trigger.update']);
+    await disablesInPlace(w, writer, 'side-merged');
+  });
+
+  test('a PATCH of the prompt of a change_request.merged trigger by that agent session: 403 project.gitops.read, nothing saved', async () => {
     const MERGED = `${MANIFEST}  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
     const w = await workspace('on', { volume: { 'kortix.yaml': MERGED } });
     const { writer } = await agentSession(w, ['project.trigger.update']);
     const base = headOf(w);
     const mark = fake.writes.length;
-    const r = await call(writer, 'PATCH', triggers(w, '/side-merged'), { enabled: false });
+    const r = await call(writer, 'PATCH', triggers(w, '/side-merged'), { prompt_template: 'synthetic changed' });
     expect(r).toMatchObject({ status: 403, body: { error: true, action: 'project.gitops.read' } });
     expect(headOf(w)).toBe(base);
     expect(commitsSince(mark)).toEqual([]);
+  });
+
+  test('a disable of a hand-written entry whose prompt looks like a secret: 200, not 422, only enabled changed', async () => {
+    // Synthetic, assembled at runtime: no literal a secret scanner flags. Git accepted it before the scan existed.
+    // Quoted as written by hand: a render of the whole entry writes the prompt line without quotes, a changed line.
+    const token = ['ghp', Array.from({ length: 36 }, (_, i) => 'aB3dE5gH7jK9mN2pQ4sT6vW8yZ'[(i * 5) % 26]).join('')].join('_');
+    const SECRET = `${MANIFEST}  - slug: side-old\n    type: cron\n    cron: "0 8 * * *"\n    prompt: "synthetic ${token}"\n`;
+    const w = await workspace('on', { volume: { 'kortix.yaml': SECRET } });
+    await disablesInPlace(w, w, 'side-old');
+    expect(yamlAtHead(w)).toContain(`prompt: "synthetic ${token}"`);
   });
 
   test('an agent session token: the version records the author kind agent and the session id', async () => {
@@ -374,7 +435,7 @@ describe('who may write, flag on', () => {
     const { sessionId, writer } = await agentSession(w, ['project.trigger.update']);
     const r = await call(writer, 'PATCH', triggers(w, '/side-cron'), { enabled: false });
     if (r.status !== 200) throw new Error(`agent session: ${r.status} ${JSON.stringify(r.body)}`);
-    expect(await authorOf(w, headOf(w))).toMatchObject({ kind: 'agent', id: sessionId, message: 'chore: update trigger side-cron' });
+    expect(await authorOf(w, headOf(w))).toMatchObject({ kind: 'agent', id: sessionId, label: 'worker', message: 'chore: update trigger side-cron' });
   });
 
   test('a prompt that looks like a secret: 422 config_secret_detected on the volume, nothing saved; git saves it with the flag off', async () => {
@@ -437,8 +498,12 @@ describe('manual fire, dry run and replay on a served workspace', () => {
       async () => ({ eventId: crypto.randomUUID(), run: null, result: { outcome: 'ran', result: { status: 'queued', reason: 'synthetic' } } }) as never,
     );
     testSpies.push(fired);
+    const ran = spyOn(agentAccess, 'assertMayRunAgent');
+    testSpies.push(ran);
     const w = await workspace('on', { volume: { 'kortix.yaml': VOLUME_MANIFEST } });
     expect(VOLUME_MANIFEST).not.toBe(MANIFEST);
+    // The mirror names another agent than the volume's kortix.yaml (`worker`): side-cron runs `default`, the volume's.
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true }, default_agent: 'synthetic-mirror-agent' } }).where(eq(projects.projectId, w.projectId));
 
     const dry = await call(w, 'POST', triggers(w, '/side-cron/fire'), { dry_run: true });
     expect(dry).toMatchObject({ status: 200, body: { dry_run: true } });
@@ -460,6 +525,8 @@ describe('manual fire, dry run and replay on a served workspace', () => {
       .returning({ id: projectTriggerExecutions.executionId });
     expect(await call(w, 'POST', triggers(w, `/side-cron/runs/${executionId!.id}/replay`), {})).toMatchObject({ status: 202, body: { status: 'queued' } });
     expect(fired.mock.calls.map(([input]) => [input.spec.slug, input.source])).toEqual([['side-cron', 'manual'], ['side-cron', 'cron']]);
+    // Dry run, fire and replay each ask about the volume's default agent.
+    expect(ran.mock.calls.map((args) => args[3])).toEqual(['worker', 'worker', 'worker']);
     expect(failing).not.toHaveBeenCalled();
 
     const off = await workspace('off');

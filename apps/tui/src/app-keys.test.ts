@@ -114,13 +114,41 @@ describe('the terminal keeps every key that is not reserved', () => {
   const focus: Focus = 'terminal';
 
   test('reserved chords stay with the app', () => {
-    expect(globalKeyAction(key('tab'), state({ focus }))).toEqual({ kind: 'focus', step: 1 });
-    expect(globalKeyAction(key('tab', { shift: true }), state({ focus }))).toEqual({
-      kind: 'focus',
-      step: -1,
-    });
     expect(globalKeyAction(key('t', { meta: true }), state({ focus }))).toEqual({
       kind: 'toggle-terminal',
+    });
+    expect(globalKeyAction(key('p', { meta: true }), state({ focus }))).toEqual({
+      kind: 'overlay',
+      overlay: 'ports',
+    });
+  });
+
+  // Deliberate change: Tab used to cycle focus out of the panel. A shell needs
+  // it for completion, and a coding agent needs Shift+Tab to switch modes.
+  test('Tab and Shift+Tab go to the shell, never to the focus ring', () => {
+    expect(globalKeyAction(key('tab'), state({ focus }))).toBeNull();
+    expect(globalKeyAction(key('tab', { shift: true }), state({ focus }))).toBeNull();
+  });
+
+  test('Alt+J moves focus to the chat input and leaves the panel open', () => {
+    const leave = { kind: 'focus-composer' } as const;
+    expect(globalKeyAction(key('j', { meta: true }), state({ focus }))).toEqual(leave);
+    const kitty = key('j', { meta: true, option: true });
+    expect(globalKeyAction(kitty, state({ focus }))).toEqual(leave);
+    // A stock macOS terminal sends Option+J as the character.
+    expect(globalKeyAction(key('∆', { sequence: '∆' }), state({ focus }))).toEqual(leave);
+  });
+
+  test('Alt+J is a terminal chord only: elsewhere the app leaves it alone', () => {
+    for (const other of ['sidebar', 'transcript', 'composer', 'screen'] as Focus[]) {
+      expect(globalKeyAction(key('j', { meta: true }), state({ focus: other }))).toBeNull();
+    }
+  });
+
+  test('Tab still enters the terminal from the chat input', () => {
+    expect(globalKeyAction(key('tab'), state({ focus: 'composer' }))).toEqual({
+      kind: 'focus',
+      step: 1,
     });
   });
 
@@ -132,6 +160,9 @@ describe('the terminal keeps every key that is not reserved', () => {
       key('n', { ctrl: true }),
       key('f', { meta: true }),
       key('o', { meta: true }),
+      key('f1'),
+      key('f5', { shift: true }),
+      key('f12', { ctrl: true }),
     ]) {
       expect(globalKeyAction(event, state({ focus }))).toBeNull();
     }

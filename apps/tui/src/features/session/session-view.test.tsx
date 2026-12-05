@@ -93,6 +93,7 @@ describe('phaseGlyph and focusHints', () => {
     expect(focusHints('composer')).toContain('Enter send');
     expect(focusHints('composer')).toContain('Alt+m model');
     expect(focusHints('terminal')).toContain('Alt+X close');
+    expect(focusHints('terminal')).toContain('Alt+J chat');
     expect(focusHints('transcript')).toContain('Esc composer');
     expect(focusHints('sidebar')).toContain('Enter open');
   });

@@ -139,6 +139,19 @@ tests `option` alone leaves every `Alt` chord dead in Terminal.app and iTerm2,
 which is exactly what happened through wave 1. `src/keymap.ts`'s `altPressed()`
 accepts either flag.
 
+**Trap — `EmbeddedTerminalRenderable` mis-describes three kinds of key to its
+emulator (0.5.11).** The adapter in `src/renderables/EmbeddedTerminal.ts`
+(`index.bun.js:8667` `modifiers`, `:8683` `physicalKey`) maps `meta` to Super
+and has no entry for function keys. Measured on the headless renderer:
+`ESC b` (Alt+B) reaches the PTY as `b`; kitty `CSI 98;3u` reaches a
+kitty-mode program as `CSI 98;11u` (Alt+Super); F1–F12 send nothing; and
+`ESC .` has no `name` from the parser, so it sends nothing. libghostty's
+encoder is right once the event is: `features/terminal/encode-key.ts` repairs
+the event (`option` for Alt, `code: 'F5'`, a name for `ESC .`) and calls
+`encodeKey` itself. Do not hand-encode bytes: only the emulator knows the
+modes the program in the shell set. Delete the repair when OpenTUI fixes the
+adapter; `encode-key.test.ts` pins the bytes either way.
+
 **Trap — `Shift+Enter` is not a distinct key without kitty.** Raw mode sends a
 bare `\r` for both, so a legacy terminal cannot tell them apart. `Ctrl+J`
 arrives as the linefeed byte (`{ name: 'linefeed', ctrl: false }` — no `ctrl`

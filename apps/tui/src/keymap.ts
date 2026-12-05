@@ -200,13 +200,13 @@ export const KEYMAP: readonly Binding[] = [
     scope: 'global',
     chords: [chord('tab')],
     description:
-      'Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal).',
+      'Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel.',
   },
   {
     id: 'focus.prev',
     scope: 'global',
     chords: [chord('tab', { shift: true })],
-    description: 'Focus the previous region.',
+    description: 'Focus the previous region. Inside the terminal panel it belongs to the shell.',
   },
   {
     id: 'switcher',

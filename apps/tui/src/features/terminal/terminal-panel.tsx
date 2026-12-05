@@ -42,6 +42,7 @@ import { theme } from '../../theme.ts';
 import { Panel, type ToastKind } from '../../ui/index.ts';
 import { bootStatus } from '../session/transcript/boot-status.ts';
 import { ConnectHint, connectCommand } from './connect-hint.tsx';
+import { encodeTerminalKey } from './encode-key.ts';
 import { isReservedWhileTerminalFocused, matchesTerminalBinding } from './keys.ts';
 import { openPtyWebSocket } from './open-socket.ts';
 import { PtySession, type PtySessionState, type PtySocket, ptyPanelTitle } from './pty-session.ts';
@@ -358,9 +359,19 @@ export function TerminalPanel({
     }
     // The app already handled these in this same (global) phase. Prevent the
     // default so the SECOND phase — the focused emulator — never sees them and
-    // the shell is not fed a stray Tab. Everything else falls through on
-    // purpose, Ctrl+C included.
-    if (isReservedWhileTerminalFocused(key)) key.preventDefault();
+    // the shell is not fed a stray `ESC j`.
+    if (isReservedWhileTerminalFocused(key)) {
+      key.preventDefault();
+      return;
+    }
+    // F1–F12 and Alt chords: OpenTUI describes them wrongly to its emulator
+    // (`encode-key.ts`), so the panel encodes them and sends the bytes itself.
+    // Everything else falls through on purpose, Ctrl+C and Tab included.
+    const terminal = terminalRef.current;
+    const bytes = terminal ? encodeTerminalKey(key, terminal) : null;
+    if (!bytes) return;
+    key.preventDefault();
+    if (bytes.byteLength > 0) ptySessionRef.current?.send(bytes);
   });
 
   const detail =
@@ -392,7 +403,8 @@ export function TerminalPanel({
       height={height}
     >
       <box flexDirection="column" flexGrow={1} paddingLeft={1} paddingRight={1}>
-        <ConnectHint sessionId={sessionId} hint="Alt+Y copy · Alt+X close · Alt+Enter reconnect" />
+        {/* Alt+Enter is named by the status line below, when it applies. */}
+        <ConnectHint sessionId={sessionId} hint="Alt+J chat · Alt+X close · Alt+Y copy" />
         {ready && ptyId ? (
           <embedded-terminal
             ref={attachTerminal}

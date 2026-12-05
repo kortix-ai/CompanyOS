@@ -297,6 +297,38 @@ Option+E, I, N and U are dead keys there and send nothing, so `/effort`,
 input does not already use the key: `Ctrl+T` (terminal), `Ctrl+PageUp/PageDown`
 (tabs); the input keeps the emacs keys (`Ctrl+A/E/B/F/W/K/U/D`).
 
+### Keys inside the terminal panel
+
+A focused terminal panel owns the keyboard. Every key goes to the shell,
+except the chords in the second table.
+
+| Key | Bytes the shell receives |
+| --- | --- |
+| `Tab` | `\t` (completion) |
+| `Shift+Tab` | `ESC [ Z` (a coding agent switches modes with it) |
+| `F1`–`F4` | `ESC O P` / `Q` / `R` / `S` |
+| `F5`–`F12` | `ESC [ 15 ~`, `17~`, `18~`, `19~`, `20~`, `21~`, `23~`, `24~` |
+| `Shift`/`Alt`/`Ctrl` + `F1`–`F12` | the xterm modifier form: `ESC [ 1 ; 2 P`, `ESC [ 15 ; 5 ~` |
+| `Alt` + a character | `ESC` + the character: `Alt+B` is `ESC b`, `Alt+.` is `ESC .` |
+| `Alt+Backspace` | `ESC DEL` (`0x1b 0x7f`) |
+| `Ctrl+C` | `0x03`. It never quits the TUI from here. |
+
+A program that turns on the kitty keyboard protocol gets the kitty form
+instead: `Alt+B` is `CSI 98 ; 3 u`.
+
+| Chord the app keeps | Action |
+| --- | --- |
+| `Alt+J` | Move focus back to the chat input. The panel stays open and the shell keeps running. `Tab` from the input returns. |
+| `Alt+T` | Close the panel. |
+| `Alt+P` / `Alt+L` | Open the Ports panel / the Links panel. |
+| `Alt+Y` / `Alt+X` / `Alt+Enter` | Copy the connect command / close the panel / reconnect. |
+| `Ctrl+Q` | Quit the TUI. |
+
+A program in the shell never receives the chords in the second table. Claude
+Code binds `Alt+P` (model) and `Alt+T` (thinking): use its `/model` and
+`/config` commands there. On a stock macOS terminal without Option as Meta, Option+B reaches the
+shell as `∫`, not as `Alt+B`. `F13` and above are not sent.
+
 ### Layout: `/ui`
 
 Every region around the chat is a module, off until you turn it on:
@@ -333,7 +365,9 @@ with the reason, and Enter on it says why. An unknown `/word` is refused and
 kept; a path such as `/etc/hosts is broken` is sent as a prompt. `Esc` three
 times within 4 s stops a running turn, the same rule as the web chat. With the
 sidebar hidden, `Tab` never leaves the input (an open terminal is the one
-exception); `PgUp`/`PgDn` scroll the transcript from it.
+exception); `PgUp`/`PgDn` scroll the transcript from it. Inside the terminal
+panel `Tab` is the shell's, and `Alt+J` gives the keyboard back to the input
+(see [Keys inside the terminal panel](#keys-inside-the-terminal-panel)).
 
 The `?` overlay (`/help`) prints these tables live: they are generated from
 `src/commands/registry.ts`, `src/keymap.ts` and every feature's `keys.ts`, so a
@@ -419,8 +453,8 @@ _60 commands._
 | --- | --- |
 | `Ctrl+c / Ctrl+q` | Quit. Ctrl+C asks once, then quits on the second press. Inside the terminal panel Ctrl+C belongs to the shell and only Ctrl+Q quits. |
 | `?` | Show this help. Not while a text input or the terminal has focus. |
-| `Tab` | Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). |
-| `Shift+Tab` | Focus the previous region. |
+| `Tab` | Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel. |
+| `Shift+Tab` | Focus the previous region. Inside the terminal panel it belongs to the shell. |
 | `Ctrl+p` | Pick a session above the input. Same as /sessions. |
 | `Ctrl+n` | Start a new session. Same as /new. |
 | `Alt+t / Ctrl+t` | Toggle the terminal panel. |
@@ -504,10 +538,11 @@ _60 commands._
 
 | Keys | Action |
 | --- | --- |
+| `Alt+j` | Move focus back to the chat input. The panel stays open. |
 | `Alt+y` | Copy `kortix sessions shell <id>` to the clipboard. |
 | `Alt+x` | Close the terminal panel. |
 | `Alt+Enter` | Reconnect the terminal now. |
-| `any other key` | Every other key goes to the remote shell, Ctrl+C included. Quit the TUI with Ctrl+Q; Tab, Alt+T, Alt+P and Alt+L still move focus, toggle the panel, and open the Ports and Links panels. |
+| `any other key` | Every other key goes to the remote shell: Ctrl+C, Tab, Shift+Tab, F1–F12 and Alt chords included. Quit the TUI with Ctrl+Q; Alt+T, Alt+P and Alt+L still toggle the panel and open the Ports and Links panels. |
 
 ### Files
 
@@ -651,9 +686,11 @@ _60 commands._
 | `g` | Go to the top. |
 | `G` | Go to the bottom. |
 | `Enter` | Open the goal, or the linked session under the cursor. |
-| `n` | Start a goal: describe the outcome, a new session writes it. |
+| `n` | Start a goal: describe the outcome; the agent writes the done criteria. |
 | `a` | Answer the goal's question (wakes its owner session). |
 | `s` | Stop the goal (asks first). |
+| `p` | Pause the goal, or resume a paused one. |
+| `R` | Start a stopped goal again. |
 | `o` | Open the goal in the browser. |
 | `r` | Reload the goals. |
 | `y / Enter` | Confirm. |
@@ -922,7 +959,7 @@ _60 commands._
 | `PgUp` | Page up. |
 | `Enter` | Open the row. |
 
-_369 bindings._
+_372 bindings._
 
 ## Tests
 
@@ -1059,9 +1096,11 @@ boot and drops to the login screen with this line; the fix is
   `arm64`/`x64` Bun is the usual cause.
 - **`Ctrl+C` does nothing inside the terminal panel.** That is deliberate: the
   shell owns `Ctrl+C`, and a shell without it is not a shell. Leave the TUI with
-  `Ctrl+Q`, or `Alt+X` to close the panel first. `Tab`, `Shift+Tab`, `Alt+T`,
-  `Alt+P` and `Ctrl+Q` are the only five chords the app keeps while the shell
-  has focus.
+  `Ctrl+Q`, or `Alt+X` to close the panel first.
+- **`Tab` does not leave the terminal panel.** That is deliberate too: the
+  shell completes with `Tab`. `Alt+J` moves focus back to the chat input and
+  keeps the panel open. See
+  [Keys inside the terminal panel](#keys-inside-the-terminal-panel).
 - **A session sits on `provisioning` for minutes.** A cold sandbox boot is
   minutes, not seconds. The header prints the live `/start` stage; the terminal
   panel and the files screen wait for `ready` rather than failing.

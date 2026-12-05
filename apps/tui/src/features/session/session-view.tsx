@@ -112,7 +112,7 @@ export function focusHints(focus: SessionFocus | 'sidebar' | 'screen'): string {
     return `Enter send · Ctrl+J newline · / commands · ${hintFor('composer.model')} model`;
   }
   if (focus === 'transcript') return 'j/k scroll · Enter expand · G newest · Esc composer';
-  if (focus === 'terminal') return 'Alt+X close · Alt+Y copy · Ctrl+Q quit';
+  if (focus === 'terminal') return 'Alt+J chat · Alt+X close · Alt+Y copy · Ctrl+Q quit';
   if (focus === 'sidebar') return 'Enter open · n new · d delete · / filter';
   return 'Esc back · ? help';
 }

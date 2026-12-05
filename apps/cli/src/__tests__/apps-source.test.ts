@@ -52,6 +52,21 @@ describe('the App path rule', () => {
     expect(Object.fromEntries(Object.keys(table).map((path) => [path, projectFolderPath(path)]))).toEqual(table);
     expect(() => projectFolderPath('.')).toThrow('whole repository');
     expect(() => projectFolderPath('../x')).toThrow('outside the repository');
+    // `apps` holds every App: the import puts each `apps/<x>/` in /Project/Apps and keeps only loose files at /Project/apps.
+    for (const path of ['apps', 'apps/', './apps', 'apps/.']) expect(() => projectFolderPath(path)).toThrow('not one App');
+  });
+
+  test('live: an App block whose path is apps itself is refused as not one App, before any copy or upload', async () => {
+    writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  everything:', '    path: apps', '    type: static', ''].join('\n'));
+    writeFile(join(box.mount, 'apps', 'loose.html'), 'a file directly in apps/');
+    const source = await runCli(['apps', 'source', 'everything']);
+    expect(source.code).not.toBe(0);
+    expect(source.stdout).toBe('');
+    expect(source.stderr).toContain('not one App');
+    const deploy = await runCli(['apps', 'deploy', '--manifest-app', 'everything', '--no-wait']);
+    expect(deploy.code).not.toBe(0);
+    expect(deploy.stderr).toContain('not one App');
+    expect(api.uploaded).toBeNull();
   });
 });
 

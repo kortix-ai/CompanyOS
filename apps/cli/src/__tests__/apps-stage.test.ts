@@ -8,7 +8,7 @@
  * process; HOME is the test's own folder (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, lstatSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, box, commitCheckout, git, projectFolder, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
 
@@ -27,6 +27,34 @@ describe('kortix apps stage', () => {
     expect(r.stdout).toBe(`${join(box.home, '.cache', 'kortix', 'build', 'storefront')}\n`);
     expect(readFileSync(join(r.stdout.trim(), 'index.html'), 'utf8')).toBe('<!doctype html>');
     expect(git(box.repo, 'status', '--porcelain', '--untracked-files=all')).toBe('');
+  });
+
+  test('HOME inside a git work tree that does not ignore it: the default stage folder is in the temp directory, never in HOME', async () => {
+    writeFile(join(source(), 'index.html'), '<!doctype html>');
+    const home = join(box.tmp, 'home-under-git');
+    writeFile(join(home, 'README.md'), 'a home folder that is a git checkout');
+    git(home, 'init', '-q', '-b', 'main');
+    git(home, 'add', '-A');
+    git(home, 'commit', '-q', '-m', 'home');
+    const tmp = join(box.tmp, 'tmpdir');
+    mkdirSync(tmp);
+    const r = await runCli(['apps', 'stage', 'storefront'], { env: { HOME: home, TMPDIR: tmp } });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${join(tmp, 'kortix-build', 'storefront')}\n`);
+    expect(readFileSync(join(tmp, 'kortix-build', 'storefront', 'index.html'), 'utf8')).toBe('<!doctype html>');
+    // Bun keeps its own cache in HOME, so git status there is not empty: the check is that stage wrote nothing in HOME.
+    expect(existsSync(join(home, '.cache', 'kortix'))).toBe(false);
+  });
+
+  test('a mount path that is a symlink: a --to inside the real source folder is refused, and nothing is made there', async () => {
+    writeFile(join(source(), 'index.html'), 'x');
+    const link = join(box.tmp, 'mount-link');
+    symlinkSync(box.mount, link);
+    api.drives = [{ ...projectFolder(), mountPath: link }];
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', join(source(), 'build')]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain('overlap');
+    expect(existsSync(join(source(), 'build'))).toBe(false);
   });
 
   test('a --to inside a git work tree is refused unless git ignores it', async () => {

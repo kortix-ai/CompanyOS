@@ -592,7 +592,9 @@ const liveDeployment = async (apps: AppsHandle, app: App) =>
  * A Drive deploy over a live deployment of a git commit: the project folder
  * holds the import commit and the edits made there since. A live commit that
  * the import commit does not contain can hold changes the Drive lacks:
- * refused. When git cannot answer (a commit unknown after a fetch), a warning.
+ * refused. When git cannot answer (a commit unknown after a fetch, or no
+ * import commit), a warning that names the live version, and the deploy goes
+ * on, as the git path does for a live commit it cannot find.
  */
 function checkImportContains(live: AppDeployment, drive: DeployDrive): void {
   const git = (...args: string[]) => spawnSync('git', ['-C', drive.checkout, ...args], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -606,7 +608,7 @@ function checkImportContains(live: AppDeployment, drive: DeployDrive): void {
     // A live deployment's source is what its deployer sent: printed without control characters.
     throw new Error(terminalSafe(`Live v${live.version} was deployed from git commit ${live.source_commit}, which the project folder's import commit ${drive.importSha} does not contain: the Drive source can lack its changes. Bring them into ${drive.ref!.slice('drive:'.length)}, or pass --force`));
   }
-  if (answer !== 0) process.stderr.write(`${terminalSafe(`Warning: could not check that live commit ${live.source_commit} is in the project folder's import commit (${drive.importSha ?? 'unknown'}); deploying the Drive source.`)}\n`);
+  if (answer !== 0) process.stderr.write(`${terminalSafe(`Warning: could not check that live v${live.version} (git commit ${live.source_commit}) is in the project folder's import commit (${drive.importSha ?? 'unknown'}); deploying ${drive.ref!.slice('drive:'.length)} over it.`)}\n`);
 }
 
 /** Git ancestry is checked before staging: a refusal must upload nothing. */
@@ -642,12 +644,13 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
     if (live?.source_commit) {
       const known = () => git('cat-file', '-e', `${live.source_commit}^{commit}`).status === 0;
       if (!known()) git('fetch', '--all', '--quiet');
+      // The live deployment's commit and session are what its deployer sent: printed without control characters.
       if (!known()) {
-        process.stderr.write(`Warning: live commit ${live.source_commit} is unknown locally after fetch; skipping ancestry check.\n`);
+        process.stderr.write(`${terminalSafe(`Warning: live commit ${live.source_commit} is unknown locally after fetch; skipping ancestry check.`)}\n`);
       } else {
         const ancestry = git('merge-base', '--is-ancestor', live.source_commit, commit);
         if (ancestry.status !== 0) {
-          throw new Error(`Live v${live.version} (${live.source_commit}), deployed by session ${live.source_session_id ?? 'unknown'}, is not contained in HEAD ${commit}; merge it first, or pass --force`);
+          throw new Error(terminalSafe(`Live v${live.version} (${live.source_commit}), deployed by session ${live.source_session_id ?? 'unknown'}, is not contained in HEAD ${commit}; merge it first, or pass --force`));
         }
       }
     }

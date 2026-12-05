@@ -6,7 +6,7 @@ import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR } from '@kortix/shared';
 
 import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { resolveLocalManifest } from '../manifest.ts';
-import { hasTerminalControl, terminalSafe } from '../token-denial.ts';
+import { terminalSafe } from '../token-denial.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
 import { projectFolderMountFor, sourceFolder, type SourceFolder } from './apps-source.ts';
 
@@ -71,15 +71,24 @@ export async function sourceCommand(rest: string[], options: ContextOptions, jso
   return 0;
 }
 
-/** The file `stage` writes in the folder it makes: the workspace, the App, and the project folder path the copy came from. */
-export const STAGE_MARKER = '.kortix-stage';
+/**
+ * The file `stage` writes in the folder it makes: the workspace and the App.
+ * Only `stage` reads it, to know a folder is its own before it empties it
+ * (claimStageFolder). A deploy never reads it: where a deploy's bytes came
+ * from is never taken from a file (apps.ts `deployOne`).
+ */
+const STAGE_MARKER = '.kortix-stage';
 
-export interface StageMarker {
+interface StageMarker {
   project_id: string;
   slug: string;
-  drive_path: string;
 }
 
+/**
+ * The marker in `dir`, or null. Its fields are only compared with the App's
+ * slug (an App slug has no control character) and the workspace id, and a
+ * refusal prints them through terminalSafe.
+ */
 function readStageMarker(dir: string): StageMarker | null {
   let value: Partial<StageMarker> | null;
   try {
@@ -87,18 +96,7 @@ function readStageMarker(dir: string): StageMarker | null {
   } catch {
     return null;
   }
-  if (typeof value?.project_id !== 'string' || typeof value.slug !== 'string' || typeof value.drive_path !== 'string') return null;
-  // A deploy records drive_path as its source, and refusals print the fields.
-  const plain = ![value.project_id, value.slug, value.drive_path].some(hasTerminalControl);
-  return plain && value.drive_path.startsWith(`${PROJECT_FOLDER_DIR}/`) ? (value as StageMarker) : null;
-}
-
-/** The marker of the stage folder that holds `path` (the folder itself, or the nearest parent with a marker), or null. */
-export function stageMarkerAbove(path: string): StageMarker | null {
-  for (let dir = resolve(path); ; dir = dirname(dir)) {
-    if (existsSync(join(dir, STAGE_MARKER))) return readStageMarker(dir);
-    if (dirname(dir) === dir) return null;
-  }
+  return typeof value?.project_id === 'string' && typeof value.slug === 'string' ? { project_id: value.project_id, slug: value.slug } : null;
 }
 
 const inside = (parent: string, child: string) => child === parent || child.startsWith(parent + sep);
@@ -167,10 +165,11 @@ function claimStageFolder(path: string, marker: StageMarker): string | null {
 }
 
 /**
- * Copy the App's folder `from` into `to`, without node_modules and .git. A
- * symlink keeps its text. A symlink that points out of `to` (an absolute one,
- * or one that climbs past it) is not copied: a build could write through it.
- * Returns the paths of those links.
+ * Copy the App's folder `from` into `to`, without node_modules, .git and any
+ * stage marker (at every depth: a marker in the source is no stage folder's).
+ * A symlink keeps its text. A symlink that points out of `to` (an absolute
+ * one, or one that climbs past it) is not copied: a build could write through
+ * it. Returns the paths of those links.
  */
 function copySource(from: string, to: string): string[] {
   const skipped: string[] = [];
@@ -180,7 +179,7 @@ function copySource(from: string, to: string): string[] {
     filter: (src, dest) => {
       if (src === from) return true;
       const name = basename(src);
-      if (name === 'node_modules' || name === '.git' || src === join(from, STAGE_MARKER)) return false;
+      if (name === 'node_modules' || name === '.git' || name === STAGE_MARKER) return false;
       if (!lstatSync(src).isSymbolicLink()) return true;
       const link = readlinkSync(src);
       if (!isAbsolute(link) && inside(to, resolve(dirname(dest), link))) return true;
@@ -199,7 +198,8 @@ function copySource(from: string, to: string): string[] {
  * output never land in the shared, size-capped mount. Run it again after
  * every edit: it replaces the copy and keeps the stage folder's
  * `node_modules`. It never deletes a folder it did not make. Works when the
- * mount is read-only.
+ * mount is read-only. A deploy of the stage folder or its build is a deploy
+ * of a path: it records no Drive source (apps.ts `deployOne`).
  */
 export async function stageCommand(rest: string[], options: ContextOptions, json: boolean): Promise<number> {
   takeFlagBool(rest, ['--json']);
@@ -218,7 +218,7 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
     if (inside(from, path) || inside(path, from)) return refuse(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
     const tree = trackedWorkTree(path);
     if (tree) return refuse(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
-    const refused = claimStageFolder(path, { project_id: source.projectId!, slug, drive_path: source.drivePath! });
+    const refused = claimStageFolder(path, { project_id: source.projectId!, slug });
     if (refused) return refuse(refused);
     const links = copySource(from, path);
     if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${terminalSafe(links.join(', '))}\n`);

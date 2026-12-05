@@ -1,20 +1,88 @@
 /**
  * `kortix apps deploy` and the App source rule (Config Volume Plan P6.3).
  * With the project folder live (flag `config_volume` on AND the import made
- * the folder) a manifest App deploys from the Drive and records
- * `source_ref: drive:<path>`; a folder `stage` made records the same through
- * its marker; the checkout copy is refused without --force. The fixtures are
- * the states the API produces (support/apps-source-harness.ts).
+ * the folder), `--manifest-app <slug>` with no path deploys the App's Drive
+ * folder and records `source_ref: drive:<path>`, which the CLI computes from
+ * kortix.yaml. A deploy of a path records no `drive:` ref, and no file on disk
+ * (a `.kortix-stage` marker) changes where a deploy says it came from. The
+ * checkout copy is refused without --force. The fixtures are the states the
+ * API produces (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  api, archiveEntries, box, commitCheckout, deployCall, deployment, drivesCalls, flagOff, git, MANIFEST, OTHER, runCli, setUp, sharedFolderAtProject, tearDown, writeFile,
+  api, archiveEntries, box, commitCheckout, deployCall, deployment, drivesCalls, flagOff, git, MANIFEST, OTHER, PROJECT, runCli, setUp, sharedFolderAtProject, tearDown, writeFile,
 } from './support/apps-source-harness.ts';
 
 beforeEach(setUp);
 afterEach(tearDown);
+
+/** The `source_ref` the deploy sent, or null. */
+const sentRef = () => ((deployCall()?.body ?? {}) as { source_ref?: string }).source_ref ?? null;
+
+describe('Drive provenance: only `--manifest-app <slug>` with no path, with the project folder live', () => {
+  test.each([
+    ['live (flag on, imported)', {}, 'drive:/Project/Apps/storefront'],
+    ['flag off', { flag: false, imported: false }, null],
+    ['flag on, no made_at (not imported)', { imported: false }, null],
+  ] as const)('%s: kortix apps deploy --manifest-app storefront sends source_ref %p', async (_state, state, ref) => {
+    // The session mounts a folder at /Project in every state: before the import it is a person's shared folder (sharedFolderAtProject).
+    Object.assign(api, state);
+    writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), '<!doctype html>');
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(sentRef()).toBe(ref);
+  });
+});
+
+describe('no file on disk decides where a deploy came from', () => {
+  // A `.kortix-stage` file the deploy found at or above its path used to set source_ref and skip the git check.
+  const marker = (slug: string, drivePath: string) => JSON.stringify({ project_id: PROJECT, slug, drive_path: drivePath });
+
+  test('flag off, a committed apps/<slug>/.kortix-stage, a live deployment HEAD does not contain: refused as without the marker', async () => {
+    flagOff();
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), 'old');
+    writeFile(join(box.repo, 'apps', 'storefront', '.kortix-stage'), marker('storefront', '/Project/Apps/storefront'));
+    commitCheckout();
+    git(box.repo, 'checkout', '-q', '-b', 'other');
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), 'newer');
+    git(box.repo, 'commit', '-qam', 'newer');
+    const newer = git(box.repo, 'rev-parse', 'HEAD');
+    git(box.repo, 'checkout', '-q', 'main');
+    api.liveDeployment = deployment({ deployment_id: 'dep-live', version: 7, source_ref: 'other', source_commit: newer });
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain(`Live v7 (${newer})`);
+    expect(r.stderr).toContain('is not contained in HEAD');
+    expect(api.uploaded).toBeNull();
+  });
+
+  test('live: the stage folder of App storefront, deployed with --manifest-app crm, records no drive: ref', async () => {
+    writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), 'x');
+    const build = (await runCli(['apps', 'stage', 'storefront'])).stdout.trim();
+    const r = await runCli(['apps', 'deploy', build, '--manifest-app', 'crm', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(sentRef()).toBeNull();
+    expect(deployCall()?.body).not.toHaveProperty('source_commit');
+  });
+
+  test('live: stage does not copy a marker planted in the Drive source, and the deploy of the build records no drive: ref', async () => {
+    writeFile(join(box.mount, 'Apps', 'storefront', 'dist', '.kortix-stage'), marker('x', '/Project/Memory'));
+    writeFile(join(box.mount, 'Apps', 'storefront', 'dist', 'index.html'), 'x');
+    const build = (await runCli(['apps', 'stage', 'storefront'])).stdout.trim();
+    expect(existsSync(join(build, 'dist', 'index.html'))).toBe(true);
+    expect(existsSync(join(build, 'dist', '.kortix-stage'))).toBe(false);
+    // Planted in the build folder after the stage: still nothing.
+    writeFileSync(join(build, 'dist', '.kortix-stage'), marker('storefront', '/Project/Memory'));
+    const r = await runCli(['apps', 'deploy', join(build, 'dist'), '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(await archiveEntries()).toContain('index.html');
+    expect(await archiveEntries()).not.toContain('.kortix-stage');
+    expect(sentRef()).toBeNull();
+  });
+});
 
 describe('kortix apps deploy', () => {
   test('live: the manifest path deploys the Drive folder, not the checkout copy, and records where it came from', async () => {
@@ -52,7 +120,7 @@ describe('kortix apps deploy', () => {
     expect(api.calls.some((c) => c.path.includes('/artifacts'))).toBe(false);
   });
 
-  test('a deploy from the stage folder records drive:/Project/Apps/<slug> and never the checkout HEAD, with no --manifest-app', async () => {
+  test('a deploy of the stage folder is a path deploy: no drive: ref, and no checkout commit (the stage folder is outside git)', async () => {
     writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
     commitCheckout();
     // TMPDIR inside the checkout, as /workspace is in a box.
@@ -62,34 +130,27 @@ describe('kortix apps deploy', () => {
     const entries = await archiveEntries();
     expect(entries).toContain('index.html');
     expect(entries).not.toContain('.kortix-stage');
-    expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront' });
-    expect(deployCall()?.body).not.toHaveProperty('source_commit');
-    // A stage folder that git ignores inside the checkout: its build output records the Drive, not the checkout HEAD.
-    writeFileSync(join(box.repo, '.git', 'info', 'exclude'), '.kortix/\n');
-    const ignored = join(box.repo, '.kortix', 'build', 'storefront');
-    expect((await runCli(['apps', 'stage', 'storefront', '--to', ignored])).code).toBe(0);
-    writeFile(join(ignored, 'dist', 'index.html'), 'built');
-    api.calls = [];
-    expect((await runCli(['apps', 'deploy', join(ignored, 'dist'), '--slug', 'storefront', '--type', 'static', '--no-wait'])).code).toBe(0);
-    expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront' });
+    expect(deployCall()?.body).not.toHaveProperty('source_ref');
     expect(deployCall()?.body).not.toHaveProperty('source_commit');
   });
 
-  test('live: a build deployed with --manifest-app takes the block and records the Drive source', async () => {
+  test('live: a build deployed with --manifest-app takes the block, and records no drive: ref', async () => {
+    writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  storefront:', '    path: apps/storefront', '    type: static', '    labels: [site]', ''].join('\n'));
     writeFile(join(box.tmp, 'scratch', 'dist', 'index.html'), '<!doctype html>');
     const r = await runCli(['apps', 'deploy', join(box.tmp, 'scratch', 'dist'), '--manifest-app', 'storefront', '--no-wait']);
     expect(r.code).toBe(0);
     expect(await archiveEntries()).toContain('index.html');
-    expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront' });
+    expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ labels: ['site'] });
+    expect(sentRef()).toBeNull();
   });
 
-  test('live: the Drive folder as the path, with --manifest-app, takes the block', async () => {
+  test('live: the Drive folder itself as the path is a path deploy too: the block applies, no drive: ref', async () => {
     writeFile(join(box.mount, 'Apps', 'storefront', 'from-drive.html'), '<!doctype html>');
     writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  storefront:', '    path: apps/storefront', '    type: static', '    labels: [site]', ''].join('\n'));
     const r = await runCli(['apps', 'deploy', join(box.mount, 'Apps', 'storefront'), '--manifest-app', 'storefront', '--no-wait']);
     expect(r.code).toBe(0);
     expect(api.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ labels: ['site'] });
-    expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront' });
+    expect(sentRef()).toBeNull();
   });
 
   test('live: the checkout copy of the App is refused without --force, and deployed with it', async () => {
@@ -138,7 +199,7 @@ describe('kortix apps deploy', () => {
     expect(deployCall()?.body).toMatchObject({ source_force: true });
   });
 
-  test('live: a Drive deploy over a live git commit that the import commit does not contain is refused without --force; git that cannot answer warns', async () => {
+  test('live: a Drive deploy over a live git commit that the import commit does not contain is refused without --force', async () => {
     writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
     const imported = commitCheckout();
     writeFile(join(box.repo, 'apps', 'storefront', 'later.html'), 'deployed from a branch after the import');
@@ -159,12 +220,16 @@ describe('kortix apps deploy', () => {
     api.liveDeployment = live(imported);
     api.calls = [];
     expect((await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait'])).code).toBe(0);
-    // A live commit git does not know: a warning, and the deploy goes.
-    api.liveDeployment = live('f'.repeat(40));
-    api.calls = [];
-    const unknown = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
-    expect(unknown.code).toBe(0);
-    expect(unknown.stderr).toContain('could not check');
+  });
+
+  test('live: git cannot answer whether the import commit contains the live commit: a warning that names the live version and the Drive folder it deploys', async () => {
+    writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
+    api.importSha = commitCheckout();
+    api.liveDeployment = deployment({ deployment_id: 'dep-live', version: 3, source_ref: 'main', source_commit: 'f'.repeat(40) });
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(`could not check that live v3 (git commit ${'f'.repeat(40)})`);
+    expect(r.stderr).toContain('deploying /Project/Apps/storefront over it');
     expect(deployCall()?.body).toMatchObject({ source_ref: 'drive:/Project/Apps/storefront', source_force: false });
   });
 

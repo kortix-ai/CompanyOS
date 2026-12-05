@@ -1,5 +1,5 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
 import { dirname, resolve, sep } from 'node:path';
@@ -18,7 +18,7 @@ import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
 import { projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
-import { sourceCommand, stageCommand, stageMarkerAbove } from './apps-source-command.ts';
+import { sourceCommand, stageCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
 import { connectCommand, deployOrder, deployableBlocks, linkCommand, tokenCommand, usesList } from './apps-capabilities.ts';
@@ -97,8 +97,9 @@ Subcommands:
                                     project folder's source in a stage folder
                                     outside every git work tree (no node_modules
                                     from the Drive; its own kept between runs).
-                                    Run it after every edit. A deploy from the
-                                    stage folder records the Drive source.
+                                    Run it after every edit. A deploy of the
+                                    stage folder or its build is a path deploy:
+                                    it records no Drive source.
     --to <dir>                      Default: ~/.cache/kortix/build/<slug>. Refused
                                     when it is not empty and stage did not make it,
                                     or when a git work tree there does not ignore it.
@@ -109,6 +110,12 @@ Subcommands:
     --manifest-app <name>           Use one apps.<name> block from kortix.yaml.
                                     Default: the block named by --app, or the
                                     block whose path is the deployed path.
+                                    With no path, the block's source folder
+                                    deploys. Once the project folder is live
+                                    that is /drives/project/Apps/<slug>, and
+                                    the deploy records source_ref
+                                    drive:/Project/Apps/<slug>. A deploy of a
+                                    path never records a drive: ref.
     --app <id|slug>                 Existing App. Omit to create one.
     --slug <slug> --name <name>     New App identity.
     --type static|bundle|dockerfile Source type. Auto-detected for directories.
@@ -706,14 +713,12 @@ async function deployOne(
   if (fromCheckout && !flags.force) {
     const name = manifestDefaults!.name;
     // `name` is a key of kortix.yaml, which any member who commits may write.
-    throw new Error(terminalSafe(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}, and the checkout copy can be older. Build the Drive source (\`kortix apps stage ${name}\` prints the folder to build in) and deploy that with --manifest-app ${name}, or pass --force`));
+    throw new Error(terminalSafe(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}. Deploy that with \`kortix apps deploy --manifest-app ${name}\` (no path), or deploy a build of it (\`kortix apps stage ${name}\` prints the folder to build in), or pass --force`));
   }
-  // Where the bytes came from when that is the project folder: the marker of a
-  // folder `stage` made for this workspace, else the block's Drive folder.
-  const staged = sourcePath && statSync(sourcePath).isDirectory() ? stageMarkerAbove(sourcePath) : null;
-  const driveRef = staged?.project_id === ctx.projectId
-    ? `drive:${staged.drive_path}`
-    : onDrive && !fromCheckout ? `drive:${onDrive.drivePath}` : undefined;
+  // `drive:` provenance is only what the CLI resolved itself: the block's folder in the live
+  // project folder, deployed with no path. A path (a stage folder, a build, the Drive folder
+  // itself) is a path deploy: no file in or above it says where its bytes came from.
+  const driveRef = onDrive && !pathArgument ? `drive:${onDrive.drivePath}` : undefined;
 
   return scoped(ctx, async () => {
     let app = await provisionDeployApp(ctx.apps, flags, manifestDefaults, sourcePath);

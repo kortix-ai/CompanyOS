@@ -58,13 +58,16 @@ function importedFilePath(path: string): string | null {
  * Where the project folder holds an App's `path`: a folder, or an archive
  * (`.tar.gz`, `.tgz`; the deploy takes nothing else). A folder is where the
  * import puts the files in it. Null when the path is config: it stays in the
- * checkout and on the config volume. Throws for the whole repository and for
- * a path outside it.
+ * checkout and on the config volume. Throws for the whole repository, for a
+ * path outside it, and for `apps` itself: the import splits that folder (each
+ * `apps/<x>/` to `/Project/Apps/<x>`, a file directly in it to
+ * `/Project/apps`), so it is no one folder of the project folder.
  */
 export function projectFolderPath(repoRelative: string): string | null {
   const relative = posix.normalize(repoRelative).replace(/\/+$/, '');
   if (relative === '.' || relative === '') throw new Error(`The path "${repoRelative}" is the whole repository. The project folder holds only the files that are not config: name the App's own folder.`);
   if (relative === '..' || relative.startsWith('../') || relative.startsWith('/')) throw new Error(`The path "${repoRelative}" is outside the repository.`);
+  if (relative === 'apps') throw new Error(`The path "${repoRelative}" is the folder of every App, not one App. Name the App's own folder (apps/<slug>).`);
   if (/\.(?:tar\.gz|tgz)$/i.test(relative)) return importedFilePath(relative);
   const file = importedFilePath(`${relative}/file`);
   return file === null ? null : posix.dirname(file);

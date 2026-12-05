@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, box, commitCheckout, deployment, flagOff, PROJECT, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
+import { api, box, commitCheckout, deployment, flagOff, git, PROJECT, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
 
 beforeEach(setUp);
 afterEach(tearDown);
@@ -71,7 +71,7 @@ describe('values from the project folder, a stage folder and a live deployment',
     expectPlain(r);
   });
 
-  test('a stage marker with a control character is no marker: the folder is refused, kept, and the refusal prints none', async () => {
+  test('a stage marker that names another App with control characters: the folder is refused, kept, and the refusal prints none of them', async () => {
     writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
     const to = join(box.tmp, 'planted');
     writeFile(join(to, 'important.txt'), 'keep me');
@@ -91,6 +91,31 @@ describe('values from the project folder, a stage folder and a live deployment',
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain('--force');
     expectPlain(r);
+    expect(api.uploaded).toBeNull();
+  });
+
+  test('the git ancestry warning and refusal print a live deployment’s commit and session without control characters', async () => {
+    flagOff();
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), 'x');
+    commitCheckout();
+    // A live commit git does not know: the warning names it.
+    api.liveDeployment = deployment({ deployment_id: 'dep-live', version: 3, source_ref: 'main', source_commit: 'ffffffff\u001b[2J' });
+    const warned = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(warned.code).toBe(0);
+    expect(warned.stderr).toContain('unknown locally');
+    expectPlain(warned);
+    // A live commit HEAD does not contain: the refusal names the session that deployed it.
+    git(box.repo, 'checkout', '-q', '-b', 'other');
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), 'newer');
+    git(box.repo, 'commit', '-qam', 'newer');
+    const newer = git(box.repo, 'rev-parse', 'HEAD');
+    git(box.repo, 'checkout', '-q', 'main');
+    api.liveDeployment = deployment({ deployment_id: 'dep-live', version: 4, source_ref: 'other', source_commit: newer, source_session_id: 'session\u001b]0;owned\u0007' });
+    api.uploaded = null;
+    const refused = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain('is not contained in HEAD');
+    expectPlain(refused);
     expect(api.uploaded).toBeNull();
   });
 

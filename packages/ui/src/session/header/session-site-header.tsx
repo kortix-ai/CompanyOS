@@ -120,7 +120,7 @@ const DEV_TOOLS: {
     // The computer's live screen (`session-desktop.tsx`).
     { view: 'desktop', label: 'Desktop', Icon: MonitorIcon },
     // The session's cloud browser (`session-cloud-browser.tsx`), flag `platinum_browser`.
-    { view: 'cloud-browser', label: 'Cloud browser', Icon: BrowserIcon },
+    { view: 'cloud-browser', label: 'Platinum browser', Icon: BrowserIcon },
     { view: 'files', label: 'Files', Icon: FolderSimpleIcon },
   ];
 

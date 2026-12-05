@@ -10433,7 +10433,7 @@ const catalog = {
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Cloud browser",
+    "title": "Platinum browser",
     "account": "Account: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Custom proxy",
@@ -10443,17 +10443,21 @@ const catalog = {
     "returnControl": "Return control",
     "takeOver": "Take control",
     "openTab": "Open in new tab",
-    "none": "No cloud browser yet.",
+    "none": "No Platinum browser yet.",
     "noneHint": "It starts when the agent opens a page.",
-    "starting": "Starting the cloud browser…",
-    "startingIn": "Starting the cloud browser… (~{seconds} s)",
+    "starting": "Starting the Platinum browser…",
+    "startingIn": "Starting the Platinum browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
-    "stopped": "The cloud browser stopped.",
+    "stopped": "The Platinum browser stopped.",
     "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",
     "requested": "Waiting for you: {reason}",
     "done": "Done",
     "captchaAuto": "Captcha: auto · {solved} solved",
-    "captchaAsk": "Captcha: you'll be asked"
+    "captchaAsk": "Captcha: you'll be asked",
+    "captchaSolving": "Solving a captcha…",
+    "captchaSolved": "Captcha solved",
+    "captchaFailed": "Captcha needs you",
+    "onPage": "On {host}"
   },
   "browserRequest": {
     "waiting": "Kortix needs you in the browser",
@@ -10466,12 +10470,12 @@ const catalog = {
     "preparing": "Preparing…"
   },
   "browserDefaults": {
-    "title": "Cloud browser",
-    "description": "What each session’s cloud browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
+    "title": "Platinum browser",
+    "description": "What each session’s Platinum browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
     "headlessHint": "A session nobody watches (a trigger, a schedule, a channel) always runs headless. Same size and price.",
     "save": "Save",
     "saving": "Saving…",
-    "saved": "Cloud browser defaults saved"
+    "saved": "Platinum browser defaults saved"
   },
   "voiceCall": {
     "title": "Voice call",

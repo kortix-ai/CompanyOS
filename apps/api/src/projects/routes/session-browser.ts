@@ -74,6 +74,18 @@ const CaptchaSchema = z
   })
   .openapi('SessionBrowserCaptcha');
 
+const ActivitySchema = z
+  .object({
+    kind: z.enum(['waiting', 'control', 'captcha_solving', 'captcha_solved', 'captcha_failed', 'page']).openapi({
+      description:
+        '`waiting`: the agent asked for the person. `control`: a person holds the browser. `captcha_*`: a challenge in the last 60 s. `page`: the page it shows.',
+    }),
+    text: z.string().openapi({ description: 'The line in English, e.g. "On example.com".' }),
+    detail: z.string().nullable().openapi({ description: 'The agent’s reason (`waiting`) or the page’s host (`page`); null otherwise.' }),
+    at: z.string().openapi({ description: 'When it began (ISO).' }),
+  })
+  .openapi('SessionBrowserActivity');
+
 const SessionBrowserViewSchema = z
   .object({
     kind: z.enum(['session', 'account']).openapi({ description: '`account`: the session is using a Browser account, and this is its browser.' }),
@@ -92,6 +104,7 @@ const SessionBrowserViewSchema = z
       .nullable()
       .openapi({ description: 'The agent asked for the person (`request_human`) and waits for Done: what for, and until when.' }),
     captcha: CaptchaSchema.nullable().openapi({ description: 'CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until the browser runs.' }),
+    activity: ActivitySchema.nullable().openapi({ description: 'What the browser does now, in one line. The page is read for a person only. Null when nothing is known.' }),
   })
   .openapi('SessionBrowser');
 

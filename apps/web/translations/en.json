@@ -11971,7 +11971,7 @@
       "text1ff57a29d7c9": "Next",
       "text1ff8ad6301d4": "all workspaces",
       "text1ffa9ae5b248": "Device Authorization URL",
-      "text2005290ddda9": "Password must be at least 6 characters",
+      "text2005290ddda9": "Password must be at least 8 characters",
       "text202141442ce8": "with the agent",
       "text20432b11333f": "A Rauch-style hard-pixel particle rendering of the Kortix symbol.",
       "text204a5eb2cd28": "Cost",
@@ -21672,6 +21672,7 @@
       "texte608495c45ce": "Merged into {branch}",
       "text80ca527b0d55": "Change request trigger created",
       "authEmailAlreadySent": "Already sent. Check your inbox and spam folder.",
+      "authPasswordBreached": "This password appears in a known data breach. Choose a different one.",
       "textfe0dab79db43": "Talk to Kortix in one chat: every message is a thread, and Kortix's newest reply shows under it.",
       "text2e914b62b832": "Markdown links",
       "text7bed093239f3": "Recognised resources show an app icon and compact label. Hover to inspect the original URL.",
@@ -27184,7 +27185,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Cloud browser",
+    "title": "Platinum browser",
     "account": "Account: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Custom proxy",
@@ -27194,17 +27195,21 @@
     "returnControl": "Return control",
     "takeOver": "Take control",
     "openTab": "Open in new tab",
-    "none": "No cloud browser yet.",
+    "none": "No Platinum browser yet.",
     "noneHint": "It starts when the agent opens a page.",
-    "starting": "Starting the cloud browser…",
-    "startingIn": "Starting the cloud browser… (~{seconds} s)",
+    "starting": "Starting the Platinum browser…",
+    "startingIn": "Starting the Platinum browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
-    "stopped": "The cloud browser stopped.",
+    "stopped": "The Platinum browser stopped.",
     "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",
     "requested": "Waiting for you: {reason}",
     "done": "Done",
     "captchaAuto": "Captcha: auto · {solved} solved",
-    "captchaAsk": "Captcha: you'll be asked"
+    "captchaAsk": "Captcha: you'll be asked",
+    "captchaSolving": "Solving a captcha…",
+    "captchaSolved": "Captcha solved",
+    "captchaFailed": "Captcha needs you",
+    "onPage": "On {host}"
   },
   "browserRequest": {
     "waiting": "Kortix needs you in the browser",
@@ -27217,12 +27222,12 @@
     "preparing": "Preparing…"
   },
   "browserDefaults": {
-    "title": "Cloud browser",
-    "description": "What each session’s cloud browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
+    "title": "Platinum browser",
+    "description": "What each session’s Platinum browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
     "headlessHint": "A session nobody watches (a trigger, a schedule, a channel) always runs headless. Same size and price.",
     "save": "Save",
     "saving": "Saving…",
-    "saved": "Cloud browser defaults saved"
+    "saved": "Platinum browser defaults saved"
   },
   "voiceCall": {
     "title": "Voice call",

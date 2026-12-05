@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "Próximo",
       "text1ff8ad6301d4": "todos os espaços de trabalho",
       "text1ffa9ae5b248": "URL de autorização do dispositivo",
-      "text2005290ddda9": "A senha deve ter pelo menos 6 caracteres",
+      "text2005290ddda9": "A senha deve ter pelo menos 8 caracteres",
       "text202141442ce8": "com o agente",
       "text20432b11333f": "Uma renderização de partículas em hard-pixel no estilo Rauch do símbolo do Kortix.",
       "text204a5eb2cd28": "Custo",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "Mesclada em {branch}",
       "text80ca527b0d55": "Gatilho de solicitação de mudança criado",
       "authEmailAlreadySent": "Já enviado. Verifique sua caixa de entrada e o spam.",
+      "authPasswordBreached": "Esta senha aparece em um vazamento de dados conhecido. Escolha outra.",
       "textfe0dab79db43": "Converse com o Kortix em um único chat: cada mensagem é uma conversa, e a resposta mais recente do Kortix aparece abaixo dela.",
       "text2e914b62b832": "Links em Markdown",
       "text7bed093239f3": "Recursos reconhecidos mostram um ícone do app e um rótulo compacto. Passe o mouse para ver o URL original.",
@@ -27229,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador na nuvem",
+    "title": "Navegador Platinum",
     "account": "Conta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy próprio",
@@ -27239,17 +27240,21 @@
     "returnControl": "Devolver o controle",
     "takeOver": "Assumir o controle",
     "openTab": "Abrir em nova aba",
-    "none": "Ainda não há navegador na nuvem.",
+    "none": "Ainda não há navegador Platinum.",
     "noneHint": "Ele inicia quando o agente abre uma página.",
-    "starting": "Iniciando o navegador na nuvem…",
-    "startingIn": "Iniciando o navegador na nuvem… (~{seconds} s)",
+    "starting": "Iniciando o navegador Platinum…",
+    "startingIn": "Iniciando o navegador Platinum… (~{seconds} s)",
     "startingHint": "Uma inicialização a frio pode levar até um minuto.",
-    "stopped": "O navegador na nuvem parou.",
+    "stopped": "O navegador Platinum parou.",
     "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página.",
     "requested": "Aguardando você: {reason}",
     "done": "Concluído",
     "captchaAuto": "Captcha: automático · {solved} resolvidos",
-    "captchaAsk": "Captcha: você será chamado"
+    "captchaAsk": "Captcha: você será chamado",
+    "captchaSolving": "Resolvendo um captcha…",
+    "captchaSolved": "Captcha resolvido",
+    "captchaFailed": "O captcha precisa de você",
+    "onPage": "Em {host}"
   },
   "browserRequest": {
     "waiting": "O Kortix precisa de você no navegador",
@@ -27262,12 +27267,12 @@
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador na nuvem",
-    "description": "Como é o navegador na nuvem de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
+    "title": "Navegador Platinum",
+    "description": "Como é o navegador Platinum de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
     "headlessHint": "Uma sessão que ninguém acompanha (um gatilho, um agendamento, um canal) sempre roda sem interface. Mesmo tamanho e preço.",
     "save": "Salvar",
     "saving": "Salvando…",
-    "saved": "Padrões do navegador na nuvem salvos"
+    "saved": "Padrões do navegador Platinum salvos"
   },
   "voiceCall": {
     "title": "Chamada de voz",

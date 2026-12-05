@@ -479,8 +479,11 @@ export async function handlePreviewOriginRequest(
   if (carriedInUrl && isDocumentNavigation(req) && (req.method === 'GET' || req.method === 'HEAD')) {
     const clean = new URL(url);
     for (const p of CREDENTIAL_PARAMS) clean.searchParams.delete(p);
+    // A path that starts `//` or `/\` reads as another host in a Location
+    // header: one slash keeps the bounce on this preview.
+    const path = clean.pathname.replace(/^\/[\/\\]+/, '/');
     const headers = new Headers({
-      Location: `${clean.pathname}${clean.search}${clean.hash}`,
+      Location: `${path}${clean.search}${clean.hash}`,
       ...corsHeaders(origin),
     });
     for (const cookie of setCookies) headers.append('Set-Cookie', cookie);

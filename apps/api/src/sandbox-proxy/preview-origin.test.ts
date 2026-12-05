@@ -153,6 +153,15 @@ describe('preview origin auth gate', () => {
     expect(cookies.some((c) => c.includes('Partitioned'))).toBe(true);
   });
 
+  test('the bounce never leaves the preview, whatever the path starts with', async () => {
+    for (const path of ['//evil.example/x', '///evil.example/x', '/\\evil.example/x']) {
+      const [req, url] = request(`${path}?token=good`, { headers: { 'sec-fetch-dest': 'document' } });
+      const res = await handlePreviewOriginRequest(req, url);
+      expect(res?.status).toBe(302);
+      expect(res?.headers.get('location')).toBe('/evil.example/x');
+    }
+  });
+
   test('a token in the URL is exchanged for a cookie and bounced off the address bar', async () => {
     const [req, url] = request('/learn?token=good&keep=1', {
       headers: { 'sec-fetch-dest': 'document' },

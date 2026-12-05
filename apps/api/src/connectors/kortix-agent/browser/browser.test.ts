@@ -311,6 +311,8 @@ describe('the browser Kortix asks Platinum for', () => {
     expect(exit).toMatchObject({ status: 502, code: 'browser_account_exit_unreachable' });
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'slow down' }, { status: 429 }));
     expect(asAccountError(await platinum.mintCdpUrl('brw_01abc', 60).catch((e) => e))).toMatchObject({ status: 429, code: 'browser_account_capacity' });
+    platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'no capacity: no host has enough free memory', code: 'capacity' }, { status: 503 }));
+    expect(asAccountError(await platinum.mintCdpUrl('brw_01abc', 60).catch((e) => e))).toMatchObject({ status: 429, code: 'browser_account_capacity' });
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'boom' }, { status: 500 }));
     const failed = asAccountError(await platinum.saveProfile('brw_01abc', 'bpf_01def').catch((e) => e));
     expect(failed).toMatchObject({ status: 502, code: 'browser_account_platform_error' });

@@ -639,7 +639,7 @@ async function ensureProfile(row: AccountRow): Promise<AccountRow> {
 /**
  * Open (or reopen) the account's sign-in browser for a person: the same
  * profile, machine and network exit the agents use, on the sign-in page,
- * behind a `drive` live link only this person gets. Answers `starting` while
+ * behind a `control` live link only this person gets. Answers `starting` while
  * Platinum starts the browser; calling it again picks the same browser up.
  */
 export async function startConnect(input: { projectId: string; connectionId: string; userId: string }): Promise<ConnectLink> {
@@ -654,7 +654,7 @@ export async function startConnect(input: { projectId: string; connectionId: str
       .mintCdpUrl(decision.browserId, 120)
       .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
       .catch(() => {});
-    const link = await platinum.mintDriveLink(decision.browserId, CONNECT_LEASE_MINUTES * 60).catch((error) => {
+    const link = await platinum.mintControlLink(decision.browserId, CONNECT_LEASE_MINUTES * 60).catch((error) => {
       if (platinum.notReadyYet(error)) return null;
       throw asAccountError(error);
     });
@@ -677,8 +677,8 @@ export async function startConnect(input: { projectId: string; connectionId: str
     }
     // The browser exists from here on: a link Platinum cannot mint yet is retried
     // by the next call (the `mine` branch above), never a reason to tear it down.
-    const link = await platinum.mintDriveLink(opened.browser.id, CONNECT_LEASE_MINUTES * 60).catch((error) => {
-      logPlatformFailure('drive link not minted yet', error);
+    const link = await platinum.mintControlLink(opened.browser.id, CONNECT_LEASE_MINUTES * 60).catch((error) => {
+      logPlatformFailure('live link not minted yet', error);
       return null;
     });
     if (!link) return { status: 'starting', retry_after_ms: 3_000 };
@@ -1019,7 +1019,7 @@ export function asAccountError(error: unknown): Error {
       // The account's residential session (one per profile and country) answers nothing.
       return new BrowserAccountError(502, 'browser_account_exit_unreachable', 'The account’s residential network address does not answer. Try again in a minute; if it keeps failing, reconnect the account.');
     }
-    if (error.status === 429 || error.code === 'quota_exceeded' || error.code === 'pool_exceeded') {
+    if (error.status === 429 || error.code === 'quota_exceeded' || error.code === 'pool_exceeded' || error.code === 'capacity') {
       return new BrowserAccountError(429, 'browser_account_capacity', 'No browser is free right now. Try again in a minute.');
     }
     return new BrowserAccountError(502, 'browser_account_platform_error', `The browser platform failed: ${error.message}`);

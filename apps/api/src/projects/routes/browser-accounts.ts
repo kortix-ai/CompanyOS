@@ -263,7 +263,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Add a Browser account',
       description:
-        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `drive` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country. `settings` sets the browser (network, display, OS, locale, timezone, region, timeouts); every open applies them.',
+        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `control` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country. `settings` sets the browser (network, display, OS, locale, timezone, region, timeouts); every open applies them.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -396,7 +396,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Reconnect a Browser account',
       description:
-        'Open the account\'s sign-in browser (the same profile, machine and network the agents use) and answer a `drive` live view for this person, or `starting` while Platinum starts it. Calling it again answers the same browser (a fresh link once it runs). `409 browser_account_busy` while an agent has it open.',
+        'Open the account\'s sign-in browser (the same profile, machine and network the agents use) and answer a `control` live view for this person, or `starting` while Platinum starts it. Calling it again answers the same browser (a fresh link once it runs). `409 browser_account_busy` while an agent has it open.',
       ...auth,
       request: { params: accountParams },
       responses: { 200: json(LiveViewSchema, 'The sign-in live view'), ...errors(402, 403, 404, 409, 429, 502, 503) },

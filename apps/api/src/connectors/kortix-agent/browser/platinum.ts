@@ -313,12 +313,15 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
 }
 
 /**
- * A `drive` live link for the person signing in: tabs and an address bar, no script, no cookies.
- * TODO(platinum ask: `allowed_origins` on live links): the person can browse any public site
- * from the account's browser until the link or the lease ends.
+ * A `control` live link for the person signing in: the page's screen, their
+ * mouse and keyboard once they press "Take control", no address bar, no
+ * script, no cookies. Platinum's public live page (the one a link opens) takes
+ * input only from a `control` link; a `drive` link shows there as view only.
+ * TODO(platinum ask: `allowed_origins` on live links): a link the person
+ * follows on the site still leaves it, until the link or the lease ends.
  */
-export async function mintDriveLink(browserId: string, ttlSeconds: number): Promise<LiveLink> {
-  const res = await call<LiveLink>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/live-url`, { mode: 'drive', ttl_seconds: ttlSeconds });
+export async function mintControlLink(browserId: string, ttlSeconds: number): Promise<LiveLink> {
+  const res = await call<LiveLink>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/live-url`, { mode: 'control', ttl_seconds: ttlSeconds });
   return res.body;
 }
 

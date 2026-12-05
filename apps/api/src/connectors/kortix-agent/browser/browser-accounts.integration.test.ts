@@ -127,7 +127,7 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
   }
   if (method === 'POST' && browserId && path.endsWith('/cdp-url')) return Response.json({ cdp_url: `wss://cdp.invalid/${browserId}?t=fresh`, expires_at: '2026-12-05T12:30:00Z' });
   if (method === 'POST' && browserId && path.endsWith('/live-url')) {
-    return Response.json({ id: 'lvl_1', url: `https://live.invalid/#${browserId}-drive`, expires_at: '2026-12-05T12:30:00Z' }, { status: 201 });
+    return Response.json({ id: 'lvl_1', url: `https://live.invalid/#${browserId}-control`, expires_at: '2026-12-05T12:30:00Z' }, { status: 201 });
   }
   if (method === 'POST' && browserId && path.endsWith('/save-profile')) return Response.json({ cookie_count: savedCookies, origins: ['https://www.example.com'] });
   if (method === 'GET' && browserId) {
@@ -287,12 +287,12 @@ test('connect: Done with no cookie keeps the window open; with a sign-in it save
   expect(key).toMatch(/^kortix-connect-/);
   const before = browsers;
   const link = await startConnect({ projectId: PROJECT, connectionId: pending, userId: OWNER });
-  expect(link).toMatchObject({ status: 'ready', live_url: expect.stringMatching(/^https:\/\/live\.invalid\/#brw_\d+-drive$/) });
+  expect(link).toMatchObject({ status: 'ready', live_url: expect.stringMatching(/^https:\/\/live\.invalid\/#brw_\d+-control$/) });
   expect(browsers).toBe(before);
   expect((await accountRow(pending))!.pendingBrowserKey).toBeNull();
   const browserId = (await accountRow(pending))!.platinumBrowserId!;
   expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/browsers/profiles')?.body).toMatchObject({ exportable: false });
-  expect(calls.find((c) => c.path === `/v1/browsers/${browserId}/live-url`)?.body).toEqual({ mode: 'drive', ttl_seconds: 1200 });
+  expect(calls.find((c) => c.path === `/v1/browsers/${browserId}/live-url`)?.body).toEqual({ mode: 'control', ttl_seconds: 1200 });
   const run = (await runOf(browserId))!;
   expect(run).toMatchObject({ purpose: 'connect', userId: OWNER, sessionId: null, closedAt: null });
   expect(await windowOf(run.runId)).toMatchObject({ workloadType: 'browser', state: 'active', actorUserId: OWNER, cpuCores: 2, memoryGb: 2, diskGb: 10 });

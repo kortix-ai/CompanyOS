@@ -3,9 +3,10 @@
 // project manager (MANAGER), a project member (PLAIN), a project member with a
 // custom project role that adds `project.file.read` (READER), and a project
 // member with a custom project role that adds the writes by agent or skill
-// name: `project.agent.write`, `project.model.write`, `project.secret.read`,
-// `project.skill.write` and `project.trigger.update` (WRITER). PLAIN, READER
-// and WRITER are member-tier: IAM closes every agent with no grant row to them.
+// name: `project.agent.write`, `project.connector.write`, `project.model.write`,
+// `project.secret.read`, `project.skill.write` and `project.trigger.update`
+// (WRITER). PLAIN, READER and WRITER are member-tier: IAM closes every agent
+// with no grant row to them.
 import { eq, sql } from 'drizzle-orm';
 import { accountMembers, accounts, projectMembers, projects } from '@kortix/db';
 import { db } from '../../shared/db';
@@ -33,7 +34,7 @@ const CUSTOM_ROLES = [
     who: 'WRITER',
     key: 'agent-writer',
     name: 'Agent writer',
-    actions: ['project.agent.write', 'project.model.write', 'project.secret.read', 'project.skill.write', 'project.trigger.update'],
+    actions: ['project.agent.write', 'project.connector.write', 'project.model.write', 'project.secret.read', 'project.skill.write', 'project.trigger.update'],
   },
 ] as const;
 

@@ -11,10 +11,13 @@
  * - `POST skills/remove` of `skills/notes` from WRITER answers as for a folder
  *   no skill registers (400 `Not a project skill folder`) and removes nothing.
  *   The owner removes it.
+ * - `PATCH channels/bindings/:id` from WRITER does not route a channel to
+ *   `editor`: 403 `agent_not_accessible`, as a trigger create answers, and the
+ *   binding keeps no agent. The owner routes it.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { projectSessions, projects, sessionMessageReactions } from '@kortix/db';
+import { chatChannelBindings, projectSessions, projects, sessionMessageReactions } from '@kortix/db';
 import { db } from '../shared/db';
 import { upsertResourceGrant } from '../iam/resource-grants';
 import { clearAuthorizeCaches } from '../iam/authorize';
@@ -79,5 +82,21 @@ describe('a route that names an agent or a skill hides one IAM closes to the cal
     expect(upstream.tip()).toBe(before);
     const removed = await remove('OWNER', 'skills/notes');
     expect([removed.status, removed.body.removed]).toEqual([200, ['skills/notes/SKILL.md']]);
+  });
+
+  test('PATCH channels/bindings/:id: a member-tier connector writer gets 403 agent_not_accessible for editor, and the binding keeps no agent; the owner routes the channel to editor', async () => {
+    const [binding] = await db
+      .insert(chatChannelBindings)
+      .values({ platform: 'slack', platformTeamId: 'T0SCOPETEST', channelId: 'C0SCOPETEST', projectId: w.projectId })
+      .returning({ bindingId: chatChannelBindings.bindingId });
+    const bindingId = binding!.bindingId;
+    const route = (who: Who, agentName: string) => w.send(who, 'PATCH', `/channels/bindings/${bindingId}`, { agentName });
+    const agentOf = async () => (await db.select({ agentName: chatChannelBindings.agentName }).from(chatChannelBindings).where(eq(chatChannelBindings.bindingId, bindingId)))[0]?.agentName ?? null;
+    const refused = await route('WRITER', 'editor');
+    expect([refused.status, refused.body.code]).toEqual([403, 'agent_not_accessible']);
+    expect(await agentOf()).toBeNull();
+    const routed = await route('OWNER', 'editor');
+    expect(routed.status).toBe(200);
+    expect(await agentOf()).toBe('editor');
   });
 });

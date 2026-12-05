@@ -54,9 +54,12 @@ Static UI builds to `apps/storefront/dist`; server `apps/api/` holds a Dockerfil
 `apps/backend/` holds `package.json` + `convex/`. `path` is free-form:
 team/topic nesting such as `apps/sales/crm` or `apps/ops/fieldops-backend` is allowed.
 It names one App's folder inside the repository: `source`, `stage` and
-`deploy` refuse `.` (the whole repository), an absolute path, a `..` segment,
-and a folder that a link leads out of the checkout or the project folder, also
-a link that appears while they read the folder. A block with no `path` and no
+`deploy` refuse `.` (the whole repository), `apps` (the folder of every App)
+and `memory`, in any case. They refuse a path through `.git`, `.kortix`,
+`node_modules` or a `.env` name, an absolute path, and a `..` segment. They
+refuse a folder that a link leads out of the checkout or the project folder,
+or to one of the folders above, also a link that appears while they read the
+folder. A block with no `path` and no
 `image` names no source: `kortix apps deploy --manifest-app <slug>` refuses
 it, and the deploy of every App skips it. To deploy a folder for it, name the
 folder: `kortix apps deploy <folder>`.
@@ -94,7 +97,8 @@ Each prints one absolute path and nothing else. Run both from the checkout
 - `stage`, and a deploy with no path, copy the project folder's source as it
   is, file by file, with no snapshot: an edit that another session makes
   during the copy can land half in it. A folder that another session replaces
-  during the copy stops the command: run it again. When another session edits
+  between the path check and the end of the copy stops the command: run it
+  again. When another session edits
   the same App, run `stage` again before the build. The copy leaves out a link
   that leads out of the App folder, and the command names each one.
 - **Only a deploy with no path records the Drive source.**

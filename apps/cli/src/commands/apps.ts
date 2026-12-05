@@ -656,14 +656,15 @@ async function deployCommand(
   const { deploy: deployable, skipped } = manifestApps ? deployableBlocks(manifestApps.blocks) : { deploy: [], skipped: [] };
   if (manifestApps && Object.keys(manifestApps.blocks).length > 1) {
     const order = deployOrder(manifestApps.blocks).filter((name) => deployable.includes(name));
+    // An App's name is a key of kortix.yaml, which any member who commits may write.
     for (const name of skipped) {
-      if (!json) process.stderr.write(`${C.dim}Skipping apps.${name}: it declares settings only (no path or image)${C.reset}\n`);
+      if (!json) process.stderr.write(`${C.dim}Skipping apps.${terminalSafe(name)}: it declares settings only (no path or image)${C.reset}\n`);
     }
     const ctx = await context(options);
     if (!ctx) return 1;
     const results: unknown[] = [];
     for (const name of order) {
-      if (!json) process.stderr.write(`${C.dim}Deploying apps.${name}${C.reset}\n`);
+      if (!json) process.stderr.write(`${C.dim}Deploying apps.${terminalSafe(name)}${C.reset}\n`);
       const code = await deployOne(ctx, { ...flags, manifestApp: name }, undefined, json, results);
       if (code !== 0) return code;
     }

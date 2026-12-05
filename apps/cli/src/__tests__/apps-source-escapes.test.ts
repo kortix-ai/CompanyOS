@@ -119,6 +119,36 @@ describe('values from the project folder, a stage folder and a live deployment',
     expect(api.uploaded).toBeNull();
   });
 
+  test('kortix apps deploy of every App prints the skipped and the deployed App names (kortix.yaml keys) without control characters', async () => {
+    flagOff();
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), '<!doctype html>');
+    writeFileSync(join(box.repo, 'kortix.yaml'), [
+      'apps:',
+      '  "web\\x1b]0;owned\\x07":', '    path: apps/storefront', '    type: static',
+      '  "settings\\x1b[2J":', '    type: static',
+      '',
+    ].join('\n'));
+    commitCheckout();
+    const r = await runCli(['apps', 'deploy', '--no-wait']);
+    expect(r.stderr).toContain('Skipping apps.settings');
+    expect(r.stderr).toContain('Deploying apps.web');
+    expectPlain(r);
+  });
+
+  test('a cycle of uses between Apps is refused, and the refusal prints the App names without control characters', async () => {
+    writeFileSync(join(box.repo, 'kortix.yaml'), [
+      'apps:',
+      '  "a\\x1b[31m":', '    path: apps/a', '    uses: ["b\\x1b]0;owned\\x07"]',
+      '  "b\\x1b]0;owned\\x07":', '    path: apps/b', '    uses: ["a\\x1b[31m"]',
+      '',
+    ].join('\n'));
+    const r = await runCli(['apps', 'deploy', '--no-wait']);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain('use each other in a cycle');
+    expectPlain(r);
+    expect(api.uploaded).toBeNull();
+  });
+
   test('the ancestry warning of a Drive deploy prints a live source_commit without control characters', async () => {
     writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
     commitCheckout();

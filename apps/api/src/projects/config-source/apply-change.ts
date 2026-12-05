@@ -48,12 +48,20 @@
  *    manifest names and the references of before and after): 400
  *    `config_path_invalid`. Git checks every path of the change (the repo
  *    holds app source and CI too); the volume checks a path new to it (the
- *    import put only config paths there).
- * 2. Write rights per path, as the direct routes assert them: `agents/` needs
- *    `project.agent.write` (the agent config route); `skills/` needs
- *    `project.skill.write`, and a remove there also `project.agent.write`
- *    (the skills route); every other path `project.file.write` (the files
- *    route). The manifest (at either side) and a file it imports both before
+ *    import put only config paths there). Then a written file where that
+ *    version holds a folder (with files, or empty: a sandbox `mkdir` leaves
+ *    one on the volume), or where the change also writes a file under it:
+ *    400 `config_path_invalid` naming it. The check reads nothing more: the
+ *    volume answers it from the one stat per changed path below, git from
+ *    the commit's file list.
+ * 2. Write rights per path, as the direct routes assert them, keyed by the
+ *    fixed config folders (`CONFIG_FOLDERS` of config-paths.ts, `FOLDER_RIGHTS`
+ *    here): `agents` needs `project.agent.write` (the agent config route);
+ *    `skills` needs `project.skill.write`, and a remove there also
+ *    `project.agent.write` (the skills route); every other folder and path
+ *    `project.file.write` (the files route). A file named as a folder
+ *    (`agents`, `skills`) takes that folder's rights. The manifest (at either
+ *    side) and a file it imports both before
  *    and after the change need no path right: they take only the section
  *    actions of check 3, as the agent config route edits `kortix.yaml` with
  *    `project.agent.write` alone. A change never exempts a file by importing
@@ -123,7 +131,8 @@
  * bounded by the change, never by the size of the config:
  * - the first attempt: per changed path one stat at `base` (the type, the
  *   size and the mode; at most `CONFIG_CHANGE_MAX_PATHS`, {@link STAT_CONCURRENCY}
- *   at once), never a listing; per changed file present at `base` of at most
+ *   at once; the folder check of check 1 reads the same stat), never a
+ *   listing; per changed file present at `base` of at most
  *   `CONFIG_FILE_MAX_BYTES`, one file read while the files read hold at most
  *   `CONFIG_CHANGE_MAX_BYTES` together (a file past either is never read);
  *   plus the compile of `base` (the manifest's folder, the manifest and its
@@ -201,6 +210,7 @@ import {
   saveConfigVersionBytes,
   statConfigPath,
   type ConfigFileMode,
+  type ConfigPathStat,
   type ConfigVolume,
 } from '../config-volume/index';
 import { storeCompiledVersion, versionReaderOf, type ReadBounds } from '../config-volume/compiled';
@@ -212,7 +222,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configReferences, isConfigPath, isContentPath } from './config-paths';
+import { configFolderOf, configReferences, isConfigPath, isContentPath, type ConfigFolder } from './config-paths';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
@@ -464,6 +474,8 @@ interface VersionView {
   record: CompileRecord;
   /** The file at `path`: its size and mode; null when the version holds no file there (no entry, a folder, a link). */
   file(path: string): Promise<PathState>;
+  /** Whether the version holds a folder at `path`: from the same read as `file`, never one more. */
+  folder(path: string): Promise<boolean>;
   /** Check 1 applies to every changed path (git: the repo holds more than config), not only to a path new to the store. */
   everyPathChecked: boolean;
 }
@@ -487,7 +499,8 @@ async function checkAt(
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked);
+  // Check 1, with its folder check.
+  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ?? (await folderRefusal(planned, on));
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const personRefusal = async () =>
     (await checkChange(actor, project.projectId, before, compiled, planned)) ??
@@ -562,6 +575,18 @@ export async function gitVersionView(project: GitBackedProject, at: string): Pro
     reader,
     record: emptyRecord(),
     file: async (path) => (listed.has(path) ? { size: null, mode: null } : null),
+    // Git holds no empty folder: a folder is a listed path under `path/`, found by a binary search of the sorted list.
+    folder: async (path) => {
+      const under = `${path}/`;
+      let lo = 0;
+      let hi = paths.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (paths[mid]! < under) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo < paths.length && paths[lo]!.startsWith(under);
+    },
     everyPathChecked: true,
   };
 }
@@ -570,17 +595,30 @@ export async function gitVersionView(project: GitBackedProject, at: string): Pro
  * Version `at` of the config volume as a {@link VersionView}: its stored
  * compile record first, then Platinum within `bounds` (each compile listing
  * at most {@link CONFIG_LIST_MAX_PAGES} pages, the compile bounds of
- * `volumeReader`; the request's deadline); one stat per path, never a
+ * `volumeReader`; the request's deadline); one stat per path, shared by
+ * `file` and `folder` (at most `CONFIG_CHANGE_MAX_PATHS` per view), never a
  * listing of a folder.
  */
 async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBounds): Promise<VersionView> {
+  const stats = new Map<string, Promise<ConfigPathStat | null>>();
+  const stat = (path: string) => {
+    let read = stats.get(path);
+    if (!read) {
+      read = statConfigPath(cv, path, at, bounds.signal);
+      stats.set(path, read);
+    }
+    return read;
+  };
   return {
     id: at,
     ...(await versionReaderOf(cv, at, bounds)),
     everyPathChecked: false,
     async file(path) {
-      const stat = await statConfigPath(cv, path, at, bounds.signal);
-      return stat?.type === 'file' ? { size: stat.size, mode: stat.mode } : null;
+      const found = await stat(path);
+      return found?.type === 'file' ? { size: found.size, mode: found.mode } : null;
+    },
+    async folder(path) {
+      return (await stat(path))?.type === 'dir';
     },
   };
 }
@@ -889,17 +927,62 @@ function manifestFiles(before: CompiledVersion, after: CompiledVersion): Set<str
   return files;
 }
 
+/**
+ * A written file where version `on` holds a folder (with files, or empty: a
+ * sandbox `mkdir` leaves one on the volume), or where the change also writes
+ * a file under it: 400 `config_path_invalid` naming each (check 1). Git cannot
+ * hold both, and a file over a folder on the volume hides what is in it. It
+ * reads nothing the checks did not read: `on.folder` shares the one stat per
+ * changed path of the volume (at most `CONFIG_CHANGE_MAX_PATHS`), and git's
+ * is a search of the commit's file list.
+ */
+async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+  const written = planned.files.map((f) => f.path);
+  const parents = new Set<string>();
+  for (const path of written) for (let slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) parents.add(path.slice(0, slash));
+  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (parents.has(path) ? Promise.resolve(true) : on.folder(path)));
+  const bad = written.filter((_, i) => folders[i]);
+  if (!bad.length) return null;
+  return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder and the change writes no file under it.', { paths: bad });
+}
+
+/** The rights to write and to remove a file in a folder that is not a fixed config folder, or in one with no route of its own. */
+const FILE_RIGHTS = { write: [PROJECT_ACTIONS.PROJECT_FILE_WRITE], remove: [PROJECT_ACTIONS.PROJECT_FILE_WRITE] } as const;
+
+/**
+ * The rights the direct routes assert to write and to remove a file in each
+ * fixed config folder (check 2), keyed by `CONFIG_FOLDERS` of config-paths.ts:
+ * a folder added there gets its rights here, or nothing compiles. A file named
+ * as a folder itself takes that folder's rights.
+ */
+const FOLDER_RIGHTS: Record<ConfigFolder, { readonly write: readonly string[]; readonly remove: readonly string[] }> = {
+  // The agent config route.
+  agents: { write: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE], remove: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
+  // The skills route: a remove also edits the agents that name the skill.
+  skills: { write: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE], remove: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
+  // The files route.
+  workflows: FILE_RIGHTS,
+  tools: FILE_RIGHTS,
+  evals: FILE_RIGHTS,
+  prompts: FILE_RIGHTS,
+  commands: FILE_RIGHTS,
+  connectors: FILE_RIGHTS,
+  triggers: FILE_RIGHTS,
+  'harnesses/opencode': FILE_RIGHTS,
+  '.kortix/opencode': FILE_RIGHTS,
+};
+
 /** The actions the direct routes assert for the paths of the change (check 2), in the order they assert them; none for `manifest` paths. */
 function pathActions(planned: PlannedChange, manifest: Set<string>): string[] {
   const actions: string[] = [];
-  const need = (...more: string[]) => {
+  const need = (more: readonly string[]) => {
     for (const action of more) if (!actions.includes(action)) actions.push(action);
   };
   const of = (path: string, remove: boolean) => {
     if (manifest.has(path)) return;
-    if (path.startsWith('agents/')) return need(PROJECT_ACTIONS.PROJECT_AGENT_WRITE);
-    if (path.startsWith('skills/')) return need(PROJECT_ACTIONS.PROJECT_SKILL_WRITE, ...(remove ? [PROJECT_ACTIONS.PROJECT_AGENT_WRITE] : []));
-    return need(PROJECT_ACTIONS.PROJECT_FILE_WRITE);
+    const folder = configFolderOf(path);
+    const rights = folder ? FOLDER_RIGHTS[folder] : FILE_RIGHTS;
+    need(remove ? rights.remove : rights.write);
   };
   for (const f of planned.files) of(f.path, false);
   for (const path of planned.removes) of(path, true);

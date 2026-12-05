@@ -655,7 +655,8 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
  * The drift check past {@link CONFIG_DRIFT_SCAN_PATHS} changed paths, by
  * lookups at the export commit and the parent ({@link pathsDiffer}), whatever
  * the push's size: first the config paths by name (the manifest names, the
- * root files, and each fixed folder as one entry: its tree), then the held
+ * root files, and each fixed folder as one entry: its tree, or a file named
+ * as the folder), then the held
  * paths that are neither content nor config by name. A held path that is
  * config by name is compared in the first step: as a config file, or under
  * a fixed folder, whose tree differs whenever a path under it does. The same

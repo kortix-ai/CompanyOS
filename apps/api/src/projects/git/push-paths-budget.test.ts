@@ -50,6 +50,8 @@ let stdinWrites: Array<{ child: string; bytes: number }> = [];
 let stdinAccepts: (args: string[]) => boolean = () => true;
 /** The stdin of the last child of each first argument, to emit 'drain' on. */
 let stdinOf: Record<string, EventEmitter> = {};
+/** Runs after each write to a child's stdin: a test waits for one here. */
+let onStdinWrite: (child: string) => void = () => {};
 /** A child that never answers until it is killed (its check's budget passes). */
 let hangs: (args: string[]) => boolean = () => false;
 /** Every child a check's abort killed, by its first argument. */
@@ -64,6 +66,7 @@ function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } 
     destroyed: false,
     write(chunk: Uint8Array) {
       stdinWrites.push({ child: args[0]!, bytes: chunk.length });
+      onStdinWrite(args[0]!);
       return stdinAccepts(args);
     },
     end() {},
@@ -161,9 +164,13 @@ function gateOnNull(updates: typeof MOVES_MAIN) {
   return servedConfigPushDenials(updates, { kind: 'unreadable' }, { defaultBranch: 'main' });
 }
 
-/** Wait until the check removed its quarantine: every child it starts has started. */
+/**
+ * Wait until the check removed its quarantine: every child it starts has
+ * started. The removal is real file I/O, so the wait counts event-loop turns
+ * (the clock is fake): 50,000 turns, about 0.2 s, for a loaded machine.
+ */
 async function checkSettled() {
-  for (let turn = 0; turn < 1000 && quarantinePath && existsSync(quarantinePath); turn += 1) {
+  for (let turn = 0; turn < 50_000 && quarantinePath && existsSync(quarantinePath); turn += 1) {
     await new Promise((resolve) => setImmediate(resolve));
   }
   expect(quarantinePath && existsSync(quarantinePath)).toBeFalsy();
@@ -188,6 +195,7 @@ beforeEach(() => {
   stdinWrites = [];
   stdinAccepts = () => true;
   stdinOf = {};
+  onStdinWrite = () => {};
   hangs = () => false;
   killed = [];
 });
@@ -386,6 +394,16 @@ describe('the pack a check reads, held as chunks', () => {
   const cut = [5, 17];
   const THIN_CHUNKS = { chunks: [THIN_PACK.subarray(0, cut[0]), THIN_PACK.subarray(cut[0], cut[1]), THIN_PACK.subarray(cut[1])], length: THIN_PACK.length };
 
+  /** Resolves at the first write to index-pack's stdin, or when `check` answers first (it never wrote). */
+  function firstIndexPackWrite(check: Promise<unknown>): Promise<unknown> {
+    const written = new Promise<void>((resolve) => {
+      onStdinWrite = (child) => {
+        if (child === 'index-pack') resolve();
+      };
+    });
+    return Promise.race([written, check]);
+  }
+
   test('reaches index-pack as the chunks it is held in: one write per chunk, none as long as the pack', async () => {
     const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, THIN_CHUNKS);
     await checkSettled();
@@ -397,9 +415,7 @@ describe('the pack a check reads, held as chunks', () => {
   test('the manifest check passes its 15 s budget: null (the push is forwarded), and the index-pack child it waits on is killed', async () => {
     hangs = (args) => args[0] === 'index-pack';
     const pending = pushedManifestSyntaxError(project, MOVES_MAIN[0]!, THIN_CHUNKS);
-    for (let turn = 0; turn < 1000 && !spawned.some((args) => args[0] === 'index-pack'); turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await firstIndexPackWrite(pending);
     expect(spawned.map((args) => args[0])).toContain('index-pack');
     jest.advanceTimersByTime(15_000);
     expect(await pending).toBeNull();
@@ -413,9 +429,8 @@ describe('the pack a check reads, held as chunks', () => {
     stdinAccepts = (args) => args[0] !== 'index-pack';
     const pack = { chunks: [...THIN_CHUNKS.chunks], length: THIN_CHUNKS.length };
     const pending = pushedManifestSyntaxError(project, MOVES_MAIN[0]!, pack);
-    for (let turn = 0; turn < 1000 && !stdinWrites.some((w) => w.child === 'index-pack'); turn += 1) {
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    await firstIndexPackWrite(pending);
+    expect(stdinWrites.filter((w) => w.child === 'index-pack')).toHaveLength(1);
     // The push ends and empties the list in place (push-body.ts), then stdin drains.
     pack.chunks.length = 0;
     stdinOf['index-pack']!.emit('drain');

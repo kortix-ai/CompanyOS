@@ -1050,18 +1050,31 @@ async function endBrowserRequest(sessionId: string, handoffId: string, outcome: 
  * Requests whose handoff ended without Done in the panel (its 30 minutes ran out, the person
  * pressed Done on Platinum's own page) or whose browser stopped: tell the agent. Only sessions
  * with an open browser run are read, so the scan stays as small as the open browsers.
+ *
+ * A session whose own box is no longer running (a person stopped it, or it ended) is told
+ * nothing: the request ends silently. A notice would restart the stopped box only to have the
+ * agent reopen a browser nobody waits for.
  */
 async function sweepBrowserRequests(): Promise<number> {
   const rows = (await db.execute(sql`
-    select s.session_id, s.metadata->'browser_request' as request
+    select s.session_id, s.metadata->'browser_request' as request,
+           coalesce(b.status::text in ('active', 'provisioning'), false) as box_live
       from kortix.project_sessions s
+      left join kortix.session_sandboxes b on b.session_id = s.session_id
      where s.session_id in (select r.session_id from kortix.browser_account_runs r where r.closed_at is null and r.session_id is not null)
        and s.metadata ? 'browser_request'
-     limit 100`)) as unknown as Array<{ session_id: string; request: unknown }>;
+     limit 100`)) as unknown as Array<{ session_id: string; request: unknown; box_live: boolean }>;
   let ended = 0;
   for (const row of rows) {
     const request = (typeof row.request === 'string' ? JSON.parse(row.request) : row.request) as Partial<BrowserRequest> | null;
     if (!request || typeof request.id !== 'string' || typeof request.browser_id !== 'string') continue;
+    if (!row.box_live) {
+      if (await takeBrowserRequest(row.session_id, request.id)) {
+        logger.info('[session-browser] request ended with its session, nobody told', { session_id: row.session_id });
+        ended += 1;
+      }
+      continue;
+    }
     const browser = await platinum.getBrowser(request.browser_id);
     const live = !!browser && platinum.LIVE_BROWSER_STATUSES.has(browser.status);
     const handoff = browser?.handoff ?? null;

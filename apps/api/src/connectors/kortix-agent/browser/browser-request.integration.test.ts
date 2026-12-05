@@ -281,6 +281,30 @@ test('a request nobody finished in time is told to the agent at the next sweep',
   expect((await sweepSessionBrowsers()).requestsEnded).toBe(0);
 });
 
+test('a person stops the session while the agent waits: the request ends silently, no message, no box restart', async () => {
+  const session = await newSession();
+  await launch(session);
+  const run = (await openRun(session))!;
+  const asked = await agent(session, 'request_human', { reason: 'Solve the captcha on example.com' });
+  expect(asked.output!.request_id).toMatch(/^hnd_/);
+  // The person stops the session: its box is no longer running.
+  await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, session));
+  // A young run is left alone by the browser sweep, but the request ends at once, untold.
+  expect((await sweepSessionBrowsers()).requestsEnded).toBe(1);
+  expect((await sessionMeta(session)).browser_request).toBeUndefined();
+  // Dev's sequence: the browser is gone while its run still reads open, then the run ages past the create window.
+  status.set(run.platinumBrowserId!, 'deleted');
+  await sweepSessionBrowsers();
+  await db.update(browserAccountRuns).set({ openedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(browserAccountRuns.runId, run.runId));
+  await sweepSessionBrowsers();
+  expect(await openRun(session)).toBeNull();
+  // Nothing was queued for the session: no notice, so nothing restarts its box.
+  const queued = await db.select({ source: sessionLifecycleCommands.source }).from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, session));
+  expect(queued).toHaveLength(0);
+  const [box] = await db.select({ status: sessionSandboxes.status }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, session));
+  expect(box!.status).toBe('stopped');
+});
+
 test('request_human refusals: no browser, no reason, a person already in control', async () => {
   const session = await newSession();
   // A refusal is the tool's error text, which the agent reads.

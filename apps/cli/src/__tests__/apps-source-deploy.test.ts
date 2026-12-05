@@ -23,10 +23,10 @@ const sentRef = () => ((deployCall()?.body ?? {}) as { source_ref?: string }).so
 
 describe('Drive provenance: only `--manifest-app <slug>` with no path, with the project folder live', () => {
   test.each([
-    ['live (flag on, imported)', {}, 'drive:/Project/Apps/storefront'],
-    ['flag off', { flag: false, imported: false }, null],
-    ['flag on, no made_at (not imported)', { imported: false }, null],
-  ] as const)('%s: kortix apps deploy --manifest-app storefront sends source_ref %p', async (_state, state, ref) => {
+    ['live (flag on, imported)', 'drive:/Project/Apps/storefront', {}],
+    ['flag off', null, { flag: false, imported: false }],
+    ['flag on, no made_at (not imported)', null, { imported: false }],
+  ] as const)('%s: kortix apps deploy --manifest-app storefront sends source_ref %p', async (_state, ref, state) => {
     // The session mounts a folder at /Project in every state: before the import it is a person's shared folder (sharedFolderAtProject).
     Object.assign(api, state);
     writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');

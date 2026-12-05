@@ -125,7 +125,7 @@ const BrowserAccountSchema = z
 const LiveViewSchema = z
   .discriminatedUnion('status', [
     z.object({ status: z.literal('ready'), live_url: z.string(), expires_at: z.string() }),
-    z.object({ status: z.literal('starting'), retry_after_ms: z.number() }),
+    z.object({ status: z.literal('starting'), retry_after_ms: z.number(), preparing_region: z.literal(true).optional() }),
     z.object({ status: z.literal('not_needed') }),
   ])
   .openapi('BrowserAccountSignIn', {

@@ -23125,6 +23125,7 @@
     "browserAccountsCancel": "Cancelar",
     "browserAccountsOpening": "Abriendo el navegador…",
     "browserAccountsStarting": "Iniciando el navegador. Un arranque en frío puede tardar un minuto.",
+    "browserAccountsPreparingRegion": "Preparando el navegador en tu región. La primera vez allí puede tardar un minuto.",
     "browserAccountsContinue": "Continuar",
     "browserAccountsFrameTitle": "Navegador para {site}",
     "browserAccountsDisconnected": "La ventana perdió la conexión. Ciérrala y ábrela de nuevo.",

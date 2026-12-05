@@ -23125,6 +23125,7 @@
     "browserAccountsCancel": "Откажи",
     "browserAccountsOpening": "Отварање прегледача…",
     "browserAccountsStarting": "Покретање прегледача. Хладно покретање може да потраје минут.",
+    "browserAccountsPreparingRegion": "Припрема прегледача у вашем региону. Први пут може да потраје минут.",
     "browserAccountsContinue": "Настави",
     "browserAccountsFrameTitle": "Прегледач за {site}",
     "browserAccountsDisconnected": "Прозор је изгубио везу. Затвори га и отвори поново.",

@@ -27,6 +27,7 @@ Object.assign(process.env, {
   KORTIX_URL: 'http://127.0.0.1:1',
   PLATINUM_API_KEY: 'pt_test_session_browser',
   PLATINUM_API_URL: 'https://platinum.invalid',
+  KORTIX_PLATINUM_US_REGION: 'us-east',
 });
 process.env.API_KEY_SECRET ||= 'session-browser-test-secret-0123456789abcdef';
 
@@ -221,6 +222,23 @@ test('a cold start: `starting`, then the next launch picks up the same create', 
   const keys = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers' && c.key?.endsWith(pending!.runId));
   expect(keys).toHaveLength(2);
   expect((await openRun(sessionId))!.runId).toBe(pending!.runId);
+});
+
+test('no region in the defaults: the browser runs next to the session boxes; a region the defaults name wins', async () => {
+  const lastCreate = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
+  const us = { experimental: { session_browser: true, us_region: true } };
+  const inUs = await fixtures.seedSession(project, USER);
+  await seedBox(inUs, 'active');
+  await launch(inUs, us);
+  expect(lastCreate().body).toMatchObject({ region: 'us-east', mode: 'auto' });
+  const pinned = await fixtures.seedSession(project, USER);
+  await seedBox(pinned, 'active');
+  await launch(pinned, { ...us, browser_defaults: { country: 'US', settings: { region: 'eu-west' } } });
+  expect(lastCreate().body).toMatchObject({ region: 'eu-west' });
+  for (const sessionId of [inUs, pinned]) {
+    const run = await openRun(sessionId);
+    await closeSessionBrowser({ projectId: project.project_id, sessionId, userId: USER, runId: run!.runId });
+  }
 });
 
 test('agent-browser close deletes the browser and closes its run and window with the proxy bytes', async () => {

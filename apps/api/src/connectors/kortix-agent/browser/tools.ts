@@ -32,7 +32,7 @@ import {
   statusForCaller,
   type BrowserCaller,
 } from './accounts';
-import { SessionBrowserError, closeOwnSessionBrowser, openOwnSessionBrowser } from './session';
+import { type OwnBrowserNetwork, SessionBrowserError, closeOwnSessionBrowser, openOwnSessionBrowser, parkOwnSessionBrowser } from './session';
 
 export interface BrowserToolState {
   projectId: string;
@@ -68,6 +68,13 @@ function ownBrowserCaller(ctx: Ctx): { projectId: string; sessionId: string; use
     throw new ToolInputError('browser_account_required: with no agent session, name the account with --account "<label>" (kortix connectors accounts kortix-browser).');
   }
   return { projectId: state.projectId, sessionId: caller.sessionId, userId: caller.userId };
+}
+
+/** `network` of `open` with no account; absent keeps the workspace's default. */
+function ownNetwork(value: unknown): OwnBrowserNetwork | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (value === 'direct' || value === 'residential') return value;
+  throw new ToolInputError('browser_network_invalid: network is "direct" or "residential".');
 }
 
 function target(ctx: Ctx, writes = true): BrowserToolState {
@@ -113,13 +120,17 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open a Platinum browser',
     description:
-      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\nCaptchas: this browser does not solve them yet (no setting turns it on). A reCAPTCHA image challenge or a Cloudflare \'verify you are human\' page needs a person: ask them to take control in the Cloud browser panel, then continue. Headful does not change this.',
-    inputSchema: schema({ minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
+      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in; it leaves through the datacenter network (fastest). network "residential" only for a site that blocks datacenter IPs (a block page, 403 or "unusual traffic" on the direct network): it reopens the fresh browser on a residential address. --account "<label>": that account’s saved sign-in, on its own residential address. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\nCaptchas: this browser does not solve them yet (no setting turns it on). A reCAPTCHA image challenge or a Cloudflare \'verify you are human\' page needs a person: ask them to take control in the Cloud browser panel, then continue. Headful does not change this.',
+    inputSchema: schema({
+      minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.'),
+      network: s('No account: "direct" (default, the datacenter network) or "residential" (only for a site that blocks datacenter IPs).'),
+    }),
     annotations: WRITE,
     async run(args, ctx) {
       const own = ownBrowserCaller(ctx);
       if (own) {
-        const opened = await run(() => openOwnSessionBrowser(own));
+        const network = ownNetwork(args.network);
+        const opened = await run(() => openOwnSessionBrowser({ ...own, network }));
         return {
           browser: 'fresh',
           headful: opened.headful,
@@ -130,6 +141,8 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
       }
       const t = target(ctx);
       const opened = await run(() => openForCaller({ ...t, minutes: args.minutes }));
+      // agent-browser in the session holds the session's own browser: park it, so its next command launches into the account.
+      if (t.caller.sessionId) await parkOwnSessionBrowser(t.caller.sessionId);
       const { cdp_url, cdp_url_expires_at, ...rest } = opened;
       return {
         ...rest,

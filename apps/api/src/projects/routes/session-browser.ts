@@ -75,6 +75,10 @@ const SessionBrowserViewSchema = z
     country: z.string().nullable(),
     proxy: z.string().openapi({ description: '`managed` (residential), `custom` or `none`.' }),
     takeover: z.object({ active: z.boolean(), instructions: z.string().nullable(), expires_at: z.string().nullable() }).nullable(),
+    starting: z
+      .object({ since: z.string(), typical_seconds: z.number().int() })
+      .nullable()
+      .openapi({ description: 'While `state` is `starting`: when the start began (ISO) and how many seconds one typically takes. Null otherwise.' }),
   })
   .openapi('SessionBrowser');
 

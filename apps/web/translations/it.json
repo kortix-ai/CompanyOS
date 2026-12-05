@@ -27241,6 +27241,7 @@
     "none": "Nessun browser cloud per ora.",
     "noneHint": "Si avvia quando l’agente apre una pagina.",
     "starting": "Avvio del browser cloud…",
+    "startingIn": "Avvio del browser cloud… (~{seconds} s)",
     "startingHint": "Un avvio a freddo può richiedere fino a un minuto.",
     "stopped": "Il browser cloud si è fermato.",
     "stoppedHint": "Era inattivo o è stato chiuso. Si riavvia quando l’agente apre una pagina."

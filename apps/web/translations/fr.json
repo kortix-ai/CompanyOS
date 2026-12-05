@@ -27241,6 +27241,7 @@
     "none": "Pas encore de navigateur cloud.",
     "noneHint": "Il démarre quand l’agent ouvre une page.",
     "starting": "Démarrage du navigateur cloud…",
+    "startingIn": "Démarrage du navigateur cloud… (~{seconds} s)",
     "startingHint": "Un démarrage à froid peut prendre jusqu’à une minute.",
     "stopped": "Le navigateur cloud s’est arrêté.",
     "stoppedHint": "Il était inactif ou a été fermé. Il redémarre quand l’agent ouvre une page."

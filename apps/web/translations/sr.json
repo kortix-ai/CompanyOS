@@ -27241,6 +27241,7 @@
     "none": "Još nema pregledača u oblaku.",
     "noneHint": "Pokreće se kada agent otvori stranicu.",
     "starting": "Pokreće se pregledač u oblaku…",
+    "startingIn": "Pokreće se pregledač u oblaku… (~{seconds} s)",
     "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
     "stopped": "Pregledač u oblaku je zaustavljen.",
     "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu."

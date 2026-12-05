@@ -260,7 +260,16 @@ interface StatusAnswer {
     country: string | null;
     proxy: string;
     takeover: null | { active: boolean; instructions?: string | null };
+    /** While starting: when the start began and how long one typically takes (an older API omits it). */
+    starting?: null | { since: string; typical_seconds: number };
   };
+}
+
+/** "starting (~N s)" while a start is younger than a typical one; the state as it is otherwise. */
+export function browserStateLine(state: string, starting: { since: string; typical_seconds: number } | null | undefined, now: number): string {
+  if (state !== 'starting' || !starting) return state;
+  const left = Math.ceil((Date.parse(starting.since) + starting.typical_seconds * 1_000 - now) / 1_000);
+  return Number.isFinite(left) && left > 0 ? `starting (~${left} s)` : state;
 }
 
 export async function runBrowser(argv: string[]): Promise<number> {
@@ -295,7 +304,7 @@ export async function runBrowser(argv: string[]): Promise<number> {
   } else {
     const b = answer.browser;
     const what = b.kind === 'account' ? `Browser account ${b.account ?? ''}`.trim() : 'Session cloud browser';
-    process.stdout.write(`${status.ok(`${what}: ${b.state}`)}\n`);
+    process.stdout.write(`${status.ok(`${what}: ${browserStateLine(b.state, b.starting, Date.now())}`)}\n`);
     process.stdout.write(`     ${C.dim}Network:${C.reset} ${b.proxy}${b.country ? ` (${b.country})` : ''} · ${b.headful ? 'headful' : 'headless'}\n`);
     if (b.takeover?.active) {
       process.stdout.write(`     ${C.yellow}A person has control. Your input is held until they release it.${C.reset}\n`);

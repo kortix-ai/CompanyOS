@@ -23,6 +23,8 @@ export interface SessionBrowser {
   proxy: string;
   /** A person holds control: the agent's input waits until `expires_at` or a release. */
   takeover: { active: boolean; instructions: string | null; expires_at: string | null } | null;
+  /** While `state` is `starting`: when the start began (ISO) and how many seconds one typically takes. Absent from an older API. */
+  starting?: { since: string; typical_seconds: number } | null;
 }
 
 /** `browser` is null until the agent first opens a page. */

@@ -200,9 +200,7 @@ export function SessionCloudBrowser({
         ) : !browser ? (
           <Notice title={t('none')} hint={t('noneHint')} />
         ) : browser.state === 'starting' ? (
-          <Notice title={t('starting')} hint={t('startingHint')}>
-            <Loading className="size-4" />
-          </Notice>
+          <StartingNotice starting={browser.starting ?? null} />
         ) : !live ? (
           <Notice title={t('stopped')} hint={t('stoppedHint')} />
         ) : frame ? (
@@ -232,6 +230,23 @@ export function SessionCloudBrowser({
 
 function Centered({ children }: { children: ReactNode }) {
   return <div className="flex h-full items-center justify-center">{children}</div>;
+}
+
+/** "Starting the cloud browser… (~N s)": counts down from a typical start, from when this start began; past it, the plain line. */
+function StartingNotice({ starting }: { starting: { since: string; typical_seconds: number } | null }) {
+  const t = useTranslations('sessionCloudBrowser');
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+  const since = starting ? Date.parse(starting.since) : Number.NaN;
+  const left = starting && Number.isFinite(since) ? Math.ceil((since + starting.typical_seconds * 1_000 - now) / 1_000) : 0;
+  return (
+    <Notice title={left > 0 ? t('startingIn', { seconds: left }) : t('starting')} hint={t('startingHint')}>
+      <Loading className="size-4" />
+    </Notice>
+  );
 }
 
 function Notice({ title, hint, children }: { title: string; hint: ReactNode; children?: ReactNode }) {

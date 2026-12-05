@@ -503,11 +503,14 @@ export interface NotesMount {
   role?: 'me' | 'drive';
 }
 
-/** Where `path` shows in the sandbox, through the deepest mount that holds it; null when none does. */
+/** The mount that shows `path`: the deepest folder that holds it; null when none does. */
+export function mountOf<M extends NotesMount>(path: string, mounts: readonly M[]): M | null {
+  return mounts.filter((x) => pathWithinFolder(path, x.subdir || '/')).sort((a, b) => (b.subdir ?? '').length - (a.subdir ?? '').length)[0] ?? null;
+}
+
+/** Where `path` shows in the sandbox, through the deepest mount that holds it (`mountOf`); null when none does. */
 export function mountedAt(path: string, mounts: readonly NotesMount[]): string | null {
-  const m = mounts
-    .filter((x) => pathWithinFolder(path, x.subdir || '/'))
-    .sort((a, b) => (b.subdir ?? '').length - (a.subdir ?? '').length)[0];
+  const m = mountOf(path, mounts);
   if (!m) return null;
   const rel = m.subdir && m.subdir !== '/' ? path.slice(m.subdir.length) : path;
   return `${m.mountPath}${rel}`;

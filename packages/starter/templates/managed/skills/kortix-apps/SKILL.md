@@ -402,7 +402,7 @@ apps/backend/                  # Convex functions for App "backend" (references/
 apps/crm/                      # static App "crm"
   package.json                 # vite, react, convex, @kortix/sdk
   src/convex.ts                # kortixBinding("backend") + ConvexReactClient
-memory/crm.md                  # what you built, URLs, how to redeploy
+memory/crm.md                  # what you built, URLs, how to redeploy (workspace memory: kortix-memory <where>)
 kortix.yaml                    # apps.backend and apps.backend-dashboard (the template), apps.crm (uses: [backend])
 .gitignore                     # **/node_modules and apps/*/dist: never commit them
 ```
@@ -414,7 +414,9 @@ stage`), never in the source folder: nothing in the Drive ignores `node_modules`
 ### Build it, in this order
 
 1. **Model the domain.** Tables, fields, relations, and the 5–10 actions
-   people take. Write it down in `memory/<app>.md` first.
+   people take. Write it down first, as `<app>.md` in workspace memory
+   (the `kortix-memory` skill's `<where>`: `/drives/project/Memory/` with a
+   project folder, else the repository's `memory/`).
 2. **Backend App.** `kortix apps launch --template convex`, then
    connect, discover and push as references/convex.md shows (`launch` writes
    the admin key to the workspace secret `BACKEND_ADMIN_KEY` and the dashboard's

@@ -116,12 +116,24 @@ export const projectFolderOwned = (state: ProjectDriveState): boolean => state.p
 export async function projectDriveState(projectId: string): Promise<ProjectDriveState> {
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   if (!row) return { sharedDrives: false, configVolume: false, projectFolderMade: false };
+  return driveStateOf(row.metadata);
+}
+
+/** The drive facts of a project row's metadata, read already ({@link projectDriveState}). */
+export function driveStateOf(metadata: unknown): ProjectDriveState {
   return {
-    sharedDrives: resolveFeatureFlag(row.metadata, 'shared_drives'),
-    configVolume: resolveFeatureFlag(row.metadata, 'config_volume'),
-    projectFolderMade: projectFolderMade(row.metadata),
+    sharedDrives: resolveFeatureFlag(metadata, 'shared_drives'),
+    configVolume: resolveFeatureFlag(metadata, 'config_volume'),
+    projectFolderMade: projectFolderMade(metadata),
   };
 }
+
+/**
+ * What a session that does not mount the live project folder is told, in
+ * /drives/README.md and in each turn's memory list: without it, an agent takes
+ * the stale repository `memory/` for workspace memory (kortix-memory `<where>`).
+ */
+export const PROJECT_FOLDER_UNMOUNTED_NOTE = `This workspace’s memory is in its project folder (${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}), which this session does not mount. Do not use the repository memory/ for workspace memory: nobody reads it any more.`;
 
 /**
  * `path` is in the project folder and Kortix owns it now. A path outside the

@@ -1,0 +1,95 @@
+import { beforeEach, expect, mock, test } from 'bun:test';
+import { configureKortix } from '../../http/config';
+import {
+  addBrowserAccount,
+  cancelBrowserAccountSignIn,
+  completeBrowserAccountSignIn,
+  listBrowserAccounts,
+  removeBrowserAccount,
+  signInBrowserAccount,
+  type BrowserAccount,
+} from './browser-accounts';
+
+type Call = { url: string; method: string; body: unknown };
+let calls: Call[] = [];
+let next: { status: number; body: unknown } = { status: 200, body: {} };
+
+beforeEach(() => {
+  calls = [];
+  next = { status: 200, body: {} };
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input instanceof Request ? input.url : input), method: init.method ?? 'GET', body: init.body });
+    return new Response(JSON.stringify(next.body), { status: next.status, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+});
+
+configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+const last = () => calls[calls.length - 1]!;
+
+const account: BrowserAccount = {
+  connection_id: 'c1',
+  label: 'Example (demo@example.test)',
+  owner_type: 'member',
+  owner_id: 'u1',
+  site: { origin: 'https://www.example.com', host: 'www.example.com', start_url: 'https://www.example.com/login' },
+  country: 'US',
+  state: 'connected',
+  state_reason: null,
+  in_use: null,
+  usage: { seconds: 125, proxy_bytes: 3_145_728 },
+  last_saved_at: null,
+  last_used_at: null,
+  created_at: '2026-12-05T10:00:00Z',
+};
+const live = { live_url: 'https://live.example/#t', expires_at: '2026-12-05T10:20:00Z' };
+
+test('listBrowserAccounts GETs the workspace Browser accounts, with their usage', async () => {
+  next = { status: 200, body: { accounts: [account], countries: ['US', 'DE'] } };
+  const out = await listBrowserAccounts('p1');
+  expect(last().method).toBe('GET');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts');
+  expect(out.accounts).toEqual([account]);
+  expect(out.accounts[0]!.usage).toEqual({ seconds: 125, proxy_bytes: 3_145_728 });
+  expect(out.countries).toEqual(['US', 'DE']);
+});
+
+test('addBrowserAccount POSTs the site, label, owner and country, and returns the live view', async () => {
+  next = { status: 201, body: { account, connect: live } };
+  const out = await addBrowserAccount('p1', { siteUrl: 'https://www.example.com/login', label: 'Example (demo@example.test)', owner: 'me', country: 'DE' });
+  expect(last().method).toBe('POST');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts');
+  expect(JSON.parse(String(last().body))).toEqual({ site_url: 'https://www.example.com/login', label: 'Example (demo@example.test)', owner: 'me', country: 'DE' });
+  expect(out.connect.live_url).toBe(live.live_url);
+});
+
+test('reconnect (signInBrowserAccount), complete and cancel POST to the account sign-in routes', async () => {
+  next = { status: 200, body: live };
+  await signInBrowserAccount('p1', 'c/1');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c%2F1/connect');
+  next = { status: 200, body: { account, saved: { cookie_count: 3, origins: ['https://www.example.com'] } } };
+  const saved = await completeBrowserAccountSignIn('p1', 'c1');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c1/connect/complete');
+  expect(saved.saved.cookie_count).toBe(3);
+  next = { status: 200, body: { account: null } };
+  const cancelled = await cancelBrowserAccountSignIn('p1', 'c1');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c1/connect/cancel');
+  expect(cancelled.account).toBeNull();
+});
+
+test('removeBrowserAccount (disconnect) DELETEs the account', async () => {
+  next = { status: 200, body: { deleted: true } };
+  await removeBrowserAccount('p1', 'c1');
+  expect(last().method).toBe('DELETE');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c1');
+});
+
+test('a refusal rejects with the server message and code', async () => {
+  next = { status: 409, body: { error: 'Another session is using this account.', code: 'browser_account_busy' } };
+  await expect(signInBrowserAccount('p1', 'c1')).rejects.toMatchObject({ message: 'Another session is using this account.' });
+});
+
+test('the module no longer exports the deferred live-view and handoff calls', async () => {
+  const mod = (await import('./browser-accounts')) as Record<string, unknown>;
+  expect(mod.openBrowserAccountLiveView).toBeUndefined();
+  expect(mod.finishBrowserAccountHandoff).toBeUndefined();
+});

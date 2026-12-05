@@ -66,6 +66,16 @@ const PARTIAL_BILL_INTERVAL_MS = 5 * 60 * 1000;
 // writes — a full backlog just drains over several ticks instead.
 const RECONCILE_MISSING_BATCH_SIZE = 100;
 
+/**
+ * What a compute window meters: a provider workload (`SandboxWorkloadType`),
+ * or `browser`, a Browser connector account's Platinum browser
+ * (connectors/kortix-agent/browser/usage.ts). A browser is a fixed-size
+ * Platinum sandbox that Kortix does not create through a provider, so it is no
+ * provider workload; its runtime row is `browser_account_runs` (`run_id` IS
+ * the window's `sandbox_id`).
+ */
+export type ComputeWorkloadType = SandboxWorkloadType | 'browser';
+
 export interface StartComputeOpts {
   sandboxId: string;
   accountId: string;
@@ -81,7 +91,7 @@ export interface StartComputeOpts {
    * needed for it (unlike `app_runtime_id`, which exists because an App runtime
    * id and its compute row's sandbox id were allowed to diverge).
    */
-  workloadType?: SandboxWorkloadType;
+  workloadType?: ComputeWorkloadType;
   appRuntimeId?: string | null;
 }
 

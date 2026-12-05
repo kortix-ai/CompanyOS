@@ -89,6 +89,8 @@ export const FeatureFlagMapSchema = z.object({
   agent_vault: z.boolean(),
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
   agent_payments: z.boolean(),
+  /** Browser connector: each account is a Platinum browser profile signed in to one site, which agents open. Work in progress, off by default. */
+  browser_accounts: z.boolean(),
   /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
   library: z.boolean(),
   /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */

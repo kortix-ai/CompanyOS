@@ -973,7 +973,11 @@ export async function completeConnect(input: { projectId: string; connectionId: 
     logger.warn('[browser-connector] could not read the session waiting for this sign-in', { connection_id: connection.connectionId, error: String(error).slice(0, 300) });
     return null;
   });
-  if (waiting) {
+  // Only a private session of this workspace that works for the person who pressed Done: a stale or foreign key resumes nothing.
+  const resumes =
+    waiting !== null &&
+    (await resolveSessionPersonalOwner({ projectId: row.projectId, sessionId: waiting, legacyUserId: null, strict: true }).catch(() => null)) === input.userId;
+  if (waiting && resumes) {
     await notifyBrowserRequestEnded({
       sessionId: waiting,
       handoffId: `signin-${connection.connectionId}-${updated.lastSavedAt?.getTime() ?? Date.now()}`,

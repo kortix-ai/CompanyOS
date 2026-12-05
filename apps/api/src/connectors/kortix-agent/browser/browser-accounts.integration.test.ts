@@ -1000,7 +1000,21 @@ test('create_account with a site: the agent gets the person\'s sign-in page, the
     await startConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
     await completeConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
     expect(await steers()).toHaveLength(1);
+    // A key naming a session that does not work for this person (a shared one) resumes nothing.
+    await db
+      .update(connectorConnections)
+      .set({ metadata: { browser_signin_session: SHARED_SESSION } })
+      .where(eq(connectorConnections.connectionId, connectionId));
+    await startConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
+    await startConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
+    await completeConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
+    const shared = await db
+      .select({ key: sessionLifecycleCommands.idempotencyKey })
+      .from(sessionLifecycleCommands)
+      .where(and(eq(sessionLifecycleCommands.sessionId, SHARED_SESSION), like(sessionLifecycleCommands.idempotencyKey, 'browser-request:%')));
+    expect(shared).toHaveLength(0);
   } finally {
+    await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, SHARED_SESSION));
     await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, EMPTY_SESSION));
     await dropEmptyWorkspace();
   }

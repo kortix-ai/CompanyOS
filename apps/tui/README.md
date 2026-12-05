@@ -378,6 +378,34 @@ sandbox whose daemon does not list `terminal.resume` gets the previous
 protocol: the full screen works, without the exact resume. Before the session
 is ready the request waits, and the terminal opens when the runtime is up.
 
+### Connect this computer: `/computer`
+
+Your private sessions can use the computer the TUI runs on: its files at
+their own paths (`/Users/you/…`), its clipboard (an image paste into Claude
+Code in the session terminal included), `open <url>`, notifications and its
+localhost. That needs the computer agent, the same one `kortix computer
+connect` and the Kortix desktop app install.
+
+When this computer is not connected to the TUI's host (no agent here, or one
+paired with another API origin), the TUI shows one sheet once the session
+view is up: **Connect this computer**. `Enter` connects: the TUI suspends, as
+for the full-screen terminal, and the agent shows its code and opens the
+approval page in your browser (the desktop app's bundled agent when it is
+installed, else `npx --yes @kortix/agent-tunnel@latest`). The TUI returns
+with one toast line: "Computer connected", or what failed and the fix.
+`Ctrl+C` stops the agent and keeps the TUI. `Esc` is "Not now". The second
+"Not now" on a host ends the offer there; the count is `computerOffer` in
+`tui.json`. The sheet never shows without a terminal or inside a Kortix
+session.
+
+`/computer` shows this computer's state for the host (the API it is paired
+with, the access mode, its switches) and the open session's link
+(`GET /kortix/computer`), with `Enter` to connect while it is not connected.
+
+`kortix sessions shell` prints one dim line before an interactive attach when
+this computer is not connected: at most once a day per host, never in
+`-- <command>` mode or without a TTY.
+
 ### Layout: `/ui`
 
 Every region around the chat is a module, off until you turn it on:
@@ -488,13 +516,14 @@ is `/feedback`.
 | `/connectors [app]` | `/connector` `/integrations` | Screens: Connect apps and tools: browse the catalogue, add accounts, sign in, and share them. |
 | `/connect [provider or app]` |  | Screens: Connect a model provider or a connector. |
 | `/members` | `/account` `/billing` `/usage` `Alt+u` | Screens: Workspace members, invites, roles, credits. |
+| `/computer` |  | App: Whether this computer serves your private sessions: its files, clipboard and localhost. Connect it. |
 | `/status` | `/doctor` `/whoami` | App: Host, workspace, session, runtime and version. |
 | `/feedback` | `/bug` | App: Report a bug or an idea on GitHub. |
 | `/life` |  | App: Play Conway's Game of Life from the Kortix symbol. Clicking the symbol does too. |
 | `/help` | `/keys` `/?` `?` | App: Show every command and key. |
 | `/quit` | `/exit` `/q` `Ctrl+c / Ctrl+q` | App: Leave the TUI. |
 
-_60 commands._
+_61 commands._
 
 ### Anywhere
 

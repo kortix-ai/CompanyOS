@@ -8,7 +8,8 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { writeSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import {
   TERMINAL_RESUME_CAPABILITY,
@@ -26,17 +27,21 @@ import {
   type TerminalAttachment,
 } from '@kortix/sdk';
 
+import { configFilePath } from '../api/config.ts';
 import { openKortixWebSocket } from '../api/kortix-socket.ts';
 import { splitHelp } from '../command-argv.ts';
 import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { emitJson, surfaceApiError, fail } from '../command-helpers.ts';
 import { readRuntimeCapabilities } from '../session-runtime.ts';
 import { C, help, pad, status } from '../style.ts';
+import { defaultDeps as computerDeps, readComputerHere } from './computer.ts';
 import { loadSessionForChat, resolveRunningSessionId } from './sessions-chat.ts';
 import { installTerminalGuard, writeAllSync } from './sessions-shell-guard.ts';
 import {
+  COMPUTER_HINT_LINE,
   TitleLine,
   commandScript,
+  computerHint,
   createLeaveKeys,
   exitCodeForEnd,
   isInterruptKey,
@@ -181,6 +186,7 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
 
   const label = resolved.session.name ?? resolved.session.session_id.split('-')[0]!;
   if (command === null) {
+    printComputerHint(resolved.auth.api_base);
     process.stderr.write(
       `${status.ok(`Opening shell in ${C.bold}${label}${C.reset}`)} ${C.dim}(pty ${pty.id})${C.reset}\n`,
     );
@@ -275,6 +281,41 @@ async function runShellPty(args: {
     });
   } catch (err) {
     return surfaceApiError(err);
+  }
+}
+
+/**
+ * One dim line before an interactive attach when the sessions of this host
+ * cannot reach this computer: at most once a day per host. The day is kept in
+ * `computer-hint.json` beside the CLI's config. Best effort: a read-only home
+ * or a broken file never stops the attach.
+ */
+function printComputerHint(apiBase: string | undefined): void {
+  if (!apiBase) return;
+  try {
+    const deps = computerDeps();
+    const path = join(dirname(configFilePath()), 'computer-hint.json');
+    let stamps: Record<string, string> = {};
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) stamps = parsed as Record<string, string>;
+    } catch {
+      // No file yet.
+    }
+    const decision = computerHint({
+      interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+      inSession: deps.inSession,
+      here: readComputerHere(deps, apiBase).kind,
+      origin: new URL(apiBase).origin,
+      stamps,
+      now: Date.now(),
+    });
+    if (!decision.show) return;
+    process.stderr.write(`${C.dim}${COMPUTER_HINT_LINE}${C.reset}\n`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(decision.stamps, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // The hint is a courtesy.
   }
 }
 

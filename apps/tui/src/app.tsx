@@ -67,6 +67,9 @@ import { PortsOverlay, type UsePortsResult } from './features/ports/index.ts';
 import { type ComposerMetrics, DraftView, SessionView } from './features/session/index.ts';
 import { focusHints } from './features/session/session-view.tsx';
 import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sidebar/index.ts';
+import { ComputerPanel } from './features/computer/computer-panel.tsx';
+import { ComputerOfferSheet } from './features/computer/computer-sheet.tsx';
+import { connectFromTui, offerComputerAtBoot, recordNotNow } from './features/computer/connect.ts';
 import {
   type FullTerminalOutcome,
   TERMINAL_COMMAND_USAGE,
@@ -228,6 +231,12 @@ export interface AppProps {
   saveUi?: (ui: UiPrefs) => void;
   /** Remember that the first-run picker was answered. */
   saveOnboarded?: () => void;
+  /**
+   * Whether to offer connecting this computer once the session view is up.
+   * Test seam; production reads the agent's files and `tui.json`
+   * (`features/computer`).
+   */
+  offerComputer?: () => boolean;
 }
 
 export function App({
@@ -243,6 +252,7 @@ export function App({
   bootNotice = null,
   saveUi = (next) => void writePrefs({ ui: next }),
   saveOnboarded = () => void writePrefs({ onboarded: true }),
+  offerComputer,
 }: AppProps) {
   // A SIGWINCH re-renders through this hook, and the re-render is what
   // repaints: every region's width/height is derived from it.
@@ -526,6 +536,36 @@ export function App({
     setFullTerminal(true);
   }, [sessionId, pushToast]);
 
+  // ── this computer (`features/computer`) ──────────────────────────────────
+
+  /** Connect: the agent gets the tty, then one toast line says how it went. */
+  const connectComputer = useCallback(() => {
+    setPanel(null);
+    setFocus('composer');
+    void connectFromTui(renderer, host.backendUrl).then((toast) => pushToast(toast.message, toast.kind));
+  }, [renderer, host.backendUrl, pushToast]);
+
+  const notNowComputer = useCallback(() => {
+    recordNotNow(host.backendUrl);
+    setPanel(null);
+    setFocus('composer');
+  }, [host.backendUrl]);
+
+  // The offer, once per run, when the session view is up and nothing else is
+  // open above the input (the first-run layout picker goes first).
+  const computerOfferAsked = useRef(false);
+  useEffect(() => {
+    if (computerOfferAsked.current || panel !== null || route !== 'session' || fullTerminal) return;
+    computerOfferAsked.current = true;
+    let offer = false;
+    try {
+      offer = offerComputer ? offerComputer() : offerComputerAtBoot(host.backendUrl);
+    } catch {
+      // A broken agent file is no reason to ask, or to fail.
+    }
+    if (offer) setPanel({ kind: 'computer-offer' });
+  }, [panel, route, fullTerminal, offerComputer, host.backendUrl]);
+
   /** The full screen is over: the chat input has the keyboard again. */
   const onFullTerminalEnd = useCallback(
     (outcome: FullTerminalOutcome) => {
@@ -698,6 +738,9 @@ export function App({
           pushToast(`Logged out of ${host.name}.`);
           if (onSwitchHost) return onSwitchHost();
           return onQuit();
+        case 'computer':
+          setRoute('session');
+          return setPanel({ kind: 'computer' });
         case 'status':
           return setPanel({
             kind: 'status',
@@ -924,7 +967,18 @@ export function App({
     setFocus('composer');
   };
   const panelNode =
-    panel?.kind === 'ui' ? (
+    panel?.kind === 'computer-offer' ? (
+      <ComputerOfferSheet width={panelWidth} onConnect={connectComputer} onNotNow={notNowComputer} />
+    ) : panel?.kind === 'computer' ? (
+      <ComputerPanel
+        backendUrl={host.backendUrl}
+        projectId={projectId}
+        sessionId={sessionId}
+        width={panelWidth}
+        onConnect={connectComputer}
+        onClose={closePanel}
+      />
+    ) : panel?.kind === 'ui' ? (
       <UiPanel
         ui={ui}
         width={panelWidth}

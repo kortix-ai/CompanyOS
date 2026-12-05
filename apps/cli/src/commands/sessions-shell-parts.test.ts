@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  COMPUTER_HINT_LINE,
   TitleLine,
   commandScript,
+  computerHint,
   createLeaveKeys,
   exitCodeForEnd,
   isInterruptKey,
@@ -293,5 +295,49 @@ describe('probeAnswer', () => {
         throw new Error('network');
       }),
     ).rejects.toThrow('network');
+  });
+});
+
+describe('the connect-this-computer line', () => {
+  const NOW = Date.parse('2026-12-05T12:00:00.000Z');
+  const HOUR = 3_600_000;
+  const base = {
+    interactive: true,
+    inSession: false,
+    here: 'not_connected' as const,
+    origin: 'https://api.example.test',
+    stamps: {},
+    now: NOW,
+  };
+
+  test('an interactive attach from a computer that is not connected shows it once', () => {
+    expect(computerHint(base)).toEqual({ show: true, stamps: { 'https://api.example.test': '2026-12-05T12:00:00.000Z' } });
+    expect(COMPUTER_HINT_LINE).toBe(
+      'Connect this computer so the session can open its files and clipboard: kortix computer connect',
+    );
+  });
+
+  test('at most once a day per host', () => {
+    const shown = { 'https://api.example.test': new Date(NOW - 23 * HOUR).toISOString() };
+    expect(computerHint({ ...base, stamps: shown }).show).toBe(false);
+    const dayOld = { 'https://api.example.test': new Date(NOW - 24 * HOUR).toISOString() };
+    expect(computerHint({ ...base, stamps: dayOld }).show).toBe(true);
+    // Another host has its own day.
+    expect(computerHint({ ...base, stamps: shown, origin: 'https://dev-api.example.test' }).show).toBe(true);
+  });
+
+  test('a stamp that is not a time is no stamp', () => {
+    expect(computerHint({ ...base, stamps: { 'https://api.example.test': 'soon' } }).show).toBe(true);
+  });
+
+  test('paired with another host, or rejected: shown, since sessions of this host cannot reach it', () => {
+    expect(computerHint({ ...base, here: 'other_host' }).show).toBe(true);
+    expect(computerHint({ ...base, here: 'needs_reconnect' }).show).toBe(true);
+  });
+
+  test('never when connected, never in command mode or without a TTY, never inside a session', () => {
+    expect(computerHint({ ...base, here: 'connected' })).toEqual({ show: false, stamps: {} });
+    expect(computerHint({ ...base, interactive: false })).toEqual({ show: false, stamps: {} });
+    expect(computerHint({ ...base, inSession: true })).toEqual({ show: false, stamps: {} });
   });
 });

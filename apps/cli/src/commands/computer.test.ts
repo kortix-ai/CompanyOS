@@ -7,6 +7,8 @@ import {
   agentHome,
   agentRunner,
   connectArgv,
+  connectThisComputer,
+  readComputerHere,
   runComputer,
   type ComputerDeps,
   type RunResult,
@@ -333,5 +335,90 @@ describe('connect, access, disconnect', () => {
     expect(connectArgv(runner, 'https://api.example.test', false).slice(2)).toEqual([
       'connect', '--api-url', 'https://api.example.test/v1/tunnel', '--daemon',
     ]);
+  });
+});
+
+describe('this computer for a host, from the agent files only', () => {
+  const HOST = 'https://api.example.test/v1';
+  const read = (files: Record<string, unknown>, env: NodeJS.ProcessEnv = {}) => {
+    const { deps } = fake({ files, env });
+    return readComputerHere(deps, HOST);
+  };
+
+  test('no agent files: not connected', () => {
+    expect(read({})).toEqual({ kind: 'not_connected' });
+  });
+
+  test('paired with the host: connected, with what it allows', () => {
+    expect(read(PAIRED_FILES)).toEqual({
+      kind: 'connected',
+      apiUrl: 'https://api.example.test/v1/tunnel',
+      state: 'online',
+      access: 'ask',
+      capabilities: ['filesystem', 'desktop'],
+    });
+  });
+
+  test('the host URL with or without /v1 is the same host', () => {
+    const { deps } = fake({ files: PAIRED_FILES });
+    expect(readComputerHere(deps, 'https://api.example.test').kind).toBe('connected');
+  });
+
+  test('paired with another API origin: other host', () => {
+    const { deps } = fake({ files: PAIRED_FILES });
+    expect(readComputerHere(deps, 'https://dev-api.example.test/v1')).toEqual({
+      kind: 'other_host',
+      apiUrl: 'https://api.example.test/v1/tunnel',
+    });
+  });
+
+  test('a computer Kortix no longer accepts needs a reconnect', () => {
+    const files = {
+      ...PAIRED_FILES,
+      [join(AGENT_HOME, 'state.json')]: { status: 'rejected', apiUrl: 'https://api.example.test/v1/tunnel' },
+    };
+    expect(read(files).kind).toBe('needs_reconnect');
+  });
+
+  test('a state file without a credential is not a connection', () => {
+    expect(read({ [join(AGENT_HOME, 'state.json')]: { status: 'online' } })).toEqual({ kind: 'not_connected' });
+  });
+
+  test('AGENT_TUNNEL_HOME is the folder it reads', () => {
+    const moved = Object.fromEntries(
+      Object.entries(PAIRED_FILES).map(([path, value]) => [path.replace(AGENT_HOME, '/tmp/agent'), value]),
+    );
+    expect(read(moved).kind).toBe('not_connected');
+    expect(read(moved, { AGENT_TUNNEL_HOME: '/tmp/agent' }).kind).toBe('connected');
+  });
+});
+
+describe('connectThisComputer', () => {
+  test('runs the same agent command as `kortix computer connect`, for the given host', async () => {
+    const { deps, calls } = fake({ auth: null, run: () => ({ code: 0, stdout: '' }) });
+    let said = '';
+    const result = await connectThisComputer(deps, 'https://api.example.test', { say: (text) => (said += text) });
+    expect(result).toEqual({ code: 0, error: null });
+    expect(calls[0]!.cmd).toEqual([
+      'npx', '--yes', '@kortix/agent-tunnel@latest',
+      'connect', '--api-url', 'https://api.example.test/v1/tunnel', '--daemon',
+    ]);
+    expect(calls[0]!.inherit).toBe(true);
+    expect(stripAnsi(said)).toContain('A code shows here and a page opens in your browser.');
+  });
+
+  test('npx missing is one error line with the fix', async () => {
+    const { deps } = fake({ run: () => ({ code: 127, stdout: '' }) });
+    const result = await connectThisComputer(deps, AUTH.api_base, { say: () => {} });
+    expect(result.code).toBe(127);
+    expect(result.error).toBe('Could not run npx. Install Node.js, or the Kortix desktop app, and try again.');
+  });
+
+  test('inside a session it runs nothing', async () => {
+    const { deps, calls } = fake({ inSession: true });
+    const result = await connectThisComputer(deps, AUTH.api_base, { say: () => {} });
+    expect(result.code).toBe(2);
+    expect(result.error).toContain('This runs in a Kortix session.');
+    expect(calls).toHaveLength(0);
   });
 });

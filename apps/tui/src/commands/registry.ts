@@ -449,6 +449,12 @@ export const COMMANDS = [
   },
   // — app —
   {
+    name: 'computer',
+    description:
+      'Whether this computer serves your private sessions: its files, clipboard and localhost. Connect it.',
+    group: 'app',
+  },
+  {
     name: 'status',
     aliases: ['doctor', 'whoami'],
     description: 'Host, workspace, session, runtime and version.',

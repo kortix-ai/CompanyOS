@@ -333,6 +333,46 @@ export async function readLocalComputer(deps: ComputerDeps, hostApi: string | nu
   };
 }
 
+/**
+ * Whether this computer serves the host's private sessions, from the agent's
+ * files alone: no process is started, so a caller may ask at boot.
+ * - `connected`: paired with this host.
+ * - `other_host`: paired with another API origin.
+ * - `needs_reconnect`: paired with this host, and Kortix no longer accepts it.
+ * - `not_connected`: no credential here.
+ */
+export type ComputerHere =
+  | {
+      kind: 'connected';
+      apiUrl: string | null;
+      state: AgentState | null;
+      /** `ask`, `always` or `off`. Null: the agent wrote no access file. */
+      access: string | null;
+      capabilities: string[];
+    }
+  | { kind: 'other_host'; apiUrl: string | null }
+  | { kind: 'needs_reconnect'; apiUrl: string | null }
+  | { kind: 'not_connected' };
+
+export function readComputerHere(
+  deps: Pick<ComputerDeps, 'env' | 'home' | 'readFile'>,
+  hostApi: string,
+): ComputerHere {
+  const files = readAgentFiles(deps, agentHome(deps));
+  if (!files.paired) return { kind: 'not_connected' };
+  if (sameOrigin(files.apiUrl, sdkBackendUrl(hostApi)) !== true) {
+    return { kind: 'other_host', apiUrl: files.apiUrl };
+  }
+  if (files.state === 'rejected') return { kind: 'needs_reconnect', apiUrl: files.apiUrl };
+  return {
+    kind: 'connected',
+    apiUrl: files.apiUrl,
+    state: files.state,
+    access: files.access?.mode ?? null,
+    capabilities: files.capabilities,
+  };
+}
+
 /** A machine's name for people: its friendly name, never a `.local` suffix. */
 export function computerName(row: Pick<TunnelRow, 'name' | 'machineInfo'>): string {
   const own = row.name?.trim() ?? '';
@@ -373,12 +413,12 @@ export async function computerStatus(deps: ComputerDeps): Promise<ComputerStatus
   }
 }
 
-const CAPABILITY_NAMES: Record<string, string> = {
+export const CAPABILITY_NAMES: Record<string, string> = {
   filesystem: 'Files',
   shell: 'Terminal',
   desktop: 'Screen & keyboard',
 };
-const ACCESS_NAMES: Record<string, string> = { ask: 'Ask each time', always: 'Always', off: 'Off' };
+export const ACCESS_NAMES: Record<string, string> = { ask: 'Ask each time', always: 'Always', off: 'Off' };
 const STATE_NAMES: Record<AgentState, string> = {
   online: 'Online',
   connecting: 'Connecting',
@@ -432,6 +472,37 @@ export function formatStatus(s: ComputerStatus): string {
 const IN_SESSION =
   'This runs in a Kortix session. Run kortix computer on your own computer; in a session, kortixd local status shows the link.';
 
+const CONNECT_INTRO =
+  `${status.info('A code shows here and a page opens in your browser. Approve this computer there.')}\n` +
+  `     ${C.dim}Then it runs in the background, and your private sessions open its files at their own paths.${C.reset}\n\n`;
+
+function agentFailure(runner: AgentRunner): string {
+  return runner.kind === 'npx'
+    ? 'Could not run npx. Install Node.js, or the Kortix desktop app, and try again.'
+    : `Could not run the computer agent at ${runner.prefix[0]}.`;
+}
+
+/**
+ * Pairs this computer with the host at `apiBase`: the desktop app's agent,
+ * else `agent-tunnel` on PATH, else npm. The agent talks to the person's
+ * terminal (device code, browser approval), so the caller hands it the tty.
+ * `say` prints the one intro line first; `--json` callers pass none.
+ */
+export async function connectThisComputer(
+  deps: ComputerDeps,
+  apiBase: string,
+  opts: { json?: boolean; say?: (text: string) => void } = {},
+): Promise<{ code: number; error: string | null }> {
+  if (deps.inSession) return { code: 2, error: IN_SESSION };
+  const runner = agentRunner(deps);
+  opts.say?.(CONNECT_INTRO);
+  const result = await deps.run(connectArgv(runner, apiBase, opts.json === true), {
+    env: runner.env,
+    inherit: true,
+  });
+  return { code: result.code, error: result.code === 127 ? agentFailure(runner) : null };
+}
+
 export async function runComputer(argv: string[], deps: ComputerDeps = defaultDeps()): Promise<number> {
   const h = splitHelp(argv, HELP);
   if (h !== null) return h;
@@ -470,30 +541,24 @@ export async function runComputer(argv: string[], deps: ComputerDeps = defaultDe
   if (rest.length > 0) return fail(`Unexpected argument "${rest[0]}". Run \`kortix computer --help\`.`);
   if (deps.inSession) return fail(IN_SESSION);
 
-  const runner = agentRunner(deps);
-  let cmd: string[];
   if (sub === 'connect') {
     const auth = deps.auth();
     if (!auth?.api_base) return fail('Not logged in. Run `kortix login`, then `kortix computer connect`.');
-    cmd = connectArgv(runner, auth.api_base, json);
-    if (!json) {
-      process.stdout.write(
-        `${status.info('A code shows here and a page opens in your browser. Approve this computer there.')}\n` +
-          `     ${C.dim}Then it runs in the background, and your private sessions open its files at their own paths.${C.reset}\n\n`,
-      );
-    }
-  } else if (sub === 'access') {
+    const result = await connectThisComputer(deps, auth.api_base, {
+      json,
+      ...(json ? {} : { say: (text: string) => void process.stdout.write(text) }),
+    });
+    return result.error ? fail(result.error) : result.code;
+  }
+
+  const runner = agentRunner(deps);
+  let cmd: string[];
+  if (sub === 'access') {
     cmd = [...runner.prefix, 'access', mode!, ...(json ? ['--json'] : [])];
   } else {
     cmd = [...runner.prefix, 'logout', ...(json ? ['--json'] : [])];
   }
   const result = await deps.run(cmd, { env: runner.env, inherit: true });
-  if (result.code === 127) {
-    return fail(
-      runner.kind === 'npx'
-        ? 'Could not run npx. Install Node.js, or the Kortix desktop app, and try again.'
-        : `Could not run the computer agent at ${runner.prefix[0]}.`,
-    );
-  }
+  if (result.code === 127) return fail(agentFailure(runner));
   return result.code;
 }

@@ -7,6 +7,8 @@
  */
 import type { TerminalAttachEnd, TerminalAttachStatus } from '@kortix/sdk';
 
+import type { ComputerHere } from './computer.ts';
+
 import { takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { DORMANT_SESSION_STATUSES } from '../session-runtime.ts';
 
@@ -249,4 +251,35 @@ export async function probeAnswer(
     if (typeof status === 'number' && GONE_STATUSES.has(status)) return 'gone';
     throw error;
   }
+}
+
+// ── Connecting this computer ────────────────────────────────────────────────
+
+export const COMPUTER_HINT_LINE =
+  'Connect this computer so the session can open its files and clipboard: kortix computer connect';
+
+const HINT_EVERY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether an attach prints the connect line, and the stamps to keep: one line
+ * per host per day, only for a person at an interactive attach on a computer
+ * the host's sessions cannot reach. `stamps` maps an API origin to the ISO
+ * time the line was last shown there.
+ */
+export function computerHint(input: {
+  /** An interactive attach: a TTY, and no `-- <command>`. */
+  interactive: boolean;
+  /** This CLI runs inside a Kortix session: there is no computer to connect. */
+  inSession: boolean;
+  here: ComputerHere['kind'];
+  origin: string;
+  stamps: Readonly<Record<string, string>>;
+  now: number;
+}): { show: boolean; stamps: Record<string, string> } {
+  const stamps = { ...input.stamps };
+  if (!input.interactive || input.inSession || input.here === 'connected') return { show: false, stamps };
+  const last = Date.parse(stamps[input.origin] ?? '');
+  if (Number.isFinite(last) && input.now - last < HINT_EVERY_MS) return { show: false, stamps };
+  stamps[input.origin] = new Date(input.now).toISOString();
+  return { show: true, stamps };
 }

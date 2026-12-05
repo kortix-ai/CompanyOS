@@ -10,7 +10,7 @@ import {
   useUpdateBrowserAccountSettings,
 } from '@kortix/sdk/react';
 import type { BrowserAccount, BrowserAccountSignIn, BrowserRegion, BrowserSettings, BrowserSettingsInput } from '@kortix/sdk';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { Alert, AlertDescription } from '../../primitives/alert';
@@ -465,9 +465,11 @@ export function BrowserAccountDialog({
   const [live, setLive] = useState<string | null>(null);
   const view = signIn?.status === 'ready' ? signIn : null;
 
-  // Reconnect opens the browser as the dialog opens.
+  // Reconnect opens the browser as the dialog opens, once (a development double mount asks only once too).
+  const reconnectAsked = useRef(false);
   useEffect(() => {
-    if (target.kind !== 'reconnect') return;
+    if (target.kind !== 'reconnect' || reconnectAsked.current) return;
+    reconnectAsked.current = true;
     reconnect.mutate(target.account.connection_id, {
       onSuccess: (next) => setSignIn(next),
       onError: (e: Error) => setError(e.message),

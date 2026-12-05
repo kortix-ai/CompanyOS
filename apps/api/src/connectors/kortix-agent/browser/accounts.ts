@@ -255,7 +255,15 @@ async function ensureBrowser(
   // The settings as they are now: a change since the last open applies here.
   const settings = accountSettings(current);
   const fields = browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings, caller) });
-  if (!current.pendingBrowserKey) current = await updateAccount(row.browserAccountId, { pendingBrowserKey: `kortix-${purpose}-${row.browserAccountId}-${crypto.randomUUID()}` });
+  if (!current.pendingBrowserKey) {
+    const claimed = await claimCreate(current, purpose);
+    if (!claimed.pendingBrowserKey) {
+      // A concurrent call of the same holder (a dialog asking twice) created the browser first: answer that one.
+      const existing = claimed.platinumBrowserId ? await platinum.getBrowser(claimed.platinumBrowserId) : null;
+      return existing && platinum.LIVE_BROWSER_STATUSES.has(existing.status) ? { row: claimed, browser: existing } : null;
+    }
+    current = claimed;
+  }
   let browser: platinum.PlatinumBrowser;
   try {
     browser = await platinum.createBrowser({
@@ -298,6 +306,29 @@ async function ensureBrowser(
 }
 
 type RunRow = typeof browserAccountRuns.$inferSelect;
+
+/**
+ * The create's Idempotency-Key, claimed with one conditional UPDATE: only a row
+ * with no browser and no create in flight takes a new key. A concurrent call
+ * that lost finds the winner's key (and so asks Platinum for the same browser)
+ * or the winner's browser, never a second browser for the account.
+ */
+async function claimCreate(row: AccountRow, purpose: LeaseKind): Promise<AccountRow> {
+  const [claimed] = await db
+    .update(browserAccounts)
+    .set({ pendingBrowserKey: `kortix-${purpose}-${row.browserAccountId}-${crypto.randomUUID()}`, updatedAt: new Date() })
+    .where(
+      and(
+        eq(browserAccounts.browserAccountId, row.browserAccountId),
+        isNull(browserAccounts.pendingBrowserKey),
+        isNull(browserAccounts.platinumBrowserId),
+      ),
+    )
+    .returning();
+  if (claimed) return claimed;
+  const [now] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId)).limit(1);
+  return now ?? row;
+}
 
 /**
  * The run of one Platinum browser: the one already recorded, or a new one.
@@ -630,7 +661,13 @@ async function leaseOrBusy(projectId: string, connectionId: string, loaded: Acco
   const decision = decideLease(loaded, holder, kind, new Date());
   if (decision.kind === 'busy') throw busyError(decision.heldBy, decision.until);
   const leased = await takeLease(loaded, holder, kind, minutes);
-  if (leased && decision.kind === 'free' && (leased.platinumBrowserId || leased.pendingBrowserKey)) return retireStaleBrowser(leased, loaded.leaseKind);
+  if (leased && decision.kind === 'free') {
+    // Retire only what the ended lease left behind (it was on the row before this call); a browser
+    // or create that appeared since is a concurrent call of this same holder's, and it is kept.
+    const leftBrowser = !!loaded.platinumBrowserId && loaded.platinumBrowserId === leased.platinumBrowserId;
+    const leftCreate = !!loaded.pendingBrowserKey && loaded.pendingBrowserKey === leased.pendingBrowserKey;
+    if (leftBrowser || leftCreate) return retireStaleBrowser(leased, loaded.leaseKind);
+  }
   if (leased) return leased;
   const again = decideLease((await loadAccount(projectId, connectionId)).row, holder, kind, new Date());
   throw again.kind === 'busy' ? busyError(again.heldBy, again.until) : new BrowserAccountError(409, 'browser_account_busy', 'The account changed hands. Try again.');

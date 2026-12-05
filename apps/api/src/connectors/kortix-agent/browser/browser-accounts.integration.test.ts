@@ -348,6 +348,24 @@ test('a create nobody waited for is found by its tags and deleted with the lease
   expect(await accountRow()).toMatchObject({ pendingBrowserKey: null, leaseHolder: null, platinumBrowserId: null });
 });
 
+test('a sign-in window asked twice at once (a dialog mounted twice) opens one browser, and Done saves the one the person used', async () => {
+  const twice = crypto.randomUUID();
+  await addAccount(twice, 'Twice (demo4@example.test)', 'connected', 'bpf_twice');
+  const answers = await Promise.all([
+    startConnect({ projectId: PROJECT, connectionId: twice, userId: OWNER }),
+    startConnect({ projectId: PROJECT, connectionId: twice, userId: OWNER }),
+  ]);
+  const row = (await accountRow(twice))!;
+  const browserId = row.platinumBrowserId!;
+  // Platinum was asked for one browser for this account (one Idempotency-Key), never two.
+  expect([...tags].filter(([, m]) => m.kortix_browser_account === row.browserAccountId).map(([id]) => id)).toEqual([browserId]);
+  // Every answer is this one browser's window (or still starting, asking again for it).
+  for (const answer of answers) if (answer.status === 'ready') expect(answer.live_url).toContain(`#${browserId}-`);
+  expect(await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, browserId))).toHaveLength(1);
+  await cancelConnect({ projectId: PROJECT, connectionId: twice, userId: OWNER });
+  expect(browserStatus.has(browserId)).toBe(false);
+});
+
 test('a first connect that is cancelled leaves no account and no profile', async () => {
   const pending = crypto.randomUUID();
   await addAccount(pending, 'Cancelled (demo3@example.test)', 'connecting', null);
@@ -580,7 +598,7 @@ test('the sweep: an idle-paused agent browser keeps its lease and run, its compu
 });
 
 test('the sweep saves and ends an expired agent lease, then deletes a removed account’s profile', async () => {
-  const browserId = 'brw_9';
+  const browserId = 'brw_expired_lease';
   browserStatus.set(browserId, 'running');
   await db
     .update(browserAccounts)

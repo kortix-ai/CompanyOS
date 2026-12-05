@@ -26322,7 +26322,7 @@
       "company": {
         "subtitle": "Ce que sait chaque agent de cet espace de travail.",
         "gateDescription": "La mémoire de l’entreprise fait partie des espaces : chaque agent de cet espace de travail commence chaque fil avec ce que l’équipe a enregistré ici.",
-        "title": "Mémoire",
+        "title": "Mémoire de l’espace de travail",
         "place": "Entreprise"
       },
       "rememberThis": {

@@ -1,6 +1,6 @@
 {
-  "id": "c0f3c883-34c2-4ff8-a427-3cf7792dee21",
-  "prevId": "59040067-2d42-4ec7-a717-f74cbc4bc44e",
+  "id": "dfc6c01e-d525-4762-aa80-729cc67a17aa",
+  "prevId": "c6c30ff7-99c4-4a37-b038-2a027a545cd0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3437,6 +3437,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "icon_path": {
+          "name": "icon_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "strategy": {
           "name": "strategy",
           "type": "varchar(16)",
@@ -5003,6 +5009,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "external_icon_url": {
+          "name": "external_icon_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "gallery_folder_id": {
           "name": "gallery_folder_id",

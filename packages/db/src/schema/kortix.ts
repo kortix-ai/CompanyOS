@@ -6381,6 +6381,12 @@ export const apps = kortixSchema.table(
     /** The external site allows framing (its X-Frame-Options / CSP frame-ancestors, read when the URL was set). */
     externalFrameable: boolean('external_frameable').default(false).notNull(),
     /**
+     * The external site's icon, an https URL: its page's `<link rel="icon">`,
+     * else `/favicon.ico` on its origin. Read when the URL was set
+     * (apps/external.ts). Null for every App Kortix runs.
+     */
+    externalIconUrl: text('external_icon_url'),
+    /**
      * The gallery folder the App is filed in (the folders artifacts use).
      * Grouping only: it never changes who may open the App. Null: the root.
      * Not in kortix.yaml: a deploy never moves an App between folders.
@@ -6698,6 +6704,13 @@ export const appDeployments = kortixSchema.table(
     buildSpec: jsonb('build_spec').default({}).notNull(),
     /** The resolved release config (`@kortix/shared/app-config` AppReleaseConfig). Null on a release from before it. */
     config: jsonb('config'),
+    /**
+     * A static release's icon: the site path of the file a browser shows in
+     * its tab (the `<link rel="icon">` of `index.html`, else `favicon.ico`).
+     * Set when the files are published (apps/site-icon.ts). Null: no icon, a
+     * server release, or a release published before the column.
+     */
+    iconPath: text('icon_path'),
     /** The deploy strategy this release ran with: rolling, immediate, bluegreen or canary. */
     strategy: varchar('strategy', { length: 16 }),
     /** The release command's outcome: null (none), running, succeeded or failed. */

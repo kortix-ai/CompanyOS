@@ -46,8 +46,18 @@
  * writer updates its rows. Those mirrors then stay stale until the next
  * sync reads the volume: `metadata.default_agent`, App rows, the project and
  * account names, connector rows. No job repairs them sooner.
+ *
+ * Held changes (P4.4, `projects/held-changes.ts`). The change of an agent
+ * session (a session principal that is not My Kortix) is held as a change
+ * request instead of saved: always when the agent may not automerge
+ * (`agentMayAutomerge`), else when check 2, 3, 4 or 5 of `applyConfigChange`
+ * refuses it. The answer is {@link ConfigSaveHeld}: status 202, nothing
+ * saved. A person, My Kortix and a system write are never held. A writer
+ * adds `body` to its own answer; a writer that passes a failure through
+ * answers `body` alone, with 202.
  */
 import { CONFIG_CHANGE_MAX_MESSAGE_BYTES, type ConfigChangeFile, type ConfigVersion } from '@kortix/api-contract';
+import type { AgentGrant } from '@kortix/db';
 import type { ManifestIssue } from '@kortix/manifest-schema';
 import { DriveStorageError } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
@@ -55,8 +65,17 @@ import { actorForUser, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { accountOwnersByJoinDate } from '../../iam/membership-read';
 import { logger } from '../../lib/logger';
-import { applyConfigChange } from '../config-source/apply-change';
+import { actsAsMyKortix, agentMayAutomerge } from '../change-request-automerge';
+import {
+  applyConfigChange,
+  applyOrHoldConfigChange,
+  type ApplyConfigChangeOptions,
+  type ConfigChangeHeld,
+  type ConfigChangeHoldRule,
+  type ConfigChangeOutcome,
+} from '../config-source/apply-change';
 import type { ConfigStoreProject } from '../config-source/git';
+import { heldChangeAnswer, holdConfigChange, type HeldChangeAnswer } from '../held-changes';
 import { VOLUME_VERSION_ID } from '../config-source/types';
 import { volumeReadUnavailable } from '../config-source/volume';
 import { CONFIG_SAVE_MAY_HAVE_LANDED } from '../config-volume';
@@ -78,6 +97,10 @@ export type ConfigWriterContext = { actor: Actor } & (
       authType: string;
       /** The request acts as a session principal (`isProjectSessionPrincipal`). */
       sessionPrincipal: boolean;
+      /** The agent grant the request carries (`getAgentGrant`); null or absent: none. With the actor, decides whether a change is held. */
+      agentGrant?: AgentGrant | null;
+      /** The Kortix session the request acts for (`callerKortixSessionId`): the one open held change of that session. */
+      sessionId?: string | null;
     }
 );
 
@@ -120,6 +143,7 @@ export interface ConfigSaveChange {
 /** A save that did not land. `conflict`: today's git revision conflict, which a retrying writer reads again on. */
 export interface ConfigSaveFailure {
   ok: false;
+  held?: false;
   status: 400 | 403 | 409 | 422 | 503;
   error: string;
   /** Absent on a conflict: its answer is today's `{ error }`, unchanged. */
@@ -129,7 +153,25 @@ export interface ConfigSaveFailure {
   body: Record<string, unknown>;
 }
 
-export type ConfigSaveResult = { ok: true; version: ConfigVersion } | ConfigSaveFailure;
+/**
+ * A change held for a person (P4.4): nothing was saved; a person merges
+ * change request `changeRequest`. `body` is what a writer adds to its own
+ * answer (`held`, `change_request`, `message`), with status 202. `ok` is
+ * false so a writer that passes a failure through answers `body` and 202.
+ */
+export interface ConfigSaveHeld {
+  ok: false;
+  held: true;
+  status: 202;
+  code: 'config_change_held';
+  /** The one-line message of `body`. */
+  error: string;
+  conflict: false;
+  body: HeldChangeAnswer;
+  changeRequest: { crId: string; number: number };
+}
+
+export type ConfigSaveResult = { ok: true; held?: false; version: ConfigVersion } | ConfigSaveFailure | ConfigSaveHeld;
 
 /** The text of today's git revision conflict (`GitFileRevisionConflictError`), which the manifest retry recognizes. */
 export function revisionConflictMessage(path: string): string {
@@ -141,6 +183,42 @@ function failure(status: ConfigSaveFailure['status'], code: string, error: strin
 }
 
 const MAY_HAVE_LANDED = new Set<string>(Object.values(CONFIG_SAVE_MAY_HAVE_LANDED));
+
+/**
+ * Whether the change of `writer` is held instead of saved (P4.4): never for
+ * a system write, a request that is not a session principal (a person) or My
+ * Kortix (it acts as the person who starts its session); `when_person_needed`
+ * for an agent that may automerge (`agentMayAutomerge`); `always` for any
+ * other agent session. A store that is not a workspace row (a bare git
+ * project) is never held. The store decides last: `applyConfigChange` holds
+ * only on the config volume.
+ */
+async function holdRuleOf(writer: ConfigWriterContext, project: ConfigStoreProject): Promise<ConfigChangeHoldRule | undefined> {
+  if (writer.system || !writer.sessionPrincipal || !('accountId' in project)) return undefined;
+  const identity = { actor: writer.actor, agentGrant: writer.agentGrant ?? null };
+  if (actsAsMyKortix(identity)) return undefined;
+  return (await agentMayAutomerge(project, identity)) ? 'when_person_needed' : 'always';
+}
+
+/** Store `held` as the open held change of the writer's session, and answer it (see {@link ConfigSaveHeld}). */
+async function holdChange(writer: ConfigWriterContext, project: ConfigStoreProject, held: ConfigChangeHeld, message: string): Promise<ConfigSaveHeld | ConfigSaveFailure> {
+  if (!('accountId' in project)) throw new Error('A config change was held on a project without a workspace row');
+  const sessionId = writer.system ? null : (writer.sessionId ?? null);
+  if (!sessionId) {
+    return failure(403, 'config_hold_needs_session', 'This change needs a person to merge it, and this credential names no session to hold it for. Nothing was saved.');
+  }
+  const stored = await holdConfigChange({ project, sessionId, createdBy: writer.actor.userId, held, message });
+  if (!stored.ok) return failure(stored.status, stored.code, stored.error, stored.detail);
+  const changeRequest = { crId: stored.cr.crId, number: stored.cr.number };
+  const body = heldChangeAnswer(project.projectId, changeRequest);
+  logger.info('[config-save] an agent config change is held for a person', {
+    projectId: project.projectId,
+    crId: changeRequest.crId,
+    reason: held.needs_person?.code ?? 'automerge',
+    updated: stored.updated,
+  });
+  return { ok: false, held: true, status: 202, code: 'config_change_held', error: body.message, conflict: false, body, changeRequest };
+}
 
 /**
  * Save `change` on the config volume of `project` through `applyConfigChange`,
@@ -161,7 +239,10 @@ const MAY_HAVE_LANDED = new Set<string>(Object.values(CONFIG_SAVE_MAY_HAVE_LANDE
  *   `config_save_unknown`, `config_save_queued`, …): its status (503 or 409)
  *   and code, never a conflict, so no writer sends it again;
  * - a volume outage: thrown as `ConfigVolumeUnavailableError` (503
- *   `config_volume_unavailable`).
+ *   `config_volume_unavailable`);
+ * - an agent session's change that waits for a person (see the header):
+ *   {@link ConfigSaveHeld}, 202. An agent request that names no session:
+ *   403 `config_hold_needs_session`, nothing saved.
  * No writer: 503 `config_writer_missing`, nothing saved.
  */
 export async function saveConfigChange(
@@ -176,16 +257,18 @@ export async function saveConfigChange(
     const error = revisionConflictMessage(conflictPath);
     return { ok: false, status: 409, error, conflict: true, body: { error } };
   };
-  let outcome: Awaited<ReturnType<typeof applyConfigChange>>;
+  // Bound by bytes (the change's limit) and by code points (the version's attribution keeps 2000), so the marker survives both.
+  const message = boundConfigMessage(change.message, CONFIG_CHANGE_MAX_MESSAGE_BYTES, ATTRIBUTION_LIMITS.message);
+  let outcome: ConfigChangeOutcome | ConfigChangeHeld;
   try {
-    outcome = await applyConfigChange(
-      writer.actor,
-      project,
-      // A system write never passes `allowSecrets`; no writer here does.
-      // Bound by bytes (the change's limit) and by code points (the version's attribution keeps 2000), so the marker survives both.
-      { files: change.files, removes: change.removes, base: change.base, message: boundConfigMessage(change.message, CONFIG_CHANGE_MAX_MESSAGE_BYTES, ATTRIBUTION_LIMITS.message) },
-      writer.system ? { system: true } : { authType: writer.authType, sessionPrincipal: writer.sessionPrincipal },
-    );
+    // A system write never passes `allowSecrets`; no writer here does.
+    const sent = { files: change.files, removes: change.removes, base: change.base, message };
+    const options: ApplyConfigChangeOptions = writer.system ? { system: true } : { authType: writer.authType, sessionPrincipal: writer.sessionPrincipal };
+    // A person's or a system write saves as before; only an agent session's change has a hold rule.
+    const hold = await holdRuleOf(writer, project);
+    outcome = hold
+      ? await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold })
+      : await applyConfigChange(writer.actor, project, sent, options);
   } catch (err) {
     if (err instanceof DriveStorageError && err.code && MAY_HAVE_LANDED.has(err.code)) {
       logger.warn('[config-save] the outcome of a config save is not known', { projectId: project.projectId, code: err.code, status: err.status });
@@ -194,6 +277,7 @@ export async function saveConfigChange(
     throw volumeReadUnavailable(project.projectId, err) ?? err;
   }
   if (outcome.status === 'applied') return { ok: true, version: outcome.version };
+  if (outcome.status === 'held') return holdChange(writer, project, outcome, message);
   if (outcome.status === 'head_moved') return conflict();
   const { status: _status, http_status: httpStatus, code, error, ...detail } = outcome;
   if (code === 'config_base_invalid' || code === 'config_base_unknown') {

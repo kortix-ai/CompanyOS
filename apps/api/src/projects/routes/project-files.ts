@@ -44,6 +44,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { resourceDenierAtRef, resourceDenierForRequest } from '../lib/project-resources';
 import { CommitSchema, projectsApp } from '../lib/app';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from './lib/held-change-response';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
 import { recordServerBranchMove } from '../lib/session-foreign-push';
@@ -303,6 +304,8 @@ async function saveFileOnVolume(
   const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
     files: [{ path, content }], removes: [], base: head, message: `Edit ${path}`,
   }, path);
+  // Held for a person (P4.4): nothing was saved, so no version names the edit (`commit_sha` is empty).
+  if (saved.held) return c.json({ commit_sha: '' as const, ...saved.body }, 202);
   if (!saved.ok) return c.json(saved.body, saved.status);
   return c.json({ commit_sha: saved.version.id }, 200);
 }
@@ -323,7 +326,11 @@ export function registerProjectFilesRoutes(): void {
           expected_revision: z.string().regex(/^[0-9a-f]{40}$/),
         }) } } },
       },
-      responses: { 200: json(z.object({ commit_sha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }) }), 'Committed'), ...errors(400, 403, 404, 409, 422, 503) },
+      responses: {
+        200: json(z.object({ commit_sha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }) }), 'Committed'),
+        202: json(z.object({ commit_sha: z.literal('').openapi({ description: 'Empty: no version was saved.' }) }).merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
+        ...errors(400, 403, 404, 409, 422, 503),
+      },
     }),
     async (c) => {
       const projectId = workspaceIdParam(c);

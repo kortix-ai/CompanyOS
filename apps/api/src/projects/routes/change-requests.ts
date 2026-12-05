@@ -10,6 +10,7 @@ import {
   decodeChangeRequestCursor,
   getCrById,
   insertChangeRequest,
+  isHeldChangeRequest,
   AUTO_MERGE_ORIGIN_KEY,
   listChangeRequestsForProject,
   OPENED_BY_SESSION_KEY,
@@ -52,6 +53,7 @@ import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { heldChangeDiff, heldMergePreview } from '../held-changes';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -652,11 +654,14 @@ export function registerChangeRequestsRoutes(): void {
       let cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
 
-      await refreshCrTips({
-        cr,
-        project: await withProjectGitAuth(loaded.row),
-      });
-      cr = (await getCrById(crId, projectId))!;
+      // A held config change has no branch: no tips to refresh (held-changes.ts).
+      if (!isHeldChangeRequest(cr)) {
+        await refreshCrTips({
+          cr,
+          project: await withProjectGitAuth(loaded.row),
+        });
+        cr = (await getCrById(crId, projectId))!;
+      }
       const view = await projectReadView(c, loaded);
       const replaced = await supersededByFor(projectId, [cr], view.where(changeRequests.originSessionId, changeRequests.createdBy));
 
@@ -823,6 +828,8 @@ export function registerChangeRequestsRoutes(): void {
   // For open / closed CRs: lives off the live branch tips (three-dot diff).
   // For merged CRs: uses the SHAs captured at merge time, so the diff still
   // renders even though the head branch is now fully reachable from base.
+  // A held config change (held-changes.ts): its files against its base
+  // version, or the version its merge saved; a closed one has no files (409).
 
   projectsApp.openapi(
     createRoute({
@@ -836,7 +843,7 @@ export function registerChangeRequestsRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'OK'),
-        ...errors(400, 404),
+        ...errors(400, 404, 409, 503),
       },
     }),
     async (c) => {
@@ -846,6 +853,12 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+
+      if (isHeldChangeRequest(cr)) {
+        const held = await heldChangeDiff(loaded.row, cr);
+        if (!held.ok) return c.json(held.body, held.status);
+        return c.json({ cr_id: cr.crId, base_ref: cr.baseRef, head_ref: cr.headRef, ...held.diff });
+      }
 
       const projectForGit = await withProjectGitAuth(loaded.row);
 
@@ -904,6 +917,8 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      // A held config change: read from Postgres only (held-changes.ts).
+      if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));
 
       try {
         const preview = await previewMerge(

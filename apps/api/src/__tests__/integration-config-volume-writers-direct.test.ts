@@ -7,7 +7,8 @@
  * shape the writer answers today:
  *
  * - the default agent (`PUT /default-agent`), with the grant ceiling of a
- *   governed agent session in both flag states;
+ *   governed agent session in both flag states (served, the agent's change
+ *   that passes it waits for a person: 202, P4.4);
  * - the agent config (`PUT /agents/:name/config`);
  * - skill create and removal (`POST /skills`, `POST /skills/remove`);
  * - the file editor (`PUT /files/content`): a save, a path that is no config
@@ -122,7 +123,7 @@ describe('the default agent', () => {
   });
 
   for (const flag of ['on', 'off'] as const) {
-    test(`flag ${flag}: a governed agent session points it at an agent with a grant it lacks: 403 agent_grant_escalation naming project.skill.write, nothing saved; at a narrower agent: 200; a person may: 200`, async () => {
+    test(`flag ${flag}: a governed agent session points it at an agent with a grant it lacks: 403 agent_grant_escalation naming project.skill.write, nothing saved; at a narrower agent: ${flag === 'on' ? '202 held for a person, nothing saved' : '200'}; a person may: 200`, async () => {
       const w = await workspace(flag, { main: { 'kortix.yaml': ROSTER }, volume: { 'kortix.yaml': ROSTER } });
       const writers = await seedConfigWriters(w.projectId, w.accountId, 'cvwd');
       const agent = as(w, writers.agentToken);
@@ -136,7 +137,14 @@ describe('the default agent', () => {
       expect((await metadataOf(w)).default_agent).toBeUndefined();
 
       const narrow = await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
-      expect(narrow).toMatchObject({ status: 200, body: { default_agent: 'narrow' } });
+      if (flag === 'on') {
+        // Served, and the agent may not automerge: its change waits for a person (P4.4).
+        expect(narrow).toMatchObject({ status: 202, body: { ok: true, default_agent: 'narrow', held: true } });
+        expect(headOf(w)).toBe(volumeBefore!);
+        expect((await metadataOf(w)).default_agent).toBeUndefined();
+      } else {
+        expect(narrow).toMatchObject({ status: 200, body: { default_agent: 'narrow' } });
+      }
       const wide = await call(w, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'wide' });
       expect(wide).toMatchObject({ status: 200, body: { default_agent: 'wide' } });
       if (flag === 'on') {

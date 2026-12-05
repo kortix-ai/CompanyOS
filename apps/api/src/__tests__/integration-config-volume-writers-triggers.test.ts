@@ -17,9 +17,10 @@
  *   sent again;
  * - who may write: the route's `project.trigger.*` checks (403); the
  *   volume's own section check asks the source's actions on an edit the
- *   route treats as safe (403); an agent session's save is authored by the
- *   agent; on the volume a prompt that looks like a secret answers 422
- *   `config_secret_detected` (git saves it);
+ *   route treats as safe (an agent session's edit waits for a person, 202,
+ *   P4.4); the save of an agent session that may automerge is authored by
+ *   the agent; on the volume a person's prompt that looks like a secret
+ *   answers 422 `config_secret_detected` (git saves it);
  * - a create whose save outcome is not known runs no runtime write;
  * - a served workspace resolves no git credential: the writers, the `default`
  *   agent read from the volume (never the `metadata.default_agent` mirror),
@@ -38,7 +39,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { and, eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, triggerWatchers } = await import('@kortix/db');
+const { accountMembers, changeRequests, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, triggerWatchers } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -356,7 +357,7 @@ describe('who may write, flag on', () => {
     return { sessionId: writers.sessionId, writer: as(w, token.secretKey) };
   }
 
-  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update only: the route treats the edit as safe, the volume\'s section check answers 403 project.gitops.read, nothing saved', async () => {
+  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update only: the route treats the edit as safe, the volume\'s section check (project.gitops.read) holds it for a person: 202, nothing saved', async () => {
     // The entry is re-rendered on save, so the volume reads it as a changed source and asks what its route asks of a create.
     const MERGED = `${MANIFEST}  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
     const w = await workspace('on', { volume: { 'kortix.yaml': MERGED } });
@@ -364,14 +365,21 @@ describe('who may write, flag on', () => {
     const base = headOf(w);
     const mark = fake.writes.length;
     const r = await call(writer, 'PATCH', triggers(w, '/side-merged'), { enabled: false });
-    expect(r).toMatchObject({ status: 403, body: { error: true, action: 'project.gitops.read' } });
+    expect(r).toMatchObject({ status: 202, body: { held: true } });
     expect(headOf(w)).toBe(base);
     expect(commitsSince(mark)).toEqual([]);
+    // P4.4: the held change keeps the section check's refusal for the person who decides.
+    const [held] = await db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId));
+    expect((held!.metadata as { held_change: { reason: string; detail: string } }).held_change).toMatchObject({ reason: 'agent_scope_insufficient' });
+    // The refusal's sentence names the action by its user-facing name (workspace.gitops.read).
+    expect((held!.metadata as { held_change: { detail: string } }).held_change.detail).toContain('gitops.read');
   });
 
-  test('an agent session token: the version records the author kind agent and the session id', async () => {
+  test('an agent session token that may automerge: the version records the author kind agent and the session id', async () => {
     const w = await workspace('on');
-    const { sessionId, writer } = await agentSession(w, ['project.trigger.update']);
+    // P4.4: an agent saves on a served workspace only when it may automerge (the flag and project.config.automerge).
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const { sessionId, writer } = await agentSession(w, ['project.trigger.update', 'project.config.automerge']);
     const r = await call(writer, 'PATCH', triggers(w, '/side-cron'), { enabled: false });
     if (r.status !== 200) throw new Error(`agent session: ${r.status} ${JSON.stringify(r.body)}`);
     expect(await authorOf(w, headOf(w))).toMatchObject({ kind: 'agent', id: sessionId, message: 'chore: update trigger side-cron' });

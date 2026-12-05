@@ -58,6 +58,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from './lib/held-change-response';
 import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
@@ -338,6 +339,7 @@ export function registerAgentConfigRoutes(): void {
       },
       responses: {
         200: json(DefaultAgentResponseSchema, 'Updated project default agent'),
+        202: json(DefaultAgentResponseSchema.merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -395,6 +397,8 @@ export function registerAgentConfigRoutes(): void {
         const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
           files: writes.files, removes: writes.deletes, base: manifest.commit, message: `chore: set default agent to ${agentName}`,
         }, manifestPath);
+        // Held for a person (P4.4): nothing was saved, so the metadata mirror below stays as it is.
+        if (saved.held) return c.json({ ok: true, default_agent: agentName, ...saved.body }, 202);
         if (!saved.ok) return c.json(saved.body, saved.status);
       } else {
         try {
@@ -436,7 +440,7 @@ export function registerAgentConfigRoutes(): void {
       // activated in that gap. The merge reads the CURRENT row under its own lock.
       await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ default_agent: agentName }), updatedAt: new Date() });
 
-      return c.json({ ok: true, default_agent: agentName });
+      return c.json({ ok: true, default_agent: agentName }, 200);
     },
   );
 
@@ -457,6 +461,7 @@ export function registerAgentConfigRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'Updated agent config'),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body of a 200, plus \`held\`, \`change_request\` and \`message\`.`),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -640,6 +645,10 @@ export function registerAgentConfigRoutes(): void {
         const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
           files, removes: writes.deletes, base: manifest.commit, message,
         }, manifestPath);
+        if (saved.held) {
+          // Held for a person (P4.4): the block the change would save, and the change request.
+          return c.json({ ok: true, agent: agentName, schema_version: 3, block: edit.responseBlock(manifest), ...saved.body }, 202);
+        }
         if (!saved.ok) return c.json(saved.body, saved.status);
       } else {
         try {

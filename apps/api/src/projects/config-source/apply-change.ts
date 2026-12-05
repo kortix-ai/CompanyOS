@@ -118,6 +118,13 @@
  * `ls-tree` of `base`, one read per changed file present at `base`, and the
  * files the compile of `base` reads; then the git writer's own.
  *
+ * `hold` (volume only, P4.4): the change of an agent that a person must
+ * decide is held, not saved. Checks 1 and 6 still refuse. A refusal of checks
+ * 2 to 5 holds the change (`held`, with that refusal as `needs_person`), on
+ * the first attempt or on a retry's head; `always` holds it after checks 1
+ * and 6 pass. A held outcome sends no save: the caller stores it
+ * (`projects/held-changes.ts`).
+ *
  * A save that throws a `CONFIG_SAVE_MAY_HAVE_LANDED` code is never sent
  * again here: it throws to the caller, which answers it as the volume client
  * does (503 or 409 with that code). The caller learns the outcome from the
@@ -208,6 +215,12 @@ export type ApplyConfigChangeOptions = {
   system?: boolean;
   /** The clock of the stored compile record (tests). */
   now?: Date;
+  /**
+   * Volume only (P4.4): hold the change instead of saving it, `always` or
+   * `when_person_needed` (check 2, 3, 4 or 5 refuses it). Checks 1 and 6
+   * still refuse. The outcome is `held`; nothing is saved.
+   */
+  hold?: ConfigChangeHoldRule;
 } & (
   | {
       /** `c.get('authType')`: with the actor, decides whether the caller is the person (`actsAsFullIdentity`). */
@@ -224,6 +237,24 @@ export type ApplyConfigChangeOptions = {
  * unchanged); the volume store answers a moved head itself.
  */
 export type ConfigChangeOutcome = ConfigChangeApplied | ConfigChangeRefused | Extract<ConfigWriteResult, { status: 'head_moved' }>;
+
+/** When a change is held instead of saved (P4.4). */
+export type ConfigChangeHoldRule = 'always' | 'when_person_needed';
+
+/**
+ * A change held for a person (P4.4): what the save would have sent, on
+ * `base`, and the author it would have saved as. `needs_person`: the refusal
+ * of check 2, 3, 4 or 5 that a person decides at merge; null when the rule is
+ * `always` and every check passed.
+ */
+export interface ConfigChangeHeld {
+  status: 'held';
+  needs_person: ConfigChangeRefused | null;
+  base: string;
+  author: ConfigAuthor;
+  files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode | null }>;
+  removes: string[];
+}
 
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
 
@@ -250,6 +281,27 @@ export async function applyConfigChange(
   change: ConfigChange,
   opts: ApplyConfigChangeOptions = {},
 ): Promise<ConfigChangeOutcome> {
+  const outcome = await applyOrHold(actor, project, change, { ...opts, hold: undefined });
+  if (outcome.status === 'held') throw new Error('A config change without a hold rule was held');
+  return outcome;
+}
+
+/** {@link applyConfigChange} with a hold rule (P4.4): `held` instead of a save when `opts.hold` says so; no rule, no hold. */
+export function applyOrHoldConfigChange(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
+  return applyOrHold(actor, project, change, opts);
+}
+
+async function applyOrHold(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const planned = planChange(change);
   if ('status' in planned) return planned;
   const cv = await servingVolume(project);
@@ -354,17 +406,20 @@ async function checkAt(
   on: VersionView,
   opts: ApplyConfigChangeOptions,
   scan: boolean,
-): Promise<{ denied: ConfigChangeRefused | null; record: CompileRecord }> {
+): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord }> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  const denied =
-    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
+  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked);
+  // Checks 2 to 5: what a person decides when the change is held.
+  const personRefusal = async () =>
     (await checkChange(actor, project.projectId, before, compiled, planned)) ??
-    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null) ??
-    validationRefusal(compiled);
-  return { denied, record: after.record };
+    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
+  // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
+  const needsPerson = pathRefusal ? null : await personRefusal();
+  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson, record: after.record };
 }
 
 /** 400 `config_path_not_found` naming each removed path `base` does not hold, or null. */
@@ -391,7 +446,8 @@ async function applyToGit(
   const base = await gitVersionView(git, change.base);
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, opts, true)).denied;
+  // A git-served workspace holds nothing (P4.4): every check refuses as before.
+  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true)).denied;
   if (denied) return denied;
   return configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
@@ -460,7 +516,7 @@ async function applyToVolume(
   change: ConfigChange,
   planned: PlannedChange,
   opts: ApplyConfigChangeOptions,
-): Promise<ConfigChangeOutcome> {
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const manifestPath = project.manifestPath ?? null;
   const base = await volumeVersionView(cv, change.base);
   const atBase = await statesAt(base, changedPaths(planned));
@@ -484,8 +540,13 @@ async function applyToVolume(
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
     // The secret scan reads only the changed files, which hold the same bytes at every head a retry saves on.
-    const { denied, record } = await checkAt(actor, project, change, planned, atBase, on, opts, save === 1);
+    const { denied, needsPerson, record } = await checkAt(actor, project, change, planned, atBase, on, opts, save === 1);
     if (denied) return denied;
+    // A retry's head can refuse what the base passed: the change is held then too, never saved past a check.
+    if (opts.hold === 'always' || needsPerson) {
+      const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
+      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes };
+    }
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
         const mode = modes.get(f.path);

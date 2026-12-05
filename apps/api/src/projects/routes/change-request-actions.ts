@@ -9,7 +9,8 @@ import { annotateAuditEvent } from '../../shared/audit-scope';
 import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
-import { closeChangeRequest, getCrById, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
+import { closeChangeRequest, getCrById, isHeldChangeRequest, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
+import { mergeHeldChange } from '../held-changes';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
@@ -77,6 +78,18 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json({ error: `Change request is ${cr.status}` }, 409);
       }
 
+      const held = isHeldChangeRequest(cr);
+      // An agent's held config change waits for a person (held-changes.ts): no session merges it, whatever its grant.
+      if (held && isProjectSessionPrincipal(c)) {
+        return c.json(
+          {
+            error: `Change request #${cr.number} holds an agent's config change that waits for a person. A person merges it.`,
+            code: 'CR_HELD_NEEDS_PERSON',
+          },
+          403,
+        );
+      }
+
       // An explicit agent grant permits self merge. Ungoverned sessions keep the
       // original protection because a null grant makes assertAgentScope a no-op.
       const agentGrant = getAgentGrant(c);
@@ -99,25 +112,36 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
-      const merged = await mergeChangeRequest({
-        caller: {
-          actor: await actorOf(c, loaded.row.accountId),
-          authType: c.get('authType') as string | undefined,
-          isSessionPrincipal: isProjectSessionPrincipal(c),
-          agentGrant,
-          sessionId: callerKortixSessionId(c),
-        },
-        project: loaded.row,
-        cr,
-        message: normalizeString(body.message),
-        allowSecrets: body.allow_secrets === true,
-        mode: 'manual',
-        mergedBy: loaded.userId,
-        // A session token's merge notice reaches only a session it may message.
-        mayNotifySession: mergeNoticeFilterFor(c, loaded),
-        // `also_merged` names only what the caller may read, as GET does.
-        visibleTo: await changeRequestReadFilter(c, loaded),
-      });
+      const merged = held
+        ? // `applyConfigChange` with the held files and base, as this person (held-changes.ts).
+          await mergeHeldChange({
+            actor: await actorOf(c, loaded.row.accountId),
+            authType: c.get('authType') as string | undefined,
+            project: loaded.row,
+            cr,
+            message: normalizeString(body.message),
+            allowSecrets: body.allow_secrets === true,
+            mergedBy: loaded.userId,
+          })
+        : await mergeChangeRequest({
+            caller: {
+              actor: await actorOf(c, loaded.row.accountId),
+              authType: c.get('authType') as string | undefined,
+              isSessionPrincipal: isProjectSessionPrincipal(c),
+              agentGrant,
+              sessionId: callerKortixSessionId(c),
+            },
+            project: loaded.row,
+            cr,
+            message: normalizeString(body.message),
+            allowSecrets: body.allow_secrets === true,
+            mode: 'manual',
+            mergedBy: loaded.userId,
+            // A session token's merge notice reaches only a session it may message.
+            mayNotifySession: mergeNoticeFilterFor(c, loaded),
+            // `also_merged` names only what the caller may read, as GET does.
+            visibleTo: await changeRequestReadFilter(c, loaded),
+          });
       if (!merged.ok) {
         if (merged.rethrow) throw merged.rethrow;
         // Header inline, never `c.header(...)` first — same race as the
@@ -181,6 +205,16 @@ export function registerChangeRequestActionsRoutes(): void {
       if (cr.revertCommitSha) {
         const refused = alreadyRevertedRefusal(cr);
         return c.json(refused.body, 409);
+      }
+      if (isHeldChangeRequest(cr)) {
+        // A held config change merged as a config version, not a commit: no merge commit to take back.
+        return c.json(
+          {
+            error: `Change request #${cr.number} was merged as a config version, not a commit. Restore the config version before it instead.`,
+            code: 'CR_REVERT_UNAVAILABLE',
+          },
+          409,
+        );
       }
 
       // The self-merge rule, for the revert of the session's own request.
@@ -308,6 +342,16 @@ export function registerChangeRequestActionsRoutes(): void {
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status !== 'closed') {
         return c.json({ error: `Cannot reopen a ${cr.status} change request` }, 409);
+      }
+      if (isHeldChangeRequest(cr)) {
+        // Its held files were deleted when it closed (held-changes.ts).
+        return c.json(
+          {
+            error: `Change request #${cr.number} held an agent's config change, which was deleted when it closed. The agent makes the change again.`,
+            code: 'CR_HELD_REOPEN_REFUSED',
+          },
+          409,
+        );
       }
 
       // Bind the write to the resolved row's canonical id (see the merge route).

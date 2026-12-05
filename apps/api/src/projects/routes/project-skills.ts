@@ -34,6 +34,7 @@ import {
   loadProjectForUser,
 } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from './lib/held-change-response';
 import { withProjectGitAuth } from '../lib/git';
 
 import { addedManifestErrors, readManifest, manifestWrites, synthesizeBlankManifest } from '../manifest-io';
@@ -114,7 +115,14 @@ export function registerProjectSkillsRoutes(): void {
       params: z.object({ workspaceId: z.string() }),
       body: { content: { 'application/json': { schema: RemoveSkillSchema } } },
     },
-    responses: { 200: json(z.object({ ok: z.literal(true), commitSha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }), removed: z.array(z.string()) }), 'Removed skill'), ...errors(400, 403, 404, 409, 422, 502, 503) },
+    responses: {
+      200: json(z.object({ ok: z.literal(true), commitSha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }), removed: z.array(z.string()) }), 'Removed skill'),
+      202: json(
+        z.object({ ok: z.literal(true), commitSha: z.literal('').openapi({ description: 'Empty: no version was saved.' }), removed: z.array(z.string()) }).merge(HeldChangeFieldsSchema),
+        HELD_CHANGE_DESCRIPTION,
+      ),
+      ...errors(400, 403, 404, 409, 422, 502, 503),
+    },
   }), async (c: Context<AppEnv>) => {
     const projectId = workspaceIdParam(c);
     if (!projectId) return c.json({ error: 'Not found' }, 404);
@@ -202,6 +210,7 @@ export function registerProjectSkillsRoutes(): void {
         }),
         'Created skill',
       ),
+      202: json(z.object({ ok: z.literal(true), slug: z.string(), path: z.string() }).merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
       ...errors(400, 403, 404, 409, 422, 502, 503),
     },
   }),
@@ -385,6 +394,8 @@ async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, sk
     base: manifest.commit,
     message: `feat: add skill ${slug}`,
   }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
+  // Held for a person (P4.4): nothing was saved.
+  if (saved.held) return c.json({ ok: true as const, slug, path, ...saved.body }, 202);
   if (!saved.ok) return c.json(saved.body, saved.status);
   invalidateProjectResourceConfig(loaded.row.projectId);
   return c.json({ ok: true as const, slug, path }, 201);
@@ -421,6 +432,8 @@ async function removeSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, fo
     base: manifest.commit,
     message: `chore: remove project skill ${folder}`,
   }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
+  // Held for a person (P4.4): nothing was saved, so no version names the removal (`commitSha` is empty).
+  if (saved.held) return c.json({ ok: true as const, commitSha: '' as const, removed: plan.deletes, ...saved.body }, 202);
   if (!saved.ok) return c.json(saved.body, saved.status);
   invalidateProjectResourceConfig(loaded.row.projectId);
   return c.json({ ok: true as const, commitSha: saved.version.id, removed: plan.deletes }, 200);

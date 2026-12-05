@@ -2,7 +2,7 @@ import {
   closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
   statSync, symlinkSync, writeSync, type Stats,
 } from 'node:fs';
-import { basename, dirname, isAbsolute, join, posix, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { expectRelativePathOrAbsent, type ManifestIssue } from '@kortix/manifest-schema';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { getSessionDrives, type KortixProject, type SessionDrives } from '@kortix/sdk';
@@ -72,7 +72,8 @@ export function projectFolderPath(repoRelative: string): string | null {
   const relative = posix.normalize(repoRelative).replace(/\/+$/, '');
   if (relative === '.' || relative === '') throw new Error(`The path "${repoRelative}" is the whole repository. The project folder holds only the files that are not config: name the App's own folder.`);
   if (relative === '..' || relative.startsWith('../') || relative.startsWith('/')) throw new Error(`The path "${repoRelative}" is outside the repository.`);
-  if (relative === 'apps') throw new Error(`The path "${repoRelative}" is the folder of every App, not one App. Name the App's own folder (apps/<slug>).`);
+  // Any case: `Apps` lands on `/Project/Apps` too, and a Mac's disk ignores case.
+  if (relative.toLowerCase() === 'apps') throw new Error(`The path "${repoRelative}" is the folder of every App, not one App. Name the App's own folder (apps/<slug>).`);
   if (/\.(?:tar\.gz|tgz)$/i.test(relative)) return importedFilePath(relative);
   const file = importedFilePath(`${relative}/file`);
   return file === null ? null : posix.dirname(file);
@@ -95,6 +96,24 @@ export interface SourceFolder {
   location: 'drive' | 'checkout' | 'config';
   /** For `drive`: the path in the project folder (`/Project/Apps/<slug>`). */
   drivePath?: string;
+  /** The real path that {@link sourceFolder} checked: {@link copyProjectFolderApp} reads only that folder. */
+  real?: string;
+}
+
+/**
+ * Why the folder at `relative` (in its root, `/`-separated) is not one App's
+ * folder, or null. `root` names the root: the whole repository or the whole
+ * project folder.
+ */
+function notOneApp(relative: string, root: string): string | null {
+  if (relative === '' || relative === '.') return `is ${root}, not one App's folder`;
+  // Any case: the import puts `Apps` and `apps/<slug>` in the same Drive folder, and a Mac's disk ignores case.
+  const lower = relative.toLowerCase();
+  if (lower === 'apps') return "is the folder of every App, not one App's folder";
+  if (lower === 'memory') return "is the memory folder, not one App's folder";
+  // The deploy archive leaves these out inside an App's folder (apps-deploy.ts archiveAppDirectory): a path through one would upload it.
+  const tree = relative.split('/').find((part) => /^(?:\.git|\.kortix|node_modules|\.env.*)$/i.test(part));
+  return tree ? `names ${tree}, which no App uploads` : null;
 }
 
 /**
@@ -102,8 +121,10 @@ export interface SourceFolder {
  * mounted (null: the checkout at `repoRoot` holds them). The path comes from
  * kortix.yaml, which any member who commits may write, and a teammate's
  * deploy uploads the folder it names: the path is one App's folder (not the
- * whole repository), and the folder stays inside its root (the checkout, or
- * the project folder), by name and by real path. The project folder is shared,
+ * whole repository, the folder of every App, the memory folder or a file or
+ * folder that no App uploads: {@link notOneApp}), and the folder stays inside
+ * its root (the checkout, or the project folder), by name and by real path.
+ * The project folder is shared,
  * so a folder in it is read only through {@link copyProjectFolderApp}, which
  * checks again what it reads.
  */
@@ -119,19 +140,22 @@ export function sourceFolder(repoRoot: string, repoRelative: unknown, folder: Pr
     throw new Error(`The App path ${terminalSafe(JSON.stringify(repoRelative))} in kortix.yaml holds a control character. Name a folder without one.`);
   }
   if (issues[0]) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${issues[0].message} Name the App's own folder in the repository (apps/<slug>).`));
-  // `.` is the repository root: the checkout of whoever deploys, untracked files included.
-  if (posix.normalize(repoRelative.trim()).replace(/\/+$/, '') === '.') {
-    throw new Error(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml is the whole repository, not one App's folder. Name the App's own folder (apps/<slug>).`);
-  }
+  // `.` is the checkout of whoever deploys, untracked files included; `.git` is that person's history.
+  const named = notOneApp(posix.normalize(repoRelative.trim()).replace(/\/+$/, ''), 'the whole repository');
+  if (named) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${named}. Name the App's own folder (apps/<slug>).`));
   const found = locateSourceFolder(repoRoot, repoRelative, folder);
   // A link in the checkout (committed) or in the project folder (made in Files) can still lead out.
   const real = realPath(found.path);
-  if (!inside(realPath(found.location === 'drive' ? folder!.mountPath : repoRoot), real)) {
+  const root = realPath(found.location === 'drive' ? folder!.mountPath : repoRoot);
+  if (!inside(root, real)) {
     throw new Error(terminalSafe(found.location === 'drive'
       ? `The App folder ${found.path} leads out of the project folder through a link, to ${real}. Replace the link with the App's own folder.`
       : `The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads out of the repository through a link, to ${real}. Name a folder inside the repository.`));
   }
-  return found;
+  // The same rule for the folder a link leads to.
+  const reached = notOneApp(relative(root, real).split(sep).join('/'), found.location === 'drive' ? 'the whole project folder' : 'the whole repository');
+  if (reached) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${real}: it ${reached}. Name the App's own folder (apps/<slug>).`));
+  return { ...found, real };
 }
 
 function locateSourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
@@ -166,19 +190,23 @@ const inside = (root: string, path: string) => path === root || path.startsWith(
  * checks what it reads while it reads it. It enters each folder with chdir,
  * which holds on to that folder: a relative name then reads in it, wherever
  * the folder's path leads later. A folder on the way to the App must be inside
- * the project folder (`process.cwd()` after chdir is its real path). Inside
- * the App, a folder must be the one that lstat listed (device and inode), and
- * a file is opened with O_NOFOLLOW and must be a plain file. Anything else
- * stops the copy. A link inside the App keeps its text when it stays in the
- * copy, else it is left out: a build could write through it.
+ * the project folder (`process.cwd()` after chdir is its real path), and the
+ * App folder (or archive) must be `checked`, the real path that
+ * {@link sourceFolder} checked. Inside the App, a folder must be the one that
+ * lstat listed (device and inode), and a file is opened with O_NOFOLLOW and
+ * must be a plain file. Anything else stops the copy. A link inside the App
+ * keeps its text when it stays in the copy, else it is left out: a build could
+ * write through it.
  *
  * `skip` names the files and folders not copied, at every depth. The copy is
  * synchronous from the first chdir to the last, so no other code runs while
  * the process is in another folder.
  */
-export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: string, to: string, skip: (name: string) => boolean): string[] {
+export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: string, checked: string, to: string, skip: (name: string) => boolean): string[] {
   const parts = drivePath.slice(PROJECT_FOLDER_DIR.length).split('/').filter(Boolean);
   const appFolder = posix.join(folder.mountPath, ...parts);
+  // A link put in place of the App folder (or a folder on the way) after the check can lead to another folder of the project folder.
+  const notChecked = (now: string) => new Error(`The App folder ${appFolder} changed after the check: it now leads to ${now}. Run the command again.`);
   const back = process.cwd();
   const left: string[] = [];
   try {
@@ -187,6 +215,7 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
     for (const [index, name] of parts.entries()) {
       // An archive: the deploy uploads the file as it is.
       if (index === parts.length - 1 && lstatSync(name).isFile()) {
+        if (join(process.cwd(), name) !== checked) throw notChecked(join(process.cwd(), name));
         copyFile(name, to, name);
         return left;
       }
@@ -195,6 +224,7 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
       if (!inside(root, here)) throw new Error(`The App folder ${appFolder} leads out of the project folder through a link, to ${here}. Replace the link with the App's own folder.`);
     }
     const from = process.cwd();
+    if (from !== checked) throw notChecked(from);
     const target = realPath(to);
     if (inside(from, target) || inside(target, from)) throw new Error(`The copy ${target} and the App folder ${from} overlap. Copy to another folder.`);
     copyTree(to, to, '', skip, left);

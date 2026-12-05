@@ -1,6 +1,6 @@
 /**
  * The fake API and the box of the App source tests (Config Volume Plan P6.3):
- * apps-source.test.ts, apps-stage.test.ts and apps-source-deploy.test.ts. Each
+ * the `apps-source*.test.ts` files and apps-stage.test.ts. Each
  * test runs the real CLI as a process against a fake API. The box is a
  * temporary directory: the checkout (`repo`), the project folder mount
  * (`mount`, a box's /drives/project) and the home folder (`home`).
@@ -18,7 +18,8 @@
  * the first two states: the import refuses `409 project_folder_taken` while it
  * exists. It is not the project folder.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { expect } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as tar from 'tar';
@@ -92,6 +93,32 @@ export function flagOff(): void {
   Object.assign(api, { flag: false, imported: false, drives: [] });
 }
 
+/** The live state: the flag on, the import made the project folder, the session mounts it. */
+export function live(): void {
+  Object.assign(api, { flag: true, imported: true, drives: [projectFolder()] });
+}
+
+/** kortix.yaml with the static Apps `name: path`, each path a YAML double-quoted scalar. */
+export function writeManifest(apps: Record<string, string>): void {
+  const blocks = Object.entries(apps).flatMap(([name, path]) => [`  ${name}:`, `    path: ${JSON.stringify(path)}`, '    type: static']);
+  writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', ...blocks, ''].join('\n'));
+}
+
+/** `source`, `stage` and `deploy` of `slug`, run at once: each refused with `message`, and nothing copied, deployed or uploaded. */
+export async function expectAllRefused(slug: string, message: string): Promise<void> {
+  const commands = [['apps', 'source', slug], ['apps', 'stage', slug], ['apps', 'deploy', '--manifest-app', slug, '--no-wait']];
+  const results = await Promise.all(commands.map((args) => runCli(args)));
+  for (const [index, r] of results.entries()) {
+    const args = commands[index]!.join(' ');
+    expect(r.code, args).not.toBe(0);
+    expect(r.stdout, args).toBe('');
+    expect(r.stderr, args).toContain(message);
+  }
+  expect(existsSync(join(box.home, '.cache'))).toBe(false);
+  expect(deployCall()).toBeUndefined();
+  expect(api.uploaded).toBeNull();
+}
+
 export function app() {
   return {
     app_id: APP_ID, account_id: 'account_1', project_id: PROJECT, slug: 'storefront', name: 'storefront',
@@ -115,6 +142,8 @@ const artifact = (kind: string) => ({
 
 function startServer(): string {
   server = Bun.serve({
+    // The address the CLI calls. On a wildcard address, another process on the machine can take 127.0.0.1 with the same port.
+    hostname: '127.0.0.1',
     port: 0,
     fetch: async (req) => {
       const path = new URL(req.url).pathname;

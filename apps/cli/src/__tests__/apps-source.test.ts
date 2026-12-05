@@ -53,7 +53,7 @@ describe('the App path rule', () => {
     expect(() => projectFolderPath('.')).toThrow('whole repository');
     expect(() => projectFolderPath('../x')).toThrow('outside the repository');
     // `apps` holds every App: the import puts each `apps/<x>/` in /Project/Apps and keeps only loose files at /Project/apps.
-    for (const path of ['apps', 'apps/', './apps', 'apps/.']) expect(() => projectFolderPath(path)).toThrow('not one App');
+    for (const path of ['apps', 'apps/', './apps', 'apps/.', 'Apps', 'APPS/']) expect(() => projectFolderPath(path)).toThrow('not one App');
   });
 
   test('live: an App block whose path is apps itself is refused as not one App, before any copy or upload', async () => {

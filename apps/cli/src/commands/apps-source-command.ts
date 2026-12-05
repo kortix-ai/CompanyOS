@@ -207,7 +207,7 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
     const refused = claimStageFolder(path, { project_id: source.projectId!, slug });
     if (refused) return refuse(refused);
     // The project folder is shared: the copy checks again what it reads (apps-source.ts).
-    const links = copyProjectFolderApp(source.mount!, source.drivePath!, path, notStaged);
+    const links = copyProjectFolderApp(source.mount!, source.drivePath!, source.real!, path, notStaged);
     if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${terminalSafe(links.join(', '))}\n`);
   } else if (source.location === 'config') {
     process.stderr.write(configNote(source.path));

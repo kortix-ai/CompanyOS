@@ -778,7 +778,7 @@ async function deployOne(
         archived = join(copy, basename(onDrive.path));
         // Files the archive leaves out anyway (apps-deploy.ts archiveAppDirectory) are not copied.
         const notArchived = (name: string) => name === '.git' || name === '.kortix-stage' || (name === 'node_modules' && !flags.includeNodeModules);
-        const left = copyProjectFolderApp(folder!, onDrive.drivePath!, archived, notArchived);
+        const left = copyProjectFolderApp(folder!, onDrive.drivePath!, onDrive.real!, archived, notArchived);
         // A warning, not progress: also with --json (stdout keeps the JSON).
         if (left.length) process.stderr.write(`note: ${left.length} symlink(s) point out of the App's folder and were not deployed: ${terminalSafe(left.join(', '))}\n`);
       }

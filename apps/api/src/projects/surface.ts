@@ -262,6 +262,14 @@ export const deliverSlackMessage = async (...args: Parameters<typeof import('./t
 // Emit a workspace event, best effort, with the handler runs it matches (consumed by channels/core/channel-event.ts).
 export const produceWorkspaceEvent: typeof import('./events/producers').produce =
   async (...args) => (await import('./events/producers')).produce(...args);
+// Emit workspace events and their matched handler runs, throwing past the quota (consumed by connectors/app-connector-events.ts).
+export const emitWorkspaceEvents: typeof import('./events/emit').emit =
+  async (...args) => (await import('./events/emit')).emit(...args);
+// One segment of an event type (consumed by connectors/app-connector.ts).
+export { typeSegment } from './events/producers';
+// The enabled Event triggers of a workspace (consumed by connectors/app-connector-events.ts: which declared types anyone hears).
+export const loadEventTriggers: typeof import('./events/match').loadMatchedHandlers =
+  async (...args) => (await import('./events/match')).loadMatchedHandlers(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';

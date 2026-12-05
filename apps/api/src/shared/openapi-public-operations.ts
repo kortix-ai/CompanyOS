@@ -38,6 +38,7 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/notifications/device-token/release',
   'get /v1/platform',
   'get /v1/platform/sandbox/version',
+  'get /v1/platform/regions', // The create form reads it before a workspace exists; deployment configuration only.
   'get /v1/platform/sandbox/version/latest',
   'get /v1/platform/sandbox/version/all',
   'get /v1/platform/sandbox/version/changelog',

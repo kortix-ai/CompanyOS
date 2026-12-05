@@ -12,9 +12,9 @@
 -- 1. DROP NOT NULL on two columns: catalog-only, no rewrite.
 -- 2. Swap the purpose CHECK for one that also admits `session`, and add a
 --    shape CHECK (a non-session run keeps both ids). Both NOT VALID here,
---    VALIDATE in 20261205152100002, so this takes only a brief lock.
+--    VALIDATE in 20261205164720002, so this takes only a brief lock.
 -- 3. The partial unique index (one open session run per session) is
---    20261205152100003 (.concurrent.ts).
+--    20261205164720003 (.concurrent.ts).
 --
 -- mixed-version-safe: every change only WIDENS what the table accepts. Old code writes purpose 'connect' or 'agent' with both ids set, which the old and the new constraints accept; old code never writes or reads a 'session' row, and it reads browser_account_id / platinum_browser_id only from rows it wrote itself.
 set lock_timeout = '2s';

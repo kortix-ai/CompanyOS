@@ -1440,11 +1440,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "在桌面应用中，标题栏包含侧边栏开关以及后退和前进按钮，侧边栏底部在一行中显示工作区、搜索和帮助，设置页面会在你的名字位置显示同样的工具栏。关闭后，桌面应用保留原来的标题栏。网页应用不变。"
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
         }
       },
       "channelsSwitch": {
@@ -2271,7 +2271,9 @@
     "addFavorite": "将 {model} 加入收藏",
     "removeFavorite": "将 {model} 移出收藏",
     "groups": "模型分组",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "无法加载模型",
+    "retry": "重试"
   },
   "sessionScope": {
     "resetDefault": "重置为默认设置",
@@ -21793,7 +21795,8 @@
       "triggerOnCall": "调用时",
       "triggerDueNow": "即将运行",
       "textdc20b3d5d2cd": "资料库",
-      "text2b938243440a": "工作区 · DPA"
+      "text2b938243440a": "工作区 · DPA",
+      "connectorEventsTab": "事件"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -27830,7 +27833,10 @@
       "title": "工作区设置",
       "groups": {
         "workspace": "工作区",
-        "library": "资源库",
+        "agents": "智能体",
+        "automation": "自动化",
+        "data": "数据与访问",
+        "infrastructure": "基础设施",
         "evals": "评测",
         "people": "成员",
         "billing": "账单",
@@ -28904,7 +28910,11 @@
     "startedByEvent": "由事件启动",
     "pageTitle": "事件",
     "pageDescription": "此工作区中发生了什么，以及什么对此作出了反应。",
-    "setUpTrigger": "设置触发器"
+    "setUpTrigger": "设置触发器",
+    "titleScheduleFired": "定时已触发",
+    "titleWebhookReceived": "已收到 Webhook",
+    "titleFiredManually": "手动运行触发器",
+    "trigger": "触发器"
   },
   "botPage": {
     "title": "机器人",
@@ -29314,5 +29324,12 @@
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接"
+  },
+  "connectorEvents": {
+    "intro": "此连接器发出的事件。触发器可以在其中任何一个事件上运行智能体或应用。",
+    "createTrigger": "创建触发器",
+    "createTriggerFor": "为 {event} 创建触发器",
+    "appConnector": "应用连接器",
+    "appConnectorWith": "应用连接器 · {app}"
   }
 }

@@ -1440,11 +1440,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "Nell'app desktop, la barra del titolo contiene il pulsante della barra laterale con Indietro e Avanti, il fondo della barra laterale mostra lo spazio di lavoro, Cerca e Aiuto in una riga, e le Impostazioni mostrano la stessa barra degli strumenti al posto del tuo nome. Se disattivata, l'app desktop mantiene la barra del titolo precedente. L'app web non cambia."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Una pagina Library per tutto ciò che gli agenti creano: le App che pubblicano e i documenti, le slide, i fogli e le pagine che condividono usano una sola griglia, una sola ricerca e un solo insieme di cartelle, con una scheda per tipo e Crea per slide e fogli. Se disattivata, App e Artifacts sono due pagine con le proprie righe nella barra laterale. In lavorazione."
         }
       },
       "channelsSwitch": {
@@ -2271,7 +2271,9 @@
     "addFavorite": "Aggiungi {model} ai preferiti",
     "removeFavorite": "Rimuovi {model} dai preferiti",
     "groups": "Gruppi di modelli",
-    "thinking": "Ragionamento"
+    "thinking": "Ragionamento",
+    "loadFailed": "Impossibile caricare i modelli",
+    "retry": "Riprova"
   },
   "sessionScope": {
     "resetDefault": "Ripristina predefinito",
@@ -21793,7 +21795,8 @@
       "triggerOnCall": "Su chiamata",
       "triggerDueNow": "In scadenza ora",
       "textdc20b3d5d2cd": "Libreria",
-      "text2b938243440a": "Workspace · DPA"
+      "text2b938243440a": "Workspace · DPA",
+      "connectorEventsTab": "Eventi"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -27830,7 +27833,10 @@
       "title": "Impostazioni del workspace",
       "groups": {
         "workspace": "Workspace",
-        "library": "Libreria",
+        "agents": "Agenti",
+        "automation": "Automazione",
+        "data": "Dati e accesso",
+        "infrastructure": "Infrastruttura",
         "evals": "Eval",
         "people": "Persone",
         "billing": "Fatturazione",
@@ -28904,7 +28910,11 @@
     "startedByEvent": "Avviata da un evento",
     "pageTitle": "Eventi",
     "pageDescription": "Cosa è successo in questo workspace e cosa ha reagito.",
-    "setUpTrigger": "Configura un trigger"
+    "setUpTrigger": "Configura un trigger",
+    "titleScheduleFired": "Pianificazione attivata",
+    "titleWebhookReceived": "Webhook ricevuto",
+    "titleFiredManually": "Trigger eseguito a mano",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bot",
@@ -29314,5 +29324,12 @@
     "connectRowTitle": "Collega un repository esistente",
     "connectRowDescription": "Collega questo workspace a un repository GitHub che hai già. Serve un file manifest nella radice.",
     "connectAction": "Collega"
+  },
+  "connectorEvents": {
+    "intro": "Gli eventi che questo connettore emette. Un trigger può avviare un agente o un'app su ciascuno.",
+    "createTrigger": "Crea trigger",
+    "createTriggerFor": "Crea un trigger su {event}",
+    "appConnector": "Connettore app",
+    "appConnectorWith": "Connettore app · {app}"
   }
 }

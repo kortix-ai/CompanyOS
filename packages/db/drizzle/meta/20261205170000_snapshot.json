@@ -1,5 +1,5 @@
 {
-  "id": "dfc6c01e-d525-4762-aa80-729cc67a17aa",
+  "id": "a693e3c1-7ffc-4886-a890-822bbd19a8a8",
   "prevId": "c6c30ff7-99c4-4a37-b038-2a027a545cd0",
   "version": "7",
   "dialect": "postgresql",
@@ -8859,7 +8859,7 @@
           "name": "browser_account_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "account_id": {
           "name": "account_id",
@@ -8895,7 +8895,7 @@
           "name": "platinum_browser_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "platinum_sandbox_id": {
           "name": "platinum_sandbox_id",
@@ -8980,22 +8980,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "browser_account_runs_session_open_unique": {
-          "name": "browser_account_runs_session_open_unique",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"kortix\".\"browser_account_runs\".\"purpose\" = 'session' AND \"kortix\".\"browser_account_runs\".\"closed_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {},
@@ -9005,11 +8989,7 @@
       "checkConstraints": {
         "browser_account_runs_purpose_check": {
           "name": "browser_account_runs_purpose_check",
-          "value": "\"kortix\".\"browser_account_runs\".\"purpose\" IN ('connect', 'agent', 'session')"
-        },
-        "browser_account_runs_shape_check": {
-          "name": "browser_account_runs_shape_check",
-          "value": "(\"kortix\".\"browser_account_runs\".\"purpose\" = 'session') OR (\"kortix\".\"browser_account_runs\".\"browser_account_id\" IS NOT NULL AND \"kortix\".\"browser_account_runs\".\"platinum_browser_id\" IS NOT NULL)"
+          "value": "\"kortix\".\"browser_account_runs\".\"purpose\" IN ('connect', 'agent')"
         }
       },
       "isRLSEnabled": false
@@ -15383,6 +15363,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "events": {
+          "name": "events",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -41458,7 +41444,8 @@
         "graphql",
         "http",
         "channel",
-        "computer"
+        "computer",
+        "app"
       ]
     },
     "kortix.connector_risk": {

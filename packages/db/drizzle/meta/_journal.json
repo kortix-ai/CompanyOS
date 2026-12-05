@@ -2091,8 +2091,15 @@
     {
       "idx": 298,
       "version": "7",
-      "when": 1796484073994,
-      "tag": "20261205152100_session_browser_runs",
+      "when": 1796487646403,
+      "tag": "20261205170000_connector_app_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 299,
+      "version": "7",
+      "when": 1796489252266,
+      "tag": "20261205164720_session_browser_runs",
       "breakpoints": true
     }
   ]

@@ -8,13 +8,19 @@
  * waits as a change request instead of a version when the agent may not
  * automerge (flag `change_request_automerge` off, or no
  * `project.config.automerge`), or when check 2, 3, 4 or 5 of
- * `applyConfigChange` refuses it. Checks 1 and 6 still refuse. A person, a
- * system write and a workspace served from git answer as before.
+ * `applyConfigChange` refuses it. Checks 1 and 6 still refuse. A person, My
+ * Kortix, a system write and a workspace served from git answer as before.
+ * One rule (`configHoldRule`) serves every writer: the file, agent, scope,
+ * secret grant and default agent writers, and the config version routes
+ * (save, restore, revert). On the volume the route checks the write path
+ * repeats (a section, the grant ceiling) leave the change to it, so an
+ * agent's change that fails one waits for a person (202) instead of a 403.
  *
  * The change request routes serve a held change in today's shapes: list,
  * read, diff, merge preview, merge (a version with the merging person as
- * author), close. One open held change per session; the 7-day expiry closes
- * it like any change request a session opened.
+ * author), close; a revert names the config routes that undo the version.
+ * One open held change per session; the 7-day expiry closes it like any
+ * change request a session opened.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -24,9 +30,10 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { seedConfigWriters } = await import('./helpers/config-change-writers');
 const { and, eq, sql } = await import('drizzle-orm');
-const { changeRequests, configVersionPaths, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
-const { ChangeRequestSchema } = await import('@kortix/api-contract');
+const { changeRequests, configVersionPaths, projectSecrets, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { ChangeRequestSchema, ConfigChangeHeldResultSchema } = await import('@kortix/api-contract');
 const { db } = await import('../shared/db');
+const { encryptProjectSecret } = await import('../projects/secrets');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { tokenCredential } = await import('../iam/actor');
@@ -257,34 +264,69 @@ describe('when a change is held', () => {
     expect((await heldFiles(cr!.crId)).map((f) => f.path)).toEqual(['kortix.yaml']);
   });
 
-  test('flag on, automerge held, a section the agent may not touch (check 3): held through the trigger writer, nothing on the volume', async () => {
-    // The hand-written log trigger is re-rendered on save: the volume asks what its route asks of a create (project.gitops.read).
-    const MERGED = `${ROSTER}triggers:\n  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
-    const { w, writers } = await served({ automerge: true }, { 'kortix.yaml': MERGED });
-    const { bearer } = await agentSession(w, writers.ownerId, ['project.trigger.update', 'project.config.automerge']);
+  test('flag on, the agent may automerge, a section it may not touch (check 3): held through the agent config route, the reason names the permission (workspace.sandbox.write); nothing on the volume', async () => {
+    const { w, writers } = await served({ automerge: true });
+    const { bearer, sessionId } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.config.automerge']);
+    const read = await call(w, 'GET', `/v1/projects/${w.projectId}/agents/worker/config`);
+    expect(read.status).toBe(200);
     const base = headOf(w);
-    const r = await call(bearer, 'PATCH', `/v1/projects/${w.projectId}/triggers/side-merged`, { enabled: false });
-    expect(r).toMatchObject({ status: 202, body: { held: true } });
+    // Moving an agent onto another environment needs project.sandbox.write; the session lacks it. From git the route refuses it (403).
+    const r = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/agents/worker/config`, { ...(read.body.block as object), environment: 'default' });
+    expect(r).toMatchObject({ status: 202, body: { held: true, agent: 'worker' } });
     expect(headOf(w)).toBe(base);
     const [cr] = await requestsOf(w);
-    expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).not.toBe('automerge');
+    expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
+    const record = (cr!.metadata as { held_change: { reason: string; detail: string | null } }).held_change;
+    expect(record.reason).not.toBe('automerge');
+    expect(record.detail).toContain('workspace.sandbox.write');
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('environment: default')])).toEqual([['kortix.yaml', true]]);
   });
 
-  test('flag on, automerge held, a grant escalation (check 4) at the write door: held; the HTTP writers refuse it at the route first (403, as before)', async () => {
+  test('flag on, the agent may automerge, a grant escalation (check 4): held through the default-agent route and at the write door, reason agent_grant_escalation naming the permission; nothing on the volume', async () => {
     const { w, writers } = await served({ automerge: true });
-    const { bearer, writer } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.config.automerge']);
-    const routed = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'wide' });
-    expect(routed).toMatchObject({ status: 403, body: { code: 'agent_grant_escalation' } });
-    expect(await requestsOf(w)).toEqual([]);
-
+    const { bearer, writer, sessionId } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.file.write', 'project.config.automerge']);
     const base = headOf(w);
+    // Every `default` session would run with `wide`'s project.skill.write, which the session does not hold. From git the route refuses it (403).
+    const routed = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'wide' });
+    expect(routed).toMatchObject({ status: 202, body: { ok: true, default_agent: 'wide', held: true } });
+    expect(headOf(w)).toBe(base);
+    const [cr] = await requestsOf(w);
+    expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
+    expect((cr!.metadata as { held_change: Record<string, unknown> }).held_change).toMatchObject({ reason: 'agent_grant_escalation', detail: expect.stringContaining('project.skill.write') });
+
+    // The write door asks the same rule: the session's next escalation joins its held change.
     const project = (await loadProjectRow(w.projectId))!;
     const escalated = ROSTER.replace('    kortix_permissions: [project.agent.write]\n', '    kortix_permissions: [project.agent.write, project.skill.write]\n');
     const saved = await saveConfigChange(writer, project, { files: [{ path: 'kortix.yaml', content: escalated }], removes: [], base, message: 'synthetic: widen narrow' }, 'kortix.yaml');
-    expect(saved).toMatchObject({ ok: false, held: true, status: 202, code: 'config_change_held' });
+    expect(saved).toMatchObject({ ok: false, held: true, status: 202, code: 'config_change_held', changeRequest: { crId: cr!.crId } });
     expect(headOf(w)).toBe(base);
+    expect(await requestsOf(w)).toHaveLength(1);
+  });
+
+  test('flag on, the agent may automerge, a grant escalation through the scope route and the secret grant route (check 4): held, one change request; nothing on the volume', async () => {
+    const { w, writers } = await served({ automerge: true });
+    await db.insert(projectSecrets).values({
+      projectId: w.projectId,
+      identifier: 'SIDE_TWO',
+      name: 'SIDE_TWO',
+      valueEnc: encryptProjectSecret(w.projectId, 'synthetic-value'),
+      strategy: 'runtime',
+      consumer: 'sandbox',
+      createdBy: w.owner,
+    });
+    const { bearer, sessionId } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.secret.read', 'project.config.automerge']);
+    const base = headOf(w);
+    // The session's grant names no secret: `narrow` may not get them all, nor SIDE_TWO. From git each route refuses it (403).
+    const scoped = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/agents/narrow/scope`, { env: 'all' });
+    expect(scoped).toMatchObject({ status: 202, body: { held: true } });
     const [cr] = await requestsOf(w);
+    expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
     expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).toBe('agent_grant_escalation');
+    const granted = await call(bearer, 'POST', `/v1/projects/${w.projectId}/secrets/SIDE_TWO/grant`, { agent: 'narrow' });
+    expect(granted).toMatchObject({ status: 202, body: { held: true, change_request: { cr_id: cr!.crId, number: cr!.number } } });
+    expect(headOf(w)).toBe(base);
+    expect(await requestsOf(w)).toHaveLength(1);
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('SIDE_TWO')])).toEqual([['kortix.yaml', true]]);
   });
 
   test("a person's change: 200 saved, no change request; a system write: saved, no change request", async () => {
@@ -341,6 +383,116 @@ describe('when a change is held', () => {
     expect(saved).toMatchObject({ ok: false, status: 422, code: 'config_secret_detected' });
     expect(tipOf(w.bare)).toBe(tip);
     expect(await requestsOf(w)).toEqual([]);
+  });
+});
+
+describe('the config version routes (save, restore, revert) ask the same rule', () => {
+  /** The config version routes of `w`. */
+  const configPath = (w: Workspace, rest: string) => `/v1/workspaces/${w.projectId}/config${rest}`;
+  /** What an agent session needs to reach these routes and write a file. */
+  const ROUTE_GRANT = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read'];
+
+  test('an agent that may not automerge saves, restores and reverts: 202 held each, in its one change request; a person merges it as one version', async () => {
+    const { w, writers } = await served({}, { 'docs/a.md': 'A1\n', 'docs/b.md': 'B1\n' });
+    const imported = headOf(w);
+    // A person's edit: the version the agent reverts.
+    const edit = await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/b.md', content: 'B2\n' }], removes: [], base: imported, message: 'synthetic: edit b' });
+    expect(edit).toMatchObject({ status: 200, body: { status: 'applied', version: { author: { kind: 'person' } } } });
+    const edited = headOf(w);
+    const { bearer, sessionId } = await agentSession(w, writers.ownerId, ROUTE_GRANT);
+
+    const saved = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base: edited, message: 'synthetic: agent edit' });
+    expect(saved.status).toBe(202);
+    expect(ConfigChangeHeldResultSchema.safeParse(saved.body).success).toBe(true);
+    const [cr] = await requestsOf(w);
+    expect(saved.body).toEqual({
+      status: 'held',
+      held: true,
+      change_request: { cr_id: cr!.crId, number: cr!.number, url: expect.stringContaining(`/workspaces/${w.projectId}/review?id=cr%3A${cr!.crId}`) },
+      message: expect.stringContaining(`change request #${cr!.number}`),
+    });
+    const restored = await call(bearer, 'POST', configPath(w, '/restore'), { version: imported, paths: ['docs/b.md'] });
+    expect(restored).toMatchObject({ status: 202, body: { status: 'held', change_request: { cr_id: cr!.crId } } });
+    const reverted = await call(bearer, 'POST', configPath(w, `/versions/${edited}/revert`), {});
+    expect(reverted).toMatchObject({ status: 202, body: { status: 'held', change_request: { cr_id: cr!.crId } } });
+    expect(headOf(w)).toBe(edited);
+
+    const rows = await requestsOf(w);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'open', headRef: `held:${sessionId}`, originSessionId: sessionId });
+    expect((rows[0]!.metadata as { held_change: Record<string, unknown> }).held_change).toMatchObject({ base: edited, reason: 'automerge', author: { kind: 'agent', id: sessionId, label: 'worker' } });
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content])).toEqual([
+      ['docs/a.md', 'A2\n'],
+      ['docs/b.md', 'B1\n'],
+    ]);
+
+    const merged = await call(w, 'POST', changeRequestsPath(w, `/${cr!.crId}/merge`), {});
+    expect(merged.status).toBe(200);
+    const version = headOf(w);
+    expect(fileAtHead(w, 'docs/a.md')).toBe('A2\n');
+    expect(fileAtHead(w, 'docs/b.md')).toBe('B1\n');
+    // The version list shows the merge as the merging person's version.
+    const listed = await call(w, 'GET', configPath(w, '/versions?limit=1'));
+    expect(listed).toMatchObject({ status: 200, body: { versions: [{ id: version, parent_id: edited, author: { kind: 'person', id: w.owner } }] } });
+  });
+
+  test('an agent that may automerge renames the project without project.settings.write (check 3): held, the reason names it (workspace.settings.write); its file save: 200 applied', async () => {
+    const { w, writers } = await served({ automerge: true }, { 'docs/a.md': 'A1\n' });
+    const { bearer, sessionId } = await agentSession(w, writers.ownerId, [...ROUTE_GRANT, 'project.config.automerge']);
+    const base = headOf(w);
+    const renamed = `project:\n  name: synthetic-renamed\n${ROSTER}`;
+    const held = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'kortix.yaml', content: renamed }], removes: [], base, message: 'synthetic: rename' });
+    expect(held).toMatchObject({ status: 202, body: { status: 'held', held: true } });
+    expect(headOf(w)).toBe(base);
+    const [cr] = await requestsOf(w);
+    const record = (cr!.metadata as { held_change: { reason: string; detail: string | null } }).held_change;
+    expect(record.reason).not.toBe('automerge');
+    expect(record.detail).toContain('workspace.settings.write');
+
+    const saved = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base, message: 'synthetic: agent edit' });
+    expect(saved).toMatchObject({ status: 200, body: { status: 'applied', noop: false, version: { author: { kind: 'agent', id: sessionId, label: 'worker' } } } });
+    expect(fileAtHead(w, 'docs/a.md')).toBe('A2\n');
+    expect(await requestsOf(w)).toHaveLength(1);
+  });
+
+  test("My Kortix saves as the person who starts its session: 200 applied, no change request; check 1 still refuses it", async () => {
+    const { w, writers } = await served({}, { 'docs/a.md': 'A1\n' });
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'mykortix', createdBy: writers.ownerId });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `cvhc-${sessionId.slice(0, 8)}` });
+    const token = await createAccountToken({
+      accountId: w.accountId,
+      userId: writers.ownerId,
+      projectId: w.projectId,
+      sessionId,
+      name: 'synthetic-my-kortix',
+      agentGrant: { agent: 'mykortix', permissions: 'all', connectors: 'all', env: 'all' },
+    });
+    const myKortix = as(w, token.secretKey);
+    const base = headOf(w);
+    const saved = await call(myKortix, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base, message: 'synthetic: my kortix edit' });
+    expect(saved).toMatchObject({ status: 200, body: { status: 'applied', noop: false } });
+    expect(fileAtHead(w, 'docs/a.md')).toBe('A2\n');
+    const refused = await call(myKortix, 'POST', configPath(w, '/changes'), { files: [{ path: 'memory/notes.md', content: 'synthetic\n' }], removes: [], base: headOf(w), message: 'synthetic' });
+    expect(refused).toMatchObject({ status: 400, body: { code: 'config_path_invalid' } });
+    expect(await requestsOf(w)).toEqual([]);
+  });
+
+  test("an agent's restore of every path is held as the files it changes; a person's write to another path meanwhile does not stop the merge", async () => {
+    const { w, writers } = await served({}, { 'docs/a.md': 'A1\n', 'docs/c.md': 'C1\n' });
+    const imported = headOf(w);
+    expect((await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base: imported, message: 'synthetic: edit a' })).status).toBe(200);
+    const { bearer } = await agentSession(w, writers.ownerId, ROUTE_GRANT);
+    const held = await call(bearer, 'POST', configPath(w, '/restore'), { version: imported });
+    expect(held).toMatchObject({ status: 202, body: { status: 'held' } });
+    const [cr] = await requestsOf(w);
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content])).toEqual([['docs/a.md', 'A1\n']]);
+    // A person writes a path the restore's scope covered but its change does not name.
+    expect((await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/c.md', content: 'C2\n' }], removes: [], base: headOf(w), message: 'synthetic: edit c' })).status).toBe(200);
+    const merged = await call(w, 'POST', changeRequestsPath(w, `/${cr!.crId}/merge`), {});
+    expect(merged.status).toBe(200);
+    expect(fileAtHead(w, 'docs/a.md')).toBe('A1\n');
+    expect(fileAtHead(w, 'docs/c.md')).toBe('C2\n');
   });
 });
 
@@ -412,9 +564,13 @@ describe('the change request routes serve a held change', () => {
     });
     expect(typeof (merged.body.change_request as Record<string, unknown>).merged_at).toBe('string');
     expect(await heldFiles(crId)).toEqual([]);
-    // Merged: a second merge answers as today, and a revert has no merge commit to revert.
+    // Merged: a second merge answers as today, and a revert has no merge commit to revert: it names the config routes that undo the version.
     expect(await call(w, 'POST', changeRequestsPath(w, `/${crId}/merge`), {})).toMatchObject({ status: 409 });
-    expect(await call(w, 'POST', changeRequestsPath(w, `/${crId}/revert`), {})).toMatchObject({ status: 409, body: { code: 'CR_REVERT_UNAVAILABLE' } });
+    const revert = await call(w, 'POST', changeRequestsPath(w, `/${crId}/revert`), {});
+    expect(revert).toMatchObject({ status: 409, body: { code: 'CR_REVERT_UNAVAILABLE', version_id: version } });
+    expect(revert.body.error).toContain(`POST /v1/workspaces/${w.projectId}/config/restore`);
+    expect(revert.body.error).toContain(`POST /v1/workspaces/${w.projectId}/config/versions/${version}/revert`);
+    expect(headOf(w)).toBe(version);
   });
 
   test('close: closed as today, the files deleted; a reopen is refused (409 CR_HELD_REOPEN_REFUSED)', async () => {

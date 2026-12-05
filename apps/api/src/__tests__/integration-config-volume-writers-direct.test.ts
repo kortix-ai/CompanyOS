@@ -8,7 +8,8 @@
  *
  * - the default agent (`PUT /default-agent`), with the grant ceiling of a
  *   governed agent session in both flag states (served, the agent's change
- *   that passes it waits for a person: 202, P4.4);
+ *   waits for a person: 202, P4.4, also the change the ceiling refuses; from
+ *   git, the route refuses that one: 403);
  * - the agent config (`PUT /agents/:name/config`);
  * - skill create and removal (`POST /skills`, `POST /skills/remove`);
  * - the file editor (`PUT /files/content`): a save, a path that is no config
@@ -30,7 +31,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { seedConfigWriters } = await import('./helpers/config-change-writers');
 const { and, eq } = await import('drizzle-orm');
-const { configVersionPaths, projects } = await import('@kortix/db');
+const { changeRequests, configVersionPaths, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { createAccountToken } = await import('../repositories/account-tokens');
 
@@ -123,23 +124,30 @@ describe('the default agent', () => {
   });
 
   for (const flag of ['on', 'off'] as const) {
-    test(`flag ${flag}: a governed agent session points it at an agent with a grant it lacks: 403 agent_grant_escalation naming project.skill.write, nothing saved; at a narrower agent: ${flag === 'on' ? '202 held for a person, nothing saved' : '200'}; a person may: 200`, async () => {
+    test(`flag ${flag}: a governed agent session points it at an agent with a grant it lacks: ${flag === 'on' ? '202 held for a person (agent_grant_escalation)' : '403 agent_grant_escalation naming project.skill.write'}, nothing saved; at a narrower agent: ${flag === 'on' ? '202, the same held change' : '200'}; a person may: 200`, async () => {
       const w = await workspace(flag, { main: { 'kortix.yaml': ROSTER }, volume: { 'kortix.yaml': ROSTER } });
       const writers = await seedConfigWriters(w.projectId, w.accountId, 'cvwd');
       const agent = as(w, writers.agentToken);
       const gitBefore = tipOf(w.bare);
       const volumeBefore = flag === 'on' ? headOf(w) : null;
 
-      const refused = await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'wide' });
-      expect(refused).toMatchObject({ status: 403, body: { code: 'agent_grant_escalation', action: 'project.skill.write' } });
+      const escalated = await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'wide' });
+      if (flag === 'on') {
+        // Served: the escalation is a change a person decides, so it waits for one (P4.4); the store's check names it.
+        expect(escalated).toMatchObject({ status: 202, body: { ok: true, default_agent: 'wide', held: true } });
+        const [cr] = await db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId));
+        expect((cr!.metadata as { held_change: { reason: string; detail: string } }).held_change).toMatchObject({ reason: 'agent_grant_escalation', detail: expect.stringContaining('project.skill.write') });
+        expect(headOf(w)).toBe(volumeBefore!);
+      } else {
+        expect(escalated).toMatchObject({ status: 403, body: { code: 'agent_grant_escalation', action: 'project.skill.write' } });
+      }
       expect(tipOf(w.bare)).toBe(gitBefore);
-      if (flag === 'on') expect(headOf(w)).toBe(volumeBefore!);
       expect((await metadataOf(w)).default_agent).toBeUndefined();
 
       const narrow = await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
       if (flag === 'on') {
-        // Served, and the agent may not automerge: its change waits for a person (P4.4).
-        expect(narrow).toMatchObject({ status: 202, body: { ok: true, default_agent: 'narrow', held: true } });
+        // Served, and the agent may not automerge: its change waits for a person (P4.4), in the session's one held change.
+        expect(narrow).toMatchObject({ status: 202, body: { ok: true, default_agent: 'narrow', held: true, change_request: escalated.body.change_request } });
         expect(headOf(w)).toBe(volumeBefore!);
         expect((await metadataOf(w)).default_agent).toBeUndefined();
       } else {

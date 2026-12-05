@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { narrationToolName, normalizeActivityToolName } from '@kortix/sdk';
 import { useClearFocusedToolCall, useFocusedAgent, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SubagentPanel } from '../../agents/subagent-view';
+import { SessionCloudBrowser } from '../session-cloud-browser';
 import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
 import { pathOutput, shouldAutoOpenPayoff, stepForCallId } from '../easy/easy-panel-logic';
@@ -221,6 +222,15 @@ export function usePanelHandoffs({
       openReminders();
     } else if (view === 'desktop') {
       openDesktop();
+    } else if (view === 'cloud-browser' && projectId && projectSessionId) {
+      // The session's cloud browser (flag `session_browser`): Platinum's live view, with take control.
+      openDetail({
+        key: 'cloud-browser',
+        title: 'Cloud browser',
+        hideHeader: true,
+        padded: false,
+        body: <SessionCloudBrowser projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />,
+      });
     } else if (view === 'browser') {
       openBrowser(target);
     } else if (view === 'files') {
@@ -237,6 +247,8 @@ export function usePanelHandoffs({
     openDesktop,
     openBrowser,
     openFiles,
+    openDetail,
+    closeDetail,
   ]);
 
   return { pendingQuickView };

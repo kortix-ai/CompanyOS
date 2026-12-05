@@ -52,6 +52,15 @@ test('replicating, replicating, created: the same create is asked again after Re
   expect(waits).toEqual([7_000, 7_000]);
 });
 
+test('a 409 that carries no state but says the template is being copied counts as replicating (15 s wait)', async () => {
+  answers = [
+    () => Response.json({ error: "template tpl_x is being copied to region 'us-east' — retry shortly", code: 'template_not_resident' }, { status: 409 }),
+    created,
+  ];
+  expect(await create()).toMatchObject({ id: 'brw_1' });
+  expect(waits).toEqual([15_000]);
+});
+
 test('a failed copy is a failure at once, never retried', async () => {
   answers = [() => Response.json({ error: 'copy failed', code: 'template_not_resident', state: 'failed' }, { status: 409 })];
   const error = await create().catch((e) => e);

@@ -110,7 +110,9 @@ export function setPlatinumSleepForTests(fn: ((ms: number) => Promise<void>) | n
  * succeeds once the copy lands; `state: failed` is a real failure.
  */
 export function replicating(error: unknown): error is BrowserPlatformError {
-  return error instanceof BrowserPlatformError && error.code === 'template_not_resident' && error.details.state === 'replicating';
+  if (!(error instanceof BrowserPlatformError) || error.code !== 'template_not_resident') return false;
+  // POST /v1/browsers passes the sandbox create's 409 on; a Platinum that drops its `state` still says what it does.
+  return error.details.state === 'replicating' || (error.details.state === undefined && /being copied/.test(error.message));
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;

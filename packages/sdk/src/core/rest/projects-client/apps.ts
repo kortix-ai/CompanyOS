@@ -24,6 +24,7 @@ export type AppSourceKind = 'static' | 'bundle' | 'dockerfile' | 'oci_image';
  * - `sleep`: a server that stops when idle (`start` / `stop`).
  * - `static`: served from storage, no runtime.
  * - `member_tokens`: Kortix sign-in tokens for the App ({@link createAppToken}).
+ * - `custom_domains`: answers on domains its owner connects (`listAppDomains`).
  */
 export type AppCapability =
   | 'deployments'
@@ -36,7 +37,8 @@ export type AppCapability =
   | 'scale'
   | 'exec'
   | 'volumes'
-  | 'snapshots';
+  | 'snapshots'
+  | 'custom_domains';
 
 /* ─── The release config (kortix.yaml `apps.<name>`) ─── */
 
@@ -162,6 +164,12 @@ export interface App {
    * compatibility with a server that predates it.
    */
   external_url?: string | null;
+  /**
+   * The custom domains that serve the App over HTTPS now (`app.acme.com`);
+   * `listAppDomains` lists them all, with their state. Optional for wire
+   * compatibility with a server that predates it.
+   */
+  custom_domains?: string[];
   access_mode: AppAccessMode;
   access_revision: number;
   desired_state: AppDesiredState;

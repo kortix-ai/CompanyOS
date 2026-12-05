@@ -67,6 +67,7 @@ export * from './marketplace-catalog';
 export * from './templates';
 export * from './apps';
 export * from './apps-fleet';
+export * from './apps-domains';
 export * from './drives';
 export * from './project-search';
 export * from './goals';

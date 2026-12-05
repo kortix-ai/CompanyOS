@@ -6,6 +6,7 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -6414,6 +6415,126 @@ export const apps = kortixSchema.table(
     index('idx_apps_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   ],
 );
+
+/**
+ * A domain the App's owner connected (`app.acme.com`). One hostname serves one
+ * App, on every environment's edge at once, so `hostname` is unique.
+ *
+ * `status`:
+ *   pending     waiting for the TXT ownership record `_kortix.<hostname>`.
+ *   connecting  ownership proven: the edge holds the hostname, and waits for
+ *               its DNS to point at Kortix and its certificate.
+ *   active      serving over HTTPS.
+ *   failed      the edge refused the hostname, another App proved it first, or
+ *               the account could not pay; `last_error` says why.
+ *
+ * Billing: `charged_periods` 30-day periods charged so far; the next one is due
+ * at `next_charge_at` (null until the domain is first active).
+ */
+export const appDomains = kortixSchema.table(
+  'app_domains',
+  {
+    domainId: uuid('domain_id').defaultRandom().primaryKey().notNull(),
+    appId: uuid('app_id')
+      .notNull()
+      .references(() => apps.appId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id').notNull(),
+    hostname: varchar('hostname', { length: 253 }).notNull(),
+    status: varchar('status', { length: 16 }).$type<'pending' | 'connecting' | 'active' | 'failed'>().default('pending').notNull(),
+    verificationToken: text('verification_token').notNull(),
+    /** The edge's id for the hostname (a Cloudflare custom hostname), once attached. */
+    edgeHostnameId: text('edge_hostname_id'),
+    lastError: text('last_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    chargedPeriods: integer('charged_periods').default(0).notNull(),
+    nextChargeAt: timestamp('next_charge_at', { withTimezone: true }),
+    // Set when the domain is removed: it stops serving and billing at once, and
+    // keeps its hostname until the worker has taken it off the edge and deleted it.
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('app_domains_status_check', sql`${table.status} IN ('pending', 'connecting', 'active', 'failed')`),
+    check('app_domains_charged_periods_check', sql`${table.chargedPeriods} >= 0`),
+    // A hostname is held only once its ownership is proven (`connecting`,
+    // `active`). A pending or failed claim holds nothing, so an unproven claim
+    // never locks the real owner out: the first App whose TXT record appears wins.
+    uniqueIndex('app_domains_hostname_held').on(table.hostname).where(sql`status IN ('connecting', 'active')`),
+    uniqueIndex('app_domains_app_hostname_unique').on(table.appId, table.hostname),
+    index('app_domains_hostname_idx').on(table.hostname),
+  ],
+);
+
+/**
+ * Each account's budget of edge operations for its custom domains (an attach,
+ * a status read or a detach, apps/api/src/apps/domain-edge-budget.ts). A token
+ * bucket: `tokens` left as of `refilled_at`. Every API process and the worker
+ * spend from the same row, because every account shares one Cloudflare token.
+ */
+/**
+ * Hostnames the edge may still hold after a cascade deleted their domain row
+ * (an account, workspace or App deleted outright). The trigger
+ * app_domains_queue_edge_release fills it; the worker takes each hostname off
+ * the edge unless another App holds it by then (apps/api/src/apps/domains.ts).
+ * A removal Kortix runs itself marks `removed_at` and detaches first, so it
+ * queues nothing.
+ */
+export const appDomainEdgeReleases = kortixSchema.table('app_domain_edge_releases', {
+  releaseId: uuid('release_id').defaultRandom().primaryKey(),
+  hostname: text('hostname').notNull(),
+  edgeHostnameId: text('edge_hostname_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * App and preview host names the self-host on-demand TLS gate approved
+ * (apps/api/src/edge/certificate-names.ts). New names spend a weekly budget
+ * per kind, for the deployment and for the account that owns the App or the
+ * sandbox, under the CA's weekly limit per registered domain. A name approved
+ * once renews without spending it. `kind` is `app` or `preview`.
+ */
+export const edgeCertificateNames = kortixSchema.table('edge_certificate_names', {
+  hostname: text('hostname').primaryKey(),
+  kind: text('kind').notNull(),
+  accountId: uuid('account_id').notNull(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index('edge_certificate_names_kind_approved_at_idx').on(table.kind, table.approvedAt),
+  index('edge_certificate_names_account_idx').on(table.accountId, table.kind, table.approvedAt),
+  check('edge_certificate_names_kind_check', sql`${table.kind} in ('app', 'preview')`),
+]);
+
+/**
+ * Preview ports people opened (apps/api/src/sandbox-proxy/preview-ports-in-use.ts):
+ * the self-host on-demand TLS gate issues a preview certificate only for these.
+ * Shared by every API replica. `account_id` owns the sandbox and carries the
+ * weekly cap; `opener` (`user:<id>` or `account:<id>`) is for the record only.
+ */
+export const previewPortOpens = kortixSchema.table('preview_port_opens', {
+  sandboxLabel: text('sandbox_label').notNull(),
+  port: integer('port').notNull(),
+  accountId: uuid('account_id').notNull(),
+  opener: text('opener').notNull(),
+  firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }).notNull(),
+  lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.sandboxLabel, table.port] }),
+  index('preview_port_opens_account_idx').on(table.accountId, table.firstOpenedAt),
+  index('preview_port_opens_last_opened_at_idx').on(table.lastOpenedAt),
+]);
+
+export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
+  accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
+  tokens: doublePrecision('tokens').notNull(),
+  refilledAt: timestamp('refilled_at', { withTimezone: true }).notNull(),
+});
 
 /** Member and group allow-list for an App with restricted access. */
 export const appAccessGrants = kortixSchema.table(

@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "メールチャネル",
-          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。自分の Resend API キーとドメインを使います。"
+          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。ワンクリックで Kortix の受信箱を作成し、Resend の価格でクレジットから支払います。自分の Resend アカウントも使えます。"
         },
         "channels": {
           "name": "チャンネル",
@@ -25992,6 +25992,7 @@
     "homeTitle": "受信箱の場所",
     "homeManaged": "Kortix が管理",
     "homeManagedHint": "{domain} 上。設定は不要です。",
+    "managedPrice": "受信箱は月 {inbox}、送受信メール 1 通ごとに {email}。Resend の価格でクレジットから支払われます。",
     "homeOwn": "あなたの Resend アカウント",
     "homeOwnHint": "あなたのキー、あなたのドメイン。",
     "keyLabel": "Resend API キー",
@@ -26037,6 +26038,38 @@
     "linkApiKeys": "API キーを作成",
     "linkReceiving": "受信を有効にする",
     "linkInboxes": "Resend Inboxes について"
+  },
+  "appDomains": {
+    "title": "カスタムドメイン",
+    "description": "所有するドメインで {app} を公開します。",
+    "settingsLabel": "カスタムドメイン",
+    "settingsManage": "ドメインを管理",
+    "addLabel": "ドメイン",
+    "addPlaceholder": "app.example.com",
+    "add": "ドメインを追加",
+    "addError": "ドメインを追加できませんでした。もう一度お試しください。",
+    "price": "有効なドメインは 30 日ごとに {credits} クレジットです。1 つの App につき最大 {max} ドメインです。",
+    "unavailable": "この Kortix 環境ではカスタムドメインが設定されていません。",
+    "loadError": "ドメインを読み込めませんでした",
+    "loadErrorHint": "{app} は Kortix のアドレスで引き続き応答します。",
+    "retry": "再試行",
+    "status": {
+      "pending": "DNS レコードが必要",
+      "connecting": "接続中",
+      "active": "有効",
+      "failed": "失敗"
+    },
+    "nextCharge": "次回の請求 {date}",
+    "verify": "DNS を確認",
+    "removeLabel": "{hostname} を削除",
+    "remove": "削除",
+    "removeTitle": "{hostname} を削除しますか?",
+    "removeDescription": "{app} は {hostname} での応答をすぐに停止し、請求も止まります。再び使うには、ドメインをもう一度追加してください。",
+    "removed": "ドメインを削除しました",
+    "recordFound": "検出済み",
+    "recordMissing": "未設定",
+    "recordCopy": "{type} の値をコピー",
+    "rootHint": "ルートドメイン (example.com) には CNAME レコードを設定できません。ALIAS、ANAME、またはフラット化された CNAME レコードを使ってください。"
   },
   "emailInboxes": {
     "homeManaged": "Kortix 管理",

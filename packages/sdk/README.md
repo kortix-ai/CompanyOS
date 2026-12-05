@@ -481,7 +481,18 @@ await apps.update(site.app_id, { uses: ['api'], labels: ['frontend'] });    // t
 await apps.update(api.app_id, { display: { preview: 'none' } });           // its Apps-tab card shows an icon, not a live thumbnail
 ```
 
-`@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, and `useAppVolumeSnapshots`.
+A custom domain (capability `custom_domains`) serves an App on a domain its owner controls. It needs a TXT record that proves ownership and a CNAME record that routes the traffic; both come back in `dns_records`. The status moves `pending` → `connecting` → `active`, or `failed` with a `message`. An active domain costs `credits_per_month` credits per 30 days. An App holds at most `max_domains`.
+
+```ts
+const added = await apps.domains.add(site.app_id, 'app.acme.com');   // pending, with the TXT and CNAME records
+for (const record of added.dns_records) console.log(record.type, record.name, record.value);
+const checked = await apps.domains.verify(site.app_id, added.domain_id); // checks DNS now; Kortix also checks every 2 min
+await apps.domains.remove(site.app_id, added.domain_id);              // stops serving and stops the charge
+```
+
+A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken`, `app_domain_limit` (5 per App, 20 per account), `app_domain_removing` (the App is still removing it) or `app_domains_unavailable`.
+
+`@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots`, and `useAppDomains`.
 
 `send()` reads the persisted session model and
 agent before the first prompt on a handle. This prevents a snapshot-inherited

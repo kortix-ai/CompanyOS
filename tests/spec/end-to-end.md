@@ -1573,8 +1573,9 @@ a new App reads `display: {}`, a patch of `display` (`listed`, `preview`
 the defaults, and an unknown key, a preview other than `live`/`none` or a
 malformed parent is `400`;
 `warnings: []` on every create and patch. A new App has `labels: []`,
-`services: []` and the capabilities `deployments`, `rollback`, `preview`,
-`member_tokens`, and no `kind` or `instance`. Patch updates mutable policy; delete is soft and removes the App
+`services: []`, `custom_domains: []` and the capabilities `deployments`,
+`rollback`, `preview`, `member_tokens`, `custom_domains`, and no `kind` or
+`instance`. Patch updates mutable policy; delete is soft and removes the App
 from subsequent reads.
 A new App uses no App (`uses: []`); patch sets the list by slug, an unknown
 slug → `400 app_not_found`, a malformed one → 400.
@@ -2094,6 +2095,38 @@ answers `409 app_not_external`. An external App takes no App slot. Delete
 removes it from the list.
 
 `APP-15` kortix.yaml owns the App fields it declares. On a managed-git project, `POST /projects/:projectId/apps` with `external_url` commits `apps.<slug>` with `display.listed: true` to kortix.yaml; `PATCH …/apps/:appId` with `labels` commits them before the row changes; a kortix.yaml edit committed through `PUT …/files/content` applies to the App after `POST /connectors/projects/:projectId/connectors/sync`; `PATCH /projects/:projectId` with `name` commits `project.name`; `DELETE …/apps/:appId` removes the App's block from kortix.yaml.
+
+`APP-16` Custom domains. An App serves on a domain its owner connected
+(`app.acme.com`), next to its Kortix host. `GET …/apps/:appId/domains` →
+`available: true`, `cname_target`, `credits_per_month: 30`, `max_domains: 5`.
+`POST …/domains {hostname}` (project.app.write) normalizes what was typed
+(`https://APP.ACME.COM/` → `app.acme.com`) and answers **201** `pending` with
+two `dns_records`: TXT `_kortix.<hostname>` = `kortix-verify=<32 hex>`
+(ownership) and CNAME `<hostname>` → `cname_target` (routing). The same
+hostname on the same App → **200** with the existing domain; on another App →
+**201**, a separate `pending` claim with its own token (an unproven claim
+holds nothing), and removing it leaves the first; a sixth domain → **409** `app_domain_limit`; a
+value that is not one public domain name (a path, port, wildcard, IP address,
+`.localhost`) → **400** `app_domain_invalid`; one of the deployment's own
+domains → **400** `app_domain_reserved`. `POST …/domains/:domainId/verify`
+checks DNS now; without the TXT record the domain stays `pending` and
+`message` names the record. A pending domain gets no certificate
+(`GET /v1/edge/tls-check?domain=<hostname>` → **403**) and the App's
+`custom_domains` stays `[]`. `DELETE …/domains/:domainId` → **204**, the
+domain reads 404, and the hostname can be added to another App. A
+non-member is refused (403/404); the project.app.write gate is APP-4's. The real CLI does the same:
+`kortix apps domains add <app> <domain>` prints both records and the price,
+`kortix apps domains <app> --json` lists, `verify` answers `pending`, another
+App can add the same pending domain (exit 0), and `remove` needs `--yes`. A new App carries
+`custom_domains: []` and the capability `custom_domains`. Past `pending`
+(TXT found → `connecting`, served, and the hostname held: the first proven
+claim wins and another App's add or check is refused; certificate issued →
+`active`, 30 credits per 30 days, a renewal the account cannot pay → `failed`,
+off the edge; DNS missing 14 days or edge refusal → `failed`, off the edge;
+a removal the edge does not answer stops serving and billing at once and the
+worker finishes it; 20 domains per account) is
+`apps/api/src/apps/domains.integration.test.ts`: the local profile changes no
+public DNS.
 
 ---
 

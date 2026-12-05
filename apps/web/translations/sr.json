@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "Kanal e-pošte",
-          "description": "Dajte agentu poštansko sanduče na Resend-u: dolazna pošta pokreće i nastavlja sesije, a agent čita, odgovara i šalje iz sandučeta. Koristite sopstveni Resend API ključ i domen."
+          "description": "Dajte agentu poštansko sanduče na Resend-u: dolazna pošta pokreće i nastavlja sesije, a agent čita, odgovara i šalje iz sandučeta. Kortix sanduče jednim klikom, plaćeno kreditima po ceni Resend-a, ili vaš sopstveni Resend nalog."
         },
         "channels": {
           "name": "Канали",
@@ -25992,6 +25992,7 @@
     "homeTitle": "Gde je sanduče",
     "homeManaged": "Kortix upravlja",
     "homeManagedHint": "Na {domain}. Ništa za podešavanje.",
+    "managedPrice": "{inbox} mesečno za sanduče, {email} po poslatom ili primljenom mejlu. Plaća se kreditima, po ceni Resend-a.",
     "homeOwn": "Tvoj Resend nalog",
     "homeOwnHint": "Tvoj ključ, tvoji domeni.",
     "keyLabel": "Resend API ključ",
@@ -26037,6 +26038,38 @@
     "linkApiKeys": "Napravi API ključ",
     "linkReceiving": "Uključi prijem",
     "linkInboxes": "O Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Sopstveni domeni",
+    "description": "Objavi {app} na domenu koji poseduješ.",
+    "settingsLabel": "Sopstveni domeni",
+    "settingsManage": "Upravljaj domenima",
+    "addLabel": "Domen",
+    "addPlaceholder": "app.example.com",
+    "add": "Dodaj domen",
+    "addError": "Domen nije dodat. Pokušaj ponovo.",
+    "price": "Svaki aktivni domen košta {credits} kredita na 30 dana. Najviše {max} domena po App-u.",
+    "unavailable": "Sopstveni domeni nisu podešeni na ovoj Kortix instalaciji.",
+    "loadError": "Domeni nisu učitani",
+    "loadErrorHint": "{app} i dalje odgovara na svojoj Kortix adresi.",
+    "retry": "Pokušaj ponovo",
+    "status": {
+      "pending": "Nedostaju DNS zapisi",
+      "connecting": "Povezivanje",
+      "active": "Aktivan",
+      "failed": "Neuspešno"
+    },
+    "nextCharge": "sledeća naplata {date}",
+    "verify": "Proveri DNS",
+    "removeLabel": "Ukloni {hostname}",
+    "remove": "Ukloni",
+    "removeTitle": "Ukloniti {hostname}?",
+    "removeDescription": "{app} odmah prestaje da odgovara na {hostname}, i naplata prestaje. Da bi ponovo koristio domen, dodaj ga ponovo.",
+    "removed": "Domen uklonjen",
+    "recordFound": "Pronađen",
+    "recordMissing": "Nedostaje",
+    "recordCopy": "Kopiraj {type} vrednost",
+    "rootHint": "Osnovni domen (example.com) ne prima CNAME zapis: koristi ALIAS, ANAME ili poravnati CNAME zapis."
   },
   "emailInboxes": {
     "homeManaged": "Kortix upravlja",

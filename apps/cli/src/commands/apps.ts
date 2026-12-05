@@ -20,6 +20,7 @@ import { eventsCommand } from './apps-events.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
 import { connectCommand, deployOrder, deployableBlocks, linkCommand, tokenCommand, usesList } from './apps-capabilities.ts';
+import { domainsCommand } from './apps-domains.ts';
 import {
   type ContextOptions,
   commandArg,
@@ -186,6 +187,15 @@ Subcommands:
                                     A new, unattached copy (instant).
   volumes destroy <id|slug> <volume> --yes
                                     Admins. A final snapshot is kept 7 days.
+  domains [ls] <id|slug>            Custom domains: domain, status, what is next.
+  domains add <id|slug> <domain>    Connect a domain you own (app.acme.com). Prints the two
+                                    DNS records to add: TXT (ownership), CNAME (routing).
+                                    An active domain costs 30 credits per 30 days. Max 5.
+  domains show <id|slug> <domain>   The domain's DNS records and what is missing.
+  domains verify <id|slug> <domain> Check DNS now. --wait[=<s>]: check every 10 s until
+                                    active (exit 0) or failed (exit 1), default 600 s.
+  domains remove <id|slug> <domain> --yes
+                                    Disconnect: the App stops answering there; the charge stops.
   labels <id|slug> [a,b]            Show or replace labels (e.g. backend). --clear.
   auth-env <id|slug>                What verifies the App's sign-in tokens offline, as
                                     dotenv lines: KORTIX_AUTH_ISSUER, _AUDIENCE, _JWKS
@@ -328,6 +338,9 @@ export async function runApps(argv: string[]): Promise<number> {
       case 'volumes':
       case 'volume':
         return await volumesCommand(rest, common.options, common.json);
+      case 'domains':
+      case 'domain':
+        return await domainsCommand(rest, common.options, common.json);
       case 'auth-env':
         return await authEnvCommand(rest, common.options, common.json);
       case 'labels':

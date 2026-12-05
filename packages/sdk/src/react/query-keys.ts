@@ -563,6 +563,8 @@ export const qk = {
     appEvents: (id: string, appId: string) => [...qk.project.apps(id), appId, 'events'] as const,
     /** Machines of one App (capability `machines`). */
     appMachines: (id: string, appId: string) => [...qk.project.apps(id), appId, 'machines'] as const,
+    /** Custom domains of one App (capability `custom_domains`). */
+    appDomains: (id: string, appId: string) => [...qk.project.apps(id), appId, 'domains'] as const,
     /** Volumes of one App (capability `volumes`). */
     appVolumes: (id: string, appId: string) => [...qk.project.apps(id), appId, 'volumes'] as const,
     /** Snapshots of one volume (capability `snapshots`). */

@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "Canal de e-mail",
-          "description": "Dê ao agente uma caixa de entrada no Resend: e-mails recebidos iniciam e continuam sessões, e o agente lê, responde e envia a partir da caixa. Use sua própria chave de API e domínio do Resend."
+          "description": "Dê ao agente uma caixa de entrada no Resend: e-mails recebidos iniciam e continuam sessões, e o agente lê, responde e envia a partir da caixa. Uma caixa Kortix com um clique, paga com créditos ao preço da Resend, ou sua própria conta Resend."
         },
         "channels": {
           "name": "Canais",
@@ -25992,6 +25992,7 @@
     "homeTitle": "Onde a caixa fica",
     "homeManaged": "Gerenciada pelo Kortix",
     "homeManagedHint": "Em {domain}. Nada a configurar.",
+    "managedPrice": "{inbox} por mês pela caixa, {email} por e-mail enviado ou recebido. Pago com créditos, ao preço da Resend.",
     "homeOwn": "Sua conta Resend",
     "homeOwnHint": "Sua chave, seus domínios.",
     "keyLabel": "Chave da API Resend",
@@ -26037,6 +26038,38 @@
     "linkApiKeys": "Criar uma chave de API",
     "linkReceiving": "Ativar recebimento",
     "linkInboxes": "Sobre o Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Domínios personalizados",
+    "description": "Publique {app} em um domínio que você possui.",
+    "settingsLabel": "Domínios personalizados",
+    "settingsManage": "Gerenciar domínios",
+    "addLabel": "Domínio",
+    "addPlaceholder": "app.example.com",
+    "add": "Adicionar domínio",
+    "addError": "Não foi possível adicionar o domínio. Tente novamente.",
+    "price": "Cada domínio ativo custa {credits} créditos a cada 30 dias. Até {max} domínios por App.",
+    "unavailable": "Os domínios personalizados não estão configurados nesta instalação do Kortix.",
+    "loadError": "Não foi possível carregar os domínios",
+    "loadErrorHint": "{app} continua respondendo no endereço do Kortix.",
+    "retry": "Tentar novamente",
+    "status": {
+      "pending": "Faltam registros DNS",
+      "connecting": "Conectando",
+      "active": "Ativo",
+      "failed": "Falhou"
+    },
+    "nextCharge": "próxima cobrança {date}",
+    "verify": "Verificar DNS",
+    "removeLabel": "Remover {hostname}",
+    "remove": "Remover",
+    "removeTitle": "Remover {hostname}?",
+    "removeDescription": "{app} para de responder em {hostname} na hora, e a cobrança para. Para usar o domínio de novo, adicione-o novamente.",
+    "removed": "Domínio removido",
+    "recordFound": "Encontrado",
+    "recordMissing": "Faltando",
+    "recordCopy": "Copiar valor {type}",
+    "rootHint": "Um domínio raiz (example.com) não aceita registro CNAME: use um registro ALIAS, ANAME ou CNAME achatado."
   },
   "emailInboxes": {
     "homeManaged": "Gerenciada pelo Kortix",

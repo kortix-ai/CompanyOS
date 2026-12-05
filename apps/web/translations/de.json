@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "E-Mail-Kanal",
-          "description": "Gib dem Agenten ein E-Mail-Postfach bei Resend: eingehende Mails starten und setzen Sessions fort, und der Agent liest, antwortet und sendet aus dem Postfach. Bring deinen eigenen Resend-API-Schlüssel und deine Domain mit."
+          "description": "Gib dem Agenten ein E-Mail-Postfach bei Resend: eingehende Mails starten und setzen Sessions fort, und der Agent liest, antwortet und sendet aus dem Postfach. Ein Kortix-Postfach mit einem Klick, bezahlt mit Credits zum Preis von Resend, oder dein eigenes Resend-Konto."
         },
         "channels": {
           "name": "Kanäle",
@@ -25992,6 +25992,7 @@
     "homeTitle": "Wo das Postfach liegt",
     "homeManaged": "Von Kortix verwaltet",
     "homeManagedHint": "Auf {domain}. Nichts einzurichten.",
+    "managedPrice": "{inbox} im Monat für das Postfach, {email} pro gesendeter oder empfangener E-Mail. Bezahlt mit Credits, zum Preis von Resend.",
     "homeOwn": "Dein Resend-Konto",
     "homeOwnHint": "Dein Schlüssel, deine Domains.",
     "keyLabel": "Resend-API-Schlüssel",
@@ -26037,6 +26038,38 @@
     "linkApiKeys": "API-Schlüssel erstellen",
     "linkReceiving": "Empfang aktivieren",
     "linkInboxes": "Über Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Eigene Domains",
+    "description": "{app} unter einer Domain bereitstellen, die dir gehört.",
+    "settingsLabel": "Eigene Domains",
+    "settingsManage": "Domains verwalten",
+    "addLabel": "Domain",
+    "addPlaceholder": "app.example.com",
+    "add": "Domain hinzufügen",
+    "addError": "Die Domain konnte nicht hinzugefügt werden. Versuche es erneut.",
+    "price": "Jede aktive Domain kostet {credits} Credits pro 30 Tage. Bis zu {max} Domains pro App.",
+    "unavailable": "Eigene Domains sind in dieser Kortix-Installation nicht eingerichtet.",
+    "loadError": "Die Domains konnten nicht geladen werden",
+    "loadErrorHint": "{app} bleibt unter seiner Kortix-Adresse erreichbar.",
+    "retry": "Erneut versuchen",
+    "status": {
+      "pending": "DNS-Einträge fehlen",
+      "connecting": "Wird verbunden",
+      "active": "Aktiv",
+      "failed": "Fehlgeschlagen"
+    },
+    "nextCharge": "nächste Abbuchung {date}",
+    "verify": "DNS prüfen",
+    "removeLabel": "{hostname} entfernen",
+    "remove": "Entfernen",
+    "removeTitle": "{hostname} entfernen?",
+    "removeDescription": "{app} antwortet sofort nicht mehr unter {hostname}, und die Abbuchung endet. Um die Domain wieder zu nutzen, füge sie erneut hinzu.",
+    "removed": "Domain entfernt",
+    "recordFound": "Gefunden",
+    "recordMissing": "Fehlt",
+    "recordCopy": "{type}-Wert kopieren",
+    "rootHint": "Eine Hauptdomain (example.com) kann keinen CNAME-Eintrag haben: Nutze einen ALIAS-, ANAME- oder abgeflachten CNAME-Eintrag."
   },
   "emailInboxes": {
     "homeManaged": "Von Kortix verwaltet",

@@ -38,7 +38,7 @@ function repo(devRef = 'refs/remotes/origin/dev') {
 }
 
 // 2026-12-04 #13708 merged migrations stamped in local time (UTC+05:30), ~5 h
-// ahead of the merge. The guard refuses a new migration >10 min ahead of UTC.
+// ahead of the merge. The guard refuses a new migration >5 min ahead of UTC.
 const NOW = String(Date.UTC(2026, 11, 4, 14, 0, 0) / 1000);
 
 describe('migration-order guard', () => {
@@ -128,17 +128,17 @@ describe('migration-order guard', () => {
   });
 
   describe('timestamp ahead of UTC', () => {
-    it('refuses a new migration dated 11 minutes ahead and names how far', () => {
+    it('refuses a new migration dated 6 minutes ahead and names how far', () => {
       const { add, push } = repo();
-      const r = push(add('20261204141100000_ahead.sql'), undefined, NOW);
+      const r = push(add('20261204140600000_ahead.sql'), undefined, NOW);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`${DIR}/20261204141100000_ahead.sql (0 h 11 min ahead)`);
+      expect(r.stderr).toContain(`${DIR}/20261204140600000_ahead.sql (0 h 6 min ahead)`);
       expect(r.stderr).toContain('date -u');
     });
 
-    it('allows a new migration dated 9 minutes ahead', () => {
+    it('allows a new migration dated 4 minutes ahead', () => {
       const { add, push } = repo();
-      expect(push(add('20261204140900000_ok.sql'), undefined, NOW).status).toBe(0);
+      expect(push(add('20261204140400000_ok.sql'), undefined, NOW).status).toBe(0);
     });
 
     it('refuses a migration stamped in local time, 5 h 30 min ahead', () => {
@@ -164,16 +164,16 @@ describe('migration-order guard', () => {
     // seconds term, and the exact slack boundary.
     const at = (iso: string) => String(Date.parse(iso) / 1000);
     const cases: [string, string, string, number][] = [
-      ['leap day, +599 s', '2028-02-29T12:00:00Z', '20280229120959000', 0],
-      ['leap day, +601 s', '2028-02-29T12:00:00Z', '20280229121001000', 1],
-      ['January, +601 s', '2027-01-01T00:00:00Z', '20270101001001000', 1],
-      ['January, +599 s', '2027-01-01T00:00:00Z', '20270101000959000', 0],
+      ['leap day, +299 s', '2028-02-29T12:00:00Z', '20280229120459000', 0],
+      ['leap day, +301 s', '2028-02-29T12:00:00Z', '20280229120501000', 1],
+      ['January, +301 s', '2027-01-01T00:00:00Z', '20270101000501000', 1],
+      ['January, +299 s', '2027-01-01T00:00:00Z', '20270101000459000', 0],
       ['February, +1 day', '2027-02-14T12:00:00Z', '20270215120000000', 1],
-      ['March after a leap day, +600 s', '2028-03-01T00:00:00Z', '20280301001000000', 0],
-      ['exactly +600 s', '2026-12-04T14:00:00Z', '20261204141000000', 0],
-      ['exactly +601 s', '2026-12-04T14:00:00Z', '20261204141001000', 1],
-      ['seconds in NOW and stamp, +600 s', '2026-12-04T14:00:59Z', '20261204141059000', 0],
-      ['+601 s with seconds in the stamp', '2026-12-04T14:00:59Z', '20261204141100000', 1],
+      ['March after a leap day, +300 s', '2028-03-01T00:00:00Z', '20280301000500000', 0],
+      ['exactly +300 s', '2026-12-04T14:00:00Z', '20261204140500000', 0],
+      ['exactly +301 s', '2026-12-04T14:00:00Z', '20261204140501000', 1],
+      ['seconds in NOW and stamp, +300 s', '2026-12-04T14:00:59Z', '20261204140559000', 0],
+      ['+301 s with seconds in the stamp', '2026-12-04T14:00:59Z', '20261204140600000', 1],
     ];
     for (const [name, nowIso, stamp, status] of cases) {
       it(`pinned clock: ${name}`, () => {
@@ -182,11 +182,11 @@ describe('migration-order guard', () => {
       });
     }
 
-    it('rounds the minutes up: +601 s prints 11 min, never 10 min', () => {
+    it('rounds the minutes up: +301 s prints 6 min, never 5 min', () => {
       const { add, push } = repo();
-      const r = push(add('20261204141001000_round.sql'), undefined, NOW);
-      expect(r.stderr).toContain('0 h 11 min ahead');
-      expect(r.stderr).not.toContain('10 min ahead');
+      const r = push(add('20261204140501000_round.sql'), undefined, NOW);
+      expect(r.stderr).toContain('0 h 6 min ahead');
+      expect(r.stderr).not.toContain('5 min ahead');
     });
 
     it('tells the developer to wait, not to re-stamp, while dev\'s newest is ahead of UTC', () => {

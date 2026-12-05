@@ -27,16 +27,19 @@
 # Both fetch origin dev first and check the commit as if it were pushed. The
 # contributing skill runs `--pr` before every merge that adds a migration.
 #
-# The guard also refuses a NEW migration whose timestamp is more than 10 minutes
+# The guard also refuses a NEW migration whose timestamp is more than 5 minutes
 # ahead of the current UTC time. On 2026-12-04 #13708 merged three migrations
 # stamped in local time (UTC+05:30), about 5 h ahead of the merge. Until that
 # time every later migration had to sort after them, and a fresh `date -u`
 # timestamp could not. Date a migration from `date -u` or `pnpm migrate:create`,
 # never from local time. MIGRATION_ORDER_NOW (epoch seconds) overrides "now"
-# for tests.
+# for tests. On 2026-12-05 #13788 merged a stamp 55 min ahead of UTC all the same:
+# the author met no check before the push. pre-commit now runs the future-date
+# check alone on the staged migrations:
+#   sh scripts/check-migration-order.sh --staged
 #
 # Usage: pre-push stdin ("<local ref> <local sha> <remote ref> <remote sha>"),
-# or --head <rev>, or --pr <number>.
+# or --head <rev>, or --pr <number>, or --staged (future-date check only).
 set -e
 # Byte-wise character ranges: [A-Za-z0-9] must not match accented letters.
 LC_ALL=C
@@ -44,6 +47,8 @@ export LC_ALL
 
 zero=0000000000000000000000000000000000000000
 dir=packages/db/migrations
+staged=""
+if [ "${1:-}" = --staged ]; then staged=1; fi
 case "${1:-}" in
   --pr|--head)
     [ -n "${2:-}" ] || { echo "migration-order: $1 needs a value" >&2; exit 2; }
@@ -81,7 +86,7 @@ if [ -z "$base" ]; then
 fi
 
 now=${MIGRATION_ORDER_NOW:-$(date -u +%s)}
-slack=600
+slack=300
 
 # Seconds the 17-digit UTC stamp $1 is ahead of $now (negative: in the past).
 # Days-from-civil in POSIX awk: BSD and GNU date take different flags to parse a
@@ -131,19 +136,27 @@ valid_name() {
 
 # "<kind> <seconds ahead> <file>" per offending new migration, number first. A file that
 # origin/dev already has is never new, so it is never listed.
-found=$(while read -r _ local_sha remote_ref _; do
-  [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
-  [ "$remote_ref" != refs/heads/dev ] || continue
-  git -c core.quotePath=true diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
-    "$dir/*.sql" "$dir/*.concurrent.ts"
-done | sort -u | while IFS= read -r f; do
+new_files() {
+  if [ -n "$staged" ]; then
+    git -c core.quotePath=true diff --cached --no-renames --diff-filter=A --name-only -- \
+      "$dir/*.sql" "$dir/*.concurrent.ts"
+    return
+  fi
+  while read -r _ local_sha remote_ref _; do
+    [ -n "$local_sha" ] && [ "$local_sha" != "$zero" ] || continue
+    [ "$remote_ref" != refs/heads/dev ] || continue
+    git -c core.quotePath=true diff --no-renames --diff-filter=A --name-only "$base...$local_sha" -- \
+      "$dir/*.sql" "$dir/*.concurrent.ts"
+  done
+}
+found=$(new_files | sort -u | while IFS= read -r f; do
   valid_name "$f" || { printf 'invalid 0 %s\n' "$f"; continue; }
   # origin/dev already runs this exact file (migrations are immutable): a
   # stage-fix branch that cherry-picks a dev fix onto staging adds nothing new.
   git cat-file -e "$base:$f" 2>/dev/null && continue
   ts=$(basename "$f" | sed -En 's#^([0-9]{17})_.*#\1#p')
   [ -n "$ts" ] || continue
-  [ "$ts" -gt "$base_max" ] || printf 'order 0 %s\n' "$f"
+  [ -n "$staged" ] || [ "$ts" -gt "$base_max" ] || printf 'order 0 %s\n' "$f"
   ahead=$(ahead_of_now "$ts" 2>/dev/null || true)
   is_int "$ahead" || { printf 'error 0 %s\n' "$f"; continue; }
   [ "$ahead" -le "$slack" ] || printf 'future %s %s\n' "$ahead" "$f"
@@ -171,7 +184,7 @@ if [ -n "$out" ]; then
   status=1
 fi
 if [ -n "$future" ]; then
-  echo "migration-order: these new migrations are dated more than 10 minutes ahead of the current UTC time:" >&2
+  echo "migration-order: these new migrations are dated more than 5 minutes ahead of the current UTC time (now $(date -u -r "$now" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)):" >&2
   # Minutes round up: 601 s prints "11 min", never "10 min" under this header.
   printf '%s\n' "$future" | while read -r secs f; do
     is_int "$secs" || continue

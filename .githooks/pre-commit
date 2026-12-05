@@ -142,6 +142,12 @@ if git diff --cached --name-only | grep -qE '^(packages/ui/src/.+\.(ts|tsx|css)|
   fi
 fi
 
+# A new migration dated more than 5 minutes ahead of UTC blocks every branch with
+# an earlier migration (2026-12-05). Reads the staged files; writes nothing.
+if git diff --cached --name-only --diff-filter=A | grep -qE '^packages/db/migrations/.+\.(sql|concurrent\.ts)$'; then
+  sh "$(cd "$(dirname "$0")/.." && pwd)/scripts/check-migration-order.sh" --staged
+fi
+
 # A `pnpm worktree` checkout commits only on its own branch (AGENTS.md).
 sh "$(cd "$(dirname "$0")/.." && pwd)/scripts/check-worktree-branch.sh"
 

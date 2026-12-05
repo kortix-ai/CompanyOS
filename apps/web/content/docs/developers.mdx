@@ -3899,13 +3899,15 @@ Account limits answer `402` or `429`: see
 ### Custom domains
 
 An App answers on a domain you own, such as `app.acme.com`, next to its
-Kortix URL. Every App that Kortix deploys can hold up to 5 domains. An
-external App holds none: it is hosted elsewhere.
+Kortix URL. Every App that Kortix deploys can hold up to 5 domains, and an
+account up to 20 across its Apps. An external App holds none: it is hosted
+elsewhere.
 
 **Price.** Each active domain costs 30 credits per 30 days. The first charge
 comes when the domain first serves HTTPS, then one every 30 days. A domain
-that is not active yet costs nothing. Removing a domain stops its charge.
-Kortix connects a domain only for an account that can pay. A renewal the
+that is not active yet costs nothing. Removing a domain stops its charge and
+its traffic at once. Until Kortix has taken it off its edge, usually within
+seconds, no other App can add it. Kortix connects a domain only for an account that can pay. A renewal the
 account cannot pay disconnects the domain and marks it `failed`. After you add
 credits, **Check DNS** connects it again.
 
@@ -3922,7 +3924,9 @@ credits, **Check DNS** connects it again.
 
 3. Kortix checks DNS every 2 minutes. Click **Check DNS**, or run
    `kortix apps domains verify <app> app.acme.com --wait` to wait until the
-   domain is active (up to 10 minutes by default).
+   domain is active (up to 10 minutes by default). A domain checked in the
+   last 10 seconds, and every check past 12 a minute in one account, answers
+   the last check.
 
 A root domain (`acme.com`) cannot hold a CNAME record. Use your DNS
 provider's ALIAS, ANAME or CNAME flattening, pointed at the same value. When
@@ -3956,7 +3960,8 @@ A hostname belongs to one App at a time. Refusals:
 | `app_domain_invalid` | 400 | Not a public domain name |
 | `app_domain_reserved` | 400 | A name of this Kortix deployment, such as `*.apps.kortix.com` |
 | `app_domain_taken` | 409 | Another App proved this domain first and holds it. Remove it there first |
-| `app_domain_limit` | 409 | The App already holds 5 domains |
+| `app_domain_limit` | 409 | The App already holds 5 domains, or the account 20 |
+| `app_domain_removing` | 409 | This App is still removing the domain. Add it again in a few minutes |
 | `app_domains_unavailable` | 503 | This deployment cannot serve custom domains |
 
 **Agents.** An agent with `project.app.write` connects a domain with the same
@@ -3967,7 +3972,9 @@ first. Kortix does not sell domains.
 
 **Self-hosting.** Caddy serves a connected domain with on-demand TLS. Before
 it requests a certificate, it asks the API whether the domain is connected
-(`/v1/apps/edge/tls-check`). The CNAME target is `cname.<Apps base domain>`,
+(`/v1/edge/tls-check`). The API answers from a list of connected domains that
+it reloads at most every 2 s, so names pointed at the box by a stranger neither
+load its database nor delay a real certificate. The CNAME target is `cname.<Apps base domain>`,
 which the Apps wildcard DNS record already resolves. Set
 `KORTIX_APPS_DOMAINS_CNAME_TARGET` to use another name.
 

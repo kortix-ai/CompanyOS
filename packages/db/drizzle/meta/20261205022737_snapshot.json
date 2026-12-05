@@ -1,5 +1,5 @@
 {
-  "id": "51aa64fd-8fab-461c-9c82-e2dd7fcccce2",
+  "id": "86171bd5-bb96-4c54-ba26-d6a883a54c21",
   "prevId": "9d4721d8-16a4-4b51-a8e0-5d72413af721",
   "version": "7",
   "dialect": "postgresql",
@@ -3807,6 +3807,12 @@
         },
         "next_charge_at": {
           "name": "next_charge_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "removed_at": {
+          "name": "removed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

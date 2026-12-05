@@ -15,7 +15,8 @@
 import { normalizeCustomHostname } from './domain-hostname';
 import { customDomainServes } from './domain-lookup';
 import { resolveAppHost } from './hostnames';
-import { loadPublicAppState } from './public-proxy';
+import { listServedRouteKeys } from './public-proxy';
+import { createSnapshotSet } from '../shared/snapshot-set';
 
 /** Whether an App with this immutable route key exists and is servable. */
 export type AppExistsCheck = (routeKey: string) => Promise<boolean>;
@@ -25,13 +26,14 @@ export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
 
 const defaultCustomDomain: CustomDomainCheck = customDomainServes;
 
-export const defaultAppExists: AppExistsCheck = async (routeKey) => {
-  // loadPublicAppState returns null when no App row matches the route key —
-  // not a host to issue a certificate for. A deployed-but-cold App still
-  // returns a row, so its certificate is minted for the cold-start page too.
-  const state = await loadPublicAppState(routeKey);
-  return state !== null;
-};
+/**
+ * Whether an App with this route key is served: not deleted, in an active
+ * workspace. A deployed-but-cold App counts, so its certificate is minted for
+ * the cold-start page too. Read from a snapshot (shared/snapshot-set.ts), so a
+ * flood of made-up App hosts costs one query per 2 s.
+ */
+// replica-local: the route keys of served Apps, at most 2 s old.
+const defaultAppExists: AppExistsCheck = createSnapshotSet(listServedRouteKeys);
 
 /**
  * The HTTP status the on-demand-TLS `ask` answers with for `domain`:

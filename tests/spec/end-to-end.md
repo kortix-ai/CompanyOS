@@ -2122,7 +2122,9 @@ App can add the same pending domain (exit 0), and `remove` needs `--yes`. A new 
 (TXT found → `connecting`, served, and the hostname held: the first proven
 claim wins and another App's add or check is refused; certificate issued →
 `active`, 30 credits per 30 days, a renewal the account cannot pay → `failed`,
-off the edge; DNS missing 14 days or edge refusal → `failed`, off the edge) is
+off the edge; DNS missing 14 days or edge refusal → `failed`, off the edge;
+a removal the edge does not answer stops serving and billing at once and the
+worker finishes it; 20 domains per account) is
 `apps/api/src/apps/domains.integration.test.ts`: the local profile changes no
 public DNS.
 

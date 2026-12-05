@@ -84,8 +84,8 @@ export async function listAppDomains(projectId: string, appId: string): Promise<
  * Returns the domain, `pending` with the records to add; the same hostname on
  * the same App returns the existing domain. Refusals (`ApiError.code`):
  * `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken` (proven by another
- * App), `app_domain_limit`, `app_domains_unavailable`, and a 402 when the
- * account has no credits.
+ * App), `app_domain_limit` (5 per App, 20 per account), `app_domain_removing`,
+ * `app_domains_unavailable`, and a 402 when the account has no credits.
  */
 export async function addAppDomain(projectId: string, appId: string, hostname: string): Promise<AppDomain> {
   return unwrap(

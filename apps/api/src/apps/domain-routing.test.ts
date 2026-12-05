@@ -23,6 +23,7 @@ mock.module('./domain-lookup', () => ({
 
 const { appEdgeSignature, resolveServedAppRequest } = await import('./public-proxy-edge');
 const { customDomainTlsCheckStatus } = await import('./edge');
+const { ownDomainHost } = await import('./public-proxy-headers');
 
 afterEach(() => {
   lookups.length = 0;
@@ -85,6 +86,15 @@ describe('which App a request on a custom domain is for', () => {
     const { request, url } = await fromWorker('dev-store-aaaaaaaaaaaaaaaa.apps.kortix.com');
     expect((await resolveServedAppRequest(request, url))?.routeKey).toBe('aaaaaaaaaaaaaaaa');
     expect(lookups).toEqual([]);
+  });
+});
+
+describe('whose framing rule a response gets', () => {
+  // Every path that proxies to an App (the main one, the bindings mount) reads
+  // this from the host the request came in on, so none can forget it.
+  test("a custom domain is the owner's: it never gets the *.kortix.com framing rule", () => {
+    expect(ownDomainHost('app.shop.example')).toBe(true);
+    expect(ownDomainHost('dev-store-cccccccccccccccc.apps.kortix.com')).toBe(false);
   });
 });
 

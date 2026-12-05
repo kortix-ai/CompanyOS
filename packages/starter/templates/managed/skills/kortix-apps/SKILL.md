@@ -242,7 +242,8 @@ kortix apps access-link <app> --json      # a 5-minute signed browser link
 
 ## Custom domains
 
-An App answers on a domain the user owns (`app.acme.com`), up to 5 per App.
+An App answers on a domain the user owns (`app.acme.com`), up to 5 per App
+and 20 per account.
 External Apps have none. Connect one only when the user asks for it.
 
 ```bash

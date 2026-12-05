@@ -125,6 +125,35 @@ describe('Cloudflare for SaaS edge', () => {
   });
 });
 
+describe('the shared API token', () => {
+  test('at most 4 Cloudflare calls run at once in a process; the rest wait their turn', async () => {
+    let running = 0;
+    let most = 0;
+    const waiting: Array<() => void> = [];
+    const fetchImpl = (async () => {
+      running++;
+      most = Math.max(most, running);
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      running--;
+      return Response.json({
+        success: true, errors: [], result: { id: 'ch-1', hostname: 'app.shop.example', status: 'active', ssl: { status: 'active' } },
+      });
+    }) as unknown as typeof fetch;
+    // Two edges, as two requests build them: they share one budget of calls.
+    const settings = { apiToken: 'token-1', zoneId: 'zone-1', worker: 'kortix-apps-domains', environment: 'dev', fetchImpl };
+    const edges = [cloudflareDomainEdge(settings), cloudflareDomainEdge(settings)];
+    const all = Promise.all(Array.from({ length: 10 }, (_, i) => edges[i % 2]!.status('app.shop.example', 'ch-1')));
+    const yieldTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    for (let round = 0; round < 10; round++) {
+      await yieldTurn();
+      expect(running).toBeLessThanOrEqual(4);
+      waiting.splice(0).forEach((release) => release());
+    }
+    expect((await all).every((state) => state.state === 'active')).toBe(true);
+    expect(most).toBe(4);
+  });
+});
+
 describe('custom hostname state', () => {
   const state = (status: string, ssl: string, extra: Record<string, unknown> = {}) =>
     customHostnameState({ id: 'ch', hostname: 'app.shop.example', status, ssl: { status: ssl }, ...extra });

@@ -7,14 +7,16 @@
  * the wallet are recorded fakes; the table and every query are real.
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { accounts, appDomains, apps, projects } from '@kortix/db';
+import { accounts, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
 import { eq, inArray } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 
 const { db } = await import('../shared/db');
 const domains = await import('./domains');
-const { customDomainRouteKey, forgetCustomDomain } = await import('./domain-lookup');
+const { customDomainRouteKey, customDomainServes, forgetCustomDomain } = await import('./domain-lookup');
+const { listServedRouteKeys } = await import('./public-proxy');
+const { listLiveSandboxHostLabels } = await import('../sandbox-proxy/backend');
 const { domainCnameTarget } = await import('./domain-edge');
 type DomainEdge = import('./domain-edge').DomainEdge;
 type EdgeHostnameState = import('./domain-edge').EdgeHostnameState;
@@ -40,6 +42,8 @@ const dns: DnsLookup = {
 
 /** The edge: which hostnames it holds and what it says about each. */
 const held = new Map<string, EdgeHostnameState>();
+/** The edge does not answer a detach. */
+let edgeDown = false;
 const edgeCalls: string[] = [];
 const edge: DomainEdge = {
   kind: 'cloudflare',
@@ -50,6 +54,7 @@ const edge: DomainEdge = {
   },
   status: async (hostname) => held.get(hostname) ?? { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' },
   detach: async (hostname) => {
+    if (edgeDown) throw new Error('Cloudflare did not answer');
     edgeCalls.push(`detach ${hostname}`);
     held.delete(hostname);
   },
@@ -82,6 +87,7 @@ beforeEach(async () => {
   edgeCalls.length = 0;
   charges.length = 0;
   walletDown = false;
+  edgeDown = false;
   unfunded = null;
   await db.insert(accounts).values({ accountId: ACCOUNT_ID, name: 'custom domains test' });
   await db.insert(projects).values({
@@ -279,6 +285,79 @@ describe('one hostname, several claims', () => {
     expect((await domains.runAppDomainsTick(at(0), deps(at(0)))).removed).toBe(1);
     expect(edgeCalls).not.toContain('detach app.shop.example');
     expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+  });
+});
+
+describe('removing a domain', () => {
+  test('a removal the edge cannot finish stops serving and billing at once; the worker finishes it, and only then is the hostname free', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    cnames.set('app.shop.example', domainCnameTarget()!);
+    held.set('app.shop.example', { state: 'active' });
+    const active = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(active.status).toBe('active');
+    charges.length = 0;
+
+    edgeDown = true;
+    await domains.requestAppDomainRemoval(active, edge);
+    expect(await serves('app.shop.example')).toBeNull();
+    expect(await domains.listAppDomains(APP_ID)).toEqual([]);
+    expect(await domains.findAppDomain(APP_ID, row.domainId)).toBeNull();
+    expect(await domains.chargeDueAppDomains(at(31), charge, { edge, funded })).toBe(0);
+    // It keeps its hostname until the edge lets it go: no App can take it yet.
+    await expect(add('app.shop.example', OTHER_APP_ID)).rejects.toMatchObject({ code: 'app_domain_taken' });
+    await expect(add('app.shop.example')).rejects.toMatchObject({ code: 'app_domain_removing' });
+
+    edgeDown = false;
+    expect((await domains.runAppDomainsTick(at(31), deps(at(31)))).removed).toBe(1);
+    expect(edgeCalls).toContain('detach app.shop.example');
+    expect(charges).toEqual([]);
+    expect((await add('app.shop.example', OTHER_APP_ID)).created).toBe(true);
+  });
+
+  test('an account holds at most 20 custom domains across its Apps; a removed one does not count', async () => {
+    await db.insert(appDomains).values(Array.from({ length: 20 }, (_, i) => ({
+      appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: `d${i}.shop.example`, verificationToken: `t${i}`,
+    })));
+    await expect(add('app.shop.example')).rejects.toMatchObject({ code: 'app_domain_limit' });
+    await db.update(appDomains).set({ removedAt: at(0) }).where(eq(appDomains.hostname, 'd0.shop.example'));
+    expect((await add('app.shop.example')).created).toBe(true);
+  });
+
+  test('an account gets 12 checks a minute that a person or agent asks for; past that a domain answers as last checked', async () => {
+    const rows = await db.insert(appDomains).values(Array.from({ length: 13 }, (_, i) => ({
+      appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: `c${i}.shop.example`, verificationToken: `t${i}`,
+    }))).returning();
+    const results = [];
+    for (const row of rows) results.push(await domains.checkAppDomainNow(row, deps(at(0))));
+    expect(results.slice(0, 12).every((result) => result.lastCheckedAt !== null)).toBe(true);
+    expect(results[12]!.lastCheckedAt).toBeNull();
+  });
+});
+
+describe('what the on-demand TLS gate reads', () => {
+  test('served Apps, live sandboxes and serving custom domains, each from one query', async () => {
+    expect(await listServedRouteKeys()).toEqual(expect.arrayContaining([ROUTE_KEY, 'dddddddddddd0004']));
+    await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
+    expect(await listServedRouteKeys()).not.toContain('dddddddddddd0004');
+
+    // A sandbox with an identity can never be deleted (a database trigger), and
+    // every DB suite file has its own database: these rows stay, on their own ids.
+    const sandbox = { accountId: '00000000-0000-4000-a000-00000000d0a0', projectId: '00000000-0000-4000-a000-00000000d0a0' };
+    await db.insert(sessionSandboxes).values([
+      { ...sandbox, sandboxId: '00000000-0000-4000-a000-00000000d0a1', sessionId: 'tls-gate-sandbox-1', externalId: 'SBX_01Live', status: 'stopped' },
+      { ...sandbox, sandboxId: '00000000-0000-4000-a000-00000000d0a2', sessionId: 'tls-gate-sandbox-2', externalId: 'sbx_01gone', status: 'archived' },
+    ]).onConflictDoNothing();
+    const labels = await listLiveSandboxHostLabels();
+    expect(labels).toContain('sbx-01live');
+    expect(labels).not.toContain('sbx-01gone');
+
+    // The first read of the custom-domain snapshot in this process loads it
+    // now. A miss would wait for the next load (shared/snapshot-set.test.ts).
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(await customDomainServes('app.shop.example')).toBe(true);
   });
 });
 

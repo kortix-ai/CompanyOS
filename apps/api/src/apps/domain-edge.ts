@@ -51,6 +51,30 @@ export interface DomainEdge {
 
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 const CLOUDFLARE_TIMEOUT_MS = 15_000;
+/** Cloudflare calls one process runs at once. Every account shares the deployment's one API token. */
+const CLOUDFLARE_CONCURRENCY = 4;
+
+/** At most `limit` calls of `run` at once; the rest wait their turn, first come first served. */
+function concurrencyLimit(limit: number) {
+  let running = 0;
+  // replica-local: the callers waiting for a slot in this process.
+  const waiting: Array<() => void> = [];
+  return async function run<T>(work: () => Promise<T>): Promise<T> {
+    // A slot that frees passes straight to the next waiting caller.
+    if (running < limit) running++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await work();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+
+// replica-local: one budget of Cloudflare calls per process, for every edge it builds.
+const cloudflareSlot = concurrencyLimit(CLOUDFLARE_CONCURRENCY);
 /** Cloudflare's error code for a custom hostname that already exists on the zone. */
 const DUPLICATE_CUSTOM_HOSTNAME = 1406;
 const SSL_SETTINGS = { method: 'http', type: 'dv', settings: { min_tls_version: '1.2' } } as const;
@@ -94,14 +118,14 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
   async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
     try {
-      response = await fetchImpl(url, {
+      response = await cloudflareSlot(() => fetchImpl(url, {
         ...init,
         headers: {
           authorization: `Bearer ${settings.apiToken}`,
           ...(typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}),
         },
         signal: AbortSignal.timeout(CLOUDFLARE_TIMEOUT_MS),
-      });
+      }));
     } catch (error) {
       throw new DomainEdgeError('app_domain_edge_unavailable', `Cloudflare did not answer: ${error instanceof Error ? error.message : String(error)}`);
     }

@@ -1,6 +1,7 @@
 import { APP_EDGE_HEADERS } from '../shared/edge-signature';
 import { isKortixToken } from '../shared/crypto';
 import { appAccessCookieName } from './access';
+import { resolveAppHost } from './hostnames';
 import { APP_AUTHORIZATION_HEADER, type AppViewerHeaders } from './public-proxy-access';
 import { appFrameAncestors } from './public-proxy-status';
 import { APP_VIEWER_HEADER, APP_VIEWER_TOKEN_HEADER } from './viewer';
@@ -86,6 +87,15 @@ export const APP_EDGE_CACHEABLE_HEADER = 'x-kortix-edge-cacheable';
 
 /** Only the App's own origin may frame it: the rule on an owner's domain when the App sets none. */
 const OWN_ORIGIN_FRAMING = "frame-ancestors 'self'";
+
+/**
+ * Whether a request came in on its owner's own domain: any host that is not
+ * one of Kortix's App hosts. There the App's framing policy stands, and the
+ * `*.kortix.com` framing rule of Kortix hosts never applies.
+ */
+export function ownDomainHost(publicHost: string): boolean {
+  return resolveAppHost(publicHost) === null;
+}
 
 /**
  * Preserve App security policy while allowing the Kortix preview browser to

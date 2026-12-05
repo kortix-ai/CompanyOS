@@ -6452,6 +6452,9 @@ export const appDomains = kortixSchema.table(
     activatedAt: timestamp('activated_at', { withTimezone: true }),
     chargedPeriods: integer('charged_periods').default(0).notNull(),
     nextChargeAt: timestamp('next_charge_at', { withTimezone: true }),
+    // Set when the domain is removed: it stops serving and billing at once, and
+    // keeps its hostname until the worker has taken it off the edge and deleted it.
+    removedAt: timestamp('removed_at', { withTimezone: true }),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

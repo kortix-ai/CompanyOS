@@ -490,7 +490,7 @@ const checked = await apps.domains.verify(site.app_id, added.domain_id); // chec
 await apps.domains.remove(site.app_id, added.domain_id);              // stops serving and stops the charge
 ```
 
-A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken`, `app_domain_limit` or `app_domains_unavailable`.
+A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken`, `app_domain_limit` (5 per App, 20 per account), `app_domain_removing` (the App is still removing it) or `app_domains_unavailable`.
 
 `@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots`, and `useAppDomains`.
 

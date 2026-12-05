@@ -98,6 +98,16 @@ prefix, so the script that holds the route decides which API gets the request.
 It signs the request with that environment's edge secret. Its config lists no
 routes: `wrangler deploy` would replace the routes the API created.
 
+Capacity. A zone holds a fixed number of Worker routes (1,000 in Cloudflare's
+published Workers limits), shared by every environment. Each domain that holds
+its hostname (`connecting` or `active`) takes one. An account holds at most 20
+domains (`MAX_DOMAINS_PER_ACCOUNT`), so one account cannot fill the pool. When
+the zone is full, route creation fails and the domain's `message` shows
+Cloudflare's refusal: ask Cloudflare for a higher limit. Every account shares
+one API token, so each API process runs at most 4 Cloudflare calls at once, and
+an account gets 12 add or verify checks a minute (past that, a domain answers
+its last check).
+
 One-time setup per zone:
 
 1. Enable Cloudflare for SaaS on the zone (SSL/TLS > Custom Hostnames).

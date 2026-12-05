@@ -12,7 +12,7 @@ import { authorizeAppRequest, authorizeServiceRequest, resolveAppViewerUserId, b
 import { resolveServedAppRequest, verifyAppEdgeRequest } from './public-proxy-edge';
 import { appPublicStatusResponse, publicDeploymentStatus, appPublicUnavailableResponse, appProviderStoppedResponse, appColdStartUpstreamResponse } from './public-proxy-status';
 import { loadPublicAppState, loadPublicApp, ensureAppRuntimeRunning, appRuntimeNeedsWake, releaseServes } from './public-proxy-runtime';
-import { appUpstreamHeaders, appPublicResponseHeaders, kortixPageOnOwnDomain } from './public-proxy-headers';
+import { appUpstreamHeaders, appPublicResponseHeaders, kortixPageOnOwnDomain, ownDomainHost } from './public-proxy-headers';
 import { serveStaticDeployment } from './static-site';
 import { APP_API_PROXY_PREFIX, appApiProxyResponse } from './public-proxy-api';
 const ACTIVITY_LEASE_MS = 60_000;
@@ -156,7 +156,7 @@ async function routeAppPublicRequest(
       console.warn(`[apps] runtime refresh queue failed for ${state.app.appId}:`, error);
     });
   }
-  return proxyRunningApp(request, url, matched.publicHost, viewer, loaded, hosting, coldStart, servicePort, { ownDomain });
+  return proxyRunningApp(request, url, matched.publicHost, viewer, loaded, hosting, coldStart, servicePort);
 }
 
 export async function proxyRunningApp(
@@ -168,9 +168,9 @@ export async function proxyRunningApp(
   hosting: AppHostingProvider,
   coldStart: boolean,
   servicePort?: number,
-  options: { ownDomain?: boolean } = {},
 ): Promise<Response> {
-  const ownDomain = options.ownDomain === true;
+  // Read from the host itself, so every caller (the bindings mount too) gets it.
+  const ownDomain = ownDomainHost(publicHost);
   const page = (response: Response) => (ownDomain ? kortixPageOnOwnDomain(response) : response);
   let runtime: typeof loaded.runtime;
   try {

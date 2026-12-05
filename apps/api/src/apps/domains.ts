@@ -38,6 +38,7 @@ import { logger } from '../lib/logger';
 import { creditGateExemptEnv } from '../router/services/credit-gate-env';
 import { db } from '../shared/db';
 import { isUniqueViolation as uniqueViolation } from '../shared/postgres-errors';
+import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { type DnsLookup, dohDnsLookup, ownershipProven, ownershipRecord, pointsAtTarget } from './domain-dns';
 import { type DomainEdge, DomainEdgeError, domainCnameTarget, domainEdge } from './domain-edge';
 import { normalizeCustomHostname } from './domain-hostname';
@@ -45,6 +46,15 @@ import { forgetCustomDomain, SERVING_DOMAIN_STATUSES } from './domain-lookup';
 import { AppAccountUnfundedError, assertAppAccountFunded } from './limits';
 
 export const MAX_DOMAINS_PER_APP = 5;
+/** Each domain that holds its hostname takes one route of the zone's shared pool (domain-edge.ts). */
+export const MAX_DOMAINS_PER_ACCOUNT = 20;
+/**
+ * Checks a person or agent asks for (add, verify) per account per minute. A
+ * check can call Cloudflare, and the deployment has one API token for every
+ * account. Past this, a domain answers as last checked; the worker still
+ * checks it every 2 minutes.
+ */
+const USER_CHECKS_PER_ACCOUNT = { limit: 12, windowMs: 60_000 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DOMAIN_CHARGE_PERIOD_MS = 30 * DAY_MS;
 /** A domain checked this recently answers its stored state: DNS and the edge are not asked again. */
@@ -130,12 +140,14 @@ function defaultMessage(row: AppDomainRow): string | null {
 /* ─── Reads ─────────────────────────────────────────────────────────────── */
 
 export async function listAppDomains(appId: string): Promise<AppDomainRow[]> {
-  return db.select().from(appDomains).where(eq(appDomains.appId, appId)).orderBy(asc(appDomains.createdAt));
+  return db.select().from(appDomains)
+    .where(and(eq(appDomains.appId, appId), isNull(appDomains.removedAt)))
+    .orderBy(asc(appDomains.createdAt));
 }
 
 export async function findAppDomain(appId: string, domainId: string): Promise<AppDomainRow | null> {
   const [row] = await db.select().from(appDomains)
-    .where(and(eq(appDomains.appId, appId), eq(appDomains.domainId, domainId)))
+    .where(and(eq(appDomains.appId, appId), eq(appDomains.domainId, domainId), isNull(appDomains.removedAt)))
     .limit(1);
   return row ?? null;
 }
@@ -146,7 +158,7 @@ export async function activeDomainsByApp(appIds: string[]): Promise<Map<string, 
   if (appIds.length === 0) return out;
   const rows = await db.select({ appId: appDomains.appId, hostname: appDomains.hostname })
     .from(appDomains)
-    .where(and(inArray(appDomains.appId, appIds), eq(appDomains.status, 'active')))
+    .where(and(inArray(appDomains.appId, appIds), eq(appDomains.status, 'active'), isNull(appDomains.removedAt)))
     .orderBy(asc(appDomains.createdAt));
   for (const row of rows) out.set(row.appId, [...(out.get(row.appId) ?? []), row.hostname]);
   return out;
@@ -179,14 +191,23 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
 
   const claims = await db.select().from(appDomains).where(eq(appDomains.hostname, hostname));
   const own = claims.find((claim) => claim.appId === input.app.appId);
+  if (own?.removedAt) {
+    throw new AppDomainError('app_domain_removing', `${hostname} is being removed from this App. Add it again in a few minutes.`, 409);
+  }
   if (own) return { row: own, created: false };
   // Only a proven domain holds its hostname; another App's unproven claim does not.
   if (claims.some((claim) => held(claim.status))) {
     throw new AppDomainError('app_domain_taken', `${hostname} is already connected to another App. Remove it there first.`, 409);
   }
-  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(appDomains).where(eq(appDomains.appId, input.app.appId));
-  if (count >= MAX_DOMAINS_PER_APP) {
+  const [counts] = await db.select({
+    app: sql<number>`count(*) filter (where ${appDomains.appId} = ${input.app.appId})::int`,
+    account: sql<number>`count(*)::int`,
+  }).from(appDomains).where(and(eq(appDomains.accountId, input.app.accountId), isNull(appDomains.removedAt)));
+  if ((counts?.app ?? 0) >= MAX_DOMAINS_PER_APP) {
     throw new AppDomainError('app_domain_limit', `An App has at most ${MAX_DOMAINS_PER_APP} custom domains. Remove one first.`, 409);
+  }
+  if ((counts?.account ?? 0) >= MAX_DOMAINS_PER_ACCOUNT) {
+    throw new AppDomainError('app_domain_limit', `An account has at most ${MAX_DOMAINS_PER_ACCOUNT} custom domains across its Apps. Remove one first.`, 409);
   }
   try {
     const [row] = await db.insert(appDomains).values({
@@ -269,7 +290,8 @@ export interface DomainCheckDeps {
  */
 export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = {}, force = false): Promise<AppDomainRow> {
   const now = deps.now ?? new Date();
-  if (!force && row.lastCheckedAt && now.getTime() - row.lastCheckedAt.getTime() < RECHECK_AFTER_MS) return row;
+  if (row.removedAt) return row;
+  if (!force && checkedRecently(row, now)) return row;
   const edge = deps.edge === undefined ? domainEdge() : deps.edge;
   if (!edge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
   const dns = deps.dns ?? dohDnsLookup();
@@ -436,7 +458,12 @@ export async function chargeDueAppDomains(
   // One funding check per account per pass, however many domains it has.
   const verdicts = new Map<string, Promise<string | null>>();
   const due = await db.select().from(appDomains)
-    .where(and(eq(appDomains.status, 'active'), isNotNull(appDomains.nextChargeAt), lte(appDomains.nextChargeAt, now)))
+    .where(and(
+      eq(appDomains.status, 'active'),
+      isNull(appDomains.removedAt),
+      isNotNull(appDomains.nextChargeAt),
+      lte(appDomains.nextChargeAt, now),
+    ))
     .limit(500);
   let charged = 0;
   for (const row of due) {
@@ -484,7 +511,44 @@ async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainE
   logger.warn('[app-domains] domain disconnected: its account cannot pay', { domainId: row.domainId });
 }
 
+const checkedRecently = (row: AppDomainRow, now: Date) =>
+  row.lastCheckedAt !== null && now.getTime() - row.lastCheckedAt.getTime() < RECHECK_AFTER_MS;
+
+// replica-local: each process gives an account its own budget of asked-for checks.
+const userChecks = new TokenBucketRateLimiter('app_domain_checks');
+
+/**
+ * A check a person or agent asked for (add, verify). It spends the account's
+ * budget, so one account cannot use up the Cloudflare token every account
+ * shares. Past the budget, or within 10 s of the last check, the domain
+ * answers as last checked.
+ */
+export async function checkAppDomainNow(row: AppDomainRow, deps: DomainCheckDeps = {}): Promise<AppDomainRow> {
+  if (row.removedAt || checkedRecently(row, deps.now ?? new Date())) return row;
+  if (!userChecks.check(row.accountId, USER_CHECKS_PER_ACCOUNT).allowed) return row;
+  return checkAppDomain(row, deps);
+}
+
 /* ─── Remove ────────────────────────────────────────────────────────────── */
+
+/**
+ * Remove a domain: it stops serving and billing at once, then leaves the edge.
+ * When the edge does not answer, the row stays marked removed and keeps its
+ * hostname, so no other App can take it, until the worker's next tick
+ * finishes the detach.
+ */
+export async function requestAppDomainRemoval(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
+  const now = new Date();
+  await db.update(appDomains)
+    .set({ removedAt: now, nextChargeAt: null, updatedAt: now })
+    .where(and(eq(appDomains.domainId, row.domainId), isNull(appDomains.removedAt)));
+  forgetCustomDomain(row.hostname);
+  try {
+    await removeAppDomain(row, edge);
+  } catch (error) {
+    logger.warn('[app-domains] removal left for the worker', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+  }
+}
 
 /** Take the hostname off the edge, then delete the row. Billing stops with the row. */
 export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
@@ -501,7 +565,8 @@ export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null
 /* ─── The worker tick ───────────────────────────────────────────────────── */
 
 /**
- * One pass of worker/jobs/app-domains.ts: remove the domains of deleted Apps,
+ * One pass of worker/jobs/app-domains.ts: remove the domains of deleted Apps
+ * and finish the removals the edge did not answer,
  * check the domains still on their way, and charge the periods that came.
  */
 export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps = {}): Promise<{ removed: number; checked: number; charged: number }> {
@@ -509,7 +574,7 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
   let removed = 0;
   const orphaned = await db.select({ domain: appDomains }).from(appDomains)
     .innerJoin(apps, eq(apps.appId, appDomains.appId))
-    .where(isNotNull(apps.deletedAt))
+    .where(or(isNotNull(apps.deletedAt), isNotNull(appDomains.removedAt)))
     .limit(100);
   for (const { domain } of orphaned) {
     try {
@@ -527,6 +592,7 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
       .innerJoin(apps, eq(apps.appId, appDomains.appId))
       .where(and(
         isNull(apps.deletedAt),
+        isNull(appDomains.removedAt),
         or(
           eq(appDomains.status, 'connecting'),
           and(eq(appDomains.status, 'pending'), gt(appDomains.createdAt, pendingSince)),

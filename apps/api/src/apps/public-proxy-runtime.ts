@@ -38,6 +38,19 @@ export class AppWakeInProgressError extends Error {
  * service; its process groups choose the machine. `service` is null when the
  * active release has no such service.
  */
+/**
+ * The route key of every App that loadPublicAppState finds: not deleted, in an
+ * active workspace. The on-demand TLS gate issues a certificate for these.
+ */
+export async function listServedRouteKeys(): Promise<string[]> {
+  const rows = await db
+    .select({ routeKey: apps.routeKey })
+    .from(apps)
+    .innerJoin(projectsView, eq(projectsView.projectId, apps.projectId))
+    .where(and(isNull(apps.deletedAt), eq(projectsView.status, 'active')));
+  return rows.map((row) => row.routeKey);
+}
+
 export async function loadPublicAppState(routeKey: string, serviceName = 'http') {
   const [loaded] = await db
     .select({ app: apps, active: appDeployments })

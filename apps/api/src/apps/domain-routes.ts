@@ -20,11 +20,12 @@ import {
   APP_DOMAIN_STATUSES,
   AppDomainError,
   appDomainsAvailability,
-  checkAppDomain,
+  checkAppDomainNow,
   findAppDomain,
   listAppDomains,
+  MAX_DOMAINS_PER_ACCOUNT,
   MAX_DOMAINS_PER_APP,
-  removeAppDomain,
+  requestAppDomainRemoval,
   serializeAppDomain,
 } from './domains';
 import { DomainEdgeError } from './domain-edge';
@@ -123,7 +124,7 @@ export function registerAppDomainRoutes(): void {
       description: 'Adds a domain you own, such as `app.acme.com`, and checks its DNS at once. The answer lists two DNS records: ' +
         'a TXT record that proves you control the domain, and a CNAME record that points it at Kortix. Add both at your DNS ' +
         'provider, then verify. Kortix checks again every few minutes. An App has at most ' +
-        `${MAX_DOMAINS_PER_APP} domains. Once active, a domain costs ${APP_DOMAIN_CREDITS_PER_MONTH} credits per 30 days. ` +
+        `${MAX_DOMAINS_PER_APP} domains, and an account at most ${MAX_DOMAINS_PER_ACCOUNT}. Once active, a domain costs ${APP_DOMAIN_CREDITS_PER_MONTH} credits per 30 days. ` +
         'The same domain added again answers 200 with the existing one. Needs project.app.write.',
       request: {
         params: AppParams,
@@ -144,7 +145,7 @@ export function registerAppDomainRoutes(): void {
         await assertAppAccountFunded(found.app.accountId);
         const { row, created } = await addAppDomain({ app: found.app, hostname, userId: found.loaded.userId });
         // The records may already be in place (an agent often sets DNS first): check at once.
-        const checked = await checkAppDomain(row, {}, true).catch(() => row);
+        const checked = await checkAppDomainNow(row).catch(() => row);
         return c.json(serializeAppDomain(checked), created ? 201 : 200);
       } catch (error) {
         const response = domainErrorResponse(c, error);
@@ -175,7 +176,8 @@ export function registerAppDomainRoutes(): void {
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/{appId}/domains/{domainId}/verify', tags: ['apps'], summary: 'Verify a custom domain', ...auth,
       description: 'Checks the DNS records now and moves the domain on: ownership proven → connecting, certificate issued → active. ' +
-        'A domain checked in the last 10 seconds answers that check. `message` says what is still missing. Needs project.app.write.',
+        'A domain checked in the last 10 seconds answers that check, and so does every check past 12 a minute in one account. ' +
+        '`message` says what is still missing. Needs project.app.write.',
       request: { params: DomainParams },
       responses: { 200: json(AppDomain, 'Custom domain, checked'), ...errors(400, 402, 403, 404, 409, 503) },
     }),
@@ -187,7 +189,7 @@ export function registerAppDomainRoutes(): void {
       if (!row) return c.json({ error: 'Not found' }, 404);
       try {
         if (row.status === 'pending' || row.status === 'failed') await assertAppAccountFunded(found.app.accountId);
-        return c.json(serializeAppDomain(await checkAppDomain(row)), 200);
+        return c.json(serializeAppDomain(await checkAppDomainNow(row)), 200);
       } catch (error) {
         const response = domainErrorResponse(c, error);
         if (response) return response;
@@ -199,8 +201,8 @@ export function registerAppDomainRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete', path: '/{workspaceId}/apps/{appId}/domains/{domainId}', tags: ['apps'], summary: 'Remove a custom domain', ...auth,
-      description: 'Stops serving the App on the domain and stops its monthly charge. Remove the DNS records at your provider ' +
-        'too. Needs project.app.write.',
+      description: 'Stops serving the App on the domain and stops its monthly charge at once. Kortix then takes the domain off ' +
+        'its edge; until it has, no other App can add it. Remove the DNS records at your provider too. Needs project.app.write.',
       request: { params: DomainParams },
       responses: { 204: { description: 'Removed' }, ...errors(400, 402, 403, 404, 409, 503) },
     }),
@@ -211,7 +213,7 @@ export function registerAppDomainRoutes(): void {
       const row = await findAppDomain(found.app.appId, domainId);
       if (!row) return c.json({ error: 'Not found' }, 404);
       try {
-        await removeAppDomain(row);
+        await requestAppDomainRemoval(row);
       } catch (error) {
         const response = domainErrorResponse(c, error);
         if (response) return response;

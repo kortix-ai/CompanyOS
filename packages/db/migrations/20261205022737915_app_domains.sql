@@ -40,6 +40,7 @@ CREATE TABLE "kortix"."app_domains" (
 	"activated_at" timestamp with time zone,
 	"charged_periods" integer DEFAULT 0 NOT NULL,
 	"next_charge_at" timestamp with time zone,
+	"removed_at" timestamp with time zone,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

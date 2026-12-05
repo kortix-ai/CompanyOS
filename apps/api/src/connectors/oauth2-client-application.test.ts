@@ -180,10 +180,21 @@ describe('a server that reads CIMD and has no registration endpoint (tldraw): no
 });
 
 describe('dynamicClientApplication: the application a registration endpoint leads to', () => {
+  const VERCEL_MCP = 'https://mcp.vercel.com';
   test('Vercel refuses registration (400): the CIMD document URL as a public client', async () => {
     const { runtime, calls } = network(400);
-    expect(await dynamicClientApplication(registration, VERCEL.registration_endpoint, URLS, runtime)).toEqual(CIMD_APPLICATION);
+    expect(await dynamicClientApplication(registration, VERCEL.registration_endpoint, URLS, runtime, VERCEL_MCP)).toEqual(CIMD_APPLICATION);
     expect(calls).toEqual([VERCEL.registration_endpoint, DISCOVERY]);
+  });
+
+  test("a refusal does not fall back to CIMD for an MCP server on another site than the issuer, or with no URL", async () => {
+    for (const serverUrl of ['https://mcp.other-site.test/mcp', undefined]) {
+      const error = await dynamicClientApplication(registration, VERCEL.registration_endpoint, URLS, network(400).runtime, serverUrl).catch(
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(HTTPException);
+      expect(await (error as HTTPException).getResponse().json()).toMatchObject({ code: 'oauth_client_registration_refused' });
+    }
   });
 
   test('a failing server (503) is not a refusal: the error stands, no CIMD lookup', async () => {
@@ -211,7 +222,7 @@ describe('dynamicClientApplication: the application a registration endpoint lead
       token_endpoint: 'https://api.vercel.com/login/oauth/token',
       revocation_endpoint: 'https://api.vercel.com/login/oauth/token/revoke',
     };
-    const application = await dynamicClientApplication(registration, VERCEL.registration_endpoint, URLS, network(400, current).runtime);
+    const application = await dynamicClientApplication(registration, VERCEL.registration_endpoint, URLS, network(400, current).runtime, VERCEL_MCP);
     expect(application).toMatchObject({ client_id: DOCUMENT, token_url: current.token_endpoint, revocation_url: current.revocation_endpoint });
   });
 

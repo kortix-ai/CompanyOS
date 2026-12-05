@@ -386,6 +386,7 @@ export async function registerConnectionOAuth2Client(
     registration.registration_endpoint,
     { callbackUrl: input.callbackUrl, clientMetadataUrl: input.clientMetadataUrl },
     runtime,
+    (await connectionProtectedResource(input.identity.connectionId))?.url,
   );
   await saveOAuth2Application(input.identity, application, input.createdBy);
   return application;

@@ -25,6 +25,8 @@ export async function dynamicClientApplication(
   registrationEndpoint: string,
   urls: NativeOAuth2ClientUrls,
   runtime: OAuth2LifecycleRuntime = {},
+  /** The MCP server the connection stores; the CIMD fallback requires its site. */
+  resourceUrl?: string,
 ): Promise<OAuth2ApplicationInput> {
   const closedVendor = closedRegistrationVendor(registrationEndpoint);
   if (closedVendor) throw new HTTPException(400, { message: closedRegistrationMessage(closedVendor) });
@@ -32,7 +34,13 @@ export async function dynamicClientApplication(
     return await registeredApplication(registration, registrationEndpoint, urls, runtime);
   } catch (error) {
     if (!(error instanceof OAuth2RegistrationRefusedError)) throw error;
-    const document = await clientMetadataDocumentApplication(registration, registrationEndpoint, urls.clientMetadataUrl, runtime);
+    const document = await clientMetadataDocumentApplication(
+      registration,
+      registrationEndpoint,
+      urls.clientMetadataUrl,
+      runtime,
+      resourceUrl,
+    );
     if (document) return document;
     const message = `The authorization server ${new URL(registrationEndpoint).hostname} refused to register Kortix as an OAuth client (${error.reason}). Connect with an API token instead.`;
     throw new HTTPException(400, {
@@ -93,8 +101,8 @@ async function registeredApplication(
  * the request's word is not enough. With a `registrationEndpoint` (the one
  * that refused Kortix) the metadata must name that endpoint. Without one the
  * metadata must name none (tldraw): a server that registers Kortix keeps
- * registration as its path, and the issuer must sit on the site of
- * `resourceUrl`, the MCP server the connection stores. Null too when no
+ * registration as its path. On both paths the issuer must sit on the site
+ * of `resourceUrl`, the MCP server the connection stores. Null too when no
  * server can fetch the document (an http or private-host API).
  */
 export async function clientMetadataDocumentApplication(
@@ -109,7 +117,7 @@ export async function clientMetadataDocumentApplication(
   const endpoints = metadata ? clientMetadataDocumentEndpoints(metadata) : null;
   if (!metadata || !endpoints) return null;
   if (metadata.registration_endpoint !== registrationEndpoint) return null;
-  if (!registrationEndpoint && !issuerSharesResourceSite(metadata.issuer, resourceUrl)) return null;
+  if (!issuerSharesResourceSite(metadata.issuer, resourceUrl)) return null;
   if (registration.issuer && metadata.issuer !== registration.issuer) return null;
   const { authorizationUrl, tokenUrl, revocationUrl } = endpoints;
   return {

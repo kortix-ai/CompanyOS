@@ -10,9 +10,10 @@ import {
   useUpdateBrowserAccountSettings,
 } from '@kortix/sdk/react';
 import type { BrowserAccount, BrowserAccountSignIn, BrowserRegion, BrowserSettings, BrowserSettingsInput } from '@kortix/sdk';
+import { formatUsdAsCredits } from '@kortix/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { Alert, AlertDescription } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -356,24 +357,33 @@ export function BrowserAccountSettingsDialog({
   );
 }
 
-/** Minutes and megabytes, for the row: a browser's time and its residential traffic. */
-function usageText(account: BrowserAccount, t: ReturnType<typeof useTranslations>): string | null {
-  const { seconds, proxy_bytes } = account.usage;
-  if (seconds <= 0 && proxy_bytes <= 0) return null;
-  return t('browserAccountsUsage', {
-    minutes: Math.max(1, Math.round(seconds / 60)),
-    megabytes: (proxy_bytes / 1_048_576).toFixed(proxy_bytes >= 10 * 1_048_576 ? 0 : 1),
-  });
+/** For the row: a browser's time, its residential traffic, and the CAPTCHA solves charged with their cost in credits. */
+function usageText(account: BrowserAccount, t: ReturnType<typeof useTranslations>, locale: string): string | null {
+  const { seconds, proxy_bytes, captcha_solves = 0, captcha_usd = 0 } = account.usage;
+  const parts: string[] = [];
+  if (seconds > 0 || proxy_bytes > 0) {
+    parts.push(
+      t('browserAccountsUsage', {
+        minutes: Math.max(1, Math.round(seconds / 60)),
+        megabytes: (proxy_bytes / 1_048_576).toFixed(proxy_bytes >= 10 * 1_048_576 ? 0 : 1),
+      }),
+    );
+  }
+  if (captcha_solves > 0) {
+    parts.push(t('browserAccountsCaptchaSolves', { count: captcha_solves, credits: formatUsdAsCredits(captcha_usd, { locale }) }));
+  }
+  return parts.length ? parts.join(' · ') : null;
 }
 
 /** The account's site, state and usage on its row's meta line. */
 export function BrowserAccountMeta({ account }: { account: BrowserAccount | undefined }) {
   const t = useTranslations('connectorPages');
+  const locale = useLocale();
   if (!account) return null;
   const parts: string[] = [account.site.host, account.country];
   if (account.in_use?.by === 'agent') parts.push(t('browserAccountsInUse'));
   else if (account.in_use?.by === 'connect') parts.push(t('browserAccountsSigningIn'));
-  const usage = usageText(account, t);
+  const usage = usageText(account, t, locale);
   if (usage) parts.push(usage);
   return (
     <span className="inline-flex items-center gap-1.5" data-testid="browser-account-meta">

@@ -51,6 +51,7 @@ export const TRANSACTION_BADGES: Record<string, { label: string; variant: BadgeV
   compute_refund: { label: 'Sandbox Refund', variant: 'secondary' },
   llm_reservation_refund: { label: 'LLM Hold Refund', variant: 'secondary' },
   proxy_debit: { label: 'Proxy', variant: 'outline' },
+  captcha_debit: { label: 'Captcha', variant: 'outline' },
   storage_debit: { label: 'Storage', variant: 'outline' },
   refund: { label: 'Refund', variant: 'secondary' },
   adjustment: { label: 'Adjustment', variant: 'outline' },

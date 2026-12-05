@@ -138,7 +138,7 @@ async function updateAccount(browserAccountId: string, set: Partial<typeof brows
   return row!;
 }
 
-const NO_USAGE: BrowserAccountUsage = { seconds: 0, proxy_bytes: 0 };
+const NO_USAGE: BrowserAccountUsage = { seconds: 0, proxy_bytes: 0, captcha_solves: 0, captcha_usd: 0 };
 
 /** The account's browser settings, whole (missing keys take their defaults). */
 export function accountSettings(row: Pick<AccountRow, 'country' | 'settings'>): BrowserSettings {

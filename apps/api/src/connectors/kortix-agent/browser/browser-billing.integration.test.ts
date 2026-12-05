@@ -4,7 +4,8 @@
  * a sandbox. Its compute window settles through the same meter at the same list
  * rate as a session sandbox of the same size (2 vCPU / 2 GB / 10 GB), into the
  * same wallet as a `compute_debit`; its managed-proxy bytes are debited through
- * the residential-proxy feed's charge path as a `proxy_debit`; its window runs
+ * the residential-proxy feed's charge path as a `proxy_debit`, and its CAPTCHA
+ * solves through the same path as a `captcha_debit`, once per solve; its window runs
  * on Platinum's own start, pause and resume times; a paused browser's disk is
  * the workspace's; a browser Kortix never recorded is charged when found; and a workspace
  * whose wallet cannot pay is refused a new browser with the same `402` a session
@@ -31,10 +32,11 @@ const { invalidateAccountBilling } = await import('../../../billing/services/bil
 const { checkBillingAdmission } = await import('../../../billing/services/billing-gate');
 const { calculateComputeCost, endComputeSession, startComputeSession } = await import('../../../billing/services/compute-metering');
 const { residentialProxyChargeDeps, syncResidentialProxyCharges } = await import('../../../billing/services/residential-proxy-charges');
+const { captchaSolveChargeDeps, syncCaptchaSolveCharges } = await import('../../../billing/services/captcha-solve-charges');
 const { kortixAgentMcpUrl } = await import('../host');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
 const { closeForCaller, deleteBrowserAccount, openForCaller, recordBrowserRun, startConnect } = await import('./accounts');
-const { meterBrowserClosed, meterBrowserOpened } = await import('./usage');
+const { meterBrowserClosed, meterBrowserOpened, usageForAccounts } = await import('./usage');
 const { sweepBrowserAccounts } = await import('./sweep');
 const { resolveBoxOwners } = await import('../../../billing/services/box-disk-charges');
 const { BROWSER_SPEC } = await import('./usage');
@@ -94,7 +96,7 @@ async function balance(): Promise<number> {
   return Number(row!.balance);
 }
 
-async function debits(kind: 'compute_debit' | 'proxy_debit') {
+async function debits(kind: 'compute_debit' | 'proxy_debit' | 'captcha_debit') {
   return db
     .select({ amount: creditLedger.amount, description: creditLedger.description })
     .from(creditLedger)
@@ -216,6 +218,40 @@ test('the browser\'s managed-proxy bytes are debited through the residential fee
   expect(Math.abs(Number(proxy[0]!.amount))).toBeCloseTo(0.425, 6);
   expect(proxy[0]!.description).toBe(`Residential proxy · ${sessionId} · 52.4 MB`);
   expect(before - (await balance())).toBeCloseTo(0.425, 6);
+});
+
+test('a CAPTCHA solve is charged once, at Platinum\'s price, to the browser\'s workspace and shows on its account; a replay charges nothing', async () => {
+  const before = await balance();
+  const [run] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumSandboxId, 'sbx_bill1'));
+  // A browser of a workspace with no credit account: skipped, and the feed goes on.
+  const uncharged = crypto.randomUUID();
+  await db.insert(browserAccountRuns).values({ browserAccountId: crypto.randomUUID(), accountId: uncharged, projectId: crypto.randomUUID(), purpose: 'agent', platinumBrowserId: 'brw_nocredit_captcha', platinumSandboxId: 'sbx_nocredit_captcha' });
+  const solved = `bill_captcha:brw_bill1:${crypto.randomUUID()}`;
+  const deps = {
+    ...captchaSolveChargeDeps,
+    feeds: () => [{ cursorKey: `test.browser-billing.captcha.${project.account_id}` }],
+    page: async () => ({
+      events: [
+        { id: `bill_captcha:brw_nocredit_captcha:${crypto.randomUUID()}`, sandbox_id: 'sbx_nocredit_captcha', size_class: 'turnstile', quantity: 1, amount_micros: 5_000, cursor: 'c0' },
+        { id: solved, sandbox_id: 'sbx_bill1', size_class: 'turnstile', quantity: 1, amount_micros: 5_000, cursor: 'c1' },
+      ],
+      next_cursor: null,
+    }),
+    // No stored cursor: every tick reads the same page, as after a cursor write that did not land.
+    readCursor: async () => null,
+    writeCursor: async () => {},
+  };
+  expect(await syncCaptchaSolveCharges(deps)).toEqual({ debited: 1, skipped: 1 });
+  expect(await syncCaptchaSolveCharges(deps)).toEqual({ debited: 1, skipped: 1 });
+  await db.delete(browserAccountRuns).where(eq(browserAccountRuns.accountId, uncharged));
+
+  const captcha = await debits('captcha_debit');
+  expect(captcha).toHaveLength(1);
+  expect(Math.abs(Number(captcha[0]!.amount))).toBeCloseTo(0.005, 8);
+  expect(captcha[0]!.description).toBe(`Captcha solve · ${sessionId} · turnstile`);
+  expect(before - (await balance())).toBeCloseTo(0.005, 8);
+  const usage = (await usageForAccounts([run!.browserAccountId!])).get(run!.browserAccountId!);
+  expect(usage).toMatchObject({ captcha_solves: 1, captcha_usd: 0.005 });
 });
 
 async function windowsOf(runId: string) {

@@ -53,7 +53,7 @@ const account: BrowserAccount = {
   state: 'connected',
   state_reason: null,
   in_use: null,
-  usage: { seconds: 125, proxy_bytes: 3_145_728 },
+  usage: { seconds: 125, proxy_bytes: 3_145_728, captcha_solves: 2, captcha_usd: 0.01 },
   last_saved_at: null,
   last_used_at: null,
   created_at: '2026-12-05T10:00:00Z',
@@ -66,7 +66,7 @@ test('listBrowserAccounts GETs the workspace Browser accounts, with their usage,
   expect(last().method).toBe('GET');
   expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts');
   expect(out.accounts).toEqual([account]);
-  expect(out.accounts[0]!.usage).toEqual({ seconds: 125, proxy_bytes: 3_145_728 });
+  expect(out.accounts[0]!.usage).toEqual({ seconds: 125, proxy_bytes: 3_145_728, captcha_solves: 2, captcha_usd: 0.01 });
   expect(out.countries).toEqual(['US', 'DE']);
   expect(out.regions).toEqual([{ region: 'eu-west', label: 'EU West' }]);
   expect(out.default_settings).toEqual(settings);

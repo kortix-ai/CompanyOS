@@ -24,6 +24,7 @@ export const APP_REGISTRY_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Branding is an Enterprise feature': 'textc44722e44ce4',
   'Bring your own keys — Anthropic, OpenAI, or local models — or run on Kortix compute.':
     'text0ced428dea65',
+  Captcha: 'texta535174addeb',
   'Categorizes, prioritizes and routes inbound tickets, drafting an empathetic first reply.':
     'text75c341902d77',
   Channels: 'text4c8906cf76f5',

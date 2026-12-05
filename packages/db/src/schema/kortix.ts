@@ -8819,6 +8819,9 @@ export const browserAccountRuns = kortixSchema.table(
     closeReason: varchar('close_reason', { length: 32 }),
     /** Residential proxy bytes Platinum reported for the browser at close (an estimate; the bill reads Platinum's charges). */
     proxyBytes: bigint('proxy_bytes', { mode: 'number' }),
+    /** CAPTCHA solves charged for this browser, and what they cost in micro-USD (billing/services/captcha-solve-charges.ts). */
+    captchaSolves: bigint('captcha_solves', { mode: 'number' }),
+    captchaMicros: bigint('captcha_micros', { mode: 'number' }),
   },
   (table) => [
     check('browser_account_runs_purpose_check', sql`${table.purpose} IN ('connect', 'agent', 'session')`),

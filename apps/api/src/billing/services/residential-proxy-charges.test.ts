@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import type { SettleInput } from '../wallet';
+import type { PlatinumChargeEvent } from './platinum-charge-feed';
 import {
   RESIDENTIAL_PROXY_CURSOR_KEY,
   residentialProxyChargeDeps,
   syncResidentialProxyCharges,
   type ResidentialProxyChargeDeps,
-  type ResidentialProxyChargeEvent,
 } from './residential-proxy-charges';
 
 const BOXES: Record<string, { accountId: string; sessionId: string }> = {
@@ -18,7 +18,7 @@ const BOXES: Record<string, { accountId: string; sessionId: string }> = {
   pt_box_b: { accountId: '00000000-0000-4000-8000-00000000000b', sessionId: 'session-b' },
 };
 
-const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_500_000): ResidentialProxyChargeEvent => ({
+const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_500_000): PlatinumChargeEvent => ({
   id,
   sandbox_id: sandboxId,
   quantity: 250_000_000,
@@ -27,7 +27,7 @@ const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_
 });
 
 // Two pages. `pt_box_other` belongs to another deployment in the same Platinum org.
-const FEED: Record<string, { events: ResidentialProxyChargeEvent[]; next_cursor: string | null }> = {
+const FEED: Record<string, { events: PlatinumChargeEvent[]; next_cursor: string | null }> = {
   '': {
     events: [charge('bill_1', 'pt_box_a', 'c1'), charge('bill_2', 'pt_box_other', 'c2')],
     next_cursor: 'c2',

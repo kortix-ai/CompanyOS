@@ -110,7 +110,7 @@ export function registerEmailWebhookRoutes(): void {
       if (account.managed && emailId && event.type === RESEND_INBOX_EMAIL_RECEIVED) {
         await chargeReceivedInboxEmail({ projectId, inboxId: event.data.inbox_id, emailId });
       } else if (account.managed && emailId && threadId && event.type === RESEND_INBOX_EMAIL_SENT) {
-        await chargeSentInboxEmail({ projectId, inboxId: event.data.inbox_id, threadId, emailId });
+        await chargeSentInboxEmail({ projectId, inboxId: event.data.inbox_id, inboxAddress: account.email, threadId, emailId });
       }
       if (!channelOn) return c.json({ ok: true, ignored: true });
 

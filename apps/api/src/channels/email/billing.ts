@@ -102,6 +102,17 @@ export function billedEmailCount(email: Pick<ResendThreadEmail, 'direction' | 't
   return Math.max(1, recipients.size);
 }
 
+/**
+ * Whether the inbox itself sent the email. Resend also lists, for a moment, a
+ * message another sender of the team (Kortix's transactional mail, another
+ * managed inbox) wrote to this inbox as an outbound email of its thread, and
+ * reports it as `inbox.email.sent`; its sender is not this inbox, and the
+ * sender's own inbox pays for it.
+ */
+export function sentByInbox(email: Pick<ResendThreadEmail, 'direction' | 'from'>, inboxAddress: string): boolean {
+  return email.direction === 'outbound' && bareAddress(email.from ?? '') === inboxAddress.trim().toLowerCase();
+}
+
 /** Charge one email of a managed inbox, once (the wallet key is the email id). */
 async function chargeEmail(input: {
   projectId: string;
@@ -138,7 +149,7 @@ export async function chargeReceivedInboxEmail(input: { projectId: string; inbox
  * nothing here. A failed read is logged; the sweep charges it later.
  */
 export async function chargeSentInboxEmail(
-  input: { projectId: string; inboxId: string; threadId: string; emailId: string },
+  input: { projectId: string; inboxId: string; inboxAddress: string; threadId: string; emailId: string },
   apiKey: string | undefined = config.RESEND_API_KEY,
 ): Promise<'charged' | 'not_sent_by_inbox' | 'failed'> {
   if (!billingOn() || !apiKey) return 'failed';
@@ -150,7 +161,7 @@ export async function chargeSentInboxEmail(
     logFailure('[email] sent email read failed', { inboxId: input.inboxId, emailId: input.emailId }, err);
     return 'failed';
   }
-  if (email.direction !== 'outbound') return 'not_sent_by_inbox';
+  if (!sentByInbox(email, input.inboxAddress)) return 'not_sent_by_inbox';
   try {
     await chargeEmail({ projectId: input.projectId, emailId: input.emailId, direction: 'sent', count: billedEmailCount(email) });
     return 'charged';
@@ -257,7 +268,8 @@ export async function reconcileManagedInboxEmails(
     }
     const since = cursor.getTime() - RECONCILE_OVERLAP_MS;
     try {
-      emails += await chargeInboxSince({ projectId: row.projectId, inboxId, since, apiKey });
+      const inboxAddress = typeof row.metadata.email === 'string' ? row.metadata.email : '';
+      emails += await chargeInboxSince({ projectId: row.projectId, inboxId, inboxAddress, since, apiKey });
       await setEmailInboxBillingCursor(row.connectionId, now);
       inboxes++;
     } catch (err) {
@@ -268,7 +280,7 @@ export async function reconcileManagedInboxEmails(
 }
 
 /** Charge every email of the inbox stamped at or after `since`. Threads come most recently active first. */
-async function chargeInboxSince(input: { projectId: string; inboxId: string; since: number; apiKey: string }): Promise<number> {
+async function chargeInboxSince(input: { projectId: string; inboxId: string; inboxAddress: string; since: number; apiKey: string }): Promise<number> {
   let charged = 0;
   let afterThread: string | undefined;
   for (;;) {
@@ -280,7 +292,7 @@ async function chargeInboxSince(input: { projectId: string; inboxId: string; sin
         const page = await listResendThreadEmails(input.apiKey, input.inboxId, thread.id, afterEmail);
         for (const email of page.data) {
           if (email.received_at && Date.parse(email.received_at) < input.since) continue;
-          if (email.direction !== 'inbound' && email.direction !== 'outbound') continue;
+          if (email.direction !== 'inbound' && !sentByInbox(email, input.inboxAddress)) continue;
           await chargeEmail({
             projectId: input.projectId,
             emailId: email.id,

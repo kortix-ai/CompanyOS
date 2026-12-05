@@ -150,12 +150,20 @@ withDb('a managed email inbox is charged at Resend price', () => {
         cc: ['a@example.test'],
         bcc: ['c@example.test'],
       },
+      '/inboxes/inb-1/threads/thr-1/emails/eml-team': {
+        id: 'eml-team',
+        direction: 'outbound',
+        from: 'Kortix <noreply@kortix.com>',
+        to: ['agent.dev@kortixmail.com'],
+      },
     });
     try {
-      const outcome = await chargeSentInboxEmail({ projectId, inboxId: 'inb-1', threadId: 'thr-1', emailId: `eml-out-${projectId}` }, 're_test');
-      expect(outcome).toBe('charged');
-      // Another sender of the team writing to the inbox is reported as sent, but it is not in the thread.
-      expect(await chargeSentInboxEmail({ projectId, inboxId: 'inb-1', threadId: 'thr-1', emailId: 'eml-team' }, 're_test')).toBe('not_sent_by_inbox');
+      const sent = { projectId, inboxId: 'inb-1', inboxAddress: 'agent.dev@kortixmail.com', threadId: 'thr-1' };
+      expect(await chargeSentInboxEmail({ ...sent, emailId: `eml-out-${projectId}` }, 're_test')).toBe('charged');
+      // Another sender of the team writing to the inbox: Resend lists it in the thread as outbound for a
+      // moment (seen live 2026-12-05), from that sender. Not the inbox's mail.
+      expect(await chargeSentInboxEmail({ ...sent, emailId: 'eml-team' }, 're_test')).toBe('not_sent_by_inbox');
+      expect(await chargeSentInboxEmail({ ...sent, emailId: 'eml-gone' }, 're_test')).toBe('not_sent_by_inbox');
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -167,6 +175,7 @@ withDb('a managed email inbox is charged at Resend price', () => {
 
   test('the sweep charges mail whose webhook never arrived, once, and never mail from before its window', async () => {
     const connectionId = await inbox(true, { inbox_id: `inb-${projectId}`, billing_synced_at: '2026-12-05T12:00:00.000Z' });
+    const self = 'agent.dev@kortixmail.com';
     const ib = `/inboxes/inb-${projectId}`;
     // The webhook already charged e1.
     await chargeReceivedInboxEmail({ projectId, inboxId: `inb-${projectId}`, emailId: `e1-${projectId}` });
@@ -184,7 +193,9 @@ withDb('a managed email inbox is charged at Resend price', () => {
         data: [
           { id: `e0-${projectId}`, direction: 'inbound', received_at: '2026-12-05T11:00:00.000Z' },
           { id: `e1-${projectId}`, direction: 'inbound', received_at: '2026-12-05T12:05:00.000Z' },
-          { id: `e2-${projectId}`, direction: 'outbound', to: ['a@example.test', 'b@example.test'], received_at: '2026-12-05T12:10:00.000Z' },
+          { id: `e2-${projectId}`, direction: 'outbound', from: self, to: ['a@example.test', 'b@example.test'], received_at: '2026-12-05T12:10:00.000Z' },
+          // Another inbox of the team writing here, listed as outbound for a moment: its sender pays.
+          { id: `e3-${projectId}`, direction: 'outbound', from: 'other@kortixmail.com', to: [self], received_at: '2026-12-05T12:11:00.000Z' },
         ],
       },
     });

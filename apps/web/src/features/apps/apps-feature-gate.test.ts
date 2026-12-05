@@ -161,7 +161,7 @@ test('a reader denied App read still sees the artifacts they may read', async ()
 // Apps tab only, and the Apps copy when it is empty, never "start a new doc".
 test('a reader denied artifact read still sees the Apps page', async () => {
   failing.artifacts = 403;
-  const host = await mountAppsPage(projectCache({ apps: [] }));
+  const host = await mountAppsPage(projectCache({ apps: [] }, { library: true }));
   expect(host.textContent).toContain('No Apps yet');
   expect(host.textContent).toContain('Apps agents deploy show up here.');
   expect(host.textContent).not.toContain('start a new doc');
@@ -172,7 +172,7 @@ test('a reader denied artifact read still sees the Apps page', async () => {
 // The flag does not outrank the API: a 403 on artifacts leaves no folders or kind tabs to open.
 test('a reader denied artifact read sees the Apps page with the artifacts flag on', async () => {
   failing.artifacts = 403;
-  const host = await mountAppsPage(projectCache({ apps: [] }, { artifacts: true }));
+  const host = await mountAppsPage(projectCache({ apps: [] }, { artifacts: true, library: true }));
   expect(host.textContent).toContain('No Apps yet');
   expect(host.querySelector('[data-testid="apps-tab-doc"]')).toBeNull();
 });

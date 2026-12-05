@@ -424,8 +424,8 @@ export function LibraryView({
                   </InputGroupSearchIcon>
                   <InputGroupSearchInput
                     ref={searchRef}
-                    placeholder={t('search')}
-                    aria-label={t('search')}
+                    placeholder={mode === 'apps' ? tApps('search') : t('search')}
+                    aria-label={mode === 'apps' ? tApps('search') : t('search')}
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                     variant="popover"
@@ -497,7 +497,7 @@ export function LibraryView({
                   <EmptyState
                     size="sm"
                     icon={MagnifyingGlassIcon}
-                    title={t('emptyFiltered')}
+                    title={mode === 'apps' ? tApps('noMatch') : t('emptyFiltered')}
                     action={
                       <Button size="sm" variant="outline" onClick={clearFilters}>
                         {t('clearFilters')}
@@ -516,7 +516,7 @@ export function LibraryView({
                   />
                 ) : folderId ? (
                   <EmptyState size="sm" title={t('emptyFolder')} />
-                ) : tab === 'all' && artifactsOn ? (
+                ) : tab === 'all' && (artifactsOn || mode === 'artifacts') ? (
                   <EmptyState icon={TAB_ICON.all} title={t('empty')} description={t('emptyHint')} />
                 ) : tab === 'all' ? (
                   // Apps only: no doc to start, so the Apps copy.

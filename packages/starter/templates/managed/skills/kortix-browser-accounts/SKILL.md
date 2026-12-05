@@ -21,20 +21,21 @@ browser** panel and can take over. A session has one browser at a time.
 </overview>
 
 <use>
-Open the browser and drive it in one bash call. The CDP URL goes to a file;
+Open the browser and drive it in one bash call. agent-browser in this
+session drives the browser `open` opened; do not `agent-browser connect` to
+it (that relaunches the browser for nothing). The CDP URL goes to a file;
 never print it.
 
 ```bash
 kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
-  && agent-browser connect "$(jq -r .cdp_url /tmp/browser.json)" \
   && agent-browser open https://example.com && agent-browser get title
 ```
 
 - For an account, add `--account "<label>"` to `open` (and `'{"minutes":60}'`
   for a task longer than the default 30 minutes, at most 240).
 - Then `agent-browser snapshot -i`, `click @eN`, `fill`, `screenshot` as usual.
-  Playwright: `chromium.connectOverCDP(url)`, and use `browser.contexts()[0]`:
-  it holds an account's sign-in.
+  Playwright: `chromium.connectOverCDP(url)` with the URL from the file, and
+  use `browser.contexts()[0]`: it holds an account's sign-in.
 - An answer that ends in `_starting` means the browser is still starting (a
   cold start takes up to a minute): run the same call again after the seconds
   it names. It picks up the same browser.
@@ -80,10 +81,18 @@ The browser runs in the cloud, so it cannot reach this computer:
   your reach.
 - Google search often answers "unusual traffic" here: use web search for
   searching, the browser for the pages.
-- A captcha or a "verify you are human" page: ask the person to take control.
+- **Captchas**: this browser does not solve them yet (no setting turns it
+  on). A reCAPTCHA image challenge or a "verify you are human" page needs a
+  person: ask them to take control in the Cloud browser panel, then continue.
+  Captcha solving is part of the cloud browser itself, never a separate app,
+  catalog connector or third-party plugin.
+- Headful does not change captcha or bot-detection results; never create an
+  account just to compare modes.
 - `kortix browser status` says where agent-browser runs and why. **local**
   means the Platinum browser is unavailable now and agent-browser uses this
-  computer's browser; nobody can watch it then.
+  computer's browser; nobody can watch it then. A session that started before
+  the Platinum browser was on drives it only after
+  `agent-browser connect "$(jq -r .cdp_url /tmp/browser.json)"`.
 </limits>
 
 <rules>

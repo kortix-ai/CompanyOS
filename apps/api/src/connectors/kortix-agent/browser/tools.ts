@@ -113,7 +113,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open a Platinum browser',
     description:
-      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it: agent-browser connect "$(jq -r .cdp_url <file>)", agent-browser open <url>. Calling open again returns the same browser. Close it when done.',
+      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\nCaptchas: this browser does not solve them yet (no setting turns it on). A reCAPTCHA image challenge or a Cloudflare \'verify you are human\' page needs a person: ask them to take control in the Cloud browser panel, then continue. Headful does not change this.',
     inputSchema: schema({ minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {
@@ -124,7 +124,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
           browser: 'fresh',
           headful: opened.headful,
           signed_in: 'no: a fresh browser with no saved login',
-          connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
+          next: 'agent-browser open <url>: agent-browser in this session drives this browser',
           [CALLER_ONLY_KEY]: { cdp_url: opened.cdp_url },
         };
       }
@@ -134,7 +134,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
       return {
         ...rest,
         signed_in: rest.state === 'connected' ? 'expected: confirm on the account’s own page, never by loading the login page' : 'no: the account is signed out; call close, then send the person status.person_url to connect it again',
-        connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
+        next: 'agent-browser open <url>: agent-browser in this session drives this browser',
         [CALLER_ONLY_KEY]: { cdp_url, cdp_url_expires_at },
       };
     },

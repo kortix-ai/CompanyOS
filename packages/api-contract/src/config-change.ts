@@ -161,8 +161,6 @@ export type ConfigChangeRefused = z.infer<typeof ConfigChangeRefusedSchema>;
 
 /** `POST /config/changes`, `/config/restore` and `/config/versions/:id/revert` on a workspace whose config is in git: 409. */
 export const CONFIG_VOLUME_OFF_CODE = 'config_volume_off';
-/** An agent session's change that may not land without review (no `change_request_automerge`, or the agent lacks `project.config.automerge`): 409, nothing saved. */
-export const CONFIG_CHANGE_NEEDS_REVIEW_CODE = 'config_change_needs_review';
 /** A version id the config volume does not hold: 404. */
 export const CONFIG_VERSION_NOT_FOUND_CODE = 'config_version_not_found';
 /** A version id that is not one (`vc_` and 26 characters): 400. */
@@ -328,6 +326,23 @@ export const ConfigChangeResultSchema = ConfigChangeAppliedSchema.extend({
   noop: z.boolean(),
 });
 export type ConfigChangeResult = z.infer<typeof ConfigChangeResultSchema>;
+
+/**
+ * A write route's 202 (Config Volume Plan P4.4): an agent session's change
+ * waits for a person, nothing saved. The agent may not automerge (the flag
+ * `change_request_automerge` is off, or it lacks `project.config.automerge`),
+ * or a check a person decides refused the change (a path right, a section, a
+ * grant escalation, a secret). A person merges change request
+ * `change_request.number` on the page `change_request.url`; the change
+ * request routes list, diff, merge and close it. `message`: one sentence.
+ */
+export const ConfigChangeHeldResultSchema = z.object({
+  status: z.literal('held'),
+  held: z.literal(true),
+  change_request: z.object({ cr_id: z.string(), number: z.number().int(), url: z.string() }),
+  message: z.string(),
+});
+export type ConfigChangeHeldResult = z.infer<typeof ConfigChangeHeldResultSchema>;
 
 /**
  * A refusal of a config version route, in the write path's shape

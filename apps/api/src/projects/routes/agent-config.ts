@@ -58,6 +58,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
@@ -338,6 +339,7 @@ export function registerAgentConfigRoutes(): void {
       },
       responses: {
         200: json(DefaultAgentResponseSchema, 'Updated project default agent'),
+        202: json(DefaultAgentResponseSchema.merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -363,9 +365,11 @@ export function registerAgentConfigRoutes(): void {
       }
       const agentName = parsed.data.agent.trim();
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest: Awaited<ReturnType<typeof loadManifestForEdit>>;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // An agent session with an open held config change edits its held copy (P4.4).
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (error) {
         rethrowDatabaseError(error);
         // A config volume outage answers its 503, never "kortix.yaml cannot be read".
@@ -384,17 +388,24 @@ export function registerAgentConfigRoutes(): void {
       }
       // A governed agent points the `default` session only at an agent whose
       // grant it holds: every `default` session runs with that grant
-      // (iam/agent-grant-ceiling.ts). Checked before anything is written.
-      await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+      // (iam/agent-grant-ceiling.ts). Checked before anything is written: here
+      // on git; on the config volume by the write path (check 4, the same
+      // rule and the same default-session target), which holds an agent's
+      // escalation for a person (202, Config Volume Plan P4.4).
+      if (!isVolumeVersion(manifest.commit)) {
+        await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+      }
 
       manifest.raw = applied.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
       const writes = manifestWrites(manifest, manifestPath);
       if (isVolumeVersion(manifest.commit)) {
         // Read from the config volume: saved there, on the version read.
-        const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
-          files: writes.files, removes: writes.deletes, base: manifest.commit, message: `chore: set default agent to ${agentName}`,
+        const saved = await saveConfigChange(writer, loaded.row, {
+          files: writes.files, removes: writes.deletes, base: manifest.commit, message: `chore: set default agent to ${agentName}`, heldRead: manifest.held ?? null,
         }, manifestPath);
+        // Held for a person (P4.4): nothing was saved, so the metadata mirror below stays as it is.
+        if (saved.held) return c.json({ ok: true, default_agent: agentName, ...saved.body }, 202);
         if (!saved.ok) return c.json(saved.body, saved.status);
       } else {
         try {
@@ -436,7 +447,7 @@ export function registerAgentConfigRoutes(): void {
       // activated in that gap. The merge reads the CURRENT row under its own lock.
       await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ default_agent: agentName }), updatedAt: new Date() });
 
-      return c.json({ ok: true, default_agent: agentName });
+      return c.json({ ok: true, default_agent: agentName }, 200);
     },
   );
 
@@ -457,6 +468,7 @@ export function registerAgentConfigRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'Updated agent config'),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body of a 200, plus \`held\`, \`change_request\` and \`message\`.`),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -508,9 +520,11 @@ export function registerAgentConfigRoutes(): void {
         governanceBlock[key] = value;
       }
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // An agent session with an open held config change edits its held copy (P4.4).
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
         rethrowDatabaseError(e);
         rethrowConfigVolumeUnavailable(e);
@@ -588,10 +602,18 @@ export function registerAgentConfigRoutes(): void {
       if (parseProblem) {
         return c.json({ error: parseProblem.error, code: 'invalid_config' }, 400);
       }
+      // The four checks below run here on git. On the config volume the write
+      // path runs each for every writer (check 3: a policy set change needs
+      // `project.connector.write`, an environment change
+      // `project.sandbox.write`, a newly held `project.config.automerge` that
+      // action; check 4: the grant ceiling), with the same 403 for a person,
+      // and holds an agent's change that fails one for a person (202, Config
+      // Volume Plan P4.4).
+      const checkedByStore = isVolumeVersion(manifest.commit);
       // Changing which policy set an agent runs under is a rule edit.
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
-      if (grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
+      if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
         await assertProjectCapability(
           c,
           loaded.userId,
@@ -603,11 +625,11 @@ export function registerAgentConfigRoutes(): void {
       // Moving the agent onto another environment can change what its sandbox reaches: the
       // permission an environment edit needs (`environments` in change-request-policy.ts).
       const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
-      if ((writtenBlock?.environment ?? null) !== environmentBefore) {
+      if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
       // `project.config.automerge` lets the agent's change requests merge with
       // no review where the project flag `change_request_automerge` is on.
       // A save after which the agent newly holds it (an entry, a group
@@ -615,6 +637,7 @@ export function registerAgentConfigRoutes(): void {
       // it. A save that leaves what it holds unchanged asks nothing. The rule
       // runs whatever the flag says: the grant outlives the flag's value.
       if (
+        !checkedByStore &&
         grantNewlyHolds(new Map(grantBefore ? [[agentName, grantBefore]] : []), new Map(grantAfter ? [[agentName, grantAfter]] : []), PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
       ) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
@@ -637,9 +660,13 @@ export function registerAgentConfigRoutes(): void {
 
       if (isVolumeVersion(manifest.commit)) {
         // Read from the config volume: saved there, on the version read.
-        const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
-          files, removes: writes.deletes, base: manifest.commit, message,
+        const saved = await saveConfigChange(writer, loaded.row, {
+          files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null,
         }, manifestPath);
+        if (saved.held) {
+          // Held for a person (P4.4): the block the change would save, and the change request.
+          return c.json({ ok: true, agent: agentName, schema_version: 3, block: edit.responseBlock(manifest), ...saved.body }, 202);
+        }
         if (!saved.ok) return c.json(saved.body, saved.status);
       } else {
         try {

@@ -7,6 +7,7 @@ import { allowedSourceValidationResponse } from './admin';
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { auth, errors, json } from '../../openapi';
+import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import type { ConnectorRouterDeps } from '../router';
 import { OpaqueSchema, ProjectParam, featureNotSupportedResponse } from './shared';
 import { rethrowDatabaseError } from '../../shared/database-errors';
@@ -260,7 +261,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           },
         },
       },
-      responses: { 200: json(OpaqueSchema, 'Installed'), ...errors(400, 403, 404, 409, 422, 501, 502, 503) },
+      responses: { 200: json(OpaqueSchema, 'Installed'), ...HELD_CHANGE_RESPONSE, ...errors(400, 403, 404, 409, 422, 501, 502, 503) },
     }),
     async (c: Context) => {
       const projectId = workspaceIdParam(c) ?? '';
@@ -332,7 +333,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           ...summary,
           next,
           ...(next === 'fix' && view?.state_reason ? { error: view.state_reason } : {}),
-        });
+        }, 200);
       }
       if (body.as_new_profile === true && !body.slug) {
         draft.slug = freeSlug(String(draft.slug), profiles.map((p) => p.slug));
@@ -365,7 +366,7 @@ function registerDiscoverToolsAndInstallRoutes(app: OpenAPIHono, deps: Connector
           sync: result.sync,
           next: syncError ? 'fix' : next,
           ...(syncError ? { error: syncError } : {}),
-        });
+        }, 200);
       } catch (err) {
         const validation = allowedSourceValidationResponse(c, err);
         if (validation) return c.json(await validation.json(), 400);

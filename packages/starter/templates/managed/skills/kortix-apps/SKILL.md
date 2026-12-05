@@ -53,9 +53,13 @@ Default/template layout: `apps/<slug>/`, matching the manifest key.
 Static UI builds to `apps/storefront/dist`; server `apps/api/` holds a Dockerfile;
 `apps/backend/` holds `package.json` + `convex/`. `path` is free-form:
 team/topic nesting such as `apps/sales/crm` or `apps/ops/fieldops-backend` is allowed.
-It stays inside the repository: `source`, `stage` and `deploy` refuse an
-absolute path, a `..` segment, and a folder that a link leads out of the
-checkout or the project folder.
+It names one App's folder inside the repository: `source`, `stage` and
+`deploy` refuse `.` (the whole repository), an absolute path, a `..` segment,
+and a folder that a link leads out of the checkout or the project folder, also
+a link that appears while they read the folder. A block with no `path` and no
+`image` names no source: `kortix apps deploy --manifest-app <slug>` refuses
+it, and the deploy of every App skips it. To deploy a folder for it, name the
+folder: `kortix apps deploy <folder>`.
 
 `apps/<slug>` is the App's place in the workspace: the `path` in `kortix.yaml`,
 which never changes. The folder that holds its files depends on the workspace.
@@ -87,9 +91,12 @@ Each prints one absolute path and nothing else. Run both from the checkout
   folder without one: `--to` a folder that is not empty and that `stage` did
   not make is refused, and so is a folder in a git work tree that does not
   ignore it.
-- `stage` copies the source as it is, file by file, with no snapshot: an edit
-  that another session makes during the copy can land half in it. When
-  another session edits the same App, run `stage` again before the build.
+- `stage`, and a deploy with no path, copy the project folder's source as it
+  is, file by file, with no snapshot: an edit that another session makes
+  during the copy can land half in it. A folder that another session replaces
+  during the copy stops the command: run it again. When another session edits
+  the same App, run `stage` again before the build. The copy leaves out a link
+  that leads out of the App folder, and the command names each one.
 - **Only a deploy with no path records the Drive source.**
   `kortix apps deploy --manifest-app <slug>` takes the App's folder from
   `kortix.yaml`, uploads `$SRC` without `node_modules` and, with the project

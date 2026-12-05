@@ -1,5 +1,8 @@
-import { realpathSync } from 'node:fs';
-import { basename, dirname, join, posix, resolve, sep } from 'node:path';
+import {
+  closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
+  statSync, symlinkSync, writeSync, type Stats,
+} from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix, resolve, sep } from 'node:path';
 import { expectRelativePathOrAbsent, type ManifestIssue } from '@kortix/manifest-schema';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { getSessionDrives, type KortixProject, type SessionDrives } from '@kortix/sdk';
@@ -100,7 +103,9 @@ export interface SourceFolder {
  * kortix.yaml, which any member who commits may write, and a teammate's
  * deploy uploads the folder it names: the path is one App's folder (not the
  * whole repository), and the folder stays inside its root (the checkout, or
- * the project folder), by name and by real path.
+ * the project folder), by name and by real path. The project folder is shared,
+ * so a folder in it is read only through {@link copyProjectFolderApp}, which
+ * checks again what it reads.
  */
 export function sourceFolder(repoRoot: string, repoRelative: unknown, folder: ProjectFolderMount | null): SourceFolder {
   // The rule `kortix validate` applies to an App path: a string, relative to the repository, no `..` segment.
@@ -150,6 +155,114 @@ function realPath(path: string): string {
 }
 
 const inside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
+
+/**
+ * Copy the App source at `drivePath` (`/Project/Apps/<slug>`) of the project
+ * folder `folder` to `to`: a folder's files, or an archive file as it is.
+ * Returns the links inside the App folder that were left out.
+ *
+ * The project folder is shared: a member can put a link in place of any folder
+ * in it at any time, also after {@link sourceFolder} checked it. So the copy
+ * checks what it reads while it reads it. It enters each folder with chdir,
+ * which holds on to that folder: a relative name then reads in it, wherever
+ * the folder's path leads later. A folder on the way to the App must be inside
+ * the project folder (`process.cwd()` after chdir is its real path). Inside
+ * the App, a folder must be the one that lstat listed (device and inode), and
+ * a file is opened with O_NOFOLLOW and must be a plain file. Anything else
+ * stops the copy. A link inside the App keeps its text when it stays in the
+ * copy, else it is left out: a build could write through it.
+ *
+ * `skip` names the files and folders not copied, at every depth. The copy is
+ * synchronous from the first chdir to the last, so no other code runs while
+ * the process is in another folder.
+ */
+export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: string, to: string, skip: (name: string) => boolean): string[] {
+  const parts = drivePath.slice(PROJECT_FOLDER_DIR.length).split('/').filter(Boolean);
+  const appFolder = posix.join(folder.mountPath, ...parts);
+  const back = process.cwd();
+  const left: string[] = [];
+  try {
+    process.chdir(folder.mountPath);
+    const root = process.cwd();
+    for (const [index, name] of parts.entries()) {
+      // An archive: the deploy uploads the file as it is.
+      if (index === parts.length - 1 && lstatSync(name).isFile()) {
+        copyFile(name, to, name);
+        return left;
+      }
+      process.chdir(name);
+      const here = process.cwd();
+      if (!inside(root, here)) throw new Error(`The App folder ${appFolder} leads out of the project folder through a link, to ${here}. Replace the link with the App's own folder.`);
+    }
+    const from = process.cwd();
+    const target = realPath(to);
+    if (inside(from, target) || inside(target, from)) throw new Error(`The copy ${target} and the App folder ${from} overlap. Copy to another folder.`);
+    copyTree(to, to, '', skip, left);
+    return left;
+  } catch (error) {
+    throw new Error(terminalSafe(message(error)));
+  } finally {
+    process.chdir(back);
+  }
+}
+
+const sameNode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
+
+const changed = (path: string) => new Error(`${path} in the App folder changed while it was copied: a folder or file was replaced. Run the command again.`);
+
+/** Copy the folder the process is in to `to`. `copyRoot` is the top of the copy, `path` the folder's place in the App. */
+function copyTree(copyRoot: string, to: string, path: string, skip: (name: string) => boolean, left: string[]): void {
+  mkdirSync(to, { recursive: true });
+  const self = statSync('.');
+  for (const name of readdirSync('.')) {
+    if (skip(name)) continue;
+    const entry = lstatSync(name);
+    const dest = join(to, name);
+    const at = path ? `${path}/${name}` : name;
+    if (entry.isSymbolicLink()) {
+      const link = readlinkSync(name);
+      if (!isAbsolute(link) && inside(copyRoot, resolve(to, link))) symlinkSync(link, dest);
+      else left.push(at);
+    } else if (entry.isDirectory()) {
+      process.chdir(name);
+      if (!sameNode(statSync('.'), entry)) throw changed(at);
+      copyTree(copyRoot, dest, at, skip, left);
+      process.chdir('..');
+      if (!sameNode(statSync('.'), self)) throw changed(path || '.');
+    } else if (entry.isFile()) {
+      copyFile(name, dest, at);
+    }
+    // A socket, a pipe or a device is no App source.
+  }
+}
+
+/** Copy the plain file `name` in the folder the process is in to `dest`, a new file. */
+function copyFile(name: string, dest: string, at: string): void {
+  let source: number;
+  try {
+    source = openSync(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') throw changed(at);
+    throw error;
+  }
+  try {
+    const stat = fstatSync(source);
+    if (!stat.isFile()) throw changed(at);
+    const target = openSync(dest, 'wx', 0o600);
+    try {
+      const buffer = Buffer.allocUnsafe(Math.max(1, Math.min(stat.size, 1 << 20)));
+      for (let read = readSync(source, buffer); read > 0; read = readSync(source, buffer)) {
+        // write(2) may take fewer bytes than it is given.
+        for (let written = 0; written < read; ) written += writeSync(target, buffer, written, read - written);
+      }
+      fchmodSync(target, stat.mode & 0o777);
+    } finally {
+      closeSync(target);
+    }
+  } finally {
+    closeSync(source);
+  }
+}
 
 /** `metadata.project_folder`, which the import writes (`PROJECT_FOLDER_METADATA_KEY` in apps/api/src/drives/project-folder.ts). */
 function importRecord(project: Pick<KortixProject, 'metadata'>): { made_at?: unknown; git_sha?: unknown } | undefined {

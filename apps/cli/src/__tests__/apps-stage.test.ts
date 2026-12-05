@@ -8,7 +8,7 @@
  * process; HOME is the test's own folder (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, box, commitCheckout, git, projectFolder, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
 
@@ -131,6 +131,17 @@ describe('kortix apps stage', () => {
     expect(() => lstatSync(join(stage, 'abs'))).toThrow();
     expect(r.stderr).toContain('up');
     expect(r.stderr).toContain('abs');
+  });
+
+  test('a file keeps its mode: a start script stays executable in the stage folder', async () => {
+    writeFile(join(source(), 'start.sh'), '#!/bin/sh\n');
+    chmodSync(join(source(), 'start.sh'), 0o755);
+    writeFile(join(source(), 'index.html'), 'x');
+    chmodSync(join(source(), 'index.html'), 0o640);
+    const stage = join(box.tmp, 'stage', 'storefront');
+    expect((await runCli(['apps', 'stage', 'storefront', '--to', stage])).code).toBe(0);
+    expect(statSync(join(stage, 'start.sh')).mode & 0o777).toBe(0o755);
+    expect(statSync(join(stage, 'index.html')).mode & 0o777).toBe(0o640);
   });
 
   test('the overlap check follows symlinks: a --to that reaches the source through a link is refused', async () => {

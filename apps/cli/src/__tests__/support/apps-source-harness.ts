@@ -52,6 +52,8 @@ export const api = {
   liveDeployment: null as Record<string, unknown> | null,
   calls: [] as Array<{ method: string; path: string; body: unknown }>,
   uploaded: null as Uint8Array | null,
+  /** Runs on each request after it is recorded: a test changes the box between two calls of the CLI. */
+  onRequest: null as ((method: string, path: string) => void) | null,
 };
 
 export const box = { tmp: '', repo: '', mount: '', home: '' };
@@ -74,7 +76,7 @@ export function setUp(): void {
   for (const dir of [box.repo, join(box.mount, 'Apps'), box.home]) mkdirSync(dir, { recursive: true });
   Object.assign(api, {
     flag: true, imported: true, importSha: 'a'.repeat(40), drives: [projectFolder()], skipped: [],
-    drivesStatus: 200, projectStatus: 200, liveDeployment: null, calls: [], uploaded: null,
+    drivesStatus: 200, projectStatus: 200, liveDeployment: null, calls: [], uploaded: null, onRequest: null,
   });
   writeFileSync(join(box.repo, 'kortix.yaml'), MANIFEST);
 }
@@ -118,6 +120,7 @@ function startServer(): string {
       const path = new URL(req.url).pathname;
       const body = req.method === 'GET' ? null : path === '/upload-bucket/source.tar.gz' ? new Uint8Array(await req.arrayBuffer()) : await req.json().catch(() => null);
       api.calls.push({ method: req.method, path, body });
+      api.onRequest?.(req.method, path);
       const base = `/v1/workspaces/${path.startsWith(`/v1/workspaces/${OTHER}`) ? OTHER : PROJECT}`;
       if (path === base || path === `/v1/workspaces/${OTHER}`) {
         if (api.projectStatus !== 200) return Response.json({ error: 'Synthetic failure' }, { status: api.projectStatus });

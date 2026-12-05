@@ -1,8 +1,9 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
-import { dirname, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { App, AppDeployment, CreateAppInput, UpdateAppInput } from '@kortix/sdk';
 
 import { splitHelp, toWorkspaceAlias } from '../command-argv.ts';
@@ -17,7 +18,7 @@ import { C, help, pad, status } from '../style.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
-import { projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
+import { copyProjectFolderApp, projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
 import { sourceCommand, stageCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
@@ -765,8 +766,22 @@ async function deployOne(
     const releaseConfig = appReleaseInputFromBlock(manifestBlock);
 
     let cleanup: (() => Promise<void>) | undefined;
+    let copy: string | undefined;
     try {
-      const staged = await stageArtifact(ctx.apps, flags, sourcePath, json);
+      // The project folder is shared: a member can put a link in place of a folder of it at any time.
+      // The Drive source is archived from a private copy, and the copy reads only what it checks
+      // (apps-source.ts copyProjectFolderApp).
+      let archived = sourcePath;
+      if (onDrive && !pathArgument) {
+        copy = mkdtempSync(join(tmpdir(), 'kortix-app-source-'));
+        archived = join(copy, basename(onDrive.path));
+        // Files the archive leaves out anyway (apps-deploy.ts archiveAppDirectory) are not copied.
+        const notArchived = (name: string) => name === '.git' || name === '.kortix-stage' || (name === 'node_modules' && !flags.includeNodeModules);
+        const left = copyProjectFolderApp(folder!, onDrive.drivePath!, archived, notArchived);
+        // A warning, not progress: also with --json (stdout keeps the JSON).
+        if (left.length) process.stderr.write(`note: ${left.length} symlink(s) point out of the App's folder and were not deployed: ${terminalSafe(left.join(', '))}\n`);
+      }
+      const staged = await stageArtifact(ctx.apps, flags, archived, json);
       cleanup = staged.cleanup;
       let deployment = await ctx.apps.deployments.create(app.app_id, {
         ...provenance,
@@ -790,6 +805,7 @@ async function deployOne(
       return 0;
     } finally {
       await cleanup?.();
+      if (copy) rmSync(copy, { recursive: true, force: true });
     }
   });
 }

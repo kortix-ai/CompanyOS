@@ -136,6 +136,7 @@ Remote API URLs must use HTTPS. Plain HTTP is accepted only for `localhost`,
 | `access.json` | `{ mode: ask\|always\|off, grantedUntil, deniedUntil, keepAwake }`, mode `0600`. See "Access control". |
 | `access-request.json` | `{ id, requestedAt, capability, method, change? }`: the call, or the wider access asked for through Kortix (`change`), waiting for the owner. |
 | `desktop-app.json` | Written by the Kortix desktop app: how to start it to show an access prompt. |
+| `links.json` | `{ pid, links: [{ sessionId, sessionTitle, since, state }] }`: the sessions linked to this computer now. `status --json` shows them as `links`. No credential, no ticket. |
 | `logs/` | Service output. |
 
 `AGENT_TUNNEL_HOME` replaces the config directory (default `~/.agent-tunnel`).
@@ -202,6 +203,61 @@ shows exactly this.
 `keep-awake on` keeps the computer from sleeping while the agent runs:
 `caffeinate -s` on macOS (on AC power only), `systemd-inhibit --what=sleep` on
 Linux. Windows is not supported.
+
+## Your files in your sessions
+
+In your private sessions, the sandbox reaches this computer's files,
+clipboard and browser as if they were local. Kortix calls the agent's
+`computer.link` method (a `filesystem` method: the same grant, no extra
+capability). The agent then dials that session's sandbox through the Kortix
+API and answers its requests. Nothing listens on this computer.
+
+What a session sees:
+
+- Your files under `/computer`, at the paths this computer uses:
+  `/computer/Users/ada/Desktop/shot.png`. On macOS, `/Users`, `/var/folders`
+  and `/private/var/folders` also work as they are, so a path you paste or
+  drag in works. On Linux, your home folder works as it is.
+- Your home folder (read and write) and your temp folder (read only). A
+  narrower `allowedPaths` in `config.json`, or the `paths` of a filesystem
+  grant, narrows this. A grant whose `operations` do not include `write` makes
+  the link read only.
+- Your clipboard (text and images, for example Ctrl+V of a screenshot in a
+  coding agent), `open <url>` in your browser (`http`, `https` and `mailto`
+  only), and notifications. These need the `desktop` capability on this
+  computer.
+
+Which sessions: only your own private sessions. A shared session, or a
+session that runs for no person (a trigger, a channel), never links.
+
+Never reachable, whatever the settings: this agent's home (`~/.agent-tunnel`),
+`~/.ssh`, `~/Library/Keychains`, the Kortix CLI and desktop app data
+(`~/.config/kortix`, `~/Library/Application Support/Kortix`), other tools'
+logins and keys (cloud CLIs, `.netrc`, `.npmrc`, `.git-credentials`, password
+managers, browser profiles), secret files (`.env.keys*`, `.env.prod*`,
+`.env.production*`, browser cookie and login databases), and `blockedPaths`.
+Never written: files that run code on their own (shell startup files,
+`~/.local/bin`, `~/bin`, login items, `.gitconfig`, coding agent and editor
+config, anything in `.git`, `.husky`, `.vscode`, `.idea`, `.claude`, `.codex`,
+`.cursor`, `.githooks` or `node_modules/.bin`, and files such as
+`package.json`, `Makefile` and `.envrc`). A folder that holds one of these
+cannot be moved or deleted. A refused request reaches the session as "your
+computer's settings do not allow read (or write) of this path".
+
+You see it: a notification the first time a session links in 12 hours
+("<session> can use this computer's files"), at most one notification per
+10 minutes per session when it reads your clipboard, and a log line for each
+link that opens or closes. A link with no request for 30 minutes closes. A
+stopped sandbox is never started by a link.
+
+Turn it off:
+
+- `access off` closes every link at its next request and refuses new ones.
+  `access ask` asks you before a session links.
+- Turn off the `desktop` capability (pair again without it) to keep the
+  clipboard, the browser and notifications out of every session.
+- Remove the `filesystem` capability (pair again without it) to turn the link
+  off.
 
 ## Machine-readable connect
 

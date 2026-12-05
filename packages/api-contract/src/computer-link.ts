@@ -38,8 +38,13 @@ export const COMPUTER_MOUNT = '/computer';
 export const COMPUTER_LINK_MAX_IO = 1024 * 1024;
 /** The largest frame either side accepts. A larger frame closes the link. */
 export const COMPUTER_LINK_MAX_FRAME = COMPUTER_LINK_MAX_IO + 64 * 1024;
-/** The largest clipboard image the computer sends. */
-export const COMPUTER_LINK_MAX_CLIPBOARD_IMAGE = 32 * 1024 * 1024;
+/**
+ * The largest clipboard image the computer sends. A `clipboard.read` image
+ * answer is the one frame allowed past `COMPUTER_LINK_MAX_FRAME`, by up to this
+ * much. It stays under the 16 MiB WebSocket frame limit of the API that relays
+ * the link.
+ */
+export const COMPUTER_LINK_MAX_CLIPBOARD_IMAGE = 15 * 1024 * 1024;
 /** Each side pings this often. */
 export const COMPUTER_LINK_PING_MS = 5_000;
 /** A link that received no frame for this long is dead. */

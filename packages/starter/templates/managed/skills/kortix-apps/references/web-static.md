@@ -16,7 +16,8 @@ no machine, cold start or compute bill; instant rollback.
 stage <slug>)` is where you install and build: the same folder in the
 checkout, a copy in a stage folder outside the checkout when the source is in
 the project folder (SKILL.md, "Where the code lives"). Run `stage` after each
-edit and before the build, never between the build and the deploy.
+edit and before the build, never between the build and the deploy. A deploy
+of `$BUILD/dist` is a deploy of a path: it records no Drive source.
 
 Inspect `package.json`/lockfile; run the declared `build` with that package manager (npm/Yarn/Bun/pnpm), never assume pnpm.
 

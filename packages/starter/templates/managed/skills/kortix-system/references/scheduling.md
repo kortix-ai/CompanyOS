@@ -292,7 +292,7 @@ Start from the template, then edit one function:
 kortix apps launch --template watcher --name status-watch   # runner.js, watch.js, Dockerfile in the source folder; deployed on demand
 SRC=$(kortix apps source status-watch)   # apps/status-watch in the checkout, Apps/status-watch in the project folder
 # edit $SRC/watch.js: check() returns what is true now, [{ name, data }]
-kortix apps deploy "$(kortix apps stage status-watch)" --manifest-app status-watch   # deploy the stage copy: it has no node_modules from the Drive
+kortix apps deploy --manifest-app status-watch   # no path: the source folder, without node_modules; its source is recorded
 kortix triggers add "The status page changed. Tell the person in one line what changed." \
   --on app --app status-watch --expect-event-within 1h
 kortix apps events emit status-watch status.changed --data '{"status":"Test"}' --wait

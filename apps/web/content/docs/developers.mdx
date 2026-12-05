@@ -3266,10 +3266,13 @@ Rules:
   `kortix apps stage <slug>` prints the folder to install and build in: the
   source folder, or a copy of the project folder's source in a stage folder
   outside every git work tree (default `~/.cache/kortix/build/<slug>`). It
-  never empties a folder that it did not make. A deploy of project folder
-  source, or of a stage folder, records
-  `source_ref: drive:/Project/Apps/<slug>`. `kortix.yaml` keeps
-  `path: apps/<slug>` either way.
+  never empties a folder that it did not make. Only a deploy with no path
+  (`kortix apps deploy --manifest-app <slug>`, or `kortix apps deploy` for
+  every App of `kortix.yaml`) records `source_ref: drive:/Project/Apps/<slug>`:
+  the CLI computes it from `kortix.yaml` while the project folder is live. A
+  deploy of a path (a stage folder, a build, any folder) records no `drive:`
+  ref, whatever files it holds. `kortix.yaml` keeps `path: apps/<slug>` either
+  way.
 - `kortix validate` applies the API's release config rules. The API refuses a
   bad config with `400 app_config_invalid` and `issues: [{ path, message }]`.
   It checks the machine size at deploy: see

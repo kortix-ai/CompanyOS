@@ -84,15 +84,29 @@ Each prints one absolute path and nothing else. Run both from the checkout
   folder without one: `--to` a folder that is not empty and that `stage` did
   not make is refused, and so is a folder in a git work tree that does not
   ignore it.
-- **Deploy from `$BUILD`.** The deploy records the Drive source
-  (`drive:/Project/Apps/<slug>`), never a commit of the checkout. Once
-  `kortix.yaml` has the App's block, name it so its settings apply:
+- `stage` copies the source as it is, file by file, with no snapshot: an edit
+  that another session makes during the copy can land half in it. When
+  another session edits the same App, run `stage` again before the build.
+- **Only a deploy with no path records the Drive source.**
+  `kortix apps deploy --manifest-app <slug>` takes the App's folder from
+  `kortix.yaml`, uploads `$SRC` without `node_modules` and, with the project
+  folder live, records `source_ref: drive:/Project/Apps/<slug>`. Use it for an
+  App the platform builds (`type: dockerfile` or `bundle`) and for a static
+  folder you do not build. A deploy of a path (`$BUILD/dist`, the stage
+  folder, any folder, `$SRC` itself) records no Drive source: the CLI never
+  reads where a deploy came from out of a file. Name the block on a path
+  deploy so its settings apply:
   `kortix apps deploy "$BUILD/dist" --manifest-app storefront`. A deploy of the
-  checkout copy of such an App is refused without `--force`.
+  checkout copy of a project-folder App is refused without `--force`.
 - The project folder holds what the import copied: no symlinks, no git
   submodules, no file over the Drive's size cap. A path under a config folder
   (`agents/`, `skills/`, `tools/`, `workflows/` …) is config: it stays in the
   checkout, and `source` says so.
+- A file that config needs (a file `kortix.yaml` names, such as
+  `environment.dockerfile`, a file a skill links to, or a file a tool
+  imports) stays on the config volume, not in the project folder. In an App
+  folder outside `apps/` (for example `path: web`), the project folder's copy
+  lacks it, and a deploy from there misses it. Keep App folders under `apps/`.
 - Every path below that starts with `apps/<slug>` is `$SRC` for an edit and
   `$BUILD` for a command that builds.
 - **When `source` or `stage` fails, stop and report its message.** Never read
@@ -116,7 +130,9 @@ BUILD=$(kortix apps stage storefront) && (cd "$BUILD" && npm ci && npm run build
 kortix apps deploy "$BUILD/dist" --slug storefront --name Storefront --type static --spa --listed
 kortix apps deploy "$(kortix apps stage api)" --slug api --type dockerfile --on-demand \
   --command '["node","server.js"]' --port 3000 --readiness-path /health   # no local build: stage inline
-kortix apps deploy "$BUILD/dist" --manifest-app storefront   # later: the block in kortix.yaml sets the rest
+# Later, with the blocks in kortix.yaml (they set the rest):
+kortix apps deploy "$BUILD/dist" --manifest-app storefront   # a build: a path, no source recorded
+kortix apps deploy --manifest-app api                         # no path: $SRC, and its source is recorded
 ```
 
 Deploy waits up to 1200 s for `ready`. Updates reuse `--app <slug>` or its manifest block, never a new slug.

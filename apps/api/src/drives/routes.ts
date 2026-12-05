@@ -49,6 +49,7 @@ import {
   folderAccessAtLeast,
   folderVisible,
   grantableFolder,
+  grantCounts,
   grantReaches,
   grantsCovering,
   pathWithinFolder,
@@ -407,7 +408,7 @@ function needInSession(agentName: string, path: string, access: FolderAccess, le
  */
 function sharedDrivesOf(caller: Caller): Array<{ path: string; access: FolderAccess }> {
   const paths = new Set<string>();
-  for (const g of caller.grants) {
+  for (const g of countingGrants(caller)) {
     if (g.principalType !== 'agent' || !grantReaches(g, { agentIds: caller.subject.agentIds })) continue;
     if (caller.personalFolder && pathWithinFolder(g.path, caller.personalFolder)) continue;
     paths.add(g.path);
@@ -421,6 +422,15 @@ function sharedDrivesOf(caller: Caller): Array<{ path: string; access: FolderAcc
 /** The project's private channel folders, as the caller's folder rules know them. */
 function privateFolders(caller: Pick<Caller, 'subject'>): PrivateChannelFolders {
   return caller.subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
+}
+
+/**
+ * The caller's grants that count (`grantCounts`): for a reader that walks the
+ * grants itself instead of asking `folderAccess`. A move, a delete and an
+ * unshare still read every stored grant in `caller.grants`.
+ */
+function countingGrants(caller: Pick<Caller, 'grants' | 'subject'>): FolderGrant[] {
+  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade));
 }
 
 /** Folders that hold the tree together: never moved, deleted or renamed. */
@@ -707,7 +717,7 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const drive = caller.drive;
     const limits = await driveLimitsFor(drive.accountId);
-    const candidates = [...new Set([caller.personalFolder, ...caller.grants.map((g) => g.path)])].filter(
+    const candidates = [...new Set([caller.personalFolder, ...countingGrants(caller).map((g) => g.path)])].filter(
       (p): p is string => !!p && p !== '/' && p !== USERS_DIR && folderAccess(p, caller.grants, caller.subject) !== 'none',
     );
     const [usage, account, sizes] = await Promise.all([
@@ -756,6 +766,8 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const { drive, grants, subject } = caller;
+    // A folder that exists only as a grant, and the shared badge, follow the grants that count.
+    const counting = countingGrants(caller);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
     // A folder on the way to one the caller may read opens for traversal even
     // without access of its own (`/Users` for someone with a share in another
@@ -769,7 +781,7 @@ drivesApp.openapi(
         (volume) =>
           listVolumeFiles(volume, path, false).catch((err) => {
             // A person's own folder, or a shared one, before its first write.
-            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, grants)) {
+            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, counting)) {
               return [];
             }
             throw err;
@@ -787,14 +799,14 @@ drivesApp.openapi(
     // Agent Drive before its first write): shown, so the tree can be walked to them.
     const seen = new Set(entries.map((e) => e.path));
     const virtual = new Set<string>();
-    for (const g of grants) {
+    for (const g of counting) {
       if (!pathWithinFolder(g.path, path) || g.path === path) continue;
       const child = `${path === '/' ? '' : path}/${g.path.slice(path === '/' ? 1 : path.length + 1).split('/')[0]}`;
       if (!seen.has(child)) virtual.add(child);
     }
     if (path === '/' && !seen.has(USERS_DIR)) virtual.add(USERS_DIR);
     for (const v of virtual) entries.push({ path: v, name: baseName(v), type: 'dir', size: 0, mtime: 0 });
-    const sharedPaths = new Set(grants.filter((g) => g.source !== 'system').map((g) => g.path));
+    const sharedPaths = new Set(counting.filter((g) => g.source !== 'system').map((g) => g.path));
     // A person's own folder is named by their handle (`/Users/ana.lima`); it lists under their name.
     const personNames = path === USERS_DIR ? await personalFolderNames(grants, entries.map((e) => e.path)) : null;
     // A private channel's folder is named by its id (`/Channels/<space_id>`); it lists under `#<slug>`.
@@ -1425,6 +1437,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     own: null,
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
+    projectFolderMade: caller.subject.projectFolderMade,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>

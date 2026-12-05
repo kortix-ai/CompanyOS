@@ -23,7 +23,8 @@
 //   `/Channels` while it holds a private channel's folder.
 // - `/Project`, once the project folder import made it (drives/project-folder.ts),
 //   holds the workspace's repository files: only the grant Kortix computes per
-//   request reaches it (`projectFolderMade`), never the admin rule.
+//   request reaches it (`projectFolderMade`), never the admin rule, and no
+//   stored grant on a path in it (`grantCounts`).
 //
 // Nothing is shared with the whole project. With the `shared_drives` flag on,
 // an admin makes a shared Drive (a folder) and adds agents to it: every
@@ -69,6 +70,11 @@ export const DRIVES_ROOT = '/drives';
 export type FolderPrincipalType = 'user' | 'group' | 'agent';
 
 export interface FolderGrant {
+  /**
+   * The stored row (`listFolderGrants`). A grant Kortix computes per request
+   * (a caller's project folder level, a Space's, a Bot's, a session's mounts)
+   * has none.
+   */
   grantId?: string;
   path: string;
   level: FolderLevel;
@@ -198,6 +204,18 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
   return path !== '/' && path !== USERS_DIR && !touchesPrivateChannel(path, channels);
 }
 
+/**
+ * Does `grant` count? A stored grant (`grantId`) on a path within the project
+ * folder counts for nothing once the import made the folder: only the grant
+ * Kortix computes from repository access reaches it (drives/project-folder.ts).
+ * The row stays stored. Before the import made the folder, every grant counts.
+ * Every reader that decides reach from folder grants asks this: the access and
+ * visibility rules below, the mount plan, the Drive listings and search.
+ */
+export function grantCounts(grant: Pick<FolderGrant, 'grantId' | 'path'>, projectFolderMade: boolean): boolean {
+  return !projectFolderMade || !grant.grantId || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+}
+
 export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId' | 'agentIds'>): boolean {
   switch (grant.principalType) {
     case 'user':
@@ -222,7 +240,7 @@ export function folderAccess(path: string, grants: readonly FolderGrant[], subje
   let best: FolderAccess = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
   for (const g of grants) {
     if (best === 'manage') break;
-    if (grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
+    if (grantCounts(g, subject.projectFolderMade) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
   }
   return best;
 }
@@ -235,7 +253,7 @@ export function folderAccess(path: string, grants: readonly FolderGrant[], subje
 export function folderVisible(path: string, grants: readonly FolderGrant[], subject: FolderSubject): boolean {
   if (folderAccess(path, grants, subject) !== 'none') return true;
   if (subject.admin && adminReaches(path, subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS, subject)) return true;
-  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantReaches(g, subject));
+  return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade) && grantReaches(g, subject));
 }
 
 /** The grants that reach `subject` and cover `path`, nearest folder first. */
@@ -383,6 +401,8 @@ export function planFolderMounts(
  * read-only. Any other folder under `/Channels` mounts like any folder. A
  * thread of a public channel or a DM (and its workers) mounts that space's
  * folder read-write (`spaceFolder`), so every session of the thread shares its files.
+ * Once the import made the project folder, no stored grant on a path in it
+ * is a candidate (`grantCounts`): the folder mounts only as `projectFolder`.
  */
 export function sessionMountCandidates(
   grants: readonly FolderGrant[],
@@ -396,6 +416,12 @@ export function sessionMountCandidates(
     channelFolder: string | null;
     /** The project's private channel folders. */
     privateChannelFolders: PrivateChannelFolders;
+    /**
+     * The import made the project folder (`/Project`, drives/project-folder.ts).
+     * Required, like `FolderSubject.projectFolderMade`: a plan built without it
+     * would mount a stored grant in the folder at the grant's level.
+     */
+    projectFolderMade: boolean;
     /**
      * With `chat` on, the files folder of the public channel or DM the session's
      * thread is filed in (its thread files live there, `memory/thread-files.ts`);
@@ -425,7 +451,7 @@ export function sessionMountCandidates(
   // thread cannot copy the channel's content where others read it.
   const level = (l: FolderLevel): FolderLevel => (who.channelFolder ? 'read' : l);
   for (const g of grants) {
-    if (touchesPrivateChannel(g.path, who.privateChannelFolders)) continue;
+    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade)) continue;
     const viaAgent = grantReaches(g, { agentId: who.agentId });
     const viaPerson = !!who.owner && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
     if (!viaAgent && !viaPerson) continue;

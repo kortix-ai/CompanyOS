@@ -119,7 +119,7 @@ describe('a person-made /Channels folder is an ordinary folder', () => {
 
     test(`${label}: a session mounts it`, () => {
       const plan = planFolderMounts(
-        sessionMountCandidates(grants, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels }),
+        sessionMountCandidates(grants, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels, projectFolderMade: false }),
         16,
         channels,
       ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
@@ -132,7 +132,7 @@ describe('a person-made /Channels folder is an ordinary folder', () => {
     expect(grantableFolder('/Channels', NO_PRIVATE_CHANNEL_FOLDERS)).toBe(true);
     expect(folderAccess('/Channels/x.md', top, { agentId: 'sa', projectFolderMade: false })).toBe('read');
     const mounts = planFolderMounts(
-      sessionMountCandidates(top, { agentId: 'sa', owner: null, groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS }),
+      sessionMountCandidates(top, { agentId: 'sa', owner: null, groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, projectFolderMade: false }),
       16,
     ).mounts;
     expect(mounts.map((m) => m.path)).toEqual(['/Channels']);
@@ -146,7 +146,7 @@ describe('a person-made /Channels folder is an ordinary folder', () => {
     expect(folderAccess('/Channels/notes/a.md', top, bob)).toBe('manage');
     expect(folderAccess(`${PRIV}/a.md`, top, bob)).toBe('none');
     const mounts = planFolderMounts(
-      sessionMountCandidates(top, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels }),
+      sessionMountCandidates(top, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels, projectFolderMade: false }),
       16,
       channels,
     ).mounts;
@@ -164,7 +164,7 @@ describe('only the channel’s own threads mount a private channel folder', () =
   ];
   const paths = (channelFolder: string | null, owner: string | null) =>
     planFolderMounts(
-      sessionMountCandidates(grants, { agentId: 'sa', owner, groupIds: new Set(), own: owner ? '/Users/alice' : null, channelFolder, privateChannelFolders: CH }),
+      sessionMountCandidates(grants, { agentId: 'sa', owner, groupIds: new Set(), own: owner ? '/Users/alice' : null, channelFolder, privateChannelFolders: CH, projectFolderMade: false }),
       16,
       CH,
     ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
@@ -181,7 +181,7 @@ describe('only the channel’s own threads mount a private channel folder', () =
 
   test('in a private channel thread every folder but the channel’s own is read-only, so nothing of it is copied out', () => {
     const plan = planFolderMounts(
-      sessionMountCandidates(grants, { agentId: 'sa', owner: 'alice', groupIds: new Set(), own: '/Users/alice', channelFolder: '/Channels/deals', privateChannelFolders: CH }),
+      sessionMountCandidates(grants, { agentId: 'sa', owner: 'alice', groupIds: new Set(), own: '/Users/alice', channelFolder: '/Channels/deals', privateChannelFolders: CH, projectFolderMade: false }),
       16,
     ).mounts;
     expect(plan.filter((m) => !m.readOnly).map((m) => m.path)).toEqual(['/Channels/deals']);
@@ -195,7 +195,7 @@ describe('with chat on, a public channel or DM thread mounts its space folder', 
   ];
   const paths = (spaceFolder: string | null, owner: string | null) =>
     planFolderMounts(
-      sessionMountCandidates(grants, { agentId: 'sa', owner, groupIds: new Set(), own: owner ? '/Users/ana' : null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, spaceFolder }),
+      sessionMountCandidates(grants, { agentId: 'sa', owner, groupIds: new Set(), own: owner ? '/Users/ana' : null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, projectFolderMade: false, spaceFolder }),
       16,
     ).mounts.map((m) => `${m.path}@${m.mountPath}${m.readOnly ? ':ro' : ''}`);
 
@@ -245,7 +245,7 @@ describe("a person's own folder opens for its owner and for admins as people", (
   });
 
   test("a session never mounts another person's folder through its admin", () => {
-    const candidates = sessionMountCandidates(grants, { agentId: 'sa', owner: 'root', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS });
+    const candidates = sessionMountCandidates(grants, { agentId: 'sa', owner: 'root', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, projectFolderMade: false });
     expect(candidates.some((c) => c.path === ANA)).toBe(false);
   });
 });
@@ -276,7 +276,7 @@ describe('shared Drives', () => {
   test("a session of the agent mounts the Drive; a session of another agent does not, whoever started it", () => {
     const mounts = (agentId: string | null) =>
       planFolderMounts(
-        sessionMountCandidates(grants, { agentId, owner: 'ana', groupIds: new Set(), own: '/Users/ana', channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS }),
+        sessionMountCandidates(grants, { agentId, owner: 'ana', groupIds: new Set(), own: '/Users/ana', channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, projectFolderMade: false }),
         16,
       ).mounts.map((m) => `${m.path}@${m.mountPath}${m.readOnly ? ':ro' : ''}`);
     expect(mounts('sa-sales')).toEqual(['/Users/ana@/drives/me', '/Sales@/drives/sales']);
@@ -288,7 +288,7 @@ describe('shared Drives', () => {
   test("a private channel thread mounts the agent's Drive read-only", () => {
     const CH = new Set(['/Channels/deals']);
     const plan = planFolderMounts(
-      sessionMountCandidates(grants, { agentId: 'sa-sales', owner: null, groupIds: new Set(), own: null, channelFolder: '/Channels/deals', privateChannelFolders: CH }),
+      sessionMountCandidates(grants, { agentId: 'sa-sales', owner: null, groupIds: new Set(), own: null, channelFolder: '/Channels/deals', privateChannelFolders: CH, projectFolderMade: false }),
       16,
       CH,
     ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
@@ -308,6 +308,7 @@ describe('a space folder (session_groups)', () => {
         own: '/Users/ana',
         channelFolder: null,
         privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,
+        projectFolderMade: false,
         spaceFolder: SPACE,
       }),
       16,
@@ -355,6 +356,7 @@ describe('a Bot folder (kortix_bot)', () => {
         own: '/Users/ana',
         channelFolder: null,
         privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,
+        projectFolderMade: false,
         botFolder,
       }),
       16,
@@ -375,5 +377,44 @@ describe('a Bot folder (kortix_bot)', () => {
     const shared: FolderGrant = { path: '/Shared/bot', level: 'read', principalType: 'agent', principalId: 'sa' };
     expect(plan(BOT, [shared])).toContainEqual(['/Shared/bot', '/drives/bot-folder', true]);
     expect(plan(BOT, [shared])).toContainEqual([BOT, '/drives/bot', false]);
+  });
+});
+
+// The project folder the import made (Config Volume Plan P6.1): only the grant
+// Kortix computes from repository access reaches it. A stored grant (one with
+// a `grantId`) on a path in it counts for nothing; elsewhere, and before the
+// import made the folder, it counts as before.
+describe('a stored grant in the project folder the import made counts for nothing', () => {
+  const stored = (path: string): FolderGrant => ({ grantId: `grant:${path}`, path, level: 'write', principalType: 'agent', principalId: 'sa' });
+  const computed: FolderGrant = { path: '/Project', level: 'read', principalType: 'user', principalId: 'ana', source: 'system' };
+  const grants = [stored('/Project'), stored('/Project/docs'), stored('/Docs'), computed];
+  const ana = (projectFolderMade: boolean) => ({ userId: 'ana', agentIds: new Set(['sa']), projectFolderMade });
+
+  test('Files: the computed level in the folder, the stored grant elsewhere and before the import', () => {
+    expect(folderAccess('/Project/docs/a.md', grants, ana(true))).toBe('read');
+    expect(folderAccess('/Docs/a.md', grants, ana(true))).toBe('write');
+    expect(folderAccess('/Project/docs/a.md', grants, ana(false))).toBe('write');
+    // Without the computed grant, a stored grant inside does not even list the folder.
+    expect(folderVisible('/Project', [stored('/Project/docs')], ana(true))).toBe(false);
+    expect(folderVisible('/Project', [stored('/Project/docs')], ana(false))).toBe(true);
+  });
+
+  test('mounts: the folder only at its computed level, the same grant elsewhere read-write', () => {
+    const mounts = (projectFolderMade: boolean) =>
+      planFolderMounts(
+        sessionMountCandidates(grants, {
+          agentId: 'sa',
+          owner: null,
+          groupIds: new Set(),
+          own: null,
+          channelFolder: null,
+          privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,
+          projectFolderMade,
+          projectFolder: projectFolderMade ? { path: '/Project', level: 'read', priority: -1 } : null,
+        }),
+        16,
+      ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
+    expect(mounts(true)).toEqual(['/Project:ro', '/Docs']);
+    expect(mounts(false)).toEqual(['/Docs', '/Project']);
   });
 });

@@ -218,6 +218,8 @@ export const CONNECTOR_PROVIDERS = [
   'graphql',
   'http',
   'channel',
+  // A workspace App that serves the connector contract (`GET /kortix/connector`): its own actions and events.
+  'app',
 ] as const;
 export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
 export const CONNECTOR_AUTH_TYPES = [
@@ -553,6 +555,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-onboarding',
   'kortix-payments',
   'kortix-program-agents',
+  'kortix-session-browser',
   'kortix-slack',
   'kortix-system',
   'kortix-teams',

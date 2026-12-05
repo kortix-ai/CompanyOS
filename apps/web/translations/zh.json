@@ -1426,6 +1426,10 @@
           "name": "Browser 连接器",
           "description": "Browser 连接器：每个账号都是一个始终登录某个网站的云端浏览器配置文件。你通过实时视图登录一次，代理即以该账号使用网站，且永远看不到密码。开发中。"
         },
+        "session_browser": {
+          "name": "会话云浏览器",
+          "description": "智能体使用云浏览器浏览网页，而不是其计算机中的浏览器。你可以在会话的“云浏览器”面板中实时观看，并在页面需要你时接管控制。流量通过工作区所在国家/地区的住宅网络出站。开发中。"
+        },
         "phone_channel": {
           "name": "电话渠道",
           "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
@@ -1436,11 +1440,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "在桌面应用中，标题栏包含侧边栏开关以及后退和前进按钮，侧边栏底部在一行中显示工作区、搜索和帮助，设置页面会在你的名字位置显示同样的工具栏。关闭后，桌面应用保留原来的标题栏。网页应用不变。"
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2271,9 @@
     "addFavorite": "将 {model} 加入收藏",
     "removeFavorite": "将 {model} 移出收藏",
     "groups": "模型分组",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "无法加载模型",
+    "retry": "重试"
   },
   "sessionScope": {
     "resetDefault": "重置为默认设置",
@@ -21789,7 +21795,8 @@
       "triggerOnCall": "调用时",
       "triggerDueNow": "即将运行",
       "textdc20b3d5d2cd": "资料库",
-      "text2b938243440a": "工作区 · DPA"
+      "text2b938243440a": "工作区 · DPA",
+      "connectorEventsTab": "事件"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -23118,6 +23125,7 @@
     "browserAccountsCancel": "取消",
     "browserAccountsOpening": "正在打开浏览器…",
     "browserAccountsStarting": "正在启动浏览器。冷启动可能需要一分钟。",
+    "browserAccountsPreparingRegion": "正在您所在的区域准备浏览器。首次可能需要一分钟。",
     "browserAccountsContinue": "继续",
     "browserAccountsFrameTitle": "{site} 的浏览器",
     "browserAccountsDisconnected": "窗口已断开连接。请关闭后重新打开。",
@@ -27223,6 +27231,32 @@
     "returnControl": "交还控制权",
     "escape": "Esc"
   },
+  "sessionCloudBrowser": {
+    "title": "云浏览器",
+    "account": "账户：{name}",
+    "residential": "住宅网络，{country}",
+    "customProxy": "自定义代理",
+    "userControl": "你正在控制",
+    "heldElsewhere": "其他人正在控制",
+    "agentControl": "Kortix 正在控制",
+    "returnControl": "交还控制",
+    "takeOver": "接管控制",
+    "openTab": "在新标签页中打开",
+    "none": "还没有云浏览器。",
+    "noneHint": "智能体打开页面时会启动。",
+    "starting": "正在启动云浏览器…",
+    "startingHint": "冷启动最多可能需要一分钟。",
+    "stopped": "云浏览器已停止。",
+    "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。"
+  },
+  "browserDefaults": {
+    "title": "云浏览器",
+    "description": "每个会话的云浏览器设置：网络、显示、指纹和超时。使用浏览器账户的会话会采用该账户的设置。更改将应用于保存后启动的浏览器。",
+    "headlessHint": "无人观看的会话（触发器、计划、频道）始终以无头模式运行。规格和价格相同。",
+    "save": "保存",
+    "saving": "正在保存…",
+    "saved": "云浏览器默认设置已保存"
+  },
   "voiceCall": {
     "title": "语音通话",
     "call": "通话",
@@ -27800,7 +27834,10 @@
       "title": "工作区设置",
       "groups": {
         "workspace": "工作区",
-        "library": "资源库",
+        "agents": "智能体",
+        "automation": "自动化",
+        "data": "数据与访问",
+        "infrastructure": "基础设施",
         "evals": "评测",
         "people": "成员",
         "billing": "账单",
@@ -28874,7 +28911,11 @@
     "startedByEvent": "由事件启动",
     "pageTitle": "事件",
     "pageDescription": "此工作区中发生了什么，以及什么对此作出了反应。",
-    "setUpTrigger": "设置触发器"
+    "setUpTrigger": "设置触发器",
+    "titleScheduleFired": "定时已触发",
+    "titleWebhookReceived": "已收到 Webhook",
+    "titleFiredManually": "手动运行触发器",
+    "trigger": "触发器"
   },
   "botPage": {
     "title": "机器人",
@@ -29284,5 +29325,12 @@
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接"
+  },
+  "connectorEvents": {
+    "intro": "此连接器发出的事件。触发器可以在其中任何一个事件上运行智能体或应用。",
+    "createTrigger": "创建触发器",
+    "createTriggerFor": "为 {event} 创建触发器",
+    "appConnector": "应用连接器",
+    "appConnectorWith": "应用连接器 · {app}"
   }
 }

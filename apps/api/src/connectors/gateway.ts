@@ -41,7 +41,7 @@ import type { SlackBlock } from '../channels/slack/answer-blocks';
 import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { isAccountCreatingAction, isAccountCreatingActionName, kortixAgentServiceForUrl } from './kortix-agent/host';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -92,7 +92,11 @@ export interface GatewayConnector {
     | 'graphql'
     | 'http'
     | 'channel'
-    | 'computer';
+    | 'computer'
+    /** A workspace App serving the connector contract: its actions are POST /kortix/actions/<name> on the App. */
+    | 'app';
+  /** An `app` connector's App slug; absent on every other kind. */
+  app?: string | null;
   platform?: string | null;
   /** Computer connectors: the paired machine of the resolved account. Null
    *  when the machine was unpaired. */
@@ -167,6 +171,18 @@ export interface EmailConnectorContext {
 
 export interface GatewayDeps {
   loadConnectorBySlug(projectId: string, slug: string): Promise<GatewayConnector | null>;
+  /**
+   * An `app` connector's action: POST /kortix/actions/<action> on the App with
+   * `{ input, account: { label, credential } }`. The App answers the result as
+   * JSON. Optional: absent = an app connector cannot run actions here.
+   */
+  callAppAction?(input: {
+    projectId: string;
+    app: string;
+    action: string;
+    args: Record<string, unknown>;
+    account: { label: string | null; credential: string | null };
+  }): Promise<ExecResult>;
   /**
    * Spec 2026-09-22 §2.5: the `X-Kortix-App-Authorization` value for a call
    * whose base URL is a Kortix App of THIS deployment in the caller's OWN
@@ -318,10 +334,16 @@ export interface GatewayDeps {
   browserCallToken?(input: {
     projectId: string;
     connectorId: string;
-    connectionId: string;
+    connectionId: string | null;
     sessionId: string | null;
     userId: string | null;
   }): string | null;
+  /**
+   * The connector with no account resolved, for a Kortix agent-identity
+   * connector's account-creating action (kortix-agent/host.ts): the caller may
+   * have no account yet. Null: no such connector.
+   */
+  loadAccountlessConnector?(projectId: string, slug: string): Promise<GatewayConnector | null>;
   /** Private attachment staging/claim lifecycle for native email actions. */
   attachmentStore?: ConnectorAttachmentStore;
   /** Connector-scoped policies (relative patterns over the connector's tool paths). */
@@ -961,13 +983,16 @@ function resolveBrowserExecutionContext(
   connector: GatewayConnector,
 ): { args: Record<string, unknown>; secretOverride: string | null } {
   const args = { ...(input.args ?? {}) };
-  if (!deps.browserCallToken || !connector.connectionId) return { args, secretOverride: null };
+  // Only the account-creating action runs with no account.
+  if (!deps.browserCallToken || (!connector.connectionId && !isAccountCreatingAction(connector.baseUrl, input.actionPath))) {
+    return { args, secretOverride: null };
+  }
   return {
     args,
     secretOverride: deps.browserCallToken({
       projectId: input.projectId,
       connectorId: connector.connectorId,
-      connectionId: connector.connectionId,
+      connectionId: connector.connectionId ?? null,
       sessionId: input.sessionId ?? null,
       userId: input.subject.userId ?? null,
     }),
@@ -1031,8 +1056,15 @@ export class CredentialNotSharedError extends Error {
   }
 }
 
+/** An account-creating action (`create_account`) runs as no account: the caller may have none yet. */
+async function accountCreatingTarget(deps: GatewayDeps, input: CallInput): Promise<{ slug: string; connector: GatewayConnector } | null> {
+  if (!deps.loadAccountlessConnector || !isAccountCreatingActionName(input.actionPath)) return null;
+  const connector = await deps.loadAccountlessConnector(input.projectId, input.connectorSlug);
+  return connector && isAccountCreatingAction(connector.baseUrl, input.actionPath) ? { slug: input.connectorSlug, connector } : null;
+}
+
 export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<CallResult> {
-  const resolved = await resolveConnectorForCall(deps, input);
+  const resolved = (await accountCreatingTarget(deps, input)) ?? (await resolveConnectorForCall(deps, input));
   const fullPath = `${resolved.slug}.${input.actionPath}`;
 
   const selection = await selectComputerAccountForCall(deps, input, resolved.slug, resolved.connector);
@@ -1621,7 +1653,17 @@ async function runConnectorAction(
     const signal = AbortSignal.timeout(deadline);
     const withDeadline = <T>(work: Promise<T>) => withTimeout(work, deadline, UPSTREAM_TIMEOUT);
     let result: ExecResult;
-    if (connector.provider === 'composio') {
+    if (connector.provider === 'app') {
+      // A workspace App connector: the App runs the action; the account's credential travels with this one call.
+      if (!deps.callAppAction || !connector.app || action.binding.kind !== 'app') throw new Error('connector_app_unavailable: this App connector cannot run actions here');
+      result = await withDeadline(deps.callAppAction({
+        projectId: input.projectId,
+        app: connector.app,
+        action: action.binding.action,
+        args: executionArgs,
+        account: { label: connector.connectionLabel ?? null, credential: executionSecret },
+      }));
+    } else if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));
     } else {
       let providerArgs =

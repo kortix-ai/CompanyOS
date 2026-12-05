@@ -33,7 +33,7 @@ process.env.PLATINUM_API_URL = 'https://platinum.invalid';
 process.env.PLATINUM_API_KEY = 'pt_test_browsers';
 process.env.API_KEY_SECRET ||= 'browser-accounts-test-secret-0123456789abcdef';
 
-const { accounts, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, projectSecrets, projectSessions, projects, sandboxComputeSessions } =
+const { accountMemberships, accounts, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, projectSecrets, projectSessions, projects, sandboxComputeSessions } =
   await import('@kortix/db');
 const { and, eq, isNull } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
@@ -865,4 +865,170 @@ test('the sweep saves and ends an expired agent lease, then deletes a removed ac
   expect(second.accountsRemoved).toBe(1);
   expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/browsers/profiles/bpf_test')).toBe(true);
   expect(await accountRow()).toBeUndefined();
+});
+
+// ─── create_account: an agent adds an account for the person its session works for ───
+
+const EMPTY_ACCOUNT = crypto.randomUUID();
+const EMPTY_SESSION = crypto.randomUUID();
+const SHARED_SESSION = crypto.randomUUID();
+const EMPTY_PROJECT = crypto.randomUUID();
+const EMPTY_CONNECTOR = crypto.randomUUID();
+
+/** A workspace with the Browser connector and no account: the person's first browser task. */
+async function emptyWorkspace() {
+  await db.insert(accounts).values({ accountId: EMPTY_ACCOUNT, name: 'browser-create-account' });
+  await db.insert(accountMemberships).values({ userId: OWNER, accountId: EMPTY_ACCOUNT });
+  await db.insert(projects).values({
+    projectId: EMPTY_PROJECT,
+    accountId: EMPTY_ACCOUNT,
+    name: 'browser-create-account',
+    repoUrl: 'https://example.test/browser-create-account.git',
+    metadata: { experimental: { browser_accounts: true } },
+  });
+  // The person's private session, and a session shared with the workspace: only the first works for one person.
+  for (const [sessionId, visibility] of [[EMPTY_SESSION, 'private'], [SHARED_SESSION, 'project']] as const) {
+    await db.insert(projectSessions).values({
+      sessionId,
+      accountId: EMPTY_ACCOUNT,
+      projectId: EMPTY_PROJECT,
+      branchName: sessionId,
+      agentName: 'kortix',
+      status: 'stopped',
+      createdBy: OWNER,
+      visibility,
+    });
+  }
+  await db.insert(connectors).values({
+    connectorId: EMPTY_CONNECTOR,
+    accountId: EMPTY_ACCOUNT,
+    projectId: EMPTY_PROJECT,
+    slug: 'kortix-browser',
+    name: 'Browser',
+    providerType: 'mcp',
+    config: { url: kortixAgentMcpUrl('browser'), auth: { type: 'bearer' } },
+  });
+  for (const action of normalizeMcp(kortixAgentTools('browser').map(toolListing) as never[])) {
+    await db.insert(connectorActions).values({
+      connectorId: EMPTY_CONNECTOR,
+      path: action.path,
+      name: action.name,
+      description: action.description,
+      inputSchema: action.inputSchema as Record<string, unknown>,
+      risk: action.risk,
+      binding: action.binding as Record<string, unknown>,
+    });
+  }
+}
+
+async function dropEmptyWorkspace() {
+  await db.delete(browserAccountRuns).where(eq(browserAccountRuns.projectId, EMPTY_PROJECT));
+  await db.delete(browserAccounts).where(eq(browserAccounts.projectId, EMPTY_PROJECT));
+  await db.delete(projectSessions).where(eq(projectSessions.projectId, EMPTY_PROJECT));
+  await db.delete(projects).where(eq(projects.projectId, EMPTY_PROJECT));
+  await db.delete(accounts).where(eq(accounts.accountId, EMPTY_ACCOUNT));
+}
+
+/** An agent's call in the empty workspace, through the real gateway, from `sessionId`. */
+function callInEmpty(actionPath: string, args: Record<string, unknown>, opts: { sessionId?: string; account?: string } = {}) {
+  const sessionId = opts.sessionId ?? EMPTY_SESSION;
+  const principal = {
+    userId: OWNER,
+    accountId: EMPTY_ACCOUNT,
+    projectId: EMPTY_PROJECT,
+    sessionId,
+    subject: { userId: OWNER, groupIds: [] },
+    agentGrant: null,
+    agentPrincipal: { onBehalfOfUserId: OWNER },
+    ...(opts.account ? { requestedConnectorAccount: opts.account } : {}),
+  };
+  return handleCall(makeDbGatewayDeps(principal as never), {
+    projectId: EMPTY_PROJECT,
+    accountId: EMPTY_ACCOUNT,
+    subject: { userId: OWNER, groupIds: [] },
+    sessionId,
+    connectorSlug: 'kortix-browser',
+    actionPath,
+    args,
+  });
+}
+
+test('create_account with a site: the agent gets the person\'s sign-in page, the person signs in, the agent opens it', async () => {
+  await emptyWorkspace();
+  try {
+    const created = output(await callInEmpty('create_account', { site_url: 'https://www.example.com/login', label: 'Example (alice)' }));
+    expect(created).toMatchObject({ account: 'Example (alice)', state: 'connecting', sign_in_needed: true });
+    const connectionId = created.connection_id as string;
+    // The Kortix page where the person signs in, never the browser's live link.
+    expect(created.person_url).toContain(`browser_account=${connectionId}`);
+    expect(JSON.stringify(created)).not.toContain('live.invalid');
+    // The Add account route's account: the person's own, their sign-in browser on its page.
+    const [connection] = await db.select().from(connectorConnections).where(eq(connectorConnections.connectionId, connectionId));
+    expect(connection).toMatchObject({ ownerType: 'member', ownerId: OWNER, createdBy: OWNER });
+    expect(await accountRow(connectionId)).toMatchObject({ state: 'connecting', leaseKind: 'connect', leaseHolder: `user:${OWNER}` });
+    // The agent waits on status; open refuses until the person pressed Done.
+    expect(output(await callInEmpty('status', {}, { account: connectionId }))).toMatchObject({ state: 'connecting' });
+    expect(refusal(await callInEmpty('open', {}, { account: connectionId }))).toContain('browser_account_not_connected');
+    await completeConnect({ projectId: EMPTY_PROJECT, connectionId, userId: OWNER });
+    expect(output(await callInEmpty('status', {}, { account: connectionId }))).toMatchObject({ state: 'connected' });
+    expect(output(await callInEmpty('open', {}, { account: connectionId }))).toMatchObject({ account: 'Example (alice)', reused: false });
+    output(await callInEmpty('close', {}, { account: connectionId }));
+  } finally {
+    await dropEmptyWorkspace();
+  }
+});
+
+test('create_account without a site: a blank profile, connected at once, opened with no sign-in', async () => {
+  await emptyWorkspace();
+  try {
+    const created = output(await callInEmpty('create_account', { label: 'Scratch', country: 'DE', proxy: 'none' }));
+    expect(created).toMatchObject({ account: 'Scratch', state: 'connected', sign_in_needed: false });
+    expect(created.person_url).toBeUndefined();
+    expect(await accountRow(created.connection_id as string)).toMatchObject({ country: 'DE', state: 'connected', leaseKind: null, platinumProfileId: expect.any(String) });
+    expect(output(await callInEmpty('open', {}, { account: created.connection_id as string }))).toMatchObject({ account: 'Scratch', reused: false });
+    output(await callInEmpty('close', {}, { account: created.connection_id as string }));
+  } finally {
+    await dropEmptyWorkspace();
+  }
+});
+
+test('create_account refuses a shared session, a shared account, a custom proxy and an act-as call, and creates nothing', async () => {
+  await emptyWorkspace();
+  try {
+    // A session shared with the workspace works for no one person: nobody to own the account.
+    expect(refusal(await callInEmpty('create_account', {}, { sessionId: SHARED_SESSION }))).toContain('browser_account_no_person');
+    // An agent never adds a workspace-shared account: the tool has no owner argument.
+    expect(await callInEmpty('create_account', { owner: 'workspace' })).toMatchObject({ status: 'denied', reason: 'invalid_args' });
+    expect(refusal(await callInEmpty('create_account', { proxy: 'custom' }))).toContain('browser_account_settings_invalid');
+    const acting = await runWithContext('POST', '/v1/connectors/projects/p/call', () => {
+      setImpersonationContext({ grantId: crypto.randomUUID(), targetAccountId: EMPTY_ACCOUNT, impersonatorUserId: crypto.randomUUID() });
+      return callInEmpty('create_account', {});
+    });
+    expect(acting).toMatchObject({ status: 'denied', reason: 'impersonation_forbidden' });
+    expect(await db.select().from(browserAccounts).where(eq(browserAccounts.projectId, EMPTY_PROJECT))).toHaveLength(0);
+  } finally {
+    await dropEmptyWorkspace();
+  }
+});
+
+test('a call token that names no account runs create_account only', async () => {
+  const { mintBrowserCallToken } = await import('./call-token');
+  await emptyWorkspace();
+  try {
+    const response = await dispatchKortixAgentMcp(
+      new Request(kortixAgentMcpUrl('browser'), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${mintBrowserCallToken({ projectId: EMPTY_PROJECT, connectorId: EMPTY_CONNECTOR, connectionId: null, sessionId: EMPTY_SESSION, userId: OWNER })}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'open', arguments: {} } }),
+      }),
+    );
+    const { result } = (await response.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain('browser_account_required');
+  } finally {
+    await dropEmptyWorkspace();
+  }
 });

@@ -6,7 +6,8 @@
  *
  *   person  createBrowserAccount → startConnect (live view) → completeConnect | cancelConnect
  *           deleteBrowserAccount
- *   agent   openForCaller → closeForCaller, statusForCaller, reportSignedOut
+ *   agent   createForCaller (the same createBrowserAccount, for its session's person)
+ *           openForCaller → closeForCaller, statusForCaller, reportSignedOut
  *   worker  sweepBrowserAccounts (./sweep.ts): ended leases, gone browsers, removed accounts
  *
  * One browser per account at a time (./lease.ts). Every browser Kortix opens
@@ -14,16 +15,20 @@
  */
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { browserAccountRuns, browserAccounts, connectorConnections, connectors } from '@kortix/db';
+import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { checkBillingAdmission } from '../../../billing/services/billing-gate';
 import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
+import { resolveSessionPersonalOwner } from '../../../projects/surface';
 import { db } from '../../../shared/db';
 import { isUniqueViolation } from '../../../shared/postgres-errors';
+import { accountKeyOfWorkspace } from '../../../workspaces/rows';
 import { connectConnection, revokeConnections } from '../../connection-status';
 import { upsertConnectorInManifest } from '../../manifest-crud';
 import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl } from '../host';
 import { ensureKortixAgentAccount } from '../provision';
 import { CONNECT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
+import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
 import { migrateLegacyProxyRow, openProxyCredentials, sealProxyCredentials } from './proxy-credentials';
 import {
@@ -86,7 +91,15 @@ export interface BrowserAccountView {
  * link, or `starting` while Platinum starts the browser (a cold start can take
  * a minute). Calling connect again re-asks for the same browser.
  */
-export type ConnectLink = { status: 'ready'; live_url: string; expires_at: string } | { status: 'starting'; retry_after_ms: number };
+export type ConnectLink =
+  | { status: 'ready'; live_url: string; expires_at: string }
+  /** `preparing_region`: the browser is being prepared in the workspace's region (its first use there). */
+  | { status: 'starting'; retry_after_ms: number; preparing_region?: true }
+  /** A blank profile has no site to sign in to: it is connected already. */
+  | { status: 'not_needed' };
+
+/** The origin and start page of a blank profile (an account with no site). */
+const BLANK_SITE = 'about:blank';
 
 /** A sign-in browser's hard stop, a few minutes past its lease. */
 const CONNECT_MAX_MINUTES = CONNECT_LEASE_MINUTES + 5;
@@ -96,6 +109,8 @@ const AGENT_STOP_MARGIN_MINUTES = 10;
 const CONNECT_WAIT_MS = 14_000;
 /** How long an agent's open waits before it answers `browser_account_starting`. */
 const AGENT_WAIT_MS = 45_000;
+/** How long an agent's open keeps asking while the browser template is copied to the region (platinum.ts replicating). */
+const AGENT_REPLICATING_BUDGET_MS = 30_000;
 /** Navigating the sign-in page is best effort: the person can type the address. */
 const OPEN_PAGE_WAIT_MS = 5_000;
 
@@ -220,7 +235,7 @@ export async function ensureBrowserConnector(projectId: string, accountId: strin
  * Kortix billing off (a self-hosted deployment on its own Platinum key) the
  * gate admits and nothing is debited, as for its sandboxes.
  */
-async function requireFunded(accountId: string): Promise<void> {
+export async function requireFunded(accountId: string): Promise<void> {
   const gate = await checkBillingAdmission(accountId);
   if (gate.ok) return;
   throw new BrowserAccountError(402, gate.reason, gate.message, {
@@ -246,23 +261,29 @@ function requireBrowsers(): void {
  * Platinum is still starting it: the key stays on the row, and the next call
  * asks for that same browser.
  */
+type Opened = { row: AccountRow; browser: platinum.PlatinumBrowser };
+/** Still starting: Platinum is on it (`cold`), or copies the browser template to the region first (`preparing_region`). */
+type NotYet = { notYet: 'cold' | 'preparing_region'; retryAfterMs: number };
+const COLD: NotYet = { notYet: 'cold', retryAfterMs: 3_000 };
+
 async function ensureBrowser(
   row: AccountRow,
   connectionId: string,
   purpose: LeaseKind,
   caller: BrowserCaller,
   waitMs: number,
-): Promise<{ row: AccountRow; browser: platinum.PlatinumBrowser } | null> {
+): Promise<Opened | NotYet> {
   let current = row;
   // The settings as they are now: a change since the last open applies here.
   const settings = accountSettings(current);
-  const fields = browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) });
+  // Chromium next to the session boxes unless the account names a region; its exit stays the account's (./placement.ts).
+  const fields = await placeNextToBoxes(browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) }), current.projectId);
   if (!current.pendingBrowserKey) {
     const claimed = await claimCreate(current, purpose);
     if (!claimed.pendingBrowserKey) {
       // A concurrent call of the same holder (a dialog asking twice) created the browser first: answer that one.
       const existing = claimed.platinumBrowserId ? await platinum.getBrowser(claimed.platinumBrowserId) : null;
-      return existing && platinum.LIVE_BROWSER_STATUSES.has(existing.status) ? { row: claimed, browser: existing } : null;
+      return existing && platinum.LIVE_BROWSER_STATUSES.has(existing.status) ? { row: claimed, browser: existing } : COLD;
     }
     current = claimed;
   }
@@ -278,9 +299,12 @@ async function ensureBrowser(
       }),
       idempotencyKey: current.pendingBrowserKey!,
       waitMs,
+      // A person's sign-in dialog asks again on its own (ConnectLink `starting`); an agent's open waits up to half a minute.
+      replicatingBudgetMs: purpose === 'connect' ? 0 : AGENT_REPLICATING_BUDGET_MS,
     });
   } catch (error) {
-    if (platinum.stillStarting(error)) return null;
+    if (platinum.replicating(error)) return { notYet: 'preparing_region', retryAfterMs: (error.details.retryAfterS ?? 15) * 1_000 };
+    if (platinum.stillStarting(error)) return COLD;
     throw error;
   }
   // Platinum's start time is one round trip; it does not depend on the two writes, so all three run at once.
@@ -393,9 +417,11 @@ async function claimCreate(row: AccountRow, purpose: LeaseKind): Promise<Account
  * loser reads the winner's run.
  */
 export async function recordBrowserRun(values: typeof browserAccountRuns.$inferInsert): Promise<{ run: RunRow; created: boolean }> {
+  const browserId = values.platinumBrowserId;
+  if (!browserId) throw new Error('recordBrowserRun: a run is recorded with its Platinum browser id (a session create row is written by ./session.ts)');
   const [run] = await db.insert(browserAccountRuns).values(values).onConflictDoNothing({ target: browserAccountRuns.platinumBrowserId }).returning();
   if (run) return { run, created: true };
-  const [existing] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, values.platinumBrowserId)).limit(1);
+  const [existing] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, browserId)).limit(1);
   return { run: existing!, created: false };
 }
 
@@ -574,7 +600,8 @@ export interface CreateBrowserAccountInput {
   userId: string;
   owner: 'me' | 'workspace';
   label?: string;
-  siteUrl: unknown;
+  /** The sign-in page. Absent (or blank): a blank profile with no site, connected at once (no sign-in). */
+  siteUrl?: unknown;
   country?: unknown;
   /** Browser settings (./settings.ts); unnamed fields take the defaults. `country` above wins over `settings.country`. */
   settings?: unknown;
@@ -599,8 +626,10 @@ function settingsError(refusal: { field: string; error: string; boundary?: true 
 /** A new Browser account, and the live view its person signs in through. */
 export async function createBrowserAccount(input: CreateBrowserAccountInput): Promise<{ account: BrowserAccountView; connect: ConnectLink }> {
   requireBrowsers();
-  const site = parseSiteUrl(input.siteUrl);
-  if (!site.ok) throw new BrowserAccountError(400, 'browser_account_site_invalid', site.error);
+  const blank = input.siteUrl === undefined || input.siteUrl === null || (typeof input.siteUrl === 'string' && !input.siteUrl.trim());
+  const parsedSite = blank ? null : parseSiteUrl(input.siteUrl);
+  if (parsedSite && !parsedSite.ok) throw new BrowserAccountError(400, 'browser_account_site_invalid', parsedSite.error);
+  const site = parsedSite && parsedSite.ok ? parsedSite : { origin: BLANK_SITE, startUrl: BLANK_SITE, host: 'Blank profile' };
   const rawSettings = {
     ...(input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings) ? (input.settings as Record<string, unknown>) : {}),
     ...(input.country !== undefined && input.country !== null && input.country !== '' ? { country: input.country } : {}),
@@ -669,12 +698,26 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
       },
     })
     .returning();
+  // Calls resolve only an account that holds its credential. A first sign-in not finished yet has one too:
+  // `state` says it is connecting, so an agent's status call reads that and open names the person's sign-in page.
+  await ensureKortixAgentAccount({ projectId: input.projectId, connectorId: connector.connectorId, connectionId: connection.connectionId, service: 'browser' });
+  if (blank) {
+    // No site, no sign-in: the profile exists and the account reads as signed in, so an agent opens it at once.
+    try {
+      const withProfile = await ensureProfile(row!);
+      const ready = await updateAccount(withProfile.browserAccountId, { state: 'connected', stateReason: null });
+      return { account: view(ready, connection, `user:${input.userId}`, NO_USAGE), connect: { status: 'not_needed' } };
+    } catch (error) {
+      await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId, platinumBestEffort: true }).catch(() => {});
+      throw asAccountError(error);
+    }
+  }
   let connect: ConnectLink;
   try {
     connect = await startConnect({ projectId: input.projectId, connectionId: connection.connectionId, userId: input.userId });
   } catch (error) {
     // No sign-in window, no account: a person never sees an account they could not sign in to.
-    await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId }).catch(() => {});
+    await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId, platinumBestEffort: true }).catch(() => {});
     throw error;
   }
   const [fresh] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row!.browserAccountId)).limit(1);
@@ -846,7 +889,9 @@ export async function startConnect(input: { projectId: string; connectionId: str
   try {
     row = await ensureProfile(row);
     const opened = await ensureBrowser(row, input.connectionId, 'connect', { sessionId: null, userId: input.userId }, CONNECT_WAIT_MS);
-    if (!opened) return { status: 'starting', retry_after_ms: 3_000 };
+    if ('notYet' in opened) {
+      return { status: 'starting', retry_after_ms: opened.retryAfterMs, ...(opened.notYet === 'preparing_region' ? { preparing_region: true } : {}) };
+    }
     row = opened.row;
     // A control link has no address bar: the person gets the view once the sign-in page is open
     // (the next call retries it, the `mine` branch above).
@@ -977,9 +1022,23 @@ export async function updateBrowserAccountSettings(input: {
 }
 
 /** Disconnect: delete the open browser and the Platinum profile, then the account. */
-export async function deleteBrowserAccount(input: { projectId: string; connectionId: string }): Promise<void> {
+export async function deleteBrowserAccount(input: {
+  projectId: string;
+  connectionId: string;
+  /**
+   * The rollback of an add that never opened a browser: the Kortix rows go even when
+   * Platinum does not answer. A person never keeps an account they could not sign in
+   * to; anything Platinum still holds is the sweep's to delete.
+   */
+  platinumBestEffort?: boolean;
+}): Promise<void> {
   const { row } = await loadAccount(input.projectId, input.connectionId);
-  await destroyPlatinumSide(row, 'deleted');
+  try {
+    await destroyPlatinumSide(row, input.platinumBestEffort ? 'add_failed' : 'deleted');
+  } catch (error) {
+    if (!input.platinumBestEffort) throw error;
+    logPlatformFailure('cleaning up a failed add in Platinum failed; the account is removed anyway', error);
+  }
   await db.delete(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId));
   await revokeConnections(eq(connectorConnections.connectionId, input.connectionId), {
     set: { isDefault: false },
@@ -1053,6 +1112,57 @@ export async function getBrowserAccountView(projectId: string, connectionId: str
 
 // ─── an agent uses it ──────────────────────────────────────────────────────
 
+/** The settings an agent may choose when it adds an account. A custom proxy and its sign-in stay a person's to enter. */
+const AGENT_CREATE_SETTINGS = ['display', 'os', 'proxy', 'idle_minutes', 'max_minutes'] as const;
+
+/**
+ * `create_account`: an agent adds an account for the person its session works for, through
+ * {@link createBrowserAccount}, the Add account route's create. That person is the one whose own accounts
+ * the session reaches (the on-behalf-of person of a private session, `resolveSessionPersonalOwner`), so the
+ * agent can open the account it adds. The account is always theirs (owner "me"): an agent never widens who
+ * reaches an account. A site that needs a sign-in answers `person_url`, never the live view.
+ */
+export async function createForCaller(input: { projectId: string; caller: BrowserCaller; args: Record<string, unknown> }): Promise<Record<string, unknown>> {
+  const { projectId, caller, args } = input;
+  if (caller.actingAs) throw new BrowserAccountError(403, 'impersonation_forbidden', 'Browser accounts cannot be changed while acting as a customer.');
+  const person = await resolveSessionPersonalOwner({ projectId, sessionId: caller.sessionId, legacyUserId: null, strict: true });
+  if (!person) {
+    throw new BrowserAccountError(
+      403,
+      'browser_account_no_person',
+      'Only a private session working for its person can add a Browser account (this one is shared, unattended, or was prompted by someone else). Use an account shared with you, or ask the person to run this from their own chat.',
+    );
+  }
+  if (args.proxy === 'custom') {
+    throw new BrowserAccountError(400, 'browser_account_settings_invalid', 'proxy is "managed" or "none". A custom proxy is set by a person in the account’s settings.', { field: 'proxy' });
+  }
+  const accountId = await accountKeyOfWorkspace(projectId);
+  if (!accountId) throw new BrowserAccountError(404, 'browser_account_not_found', 'No such workspace.');
+  const { account, connect } = await createBrowserAccount({
+    projectId,
+    accountId,
+    userId: person,
+    owner: 'me',
+    label: typeof args.label === 'string' ? args.label : undefined,
+    siteUrl: args.site_url,
+    country: args.country,
+    settings: Object.fromEntries(AGENT_CREATE_SETTINGS.filter((key) => args[key] !== undefined && args[key] !== null).map((key) => [key, args[key]])),
+    euBoundary: (await accountDataBoundary(accountId)) === 'eu',
+  });
+  const base = { account: account.label, connection_id: account.connection_id, state: account.state };
+  if (connect.status === 'not_needed') {
+    return { ...base, sign_in_needed: false, next: `A blank profile, signed in to nothing. Call open with --account "${account.label}" now.` };
+  }
+  return {
+    ...base,
+    sign_in_needed: true,
+    person_url: personUrl(projectId, account.connection_id),
+    next:
+      `Post person_url in the chat: it opens the live browser on ${account.site.host}, where the person signs in (two-factor included) and presses Done. ` +
+      `Then call status with --account "${account.label}" until state is "connected", and open it. Never type a password for them.`,
+  };
+}
+
 export interface OpenResult {
   account: string;
   site: string;
@@ -1110,11 +1220,13 @@ export async function openForCaller(input: { projectId: string; connectionId: st
       return { ...base, reused: true, cdp_url: cdp.cdp_url, cdp_url_expires_at: cdp.expires_at };
     }
     const opened = await ensureBrowser(leased, input.connectionId, 'agent', input.caller, AGENT_WAIT_MS);
-    if (!opened) {
+    if ('notYet' in opened) {
       throw new BrowserAccountError(
         409,
         'browser_account_starting',
-        'The account’s browser is still starting (a cold start can take a minute). Call open again in 15 seconds: you get this same browser.',
+        opened.notYet === 'preparing_region'
+          ? 'The browser is being prepared in this region (its first use there, about a minute). Call open again in 15 seconds: you get this same browser.'
+          : 'The account’s browser is still starting (a cold start can take a minute). Call open again in 15 seconds: you get this same browser.',
         { retry_after_seconds: 15 },
       );
     }

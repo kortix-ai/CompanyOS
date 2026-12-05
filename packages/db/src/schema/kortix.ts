@@ -8471,6 +8471,10 @@ export const connectorProviderEnum = kortixSchema.enum('connector_provider', [
   // credential, with per-machine auth/scope enforced by the tunnel permission
   // layer.
   'computer',
+  // A workspace App that serves the connector contract (GET /kortix/connector):
+  // the App declares its actions and its events, and Kortix passes the
+  // account's credential to it per call.
+  'app',
 ]);
 
 export const connectorStatusEnum = kortixSchema.enum('connector_status', [
@@ -8574,6 +8578,12 @@ export const connectors = kortixSchema.table(
       .notNull(),
     /** Hash over config+auth — skip catalog re-sync when unchanged. */
     manifestHash: varchar('manifest_hash', { length: 64 }),
+    /**
+     * The events this connector declares (`ConnectorEventType[]`), from its
+     * catalog at sync: an App connector's `GET /kortix/connector`. Null when
+     * its kind declares none here.
+     */
+    events: jsonb('events').$type<Record<string, unknown>[]>(),
     status: connectorStatusEnum('status').default('active').notNull(),
     lastError: text('last_error'),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
@@ -8783,18 +8793,26 @@ export const browserAccounts = kortixSchema.table(
  * compute-metering.ts). Open while `closed_at` is NULL. `platinum_sandbox_id`
  * finds the run for Platinum's residential proxy charges
  * (billing/services/residential-proxy-charges.ts).
+ *
+ * Purpose `session` is a session's own cloud browser (the `session_browser`
+ * flag, connectors/kortix-agent/browser/session.ts): no account, and the row is
+ * written before the create with `platinum_browser_id` NULL, so a create that
+ * outlives one launch is picked up by the next. One open `session` row per
+ * session.
  */
 export const browserAccountRuns = kortixSchema.table(
   'browser_account_runs',
   {
     runId: uuid('run_id').defaultRandom().primaryKey().notNull(),
-    browserAccountId: uuid('browser_account_id').notNull(),
+    /** NULL for a session's own browser (purpose `session`). */
+    browserAccountId: uuid('browser_account_id'),
     accountId: uuid('account_id').notNull(),
     projectId: uuid('project_id').notNull(),
     sessionId: text('session_id'),
     userId: uuid('user_id'),
-    purpose: varchar('purpose', { length: 8 }).$type<'connect' | 'agent'>().notNull(),
-    platinumBrowserId: text('platinum_browser_id').notNull(),
+    purpose: varchar('purpose', { length: 8 }).$type<'connect' | 'agent' | 'session'>().notNull(),
+    /** NULL only while a session browser's create is in flight. */
+    platinumBrowserId: text('platinum_browser_id'),
     platinumSandboxId: text('platinum_sandbox_id'),
     openedAt: timestamp('opened_at', { withTimezone: true }).defaultNow().notNull(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
@@ -8803,10 +8821,17 @@ export const browserAccountRuns = kortixSchema.table(
     proxyBytes: bigint('proxy_bytes', { mode: 'number' }),
   },
   (table) => [
-    check('browser_account_runs_purpose_check', sql`${table.purpose} IN ('connect', 'agent')`),
+    check('browser_account_runs_purpose_check', sql`${table.purpose} IN ('connect', 'agent', 'session')`),
+    check(
+      'browser_account_runs_shape_check',
+      sql`(${table.purpose} = 'session') OR (${table.browserAccountId} IS NOT NULL AND ${table.platinumBrowserId} IS NOT NULL)`,
+    ),
     index('browser_account_runs_account_idx').on(table.browserAccountId, table.openedAt),
     uniqueIndex('browser_account_runs_browser_uniq').on(table.platinumBrowserId),
     index('browser_account_runs_sandbox_idx').on(table.platinumSandboxId),
+    uniqueIndex('browser_account_runs_session_open_unique')
+      .on(table.sessionId)
+      .where(sql`${table.purpose} = 'session' AND ${table.closedAt} IS NULL`),
   ],
 );
 

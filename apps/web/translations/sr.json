@@ -1426,6 +1426,10 @@
           "name": "Browser конектор",
           "description": "Browser конектор: сваки налог је профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном кроз приказ уживо; агенти користе сајт као тај налог и никад не виде лозинку. У изради."
         },
+        "session_browser": {
+          "name": "Pregledač u oblaku za sesije",
+          "description": "Agenti pregledaju veb u pregledaču u oblaku umesto u pregledaču na svom računaru. Pratiš ga uživo u panelu „Pregledač u oblaku“ sesije i preuzimaš kontrolu kada stranici trebaš. Saobraćaj izlazi preko rezidencijalne mreže u zemlji radnog prostora. U izradi."
+        },
         "phone_channel": {
           "name": "Telefonski kanal",
           "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
@@ -1436,11 +1440,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "У десктоп апликацији насловна трака садржи дугме бочне траке са Назад и Напред, дно бочне траке приказује радни простор, Претрагу и Помоћ у једном реду, а Подешавања приказују исту траку са алатима уместо вашег имена. Када је искључено, десктоп апликација задржава претходну насловну траку. Веб апликација се не мења."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Једна Library страница за све што агенти направе: апликације које објаве и документи, слајдови, табеле и странице које објаве деле једну мрежу, једну претрагу и један скуп фасцикли, са картицом за сваку врсту и Креирај за слајдове и табеле. Када је искључено, апликације и Artifacts су две странице са сопственим редовима у бочној траци. У изради."
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2271,9 @@
     "addFavorite": "Dodaj {model} u omiljene",
     "removeFavorite": "Ukloni {model} iz omiljenih",
     "groups": "Grupe modela",
-    "thinking": "Razmišljanje"
+    "thinking": "Razmišljanje",
+    "loadFailed": "Modeli nisu mogli da se učitaju",
+    "retry": "Pokušajte ponovo"
   },
   "sessionScope": {
     "resetDefault": "Врати на подразумевано",
@@ -21789,7 +21795,8 @@
       "triggerOnCall": "Na poziv",
       "triggerDueNow": "Na redu sada",
       "textdc20b3d5d2cd": "Библиотека",
-      "text2b938243440a": "Радни простор · DPA"
+      "text2b938243440a": "Радни простор · DPA",
+      "connectorEventsTab": "Događaji"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -23118,6 +23125,7 @@
     "browserAccountsCancel": "Откажи",
     "browserAccountsOpening": "Отварање прегледача…",
     "browserAccountsStarting": "Покретање прегледача. Хладно покретање може да потраје минут.",
+    "browserAccountsPreparingRegion": "Припрема прегледача у вашем региону. Први пут може да потраје минут.",
     "browserAccountsContinue": "Настави",
     "browserAccountsFrameTitle": "Прегледач за {site}",
     "browserAccountsDisconnected": "Прозор је изгубио везу. Затвори га и отвори поново.",
@@ -27223,6 +27231,32 @@
     "returnControl": "Врати контролу",
     "escape": "Esc"
   },
+  "sessionCloudBrowser": {
+    "title": "Pregledač u oblaku",
+    "account": "Nalog: {name}",
+    "residential": "Rezidencijalna, {country}",
+    "customProxy": "Sopstveni proksi",
+    "userControl": "Ti imaš kontrolu",
+    "heldElsewhere": "Neko drugi ima kontrolu",
+    "agentControl": "Kortix ima kontrolu",
+    "returnControl": "Vrati kontrolu",
+    "takeOver": "Preuzmi kontrolu",
+    "openTab": "Otvori u novoj kartici",
+    "none": "Još nema pregledača u oblaku.",
+    "noneHint": "Pokreće se kada agent otvori stranicu.",
+    "starting": "Pokreće se pregledač u oblaku…",
+    "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
+    "stopped": "Pregledač u oblaku je zaustavljen.",
+    "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu."
+  },
+  "browserDefaults": {
+    "title": "Pregledač u oblaku",
+    "description": "Kakav je pregledač u oblaku svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
+    "headlessHint": "Sesija koju niko ne prati (okidač, raspored, kanal) uvek radi bez prikaza. Ista veličina i cena.",
+    "save": "Sačuvaj",
+    "saving": "Čuvanje…",
+    "saved": "Podrazumevana podešavanja pregledača u oblaku su sačuvana"
+  },
   "voiceCall": {
     "title": "Гласовни позив",
     "call": "Позови",
@@ -27800,7 +27834,10 @@
       "title": "Подешавања радног простора",
       "groups": {
         "workspace": "Радни простор",
-        "library": "Библиотека",
+        "agents": "Агенти",
+        "automation": "Аутоматизација",
+        "data": "Подаци и приступ",
+        "infrastructure": "Инфраструктура",
         "evals": "Евалуације",
         "people": "Људи",
         "billing": "Наплата",
@@ -28874,7 +28911,11 @@
     "startedByEvent": "Покренуо догађај",
     "pageTitle": "Događaji",
     "pageDescription": "Šta se desilo u ovom radnom prostoru i šta je na to reagovalo.",
-    "setUpTrigger": "Podesite okidač"
+    "setUpTrigger": "Podesite okidač",
+    "titleScheduleFired": "Распоред покренут",
+    "titleWebhookReceived": "Webhook примљен",
+    "titleFiredManually": "Окидач покренут ручно",
+    "trigger": "Окидач"
   },
   "botPage": {
     "title": "Ботови",
@@ -29284,5 +29325,12 @@
     "connectRowTitle": "Poveži postojeći repozitorijum",
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži"
+  },
+  "connectorEvents": {
+    "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
+    "createTrigger": "Napravi okidač",
+    "createTriggerFor": "Napravi okidač za {event}",
+    "appConnector": "Konektor aplikacije",
+    "appConnectorWith": "Konektor aplikacije · {app}"
   }
 }

@@ -1426,6 +1426,10 @@
           "name": "Browser-Connector",
           "description": "Der Browser-Connector: Jedes Konto ist ein Cloud-Browserprofil, das bei einer Website angemeldet bleibt. Du meldest dich einmal über eine Live-Ansicht an; Agenten nutzen die Website als dieses Konto und sehen das Passwort nie. In Arbeit."
         },
+        "session_browser": {
+          "name": "Cloud-Browser für Sitzungen",
+          "description": "Agenten surfen in einem Cloud-Browser statt im Browser ihres Computers. Du siehst ihn live im Bereich „Cloud-Browser“ der Sitzung und übernimmst die Steuerung, wenn eine Seite dich braucht. Der Verkehr läuft über ein Residential-Netz im Land des Workspace. In Arbeit."
+        },
         "phone_channel": {
           "name": "Telefonkanal",
           "description": "Agenten erhalten Telefonnummern bei Telnyx: Sie senden SMS, telefonieren und sprechen live, und Menschen erreichen sie per SMS oder Anruf. In Arbeit."
@@ -1436,11 +1440,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "In der Desktop-App enthält die Titelleiste den Seitenleisten-Schalter mit Zurück und Vorwärts, der Fuß der Seitenleiste zeigt den Arbeitsbereich, Suche und Hilfe in einer Zeile, und die Einstellungen zeigen dieselbe Werkzeugleiste anstelle deines Namens. Ausgeschaltet behält die Desktop-App ihre bisherige Titelleiste. Die Web-App bleibt unverändert."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2271,9 @@
     "addFavorite": "{model} zu Favoriten hinzufügen",
     "removeFavorite": "{model} aus Favoriten entfernen",
     "groups": "Modellgruppen",
-    "thinking": "Denken"
+    "thinking": "Denken",
+    "loadFailed": "Modelle konnten nicht geladen werden",
+    "retry": "Nochmal versuchen"
   },
   "sessionScope": {
     "resetDefault": "Auf Standard zurücksetzen",
@@ -21789,7 +21795,8 @@
       "triggerOnCall": "Bei Aufruf",
       "triggerDueNow": "Jetzt fällig",
       "textdc20b3d5d2cd": "Bibliothek",
-      "text2b938243440a": "Workspace · AVV"
+      "text2b938243440a": "Workspace · AVV",
+      "connectorEventsTab": "Ereignisse"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -23118,6 +23125,7 @@
     "browserAccountsCancel": "Abbrechen",
     "browserAccountsOpening": "Browser wird geöffnet …",
     "browserAccountsStarting": "Der Browser startet. Ein Kaltstart kann eine Minute dauern.",
+    "browserAccountsPreparingRegion": "Der Browser wird in Ihrer Region vorbereitet. Beim ersten Mal dort kann das eine Minute dauern.",
     "browserAccountsContinue": "Weiter",
     "browserAccountsFrameTitle": "Browser für {site}",
     "browserAccountsDisconnected": "Das Fenster hat die Verbindung verloren. Schließe es und öffne es erneut.",
@@ -27223,6 +27231,32 @@
     "returnControl": "Kontrolle zurückgeben",
     "escape": "Esc"
   },
+  "sessionCloudBrowser": {
+    "title": "Cloud-Browser",
+    "account": "Konto: {name}",
+    "residential": "Residential, {country}",
+    "customProxy": "Eigener Proxy",
+    "userControl": "Du hast die Steuerung",
+    "heldElsewhere": "Jemand anderes hat die Steuerung",
+    "agentControl": "Kortix hat die Steuerung",
+    "returnControl": "Steuerung zurückgeben",
+    "takeOver": "Steuerung übernehmen",
+    "openTab": "In neuem Tab öffnen",
+    "none": "Noch kein Cloud-Browser.",
+    "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
+    "starting": "Cloud-Browser wird gestartet…",
+    "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
+    "stopped": "Der Cloud-Browser wurde beendet.",
+    "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet."
+  },
+  "browserDefaults": {
+    "title": "Cloud-Browser",
+    "description": "Wie der Cloud-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
+    "headlessHint": "Eine Sitzung, die niemand beobachtet (Trigger, Zeitplan, Kanal), läuft immer headless. Gleiche Größe, gleicher Preis.",
+    "save": "Speichern",
+    "saving": "Wird gespeichert…",
+    "saved": "Cloud-Browser-Standards gespeichert"
+  },
   "voiceCall": {
     "title": "Sprachanruf",
     "call": "Anrufen",
@@ -27800,7 +27834,10 @@
       "title": "Workspace-Einstellungen",
       "groups": {
         "workspace": "Workspace",
-        "library": "Bibliothek",
+        "agents": "Agenten",
+        "automation": "Automatisierung",
+        "data": "Daten & Zugriff",
+        "infrastructure": "Infrastruktur",
         "evals": "Evals",
         "people": "Personen",
         "billing": "Abrechnung",
@@ -28874,7 +28911,11 @@
     "startedByEvent": "Durch ein Ereignis gestartet",
     "pageTitle": "Ereignisse",
     "pageDescription": "Was in diesem Workspace passiert ist und was darauf reagiert hat.",
-    "setUpTrigger": "Trigger einrichten"
+    "setUpTrigger": "Trigger einrichten",
+    "titleScheduleFired": "Zeitplan ausgelöst",
+    "titleWebhookReceived": "Webhook empfangen",
+    "titleFiredManually": "Trigger manuell ausgeführt",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bots",
@@ -29284,5 +29325,12 @@
     "connectRowTitle": "Bestehendes Repository verbinden",
     "connectRowDescription": "Verknüpft diesen Workspace mit einem vorhandenen GitHub-Repository. Es braucht eine Manifestdatei im Stammverzeichnis.",
     "connectAction": "Verbinden"
+  },
+  "connectorEvents": {
+    "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
+    "createTrigger": "Trigger erstellen",
+    "createTriggerFor": "Trigger für {event} erstellen",
+    "appConnector": "App-Connector",
+    "appConnectorWith": "App-Connector · {app}"
   }
 }

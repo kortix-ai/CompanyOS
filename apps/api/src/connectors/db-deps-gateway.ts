@@ -11,6 +11,7 @@ import {
   projectSessions,
 } from '@kortix/db';
 import { appAuthorizationForConnectorCall } from '../apps/connector-assertion';
+import { appConnectorActionPath } from './app-connector';
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
 import { bindSlackThreadToSession } from '../channels/slack/binding';
@@ -343,6 +344,7 @@ export function toGatewayConnector(
     connectionOwnerType: connection?.ownerType ?? null,
     slug: row.slug,
     provider: row.providerType,
+    app: row.providerType === 'app' ? String((row.config as { app?: unknown }).app ?? '') || null : null,
     platform: channelPlatform(row.config),
     baseUrl: baseUrlOf(row),
     auth,
@@ -452,6 +454,16 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     attachmentStore: connectorAttachmentStore,
     // Spec 2026-09-22 §2.5: an agent session calling a same-project Kortix App.
     appAuthorizationFor: (input) => appAuthorizationForConnectorCall(input),
+    // An App connector's action, run by the App with the account's credential for this call.
+    callAppAction: async (input) => {
+      // Lazy: the App runtime loads only when an App connector's action runs.
+      const { callAppTarget } = await import('../apps/app-call');
+      const answer = await callAppTarget({
+        projectId: input.projectId, app: input.app, method: 'POST', path: appConnectorActionPath(input.action),
+        payload: { input: input.args, account: input.account }, headers: {}, readJson: true,
+      });
+      return { status: answer.status ?? 502, ok: answer.ok, data: answer.json ?? (answer.ok ? {} : { error: answer.error }) };
+    },
     connectorDataBoundaryRefusal: async (accountId) =>
       (await accountDataBoundary(accountId)) ? dataBoundaryRefusal('connectors').error : null,
     loadConnectorBySlug: async (projectId, slug) => {
@@ -477,6 +489,15 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         connector.connectionTunnelId = machine?.tunnelId ?? null;
       }
       return connector;
+    },
+    loadAccountlessConnector: async (projectId, slug) => {
+      const [row] = await db
+        .select()
+        .from(connectors)
+        .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+        .limit(1);
+      // The /call route checked the caller may use the connector (principalMayUseConnector) before the gateway ran.
+      return row ? toGatewayConnector(row, null) : null;
     },
     selectComputerAccount: async (projectId, slug, selector) => {
       const [row] = await db

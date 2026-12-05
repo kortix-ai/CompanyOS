@@ -33,9 +33,10 @@ kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
 
 - For an account, add `--account "<label>"` to `open` (and `'{"minutes":60}'`
   for a task longer than the default 30 minutes, at most 240).
-- Then `agent-browser snapshot -i`, `click @eN`, `fill`, `screenshot` as usual.
-  Playwright: `chromium.connectOverCDP(url)` with the URL from the file, and
-  use `browser.contexts()[0]`: it holds an account's sign-in.
+- Then `agent-browser snapshot -i`, `click @eN`, `fill` as usual; `<reading>`
+  below says which view of a page to take. Playwright:
+  `chromium.connectOverCDP(url)` with the URL from the file, and use
+  `browser.contexts()[0]`: it holds an account's sign-in.
 - An answer that ends in `_starting` means the browser is still starting (a
   cold start takes up to a minute): run the same call again after the seconds
   it names. It picks up the same browser.
@@ -44,6 +45,28 @@ kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
 - While the person has control, your clicks and typing are refused; reading
   the page works. Wait, or ask them in the chat.
 </use>
+
+<reading>
+Take the smallest view of a page that answers the step. On a large page a
+full `snapshot` runs to tens of thousands of tokens.
+
+- **To act:** `agent-browser snapshot -i`: the buttons, links and fields,
+  with every ref a full snapshot has, at 30-70% of its size. Skip `-c` (no
+  smaller with `-i`), `-d` (it drops buttons and links) and `-u` (up to 3x
+  larger; `get attr @eN href` reads one link).
+- **After an action on the same page:** `snapshot -i --delta` answers only
+  what changed.
+- **A long page:** `snapshot -i -s "<css>"` keeps one part (`main`, `form`,
+  `#search`). Or act without a snapshot:
+  `find role searchbox fill "<text>"`, `find role button click --name "<name>"`.
+- **A dropdown** lists every option. Do not read them: `select @eN "<label>"`.
+- **To read content:** `get text <css>` or `get text @eN` for one part (a
+  table, a price, a verdict); `read --outline`, then
+  `read --filter "<heading>"` for an article. Never a full `snapshot` to read.
+- Judge the page from snapshots and text, not screenshots: a model that
+  cannot see images gets nothing from one. Take a screenshot only to show
+  the person.
+</reading>
 
 <accounts>
 A site that needs a person's sign-in: add the account yourself, private to

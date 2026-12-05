@@ -1,8 +1,10 @@
 /**
- * Kortix's own agent-identity MCP servers: Kortix Vault, the password manager
- * and authenticator an agent uses as its own, Kortix Agentic Payments, the
- * payment cards people give an agent (./payments.ts), and Browser, whose
- * accounts are signed-in Platinum browser profiles people give agents (./browser/). Served by this API in-process, like the
+ * Kortix's own MCP servers: Kortix Vault, the password manager and
+ * authenticator an agent uses as its own; Kortix Agentic Payments, the payment
+ * cards people give an agent (./payments.ts); Browser, whose accounts are
+ * signed-in Platinum browser profiles people give agents (./browser/); Kortix
+ * Toolbox (paid tools, no sign-in, ./toolbox.ts); and `kortix` (the Kortix API
+ * itself, acting as the caller). Served by this API in-process, like the
  * Google servers (../google/host.ts): `../egress.ts` hands every request for
  * {@link KORTIX_AGENT_MCP_ORIGIN} to `dispatchKortixAgentMcp`, and the name
  * does not resolve in DNS, so a request that bypassed the egress fails closed.
@@ -21,7 +23,10 @@ export const KORTIX_AGENT_MCP_ORIGIN = 'https://agent.mcp.kortix.com';
  */
 export const KORTIX_CALLER_SESSION_HEADER = 'x-kortix-caller-session';
 
-export const KORTIX_AGENT_SERVICES = ['vault', 'payments', 'browser', 'kortix'] as const;
+/** Kortix Toolbox's connector slug: a platform connector in every project (sync.ts). */
+export const TOOLBOX_CONNECTOR_SLUG = 'kortix_toolbox';
+
+export const KORTIX_AGENT_SERVICES = ['vault', 'payments', 'browser', 'kortix', 'toolbox'] as const;
 export type KortixAgentService = (typeof KORTIX_AGENT_SERVICES)[number];
 
 const SERVICE_SET: ReadonlySet<string> = new Set(KORTIX_AGENT_SERVICES);
@@ -35,6 +40,7 @@ export const KORTIX_AGENT_SLUGS: Record<KortixAgentService, string> = {
   payments: 'kortix_payments',
   browser: 'kortix_browser',
   kortix: 'kortix',
+  toolbox: TOOLBOX_CONNECTOR_SLUG,
 };
 
 /** Each service's name, as people read it. */
@@ -43,6 +49,7 @@ export const KORTIX_AGENT_TITLES: Record<KortixAgentService, string> = {
   payments: 'Kortix Agentic Payments',
   browser: 'Browser',
   kortix: 'Kortix',
+  toolbox: 'Kortix Toolbox',
 };
 
 export function kortixAgentMcpUrl(service: KortixAgentService): string {
@@ -50,7 +57,7 @@ export function kortixAgentMcpUrl(service: KortixAgentService): string {
 }
 
 /** The platform connectors in every project (sync.ts `withPlatformConnectors`), by slug. */
-const PLATFORM_CONNECTOR_SERVICES: Readonly<Record<string, KortixAgentService>> = { kortix: 'kortix' };
+const PLATFORM_CONNECTOR_SERVICES: Readonly<Record<string, KortixAgentService>> = { kortix: 'kortix', [TOOLBOX_CONNECTOR_SLUG]: 'toolbox' };
 
 /**
  * The kortix.yaml entry a platform connector gets when a person first saves a

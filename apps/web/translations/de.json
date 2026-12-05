@@ -22539,6 +22539,11 @@
         "depends": "Agenten suchen weiter im Web und lesen Seiten, über Tavily, Serper und Firecrawl in den USA.",
         "open": "Tavily, Serper und Firecrawl übernehmen das, in den USA."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agenten nutzen weiter die kostenpflichtigen Datentools der Toolbox, über Treg und den Anbieter des jeweiligen Tools in den USA.",
+        "open": "Treg und der Anbieter des jeweiligen Tools führen die kostenpflichtigen Datentools aus, in den USA."
+      },
       "push_notifications": {
         "name": "Push-Benachrichtigungen",
         "depends": "Benachrichtigungen an die Kortix-Mobile-App. Die Benachrichtigungen jeder App erreichen iPhones über Apple und Android-Telefone über Google. Unsere kommen über Expo dorthin, in den USA. Browser-Benachrichtigungen sind verschlüsselt: Nur dein Browser kann sie lesen.",

@@ -34,6 +34,7 @@ const SERVICE_TITLES: Record<KortixAgentService, string> = {
   payments: 'Kortix Agentic Payments',
   browser: 'Browser',
   kortix: 'Kortix',
+  toolbox: 'Kortix Toolbox',
 };
 
 /** The workspace flag a service ships behind; null: it is in every workspace. */
@@ -42,6 +43,7 @@ const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey | null> = {
   payments: 'agent_payments',
   browser: 'browser_accounts',
   kortix: null,
+  toolbox: null,
 };
 
 let flagEnabled: (projectId: string, key: FeatureFlagKey) => Promise<boolean> = projectFeatureFlagEnabled;

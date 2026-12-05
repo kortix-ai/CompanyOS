@@ -7364,6 +7364,11 @@ const catalog = {
         "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agents still use Toolbox's paid data tools, through Treg and each tool's provider in the United States.",
+        "open": "Treg and each tool's provider run its paid data tools, in the United States."
+      },
       "push_notifications": {
         "name": "Push notifications",
         "depends": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.",

@@ -22539,6 +22539,11 @@
         "depends": "Les agents recherchent toujours sur le web et lisent des pages, via Tavily, Serper et Firecrawl aux États-Unis.",
         "open": "Tavily, Serper et Firecrawl s'en chargent, aux États-Unis."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Les agents utilisent toujours les outils de données payants de la Toolbox, via Treg et le fournisseur de chaque outil aux États-Unis.",
+        "open": "Treg et le fournisseur de chaque outil exécutent ses outils de données payants, aux États-Unis."
+      },
       "push_notifications": {
         "name": "Notifications push",
         "depends": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire.",

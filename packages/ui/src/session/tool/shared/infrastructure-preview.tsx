@@ -11,7 +11,7 @@ import { useTranslations } from '../../../i18n';
 import { openSafeExternalUrl } from '../../../internal/lib/safe-url';
 import { cn } from '../../../lib/utils';
 import { isProxiableLocalhostUrl, parseLocalhostUrl, proxyLocalhostUrl } from '@kortix/sdk';
-import { useProjectSession } from '@kortix/sdk/react';
+import { useWorkspaceSession } from '@kortix/sdk/react';
 import { useFilePreview } from '../../../internal/stores/file-preview-store';
 import { enrichPreviewMetadata, getActiveSessionContext } from '../../../internal/lib/utils/session-context';
 import { getActivePanelSessionId, sessionPreviewTabId } from '../../../internal/stores/session-browser-store';
@@ -84,7 +84,7 @@ export function useToolNavigation() {
 export function useProxyUrl(localhostUrl: string): { proxyUrl: string; port: number } | null {
   const { proxyUrl, subdomainOpts } = useSandboxProxy();
   const { owner } = useFilePreview();
-  const ownerRow = useProjectSession(owner?.projectId, owner?.sessionId, { enabled: !!owner });
+  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner });
   const ownerSandboxId = ownerRow.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1] ?? '';
 
   return useMemo(() => {

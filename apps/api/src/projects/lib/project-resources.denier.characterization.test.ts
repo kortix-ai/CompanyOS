@@ -20,6 +20,8 @@ const ACCOUNT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const PROJECT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 let accessibleByType: Record<string, string[]> = {};
+/** The types whose stubbed rule passes every object, as IAM's `everyUsable` promises. */
+let everyUsableTypes: string[] = [];
 const ruleCalls: Array<{ actor: Actor; projectId: string; type: string }> = [];
 const usableCalls: Array<{ type: string; id: string }> = [];
 
@@ -33,9 +35,9 @@ mock.module('../../iam', () => ({
     return {
       usable: (id: string) => {
         usableCalls.push({ type, id });
-        return (accessibleByType[type] ?? []).includes(id);
+        return everyUsableTypes.includes(type) || (accessibleByType[type] ?? []).includes(id);
       },
-      everyUsable: false,
+      everyUsable: everyUsableTypes.includes(type),
     };
   },
 }));
@@ -70,6 +72,7 @@ const CTX = { actor: ACTOR, projectId: PROJECT };
 
 beforeEach(() => {
   accessibleByType = {};
+  everyUsableTypes = [];
   ruleCalls.length = 0;
   usableCalls.length = 0;
 });
@@ -112,6 +115,20 @@ describe('denierFromConfig — the DB-backed wrapper', () => {
     expect(denier!.isDenied('.opencode/skills/open-skill/SKILL.md')).toBe(false);
     // The manifest agent is not a file, so it never denies a path.
     expect(denier!.isDenied('kortix.yaml')).toBe(false);
+  });
+
+  test('one rule that passes every object does not end the scope: the other type keeps its denied files', async () => {
+    accessibleByType = { agent: ['free-bot', 'manifest-bot'], skill: ['open-skill'] };
+    everyUsableTypes = ['agent'];
+    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/skills/lead-research/']);
+    everyUsableTypes = ['skill'];
+    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/agent/release-bot.md']);
+  });
+
+  test('both rules pass every object: no object is asked about, and nothing is denied', async () => {
+    everyUsableTypes = ['agent', 'skill'];
+    expect(await denierFromConfig(CONFIG, CTX)).toBeNull();
+    expect(usableCalls).toEqual([]);
   });
 
   test('a subtree containing a denied resource is refused', async () => {

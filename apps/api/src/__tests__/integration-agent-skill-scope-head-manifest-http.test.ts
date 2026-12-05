@@ -20,7 +20,8 @@
  * - A legacy `kortix_version: 2` manifest with imports decides by its
  *   conversion, as the runtime reads it: `file:` is the prompt file, and a
  *   folder with a SKILL.md is a skill. An agent found only in the OpenCode
- *   agents folder owns the folder file the conversion read its prompt from.
+ *   agents folder owns the folder file the conversion read its prompt from,
+ *   also when a later root that is not YAML reads as that conversion.
  * - An import listing that fails is not kept: the next read decides.
  * - A branch with no manifest keeps its answers: nothing is hidden, and no
  *   warn line is written.
@@ -65,8 +66,14 @@ const PRIVATE = ['agents/writer.md', 'skills/notes/SKILL.md'];
 const LEGACY_FOLDER = 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n';
 /** `writer`'s prompt in the OpenCode agents folder, with the frontmatter the conversion moves out. */
 const FOLDER_WRITER = '---\ndescription: Writes.\n---\nYou write. Folder prompt.\n';
-/** Branch name → its files besides `FILES`, less `without`. `orphan`: a history of its own, with no earlier manifest. */
-const BRANCHES: Record<string, { files: Record<string, string>; without?: string[]; orphan?: boolean }> = {
+/** A `kortix_version: 2` root that declares `editor` alone: `writer` is found only in the OpenCode folder. */
+const LEGACY_V2_FOLDER = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  editor:\n    file: agents/editor.md\n';
+/**
+ * Branch name → its files besides `FILES`, less `without`. `base`: the branch
+ * it is cut from (`main` when absent), listed before it. `orphan`: a history
+ * of its own, with no earlier manifest.
+ */
+const BRANCHES: Record<string, { files: Record<string, string>; without?: string[]; base?: string; orphan?: boolean }> = {
   // `main`'s files in a commit no other test reads: the git read cache holds nothing of it.
   lsTree: { files: { 'kortix.yaml': MANIFEST } },
   importMissing: { files: { 'kortix.yaml': IMPORTING } },
@@ -79,6 +86,9 @@ const BRANCHES: Record<string, { files: Record<string, string>; without?: string
   legacyBroken: { files: { 'kortix.toml': 'kortix_version = 1\n[[agents]\nname = "writer"\n' } },
   // No `agents/writer.md`: the conversion names it as `writer`'s prompt, and reads the folder file.
   legacyFolder: { files: { 'kortix.toml': LEGACY_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'] },
+  // The same with a `kortix_version: 2` root; then a root that is not YAML on top: it reads as that conversion.
+  legacyV2Folder: { files: { 'kortix.yaml': LEGACY_V2_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'] },
+  legacyV2FolderBroken: { files: { 'kortix.yaml': NOT_YAML, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'], base: 'legacyV2Folder' },
   // `shared/team.yaml` declares `writer` and `notes`; its listing fails on the first read only.
   importOnce: { files: { 'kortix.yaml': IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    prompt_file: agents/writer.md\nskills:\n  notes: skills/notes\n' } },
   // `main`'s files in a commit no other test reads: the branch stops resolving when the manifest is read.
@@ -99,8 +109,8 @@ beforeAll(async () => {
   execFileSync('git', ['clone', '-q', upstream.repoUrl, work], { stdio: 'pipe' });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', ...args], { cwd: work, stdio: 'pipe' }).toString().trim();
-  for (const [name, { files, without = [], orphan }] of Object.entries(BRANCHES)) {
-    git('checkout', '-q', ...(orphan ? ['--orphan', name] : ['-B', name, 'main']));
+  for (const [name, { files, without = [], base = 'main', orphan }] of Object.entries(BRANCHES)) {
+    git('checkout', '-q', ...(orphan ? ['--orphan', name] : ['-B', name, base]));
     git('rm', '-rqf', '--ignore-unmatch', '.');
     for (const [path, content] of Object.entries({ ...FILES, ...files }).filter(([path]) => !without.includes(path))) {
       mkdirSync(dirname(join(work, path)), { recursive: true });
@@ -220,6 +230,11 @@ describe('a head manifest that is read whole decides the scope', () => {
       const files = (detail.body.files as Array<{ path: string }>).map((f) => f.path);
       expect([who, detail.status, 'legacy_prompt_sources' in detail.body.config, files.includes('harnesses/opencode/agents/writer.md')]).toEqual([who, 200, false, who === 'OWNER']);
     }
+  });
+
+  test('a root that is not YAML reads as the last legacy conversion: the folder file that conversion read the prompt from stays hidden from OUT', async () => {
+    await headAt('legacyV2FolderBroken');
+    await expectScoped(['harnesses/opencode/agents/writer.md', 'skills/notes/SKILL.md']);
   });
 
   test('an import listing that fails once is not kept: the next read lists it again and decides the scope', async () => {

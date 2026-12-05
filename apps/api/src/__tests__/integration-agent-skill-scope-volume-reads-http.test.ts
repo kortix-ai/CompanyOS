@@ -23,6 +23,10 @@
  *   declares `writer` and `notes` at the V1 paths. V8 does not hold the
  *   imported file, V9 holds it as text that is not YAML: V7, whose imports
  *   resolve, does not decide them.
+ * - V11 holds a legacy `kortix.toml` that declares `editor` alone, and
+ *   `writer`'s prompt only in the OpenCode agents folder: `files/content` at
+ *   V11 answers the folder file the conversion read the prompt from as
+ *   missing, as a git read at a commit does.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
  * - `files/archive` at V1 refuses (403) a folder that holds the V1 paths, as
@@ -102,6 +106,16 @@ const V8_FILES = Object.fromEntries(Object.entries(V7_FILES).filter(([path]) => 
 /** V7's files, with the imported file as text that is not YAML. */
 const V9 = V(9);
 const V9_FILES = { ...V7_FILES, 'shared/team.yaml': 'agents: [unclosed\n' };
+/** A legacy `kortix.toml` that declares `editor` alone: the conversion finds `writer` only in the OpenCode agents folder. */
+const V11 = V(11);
+const FOLDER_WRITER_PATH = 'harnesses/opencode/agents/writer.md';
+const FOLDER_WRITER = '---\ndescription: Writes.\n---\nYou write. Folder prompt.\n';
+const V11_FILES = {
+  'kortix.toml': 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n',
+  'agents/editor.md': 'You edit.\n',
+  [FOLDER_WRITER_PATH]: FOLDER_WRITER,
+  'docs/guide.md': 'A guide.\n',
+};
 
 type Who = 'OWNER' | 'IN' | 'OUT';
 const fake = fakePlatinum();
@@ -123,6 +137,7 @@ beforeAll(async () => {
     [V7]: V7_FILES,
     [V8]: V8_FILES,
     [V9]: V9_FILES,
+    [V11]: V11_FILES,
     [V3]: V3_FILES,
   });
   projectId = w.projectId;
@@ -211,6 +226,18 @@ describe('reads at a config volume version', () => {
   test('at a version whose imports fail after a version whose imports resolve, a member the scope applies to reads only the manifest', async () => {
     await expectNoFile(V8, V8_FILES);
     await expectNoFile(V9, V9_FILES);
+  });
+
+  test('at a version whose legacy manifest finds `writer` only in the OpenCode folder, files/content hides the folder file the conversion read the prompt from', async () => {
+    const out = await jsonAs('OUT', `/files/content?path=${FOLDER_WRITER_PATH}&ref=${V11}`);
+    expect([out.status, out.body]).toEqual([404, { error: 'File not found' }]);
+    for (const who of ['IN', 'OWNER'] as const) {
+      const res = await jsonAs(who, `/files/content?path=${FOLDER_WRITER_PATH}&ref=${V11}`);
+      expect([who, res.status, res.body.content]).toEqual([who, 200, FOLDER_WRITER]);
+    }
+    // The config at V11 decides the scope: OUT reads its other files.
+    const guide = await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${V11}`);
+    expect([guide.status, guide.body.content]).toEqual([200, 'A guide.\n']);
   });
 
   test('a read with no ref hides the paths the volume head names, not the git branch', async () => {

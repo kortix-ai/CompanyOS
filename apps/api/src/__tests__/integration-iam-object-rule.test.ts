@@ -25,6 +25,9 @@ const GRANTED_PROJECT = crypto.randomUUID();
 const OPEN_ACCOUNT = crypto.randomUUID();
 const OPEN_PROJECT = crypto.randomUUID();
 const OTHER_ACCOUNT = crypto.randomUUID();
+/** A split-pending account: it holds two workspaces, so a member of it reaches neither without a project role. */
+const SPLIT_ACCOUNT = crypto.randomUUID();
+const SPLIT_PROJECT = crypto.randomUUID();
 const ACCOUNT_OF: Record<string, string> = { [GRANTED_PROJECT]: ACCOUNT, [OPEN_PROJECT]: OPEN_ACCOUNT };
 const SERVICE = crypto.randomUUID();
 const OPERATOR = crypto.randomUUID();
@@ -72,10 +75,13 @@ beforeAll(async () => {
     { accountId: ACCOUNT, name: 'object-rule-test' },
     { accountId: OPEN_ACCOUNT, name: 'object-rule-open' },
     { accountId: OTHER_ACCOUNT, name: 'object-rule-other' },
+    { accountId: SPLIT_ACCOUNT, name: 'object-rule-split' },
   ]);
   await db.insert(projects).values([
     { projectId: GRANTED_PROJECT, accountId: ACCOUNT, name: 'granted', repoUrl: 'https://example.com/granted.git' },
     { projectId: OPEN_PROJECT, accountId: OPEN_ACCOUNT, name: 'open', repoUrl: 'https://example.com/open.git' },
+    { projectId: SPLIT_PROJECT, accountId: SPLIT_ACCOUNT, name: 'split-1', repoUrl: 'https://example.com/split-1.git', splitPending: true },
+    { projectId: crypto.randomUUID(), accountId: SPLIT_ACCOUNT, name: 'split-2', repoUrl: 'https://example.com/split-2.git', splitPending: true },
   ]);
   await db.insert(serviceAccounts).values({
     serviceAccountId: SERVICE,
@@ -93,7 +99,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await db.delete(serviceAccounts).where(eq(serviceAccounts.serviceAccountId, SERVICE));
-  for (const accountId of [ACCOUNT, OPEN_ACCOUNT, OTHER_ACCOUNT]) {
+  for (const accountId of [ACCOUNT, OPEN_ACCOUNT, OTHER_ACCOUNT, SPLIT_ACCOUNT]) {
     await db.delete(projects).where(eq(projects.accountId, accountId));
     await db.delete(accounts).where(eq(accounts.accountId, accountId));
   }
@@ -151,6 +157,12 @@ describe('objectRuleFor: callers whose rule closes an object', () => {
     const rule = await objectRuleFor(member, OPEN_PROJECT, 'skill');
     expect([rule.everyUsable, rule.usable('notes')]).toEqual([true, true]);
     expect(await filterAccessibleObjects(member, OPEN_PROJECT, 'skill', ['notes'])).toEqual(['notes']);
+  });
+
+  test('a member of a split-pending account with no project role: no object', async () => {
+    const userId = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { userId, accountId: SPLIT_ACCOUNT, accountRole: 'member' });
+    expect(await agentRule(actorForUser(userId, SPLIT_ACCOUNT), SPLIT_PROJECT)).toEqual(NONE);
   });
 
   test('a person outside the account: no object', async () => {

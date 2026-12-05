@@ -79,10 +79,13 @@ describe('headDeclaredResources: a head config that decides the scope', () => {
   });
 
   test('a legacy conversion that moves a folder agent\'s prompt: the agent keeps the file the conversion read it from', () => {
-    const converted = { ...config('issues', { agents: { writer: WRITER, editor: { prompt_file: 'agents/editor.md' } } }), legacy_prompt_sources: { writer: 'harnesses/opencode/agents/writer.md' } };
+    // `constructor` is a key every object inherits: only a key of the map itself names a file.
+    const agents = { writer: WRITER, editor: { prompt_file: 'agents/editor.md' }, constructor: { prompt_file: 'agents/constructor.md' } };
+    const converted = { ...config('issues', { agents }), legacy_prompt_sources: { writer: 'harnesses/opencode/agents/writer.md' } };
     expect(headDeclaredResources(converted).agents).toEqual([
       { name: 'writer', path: 'agents/writer.md', promptSource: 'harnesses/opencode/agents/writer.md' },
       { name: 'editor', path: 'agents/editor.md' },
+      { name: 'constructor', path: 'agents/constructor.md' },
     ]);
   });
 });

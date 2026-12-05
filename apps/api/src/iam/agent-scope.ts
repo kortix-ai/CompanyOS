@@ -77,8 +77,9 @@ const LIST_EXEMPT_ACTIONS: ReadonlySet<string> = new Set(['project.read', 'proje
 export function agentListAllows(grant: AgentGrant | null | undefined, action: string): boolean {
   if (!grant || grant.permissions === 'all') return true;
   if (LIST_EXEMPT_ACTIONS.has(action)) return true;
+  // Both sides in the legacy spelling; a permission group (`gitops.*`) covers its actions.
   const wanted = toLegacyAction(action);
-  return grant.permissions.some((a) => toLegacyAction(a) === wanted);
+  return grant.permissions.some((a) => toLegacyAction(a) === wanted || expandKortixPermissionGroup(a).includes(wanted));
 }
 
 /**

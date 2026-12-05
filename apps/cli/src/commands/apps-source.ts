@@ -1,6 +1,6 @@
 import { posix, resolve } from 'node:path';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
-import { getSessionDrives, type KortixProject, type SessionDrive, type SessionDrives } from '@kortix/sdk';
+import { getSessionDrives, type KortixProject, type SessionDrives } from '@kortix/sdk';
 
 import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { sandboxEnvValue } from '../api/sandbox-env.ts';
@@ -10,66 +10,111 @@ import type { ContextOptions } from './apps-deploy.ts';
 // Where an App's source lives (Config Volume Plan P6.3).
 //
 // A workspace keeps the files of its repository that are not config in the
-// project folder of its Files (`/Project`, `PROJECT_FOLDER_DIR`) when its flag
-// `config_volume` is on and the P6.1 import ran. A session's box mounts that
-// folder (`/drives/project`). The rule has two inputs:
+// project folder of its Files (`/Project`, `PROJECT_FOLDER_DIR`) once the
+// folder is live. The rule is the API's (`projectFolderLive` in
+// apps/api/src/drives/project-folder.ts), and it has two inputs:
 //
-//   1. the workspace's flag `config_volume` (`experimental.config_volume` of
-//      the project the SDK reads), and
-//   2. the session's mount whose folder is `/Project`.
+//   1. the workspace's flag `config_volume` is on (`experimental.config_volume`
+//      of the project the SDK reads), AND
+//   2. the project folder import made the folder (`metadata.project_folder.made_at`).
 //
-// The mount alone proves nothing: with the flag off an admin can share a root
-// folder named Project, and it mounts at the same path. The flag alone does
-// not give a path: the mount can be missing (`skipped` as too_large,
-// unavailable, region or moving; no free slot; no access). The checkout still
-// holds the copy from the import commit then, and it is stale: flag on and no
-// mount is an error, never a read of the checkout.
+// Only then does the CLI read the session's mount at `/Project` (a box mounts
+// it at `/drives/project`). Before the import, a root folder named Project
+// that a person shared mounts at the same path: it is not the project folder,
+// and the checkout's `apps/<slug>/` is the source. Live with no mount
+// (`skipped` as too_large, unavailable, region or moving, or not listed) is an
+// error, never a read of the checkout: the checkout holds only the copy from
+// the import commit.
 //
 // `kortix.yaml` keeps `path: apps/<name>` in both cases: the path is the App's
 // place in the workspace, and the rule maps it to the folder that holds the
-// bytes. An uploaded build needs no git: `deploy` archives the folder.
+// bytes. A config path is never in the project folder.
 
-/** The project folder as this session's box mounts it. */
-export interface ProjectFolderMount {
-  mountPath: string;
-  readOnly: boolean;
-}
+// The import's rules, copied: keep them in step with `projectFolderPath` in
+// apps/api/src/projects/config-volume/project-folder-import.ts (where a file of
+// the commit lands) and with `configPathClass` in
+// apps/api/src/projects/config-source/config-paths.ts (the files the config
+// volume holds, which the import leaves off the Drive). The CLI copies the
+// convention folders. The manifest names and the root AGENTS.md and CLAUDE.md
+// are config too, but an App's path is a folder or an archive, never one of
+// them. The `reference` and `closure` classes need the API's readers.
+// apps-source.test.ts pins the table.
 
-/** The session's mount whose folder is the project folder. Alone it is not proof of the flag; see the top of this file. */
-export function projectFolderMount(drives: readonly SessionDrive[]): ProjectFolderMount | null {
-  const mount = drives.find((drive) => drive.subdir === PROJECT_FOLDER_DIR);
-  return mount ? { mountPath: mount.mountPath, readOnly: mount.readOnly } : null;
+/** `CONFIG_FOLDERS` of config-paths.ts. */
+const CONFIG_FOLDERS = ['agents/', 'skills/', 'workflows/', 'tools/', 'evals/', 'prompts/', 'commands/', 'connectors/', 'triggers/', 'harnesses/opencode/', '.kortix/opencode/'];
+
+/** Where the import puts the file at the repository path `path`, or null: the file is config. */
+function importedFilePath(path: string): string | null {
+  if (CONFIG_FOLDERS.some((folder) => path.startsWith(folder))) return null;
+  const [first, ...rest] = path.split('/');
+  if (first === 'memory' && rest.length >= 1) return `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}/${rest.join('/')}`;
+  // A file directly in `apps/` is no App's: it keeps its path.
+  if (first === 'apps' && rest.length >= 2) return `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}/${rest.join('/')}`;
+  return `${PROJECT_FOLDER_DIR}/${path}`;
 }
 
 /**
- * Where the project folder import puts a repository path
- * (`projectFolderPath` in apps/api/src/projects/config-volume/project-folder-import.ts):
- * `memory/<p>` is `/Project/Memory/<p>`, `apps/<p>` is `/Project/Apps/<p>`,
- * any other path keeps its path under `/Project`. Throws for the whole
- * repository and for a path outside it: the project folder holds no such folder.
+ * Where the project folder holds an App's `path`: a folder, or an archive
+ * (`.tar.gz`, `.tgz`; the deploy takes nothing else). A folder is where the
+ * import puts the files in it. Null when the path is config: it stays in the
+ * checkout and on the config volume. Throws for the whole repository and for
+ * a path outside it.
  */
-export function projectFolderPath(repoRelative: string): string {
+export function projectFolderPath(repoRelative: string): string | null {
   const relative = posix.normalize(repoRelative).replace(/\/+$/, '');
   if (relative === '.' || relative === '') throw new Error(`The path "${repoRelative}" is the whole repository. The project folder holds only the files that are not config: name the App's own folder.`);
   if (relative === '..' || relative.startsWith('../') || relative.startsWith('/')) throw new Error(`The path "${repoRelative}" is outside the repository.`);
-  const [first, ...rest] = relative.split('/');
-  if (first === 'memory' && rest.length > 0) return `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}/${rest.join('/')}`;
-  if (first === 'apps') return rest.length > 0 ? `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}/${rest.join('/')}` : `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}`;
-  return `${PROJECT_FOLDER_DIR}/${relative}`;
+  if (/\.(?:tar\.gz|tgz)$/i.test(relative)) return importedFilePath(relative);
+  const file = importedFilePath(`${relative}/file`);
+  return file === null ? null : posix.dirname(file);
+}
+
+/** The project folder as this session's box mounts it, and the workspace it belongs to. */
+export interface ProjectFolderMount {
+  mountPath: string;
+  readOnly: boolean;
+  projectId: string;
 }
 
 /**
- * Where the file at `repoRelative` is. With the project folder mounted: under
- * the mount, where the import put it. Without: in the checkout at `repoRoot`.
+ * Where an App's files are. `drive`: in the project folder mount. `checkout`:
+ * in the checkout. `config`: in the checkout although the project folder is
+ * live, because the path is config.
  */
-export function appSourcePath(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): string {
-  if (!folder) return resolve(repoRoot, repoRelative);
-  return posix.join(folder.mountPath, projectFolderPath(repoRelative).slice(PROJECT_FOLDER_DIR.length));
+export interface SourceFolder {
+  path: string;
+  location: 'drive' | 'checkout' | 'config';
+  /** For `drive`: the path in the project folder (`/Project/Apps/<slug>`). */
+  drivePath?: string;
 }
 
-/** Why the project folder is not in the session's mounts, and what to do. Never says to use the checkout. */
+/** Where the files at `repoRelative` are, with the project folder `folder` mounted (null: the checkout at `repoRoot` holds them). */
+export function sourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
+  if (!folder) return { path: resolve(repoRoot, repoRelative), location: 'checkout' };
+  const drivePath = projectFolderPath(repoRelative);
+  if (drivePath === null) return { path: resolve(repoRoot, repoRelative), location: 'config' };
+  return { path: posix.join(folder.mountPath, drivePath.slice(PROJECT_FOLDER_DIR.length)), location: 'drive', drivePath };
+}
+
+/** `metadata.project_folder`, which the import writes (`PROJECT_FOLDER_METADATA_KEY` in apps/api/src/drives/project-folder.ts). */
+function importRecord(project: Pick<KortixProject, 'metadata'>): { made_at?: unknown; git_sha?: unknown } | undefined {
+  return project.metadata?.project_folder as { made_at?: unknown; git_sha?: unknown } | undefined;
+}
+
+/** The project folder is live: the flag `config_volume` is on and the import made the folder. */
+export function projectFolderLive(project: Pick<KortixProject, 'experimental' | 'metadata'>): boolean {
+  return project.experimental?.config_volume === true && typeof importRecord(project)?.made_at === 'string';
+}
+
+/** The commit the import copied into the project folder, or null. */
+export function projectFolderImportSha(project: Pick<KortixProject, 'metadata'>): string | null {
+  const sha = importRecord(project)?.git_sha;
+  return typeof sha === 'string' ? sha : null;
+}
+
+/** Why the live project folder is not in the session's mounts, and what to do. Never says to use the checkout. */
 export function projectFolderMissing(session: Pick<SessionDrives, 'skipped'>): Error {
-  const entry = session.skipped?.find((folder) => folder.name === PROJECT_FOLDER_DIR || folder.name === 'Project');
+  const entry = session.skipped?.find((folder) => folder.name === PROJECT_FOLDER_DIR);
   const never = 'The checkout holds only the copy from the import commit and is never read for App source.';
   const reasons: Record<string, string> = {
     too_large: 'is larger than a folder mount allows. Move large files out of it (node_modules and build output first), then start a new session.',
@@ -81,7 +126,7 @@ export function projectFolderMissing(session: Pick<SessionDrives, 'skipped'>): E
     const reason = entry.reason ?? 'absent';
     return new Error(`The project folder ${PROJECT_FOLDER_DIR} (${reason}) ${reasons[reason] ?? 'did not fit in the session’s mount slots. Start a new session, or ask a workspace admin to free a slot.'} ${never}`);
   }
-  return new Error(`The project folder ${PROJECT_FOLDER_DIR} is not mounted in this session, and no folder is listed as skipped: the session has no free mount slot or no access to the workspace’s files. Start a new session, or ask a workspace admin for access. ${never}`);
+  return new Error(`The project folder ${PROJECT_FOLDER_DIR} is live in this workspace, but this session does not mount it and lists it nowhere as skipped. Either the session started before the import made the folder, or the session has no access to the workspace’s files (it needs repository access and the right to read files), or this Kortix instance mounts no folders in sessions. Start a new session; if the folder is still missing, ask a workspace admin for access. ${never}`);
 }
 
 /** The session id and workspace id of the box this CLI runs in; null outside a box. */
@@ -91,17 +136,24 @@ function boxIdentity(): { sessionId: string; projectId: string } | null {
   return sessionId && projectId ? { sessionId, projectId } : null;
 }
 
-type Target = { auth: Parameters<typeof withKortixScope>[0]; projectId: string; project?: KortixProject };
+type Target = {
+  auth: Parameters<typeof withKortixScope>[0];
+  projectId: string;
+  /** The project, when the caller already read it. */
+  project?: KortixProject;
+  /** The command that asks, for its errors: `kortix apps deploy`. */
+  command: string;
+};
 
 const mounts = new Map<string, Promise<ProjectFolderMount | null>>();
 
 /**
  * The project folder mount that holds this box's App source, or null when the
  * checkout does. Null with no API call outside a box and for another
- * workspace than the box's own. The workspace's flag `config_volume` is read
- * first (from `target.project` when the caller holds it): with it off the
- * drives route is not read. With it on, a missing mount is an error
- * ({@link projectFolderMissing}), and so is a failed read.
+ * workspace than the box's own. The project is read first (from
+ * `target.project` when the caller holds it): unless the folder is live
+ * ({@link projectFolderLive}) the drives route is not read. Live, a missing
+ * mount is an error ({@link projectFolderMissing}), and so is a failed read.
  */
 export async function resolveProjectFolderMount(target: Target): Promise<ProjectFolderMount | null> {
   const box = boxIdentity();
@@ -118,23 +170,32 @@ export async function resolveProjectFolderMount(target: Target): Promise<Project
   return pending;
 }
 
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 async function readMount(target: Target, sessionId: string): Promise<ProjectFolderMount | null> {
-  const project = target.project ?? (await withKortixScope(target.auth, () => kortixFromAuth(target.auth).project(target.projectId).get()));
-  if (project.experimental?.config_volume !== true) return null;
+  let project = target.project;
+  if (!project) {
+    try {
+      project = await withKortixScope(target.auth, () => kortixFromAuth(target.auth).project(target.projectId).get());
+    } catch (error) {
+      throw new Error(`${target.command} could not read workspace ${target.projectId}: its flag config_volume and its project folder decide where App source lives. ${message(error)}`);
+    }
+  }
+  if (!projectFolderLive(project)) return null;
   let session: SessionDrives;
   try {
     session = await withKortixScope(target.auth, () => getSessionDrives(target.projectId, sessionId));
   } catch (error) {
-    throw new Error(`Could not read the folders this session mounts, so the App source folder is unknown: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`${target.command} could not read the folders this session mounts, so the App source folder is unknown: ${message(error)}`);
   }
-  const mount = projectFolderMount(session.drives);
+  const mount = session.drives.find((drive) => drive.subdir === PROJECT_FOLDER_DIR);
   if (!mount) throw projectFolderMissing(session);
-  return mount;
+  return { mountPath: mount.mountPath, readOnly: mount.readOnly, projectId: target.projectId };
 }
 
 /** Like {@link resolveProjectFolderMount}, for a command that has no context yet. `undefined`: the command already printed why it cannot run. */
-export async function projectFolderMountFor(options: ContextOptions): Promise<ProjectFolderMount | null | undefined> {
+export async function projectFolderMountFor(options: ContextOptions, command: string): Promise<ProjectFolderMount | null | undefined> {
   if (!boxIdentity()) return null;
   const resolved = await resolveProjectContext(options);
-  return resolved ? resolveProjectFolderMount(resolved) : undefined;
+  return resolved ? resolveProjectFolderMount({ ...resolved, command }) : undefined;
 }

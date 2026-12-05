@@ -1,5 +1,5 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
 import { dirname, resolve, sep } from 'node:path';
@@ -17,8 +17,8 @@ import { C, help, pad, status } from '../style.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
-import { appSourcePath, projectFolderMountFor, projectFolderPath, resolveProjectFolderMount } from './apps-source.ts';
-import { sourceCommand, stageCommand } from './apps-source-command.ts';
+import { projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
+import { sourceCommand, stageCommand, stageMarkerAbove } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
 import { connectCommand, deployOrder, deployableBlocks, linkCommand, tokenCommand, usesList } from './apps-capabilities.ts';
@@ -86,16 +86,22 @@ Subcommands:
   source [<slug>]                   Print the folder that holds an App's source: the
                                     manifest path (default apps/<slug>) in the
                                     checkout, or in the workspace's project folder
-                                    (/drives/project/Apps/<slug>) when its flag
-                                    config_volume is on and the session mounts it.
-                                    Flag on and no mount is an error. With no slug:
-                                    the folder of every App. --json.
+                                    (/drives/project/Apps/<slug>) once it is live:
+                                    flag config_volume on and the folder imported.
+                                    Live and not mounted is an error. A config path
+                                    (tools/, skills/, ...) stays in the checkout.
+                                    With no slug: the folder of every App. Run it
+                                    from the checkout. --json.
   stage <slug>                      Print the folder to install and build in: the
-                                    source folder in the checkout, or a scratch copy
-                                    of the project folder's source (no node_modules,
-                                    kept between runs) so builds never fill the
-                                    shared folder. Run it after every edit.
-    --to <dir>                      Default: /workspace/.kortix/build/<slug>.
+                                    source folder in the checkout, or a copy of the
+                                    project folder's source in a stage folder
+                                    outside every git work tree (no node_modules
+                                    from the Drive; its own kept between runs).
+                                    Run it after every edit. A deploy from the
+                                    stage folder records the Drive source.
+    --to <dir>                      Default: ~/.cache/kortix/build/<slug>. Refused
+                                    when it is not empty and stage did not make it,
+                                    or when a git work tree there does not ignore it.
   deploy [path]                     Deploy a directory or .tar.gz archive. With no
                                     path and a kortix.yaml of several apps,
                                     deploys every App in link order: each after
@@ -559,7 +565,7 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   if (!template) return fail(`no template "${templateName}"; there is ${Object.keys(APP_TEMPLATES).join(', ')}`);
   const slug = slugFrom(slugFlag ?? template.defaultName);
   // The project folder this box mounts, if any: the template's files go there (apps-source.ts).
-  const folder = await projectFolderMountFor(options);
+  const folder = await projectFolderMountFor(options, 'kortix apps launch');
   if (folder === undefined) return 1;
   if (folder?.readOnly) return fail(`the project folder ${folder.mountPath} is read-only in this session, so the App's source cannot be written there`);
   const path = resolve(process.cwd(), 'kortix.yaml');
@@ -572,7 +578,7 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   if (!json) process.stdout.write(`\n  ${status.ok(`added ${Object.keys(blocks).map((name) => `apps.${name}`).join(', ')} to kortix.yaml`)}\n`);
   // The files the Apps build from (a Dockerfile, a start script). One that exists is the user's: kept.
   for (const [file, content] of Object.entries(template.files?.(slug) ?? {})) {
-    const target = appSourcePath(process.cwd(), file, folder);
+    const target = sourceFolder(process.cwd(), file, folder).path;
     mkdirSync(dirname(target), { recursive: true });
     // `wx` creates only: no check-then-write window in which a user's file could be replaced.
     try {
@@ -597,7 +603,7 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
     }
   }
   // The steps name `apps/<slug>`; with the project folder mounted, the source is there.
-  const source = appSourcePath(process.cwd(), `apps/${slug}`, folder);
+  const source = sourceFolder(process.cwd(), `apps/${slug}`, folder).path;
   const steps = template.nextSteps(slug).map((line) =>
     folder ? line.replaceAll(`kortix apps deploy apps/${slug}`, `kortix apps deploy --manifest-app ${slug}`).replaceAll(`apps/${slug}`, source) : line,
   );
@@ -683,28 +689,40 @@ async function deployOne(
   if (flags.image && pathArgument) throw new Error('Use a source path or --image, not both');
   // The project folder (apps-source.ts) matters only to an App of the manifest that has source: an
   // --image deploy, an explicit path outside the manifest and another workspace read no folders.
-  const folder = !flags.image && manifestDefaults ? await resolveProjectFolderMount(ctx) : null;
+  const folder = !flags.image && manifestDefaults ? await resolveProjectFolderMount({ ...ctx, command: 'kortix apps deploy' }) : null;
   const root = manifestDefaults?.root ?? process.cwd();
   const sourcePath = flags.image
     ? undefined
     : pathArgument
       ? resolve(pathArgument)
-      : appSourcePath(root, manifestBlock?.path ?? '.', folder);
+      : sourceFolder(root, manifestBlock?.path ?? '.', folder).path;
   if (sourcePath && !existsSync(sourcePath)) throw new Error(`Source path does not exist: ${sourcePath}`);
+  // The block's source when the project folder holds it (a config path stays in the checkout).
+  const block = folder && manifestBlock?.path ? sourceFolder(root, manifestBlock.path, folder) : null;
+  const onDrive = block?.location === 'drive' ? block : null;
   // The checkout copy of an App whose source is in the project folder can be older than the Drive.
-  const checkoutCopy = folder && manifestBlock?.path ? resolve(root, manifestBlock.path) : undefined;
+  const checkoutCopy = onDrive ? resolve(root, manifestBlock!.path!) : undefined;
   const fromCheckout = Boolean(checkoutCopy && sourcePath && (sourcePath === checkoutCopy || sourcePath.startsWith(`${checkoutCopy}${sep}`)));
   if (fromCheckout && !flags.force) {
     const name = manifestDefaults!.name;
-    throw new Error(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${appSourcePath(root, manifestBlock!.path!, folder)}, and the checkout copy can be older. Build the Drive source (\`kortix apps stage ${name}\`) and deploy that with --manifest-app ${name}, or pass --force`);
+    throw new Error(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}, and the checkout copy can be older. Build the Drive source (\`kortix apps stage ${name}\` prints the folder to build in) and deploy that with --manifest-app ${name}, or pass --force`);
   }
-  // Where the App's source is, when that is the project folder: the deploy records it (`source_ref`).
-  const driveRef = folder && manifestBlock?.path && !fromCheckout ? `drive:${projectFolderPath(manifestBlock.path)}` : undefined;
+  // Where the bytes came from when that is the project folder: the marker of a
+  // folder `stage` made for this workspace, else the block's Drive folder.
+  const staged = sourcePath && statSync(sourcePath).isDirectory() ? stageMarkerAbove(sourcePath) : null;
+  const driveRef = staged?.project_id === ctx.projectId
+    ? `drive:${staged.drive_path}`
+    : onDrive && !fromCheckout ? `drive:${onDrive.drivePath}` : undefined;
 
   return scoped(ctx, async () => {
     let app = await provisionDeployApp(ctx.apps, flags, manifestDefaults, sourcePath);
 
-    const provenance = await deployProvenance(ctx.apps, app, sourcePath, flags.force, driveRef);
+    const provenance = await deployProvenance(ctx.apps, app, sourcePath, flags.force, {
+      ref: driveRef,
+      live: projectFolderLive(ctx.project),
+      importSha: projectFolderImportSha(ctx.project),
+      checkout: root,
+    });
 
     if (flags.accessMode) {
       await ctx.apps.access.update(app.app_id, {

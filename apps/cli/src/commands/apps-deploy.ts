@@ -396,6 +396,8 @@ export async function archiveAppDirectory(
     '**/.kortix/**',
     '.env*',
     '**/.env*',
+    // The marker `kortix apps stage` writes in its folder (apps-source-command.ts STAGE_MARKER).
+    '.kortix-stage',
     ...(includeNodeModules ? [] : ['node_modules', 'node_modules/**', '**/node_modules/**']),
   ]);
   await tar.c(
@@ -570,10 +572,49 @@ export async function waitForDeployment(
   return current;
 }
 
+/** The workspace's project folder (apps-source.ts), as the provenance of a deploy needs it. */
+export interface DeployDrive {
+  /** `drive:<path>`: the deployed bytes came from the project folder. */
+  ref?: string;
+  /** The project folder is live: the flag config_volume is on and the import made it. */
+  live: boolean;
+  /** The commit the import copied into the project folder. */
+  importSha: string | null;
+  /** A folder in the workspace checkout, where git answers ancestry. */
+  checkout: string;
+}
+
+const liveDeployment = async (apps: AppsHandle, app: App) =>
+  app.active_deployment_id ? (await apps.deployments.list(app.app_id)).find((row) => row.deployment_id === app.active_deployment_id) : undefined;
+
+/**
+ * A Drive deploy over a live deployment of a git commit: the project folder
+ * holds the import commit and the edits made there since. A live commit that
+ * the import commit does not contain can hold changes the Drive lacks:
+ * refused. When git cannot answer (a commit unknown after a fetch), a warning.
+ */
+function checkImportContains(live: AppDeployment, drive: DeployDrive): void {
+  const git = (...args: string[]) => spawnSync('git', ['-C', drive.checkout, ...args], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ancestry = () => (drive.importSha ? git('merge-base', '--is-ancestor', live.source_commit!, drive.importSha).status : null);
+  let answer = ancestry();
+  if (answer !== null && answer !== 0 && answer !== 1) {
+    git('fetch', '--all', '--quiet');
+    answer = ancestry();
+  }
+  if (answer === 1) {
+    throw new Error(`Live v${live.version} was deployed from git commit ${live.source_commit}, which the project folder's import commit ${drive.importSha} does not contain: the Drive source can lack its changes. Bring them into ${drive.ref!.slice('drive:'.length)}, or pass --force`);
+  }
+  if (answer !== 0) process.stderr.write(`Warning: could not check that live commit ${live.source_commit} is in the project folder's import commit (${drive.importSha ?? 'unknown'}); deploying the Drive source.\n`);
+}
+
 /** Git ancestry is checked before staging: a refusal must upload nothing. */
-export async function deployProvenance(apps: AppsHandle, app: App, path: string | undefined, force: boolean, driveRef?: string) {
-  // The App's source is a folder of Files (apps-source.ts): no work tree, so no ancestry. Record where it came from.
-  if (driveRef) return { source_ref: driveRef, source_force: force };
+export async function deployProvenance(apps: AppsHandle, app: App, path: string | undefined, force: boolean, drive: DeployDrive) {
+  // The App's source is a folder of Files (apps-source.ts): no work tree. Record where it came from.
+  if (drive.ref) {
+    const live = force ? undefined : await liveDeployment(apps, app);
+    if (live?.source_commit) checkImportContains(live, drive);
+    return { source_ref: drive.ref, source_force: force };
+  }
   if (!path) return force ? { source_force: true } : {};
   // An archive can be built elsewhere: its parent checkout is not provenance.
   if (!(await stat(path)).isDirectory()) return force ? { source_force: true } : {};
@@ -589,11 +630,12 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
     process.stderr.write('Warning: dirty work tree; source_commit records HEAD, not uncommitted changes.\n');
   }
   if (!force && app.active_deployment_id) {
-    const live = (await apps.deployments.list(app.app_id))
-      .find((row) => row.deployment_id === app.active_deployment_id);
+    const live = await liveDeployment(apps, app);
     // A deploy of a checkout copy would replace the newer Drive source that is live.
     if (live?.source_ref?.startsWith('drive:')) {
-      throw new Error(`Live v${live.version} was deployed from the project folder (${live.source_ref}); a git checkout copy can be older. Deploy the Drive source (\`kortix apps stage <slug>\` builds it), or pass --force`);
+      throw new Error(drive.live
+        ? `Live v${live.version} was deployed from the project folder (${live.source_ref}); a git checkout copy can be older. Deploy the Drive source from a session of this workspace (\`kortix apps stage ${app.slug}\` prints the folder to build in), or pass --force`
+        : `Live v${live.version} was deployed from the project folder (${live.source_ref}), and the project folder is off in this workspace now (its flag config_volume is off). To deploy this git checkout over it, pass --force`);
     }
     if (live?.source_commit) {
       const known = () => git('cat-file', '-e', `${live.source_commit}^{commit}`).status === 0;

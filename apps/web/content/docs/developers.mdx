@@ -3259,12 +3259,17 @@ Rules:
 - `kortix apps source [<slug>]` prints the folder that holds an App's source:
   the block's `path` (default `apps/<slug>`) in the checkout, or the same path
   in the workspace's project folder (`Apps/<slug>`, mounted at
-  `/drives/project`) when the workspace's `config_volume` flag is on. With the
-  flag on and no mount, it fails with the reason: the checkout is never read.
+  `/drives/project`) once that folder is live: the workspace's `config_volume`
+  flag is on and the project folder import made the folder. Live and not
+  mounted, it fails with the reason: the checkout is never read. A path under a
+  config folder (`agents/`, `skills/`, `tools/` …) stays in the checkout.
   `kortix apps stage <slug>` prints the folder to install and build in: the
-  source folder, or a scratch copy of the project folder's source. A deploy of
-  project folder source records `source_ref: drive:/Project/Apps/<slug>`.
-  `kortix.yaml` keeps `path: apps/<slug>` either way.
+  source folder, or a copy of the project folder's source in a stage folder
+  outside every git work tree (default `~/.cache/kortix/build/<slug>`). It
+  never empties a folder that it did not make. A deploy of project folder
+  source, or of a stage folder, records
+  `source_ref: drive:/Project/Apps/<slug>`. `kortix.yaml` keeps
+  `path: apps/<slug>` either way.
 - `kortix validate` applies the API's release config rules. The API refuses a
   bad config with `400 app_config_invalid` and `issues: [{ path, message }]`.
   It checks the machine size at deploy: see

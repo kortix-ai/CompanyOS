@@ -1,11 +1,13 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR } from '@kortix/shared';
 
 import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { resolveLocalManifest } from '../manifest.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
-import { appSourcePath, projectFolderMountFor } from './apps-source.ts';
+import { projectFolderMountFor, sourceFolder, type SourceFolder } from './apps-source.ts';
 
 /** A slug names one folder: no separator and no dot segment. */
 function isAppSlug(value: string): boolean {
@@ -22,23 +24,29 @@ export function findRepoRoot(from: string): string | null {
   }
 }
 
-interface Source {
-  path: string;
-  onDrive: boolean;
+interface Located extends SourceFolder {
   readOnly: boolean;
+  /** For `drive`: the workspace whose project folder holds the source. */
+  projectId?: string;
 }
 
 /** The folder of one App (or, with no slug, of every App): the manifest block's `path` (default `apps/<slug>`) mapped by the rule in apps-source.ts. */
-async function locate(slug: string | undefined, options: ContextOptions): Promise<Source | number> {
+async function locate(slug: string | undefined, options: ContextOptions, command: string): Promise<Located | number> {
   if (slug !== undefined && !isAppSlug(slug)) return fail(`"${slug}" is not an App slug`);
   const root = findRepoRoot(process.cwd());
-  if (!root) return fail('No kortix.yaml and no git checkout above this directory. Run the command inside the workspace repository.');
-  const folder = await projectFolderMountFor(options);
+  if (!root) return fail('No kortix.yaml and no git checkout above this directory. Run the command from the workspace checkout: the project folder holds neither.');
+  const folder = await projectFolderMountFor(options, command);
   if (folder === undefined) return 1;
-  const declared = slug === undefined ? undefined : loadManifestApps(root)?.blocks[slug]?.path;
-  const path = appSourcePath(root, slug === undefined ? 'apps' : declared ?? `apps/${slug}`, folder);
-  return { path, onDrive: folder !== null, readOnly: Boolean(folder?.readOnly) };
+  // With no slug: the folder of every App. The import puts each `apps/<slug>/` in `/Project/Apps`.
+  const source: SourceFolder = slug !== undefined
+    ? sourceFolder(root, loadManifestApps(root)?.blocks[slug]?.path ?? `apps/${slug}`, folder)
+    : folder
+      ? { path: join(folder.mountPath, PROJECT_FOLDER_APPS_DIR), location: 'drive', drivePath: `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_APPS_DIR}` }
+      : { path: resolve(root, 'apps'), location: 'checkout' };
+  return { ...source, readOnly: source.location === 'drive' && Boolean(folder?.readOnly), projectId: folder?.projectId };
 }
+
+const configNote = (path: string) => `note: ${path} is config: it stays in the checkout and on the config volume, never in the project folder\n`;
 
 /**
  * `kortix apps source [<slug>] [--json]`: print the folder that holds an App's
@@ -47,55 +55,171 @@ async function locate(slug: string | undefined, options: ContextOptions): Promis
 export async function sourceCommand(rest: string[], options: ContextOptions, json: boolean): Promise<number> {
   takeFlagBool(rest, ['--json']);
   const slug = rest.find((value) => !value.startsWith('-'));
-  const source = await locate(slug, options);
+  const source = await locate(slug, options, 'kortix apps source');
   if (typeof source === 'number') return source;
   if (json) {
-    emitJson({ slug: slug ?? null, path: source.path, location: source.onDrive ? 'drive' : 'checkout', read_only: source.readOnly });
+    emitJson({ slug: slug ?? null, path: source.path, location: source.location, read_only: source.readOnly });
     return 0;
   }
   if (source.readOnly) process.stderr.write('note: the project folder is read-only in this session\n');
+  if (source.location === 'config') process.stderr.write(configNote(source.path));
   process.stdout.write(`${source.path}\n`);
   return 0;
 }
 
-/** Where `stage` builds by default: under /workspace when the box has it, else the temp directory. */
-function stageRoot(): string {
-  return existsSync('/workspace') ? '/workspace/.kortix/build' : join(tmpdir(), 'kortix-build');
+/** The file `stage` writes in the folder it makes: the workspace, the App, and the project folder path the copy came from. */
+export const STAGE_MARKER = '.kortix-stage';
+
+export interface StageMarker {
+  project_id: string;
+  slug: string;
+  drive_path: string;
+}
+
+function readStageMarker(dir: string): StageMarker | null {
+  let value: Partial<StageMarker> | null;
+  try {
+    value = JSON.parse(readFileSync(join(dir, STAGE_MARKER), 'utf8'));
+  } catch {
+    return null;
+  }
+  const valid = typeof value?.project_id === 'string' && typeof value.slug === 'string' && typeof value.drive_path === 'string' && value.drive_path.startsWith(`${PROJECT_FOLDER_DIR}/`);
+  return valid ? (value as StageMarker) : null;
+}
+
+/** The marker of the stage folder that holds `path` (the folder itself, or the nearest parent with a marker), or null. */
+export function stageMarkerAbove(path: string): StageMarker | null {
+  for (let dir = resolve(path); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, STAGE_MARKER))) return readStageMarker(dir);
+    if (dirname(dir) === dir) return null;
+  }
 }
 
 const inside = (parent: string, child: string) => child === parent || child.startsWith(parent + sep);
 
-/** Copy `from` into `to` without node_modules and .git; `to` keeps its own node_modules and loses every other file the source no longer has. */
-function sync(from: string, to: string): void {
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(to)) if (name !== 'node_modules') rmSync(join(to, name), { recursive: true, force: true });
-  cpSync(from, to, { recursive: true, filter: (path) => !/(^|[\\/])(node_modules|\.git)$/.test(path) });
+/** `path`, absolute, with the part of it that exists resolved through symlinks. */
+function realTarget(path: string): string {
+  const missing: string[] = [];
+  let dir = resolve(path);
+  while (!existsSync(dir)) {
+    missing.unshift(basename(dir));
+    dir = dirname(dir);
+  }
+  return join(realpathSync(dir), ...missing);
+}
+
+/** The git work tree that holds `path` and does not ignore it, so a `git add -A` there takes its files; null for none. */
+function trackedWorkTree(path: string): string | null {
+  let dir = path;
+  while (!existsSync(dir)) dir = dirname(dir);
+  const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 15_000, stdio: ['ignore', 'pipe', 'ignore'] });
+  const top = git(dir, 'rev-parse', '--show-toplevel');
+  if (top.status !== 0) return null;
+  const root = top.stdout.trim();
+  const inTree = relative(root, path);
+  // `check-ignore` exits 0 for an ignored path. The trailing slash matches a folder pattern (`build/`) for a folder not made yet.
+  return inTree && git(root, 'check-ignore', '-q', '--', `${inTree}/`).status === 0 ? null : root;
+}
+
+/**
+ * Where `stage` copies by default: a folder outside every git work tree, so
+ * no `git add -A` (kortixd's commit, `kortix ship`) takes the copy into a
+ * commit. In a box that is `~/.cache/kortix/build`: HOME is /home/kortix, and
+ * the checkout is /workspace. Else, or when HOME is in a work tree that does
+ * not ignore it, the temp directory. Null when both are in such a work tree.
+ */
+function stageRoot(): string | null {
+  const home = homedir();
+  const roots = [...(home && home !== sep ? [join(home, '.cache', 'kortix', 'build')] : []), join(tmpdir(), 'kortix-build')];
+  return roots.find((root) => !trackedWorkTree(realTarget(root))) ?? null;
+}
+
+/**
+ * Make `path` the stage folder of `marker`. A new or empty folder gets the
+ * marker. A folder that carries the marker of the same App loses every entry
+ * but `node_modules`. Any other folder is refused before anything is deleted.
+ * Returns the refusal, or null.
+ */
+function claimStageFolder(path: string, marker: StageMarker): string | null {
+  if (existsSync(path)) {
+    if (!statSync(path).isDirectory()) return `${path} is not a folder. Pass --to an empty or new folder.`;
+    const entries = readdirSync(path);
+    if (entries.length > 0) {
+      const found = readStageMarker(path);
+      if (!found) return `The folder ${path} is not empty, and \`kortix apps stage\` did not make it (it has no ${STAGE_MARKER}). Nothing was deleted. Pass --to an empty or new folder.`;
+      if (found.slug !== marker.slug || found.project_id !== marker.project_id) {
+        return `The folder ${path} is the stage folder of ${found.slug}${found.project_id === marker.project_id ? '' : ` in workspace ${found.project_id}`}. Nothing was deleted. Pass --to an empty or new folder.`;
+      }
+      for (const name of entries) if (name !== 'node_modules' && name !== STAGE_MARKER) rmSync(join(path, name), { recursive: true, force: true });
+    }
+  } else {
+    mkdirSync(path, { recursive: true });
+  }
+  // The marker comes first: a copy that fails half way leaves a folder the next stage may replace.
+  writeFileSync(join(path, STAGE_MARKER), `${JSON.stringify(marker)}\n`);
+  return null;
+}
+
+/**
+ * Copy the App's folder `from` into `to`, without node_modules and .git. A
+ * symlink keeps its text. A symlink that points out of `to` (an absolute one,
+ * or one that climbs past it) is not copied: a build could write through it.
+ * Returns the paths of those links.
+ */
+function copySource(from: string, to: string): string[] {
+  const skipped: string[] = [];
+  cpSync(from, to, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (src, dest) => {
+      if (src === from) return true;
+      const name = basename(src);
+      if (name === 'node_modules' || name === '.git' || src === join(from, STAGE_MARKER)) return false;
+      if (!lstatSync(src).isSymbolicLink()) return true;
+      const link = readlinkSync(src);
+      if (!isAbsolute(link) && inside(to, resolve(dirname(dest), link))) return true;
+      skipped.push(relative(from, src));
+      return false;
+    },
+  });
+  return skipped;
 }
 
 /**
  * `kortix apps stage <slug> [--to <dir>] [--json]`: print the folder to
  * install dependencies and build in. In the checkout that is the source
- * folder. With the project folder mounted it is a scratch copy of the Drive
- * source, so `node_modules` and build output never land in the shared,
- * size-capped mount. Run it again after every edit: it replaces the copy and
- * keeps the scratch `node_modules`. Works when the mount is read-only.
+ * folder. With the project folder live it is a copy of the Drive source in a
+ * stage folder outside every git work tree, so `node_modules` and build
+ * output never land in the shared, size-capped mount. Run it again after
+ * every edit: it replaces the copy and keeps the stage folder's
+ * `node_modules`. It never deletes a folder it did not make. Works when the
+ * mount is read-only.
  */
 export async function stageCommand(rest: string[], options: ContextOptions, json: boolean): Promise<number> {
   takeFlagBool(rest, ['--json']);
   const to = takeFlagValue(rest, ['--to']);
   const slug = rest.find((value) => !value.startsWith('-'));
   if (!slug) return fail('stage needs an App slug: kortix apps stage <slug> [--to <dir>]');
-  const source = await locate(slug, options);
+  const source = await locate(slug, options, 'kortix apps stage');
   if (typeof source === 'number') return source;
   let path = source.path;
-  if (source.onDrive) {
+  if (source.location === 'drive') {
     if (!existsSync(source.path) || !statSync(source.path).isDirectory()) return fail(`The source folder ${source.path} does not exist.`);
-    path = resolve(to ?? join(stageRoot(), slug));
-    const from = resolve(source.path);
-    if (inside(from, path) || inside(path, from)) return fail(`The scratch folder ${path} and the source folder ${from} overlap. Pick another --to.`);
-    sync(from, path);
+    const root = to === undefined ? stageRoot() : null;
+    if (to === undefined && !root) return fail('The default stage folders (~/.cache/kortix/build, the temp directory) are inside a git work tree that does not ignore them. Pass --to a folder outside every git work tree.');
+    path = realTarget(to ?? join(root!, slug));
+    const from = realpathSync(source.path);
+    if (inside(from, path) || inside(path, from)) return fail(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
+    const tree = trackedWorkTree(path);
+    if (tree) return fail(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
+    const refused = claimStageFolder(path, { project_id: source.projectId!, slug, drive_path: source.drivePath! });
+    if (refused) return fail(refused);
+    const links = copySource(from, path);
+    if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${links.join(', ')}\n`);
+  } else if (source.location === 'config') {
+    process.stderr.write(configNote(source.path));
   }
-  if (json) emitJson({ slug, source: source.path, path, location: source.onDrive ? 'scratch' : 'checkout' });
+  if (json) emitJson({ slug, source: source.path, path, location: source.location === 'drive' ? 'scratch' : source.location });
   else process.stdout.write(`${path}\n`);
   return 0;
 }

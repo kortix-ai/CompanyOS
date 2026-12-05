@@ -1,0 +1,152 @@
+/**
+ * `kortix apps stage` (Config Volume Plan P6.3): with the project folder live
+ * it copies the App's Drive source to a stage folder to install and build in,
+ * so node_modules and build output never land in the shared folder. The stage
+ * folder is outside every git work tree (a box's checkout is /workspace, and
+ * kortixd and `kortix ship` commit it with `git add -A`), carries a marker,
+ * and `stage` never deletes a folder that has no marker. The CLI runs as a
+ * process; HOME is the test's own folder (support/apps-source-harness.ts).
+ */
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, lstatSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { api, box, commitCheckout, git, projectFolder, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
+
+beforeEach(setUp);
+afterEach(tearDown);
+
+const source = () => join(box.mount, 'Apps', 'storefront');
+
+describe('kortix apps stage', () => {
+  test('the default stage folder is outside every git work tree: after a stage, git status of the checkout is empty', async () => {
+    writeFile(join(source(), 'index.html'), '<!doctype html>');
+    commitCheckout();
+    // TMPDIR inside the checkout, as /workspace is in a box: a stage folder there would show in git status.
+    const r = await runCli(['apps', 'stage', 'storefront'], { env: { TMPDIR: join(box.repo, 'tmp') } });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${join(box.home, '.cache', 'kortix', 'build', 'storefront')}\n`);
+    expect(readFileSync(join(r.stdout.trim(), 'index.html'), 'utf8')).toBe('<!doctype html>');
+    expect(git(box.repo, 'status', '--porcelain', '--untracked-files=all')).toBe('');
+  });
+
+  test('a --to inside a git work tree is refused unless git ignores it', async () => {
+    writeFile(join(source(), 'index.html'), '<!doctype html>');
+    commitCheckout();
+    const tracked = await runCli(['apps', 'stage', 'storefront', '--to', join(box.repo, '.kortix', 'build', 'storefront')]);
+    expect(tracked.code).not.toBe(0);
+    expect(tracked.stderr).toContain('git work tree');
+    expect(existsSync(join(box.repo, '.kortix'))).toBe(false);
+    writeFileSync(join(box.repo, '.git', 'info', 'exclude'), '.kortix/\n');
+    const ignored = await runCli(['apps', 'stage', 'storefront', '--to', join(box.repo, '.kortix', 'build', 'storefront')]);
+    expect(ignored.code).toBe(0);
+    expect(existsSync(join(box.repo, '.kortix', 'build', 'storefront', 'index.html'))).toBe(true);
+    expect(git(box.repo, 'status', '--porcelain', '--untracked-files=all')).toBe('');
+  });
+
+  test('a --to that exists, is not empty and was not made by stage is refused, and nothing in it is deleted', async () => {
+    writeFile(join(source(), 'index.html'), '<!doctype html>');
+    const victim = join(box.tmp, 'victim');
+    writeFile(join(victim, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    writeFile(join(victim, 'important.txt'), 'keep me');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', victim]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain(victim);
+    expect(r.stderr).toContain('empty or new folder');
+    expect(readFileSync(join(victim, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
+    expect(readFileSync(join(victim, 'important.txt'), 'utf8')).toBe('keep me');
+    expect(existsSync(join(victim, 'index.html'))).toBe(false);
+    // The stage folder of another App is not this App's either.
+    const crm = join(box.tmp, 'crm-build');
+    writeFile(join(box.mount, 'Apps', 'sales', 'crm', 'index.html'), 'crm');
+    expect((await runCli(['apps', 'stage', 'crm', '--to', crm])).code).toBe(0);
+    const other = await runCli(['apps', 'stage', 'storefront', '--to', crm]);
+    expect(other.code).not.toBe(0);
+    expect(other.stderr).toContain('stage folder of crm');
+    expect(readFileSync(join(crm, 'index.html'), 'utf8')).toBe('crm');
+  });
+
+  test('a second stage replaces the copy: files deleted from the source go, the stage folder keeps its node_modules', async () => {
+    writeFile(join(source(), 'package.json'), '{}');
+    writeFile(join(source(), 'src', 'main.ts'), 'v1');
+    writeFile(join(source(), 'src', 'old.ts'), 'old');
+    writeFile(join(source(), 'node_modules', 'big', 'index.js'), 'in the Drive');
+    const stage = join(box.tmp, 'stage', 'storefront');
+    expect((await runCli(['apps', 'stage', 'storefront', '--to', stage])).code).toBe(0);
+    writeFile(join(stage, 'node_modules', 'kept', 'index.js'), 'installed here');
+    writeFile(join(stage, 'dist', 'index.html'), 'built');
+    writeFile(join(source(), 'src', 'main.ts'), 'v2');
+    rmSync(join(source(), 'src', 'old.ts'));
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${stage}\n`);
+    expect(readFileSync(join(stage, 'src', 'main.ts'), 'utf8')).toBe('v2');
+    expect(existsSync(join(stage, 'src', 'old.ts'))).toBe(false);
+    expect(existsSync(join(stage, 'dist'))).toBe(false);
+    expect(existsSync(join(stage, 'node_modules', 'big'))).toBe(false);
+    expect(readFileSync(join(stage, 'node_modules', 'kept', 'index.js'), 'utf8')).toBe('installed here');
+    // Nothing was written to the Drive.
+    expect(existsSync(join(source(), 'dist'))).toBe(false);
+  });
+
+  test('a relative symlink stays relative; a link that points out of the stage folder is not copied', async () => {
+    writeFile(join(source(), 'lib', 'a.txt'), 'a');
+    writeFile(join(box.tmp, 'outside.txt'), 'outside');
+    symlinkSync('lib/a.txt', join(source(), 'link'));
+    symlinkSync('../../../../outside.txt', join(source(), 'up'));
+    symlinkSync(join(source(), 'lib', 'a.txt'), join(source(), 'abs'));
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(readlinkSync(join(stage, 'link'))).toBe('lib/a.txt');
+    expect(readFileSync(join(stage, 'link'), 'utf8')).toBe('a');
+    expect(() => lstatSync(join(stage, 'up'))).toThrow();
+    expect(() => lstatSync(join(stage, 'abs'))).toThrow();
+    expect(r.stderr).toContain('up');
+    expect(r.stderr).toContain('abs');
+  });
+
+  test('the overlap check follows symlinks: a --to that reaches the source through a link is refused', async () => {
+    writeFile(join(source(), 'index.html'), 'x');
+    symlinkSync(join(box.mount, 'Apps'), join(box.tmp, 'alias'));
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', join(box.tmp, 'alias', 'storefront', 'build')]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain('overlap');
+    expect(existsSync(join(source(), 'build'))).toBe(false);
+  });
+
+  test('a stage folder inside the source, or the source inside the stage folder, is refused', async () => {
+    writeFile(join(source(), 'index.html'), 'x');
+    const inside = await runCli(['apps', 'stage', 'storefront', '--to', join(source(), 'build')]);
+    expect(inside.code).not.toBe(0);
+    expect(inside.stderr).toContain('overlap');
+    const around = await runCli(['apps', 'stage', 'storefront', '--to', join(box.mount, 'Apps')]);
+    expect(around.code).not.toBe(0);
+  });
+
+  test('read-only project folder: it still stages', async () => {
+    api.drives = [projectFolder(true)];
+    writeFile(join(source(), 'index.html'), 'x');
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(existsSync(join(stage, 'index.html'))).toBe(true);
+  });
+
+  test.each([
+    ['flag off', { flag: false, imported: false, drives: [] }],
+    ['flag on, not imported', { flag: true, imported: false, drives: [] }],
+  ])('%s: the checkout source is the build folder; nothing is copied', async (_state, state) => {
+    Object.assign(api, state);
+    writeFile(join(box.repo, 'apps', 'storefront', 'index.html'), 'x');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', join(box.tmp, 'stage')]);
+    expect({ code: r.code, stdout: r.stdout, stderr: r.stderr }).toEqual({ code: 0, stdout: `${join(box.repo, 'apps', 'storefront')}\n`, stderr: '' });
+    expect(existsSync(join(box.tmp, 'stage'))).toBe(false);
+  });
+
+  test('live, /Project skipped: an error', async () => {
+    Object.assign(api, { drives: [], skipped: [{ driveId: 'drive-1', name: '/Project', reason: 'too_large' }] });
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', join(box.tmp, 'stage')]);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain('too_large');
+  });
+});

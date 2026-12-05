@@ -78,7 +78,7 @@ key and shows as its own card). Bring it up to date:
 
 ## Code layout
 
-Keep backend code in `package.json` + `convex/` of the App's source folder (`SRC=$(kortix apps source backend)`: `apps/backend` in the checkout, `Apps/backend` in the project folder) for review and reuse across sessions. Edit there. Install, codegen and push run in the stage folder (`BUILD=$(kortix apps stage backend)`, a scratch copy when the source is in the project folder), never in the project folder: `node_modules` would fill a folder every session mounts (SKILL.md, "Where the code lives").
+Keep backend code in `package.json` + `convex/` of the App's source folder (`SRC=$(kortix apps source backend)`: `apps/backend` in the checkout, `Apps/backend` in the project folder) for review and reuse across sessions. Edit there. Install, codegen and push run in the stage folder (`BUILD=$(kortix apps stage backend)`, a copy outside the checkout when the source is in the project folder), never in the project folder: `node_modules` would fill a folder every session mounts (SKILL.md, "Where the code lives").
 The UI is a static SPA. All server logic belongs here: queries, mutations, actions
 (external APIs/npm/Node), HTTP actions (REST/webhooks on `site`), crons and scheduled jobs.
 

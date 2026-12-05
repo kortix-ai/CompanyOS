@@ -63,32 +63,42 @@ SRC=$(kortix apps source storefront)     # edit the source here
 BUILD=$(kortix apps stage storefront)    # install and build here
 ```
 
-Each prints one absolute path and nothing else.
+Each prints one absolute path and nothing else. Run both from the checkout
+(`/workspace`): the project folder holds no `kortix.yaml`, so they fail there.
 
 | The workspace | `source` prints | `stage` prints |
 | --- | --- | --- |
-| flag `config_volume` off | `<checkout>/apps/storefront` | the same folder |
-| flag on, the session mounts the project folder (`/drives/project`) | `/drives/project/Apps/storefront` (Files: Project → Apps → storefront) | a scratch copy, `/workspace/.kortix/build/storefront` |
-| flag on, the folder is not mounted | an error: the reason and the fix | the same error |
+| flag `config_volume` off, or on before the project folder import ran | `<checkout>/apps/storefront` | the same folder |
+| project folder live (flag on, folder imported), mounted at `/drives/project` | `/drives/project/Apps/storefront` (Files: Project → Apps → storefront) | a copy in a stage folder outside the checkout, `~/.cache/kortix/build/storefront` |
+| project folder live, not mounted in this session | an error: the reason and the fix | the same error |
 
 - **Edit in `$SRC`. Install and build in `$BUILD`.** Never run `npm install` or
   a build in the project folder: `node_modules` and build output would fill a
   folder that every session of the workspace mounts and that has a size cap.
   A folder past the cap is not mounted in the next session. `stage` copies the
-  source without `node_modules`, replaces its copy on every run and keeps the
-  `node_modules` it installed before. Run it after each edit. It works when the
-  project folder is read-only; only the edit needs write access.
-- **Deploy from `$BUILD`** and name the App's block, so its settings apply and
-  the deploy records the Drive source: `kortix apps deploy "$BUILD/dist"
-  --manifest-app storefront`. Add `apps.<slug>` with `path: apps/<slug>` to
-  `kortix.yaml` before the first deploy for this. A deploy of the checkout copy
-  of such an App is refused without `--force`.
+  source without `node_modules`, replaces its copy on every run (build output
+  too) and keeps the `node_modules` it installed before. Run it after each
+  edit, before the build: never between a build and its deploy. It works when
+  the project folder is read-only; only the edit needs write access.
+- `stage` writes a `.kortix-stage` file in its folder and never empties a
+  folder without one: `--to` a folder that is not empty and that `stage` did
+  not make is refused, and so is a folder in a git work tree that does not
+  ignore it.
+- **Deploy from `$BUILD`.** The deploy records the Drive source
+  (`drive:/Project/Apps/<slug>`), never a commit of the checkout. Once
+  `kortix.yaml` has the App's block, name it so its settings apply:
+  `kortix apps deploy "$BUILD/dist" --manifest-app storefront`. A deploy of the
+  checkout copy of such an App is refused without `--force`.
+- The project folder holds what the import copied: no symlinks, no git
+  submodules, no file over the Drive's size cap. A path under a config folder
+  (`agents/`, `skills/`, `tools/`, `workflows/` …) is config: it stays in the
+  checkout, and `source` says so.
 - Every path below that starts with `apps/<slug>` is `$SRC` for an edit and
   `$BUILD` for a command that builds.
 - **When `source` or `stage` fails, stop and report its message.** Never read
-  or deploy `apps/<slug>` in the checkout instead: with the flag on it holds
-  only the copy from the import commit, which is older than the project
-  folder. Never write `kortix apps source … || echo apps/<slug>`.
+  or deploy `apps/<slug>` in the checkout instead: with the project folder
+  live it holds only the copy from the import commit, which is older than the
+  project folder. Never write `kortix apps source … || echo apps/<slug>`.
 - `kortix apps deploy` with no path and `kortix apps launch` use the same
   rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases.
 - Files in the project folder are live: there is nothing to commit or push.
@@ -102,10 +112,11 @@ Each prints one absolute path and nothing else.
 
 ```bash
 kortix apps launch --template convex           # a ready-made backend App, deployed
-kortix apps deploy "$(kortix apps stage storefront)/dist" --slug storefront --name Storefront --type static --spa --listed
+BUILD=$(kortix apps stage storefront) && (cd "$BUILD" && npm ci && npm run build)
+kortix apps deploy "$BUILD/dist" --slug storefront --name Storefront --type static --spa --listed
 kortix apps deploy "$(kortix apps stage api)" --slug api --type dockerfile --on-demand \
-  --command '["node","server.js"]' --port 3000 --readiness-path /health
-kortix apps deploy "$(kortix apps stage storefront)/dist" --manifest-app storefront   # later: the block in kortix.yaml sets the rest
+  --command '["node","server.js"]' --port 3000 --readiness-path /health   # no local build: stage inline
+kortix apps deploy "$BUILD/dist" --manifest-app storefront   # later: the block in kortix.yaml sets the rest
 ```
 
 Deploy waits up to 1200 s for `ready`. Updates reuse `--app <slug>` or its manifest block, never a new slug.
@@ -387,6 +398,7 @@ stage`), never in the source folder: nothing in the Drive ignores `node_modules`
    kortix apps deploy "$BUILD/dist" --slug crm --name "CRM" --type static --spa --access project
    kortix apps link crm --uses backend
    ```
+   Once `kortix.yaml` has `apps.crm`, redeploy with `--manifest-app crm`.
    Never `public` for internal data: a public App has no signed-in member.
 9. **Integrations** only through Kortix connectors (references/connectors.md).
 10. **Ship** once Verify passed: load `kortix-system` → `<change-requests>`

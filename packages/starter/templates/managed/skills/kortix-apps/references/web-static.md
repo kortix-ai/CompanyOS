@@ -14,8 +14,9 @@ no machine, cold start or compute bill; instant rollback.
 
 `SRC=$(kortix apps source <slug>)` is where you edit. `BUILD=$(kortix apps
 stage <slug>)` is where you install and build: the same folder in the
-checkout, a scratch copy when the source is in the project folder
-(SKILL.md, "Where the code lives"). Run `stage` after each edit.
+checkout, a copy in a stage folder outside the checkout when the source is in
+the project folder (SKILL.md, "Where the code lives"). Run `stage` after each
+edit and before the build, never between the build and the deploy.
 
 Inspect `package.json`/lockfile; run the declared `build` with that package manager (npm/Yarn/Bun/pnpm), never assume pnpm.
 

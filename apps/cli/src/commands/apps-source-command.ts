@@ -195,6 +195,13 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
     path = realTarget(to ?? join(root!, slug));
     const from = realpathSync(source.path);
     if (inside(from, path) || inside(path, from)) return refuse(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
+    // Every session of the workspace can change the project folder, also while stage writes the copy.
+    const mount = source.mount!.mountPath;
+    const named = resolve(to ?? path);
+    if ([named, path].some((folder) => inside(mount, folder) || inside(realpathSync(mount), folder))) {
+      const shown = named === path ? path : `${named} (${path})`;
+      return refuse(`The stage folder ${shown} is inside the project folder ${mount}, which every session of the workspace shares and can change. Pass --to a folder outside it.`);
+    }
     const tree = trackedWorkTree(path);
     if (tree) return refuse(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
     const refused = claimStageFolder(path, { project_id: source.projectId!, slug });

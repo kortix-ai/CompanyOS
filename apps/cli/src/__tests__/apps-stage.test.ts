@@ -162,6 +162,26 @@ describe('kortix apps stage', () => {
     expect(around.code).not.toBe(0);
   });
 
+  test('a --to inside the project folder is refused: by name, by real path, through a link out of it, and with a mount path that is a link; nothing is made', async () => {
+    writeFile(join(source(), 'index.html'), 'x');
+    symlinkSync(box.mount, join(box.tmp, 'alias'));
+    // A link in the project folder, made by any member, that leads out of it.
+    mkdirSync(join(box.tmp, 'outside-build'));
+    symlinkSync(join(box.tmp, 'outside-build'), join(box.mount, 'escape'));
+    const tos = [join(box.mount, 'Builds', 'storefront'), join(box.tmp, 'alias', 'Builds', 'storefront'), join(box.mount, 'escape', 'storefront')];
+    for (const to of tos) {
+      const r = await runCli(['apps', 'stage', 'storefront', '--to', to]);
+      expect(r.code, to).not.toBe(0);
+      expect(r.stderr, to).toContain('is inside the project folder');
+    }
+    api.drives = [{ ...projectFolder(), mountPath: join(box.tmp, 'alias') }];
+    const viaLinkedMount = await runCli(['apps', 'stage', 'storefront', '--to', join(box.mount, 'Builds', 'storefront')]);
+    expect(viaLinkedMount.code).not.toBe(0);
+    expect(viaLinkedMount.stderr).toContain('is inside the project folder');
+    expect(existsSync(join(box.mount, 'Builds'))).toBe(false);
+    expect(existsSync(join(box.tmp, 'outside-build', 'storefront'))).toBe(false);
+  });
+
   test('read-only project folder: it still stages', async () => {
     api.drives = [projectFolder(true)];
     writeFile(join(source(), 'index.html'), 'x');

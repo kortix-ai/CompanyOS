@@ -90,7 +90,7 @@ Each prints one absolute path and nothing else. Run both from the checkout
 - `stage` writes a `.kortix-stage` file in its folder and never empties a
   folder without one: `--to` a folder that is not empty and that `stage` did
   not make is refused, and so is a folder in a git work tree that does not
-  ignore it.
+  ignore it, and a folder inside the project folder.
 - `stage`, and a deploy with no path, copy the project folder's source as it
   is, file by file, with no snapshot: an edit that another session makes
   during the copy can land half in it. A folder that another session replaces

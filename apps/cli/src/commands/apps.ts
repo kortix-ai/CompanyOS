@@ -103,7 +103,8 @@ Subcommands:
                                     it records no Drive source.
     --to <dir>                      Default: ~/.cache/kortix/build/<slug>. Refused
                                     when it is not empty and stage did not make it,
-                                    or when a git work tree there does not ignore it.
+                                    when a git work tree there does not ignore it,
+                                    or when it is inside the project folder.
   deploy [path]                     Deploy a directory or .tar.gz archive. With no
                                     path and a kortix.yaml of several apps,
                                     deploys every App in link order: each after

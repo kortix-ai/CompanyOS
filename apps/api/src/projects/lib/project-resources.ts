@@ -374,13 +374,14 @@ export interface HiddenResources {
 }
 
 /**
- * The agents and skills hidden from the caller, by id, for a route that names
- * an agent or a skill instead of a path: the ones IAM closes to the caller
+ * The agents and skills hidden from the caller, by id, for a route that reads
+ * by agent or skill name instead of a path: the ones IAM closes to the caller
  * ({@link scopeRules}), declared or not. The route answers for one as for an
  * undeclared one. IAM decides by the id alone, so no config is read and the
  * answer never fails closed: an agent IAM opens to every member (My Kortix)
- * stays readable while the config cannot decide the file scope. Null when
- * the scope does not apply to the caller.
+ * stays readable while the config cannot decide the file scope. A route that
+ * writes by name uses {@link hiddenResourcesForWrite}. Null when the scope
+ * does not apply to the caller.
  */
 export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Promise<HiddenResources | null> {
   const rules = await scopeRules(ctx);

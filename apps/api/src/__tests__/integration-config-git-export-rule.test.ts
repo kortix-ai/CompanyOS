@@ -15,6 +15,8 @@
  *   way, and the branch entry stays. A write is under that entry only below
  *   the entry's own path. A file the volume held there is replaced by the
  *   folder.
+ * - A whole tree removes a file or a symlink at a path the volume held and
+ *   the version lacks, never a gitlink there.
  * - The path index counts only the versions up to the one exported: a branch
  *   file that only a newer version writes stays in the older version's
  *   commit.
@@ -130,14 +132,14 @@ describe('the config git export never removes or replaces a branch path the volu
     expect(lines.filter((line) => line.includes(w.projectId))).toContain(leftOut(w.projectId, 1));
   });
 
-  test('a folder of the version where the branch holds a file the volume never held: the write under it is left out, the file stays, ok with path_skipped; a file the volume held there is replaced by the folder; the file prompts/newer.md next to it is written', async () => {
+  test('a folder of the version where the branch holds a file the volume never held: the writes under it, one and two levels deep, are left out, the file stays, ok with path_skipped; a file the volume held there is replaced by the folder; the file prompts/newer.md next to it is written', async () => {
     await retireAll();
-    // v1 holds the file prompts/old; v2 turns it into a folder and adds the folder prompts/new, where the branch holds a person's file,
-    // and the file prompts/newer.md, whose name starts with that file's name.
-    const w = await workspace([{}, { ...BASE, 'prompts/old': 'held\n' }, { ...BASE, 'prompts/old/b.md': 'B\n', 'prompts/new/a.md': 'A\n', 'prompts/newer.md': 'N\n' }], {
-      gitFiles: { ...BASE, 'prompts/new': 'a file a person pushed\n' },
-      indexed: true,
-    });
+    // v1 holds the file prompts/old; v2 turns it into a folder and adds the folder prompts/new (with a folder sub/ in it), where the branch
+    // holds a person's file, and the file prompts/newer.md, whose name starts with that file's name.
+    const w = await workspace(
+      [{}, { ...BASE, 'prompts/old': 'held\n' }, { ...BASE, 'prompts/old/b.md': 'B\n', 'prompts/new/a.md': 'A\n', 'prompts/new/sub/a.md': 'A2\n', 'prompts/newer.md': 'N\n' }],
+      { gitFiles: { ...BASE, 'prompts/new': 'a file a person pushed\n' }, indexed: true },
+    );
     const lines = await tickLogging(0);
 
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', attempts: 0, lastVersionId: v(2), lastErrorCode: 'path_skipped' });
@@ -147,7 +149,7 @@ describe('the config git export never removes or replaces a branch path the volu
     expect(fileAt(w.bare, 'main', 'prompts/newer.md').toString()).toBe('N\n');
     expect(fileAt(w.bare, 'main', 'prompts/old/b.md').toString()).toBe('B\n');
     const mine = lines.filter((line) => line.includes(w.projectId));
-    expect(mine).toContain(leftOut(w.projectId, 1));
+    expect(mine).toContain(leftOut(w.projectId, 2));
     expect(mine.filter((line) => line.includes('prompts/'))).toEqual([]);
   });
 
@@ -167,6 +169,21 @@ describe('the config git export never removes or replaces a branch path the volu
     expect(out(root, '--git-dir', w.bare, 'ls-tree', 'main', '--', 'prompts/new')).toBe(`${mode} ${type} ${oid}\tprompts/new`);
     expect(filesAt(w.bare, 'main')).not.toContain('prompts/new/a.md');
     expect(lines.filter((line) => line.includes(w.projectId))).toContain(leftOut(w.projectId, 1));
+  });
+
+  test('a whole tree removes a file and a symlink at paths the volume held and the version lacks, never a gitlink there', async () => {
+    await retireAll();
+    const w = await workspace([{}, BASE], { gitFiles: { ...BASE, 'prompts/old.md': 'held\n' } });
+    const commit = tipOf(w.bare);
+    pushEntry(w.bare, 'prompts/link', '120000', execFileSync('git', ['--git-dir', w.bare, 'hash-object', '-w', '--stdin'], { input: '../agents/writer.md' }).toString().trim());
+    pushEntry(w.bare, 'prompts/sub', '160000', commit);
+    // The import replaced all three paths: the path index names them for version 1, which holds none of them.
+    await recordVersionPaths(w.projectId, v(1), ['prompts/old.md', 'prompts/link', 'prompts/sub'], IMPORT, 'Import', at(-60));
+    await runConfigGitExportTick(at(0));
+
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1), lastErrorCode: null });
+    expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v(1));
+    expect(out(root, '--git-dir', w.bare, 'ls-tree', 'main', '--', 'prompts/')).toBe(`160000 commit ${commit}\tprompts/sub`);
   });
 
   test("the path index counts only the versions up to the one exported: a branch file that only a newer version writes stays in the older version's commit", async () => {
